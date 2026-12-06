@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -120,9 +121,7 @@ var publishedAccountViews = map[string]View{
 func TestParseResume(t *testing.T) {
 	id := types.NewID()
 	ok := map[string]resumeTarget{}
-	for s, want := range publishedResumeValues {
-		ok[s] = want
-	}
+	maps.Copy(ok, publishedResumeValues)
 	for name, v := range publishedAccountViews {
 		ok[name+"/"+id.String()] = resumeTarget{view: v, account: id}
 	}

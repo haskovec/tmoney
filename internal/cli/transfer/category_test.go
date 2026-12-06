@@ -105,8 +105,7 @@ func TestResolveTransferCategory_SystemCategoryRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("resolveTransferCategory(Value Adjustment) = nil error, want system-category rejection")
 	}
-	var sysErr *transaction.SystemCategoryTransferError
-	if !errors.As(err, &sysErr) {
+	if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](err); !ok {
 		t.Errorf("error = %v (%T), want *transaction.SystemCategoryTransferError", err, err)
 	}
 }

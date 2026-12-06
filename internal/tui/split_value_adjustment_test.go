@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -40,20 +41,15 @@ func openTxnSplitEditor(t *testing.T, f signFixture, acct *account.Account, spli
 }
 
 func offersValueAdjustment(sd *SplitDialog) bool {
-	for _, o := range sd.categoryOptions {
-		if o == category.ValueAdjustmentCategoryName {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(sd.categoryOptions, category.ValueAdjustmentCategoryName)
 }
 
 func TestTxnSplit_AssetAccountKeepsValueAdjustmentLine(t *testing.T) {
 	f := newSignFixture()
 	house := account.NewAccount("Lake Cabin", account.TypeAsset, "USD", types.ZeroMoney, types.NewDate(2020, 1, 1))
 	splits := []*transaction.Split{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, CategoryID: f.valueAdj.ID, Amount: types.MustNewMoney("450.00")},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, CategoryID: f.dining.ID, Amount: types.MustNewMoney("50.00")},
+		{ID: types.NewID(), CategoryID: f.valueAdj.ID, Amount: types.MustNewMoney("450.00")},
+		{ID: types.NewID(), CategoryID: f.dining.ID, Amount: types.MustNewMoney("50.00")},
 	}
 
 	sd := openTxnSplitEditor(t, f, house, splits)
@@ -75,7 +71,7 @@ func TestTxnSplit_CheckingAccountHasNoValueAdjustment(t *testing.T) {
 	f := newSignFixture()
 	checking := account.NewAccount("Everyday Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2020, 1, 1))
 	splits := []*transaction.Split{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, CategoryID: f.dining.ID, Amount: types.MustNewMoney("500.00")},
+		{ID: types.NewID(), CategoryID: f.dining.ID, Amount: types.MustNewMoney("500.00")},
 	}
 
 	sd := openTxnSplitEditor(t, f, checking, splits)

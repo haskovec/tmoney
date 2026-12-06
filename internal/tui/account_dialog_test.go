@@ -972,7 +972,7 @@ func TestApp_HandleMenuAction_EditAccount_WithSelection(t *testing.T) {
 	}
 
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	app.sidebar.MoveDown() // move to account

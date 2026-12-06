@@ -53,8 +53,7 @@ func runAccountReopen(opts *accountReopenOptions, w io.Writer) error {
 	}
 
 	if err := svc.Account.Reopen(acct.ID); err != nil {
-		var notClosed *accountdom.NotClosedError
-		if errors.As(err, &notClosed) {
+		if _, ok := errors.AsType[*accountdom.NotClosedError](err); ok {
 			return fmt.Errorf("account %q is not closed", acct.Name)
 		}
 		return err

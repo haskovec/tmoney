@@ -47,8 +47,8 @@ func TestApp_MouseClick_MenuBar_OpensDropdown(t *testing.T) {
 func TestApp_MouseClick_CorporateActions_RoutesToTable(t *testing.T) {
 	sb := sidebar.New()
 	sb.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking", Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Brokerage", Type: account.TypeInvestment},
+		{ID: types.NewID(), Name: "Checking", Type: account.TypeChecking},
+		{ID: types.NewID(), Name: "Brokerage", Type: account.TypeInvestment},
 	})
 
 	sb.SetFocused(false)

@@ -397,8 +397,7 @@ func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 			NewSplit(f.parentID, f.foodID, types.MustNewMoney("-50.00")),
 			makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-50.00")),
 		})
-		var recErr *IsReconciledError
-		if !errors.As(err, &recErr) {
+		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 			t.Fatalf("expected IsReconciledError, got %v", err)
 		}
 		assertUnchanged(t, f)
@@ -411,8 +410,7 @@ func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 		err := f.svc.ReplaceSplits(f.parentID, []*Split{
 			NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00")),
 		})
-		var recErr *IsReconciledError
-		if !errors.As(err, &recErr) {
+		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 			t.Fatalf("expected IsReconciledError, got %v", err)
 		}
 		assertUnchanged(t, f)
@@ -451,8 +449,7 @@ func TestReplaceSplits_ReconciledInvestmentCounterpartBlocks(t *testing.T) {
 		NewSplit(parentID, salaryID, types.MustNewMoney("1100.00")),
 		makeTransferLineSplit(parentID, iraID, types.MustNewMoney("-300.00")),
 	})
-	var recErr *IsReconciledError
-	if !errors.As(err, &recErr) {
+	if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 		t.Fatalf("expected IsReconciledError, got %v", err)
 	}
 	// Adapter row untouched.

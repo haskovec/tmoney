@@ -587,7 +587,7 @@ func mergerConfirmMouseEnv(t *testing.T, w, h, accounts int) (*App, string, int,
 	overlay := app.renderMergerConfirmation()
 	startCol, startRow := widget.OverlayTopLeft(overlay, w, h)
 	overlayWidth := 0
-	for _, ln := range strings.Split(overlay, "\n") {
+	for ln := range strings.SplitSeq(overlay, "\n") {
 		if lw := lipgloss.Width(ln); lw > overlayWidth {
 			overlayWidth = lw
 		}

@@ -33,9 +33,9 @@ func TestHistoryCache_GetCallsLoaderOnceForSameID(t *testing.T) {
 	id := types.NewID()
 	want := []*price.Price{mkPrice(t, id, "2026-04-01", "100.00")}
 
-	var calls int32
+	var calls atomic.Int32
 	loader := func() ([]*price.Price, error) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		return want, nil
 	}
 
@@ -47,7 +47,7 @@ func TestHistoryCache_GetCallsLoaderOnceForSameID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Get: %v", err)
 	}
-	if n := atomic.LoadInt32(&calls); n != 1 {
+	if n := calls.Load(); n != 1 {
 		t.Errorf("loader called %d times, want 1", n)
 	}
 	if len(got1) != 1 || len(got2) != 1 || got1[0] != want[0] || got2[0] != want[0] {
@@ -60,9 +60,9 @@ func TestHistoryCache_GetSeparateIDsLoadIndependently(t *testing.T) {
 	idA := types.NewID()
 	idB := types.NewID()
 
-	var calls int32
+	var calls atomic.Int32
 	loader := func() ([]*price.Price, error) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		return []*price.Price{mkPrice(t, idA, "2026-04-01", "100.00")}, nil
 	}
 
@@ -72,7 +72,7 @@ func TestHistoryCache_GetSeparateIDsLoadIndependently(t *testing.T) {
 	if _, err := c.Get(idB, loader); err != nil {
 		t.Fatalf("Get(B): %v", err)
 	}
-	if n := atomic.LoadInt32(&calls); n != 2 {
+	if n := calls.Load(); n != 2 {
 		t.Errorf("loader called %d times, want 2 (one per ID)", n)
 	}
 }
@@ -81,9 +81,9 @@ func TestHistoryCache_EvictForcesReload(t *testing.T) {
 	c := newHistoryCache()
 	id := types.NewID()
 
-	var calls int32
+	var calls atomic.Int32
 	loader := func() ([]*price.Price, error) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		return []*price.Price{mkPrice(t, id, "2026-04-01", "100.00")}, nil
 	}
 
@@ -94,7 +94,7 @@ func TestHistoryCache_EvictForcesReload(t *testing.T) {
 	if _, err := c.Get(id, loader); err != nil {
 		t.Fatalf("post-Evict Get: %v", err)
 	}
-	if n := atomic.LoadInt32(&calls); n != 2 {
+	if n := calls.Load(); n != 2 {
 		t.Errorf("loader called %d times, want 2 (cache miss after Evict)", n)
 	}
 }
@@ -109,9 +109,9 @@ func TestHistoryCache_ClearEvictsAllEntries(t *testing.T) {
 	idA := types.NewID()
 	idB := types.NewID()
 
-	var calls int32
+	var calls atomic.Int32
 	loader := func() ([]*price.Price, error) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		return []*price.Price{mkPrice(t, idA, "2026-04-01", "100.00")}, nil
 	}
 
@@ -128,7 +128,7 @@ func TestHistoryCache_ClearEvictsAllEntries(t *testing.T) {
 	if _, err := c.Get(idB, loader); err != nil {
 		t.Fatalf("post-Clear Get(B): %v", err)
 	}
-	if n := atomic.LoadInt32(&calls); n != 4 {
+	if n := calls.Load(); n != 4 {
 		t.Errorf("loader called %d times, want 4 (cache miss for both after Clear)", n)
 	}
 }
@@ -138,9 +138,9 @@ func TestHistoryCache_LoaderErrorIsNotCached(t *testing.T) {
 	id := types.NewID()
 
 	wantErr := errors.New("boom")
-	var calls int32
+	var calls atomic.Int32
 	failingLoader := func() ([]*price.Price, error) {
-		atomic.AddInt32(&calls, 1)
+		calls.Add(1)
 		return nil, wantErr
 	}
 
@@ -150,7 +150,7 @@ func TestHistoryCache_LoaderErrorIsNotCached(t *testing.T) {
 	if _, err := c.Get(id, failingLoader); !errors.Is(err, wantErr) {
 		t.Fatalf("second Get error = %v, want %v", err, wantErr)
 	}
-	if n := atomic.LoadInt32(&calls); n != 2 {
+	if n := calls.Load(); n != 2 {
 		t.Errorf("loader called %d times, want 2 (errors must not be cached)", n)
 	}
 
@@ -166,7 +166,7 @@ func TestHistoryCache_LoaderErrorIsNotCached(t *testing.T) {
 	if _, err := c.Get(id, failingLoader); err != nil {
 		t.Fatalf("post-recovery Get: %v", err)
 	}
-	if n := atomic.LoadInt32(&calls); n != 2 {
+	if n := calls.Load(); n != 2 {
 		t.Errorf("failing loader was called after a successful cache fill; calls=%d", n)
 	}
 }

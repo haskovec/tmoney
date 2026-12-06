@@ -22,8 +22,7 @@ func TestService_StartReconciliation_RefusesInvestmentAccounts(t *testing.T) {
 			}
 
 			_, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 1), types.MustNewMoney("100.00"))
-			var invErr *InvestmentAccountError
-			if !errors.As(err, &invErr) {
+			if _, ok := errors.AsType[*InvestmentAccountError](err); !ok {
 				t.Fatalf("StartReconciliation() error = %v, want InvestmentAccountError", err)
 			}
 			if s, err := svc.GetActiveSession(acct.ID); err != nil || s != nil {

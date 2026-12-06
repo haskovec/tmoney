@@ -24,13 +24,13 @@ func registerAppWide(width int) *App {
 		styles:      styles,
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-100"), Status: transaction.StatusUncleared},
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("500"), Status: transaction.StatusUncleared},
+				{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-100"), Status: transaction.StatusUncleared},
+				{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("500"), Status: transaction.StatusUncleared},
 			},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("400")},
 			payeeNames:    make(map[types.ID]string),
@@ -79,8 +79,8 @@ func TestApp_BuildRegisterTable_LargeBalanceNotTruncated(t *testing.T) {
 		height:      30,
 		styles:      styles,
 		register: registerViewState{data: &registerData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Brokerage", Active: true},
-			transactions:  []*transaction.Transaction{{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-10000000"), Status: transaction.StatusUncleared}},
+			account:       &account.Account{ID: accountID, Name: "Brokerage", Active: true},
+			transactions:  []*transaction.Transaction{{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-10000000"), Status: transaction.StatusUncleared}},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("-10000000")},
 			payeeNames:    make(map[types.ID]string),
 			categoryNames: make(map[types.ID]string),
@@ -117,7 +117,7 @@ func TestApp_WindowResize_PreservesPendingSelectionAgainstStaleLedger(t *testing
 	// The real reload arrives with a ledger that DOES contain the saved row.
 	accountID := app.register.data.account.ID
 	app.register.data.transactions = append([]*transaction.Transaction{
-		{BaseModel: types.BaseModel{ID: savedID}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-7"), Status: transaction.StatusUncleared},
+		{ID: savedID, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-7"), Status: transaction.StatusUncleared},
 	}, app.register.data.transactions...)
 	app.Update(registerLoadedMsg{data: app.register.data})
 	if app.register.table.Cursor() != 0 {
@@ -171,7 +171,7 @@ func TestApp_BuildInvestmentRegisterTable_ShowsCashColumn(t *testing.T) {
 		height:      30,
 		styles:      styles,
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Brokerage", Active: true},
+			account:       &account.Account{ID: accountID, Name: "Brokerage", Active: true},
 			securityNames: make(map[types.ID]string),
 			transactions: []*investment.Transaction{
 				invTxn(investment.TransactionTypeDividend, "50"),  // newest: +cash
@@ -207,7 +207,7 @@ func TestApp_BuildInvestmentRegisterTable_HidesCashWhenNarrow(t *testing.T) {
 		height:      30,
 		styles:      styles,
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Brokerage", Active: true},
+			account:       &account.Account{ID: accountID, Name: "Brokerage", Active: true},
 			securityNames: make(map[types.ID]string),
 			transactions: []*investment.Transaction{
 				invTxn(investment.TransactionTypeDeposit, "1000"),

@@ -28,8 +28,7 @@ func assertSchedClosed(t *testing.T, err error) {
 	if err == nil {
 		t.Fatal("expected a ClosedAccountError, got nil")
 	}
-	var cerr *ClosedAccountError
-	if !errors.As(err, &cerr) {
+	if _, ok := errors.AsType[*ClosedAccountError](err); !ok {
 		t.Fatalf("expected *ClosedAccountError, got %T: %v", err, err)
 	}
 }

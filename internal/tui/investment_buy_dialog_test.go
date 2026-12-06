@@ -617,9 +617,9 @@ func TestSubmitBuyDialog_ValidWithPricePerShare(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -659,9 +659,9 @@ func TestSubmitBuyDialog_ValidWithTotal(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -945,9 +945,9 @@ func TestSubmitBuyDialog_WithCommissionAndMemo(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -986,8 +986,8 @@ func TestSubmitBuyDialog_DollarSignInCommission(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}

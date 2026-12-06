@@ -78,7 +78,7 @@ func TestLogTheme_AppendsEntries(t *testing.T) {
 			t.Errorf("line %d = %q, missing [theme] category", i, lines[i])
 		}
 		// Timestamp at start of line must parse as RFC3339.
-		ts := strings.SplitN(lines[i], " ", 2)[0]
+		ts, _, _ := strings.Cut(lines[i], " ")
 		if _, err := time.Parse(time.RFC3339, ts); err != nil {
 			t.Errorf("line %d timestamp %q not RFC3339: %v", i, ts, err)
 		}

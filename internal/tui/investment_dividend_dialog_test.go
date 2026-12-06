@@ -341,9 +341,9 @@ func TestSubmitDividendDialog_Valid(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -379,8 +379,8 @@ func TestSubmitDividendDialog_ValidWithMemo(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -495,8 +495,8 @@ func TestSubmitReinvestDividendDialog_ValidWithPrice(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -536,8 +536,8 @@ func TestSubmitReinvestDividendDialog_ValidWithTotal(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -764,8 +764,8 @@ func TestHandleDividendDialogKey_RoutesToDividendSubmit(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -803,8 +803,8 @@ func TestHandleDividendDialogKey_RoutesToReinvestSubmit(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -841,8 +841,8 @@ func TestSubmitDividendDialog_DollarSignInAmount(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}

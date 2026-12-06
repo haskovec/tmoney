@@ -376,9 +376,9 @@ func TestSubmitSellDialog_ValidWithPricePerShare(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -419,9 +419,9 @@ func TestSubmitSellDialog_ValidWithTotal(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -583,9 +583,9 @@ func TestSubmitSellDialog_WithCommissionAndMemo(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -626,8 +626,8 @@ func TestSubmitSellDialog_DollarSignInCommission(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -690,7 +690,7 @@ func TestSubmitSellDialog_WithLotAllocations(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Name:      "Brokerage",
 				Type:      account.TypeInvestment,
 				TrackLots: true,
@@ -750,7 +750,7 @@ func TestSubmitSellDialog_LotAllocationMismatch(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Name:      "Brokerage",
 				Type:      account.TypeInvestment,
 				TrackLots: true,
@@ -806,7 +806,7 @@ func TestSubmitSellDialog_LotAllocationExceedsAvailable(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Name:      "Brokerage",
 				Type:      account.TypeInvestment,
 				TrackLots: true,
@@ -862,7 +862,7 @@ func TestSubmitSellDialog_InvalidLotAllocation(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Name:      "Brokerage",
 				Type:      account.TypeInvestment,
 				TrackLots: true,
@@ -1077,7 +1077,7 @@ func TestSubmitSellDialog_NewSell_LotTracked_NoRepo_DoesNotPanic(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Name:      "Northwind IRA",
 				Type:      account.TypeInvestment,
 				TrackLots: true,

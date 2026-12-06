@@ -892,7 +892,7 @@ func TestApp_RenderNetWorthReport_TitleRowFitsTheContentWidth(t *testing.T) {
 	}
 
 	var titleLine string
-	for _, line := range strings.Split(app.reports.renderNetWorth(app.styles), "\n") {
+	for line := range strings.SplitSeq(app.reports.renderNetWorth(app.styles), "\n") {
 		if strings.Contains(line, "NET WORTH REPORT") {
 			titleLine = line
 			break

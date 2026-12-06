@@ -87,8 +87,7 @@ func TestRepository_UpdateStatus(t *testing.T) {
 		if err == nil {
 			t.Fatal("UpdateStatus() on missing id should error")
 		}
-		var nf *dberrors.NotFoundError
-		if !errors.As(err, &nf) {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("error = %v, want NotFoundError", err)
 		}
 	})

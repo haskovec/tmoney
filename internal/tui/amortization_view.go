@@ -312,7 +312,7 @@ func (s *amortizationViewState) render(styles widget.Styles, width, height int) 
 	// note wraps a message under the separator. No table follows a message,
 	// so it may take more rows, and a clipped line would lose its end.
 	note := func(style lipgloss.Style, msg string) {
-		for _, row := range strings.Split(ansi.Wrap(msg, contentWidth-2, ""), "\n") {
+		for row := range strings.SplitSeq(ansi.Wrap(msg, contentWidth-2, ""), "\n") {
 			sections = append(sections, style.Render("  "+row))
 		}
 	}

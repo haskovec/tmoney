@@ -119,8 +119,7 @@ func modalFieldsOnApp(t *testing.T) []string {
 	modalT := reflect.TypeFor[Modal]()
 	appT := reflect.TypeFor[App]()
 	var out []string
-	for i := range appT.NumField() {
-		f := appT.Field(i)
+	for f := range appT.Fields() {
 		// A pointer field implements Modal directly; a value-typed surface does
 		// so through its pointer, which is how the registry holds it (&a.sell).
 		if f.Type.Implements(modalT) || reflect.PointerTo(f.Type).Implements(modalT) {

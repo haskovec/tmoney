@@ -336,7 +336,7 @@ func TestTxnSign_MousePickAppliesRule(t *testing.T) {
 func newSignSchedApp(t *testing.T, f signFixture, existing *scheduled.Transaction) *App {
 	t.Helper()
 	a := newModalTestApp()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking",
+	acct := &account.Account{ID: types.NewID(), Name: "Checking",
 		Type: account.TypeChecking, Active: true}
 	data := &scheduledDialogData{
 		mode:     scheduledDialogModeNew,
@@ -394,7 +394,7 @@ func TestSchedSign_TypedAmountTakesRule(t *testing.T) {
 func TestSchedSign_EditVariableBillOpensEmpty(t *testing.T) {
 	f := newSignFixture()
 	st := &scheduled.Transaction{
-		BaseModel:  types.BaseModel{ID: types.NewID()},
+		ID:         types.NewID(),
 		Frequency:  scheduled.FrequencyMonthly,
 		Interval:   1,
 		StartDate:  types.Today(),
@@ -479,7 +479,7 @@ func newSignPreview(f signFixture, template *scheduled.Transaction) *SchedulePre
 
 func signTemplate(catID types.ID, amount string) *scheduled.Transaction {
 	st := &scheduled.Transaction{
-		BaseModel:  types.BaseModel{ID: types.NewID()},
+		ID:         types.NewID(),
 		AccountID:  types.NewID(),
 		Frequency:  scheduled.FrequencyMonthly,
 		Interval:   1,

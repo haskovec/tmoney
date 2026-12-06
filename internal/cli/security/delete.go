@@ -63,8 +63,7 @@ func runSecurityDelete(opts *securityDeleteOptions, w io.Writer) error {
 	}
 
 	if err := svc.Security.Delete(sec.ID); err != nil {
-		var depErr *securitydom.HasDependentsError
-		if errors.As(err, &depErr) {
+		if depErr, ok := errors.AsType[*securitydom.HasDependentsError](err); ok {
 			hint := sec.Ticker
 			if hint == "" && sec.ISIN != "" {
 				hint = "--isin " + sec.ISIN

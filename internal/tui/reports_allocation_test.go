@@ -23,8 +23,8 @@ import (
 func testHolding(label, name, value string, ofClass, ofTotal float64) report.ClassHolding {
 	m := types.MustNewMoney
 	return report.ClassHolding{
-		HoldingRow: report.HoldingRow{SecurityID: types.NewID(), Label: label, Name: name, Value: m(value),
-			Accounts: []report.HoldingAccount{{AccountID: types.NewID(), Name: "Maple Invest Brokerage", Value: m(value), Percent: 100}}},
+		SecurityID: types.NewID(), Label: label, Name: name, Value: m(value),
+		Accounts:       []report.HoldingAccount{{AccountID: types.NewID(), Name: "Maple Invest Brokerage", Value: m(value), Percent: 100}},
 		PercentOfClass: ofClass, PercentOfTotal: ofTotal,
 	}
 }
@@ -34,9 +34,9 @@ func testHolding(label, name, value string, ofClass, ofTotal float64) report.Cla
 // Unclassified (MYST).
 func allocationTestSection(currency string) report.AllocationSection {
 	m := types.MustNewMoney
-	cash := report.ClassHolding{HoldingRow: report.HoldingRow{SecurityID: types.NilID, Cash: true, Label: "Cash",
+	cash := report.ClassHolding{SecurityID: types.NilID, Cash: true, Label: "Cash",
 		Name: "Uninvested cash", Value: m("1000.00"), AssetClass: security.AssetClassCash,
-		Accounts: []report.HoldingAccount{{AccountID: types.NewID(), Name: "Maple Invest Brokerage", Value: m("1000.00"), Percent: 100}}},
+		Accounts:       []report.HoldingAccount{{AccountID: types.NewID(), Name: "Maple Invest Brokerage", Value: m("1000.00"), Percent: 100}},
 		PercentOfClass: 100, PercentOfTotal: 10}
 	return report.AllocationSection{
 		Currency: currency, Value: m("10000.00"), Available: true,
@@ -172,8 +172,8 @@ func TestRenderAllocation_LightColors(t *testing.T) {
 	}
 	for line := range strings.Lines(view) {
 		if strings.Contains(line, light) && strings.Contains(widget.StripAnsi(line), "Large Cap Stock") {
-			name := strings.Index(line, "Large Cap Stock")
-			if strings.LastIndex(line[:name], light) > strings.LastIndex(line[:name], "\x1b[m") {
+			before, _, _ := strings.Cut(line, "Large Cap Stock")
+			if strings.LastIndex(before, light) > strings.LastIndex(before, "\x1b[m") {
 				t.Errorf("the class name is in the class color: %q", line)
 			}
 		}

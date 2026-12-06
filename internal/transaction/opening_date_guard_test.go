@@ -23,8 +23,7 @@ func TestTransactionService_Create_RejectsDateBeforeOpening(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected Create to reject a date before the account's opening date")
 	}
-	var derr *account.DateBeforeOpeningError
-	if !errors.As(err, &derr) {
+	if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
 		t.Fatalf("expected *account.DateBeforeOpeningError, got %T: %v", err, err)
 	}
 

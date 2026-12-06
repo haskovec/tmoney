@@ -11,10 +11,10 @@ import (
 // txn is a tiny helper to build a regular transaction with an amount and status.
 func regTxn(amount string, status transaction.Status) *transaction.Transaction {
 	return &transaction.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
-		Date:      types.Today(),
-		Amount:    types.MustNewMoney(amount),
-		Status:    status,
+		ID:     types.NewID(),
+		Date:   types.Today(),
+		Amount: types.MustNewMoney(amount),
+		Status: status,
 	}
 }
 
@@ -94,7 +94,7 @@ func TestRunningBalances_Empty(t *testing.T) {
 // invTxn builds an investment transaction of a type with a total amount.
 func invTxn(typ investment.TransactionType, total string) *investment.Transaction {
 	return &investment.Transaction{
-		BaseModel:   types.BaseModel{ID: types.NewID()},
+		ID:          types.NewID(),
 		Date:        types.Today(),
 		Type:        typ,
 		TotalAmount: types.MustNewMoney(total),

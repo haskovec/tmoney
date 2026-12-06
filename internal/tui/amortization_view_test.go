@@ -286,7 +286,7 @@ func TestAmortizationView_FiguresStayWhole(t *testing.T) {
 		env.app.width = width
 		env.app.styles.Resize(width, env.app.height)
 		frame := widget.StripAnsi(env.app.viewContent())
-		for _, line := range strings.Split(frame, "\n") {
+		for line := range strings.SplitSeq(frame, "\n") {
 			if (strings.Contains(line, "Balance:") || strings.Contains(line, "Payoff:")) && strings.Contains(line, "…") {
 				t.Errorf("width %d: a stats line was cut: %q", width, line)
 			}

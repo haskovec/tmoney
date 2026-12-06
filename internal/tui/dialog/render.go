@@ -434,7 +434,7 @@ func OneLine(s string) string {
 func WrapRows(text string, width int) []string {
 	width = max(width, 1)
 	var rows []string
-	for _, para := range strings.Split(plainText.Replace(text), "\n") {
+	for para := range strings.SplitSeq(plainText.Replace(text), "\n") {
 		if lipgloss.Width(para) <= width {
 			rows = append(rows, para)
 			continue
@@ -450,7 +450,7 @@ func WrapRows(text string, width int) []string {
 			rows = append(rows, indent+line)
 			line = ""
 		}
-		for _, word := range strings.Fields(body) {
+		for word := range strings.FieldsSeq(body) {
 			for lipgloss.Width(word) > room {
 				if line != "" {
 					flush()

@@ -34,8 +34,7 @@ func TestValidateTransferCategory(t *testing.T) {
 		if err == nil {
 			t.Fatal("system Transfer category should be rejected")
 		}
-		var sysErr *SystemCategoryTransferError
-		if !errors.As(err, &sysErr) {
+		if _, ok := errors.AsType[*SystemCategoryTransferError](err); !ok {
 			t.Errorf("expected *SystemCategoryTransferError, got %T (%v)", err, err)
 		}
 	})

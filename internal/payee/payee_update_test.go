@@ -116,8 +116,7 @@ func TestService_SetDefaultCategory_InvalidCategoryPreservesPayee(t *testing.T) 
 	if err == nil {
 		t.Fatal("SetDefaultCategory() expected error for nonexistent category")
 	}
-	var nf *dberrors.NotFoundError
-	if !errors.As(err, &nf) {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("expected NotFoundError, got %T: %v", err, err)
 	}
 
@@ -139,8 +138,7 @@ func TestRepository_Create_RejectsNonexistentDefaultCategory(t *testing.T) {
 	if err == nil {
 		t.Fatal("Create() expected error for nonexistent default_category_id")
 	}
-	var nf *dberrors.NotFoundError
-	if !errors.As(err, &nf) {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("expected NotFoundError, got %T: %v", err, err)
 	}
 }

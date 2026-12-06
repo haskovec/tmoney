@@ -227,8 +227,7 @@ func TestService_Create_TransferSystemCategoryRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("Create with a system transfer category should be rejected")
 	}
-	var sysErr *transaction.SystemCategoryTransferError
-	if !errors.As(err, &sysErr) {
+	if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](err); !ok {
 		t.Errorf("error = %v, want *transaction.SystemCategoryTransferError", err)
 	}
 }
@@ -254,8 +253,7 @@ func TestService_Update_TransferSystemCategoryRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("Update to a system transfer category should be rejected")
 	}
-	var sysErr *transaction.SystemCategoryTransferError
-	if !errors.As(err, &sysErr) {
+	if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](err); !ok {
 		t.Errorf("error = %v, want *transaction.SystemCategoryTransferError", err)
 	}
 

@@ -71,10 +71,10 @@ func newFilterTestApp(t *testing.T, width int) (*App, filterTestIDs) {
 		statusbar:   widget.NewStatusBar(),
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: ids.account},
-				Name:      "Acme 401k",
-				Type:      account.TypeInvestment,
-				Active:    true,
+				ID:     ids.account,
+				Name:   "Acme 401k",
+				Type:   account.TypeInvestment,
+				Active: true,
 			},
 			transactions: txns,
 			securityNames: map[types.ID]string{

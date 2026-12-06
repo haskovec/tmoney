@@ -55,13 +55,13 @@ func resumeReports(t *testing.T, out string) []resumeReport {
 			t.Fatalf("OSC 7577 report with a wrong mac: %q", body)
 		}
 		var r resumeReport
-		for _, kv := range strings.Split(signed, ":") {
+		for kv := range strings.SplitSeq(signed, ":") {
 			k, v, _ := strings.Cut(kv, "=")
 			switch k {
 			case "clear":
 				r.clear = v == "1"
 			case "argv":
-				for _, enc := range strings.Split(v, ",") {
+				for enc := range strings.SplitSeq(v, ",") {
 					arg, err := base64.StdEncoding.DecodeString(enc)
 					if err != nil {
 						t.Fatalf("OSC 7577 argv element %q: %v", enc, err)

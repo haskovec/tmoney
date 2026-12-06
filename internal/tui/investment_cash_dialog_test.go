@@ -166,9 +166,9 @@ func TestSubmitCashOperationDialog_ValidationErrors(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -206,8 +206,8 @@ func TestSubmitCashOperationDialog_InvalidAmount(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -237,9 +237,9 @@ func TestSubmitCashOperationDialog_ValidDeposit(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Brokerage",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Brokerage",
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -268,8 +268,8 @@ func TestSubmitCashOperationDialog_ValidWithMemo(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -299,8 +299,8 @@ func TestSubmitCashOperationDialog_DollarSignInAmount(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -329,8 +329,8 @@ func TestSubmitCashOperationDialog_ValidInterest(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -466,8 +466,8 @@ func TestCashOperationType_AllTypes(t *testing.T) {
 
 			investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 				account: &account.Account{
-					BaseModel: types.BaseModel{ID: acctID},
-					Type:      account.TypeInvestment,
+					ID:   acctID,
+					Type: account.TypeInvestment,
 				},
 			}},
 		}

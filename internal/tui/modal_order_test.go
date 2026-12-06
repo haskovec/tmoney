@@ -46,11 +46,11 @@ func visibleDialog(title string) *dialog.Dialog {
 // build a wizard or dialog to a single line now that the state lives in one
 // struct.
 func newLoanSurface(d *dialog.Dialog, st *loanWizardData) loanSurface {
-	return loanSurface{modalSurface: modalSurface{dlg: d}, state: st}
+	return loanSurface{dlg: d, state: st}
 }
 
 func newImportSurface(d *dialog.Dialog) importSurface {
-	return importSurface{modalSurface: modalSurface{dlg: d}, state: &importDialogState{}}
+	return importSurface{dlg: d, state: &importDialogState{}}
 }
 
 func firstOf[T any, U any](t T, _ U) T { return t }

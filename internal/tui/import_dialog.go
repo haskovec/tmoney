@@ -269,8 +269,8 @@ func (s *importSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() 
 func (s *importSurface) showOptions(accounts []*account.Account, defaultAccountID types.ID) {
 	d, ids := buildImportOptionsDialog(accounts, defaultAccountID)
 	*s = importSurface{
-		modalSurface: modalSurface{dlg: d},
-		state:        &importDialogState{step: importStepOptions, accountIDs: ids},
+		dlg:   d,
+		state: &importDialogState{step: importStepOptions, accountIDs: ids},
 	}
 }
 
@@ -280,8 +280,8 @@ func (s *importSurface) showSourcePicker(state *importDialogState, sources []str
 	state.step = importStepSourcePicker
 	state.sourceOptions = sources
 	*s = importSurface{
-		modalSurface: modalSurface{dlg: buildImportSourcePickerDialog(sources, state.accountName)},
-		state:        state,
+		dlg:   buildImportSourcePickerDialog(sources, state.accountName),
+		state: state,
 	}
 }
 
@@ -290,8 +290,8 @@ func (s *importSurface) showConfirm(state *importDialogState, result *imexport.I
 	state.preview = result
 	state.step = importStepConfirm
 	*s = importSurface{
-		modalSurface: modalSurface{dlg: buildImportConfirmDialog(state)},
-		state:        state,
+		dlg:   buildImportConfirmDialog(state),
+		state: state,
 	}
 }
 

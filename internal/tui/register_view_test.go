@@ -46,13 +46,13 @@ func TestApp_RenderRegister_WithData(t *testing.T) {
 		register: registerViewState{
 			data: &registerData{
 				account: &account.Account{
-					BaseModel: types.BaseModel{ID: accountID},
-					Name:      "Checking",
-					Active:    true,
+					ID:     accountID,
+					Name:   "Checking",
+					Active: true,
 				},
 				transactions: []*transaction.Transaction{
 					{
-						BaseModel:  types.BaseModel{ID: types.NewID()},
+						ID:         types.NewID(),
 						AccountID:  accountID,
 						Date:       types.Today(),
 						Amount:     types.MustNewMoney("-125.43"),
@@ -61,7 +61,7 @@ func TestApp_RenderRegister_WithData(t *testing.T) {
 						CategoryID: types.NullableID{ID: categoryID, Valid: true},
 					},
 					{
-						BaseModel: types.BaseModel{ID: types.NewID()},
+						ID:        types.NewID(),
 						AccountID: accountID,
 						Date:      types.Today(),
 						Amount:    types.MustNewMoney("2500.00"),
@@ -118,9 +118,9 @@ func TestApp_RenderRegister_EmptyTransactions(t *testing.T) {
 		styles:      styles,
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Savings",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Savings",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.ZeroMoney},
@@ -154,9 +154,9 @@ func TestApp_RenderRegister_NegativeBalance(t *testing.T) {
 		styles:      styles,
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Credit Card",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Credit Card",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("-1500.00")},
@@ -189,13 +189,13 @@ func TestApp_RenderRegister_TransferDisplay(t *testing.T) {
 		styles:      styles,
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel:         types.BaseModel{ID: types.NewID()},
+					ID:                types.NewID(),
 					AccountID:         accountID,
 					Date:              types.Today(),
 					Amount:            types.MustNewMoney("-500.00"),
@@ -235,14 +235,14 @@ func TestApp_HandleRegisterKeys_TableNavigation(t *testing.T) {
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-10"), Status: transaction.StatusUncleared},
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-20"), Status: transaction.StatusUncleared},
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-30"), Status: transaction.StatusUncleared},
+				{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-10"), Status: transaction.StatusUncleared},
+				{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-20"), Status: transaction.StatusUncleared},
+				{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-30"), Status: transaction.StatusUncleared},
 			},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("100")},
 			payeeNames:    make(map[types.ID]string),
@@ -293,9 +293,9 @@ func TestApp_HandleRegisterKeys_RKeyOpensReconciliation(t *testing.T) {
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			payeeNames:    make(map[types.ID]string),
 			categoryNames: make(map[types.ID]string),
@@ -330,9 +330,9 @@ func TestApp_HandleRegisterKeys_TabFocus(t *testing.T) {
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.ZeroMoney},
@@ -381,13 +381,13 @@ func TestApp_Update_RegisterLoaded(t *testing.T) {
 	accountID := types.NewID()
 	data := &registerData{
 		account: &account.Account{
-			BaseModel: types.BaseModel{ID: accountID},
-			Name:      "Checking",
-			Active:    true,
+			ID:     accountID,
+			Name:   "Checking",
+			Active: true,
 		},
 		transactions: []*transaction.Transaction{
 			{
-				BaseModel: types.BaseModel{ID: types.NewID()},
+				ID:        types.NewID(),
 				AccountID: accountID,
 				Date:      types.Today(),
 				Amount:    types.MustNewMoney("-50"),
@@ -430,13 +430,13 @@ func TestApp_BuildRegisterTable_RowContent(t *testing.T) {
 		styles: widget.NewStyles(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel:  types.BaseModel{ID: types.NewID()},
+					ID:         types.NewID(),
 					AccountID:  accountID,
 					Date:       types.Today(),
 					Amount:     types.MustNewMoney("-42.50"),
@@ -489,15 +489,15 @@ func TestApp_RegisterReload_SelectsPendingByID(t *testing.T) {
 	// then an older one. The new entry is at index 1, not the top.
 	newID := types.NewID()
 	txns := []*transaction.Transaction{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.NewDate(2024, 3, 10), Amount: types.MustNewMoney("-10")},
-		{BaseModel: types.BaseModel{ID: newID}, AccountID: accountID, Date: types.NewDate(2024, 2, 5), Amount: types.MustNewMoney("-20")},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.NewDate(2024, 1, 1), Amount: types.MustNewMoney("-30")},
+		{ID: types.NewID(), AccountID: accountID, Date: types.NewDate(2024, 3, 10), Amount: types.MustNewMoney("-10")},
+		{ID: newID, AccountID: accountID, Date: types.NewDate(2024, 2, 5), Amount: types.MustNewMoney("-20")},
+		{ID: types.NewID(), AccountID: accountID, Date: types.NewDate(2024, 1, 1), Amount: types.MustNewMoney("-30")},
 	}
 
 	app := &App{
 		styles: widget.NewStyles(),
 		register: registerViewState{data: &registerData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true},
+			account:       &account.Account{ID: accountID, Name: "Checking", Active: true},
 			transactions:  txns,
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("0")},
 			payeeNames:    make(map[types.ID]string),
@@ -523,15 +523,15 @@ func TestApp_RegisterReload_SelectsPendingByID(t *testing.T) {
 func TestApp_BuildRegisterTable_NoPendingLeavesCursor(t *testing.T) {
 	accountID := types.NewID()
 	txns := []*transaction.Transaction{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.NewDate(2024, 3, 10), Amount: types.MustNewMoney("-10")},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.NewDate(2024, 2, 5), Amount: types.MustNewMoney("-20")},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.NewDate(2024, 1, 1), Amount: types.MustNewMoney("-30")},
+		{ID: types.NewID(), AccountID: accountID, Date: types.NewDate(2024, 3, 10), Amount: types.MustNewMoney("-10")},
+		{ID: types.NewID(), AccountID: accountID, Date: types.NewDate(2024, 2, 5), Amount: types.MustNewMoney("-20")},
+		{ID: types.NewID(), AccountID: accountID, Date: types.NewDate(2024, 1, 1), Amount: types.MustNewMoney("-30")},
 	}
 
 	app := &App{
 		styles: widget.NewStyles(),
 		register: registerViewState{data: &registerData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true},
+			account:       &account.Account{ID: accountID, Name: "Checking", Active: true},
 			transactions:  txns,
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("0")},
 			payeeNames:    make(map[types.ID]string),
@@ -562,7 +562,7 @@ func TestApp_Update_TransactionDialogSaved_SetsPendingSelectID(t *testing.T) {
 		sidebar:     sidebar.New(),
 	}
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	savedID := types.NewID()
@@ -592,10 +592,10 @@ func TestApp_BuildRegisterTable_StatusIndicators(t *testing.T) {
 			app := &App{
 				styles: widget.NewStyles(),
 				register: registerViewState{data: &registerData{
-					account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+					account: &account.Account{ID: accountID, Name: "Test", Active: true},
 					transactions: []*transaction.Transaction{
 						{
-							BaseModel: types.BaseModel{ID: types.NewID()},
+							ID:        types.NewID(),
 							AccountID: accountID,
 							Date:      types.Today(),
 							Amount:    types.MustNewMoney("-10"),
@@ -631,9 +631,9 @@ func TestApp_RenderRegister_LongAccountName(t *testing.T) {
 		styles:      styles,
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "My Super Duper Extremely Long Savings Account Name That Overflows",
-				Active:    true,
+				ID:     accountID,
+				Name:   "My Super Duper Extremely Long Savings Account Name That Overflows",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.MustNewMoney("100.00")},
@@ -674,9 +674,9 @@ func TestApp_RenderRegister_EmptyShowsHint(t *testing.T) {
 		styles:      styles,
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.ZeroMoney},
@@ -702,10 +702,10 @@ func TestApp_BuildRegisterTable_VoidStatusIndicator(t *testing.T) {
 	app := &App{
 		styles: widget.NewStyles(),
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.ZeroMoney,
@@ -732,24 +732,24 @@ func TestApp_BuildRegisterTable_VoidRowStyling(t *testing.T) {
 	app := &App{
 		styles: widget.NewStyles(),
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-50"),
 					Status:    transaction.StatusCleared,
 				},
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.ZeroMoney,
 					Status:    transaction.StatusVoid,
 				},
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-25"),
@@ -798,10 +798,10 @@ func TestApp_BuildRegisterTable_AllFourStatusIndicators(t *testing.T) {
 			app := &App{
 				styles: widget.NewStyles(),
 				register: registerViewState{data: &registerData{
-					account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+					account: &account.Account{ID: accountID, Name: "Test", Active: true},
 					transactions: []*transaction.Transaction{
 						{
-							BaseModel: types.BaseModel{ID: types.NewID()},
+							ID:        types.NewID(),
 							AccountID: accountID,
 							Date:      types.Today(),
 							Amount:    types.MustNewMoney("-10"),
@@ -836,10 +836,10 @@ func TestApp_ToggleTransactionStatus_VoidBlocked(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.ZeroMoney,
@@ -883,10 +883,10 @@ func TestApp_ToggleTransactionStatus_ReconciledBlocked(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-10"),
@@ -928,10 +928,10 @@ func TestApp_ShowVoidConfirmation_AlreadyVoid(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.ZeroMoney,
@@ -979,10 +979,10 @@ func TestApp_ShowVoidConfirmation_ReconciledBlocked(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-50"),
@@ -1024,10 +1024,10 @@ func TestApp_ShowVoidConfirmation_ShowsDialog(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-50"),
@@ -1072,10 +1072,10 @@ func TestApp_ShowVoidConfirmation_TransferMessage(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel:         types.BaseModel{ID: types.NewID()},
+					ID:                types.NewID(),
 					AccountID:         accountID,
 					TransferID:        types.NullableID{ID: transferPairID, Valid: true},
 					TransferAccountID: types.NullableID{ID: transferAccountID, Valid: true},
@@ -1119,10 +1119,10 @@ func TestApp_VoidKey_InRegisterView(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-25"),
@@ -1164,13 +1164,13 @@ func TestApp_RegisterFrozenOnClosedAccount(t *testing.T) {
 		},
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel:  types.BaseModel{ID: accountID},
+				ID:         accountID,
 				Name:       "Old Checking",
 				Active:     false,
 				ClosedDate: types.NullableDate{Date: types.MustParseDate("2024-03-14"), Valid: true},
 			},
 			transactions: []*transaction.Transaction{
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-25"), Status: transaction.StatusUncleared},
+				{ID: types.NewID(), AccountID: accountID, Date: types.Today(), Amount: types.MustNewMoney("-25"), Status: transaction.StatusUncleared},
 			},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.ZeroMoney},
 			payeeNames:    make(map[types.ID]string),
@@ -1251,10 +1251,10 @@ func TestApp_ShowDeleteConfirmation_AlreadyVoid(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.ZeroMoney,
@@ -1299,10 +1299,10 @@ func TestApp_ShowDeleteConfirmation_ReconciledBlocked(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-50"),
@@ -1347,10 +1347,10 @@ func TestApp_ShowDeleteConfirmation_ShowsDialog(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-50"),
@@ -1395,10 +1395,10 @@ func TestApp_ShowDeleteConfirmation_TransferMessage(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel:         types.BaseModel{ID: types.NewID()},
+					ID:                types.NewID(),
 					AccountID:         accountID,
 					TransferID:        types.NullableID{ID: transferPairID, Valid: true},
 					TransferAccountID: types.NullableID{ID: transferAccountID, Valid: true},
@@ -1446,10 +1446,10 @@ func TestApp_DeleteKey_InRegisterView(t *testing.T) {
 			Transaction: &transaction.Service{},
 		},
 		register: registerViewState{data: &registerData{
-			account: &account.Account{BaseModel: types.BaseModel{ID: accountID}, Name: "Test", Active: true},
+			account: &account.Account{ID: accountID, Name: "Test", Active: true},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-25"),

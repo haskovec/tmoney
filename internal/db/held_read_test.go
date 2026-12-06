@@ -353,8 +353,7 @@ func TestReopenNeverCreatesAMissingFile(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = database.Close() })
 		err = database.WithFileClosed(func(p string) error { away(t, p); return nil })
-		var notFound *FileNotFoundError
-		if !errors.As(err, &notFound) {
+		if _, ok := errors.AsType[*FileNotFoundError](err); !ok {
 			t.Errorf("WithFileClosed() = %v, want a FileNotFoundError from the reopen", err)
 		}
 		if _, err := os.Stat(database.Path()); !errors.Is(err, os.ErrNotExist) {

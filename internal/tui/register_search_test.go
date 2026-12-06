@@ -27,7 +27,7 @@ func newRegisterSearchApp(t *testing.T) (*App, searchRows) {
 	acctID := types.NewID()
 	row := func(day int, amount string) *transaction.Transaction {
 		return &transaction.Transaction{
-			BaseModel: types.BaseModel{ID: types.NewID()},
+			ID:        types.NewID(),
 			AccountID: acctID,
 			Date:      types.NewDate(2026, time.March, day),
 			Amount:    types.MustNewMoney(amount),
@@ -74,7 +74,7 @@ func newRegisterSearchApp(t *testing.T) (*App, searchRows) {
 		// is never called.
 		services: app.Services{Transaction: &transaction.Service{}},
 		register: registerViewState{data: &registerData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Checking", Type: account.TypeChecking, Active: true},
+			account:       &account.Account{ID: acctID, Name: "Checking", Type: account.TypeChecking, Active: true},
 			transactions:  []*transaction.Transaction{r.grocer, r.salary, r.rent, r.coffee},
 			balance:       &account.Balance{AccountID: acctID, CurrentBalance: types.ZeroMoney},
 			payeeNames:    names,

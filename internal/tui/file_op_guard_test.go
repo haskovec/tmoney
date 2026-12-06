@@ -470,11 +470,11 @@ func askLedgerMove(t *testing.T, a *App) (tea.Cmd, *account.Account) {
 		t.Fatal(err)
 	}
 	a.acct = acctSurface{
-		modalSurface: modalSurface{dlg: func() *dialog.Dialog {
+		dlg: func() *dialog.Dialog {
 			d := buildEditAccountDialog(acct)
 			d.Fields()[acctFieldType].SelectedIndex = accountTypeToIndex(account.TypeHSA)
 			return d
-		}()},
+		}(),
 		data: &accountDialogData{mode: accountDialogModeEdit, account: acct},
 	}
 	a.submitAccountDialog()

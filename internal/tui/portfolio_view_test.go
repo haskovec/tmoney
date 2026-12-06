@@ -923,9 +923,9 @@ func TestPortfolioViewToggle_PortfolioToRegister(t *testing.T) {
 		portfolio: portfolioViewState{
 			data: &portfolioViewData{
 				account: &account.Account{
-					BaseModel: types.BaseModel{ID: acctID},
-					Name:      "Brokerage",
-					Type:      account.TypeInvestment,
+					ID:   acctID,
+					Name: "Brokerage",
+					Type: account.TypeInvestment,
 				},
 			},
 			mode:          portfolioViewHoldings,
@@ -961,7 +961,7 @@ func TestPortfolioKeys_LotDrillDown(t *testing.T) {
 		portfolio: portfolioViewState{
 			data: &portfolioViewData{
 				account: &account.Account{
-					BaseModel: types.BaseModel{ID: acctID},
+					ID:        acctID,
 					Name:      "Brokerage",
 					Type:      account.TypeInvestment,
 					TrackLots: true,
@@ -1019,7 +1019,7 @@ func TestPortfolioKeys_LotDrillDown_NonLotTracking(t *testing.T) {
 		portfolio: portfolioViewState{
 			data: &portfolioViewData{
 				account: &account.Account{
-					BaseModel: types.BaseModel{ID: acctID},
+					ID:        acctID,
 					Name:      "Brokerage",
 					Type:      account.TypeInvestment,
 					TrackLots: false,
@@ -1105,9 +1105,9 @@ func TestPortfolioKeys_EscapeFromHoldings(t *testing.T) {
 		portfolio: portfolioViewState{
 			data: &portfolioViewData{
 				account: &account.Account{
-					BaseModel: types.BaseModel{ID: acctID},
-					Name:      "Brokerage",
-					Type:      account.TypeInvestment,
+					ID:   acctID,
+					Name: "Brokerage",
+					Type: account.TypeInvestment,
 				},
 			},
 			mode:          portfolioViewHoldings,
@@ -1442,7 +1442,7 @@ func TestPortfolioSummary_FitsThePane(t *testing.T) {
 		}
 	}
 
-	line1 := strings.Split(app.portfolio.renderSummary(app.styles, 120), "\n")[0]
+	line1, _, _ := strings.Cut(app.portfolio.renderSummary(app.styles, 120), "\n")
 	if strings.Contains(line1, "Cost Basis:") || !strings.Contains(line1, "Gain/Loss:") || !strings.Contains(line1, "G/L %:") {
 		t.Errorf("content width 120: line 1 = %q, want Cost Basis left out first", widget.StripAnsi(line1))
 	}

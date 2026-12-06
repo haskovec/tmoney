@@ -22,8 +22,7 @@ func TestServices_ExportsNoRepository(t *testing.T) {
 	if st.NumField() == 0 {
 		t.Fatal("Services has no fields, so this check proves nothing")
 	}
-	for i := range st.NumField() {
-		f := st.Field(i)
+	for f := range st.Fields() {
 		typ := f.Type
 		if typ.Kind() == reflect.Pointer {
 			typ = typ.Elem()

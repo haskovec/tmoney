@@ -106,8 +106,7 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w io.Writer) err
 	for _, acct := range targets {
 		res, err := svc.Investment.EnableLots(acct.ID, method, opts.confirm)
 		if err != nil {
-			var blocked *investmentdom.BackfillBlockedError
-			if errors.As(err, &blocked) {
+			if blocked, ok := errors.AsType[*investmentdom.BackfillBlockedError](err); ok {
 				printEnableLotsBlocked(w, svc, blocked)
 				if opts.account != "" {
 					return err

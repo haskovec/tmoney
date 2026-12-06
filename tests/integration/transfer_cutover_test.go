@@ -97,8 +97,7 @@ func TestCutover_InvestmentServiceStillRefusesCashTransferLeg(t *testing.T) {
 	}
 
 	err = svc.Investment.DeleteTransaction(res.From.RowID)
-	var target *investment.IsCashTransferLegError
-	if !errors.As(err, &target) {
+	if _, ok := errors.AsType[*investment.IsCashTransferLegError](err); !ok {
 		t.Fatalf("DeleteTransaction(cash transfer leg) = %T (%v), want *investment.IsCashTransferLegError", err, err)
 	}
 }
@@ -175,8 +174,7 @@ func TestCutover_CLIVoid_InvestmentInvolvingIsNamed(t *testing.T) {
 		t.Fatalf("Resolve: %v", err)
 	}
 	_, err = svc.Transfer.Void(resolved.TransferID)
-	var target *transfer.VoidNotSupportedError
-	if !errors.As(err, &target) {
+	if _, ok := errors.AsType[*transfer.VoidNotSupportedError](err); !ok {
 		t.Fatalf("Void(inv-involving) = %T (%v), want *transfer.VoidNotSupportedError", err, err)
 	}
 }

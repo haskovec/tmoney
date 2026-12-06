@@ -64,8 +64,7 @@ func lookupCategory(svc *app.Services, name string, parentID *types.ID, path str
 	if err == nil {
 		return cat, nil
 	}
-	var notFound *dberrors.NotFoundError
-	if errors.As(err, &notFound) {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 		return nil, fmt.Errorf("category %q not found", path)
 	}
 	return nil, fmt.Errorf("failed to look up category %q: %w", path, err)

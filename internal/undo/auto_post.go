@@ -2,6 +2,7 @@ package undo
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -61,14 +62,13 @@ func (c *AutoPostCommand) Undo() error {
 	// transaction.Service as before. Doing transfers leg-at-a-time here is not a
 	// stylistic choice: transaction.Service.Delete refuses a transfer leg, so the
 	// old code failed outright on any auto-posted transfer.
-	for i := len(c.summary.Results) - 1; i >= 0; i-- {
-		result := c.summary.Results[i]
+	for _, result := range slices.Backward(c.summary.Results) {
 
-		for j := len(result.TransferIDs) - 1; j >= 0; j-- {
+		for _, transferID := range slices.Backward(result.TransferIDs) {
 			if c.transferSvc == nil {
 				return fmt.Errorf("cannot undo an auto-posted transfer: no transfer service")
 			}
-			if _, err := c.transferSvc.Delete(result.TransferIDs[j]); err != nil {
+			if _, err := c.transferSvc.Delete(transferID); err != nil {
 				return fmt.Errorf("failed to delete auto-posted transfer: %w", err)
 			}
 		}
@@ -79,8 +79,8 @@ func (c *AutoPostCommand) Undo() error {
 		if len(result.TransferIDs) > 0 {
 			continue
 		}
-		for j := len(result.Transactions) - 1; j >= 0; j-- {
-			if err := c.txnSvc.Delete(result.Transactions[j].ID); err != nil {
+		for _, txn := range slices.Backward(result.Transactions) {
+			if err := c.txnSvc.Delete(txn.ID); err != nil {
 				return fmt.Errorf("failed to delete auto-posted transaction: %w", err)
 			}
 		}

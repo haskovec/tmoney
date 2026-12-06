@@ -112,8 +112,7 @@ func TestReplaceWithTransfer_FailedGuardKeepsRow(t *testing.T) {
 		Date:          testDate(),
 		Amount:        types.ZeroMoney,
 	})
-	var amountErr *InvalidAmountError
-	if !errors.As(err, &amountErr) {
+	if _, ok := errors.AsType[*InvalidAmountError](err); !ok {
 		t.Fatalf("err = %v, want InvalidAmountError", err)
 	}
 	row, err := h.invRepo.GetByID(wd.ID)

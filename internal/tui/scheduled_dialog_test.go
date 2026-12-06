@@ -485,7 +485,7 @@ func TestApp_Update_ScheduledDialogDataMsg_New(t *testing.T) {
 
 	data := &scheduledDialogData{
 		mode:     scheduledDialogModeNew,
-		accounts: []*account.Account{{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking"}},
+		accounts: []*account.Account{{ID: types.NewID(), Name: "Checking"}},
 		payees:   []*payee.Payee{},
 	}
 
@@ -530,8 +530,8 @@ func TestApp_Update_ScheduledDialogDataMsg_Edit(t *testing.T) {
 	data := &scheduledDialogData{
 		mode:      scheduledDialogModeEdit,
 		scheduled: st,
-		accounts:  []*account.Account{{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking"}},
-		payees:    []*payee.Payee{{BaseModel: types.BaseModel{ID: payeeID}, Name: "Test Payee"}},
+		accounts:  []*account.Account{{ID: accountID, Name: "Checking"}},
+		payees:    []*payee.Payee{{ID: payeeID, Name: "Test Payee"}},
 	}
 
 	msg := scheduledDialogDataMsg{data: data}
@@ -562,8 +562,8 @@ func TestScheduledDialog_ClickSave_DropsValueAdjustmentForNonAsset(t *testing.T)
 	if _, err := catSvc.EnsureValueAdjustmentCategory(); err != nil {
 		t.Fatalf("EnsureValueAdjustmentCategory: %v", err)
 	}
-	house := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "House", Type: account.TypeAsset, Active: true}
-	checking := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking", Type: account.TypeChecking, Active: true}
+	house := &account.Account{ID: types.NewID(), Name: "House", Type: account.TypeAsset, Active: true}
+	checking := &account.Account{ID: types.NewID(), Name: "Checking", Type: account.TypeChecking, Active: true}
 
 	app := &App{
 		currentView: ViewScheduled,
@@ -1664,7 +1664,7 @@ func TestScheduledDialog_SplitToggle_OpensMultiLineEditor(t *testing.T) {
 			data: &scheduledDialogData{
 				mode: scheduledDialogModeNew,
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+					{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 				},
 			},
 			accountIDs:  []types.ID{accountID},
@@ -1884,8 +1884,8 @@ func TestScheduledDialog_EditAsPaycheck_RelaunchesWizard(t *testing.T) {
 	checkingID := types.NewID()
 	retire401kID := types.NewID()
 	accounts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking", Active: true, Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: retire401kID}, Name: "401k", Active: true, Type: account.TypeInvestment},
+		{ID: checkingID, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: retire401kID, Name: "401k", Active: true, Type: account.TypeInvestment},
 	}
 	accountOptions, accountIDs := buildAccountOptions(accounts)
 
@@ -1913,8 +1913,8 @@ func TestScheduledDialog_EditAsPaycheck_RelaunchesWizard(t *testing.T) {
 
 	employerPayeeID := types.NewID()
 	employerPayee := &payee.Payee{
-		BaseModel: types.BaseModel{ID: employerPayeeID},
-		Name:      "Acme Corp",
+		ID:   employerPayeeID,
+		Name: "Acme Corp",
 	}
 	payees := []*payee.Payee{employerPayee}
 	payeeNames := map[types.ID]string{employerPayeeID: "Acme Corp"}

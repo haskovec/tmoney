@@ -96,8 +96,7 @@ func TestReverseSpinOff_RefusedWhenChildSold(t *testing.T) {
 
 	// Reversal must refuse, naming the blocking sale.
 	err = env.caSvc.DeleteAction(ca.ID)
-	var dse *DownstreamEventsError
-	if !errors.As(err, &dse) {
+	if _, ok := errors.AsType[*DownstreamEventsError](err); !ok {
 		t.Fatalf("expected *DownstreamEventsError, got %v", err)
 	}
 }

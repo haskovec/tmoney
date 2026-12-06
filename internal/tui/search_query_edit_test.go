@@ -149,7 +149,7 @@ func querySites() []querySite {
 					statusbar:   widget.NewStatusBar(),
 					undoManager: undo.NewManager(),
 					investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
-						account:           &account.Account{BaseModel: types.BaseModel{ID: acct}, Name: "Example 401k", Type: account.TypeInvestment, Active: true},
+						account:           &account.Account{ID: acct, Name: "Example 401k", Type: account.TypeInvestment, Active: true},
 						transactions:      txns,
 						securityNames:     names,
 						securityFullNames: full,

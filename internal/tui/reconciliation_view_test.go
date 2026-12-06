@@ -1254,7 +1254,7 @@ func TestRenderReconciliation_FitsTheWidth(t *testing.T) {
 			if !strings.Contains(frame, "Checked: 0 of 1") {
 				t.Errorf("the checked count is gone:\n%s", frame)
 			}
-			for _, line := range strings.Split(frame, "\n") {
+			for line := range strings.SplitSeq(frame, "\n") {
 				if strings.Contains(line, "Difference:") && strings.Contains(line, "…") {
 					t.Errorf("the balance line was cut: %q", line)
 				}

@@ -27,8 +27,7 @@ func TestGuard_NoSurfaceStructHoldsAService(t *testing.T) {
 	}
 
 	for _, st := range surfaces {
-		for i := range st.NumField() {
-			f := st.Field(i)
+		for f := range st.Fields() {
 			if serviceTypes[f.Type] {
 				t.Errorf("%s.%s is a %s — a surface struct must not hold a service. "+
 					"switchDatabase re-points services and closes the previous database, "+
@@ -59,8 +58,7 @@ func TestGuard_NoSurfaceStructHoldsItsDeps(t *testing.T) {
 		t.Fatal("no surface struct found on App; this guard would pass vacuously")
 	}
 	for _, st := range surfaces {
-		for i := range st.NumField() {
-			f := st.Field(i)
+		for f := range st.Fields() {
 			if isDependencyBag(f.Type) {
 				t.Errorf("%s.%s is a %s — every field of it is a func, so it is a "+
 					"dependency bag, and close() would zero it. Pass deps in as a "+
@@ -76,8 +74,8 @@ func isDependencyBag(t reflect.Type) bool {
 	if t.Kind() != reflect.Struct || t.NumField() == 0 {
 		return false
 	}
-	for i := range t.NumField() {
-		if t.Field(i).Type.Kind() != reflect.Func {
+	for field := range t.Fields() {
+		if field.Type.Kind() != reflect.Func {
 			return false
 		}
 	}
@@ -136,8 +134,8 @@ func surfaceStructTypes(t *testing.T) []reflect.Type {
 	modalT := reflect.TypeFor[Modal]()
 	appT := reflect.TypeFor[App]()
 	var out []reflect.Type
-	for i := range appT.NumField() {
-		ft := appT.Field(i).Type
+	for field := range appT.Fields() {
+		ft := field.Type
 		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
@@ -156,9 +154,9 @@ func surfaceStructTypes(t *testing.T) []reflect.Type {
 // is.
 func servicePointerTypes() map[reflect.Type]bool {
 	out := map[reflect.Type]bool{}
-	svcT := reflect.TypeOf(app.Services{})
-	for i := range svcT.NumField() {
-		if f := svcT.Field(i); f.Type.Kind() == reflect.Pointer {
+	svcT := reflect.TypeFor[app.Services]()
+	for f := range svcT.Fields() {
+		if f.Type.Kind() == reflect.Pointer {
 			out[f.Type] = true
 		}
 	}
@@ -172,8 +170,8 @@ func TestGuard_SurfaceGuardSelfTest(t *testing.T) {
 		serviceTypes := servicePointerTypes()
 		bad := reflect.TypeFor[surfaceWithAService]()
 		found := false
-		for i := range bad.NumField() {
-			if serviceTypes[bad.Field(i).Type] {
+		for field := range bad.Fields() {
+			if serviceTypes[field.Type] {
 				found = true
 			}
 		}
@@ -198,8 +196,8 @@ func TestGuard_SurfaceGuardSelfTest(t *testing.T) {
 		}
 		bad := reflect.TypeFor[surfaceWithStoredDeps]()
 		found := false
-		for i := range bad.NumField() {
-			if isDependencyBag(bad.Field(i).Type) {
+		for field := range bad.Fields() {
+			if isDependencyBag(field.Type) {
 				found = true
 			}
 		}
@@ -213,8 +211,8 @@ func TestGuard_SurfaceGuardSelfTest(t *testing.T) {
 		// dep. A blanket "no func fields" rule would fire on it, and would be
 		// wrong.
 		st := reflect.TypeFor[confirmSurface]()
-		for i := range st.NumField() {
-			if f := st.Field(i); isDependencyBag(f.Type) {
+		for f := range st.Fields() {
+			if isDependencyBag(f.Type) {
 				t.Errorf("the deps predicate flagged confirmSurface.%s, which is state", f.Name)
 			}
 		}

@@ -205,10 +205,10 @@ func TestApp_RenderDashboard_WithScheduled(t *testing.T) {
 			},
 			dueTxns: []*scheduled.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
-					PayeeID:   types.NullableID{ID: payeeID, Valid: true},
-					Amount:    types.NullableMoney{Money: types.MustNewMoney("-1500.00"), Valid: true},
-					NextDate:  types.Today(),
+					ID:       types.NewID(),
+					PayeeID:  types.NullableID{ID: payeeID, Valid: true},
+					Amount:   types.NullableMoney{Money: types.MustNewMoney("-1500.00"), Valid: true},
+					NextDate: types.Today(),
 				},
 			},
 			upcomingTxns: nil,
@@ -840,9 +840,9 @@ func TestApp_DashboardInvestmentAccountOpensPortfolioView(t *testing.T) {
 	// portfolio view (ViewPortfolio), not the regular register or investment register.
 	investAcctID := types.NewID()
 	investAcct := &account.Account{
-		BaseModel: types.BaseModel{ID: investAcctID},
-		Name:      "Brokerage",
-		Type:      account.TypeInvestment,
+		ID:   investAcctID,
+		Name: "Brokerage",
+		Type: account.TypeInvestment,
 	}
 
 	sb := sidebar.New()
@@ -875,9 +875,9 @@ func TestApp_DashboardNonInvestmentAccountOpensRegisterView(t *testing.T) {
 	// Verify that non-investment accounts still open the regular register.
 	checkAcctID := types.NewID()
 	checkAcct := &account.Account{
-		BaseModel: types.BaseModel{ID: checkAcctID},
-		Name:      "Checking",
-		Type:      account.TypeChecking,
+		ID:   checkAcctID,
+		Name: "Checking",
+		Type: account.TypeChecking,
 	}
 
 	sb := sidebar.New()
@@ -954,7 +954,7 @@ func dashboardToggleApp(t *testing.T, acct *account.Account, holdings []investme
 
 func TestApp_Dashboard_RightExpandsLeftCollapses(t *testing.T) {
 	acctID := types.NewID()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Brokerage", Type: account.TypeInvestment}
+	acct := &account.Account{ID: acctID, Name: "Brokerage", Type: account.TypeInvestment}
 	holdings := []investment.Holding{
 		{MarketValue: types.MustNewMoney("12000.00"), HasPricing: true},
 		{MarketValue: types.MustNewMoney("8000.00"), HasPricing: true},
@@ -984,7 +984,7 @@ func TestApp_Dashboard_RightExpandsLeftCollapses(t *testing.T) {
 
 func TestApp_Dashboard_ToggleVimKeys(t *testing.T) {
 	acctID := types.NewID()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Brokerage", Type: account.TypeInvestment}
+	acct := &account.Account{ID: acctID, Name: "Brokerage", Type: account.TypeInvestment}
 	holdings := []investment.Holding{{MarketValue: types.MustNewMoney("12000.00"), HasPricing: true}}
 
 	app := dashboardToggleApp(t, acct, holdings, map[types.ID]bool{acctID: false})
@@ -1002,7 +1002,7 @@ func TestApp_Dashboard_ToggleVimKeys(t *testing.T) {
 
 func TestApp_Dashboard_ToggleNoOpForNonInvestment(t *testing.T) {
 	acctID := types.NewID()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Checking", Type: account.TypeChecking}
+	acct := &account.Account{ID: acctID, Name: "Checking", Type: account.TypeChecking}
 	app := dashboardToggleApp(t, acct, nil, map[types.ID]bool{})
 	// Overwrite the auto-built holdings entry: a checking account carries none.
 	app.dashboard.data.investmentHoldings = map[types.ID]*investment.AccountValuation{}
@@ -1015,7 +1015,7 @@ func TestApp_Dashboard_ToggleNoOpForNonInvestment(t *testing.T) {
 
 func TestApp_Dashboard_ToggleWorksForCashOnlyAccount(t *testing.T) {
 	acctID := types.NewID()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Cash IRA", Type: account.TypeInvestment}
+	acct := &account.Account{ID: acctID, Name: "Cash IRA", Type: account.TypeInvestment}
 	// Investment account with a valuation entry but no holdings (cash only)
 	// still renders the ▸/▾ affordance, so the toggle must work on it.
 	app := dashboardToggleApp(t, acct, nil, map[types.ID]bool{acctID: false})
@@ -1031,7 +1031,7 @@ func TestApp_Dashboard_ToggleWorksForCashOnlyAccount(t *testing.T) {
 
 func TestApp_Dashboard_ToggleNoOpWhenValuationMissing(t *testing.T) {
 	acctID := types.NewID()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Unvalued IRA", Type: account.TypeInvestment}
+	acct := &account.Account{ID: acctID, Name: "Unvalued IRA", Type: account.TypeInvestment}
 	app := dashboardToggleApp(t, acct, nil, map[types.ID]bool{})
 	// No valuation entry loaded for this account → no affordance, no toggle.
 	app.dashboard.data.investmentHoldings = map[types.ID]*investment.AccountValuation{}
@@ -1053,10 +1053,10 @@ func dashboardMouseApp(t *testing.T) (*App, map[types.ID]string) {
 	secA, secB := types.NewID(), types.NewID()
 
 	accounts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: chk}, Name: "Checking", Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: invA}, Name: "Brokerage A", Type: account.TypeInvestment},
-		{BaseModel: types.BaseModel{ID: invB}, Name: "Brokerage B", Type: account.TypeInvestment},
-		{BaseModel: types.BaseModel{ID: visa}, Name: "Visa", Type: account.TypeCreditCard},
+		{ID: chk, Name: "Checking", Type: account.TypeChecking},
+		{ID: invA, Name: "Brokerage A", Type: account.TypeInvestment},
+		{ID: invB, Name: "Brokerage B", Type: account.TypeInvestment},
+		{ID: visa, Name: "Visa", Type: account.TypeCreditCard},
 	}
 	sb := sidebar.New()
 	sb.SetAccounts(accounts)
@@ -1295,7 +1295,7 @@ func TestApp_Dashboard_HoldingsStartCollapsed(t *testing.T) {
 
 func TestApp_Dashboard_ExpansionSurvivesReload(t *testing.T) {
 	acctID := types.NewID()
-	acct := &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Brokerage", Type: account.TypeInvestment}
+	acct := &account.Account{ID: acctID, Name: "Brokerage", Type: account.TypeInvestment}
 	holdings := []investment.Holding{{MarketValue: types.MustNewMoney("12000.00"), HasPricing: true}}
 
 	// Starts collapsed (empty preference map); user expands it.
@@ -1400,7 +1400,7 @@ func TestRenderAssetLiabilityColumns_TotalsShareARow(t *testing.T) {
 	out := dashboardColumns(t, 120)
 	for _, cur := range []string{"EUR", "JPY", "USD"} {
 		var row string
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			if strings.Contains(line, "Total ("+cur+")") {
 				row = line
 				break
@@ -1415,7 +1415,7 @@ func TestRenderAssetLiabilityColumns_TotalsShareARow(t *testing.T) {
 // Only the assets total carries "~": only valued accounts can be estimated.
 func TestRenderAssetLiabilityColumns_EstimatedAssetsTotal(t *testing.T) {
 	out := dashboardColumns(t, 120)
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if strings.Contains(line, "Total (EUR)") {
 			if !strings.Contains(line, "~€40.00") {
 				t.Errorf("EUR assets total is not marked estimated: %q", line)
@@ -1433,7 +1433,7 @@ func TestRenderAssetLiabilityColumns_FitsNarrowWidth(t *testing.T) {
 	const width = 60 // an 80-column terminal's content width
 	colWidth := max((width-6)/2, 20)
 	out := dashboardColumns(t, width)
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if w := lipgloss.Width(line); w > 2*colWidth+2 {
 			t.Errorf("row is %d wide, over %d: %q", w, 2*colWidth+2, line)
 		}
@@ -1442,7 +1442,7 @@ func TestRenderAssetLiabilityColumns_FitsNarrowWidth(t *testing.T) {
 	// it. (The row text before it is ASCII, so the byte offset is the cell.)
 	const amount = "JPY -100000.00"
 	found := false
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if i := strings.Index(line, amount); i >= 0 {
 			found = true
 			if end := i + len(amount); end > colWidth {
@@ -1501,7 +1501,7 @@ func TestRenderAssetLiabilityColumns_WideNamesFit(t *testing.T) {
 	}
 	app := &App{styles: styles}
 	out := widget.StripAnsi(renderAssetLiabilityColumns(app.styles, nw, width, &app.dashboard, nil))
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if w := lipgloss.Width(line); w > 2*colWidth+2 {
 			t.Errorf("row is %d cells, over %d: %q", w, 2*colWidth+2, line)
 		}

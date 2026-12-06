@@ -224,8 +224,7 @@ func TestPost_EndDateBoundedScheduleRefusesAfterItsLastOccurrence(t *testing.T) 
 	if err == nil {
 		t.Fatal("Post() succeeded past the end date — the schedule can be posted forever")
 	}
-	var completed *CompletedError
-	if !errors.As(err, &completed) {
+	if _, ok := errors.AsType[*CompletedError](err); !ok {
 		t.Errorf("Post() error = %T (%v), want *CompletedError", err, err)
 	}
 

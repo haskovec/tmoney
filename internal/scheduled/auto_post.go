@@ -81,8 +81,7 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 		// account; it is left due and unadvanced (decision 8). This is a read,
 		// so it runs outside the per-candidate tx.
 		if cerr := s.ensureNoClosedAccounts(st); cerr != nil {
-			var closedErr *ClosedAccountError
-			if !errors.As(cerr, &closedErr) {
+			if _, ok := errors.AsType[*ClosedAccountError](cerr); !ok {
 				return nil, cerr
 			}
 			result.Skipped = true

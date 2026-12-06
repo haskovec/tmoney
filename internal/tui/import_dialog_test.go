@@ -10,8 +10,8 @@ import (
 
 func makeTestAccounts() []*account.Account {
 	return []*account.Account{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking", Active: true},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Visa", Active: true},
+		{ID: types.NewID(), Name: "Checking", Active: true},
+		{ID: types.NewID(), Name: "Visa", Active: true},
 	}
 }
 

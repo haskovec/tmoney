@@ -63,7 +63,7 @@ func (a *App) showCloseAccountDialog() {
 
 	d := buildCloseAccountDialog(acct, scheduledCount)
 	d.SetVisible(true)
-	a.closeAcct = closeAcctSurface{modalSurface: modalSurface{dlg: d}, targetID: accountID, currency: acct.Currency}
+	a.closeAcct = closeAcctSurface{dlg: d, targetID: accountID, currency: acct.Currency}
 }
 
 // closeAcctSurface is the Close Account dialog's state. targetID is captured at

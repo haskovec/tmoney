@@ -111,8 +111,7 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 
 	cat, err := s.categoryRepo.GetByID(categoryID.ID)
 	if err != nil {
-		var notFound *dberrors.NotFoundError
-		if errors.As(err, &notFound) {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return err
 		}
 		return fmt.Errorf("failed to load transfer category: %w", err)
