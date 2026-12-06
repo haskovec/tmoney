@@ -139,19 +139,34 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 // reverseTransferShares undoes one side of a share transfer.
 // A negative total is the source side (shares left → restore them);
 // a positive total is the destination side (shares arrived → remove them).
+//
+// An average-cost side that a replay can rebuild is left alone: its callers,
+// DeleteTransaction and UpdateTransferShares, replay it once the row is gone.
+// Steps on the stored position would be exact only without later rows, and
+// across a split dated after the transfer they would work in the wrong share
+// units.
 func (s *Service) reverseTransferShares(txn *Transaction) error {
 	if !txn.SecurityID.Valid || !txn.Shares.Valid {
 		return fmt.Errorf("reverseTransferShares: missing security/shares on txn %s", txn.ID)
+	}
+	acct, err := s.getInvestmentAccount(txn.AccountID)
+	if err != nil {
+		return fmt.Errorf("reverseTransferShares: %w", err)
+	}
+	if !acct.TrackLots {
+		_, replayed, err := s.replayGate(acct, txn.SecurityID.ID)
+		if err != nil {
+			return fmt.Errorf("reverseTransferShares: %w", err)
+		}
+		if replayed {
+			return nil
+		}
 	}
 
 	if txn.TotalAmount.IsNegative() {
 		// Source side. A lot-tracked source restores the lots its junctions
 		// name, as a sell does.
-		srcAcct, err := s.getInvestmentAccount(txn.AccountID)
-		if err != nil {
-			return fmt.Errorf("reverseTransferShares: %w", err)
-		}
-		if srcAcct.TrackLots {
+		if acct.TrackLots {
 			return s.reverseShareRemoval(txn)
 		}
 		return s.restoreTransferredOutShares(txn)
@@ -163,10 +178,6 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	}
 	// Destination side lacks a per-share price field on lot-tracked accounts
 	// when the destination is non-lot-tracked. Compute the implicit price.
-	acct, err := s.getInvestmentAccount(txn.AccountID)
-	if err != nil {
-		return fmt.Errorf("reverseTransferShares: %w", err)
-	}
 	if acct.TrackLots {
 		// Lot-tracked dest: delete the lot that this transfer created.
 		lot, err := s.lotRepo.GetBySourceTransaction(txn.ID)
@@ -211,12 +222,10 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 }
 
 // restoreTransferredOutShares undoes the source leg of a share transfer on an
-// account that does not track lots, by adding back the cost basis the leg
-// carries (its negated total). reverseShareRemoval keeps the current average,
-// which is zero when the transfer emptied the position and its row was
-// deleted. DeleteTransaction and UpdateTransferShares then replay the pair,
-// which is exact also when a later row removed shares at another average; this
-// restore is what stays when no replay can run (a merger or spin-off).
+// account that does not track lots and that no replay can rebuild (a merger or
+// spin-off), by adding back the cost basis the leg carries (its negated
+// total). reverseShareRemoval keeps the current average, which is zero when
+// the transfer emptied the position and its row was deleted.
 func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
 	if !txn.Shares.Quantity.IsPositive() {
 		return fmt.Errorf("reverseTransferShares: non-positive shares on txn %s", txn.ID)

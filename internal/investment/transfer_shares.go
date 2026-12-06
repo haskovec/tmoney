@@ -38,6 +38,22 @@ func (s *Service) TransferShares(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*ShareTransferResult, error) {
+	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, types.Now())
+}
+
+// transferShares is TransferShares with the legs' place in the ledger: their
+// CreatedAt, which orders them among rows of the same date when a position is
+// replayed. A new transfer goes after the rows already on its date; an edit
+// that keeps the date keeps the transfer's place.
+func (s *Service) transferShares(
+	sourceAccountID, destAccountID types.ID,
+	securityID types.ID,
+	date types.Date,
+	shares types.Quantity,
+	memo string,
+	lotAllocations []SellLotAllocation,
+	placedAt types.Timestamp,
+) (*ShareTransferResult, error) {
 	if !shares.IsPositive() {
 		return nil, fmt.Errorf("shares must be positive, got %s", shares)
 	}
@@ -77,6 +93,9 @@ func (s *Service) TransferShares(
 	var totalCostBasis types.Money
 	var costPerShare types.Money
 	var srcLots []*Lot
+	// srcReplayed and dstReplayed mark the average-cost sides a replay of the
+	// ledger rebuilds after the write; only the others are updated in steps.
+	var srcReplayed, dstReplayed bool
 
 	if srcAcct.TrackLots {
 		// Lot-tracking source: validate lot allocations before any persistence
@@ -132,13 +151,14 @@ func (s *Service) TransferShares(
 			return nil, fmt.Errorf("lot allocations given, but source account %q does not track lots", srcAcct.Name)
 		}
 
-		// The shares leave at the average cost on the transfer date, which is
-		// what a replay of the ledger gives them: a later buy must not move a
-		// back-dated transfer's basis.
-		srcPos, ok, err := s.replayedPosition(srcAcct, securityID, &date)
+		// The shares leave at the average cost at the transfer's place in the
+		// ledger, which is what a replay gives them: a later buy must not move
+		// a back-dated transfer's basis.
+		srcPos, ok, err := s.replayedPosition(srcAcct, securityID, &replayCutoff{Date: date, CreatedAt: placedAt})
 		if err != nil {
 			return nil, fmt.Errorf("failed to replay source position: %w", err)
 		}
+		srcReplayed = ok
 		if !ok {
 			// A merger or spin-off: the stored position is all there is.
 			srcPos, err = s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
@@ -161,12 +181,25 @@ func (s *Service) TransferShares(
 		totalCostBasis = costPerShare.Mul(shares.Decimal())
 	}
 
+	// The legs keep their totals at 4 places, and the sign of the total is the
+	// only record of a leg's direction.
+	if totalCostBasis.Decimal().Round(4).Sign() <= 0 {
+		return nil, &ZeroBasisShareTransferError{SecurityID: securityID.String(), Shares: shares}
+	}
+
+	if !dstAcct.TrackLots {
+		if _, dstReplayed, err = s.replayGate(dstAcct, securityID); err != nil {
+			return nil, fmt.Errorf("failed to check destination replay: %w", err)
+		}
+	}
+
 	transferID := types.NewID()
 
 	// Create source transaction (negative total — shares leaving)
 	negTotal := totalCostBasis.Neg()
 	srcTxn := NewTransactionWithSecurity(sourceAccountID, date, TransactionTypeTransferShares, negTotal, securityID, shares)
 	srcTxn.SetTransfer(transferID, destAccountID)
+	srcTxn.CreatedAt = placedAt
 	if memo != "" {
 		srcTxn.SetMemo(memo)
 	}
@@ -178,6 +211,7 @@ func (s *Service) TransferShares(
 	// Create destination transaction (positive total — shares arriving)
 	dstTxn := NewTransactionWithSecurity(destAccountID, date, TransactionTypeTransferShares, totalCostBasis, securityID, shares)
 	dstTxn.SetTransfer(transferID, sourceAccountID)
+	dstTxn.CreatedAt = placedAt
 	if memo != "" {
 		dstTxn.SetMemo(memo)
 	}
@@ -214,8 +248,9 @@ func (s *Service) TransferShares(
 					return fmt.Errorf("failed to create transaction lot: %w", err)
 				}
 			}
-		} else {
-			// Non-lot-tracking source: reduce position
+		} else if !srcReplayed {
+			// Non-lot-tracking source no replay can rebuild: reduce the stored
+			// position in steps.
 			srcPos, err := b.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
 			if err != nil {
 				return fmt.Errorf("failed to get source position: %w", err)
@@ -255,8 +290,9 @@ func (s *Service) TransferShares(
 			if err := b.lotRepo.Create(&newLot); err != nil {
 				return fmt.Errorf("failed to create destination lot: %w", err)
 			}
-		default:
-			// Non-lot-tracking destination: update position
+		case !dstReplayed:
+			// Non-lot-tracking destination no replay can rebuild: update the
+			// stored position in steps.
 			dstPos, err := b.positionRepo.GetByAccountAndSecurity(destAccountID, securityID)
 			if err != nil {
 				return fmt.Errorf("failed to get destination position: %w", err)
@@ -277,8 +313,10 @@ func (s *Service) TransferShares(
 			}
 		}
 
-		// A back-dated transfer lands before later rows, and an average-cost
-		// position depends on their order: replay each average-cost side.
+		// An average-cost position depends on the order of the rows, and a
+		// back-dated transfer lands before later ones: replay each average-cost
+		// side. Steps on the stored position would also work in the wrong
+		// share units across a split dated after the transfer.
 		return b.resyncAverageCostPositions(
 			[2]types.ID{sourceAccountID, securityID},
 			[2]types.ID{destAccountID, securityID},

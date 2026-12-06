@@ -1336,7 +1336,9 @@ lots. Such a source moves the shares at its average cost on the transfer
 date, so a back-dated transfer is not repriced by later buys. It keeps no
 per-lot purchase dates, so a lot-tracked destination receives one lot at
 that average cost, dated the transfer — the same lot `enable-lots` builds
-from that inbound row.
+from that inbound row. A transfer whose cost basis is $0 (at 4 decimal
+places) is refused: the ledger records a share transfer's direction by the
+sign of its basis.
 
 > **Linked cash transfers involving an investment account** — whether
 > bank↔investment or investment↔investment (e.g. IRA-to-IRA cash

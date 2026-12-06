@@ -304,35 +304,60 @@ func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
 	return nil
 }
 
-// replayedPosition replays the account's ledger for one security, oldest
-// first, and returns the position it gives. With asOf set, only rows dated on
-// or before asOf count, and only the splits a row dated asOf would see first:
-// that is the position a new row on that date leaves from.
-//
-// ok is false when the security takes part in a corporate action a replay
-// cannot rebuild (a merger or spin-off, or any action on a lot-tracked
-// account); the caller then keeps the stored position. See
+// replayGate reports whether a replay can rebuild the account's position in
+// the security, and returns the splits that replay applies. It is false when
+// the security takes part in a corporate action a replay cannot rebuild (a
+// merger or spin-off, or any action on a lot-tracked account); see
 // syncPositionAndLots for why.
-func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, asOf *types.Date) (*Position, bool, error) {
+func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]splitEvent, bool, error) {
 	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
 	// uncommitted writes.
 	involved, err := s.corporateActionRepo.InvolvedSecurityIDs()
 	if err != nil {
 		return nil, false, err
 	}
-	var splits []splitEvent
-	if involved[securityID] {
-		hasNonSplit, err := s.securityHasNonSplitAction(securityID)
-		if err != nil {
-			return nil, false, err
-		}
-		if hasNonSplit || acct.TrackLots {
-			return nil, false, nil
-		}
-		splits, err = s.splitEventsForSecurity(securityID)
-		if err != nil {
-			return nil, false, err
-		}
+	if !involved[securityID] {
+		return nil, true, nil
+	}
+	hasNonSplit, err := s.securityHasNonSplitAction(securityID)
+	if err != nil {
+		return nil, false, err
+	}
+	if hasNonSplit || acct.TrackLots {
+		return nil, false, nil
+	}
+	splits, err := s.splitEventsForSecurity(securityID)
+	if err != nil {
+		return nil, false, err
+	}
+	return splits, true, nil
+}
+
+// replayCutoff is a place in an account's ledger, in the order replayPosition
+// uses: a row comes before it when its date is earlier, or the same with an
+// earlier CreatedAt.
+type replayCutoff struct {
+	Date      types.Date
+	CreatedAt types.Timestamp
+}
+
+func (c replayCutoff) before(t *Transaction) bool {
+	if !t.Date.Time().Equal(c.Date.Time()) {
+		return t.Date.Time().Before(c.Date.Time())
+	}
+	return t.CreatedAt.Time().Before(c.CreatedAt.Time())
+}
+
+// replayedPosition replays the account's ledger for one security, oldest
+// first, and returns the position it gives. With a cutoff, only the rows
+// before it count, and only the splits a row on the cutoff's date sees first:
+// that is the position a new row placed there leaves from.
+//
+// ok is false when replayGate is: the caller then keeps the stored position.
+func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, cutoff *replayCutoff) (*Position, bool, error) {
+	splits, ok, err := s.replayGate(acct, securityID)
+	if err != nil || !ok {
+		return nil, false, err
 	}
 
 	secFilter := securityID
@@ -340,12 +365,12 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, a
 	if err != nil {
 		return nil, false, err
 	}
-	if asOf != nil {
-		txns = slices.DeleteFunc(txns, func(t *Transaction) bool { return t.Date.Time().After(asOf.Time()) })
+	if cutoff != nil {
+		txns = slices.DeleteFunc(txns, func(t *Transaction) bool { return !cutoff.before(t) })
 		// applyDueSplits applies a split before a row dated after it; on the
 		// split's own date the row comes first.
 		due := 0
-		for due < len(splits) && splits[due].Date.Time().Before(asOf.Time()) {
+		for due < len(splits) && splits[due].Date.Time().Before(cutoff.Date.Time()) {
 			due++
 		}
 		splits = splits[:due]
