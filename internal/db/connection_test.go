@@ -85,8 +85,7 @@ func TestCreate(t *testing.T) {
 			t.Fatal("Create() expected error for existing file")
 		}
 
-		var fileExistsErr *FileExistsError
-		if !errors.As(err, &fileExistsErr) {
+		if _, ok := errors.AsType[*FileExistsError](err); !ok {
 			t.Errorf("expected FileExistsError, got %T: %v", err, err)
 		}
 	})
@@ -165,8 +164,7 @@ func TestOpen(t *testing.T) {
 			t.Fatal("Open() expected error for non-existent file")
 		}
 
-		var fileNotFoundErr *FileNotFoundError
-		if !errors.As(err, &fileNotFoundErr) {
+		if _, ok := errors.AsType[*FileNotFoundError](err); !ok {
 			t.Errorf("expected FileNotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -188,8 +186,7 @@ func TestOpen(t *testing.T) {
 			t.Fatal("Open() expected error for non-TMoney file")
 		}
 
-		var invalidFileErr *InvalidFileError
-		if !errors.As(err, &invalidFileErr) {
+		if _, ok := errors.AsType[*InvalidFileError](err); !ok {
 			t.Errorf("expected InvalidFileError, got %T: %v", err, err)
 		}
 	})
@@ -218,8 +215,7 @@ func TestOpen(t *testing.T) {
 			t.Fatal("Open() expected error for wrong app_identifier")
 		}
 
-		var invalidFileErr *InvalidFileError
-		if !errors.As(err, &invalidFileErr) {
+		if _, ok := errors.AsType[*InvalidFileError](err); !ok {
 			t.Errorf("expected InvalidFileError, got %T: %v", err, err)
 		}
 	})
@@ -306,8 +302,7 @@ func TestMetadata(t *testing.T) {
 			t.Fatal("GetMetadata() expected error for missing key")
 		}
 
-		var notFoundErr *MetadataNotFoundError
-		if !errors.As(err, &notFoundErr) {
+		if _, ok := errors.AsType[*MetadataNotFoundError](err); !ok {
 			t.Errorf("expected MetadataNotFoundError, got %T: %v", err, err)
 		}
 	})

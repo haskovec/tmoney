@@ -147,8 +147,7 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 			})
 			continue
 		} else if err != nil {
-			var notFound *dberrors.NotFoundError
-			if !errors.As(err, &notFound) {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				result.Entries = append(result.Entries, RefreshEntry{
 					Ticker:  sec.Ticker,
 					Outcome: OutcomeFailed,

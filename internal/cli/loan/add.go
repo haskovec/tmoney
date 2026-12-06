@@ -373,8 +373,7 @@ func getOrCreateCategory(svc *app.Services, name string, parentID *types.ID) (ty
 	if err == nil {
 		return cat.ID, nil
 	}
-	var notFound *dberrors.NotFoundError
-	if !errors.As(err, &notFound) {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		return types.NilID, fmt.Errorf("failed to look up category %q: %w", name, err)
 	}
 

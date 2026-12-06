@@ -244,8 +244,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 		for _, amt := range []string{"0.00", "-5.00"} {
 			spec := Spec{FromAccountID: h.checking.ID, ToAccountID: h.savings.ID, Date: testDate(), Amount: types.MustNewMoney(amt)}
 			_, err := h.svc.Create(spec)
-			var target *InvalidAmountError
-			if !errors.As(err, &target) {
+			if _, ok := errors.AsType[*InvalidAmountError](err); !ok {
 				t.Errorf("Create(amount=%s) error = %T (%v), want *InvalidAmountError", amt, err, err)
 			}
 		}
@@ -255,8 +254,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 		h := newHarness(t)
 		spec := Spec{FromAccountID: h.checking.ID, ToAccountID: h.checking.ID, Date: testDate(), Amount: types.MustNewMoney("10.00")}
 		_, err := h.svc.Create(spec)
-		var target *SameAccountError
-		if !errors.As(err, &target) {
+		if _, ok := errors.AsType[*SameAccountError](err); !ok {
 			t.Fatalf("error = %T (%v), want *SameAccountError", err, err)
 		}
 	})
@@ -287,8 +285,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 					}
 
 					_, err := h.svc.Create(sc.spec(h, "10.00"))
-					var target *account.AccountClosedError
-					if !errors.As(err, &target) {
+					if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 						t.Fatalf("error = %T (%v), want *account.AccountClosedError", err, err)
 					}
 				})
@@ -336,8 +333,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 				spec := sc.spec(h, "10.00")
 				spec.CategoryID = types.NullableID{ID: sys.ID, Valid: true}
 				_, err := h.svc.Create(spec)
-				var target *transaction.SystemCategoryTransferError
-				if !errors.As(err, &target) {
+				if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](err); !ok {
 					t.Fatalf("error = %T (%v), want *transaction.SystemCategoryTransferError", err, err)
 				}
 			})
@@ -609,8 +605,7 @@ func TestVoid_InvestmentInvolvingIsRefusedByName(t *testing.T) {
 				t.Fatalf("Create: %v", err)
 			}
 			_, err = h.svc.Void(created.TransferID)
-			var target *VoidNotSupportedError
-			if !errors.As(err, &target) {
+			if _, ok := errors.AsType[*VoidNotSupportedError](err); !ok {
 				t.Fatalf("error = %T (%v), want *VoidNotSupportedError", err, err)
 			}
 		})
@@ -736,8 +731,7 @@ func TestLinkExisting_RefusesSameAccountAndSelf(t *testing.T) {
 		t.Error("linking a row to itself should fail")
 	}
 	_, err := h.svc.LinkExisting(a.ID, b.ID, types.NullableID{})
-	var target *SameAccountError
-	if !errors.As(err, &target) {
+	if _, ok := errors.AsType[*SameAccountError](err); !ok {
 		t.Errorf("same-account link error = %T (%v), want *SameAccountError", err, err)
 	}
 }
@@ -793,8 +787,7 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 
 	assertShareRefusal := func(t *testing.T, name string, err error) {
 		t.Helper()
-		var target *ShareTransferError
-		if !errors.As(err, &target) {
+		if _, ok := errors.AsType[*ShareTransferError](err); !ok {
 			t.Errorf("%s error = %T (%v), want *ShareTransferError", name, err, err)
 		}
 	}
@@ -841,8 +834,7 @@ func TestVerbs_RefuseReconciledLegs(t *testing.T) {
 				"Reverse": errOf(h.svc.Reverse(created.TransferID)),
 				"Delete":  errOf(h.svc.Delete(created.TransferID)),
 			} {
-				var target *ReconciledLegError
-				if !errors.As(err, &target) {
+				if _, ok := errors.AsType[*ReconciledLegError](err); !ok {
 					t.Errorf("%s error = %T (%v), want *ReconciledLegError", name, err, err)
 				}
 			}

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -392,8 +394,8 @@ func (a *App) frontmostModal() *modalEntry {
 // first so the highest ends up on top.
 func (a *App) paintModals(layout string) string {
 	entries := a.modals()
-	for i := len(entries) - 1; i >= 0; i-- {
-		m := entries[i].modal
+	for _, entry := range slices.Backward(entries) {
+		m := entry.modal
 		if !m.IsVisible() {
 			continue
 		}

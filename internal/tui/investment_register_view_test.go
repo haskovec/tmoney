@@ -102,16 +102,16 @@ func TestApp_BuildInvestmentRegisterTable_SelectsPendingByID(t *testing.T) {
 	newID := types.NewID()
 
 	txns := []*investment.Transaction{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: acctID, Date: types.NewDate(2024, time.March, 10), Type: investment.TransactionTypeBuy, TotalAmount: types.MustNewMoney("100")},
-		{BaseModel: types.BaseModel{ID: newID}, AccountID: acctID, Date: types.NewDate(2024, time.February, 5), Type: investment.TransactionTypeDeposit, TotalAmount: types.MustNewMoney("200")},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: acctID, Date: types.NewDate(2024, time.January, 1), Type: investment.TransactionTypeBuy, TotalAmount: types.MustNewMoney("300")},
+		{ID: types.NewID(), AccountID: acctID, Date: types.NewDate(2024, time.March, 10), Type: investment.TransactionTypeBuy, TotalAmount: types.MustNewMoney("100")},
+		{ID: newID, AccountID: acctID, Date: types.NewDate(2024, time.February, 5), Type: investment.TransactionTypeDeposit, TotalAmount: types.MustNewMoney("200")},
+		{ID: types.NewID(), AccountID: acctID, Date: types.NewDate(2024, time.January, 1), Type: investment.TransactionTypeBuy, TotalAmount: types.MustNewMoney("300")},
 	}
 
 	app := &App{
 		styles: widget.NewStyles(),
 		investmentRegister: investmentRegisterViewState{
 			data: &investmentRegisterData{
-				account:       &account.Account{BaseModel: types.BaseModel{ID: acctID}, Name: "Brokerage", Type: account.TypeInvestment, Active: true},
+				account:       &account.Account{ID: acctID, Name: "Brokerage", Type: account.TypeInvestment, Active: true},
 				transactions:  txns,
 				securityNames: map[types.ID]string{},
 			},
@@ -506,10 +506,10 @@ func TestInvestmentRegisterLoadedMsg(t *testing.T) {
 	acctID := types.NewID()
 	data := &investmentRegisterData{
 		account: &account.Account{
-			BaseModel: types.BaseModel{ID: acctID},
-			Name:      "Brokerage",
-			Type:      account.TypeInvestment,
-			Active:    true,
+			ID:     acctID,
+			Name:   "Brokerage",
+			Type:   account.TypeInvestment,
+			Active: true,
 		},
 		transactions:  []*investment.Transaction{},
 		securityNames: map[types.ID]string{},

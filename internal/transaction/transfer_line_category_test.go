@@ -273,8 +273,7 @@ func TestReplaceSplits_ReconciledCounterpartBlocksCategoryOnlyChange(t *testing.
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeCategorizedTransferLineSplit(f.parentID, f.savingsID, f.rentID, types.MustNewMoney("-40.00")),
 	})
-	var recErr *IsReconciledError
-	if !errors.As(err, &recErr) {
+	if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 		t.Fatalf("expected IsReconciledError, got %v", err)
 	}
 	// Splits and counterpart unchanged.
@@ -469,8 +468,7 @@ func TestUpdateSplit_CategoryChange_ReconciledRegularCounterpart_NoPartialWrite(
 	line := transferLineOf(t, f.svc, f.parentID)
 	line.CategoryID = f.rentID // Bills -> Rent
 	err = f.svc.UpdateSplit(line)
-	var recErr *IsReconciledError
-	if !errors.As(err, &recErr) {
+	if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 		t.Fatalf("expected IsReconciledError, got %v", err)
 	}
 	// The split row must be unchanged (pre-flight ran before splitRepo.Update).

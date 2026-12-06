@@ -2,7 +2,7 @@ package transfer
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/investment"
@@ -75,7 +75,7 @@ func (p *LedgerMovePlan) SortedTypes() []investment.TransactionType {
 	for t := range p.RowsByType {
 		out = append(out, t)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	return out
 }
 

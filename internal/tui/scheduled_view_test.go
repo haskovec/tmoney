@@ -140,7 +140,7 @@ func TestApp_RenderScheduled_WithDueAndUpcoming(t *testing.T) {
 	accountID := types.NewID()
 
 	dueTxn := &scheduled.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
+		ID:        types.NewID(),
 		AccountID: accountID,
 		Frequency: scheduled.FrequencyMonthly,
 		NextDate:  types.Today(),
@@ -149,7 +149,7 @@ func TestApp_RenderScheduled_WithDueAndUpcoming(t *testing.T) {
 	}
 
 	upcomingTxn := &scheduled.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
+		ID:        types.NewID(),
 		AccountID: accountID,
 		Frequency: scheduled.FrequencyWeekly,
 		NextDate:  types.Today().AddDays(7),
@@ -208,7 +208,7 @@ func TestApp_BuildScheduledTable(t *testing.T) {
 		scheduled: scheduledViewState{data: &scheduledViewData{
 			allTxns: []*scheduled.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Frequency: scheduled.FrequencyMonthly,
 					NextDate:  types.Today(),
@@ -263,7 +263,7 @@ func TestApp_BuildScheduledTable_VariableAmount(t *testing.T) {
 		scheduled: scheduledViewState{data: &scheduledViewData{
 			allTxns: []*scheduled.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Frequency: scheduled.FrequencyMonthly,
 					NextDate:  types.Today(),
@@ -294,7 +294,7 @@ func TestApp_BuildScheduledTable_OverdueIndicator(t *testing.T) {
 		scheduled: scheduledViewState{data: &scheduledViewData{
 			allTxns: []*scheduled.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Frequency: scheduled.FrequencyMonthly,
 					NextDate:  pastDate,
@@ -325,7 +325,7 @@ func TestApp_BuildScheduledTable_UpcomingIndicator(t *testing.T) {
 		scheduled: scheduledViewState{data: &scheduledViewData{
 			allTxns: []*scheduled.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Frequency: scheduled.FrequencyWeekly,
 					NextDate:  futureDate,
@@ -361,9 +361,9 @@ func TestApp_HandleScheduledKeys_TableNavigation(t *testing.T) {
 		sidebar:     sidebar.New(),
 		scheduled: scheduledViewState{data: &scheduledViewData{
 			allTxns: []*scheduled.Transaction{
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Frequency: scheduled.FrequencyMonthly, NextDate: types.Today()},
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Frequency: scheduled.FrequencyWeekly, NextDate: types.Today()},
-				{BaseModel: types.BaseModel{ID: types.NewID()}, AccountID: accountID, Frequency: scheduled.FrequencyYearly, NextDate: types.Today()},
+				{ID: types.NewID(), AccountID: accountID, Frequency: scheduled.FrequencyMonthly, NextDate: types.Today()},
+				{ID: types.NewID(), AccountID: accountID, Frequency: scheduled.FrequencyWeekly, NextDate: types.Today()},
+				{ID: types.NewID(), AccountID: accountID, Frequency: scheduled.FrequencyYearly, NextDate: types.Today()},
 			},
 			dueCount:      3,
 			payeeNames:    make(map[types.ID]string),
@@ -461,7 +461,7 @@ func TestApp_Update_ScheduledViewDataLoaded(t *testing.T) {
 	data := &scheduledViewData{
 		allTxns: []*scheduled.Transaction{
 			{
-				BaseModel: types.BaseModel{ID: types.NewID()},
+				ID:        types.NewID(),
 				AccountID: accountID,
 				Frequency: scheduled.FrequencyMonthly,
 				NextDate:  types.Today(),
@@ -524,7 +524,7 @@ func TestApp_FormatScheduledRow_AllFrequencies(t *testing.T) {
 			}
 
 			st := &scheduled.Transaction{
-				BaseModel: types.BaseModel{ID: types.NewID()},
+				ID:        types.NewID(),
 				AccountID: accountID,
 				Frequency: tt.freq,
 				NextDate:  types.Today(),
@@ -585,7 +585,7 @@ func TestScheduledView_EnterOnDueItem_OpensPreview(t *testing.T) {
 
 	// Build a due single-line scheduled transaction (next_date = today).
 	dueTxn := &scheduled.Transaction{
-		BaseModel:  types.BaseModel{ID: types.NewID()},
+		ID:         types.NewID(),
 		AccountID:  acct.ID,
 		Frequency:  scheduled.FrequencyMonthly,
 		NextDate:   types.Today(),

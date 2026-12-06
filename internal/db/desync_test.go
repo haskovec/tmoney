@@ -237,9 +237,7 @@ func TestHealAfterFatalIsRaceFreeWithConcurrentReaders(t *testing.T) {
 	defer shutdown()
 
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -251,7 +249,7 @@ func TestHealAfterFatalIsRaceFreeWithConcurrentReaders(t *testing.T) {
 				// detector, so the result is deliberately discarded.
 				_ = database.Conn().QueryRow(`SELECT COUNT(*) FROM ` + healTable).Scan(&n)
 			}
-		}()
+		})
 	}
 
 	requireDesync(t, advanceND(database)) // trips the fatal, which heals

@@ -299,7 +299,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// Open add security dialog
 		d := buildAddSecurityDialog()
 		d.SetVisible(true)
-		a.security = securitySurface{modalSurface: modalSurface{dlg: d}, mode: securityDialogModeAdd}
+		a.security = securitySurface{dlg: d, mode: securityDialogModeAdd}
 		return a, nil
 	case key.Matches(msg, a.keys.Enter):
 		// Open edit dialog for selected security
@@ -663,9 +663,9 @@ func (a *App) openEditSecurity(sec *security.Security) {
 	d := buildEditSecurityDialog(sec)
 	d.SetVisible(true)
 	a.security = securitySurface{
-		modalSurface: modalSurface{dlg: d},
-		mode:         securityDialogModeEdit,
-		editID:       sec.ID,
+		dlg:    d,
+		mode:   securityDialogModeEdit,
+		editID: sec.ID,
 	}
 }
 

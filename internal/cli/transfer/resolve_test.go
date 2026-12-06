@@ -62,8 +62,7 @@ func TestResolveTransferPair_RefusesTransferLineSplit(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected refusal for transfer-line split")
 	}
-	var split *errTransferLineSplit
-	if !errors.As(err, &split) {
+	if _, ok := errors.AsType[*errTransferLineSplit](err); !ok {
 		t.Fatalf("expected *errTransferLineSplit, got %T: %v", err, err)
 	}
 	if !strings.Contains(err.Error(), "multi-line split") {

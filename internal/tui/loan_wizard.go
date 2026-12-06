@@ -452,5 +452,5 @@ func (s *loanSurface) applyData(msg loanWizardDataMsg) {
 	} else {
 		d, st = buildNewLoanWizard(msg.accounts, msg.categories)
 	}
-	*s = loanSurface{modalSurface: modalSurface{dlg: d}, state: st}
+	*s = loanSurface{dlg: d, state: st}
 }

@@ -45,9 +45,9 @@ func specAllocation() *reportdom.Allocation {
 	}
 	large := &sec.Classes[0]
 	large.Holdings = []reportdom.ClassHolding{
-		{HoldingRow: reportdom.HoldingRow{Label: "ACME", Name: "Acme Total Market Index", Value: m("101103.75")},
+		{Label: "ACME", Name: "Acme Total Market Index", Value: m("101103.75"),
 			PercentOfClass: 91.77, PercentOfTotal: 30.80},
-		{HoldingRow: reportdom.HoldingRow{Label: "INIT", Name: "Initech Corp", Value: m("9072.00")},
+		{Label: "INIT", Name: "Initech Corp", Value: m("9072.00"),
 			PercentOfClass: 8.23, PercentOfTotal: 2.76},
 	}
 	large.NoPrice = []reportdom.HoldingRow{{Label: "STRK", Name: "Stark Industries", Estimated: true}}
@@ -149,7 +149,7 @@ func TestPrintAllocationReport_FailedAndCurrencies(t *testing.T) {
 		Sections: []reportdom.AllocationSection{
 			{Currency: "EUR", Value: m("40.00"), Available: true, Classes: []reportdom.ClassRow{
 				{Class: security.AssetClassCash, Value: m("40.00"), Percent: 100,
-					Holdings: []reportdom.ClassHolding{{HoldingRow: reportdom.HoldingRow{Cash: true}}}},
+					Holdings: []reportdom.ClassHolding{{Cash: true}}},
 			}},
 			{Currency: "USD", Value: m("100.00"), Available: false, Classes: []reportdom.ClassRow{
 				{Class: security.AssetClassLargeCapStock, Value: m("100.00"), Percent: 100,

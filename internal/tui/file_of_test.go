@@ -23,7 +23,7 @@ func TestUpdateDropsALoadOfAnotherFile(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	fictional := errors.New("fictional load failure")
 
-	a.Update(errMsg{err: fictional, fileOf: fileOf{db: &db.DB{}}})
+	a.Update(errMsg{err: fictional, db: &db.DB{}})
 	if a.err != nil {
 		t.Errorf("the error of a load of another file was shown: %v", a.err)
 	}

@@ -24,8 +24,7 @@ func TestService_Buy_RejectsDateBeforeAccountOpening(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected Buy before the opening date to be rejected")
 	}
-	var derr *account.DateBeforeOpeningError
-	if !errors.As(err, &derr) {
+	if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
 		t.Fatalf("expected *account.DateBeforeOpeningError, got %T: %v", err, err)
 	}
 
@@ -47,8 +46,7 @@ func TestService_Deposit_RejectsDateBeforeAccountOpening(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected Deposit before the opening date to be rejected")
 	}
-	var derr *account.DateBeforeOpeningError
-	if !errors.As(err, &derr) {
+	if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
 		t.Fatalf("expected *account.DateBeforeOpeningError, got %T: %v", err, err)
 	}
 }

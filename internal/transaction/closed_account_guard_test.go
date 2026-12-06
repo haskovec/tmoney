@@ -29,8 +29,7 @@ func assertAccountClosed(t *testing.T, err error) {
 	if err == nil {
 		t.Fatal("expected an AccountClosedError, got nil")
 	}
-	var aerr *account.AccountClosedError
-	if !errors.As(err, &aerr) {
+	if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 		t.Fatalf("expected *account.AccountClosedError, got %T: %v", err, err)
 	}
 }

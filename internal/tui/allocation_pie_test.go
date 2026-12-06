@@ -27,7 +27,7 @@ var testPieID = termimg.ID{Lo: 200, Hi: 17}
 func newPieApp(width, height int, rpt *report.Allocation) *App {
 	app := newAllocationApp(width, height, rpt)
 	app.cfg = &config.Config{}
-	app.pie = pieState{id: testPieID, pieTerm: pieTerm{kittyOK: true, cellW: 10, cellH: 20, profile: colorprofile.TrueColor}}
+	app.pie = pieState{id: testPieID, kittyOK: true, cellW: 10, cellH: 20, profile: colorprofile.TrueColor}
 	return app
 }
 
@@ -247,8 +247,8 @@ func screenLine(t *testing.T, a *App, text string) (y, x int) {
 	t.Helper()
 	for y, line := range strings.Split(a.viewContent(), "\n") {
 		plain := ansi.Strip(line)
-		if i := strings.Index(plain, text); i >= 0 {
-			return y, ansi.StringWidth(plain[:i])
+		if before, _, ok := strings.Cut(plain, text); ok {
+			return y, ansi.StringWidth(before)
 		}
 	}
 	t.Fatalf("no screen line has %q", text)

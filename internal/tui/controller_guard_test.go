@@ -370,8 +370,7 @@ func TestGuard_ControllerDepsAreFuncs(t *testing.T) {
 			if row.deps.NumField() == 0 {
 				t.Fatalf("%s has no fields; this guard would pass vacuously", row.deps.Name())
 			}
-			for i := range row.deps.NumField() {
-				f := row.deps.Field(i)
+			for f := range row.deps.Fields() {
 				if f.Type.Kind() != reflect.Func {
 					t.Errorf("%s.%s is a %s, not a func. Every dep is a func that the binding "+
 						"returns, bound to the file that is open when Update makes the deps "+
@@ -445,8 +444,8 @@ func TestControllerDeps_KeepTheirFileAcrossASwitch(t *testing.T) {
 // and config, as a stand-in for a file switch.
 func openAFile(app *App) {
 	svcV := reflect.ValueOf(&app.services).Elem()
-	for i := range svcV.NumField() {
-		if f := svcV.Field(i); f.Kind() == reflect.Pointer {
+	for _, f := range svcV.Fields() {
+		if f.Kind() == reflect.Pointer {
 			f.Set(reflect.New(f.Type().Elem()))
 		}
 	}
@@ -560,8 +559,7 @@ func appFieldReaches(t *testing.T, src, surface string, fields map[string]bool) 
 // a promoted field counts as the outer type's own.
 func structFieldNames(st reflect.Type) map[string]bool {
 	out := map[string]bool{}
-	for i := range st.NumField() {
-		f := st.Field(i)
+	for f := range st.Fields() {
 		out[f.Name] = true
 		if f.Anonymous && f.Type.Kind() == reflect.Struct {
 			for name := range structFieldNames(f.Type) {

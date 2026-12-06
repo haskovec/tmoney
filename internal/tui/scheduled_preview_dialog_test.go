@@ -43,12 +43,12 @@ func TestSchedulePreviewDialog_OpensWithTemplateValues(t *testing.T) {
 		template.SetMemo("Monthly rent")
 
 		payees := []*payee.Payee{
-			{BaseModel: types.BaseModel{ID: payeeID}, Name: "Landlord"},
+			{ID: payeeID, Name: "Landlord"},
 		}
 		categoryOptions := []string{"(None)", "Other", "Rent"}
 		categoryIDs := []types.ID{types.NilID, types.NewID(), categoryID}
 		accounts := []*account.Account{
-			{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+			{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 		}
 
 		preview := NewSchedulePreviewDialog(template, accounts, payees, categoryOptions, categoryIDs, nil)
@@ -131,13 +131,13 @@ func TestSchedulePreviewDialog_OpensWithTemplateValues(t *testing.T) {
 		}
 
 		payees := []*payee.Payee{
-			{BaseModel: types.BaseModel{ID: payeeID}, Name: "Employer Inc"},
+			{ID: payeeID, Name: "Employer Inc"},
 		}
 		categoryOptions := []string{"(None)", "Salary", "Federal Tax"}
 		categoryIDs := []types.ID{types.NilID, incomeCatID, taxCatID}
 		accounts := []*account.Account{
-			{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
-			{BaseModel: types.BaseModel{ID: retirementAccountID}, Name: "401k", Active: true, Type: account.TypeInvestment},
+			{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
+			{ID: retirementAccountID, Name: "401k", Active: true, Type: account.TypeInvestment},
 		}
 
 		preview := NewSchedulePreviewDialog(template, accounts, payees, categoryOptions, categoryIDs, nil)
@@ -304,7 +304,7 @@ func newSchedulePreviewTestEnv(t *testing.T) *schedulePreviewTestEnv {
 
 	nextDate := types.Today()
 	dueTxn := &scheduled.Transaction{
-		BaseModel:  types.BaseModel{ID: types.NewID()},
+		ID:         types.NewID(),
 		AccountID:  acct.ID,
 		Frequency:  scheduled.FrequencyMonthly,
 		Interval:   1,

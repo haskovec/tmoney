@@ -104,9 +104,9 @@ func feeLiqApp(t *testing.T, secID, acctID types.ID) *App {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Name:      "Acme 401k",
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Name: "Acme 401k",
+				Type: account.TypeInvestment,
 				// TrackLots false → non-lot path, nil allocations, no lotRepo needed.
 			},
 		}},

@@ -144,7 +144,7 @@ func investmentRegisterApp(width int, total string) *App {
 		height:      30,
 		styles:      styles,
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
-			account:       &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Brokerage", Active: true},
+			account:       &account.Account{ID: types.NewID(), Name: "Brokerage", Active: true},
 			securityNames: make(map[types.ID]string),
 			transactions:  []*investment.Transaction{invTxn(investment.TransactionTypeBuy, total)},
 		}},
@@ -189,9 +189,9 @@ func TestBuildInvestmentRegisterTable_WideTotalHidesBalance(t *testing.T) {
 
 func TestBuildReconciliationTable_WideAmount(t *testing.T) {
 	txn := &transaction.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
-		Date:      types.Today(),
-		Amount:    types.MustNewMoney("-123456789"),
+		ID:     types.NewID(),
+		Date:   types.Today(),
+		Amount: types.MustNewMoney("-123456789"),
 	}
 	app := &App{
 		reconciliation: reconciliationViewState{data: &reconciliationViewData{
@@ -208,7 +208,7 @@ func TestBuildReconciliationTable_WideAmount(t *testing.T) {
 
 func TestBuildScheduledTable_WideAmount(t *testing.T) {
 	st := &scheduled.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
+		ID:        types.NewID(),
 		AccountID: types.NewID(),
 		Frequency: scheduled.FrequencyMonthly,
 		NextDate:  types.Today(),
@@ -336,9 +336,9 @@ func TestInvestmentRegister_WideSharesNarrowTable(t *testing.T) {
 func TestReconciliation_WideAmountNarrowTable(t *testing.T) {
 	txn := func(amount string) *transaction.Transaction {
 		return &transaction.Transaction{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Date:      types.Today(),
-			Amount:    types.MustNewMoney(amount),
+			ID:     types.NewID(),
+			Date:   types.Today(),
+			Amount: types.MustNewMoney(amount),
 		}
 	}
 	app := &App{

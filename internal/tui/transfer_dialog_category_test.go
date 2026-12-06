@@ -51,8 +51,8 @@ func TestApp_Update_TransferDialogDataMsg_BuildsCategoryCombo(t *testing.T) {
 	}
 	data := &transferDialogData{
 		accounts: []*account.Account{
-			{BaseModel: types.BaseModel{ID: fromID}, Name: "Checking", Type: account.TypeChecking},
-			{BaseModel: types.BaseModel{ID: toID}, Name: "Savings", Type: account.TypeSavings},
+			{ID: fromID, Name: "Checking", Type: account.TypeChecking},
+			{ID: toID, Name: "Savings", Type: account.TypeSavings},
 		},
 		accountIDs: []types.ID{fromID, toID},
 		categories: []*category.Category{bills},
@@ -108,8 +108,8 @@ func TestApp_SubmitTransferDialog_InvToInvRejectsCategory(t *testing.T) {
 			data: &transferDialogData{
 				mode: transferDialogModeNew,
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: fromID}, Name: "IRA A", Type: account.TypeInvestment},
-					{BaseModel: types.BaseModel{ID: toID}, Name: "IRA B", Type: account.TypeInvestment},
+					{ID: fromID, Name: "IRA A", Type: account.TypeInvestment},
+					{ID: toID, Name: "IRA B", Type: account.TypeInvestment},
 				},
 			}},
 	}
@@ -153,8 +153,8 @@ func TestApp_SubmitTransferDialog_InvToInvAllowsNoCategory(t *testing.T) {
 			data: &transferDialogData{
 				mode: transferDialogModeNew,
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: fromID}, Name: "IRA A", Type: account.TypeInvestment},
-					{BaseModel: types.BaseModel{ID: toID}, Name: "IRA B", Type: account.TypeInvestment},
+					{ID: fromID, Name: "IRA A", Type: account.TypeInvestment},
+					{ID: toID, Name: "IRA B", Type: account.TypeInvestment},
 				},
 			}},
 	}
@@ -279,8 +279,8 @@ func newAppForTransferAddNew(t *testing.T, query string) *App {
 				mode:       transferDialogModeNew,
 				categories: cats,
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: fromID}, Name: "Checking", Type: account.TypeChecking},
-					{BaseModel: types.BaseModel{ID: toID}, Name: "Savings", Type: account.TypeSavings},
+					{ID: fromID, Name: "Checking", Type: account.TypeChecking},
+					{ID: toID, Name: "Savings", Type: account.TypeSavings},
 				},
 			}},
 	}

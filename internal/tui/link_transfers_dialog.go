@@ -133,8 +133,8 @@ func (s *linkTransfersSurface) IsVisible() bool { return s != nil && s.dlg.IsVis
 // because the confirm step re-checks it before linking.
 func (s *linkTransfersSurface) showPreview(result *transferlink.Result) {
 	*s = linkTransfersSurface{
-		modalSurface: modalSurface{dlg: buildLinkTransfersDialog(result)},
-		result:       result,
+		dlg:    buildLinkTransfersDialog(result),
+		result: result,
 	}
 }
 

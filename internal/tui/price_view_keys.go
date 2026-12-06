@@ -116,7 +116,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if a.prices.data.selectedSecurity != nil {
 			d := buildAddPriceDialog(a.prices.data.selectedSecurity)
 			d.SetVisible(true)
-			a.price = priceSurface{modalSurface: modalSurface{dlg: d}, mode: priceDialogModeAdd}
+			a.price = priceSurface{dlg: d, mode: priceDialogModeAdd}
 		}
 		return a, nil
 	case key.Matches(msg, a.keys.Enter):
@@ -125,9 +125,9 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			d := buildEditPriceDialog(a.prices.data.selectedSecurity, p)
 			d.SetVisible(true)
 			a.price = priceSurface{
-				modalSurface: modalSurface{dlg: d},
-				mode:         priceDialogModeEdit,
-				editID:       p.ID,
+				dlg:    d,
+				mode:   priceDialogModeEdit,
+				editID: p.ID,
 			}
 		}
 		return a, nil

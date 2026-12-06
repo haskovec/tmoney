@@ -44,9 +44,9 @@ func TestInvestmentRegister_AccountCurrency(t *testing.T) {
 
 func TestReconciliation_AccountCurrency(t *testing.T) {
 	txn := &transaction.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
-		Date:      types.Today(),
-		Amount:    types.MustNewMoney("-25"),
+		ID:     types.NewID(),
+		Date:   types.Today(),
+		Amount: types.MustNewMoney("-25"),
 	}
 	app := &App{
 		reconciliation: reconciliationViewState{data: &reconciliationViewData{
@@ -67,7 +67,7 @@ func TestReconciliation_AccountCurrency(t *testing.T) {
 func TestScheduledAndDashboard_AccountCurrency(t *testing.T) {
 	acctID := types.NewID()
 	st := &scheduled.Transaction{
-		BaseModel: types.BaseModel{ID: types.NewID()},
+		ID:        types.NewID(),
 		AccountID: acctID,
 		Frequency: scheduled.FrequencyMonthly,
 		NextDate:  types.Today(),
@@ -166,8 +166,8 @@ func TestSplitDialog_AccountCurrency(t *testing.T) {
 	// remainingAt is the cell where "Remaining" starts on the summary line.
 	remainingAt := func(out string) int {
 		for line := range strings.SplitSeq(out, "\n") {
-			if i := strings.Index(line, "Remaining"); i >= 0 {
-				return lipgloss.Width(line[:i])
+			if before, _, ok := strings.Cut(line, "Remaining"); ok {
+				return lipgloss.Width(before)
 			}
 		}
 		t.Fatal("no Remaining on the summary line")
@@ -211,7 +211,7 @@ func TestDialogs_AccountCurrency(t *testing.T) {
 		t.Errorf("lot label = %q, want the cost in pounds", label)
 	}
 
-	accounts := []*account.Account{{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Fictional Bank", Currency: "EUR", Active: true}}
+	accounts := []*account.Account{{ID: types.NewID(), Name: "Fictional Bank", Currency: "EUR", Active: true}}
 	w := NewPaycheckWizard([]string{"(None)"}, []types.ID{types.NilID}, accounts)
 	if out := w.Render(widget.NewStyles()); !strings.Contains(out, "Net to Fictional Bank: €0.00") {
 		t.Error("the paycheck wizard should show the net in the deposit account's currency")
@@ -222,7 +222,7 @@ func TestDialogs_AccountCurrency(t *testing.T) {
 // posting preview, and the seed of an investment dialog (the Sell and
 // Transfer Shares lot labels).
 func TestOpeners_AccountCurrency(t *testing.T) {
-	acct := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Fictional Bank", Currency: "EUR", Active: true}
+	acct := &account.Account{ID: types.NewID(), Name: "Fictional Bank", Currency: "EUR", Active: true}
 	catID := types.NewID()
 	template := scheduled.NewTransaction(acct.ID, scheduled.FrequencyMonthly, types.Today())
 	template.Amount = types.NullableMoney{Money: types.MustNewMoney("100"), Valid: true}

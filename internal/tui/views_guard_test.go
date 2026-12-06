@@ -334,8 +334,7 @@ func TestGuard_NoViewStateHoldsItsDeps(t *testing.T) {
 		t.Fatal("no non-modal state struct found on App; this guard would pass vacuously")
 	}
 	for _, st := range structs {
-		for i := range st.NumField() {
-			f := st.Field(i)
+		for f := range st.Fields() {
 			if isDependencyBag(f.Type) {
 				t.Errorf("%s.%s is a %s: every field of it is a func, so it is a "+
 					"dependency bag. Pass deps in as a parameter to the methods that "+
@@ -351,8 +350,8 @@ func TestGuard_NoViewStateHoldsItsDeps(t *testing.T) {
 func nonModalStateStructs(root reflect.Type) []reflect.Type {
 	modalT := reflect.TypeFor[Modal]()
 	var out []reflect.Type
-	for i := range root.NumField() {
-		ft := root.Field(i).Type
+	for field := range root.Fields() {
+		ft := field.Type
 		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
@@ -381,8 +380,7 @@ func servicesReachableFrom(st reflect.Type, serviceTypes map[reflect.Type]bool) 
 			return
 		}
 		seen[t] = true
-		for i := range t.NumField() {
-			f := t.Field(i)
+		for f := range t.Fields() {
 			p := path + "." + f.Name
 			ft := f.Type
 		unwrap:

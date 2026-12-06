@@ -71,9 +71,9 @@ func newPaycheckWizardFixture() *paycheckWizardFixture {
 		ssID:       ssID,
 		medicareID: medicareID,
 		accounts: []*account.Account{
-			{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking", Active: true, Type: account.TypeChecking},
-			{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings", Active: true, Type: account.TypeSavings},
-			{BaseModel: types.BaseModel{ID: retire401kID}, Name: "401k", Active: true, Type: account.TypeInvestment},
+			{ID: checkingID, Name: "Checking", Active: true, Type: account.TypeChecking},
+			{ID: savingsID, Name: "Savings", Active: true, Type: account.TypeSavings},
+			{ID: retire401kID, Name: "401k", Active: true, Type: account.TypeInvestment},
 		},
 		checkingID:   checkingID,
 		savingsID:    savingsID,

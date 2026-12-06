@@ -28,8 +28,8 @@ import (
 func TestAccountTypeByID_Found(t *testing.T) {
 	id := types.NewID()
 	accts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: id}, Type: account.TypeInvestment},
+		{ID: types.NewID(), Type: account.TypeChecking},
+		{ID: id, Type: account.TypeInvestment},
 	}
 	if got := accountTypeByID(accts, id); got != account.TypeInvestment {
 		t.Errorf("accountTypeByID = %v, want investment", got)
@@ -38,7 +38,7 @@ func TestAccountTypeByID_Found(t *testing.T) {
 
 func TestAccountTypeByID_NotFound(t *testing.T) {
 	accts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeChecking},
+		{ID: types.NewID(), Type: account.TypeChecking},
 	}
 	got := accountTypeByID(accts, types.NewID())
 	if got != "" {
@@ -79,8 +79,8 @@ func TestApp_SubmitTransferDialog_DispatchesInvToInv(t *testing.T) {
 
 			data: &transferDialogData{
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: fromID}, Name: "IRA A", Type: account.TypeInvestment},
-					{BaseModel: types.BaseModel{ID: toID}, Name: "IRA B", Type: account.TypeInvestment},
+					{ID: fromID, Name: "IRA A", Type: account.TypeInvestment},
+					{ID: toID, Name: "IRA B", Type: account.TypeInvestment},
 				},
 			},
 			accountIDs: []types.ID{fromID, toID}},
@@ -118,8 +118,8 @@ func TestApp_SubmitTransferDialog_DispatchesInvToReg(t *testing.T) {
 
 			data: &transferDialogData{
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: fromID}, Name: "Brokerage", Type: account.TypeInvestment},
-					{BaseModel: types.BaseModel{ID: toID}, Name: "Checking", Type: account.TypeChecking},
+					{ID: fromID, Name: "Brokerage", Type: account.TypeInvestment},
+					{ID: toID, Name: "Checking", Type: account.TypeChecking},
 				},
 			},
 			accountIDs: []types.ID{fromID, toID}},
@@ -157,8 +157,8 @@ func TestApp_SubmitTransferDialog_DispatchesRegToInv(t *testing.T) {
 
 			data: &transferDialogData{
 				accounts: []*account.Account{
-					{BaseModel: types.BaseModel{ID: fromID}, Name: "Checking", Type: account.TypeChecking},
-					{BaseModel: types.BaseModel{ID: toID}, Name: "Brokerage", Type: account.TypeInvestment},
+					{ID: fromID, Name: "Checking", Type: account.TypeChecking},
+					{ID: toID, Name: "Brokerage", Type: account.TypeInvestment},
 				},
 			},
 			accountIDs: []types.ID{fromID, toID}},
@@ -181,9 +181,9 @@ func TestApp_SubmitTransferDialog_DispatchesRegToInv(t *testing.T) {
 func TestBuildAccountOptions(t *testing.T) {
 	// Pickers list open accounts; a zero Account is closed (Active false).
 	accounts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking", Active: true},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Savings", Active: true},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Credit Card", Active: true},
+		{ID: types.NewID(), Name: "Checking", Active: true},
+		{ID: types.NewID(), Name: "Savings", Active: true},
+		{ID: types.NewID(), Name: "Credit Card", Active: true},
 	}
 
 	options, ids := buildAccountOptions(accounts)
@@ -408,9 +408,9 @@ func TestApp_HandleRegisterKeys_TransferKey(t *testing.T) {
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.ZeroMoney},
@@ -446,14 +446,14 @@ func TestApp_Update_TransferDialogDataMsg(t *testing.T) {
 
 	// Set up sidebar with a selected account
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking", Active: true, Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings", Active: true, Type: account.TypeSavings},
+		{ID: checkingID, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: savingsID, Name: "Savings", Active: true, Type: account.TypeSavings},
 	})
 
 	data := &transferDialogData{
 		accounts: []*account.Account{
-			{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking"},
-			{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings"},
+			{ID: checkingID, Name: "Checking"},
+			{ID: savingsID, Name: "Savings"},
 		},
 		accountIDs: []types.ID{checkingID, savingsID},
 	}
@@ -492,14 +492,14 @@ func TestApp_Update_TransferDialogDataMsg_SeedsFromStickyDate(t *testing.T) {
 		txnDialogLastSavedDate: types.NewDate(2024, time.January, 15),
 	}
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking", Active: true, Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings", Active: true, Type: account.TypeSavings},
+		{ID: checkingID, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: savingsID, Name: "Savings", Active: true, Type: account.TypeSavings},
 	})
 
 	data := &transferDialogData{
 		accounts: []*account.Account{
-			{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking"},
-			{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings"},
+			{ID: checkingID, Name: "Checking"},
+			{ID: savingsID, Name: "Savings"},
 		},
 		accountIDs: []types.ID{checkingID, savingsID},
 	}
@@ -649,7 +649,7 @@ func TestApp_Update_TransferDialogSavedMsg(t *testing.T) {
 	}
 	// Set up sidebar with a selected account
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	msg := transferDialogSavedMsg{}
@@ -731,8 +731,8 @@ func TestApp_Update_TransferDialogSavedMsg_NilLegSelectsNothing(t *testing.T) {
 // TestCurrentRegisterAccountID verifies the helper reports the on-screen
 // register's account and NilID elsewhere.
 func TestCurrentRegisterAccountID(t *testing.T) {
-	regAcct := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeChecking}
-	invAcct := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeInvestment}
+	regAcct := &account.Account{ID: types.NewID(), Type: account.TypeChecking}
+	invAcct := &account.Account{ID: types.NewID(), Type: account.TypeInvestment}
 
 	app := &App{
 		currentView:        ViewRegister,
@@ -1002,9 +1002,9 @@ func TestApp_RenderLayout_WithTransferDialog(t *testing.T) {
 		keys:        defaultKeyMap(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: types.NewID()},
-				Name:      "Checking",
-				Active:    true,
+				ID:     types.NewID(),
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{CurrentBalance: types.ZeroMoney},
@@ -1040,8 +1040,8 @@ func TestApp_TransferDialogDataMsg_PreSelectsFromAccount(t *testing.T) {
 
 	// Set up sidebar with Savings selected
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking", Active: true, Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings", Active: true, Type: account.TypeSavings},
+		{ID: checkingID, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: savingsID, Name: "Savings", Active: true, Type: account.TypeSavings},
 	})
 
 	// Select Savings account (second item - navigate down past the group header)
@@ -1051,8 +1051,8 @@ func TestApp_TransferDialogDataMsg_PreSelectsFromAccount(t *testing.T) {
 
 	data := &transferDialogData{
 		accounts: []*account.Account{
-			{BaseModel: types.BaseModel{ID: checkingID}, Name: "Checking"},
-			{BaseModel: types.BaseModel{ID: savingsID}, Name: "Savings"},
+			{ID: checkingID, Name: "Checking"},
+			{ID: savingsID, Name: "Savings"},
 		},
 		accountIDs: []types.ID{checkingID, savingsID},
 	}
@@ -1162,13 +1162,13 @@ func TestApp_HandleRegisterKeys_EnterOnTransfer_OpensTransferEdit(t *testing.T) 
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel:         types.BaseModel{ID: types.NewID()},
+					ID:                types.NewID(),
 					AccountID:         accountID,
 					Date:              types.Today(),
 					Amount:            types.MustNewMoney("-200"),

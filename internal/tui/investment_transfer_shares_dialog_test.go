@@ -17,10 +17,10 @@ func TestBuildInvestmentAccountOptions(t *testing.T) {
 	excludeID := types.NewID()
 	otherInvID := types.NewID()
 	accounts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking", Type: account.TypeChecking},
-		{BaseModel: types.BaseModel{ID: excludeID}, Name: "Brokerage", Type: account.TypeInvestment},
-		{BaseModel: types.BaseModel{ID: otherInvID}, Name: "IRA", Type: account.TypeInvestment},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Savings", Type: account.TypeSavings},
+		{ID: types.NewID(), Name: "Checking", Type: account.TypeChecking},
+		{ID: excludeID, Name: "Brokerage", Type: account.TypeInvestment},
+		{ID: otherInvID, Name: "IRA", Type: account.TypeInvestment},
+		{ID: types.NewID(), Name: "Savings", Type: account.TypeSavings},
 	}
 
 	options, ids := buildInvestmentAccountOptions(accounts, excludeID)
@@ -49,8 +49,8 @@ func TestBuildInvestmentAccountOptions_Empty(t *testing.T) {
 func TestBuildInvestmentAccountOptions_NoOtherInvestment(t *testing.T) {
 	selfID := types.NewID()
 	accounts := []*account.Account{
-		{BaseModel: types.BaseModel{ID: selfID}, Name: "Brokerage", Type: account.TypeInvestment},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Checking", Type: account.TypeChecking},
+		{ID: selfID, Name: "Brokerage", Type: account.TypeInvestment},
+		{ID: types.NewID(), Name: "Checking", Type: account.TypeChecking},
 	}
 
 	options, ids := buildInvestmentAccountOptions(accounts, selfID)
@@ -162,13 +162,13 @@ func TestBuildTransferSharesDialog_WithLots(t *testing.T) {
 	secIDs := []types.ID{types.NewID()}
 
 	lot1 := &investment.Lot{
-		BaseModel:    types.BaseModel{ID: types.NewID()},
+		ID:           types.NewID(),
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("100"),
 		CostPerShare: types.MustNewMoney("150.00"),
 	}
 	lot2 := &investment.Lot{
-		BaseModel:    types.BaseModel{ID: types.NewID()},
+		ID:           types.NewID(),
 		PurchaseDate: types.NewDate(2024, time.June, 1),
 		Shares:       types.MustNewQuantity("50"),
 		CostPerShare: types.MustNewMoney("175.00"),
@@ -266,8 +266,8 @@ func TestSubmitTransferSharesDialog_ValidationErrors(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -311,8 +311,8 @@ func TestSubmitTransferSharesDialog_NoAccounts(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -349,8 +349,8 @@ func TestSubmitTransferSharesDialog_NoSecurities(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -388,8 +388,8 @@ func TestSubmitTransferSharesDialog_ValidTransfer(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -427,8 +427,8 @@ func TestSubmitTransferSharesDialog_ValidWithMemo(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
-				Type:      account.TypeInvestment,
+				ID:   acctID,
+				Type: account.TypeInvestment,
 			},
 		}},
 	}
@@ -455,13 +455,13 @@ func TestSubmitTransferSharesDialog_WithLotAllocations(t *testing.T) {
 	secIDs := []types.ID{types.NewID()}
 
 	lot1 := &investment.Lot{
-		BaseModel:    types.BaseModel{ID: types.NewID()},
+		ID:           types.NewID(),
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("100"),
 		CostPerShare: types.MustNewMoney("150.00"),
 	}
 	lot2 := &investment.Lot{
-		BaseModel:    types.BaseModel{ID: types.NewID()},
+		ID:           types.NewID(),
 		PurchaseDate: types.NewDate(2024, time.June, 1),
 		Shares:       types.MustNewQuantity("50"),
 		CostPerShare: types.MustNewMoney("175.00"),
@@ -483,7 +483,7 @@ func TestSubmitTransferSharesDialog_WithLotAllocations(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Type:      account.TypeInvestment,
 				TrackLots: true,
 			},
@@ -514,7 +514,7 @@ func TestSubmitTransferSharesDialog_LotAllocationMismatch(t *testing.T) {
 	secIDs := []types.ID{types.NewID()}
 
 	lot1 := &investment.Lot{
-		BaseModel:    types.BaseModel{ID: types.NewID()},
+		ID:           types.NewID(),
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("100"),
 		CostPerShare: types.MustNewMoney("150.00"),
@@ -536,7 +536,7 @@ func TestSubmitTransferSharesDialog_LotAllocationMismatch(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Type:      account.TypeInvestment,
 				TrackLots: true,
 			},
@@ -570,7 +570,7 @@ func TestSubmitTransferSharesDialog_LotExceedsAvailable(t *testing.T) {
 	secIDs := []types.ID{types.NewID()}
 
 	lot1 := &investment.Lot{
-		BaseModel:    types.BaseModel{ID: types.NewID()},
+		ID:           types.NewID(),
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("10"),
 		CostPerShare: types.MustNewMoney("150.00"),
@@ -592,7 +592,7 @@ func TestSubmitTransferSharesDialog_LotExceedsAvailable(t *testing.T) {
 
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: acctID},
+				ID:        acctID,
 				Type:      account.TypeInvestment,
 				TrackLots: true,
 			},

@@ -111,8 +111,7 @@ func TestUpdateTransferShares_OtherLegMissing(t *testing.T) {
 
 	_, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
-	var broken *BrokenShareTransferError
-	if !errors.As(err, &broken) {
+	if _, ok := errors.AsType[*BrokenShareTransferError](err); !ok {
 		t.Fatalf("error = %v, want a BrokenShareTransferError", err)
 	}
 	e.assertUnchanged(t)
@@ -131,8 +130,7 @@ func TestUpdateTransferShares_NoTransferAccount(t *testing.T) {
 
 	_, err := e.env.editSvc.UpdateTransferShares(src.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
-	var broken *BrokenShareTransferError
-	if !errors.As(err, &broken) {
+	if _, ok := errors.AsType[*BrokenShareTransferError](err); !ok {
 		t.Fatalf("error = %v, want a BrokenShareTransferError", err)
 	}
 	e.assertUnchanged(t)
@@ -197,8 +195,7 @@ func TestUpdateTransferShares_RefusesZeroBasis(t *testing.T) {
 
 	_, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
-	var broken *BrokenShareTransferError
-	if !errors.As(err, &broken) {
+	if _, ok := errors.AsType[*BrokenShareTransferError](err); !ok {
 		t.Fatalf("error = %v, want a BrokenShareTransferError", err)
 	}
 	e.assertUnchanged(t)

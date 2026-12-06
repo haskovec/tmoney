@@ -194,8 +194,7 @@ func backupBeforeLedgerMove(database *db.DB) (string, error) {
 }
 
 func updateError(err error, acct *accountdom.Account) error {
-	var dupErr *dberrors.DuplicateError
-	if errors.As(err, &dupErr) {
+	if _, ok := errors.AsType[*dberrors.DuplicateError](err); ok {
 		return fmt.Errorf("account %q already exists", acct.Name)
 	}
 	return fmt.Errorf("failed to update account: %w", err)

@@ -134,8 +134,8 @@ func screenCellOf(t *testing.T, screen, needle string) (x, y int) {
 	t.Helper()
 	for row, line := range strings.Split(screen, "\n") {
 		plain := ansi.Strip(line)
-		if i := strings.Index(plain, needle); i >= 0 {
-			return ansi.StringWidth(plain[:i]), row
+		if before, _, ok := strings.Cut(plain, needle); ok {
+			return ansi.StringWidth(before), row
 		}
 	}
 	t.Fatalf("%q not found on screen", needle)

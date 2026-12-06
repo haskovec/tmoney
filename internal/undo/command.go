@@ -2,6 +2,8 @@
 // The undo history is session-based and not persisted to the database.
 package undo
 
+import "slices"
+
 // Command represents an undoable operation. Each command knows how to
 // execute itself and reverse its effect.
 type Command interface {
@@ -47,8 +49,8 @@ func (c *CompoundCommand) Execute() error {
 
 // Undo reverses all sub-commands in reverse order.
 func (c *CompoundCommand) Undo() error {
-	for i := len(c.commands) - 1; i >= 0; i-- {
-		if err := c.commands[i].Undo(); err != nil {
+	for _, cmd := range slices.Backward(c.commands) {
+		if err := cmd.Undo(); err != nil {
 			return err
 		}
 	}

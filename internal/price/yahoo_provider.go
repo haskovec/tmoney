@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -201,11 +202,11 @@ func pickClosedBar(r yahooResult, nowInLoc time.Time, loc *time.Location) (close
 
 	todayY, todayM, todayD := nowInLoc.Date()
 
-	for i := len(r.Timestamp) - 1; i >= 0; i-- {
+	for i, unix := range slices.Backward(r.Timestamp) {
 		if i >= len(closes) || closes[i] == nil {
 			continue
 		}
-		ts := time.Unix(r.Timestamp[i], 0).In(loc)
+		ts := time.Unix(unix, 0).In(loc)
 		barY, barM, barD := ts.Date()
 		barDay := time.Date(barY, barM, barD, 0, 0, 0, 0, loc)
 		todayDay := time.Date(todayY, todayM, todayD, 0, 0, 0, 0, loc)
@@ -242,11 +243,11 @@ func pickBarOnOrBefore(r yahooResult, target types.Date, loc *time.Location) (cl
 	ty, tm, td := target.Time().Date()
 	targetDay := time.Date(ty, tm, td, 0, 0, 0, 0, loc)
 
-	for i := len(r.Timestamp) - 1; i >= 0; i-- {
+	for i, unix := range slices.Backward(r.Timestamp) {
 		if i >= len(closes) || closes[i] == nil {
 			continue
 		}
-		ts := time.Unix(r.Timestamp[i], 0).In(loc)
+		ts := time.Unix(unix, 0).In(loc)
 		by, bm, bd := ts.Date()
 		barDay := time.Date(by, bm, bd, 0, 0, 0, 0, loc)
 		if !barDay.After(targetDay) {

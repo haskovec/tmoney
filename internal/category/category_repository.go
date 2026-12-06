@@ -286,8 +286,7 @@ func (r *Repository) Update(category *Category) error {
 		}
 		parent, err := r.GetByID(category.ParentID.ID)
 		if err != nil {
-			var nf *dberrors.NotFoundError
-			if errors.As(err, &nf) {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 				return fmt.Errorf("parent category not found: %s", category.ParentID.ID.String())
 			}
 			return fmt.Errorf("failed to verify parent category: %w", err)

@@ -707,7 +707,7 @@ func TestBuildSecurityTable_PendingSelectMovesCursor(t *testing.T) {
 	// proves selection is by ID rather than defaulting to the top.
 	sec1 := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
 	sec2 := &security.Security{
-		BaseModel:    types.BaseModel{ID: targetID},
+		ID:           targetID,
 		Ticker:       "MMM",
 		Name:         "3M Company",
 		SecurityType: security.TypeStock,
@@ -770,7 +770,7 @@ func TestBuildSecurityTable_PendingSelectNoMatch(t *testing.T) {
 	// When the security later appears (the real post-add reload), the still-set
 	// pending ID selects it and is then cleared.
 	app.securities.data.securities = append(app.securities.data.securities, &security.Security{
-		BaseModel:    types.BaseModel{ID: pendingID},
+		ID:           pendingID,
 		Ticker:       "NVDA",
 		Name:         "NVIDIA Corp",
 		SecurityType: security.TypeStock,
@@ -937,7 +937,7 @@ func TestSecurityDialogDeleteConfirm(t *testing.T) {
 		securities: securityViewState{data: &securityViewData{
 			securities: []*security.Security{
 				{
-					BaseModel:    types.BaseModel{ID: secID},
+					ID:           secID,
 					Ticker:       "AAPL",
 					Name:         "Apple Inc.",
 					SecurityType: security.TypeStock,

@@ -31,7 +31,7 @@ func TestSecurityEditSubmit_UsesTheCapturedEditID(t *testing.T) {
 	app := &App{statusbar: widget.NewStatusBar(), services: app.Services{Security: svc}}
 	d := buildEditSecurityDialog(sec)
 	d.SetVisible(true)
-	app.security = securitySurface{modalSurface: modalSurface{dlg: d}, mode: securityDialogModeEdit, editID: sec.ID}
+	app.security = securitySurface{dlg: d, mode: securityDialogModeEdit, editID: sec.ID}
 	d.Fields()[1].Value = "Apple Incorporated"
 
 	_, cmd := app.submitSecurityDialog()

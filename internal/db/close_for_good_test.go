@@ -230,7 +230,7 @@ func waitInStack(t *testing.T, fn, frame string) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		n := runtime.Stack(buf, true)
-		for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+		for g := range strings.SplitSeq(string(buf[:n]), "\n\n") {
 			if strings.Contains(g, fn) && strings.Contains(g, frame) {
 				return
 			}

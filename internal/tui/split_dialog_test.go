@@ -1108,9 +1108,9 @@ func TestApp_SubmitTransactionDialog_SplitChecked(t *testing.T) {
 				payeeMap: make(map[string]*payee.Payee),
 				categories: []*category.Category{
 					{
-						BaseModel: types.BaseModel{ID: catID},
-						Name:      "Food",
-						Type:      category.TypeExpense,
+						ID:   catID,
+						Name: "Food",
+						Type: category.TypeExpense,
 					},
 				},
 			},
@@ -1119,7 +1119,7 @@ func TestApp_SubmitTransactionDialog_SplitChecked(t *testing.T) {
 
 	// Set up sidebar with a selected account
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	// Submit the dialog (focus on Save button)
@@ -1195,7 +1195,7 @@ func TestApp_Update_SplitDialogSavedMsg(t *testing.T) {
 		sidebar:     sidebar.New(),
 	}
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	msg := splitDialogSavedMsg{}
@@ -1221,9 +1221,9 @@ func TestApp_RenderLayout_WithSplitDialog(t *testing.T) {
 		keys:        defaultKeyMap(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: types.NewID()},
-				Name:      "Checking",
-				Active:    true,
+				ID:     types.NewID(),
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{CurrentBalance: types.ZeroMoney},
@@ -1285,13 +1285,13 @@ func TestNewSplitDialogFromExisting(t *testing.T) {
 
 	existing := []*transaction.Split{
 		{
-			BaseModel:  types.BaseModel{ID: types.NewID()},
+			ID:         types.NewID(),
 			CategoryID: cat1,
 			Amount:     types.MustNewMoney("-60.00"),
 			Memo:       types.NullableString{String: "lunch", Valid: true},
 		},
 		{
-			BaseModel:  types.BaseModel{ID: types.NewID()},
+			ID:         types.NewID(),
 			CategoryID: cat3,
 			Amount:     types.MustNewMoney("-40.00"),
 			Memo:       types.NullableString{String: "tip", Valid: true},
@@ -1345,13 +1345,13 @@ func TestApp_HandleRegisterKeys_EnterOnSplitTransaction_OpensEditFlow(t *testing
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-100"),
@@ -1380,7 +1380,7 @@ func TestApp_HandleRegisterKeys_EnterOnSplitTransaction_OpensEditFlow(t *testing
 // one split, the Split-transaction checkbox is pre-checked.
 func TestApp_BuildTransactionDialog_EditMode_ChecksSplitBoxIfSplitsExist(t *testing.T) {
 	cats := []*category.Category{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Auto", Type: category.TypeExpense},
+		{ID: types.NewID(), Name: "Auto", Type: category.TypeExpense},
 	}
 	options, ids := buildCategoryOptions(cats)
 
@@ -1390,7 +1390,7 @@ func TestApp_BuildTransactionDialog_EditMode_ChecksSplitBoxIfSplitsExist(t *test
 		types.MustNewMoney("-100.00"),
 	)
 	splits := []*transaction.Split{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, CategoryID: cats[0].ID, Amount: types.MustNewMoney("-100.00")},
+		{ID: types.NewID(), CategoryID: cats[0].ID, Amount: types.MustNewMoney("-100.00")},
 	}
 
 	data := &transactionDialogData{

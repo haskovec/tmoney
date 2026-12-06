@@ -236,8 +236,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		if err == nil {
 			t.Fatal("FetchQuote() expected error")
 		}
-		var notFound *UnsupportedTickerError
-		if !errors.As(err, &notFound) {
+		if _, ok := errors.AsType[*UnsupportedTickerError](err); !ok {
 			t.Errorf("error %v, want UnsupportedTickerError", err)
 		}
 	})
@@ -249,8 +248,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
 		_, err := p.FetchQuote("EMPTY")
-		var notFound *UnsupportedTickerError
-		if !errors.As(err, &notFound) {
+		if _, ok := errors.AsType[*UnsupportedTickerError](err); !ok {
 			t.Errorf("error %v, want UnsupportedTickerError", err)
 		}
 	})
@@ -264,8 +262,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		if err == nil {
 			t.Fatal("FetchQuote() expected error")
 		}
-		var notFound *UnsupportedTickerError
-		if errors.As(err, &notFound) {
+		if _, ok := errors.AsType[*UnsupportedTickerError](err); ok {
 			t.Errorf("error %v, did not expect UnsupportedTickerError for 500", err)
 		}
 	})

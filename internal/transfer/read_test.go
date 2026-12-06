@@ -241,8 +241,7 @@ func TestResolve_NonTransferRowReturnsIsNotTransferError(t *testing.T) {
 	if err == nil {
 		t.Fatal("Resolve(plain transaction) error = nil, want *transaction.IsNotTransferError")
 	}
-	var target *transaction.IsNotTransferError
-	if !errors.As(err, &target) {
+	if _, ok := errors.AsType[*transaction.IsNotTransferError](err); !ok {
 		t.Fatalf("Resolve(plain) error = %T (%v), want *transaction.IsNotTransferError", err, err)
 	}
 }
@@ -256,8 +255,7 @@ func TestResolve_MissingRowReturnsNotFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("Resolve(random ID) error = nil, want *dberrors.NotFoundError")
 	}
-	var target *dberrors.NotFoundError
-	if !errors.As(err, &target) {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Fatalf("Resolve(random) error = %T (%v), want *dberrors.NotFoundError", err, err)
 	}
 }
@@ -298,8 +296,7 @@ func TestGet_UnknownTransferIDReturnsNotFound(t *testing.T) {
 	h := newHarness(t)
 
 	_, err := h.svc.Get(types.NewID())
-	var target *dberrors.NotFoundError
-	if !errors.As(err, &target) {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Fatalf("Get(random transfer ID) error = %T (%v), want *dberrors.NotFoundError", err, err)
 	}
 }

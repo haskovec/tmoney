@@ -276,8 +276,7 @@ func TestChangeAccountType_RefusesRegularWithRows(t *testing.T) {
 	h.seedRegToReg("100.00", types.NullableID{})
 
 	_, err := h.svc.PlanAccountTypeChange(h.checking.ID, account.TypeInvestment)
-	var refused *LedgerMoveRefusedError
-	if !errors.As(err, &refused) {
+	if _, ok := errors.AsType[*LedgerMoveRefusedError](err); !ok {
 		t.Fatalf("plan error = %v, want LedgerMoveRefusedError", err)
 	}
 	if h.accountType(h.checking.ID) != account.TypeChecking {
@@ -314,8 +313,7 @@ func TestChangeAccountType_StalePlanIsRefused(t *testing.T) {
 	}
 
 	err = h.svc.ChangeAccountType(plan, h.editedAs(h.hsa.ID, account.TypeHSA))
-	var stale *StalePlanError
-	if !errors.As(err, &stale) {
+	if _, ok := errors.AsType[*StalePlanError](err); !ok {
 		t.Fatalf("error = %v, want StalePlanError", err)
 	}
 	if h.invCount(h.hsa.ID) != 8 || h.regCount(h.hsa.ID) != 0 {

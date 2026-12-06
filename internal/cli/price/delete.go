@@ -72,8 +72,7 @@ func runPriceDelete(opts *priceDeleteOptions, w io.Writer) error {
 
 	p, err := svc.Price.GetBySecurityAndDate(sec.ID, priceDate)
 	if err != nil {
-		var notFound *dberrors.NotFoundError
-		if errors.As(err, &notFound) {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return fmt.Errorf("no price recorded for %s on %s", cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String())
 		}
 		return fmt.Errorf("failed to look up price: %w", err)

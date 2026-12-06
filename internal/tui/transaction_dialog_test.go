@@ -139,21 +139,21 @@ func TestBuildCategoryOptions(t *testing.T) {
 	parentID := types.NewID()
 	categories := []*category.Category{
 		{
-			BaseModel: types.BaseModel{ID: parentID},
-			Name:      "Food",
-			Type:      category.TypeExpense,
+			ID:   parentID,
+			Name: "Food",
+			Type: category.TypeExpense,
 		},
 		{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Name:      "Groceries",
-			ParentID:  types.NullableID{ID: parentID, Valid: true},
-			Type:      category.TypeExpense,
+			ID:       types.NewID(),
+			Name:     "Groceries",
+			ParentID: types.NullableID{ID: parentID, Valid: true},
+			Type:     category.TypeExpense,
 		},
 		{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Name:      "Transfer",
-			Type:      category.TypeExpense,
-			IsSystem:  true,
+			ID:       types.NewID(),
+			Name:     "Transfer",
+			Type:     category.TypeExpense,
+			IsSystem: true,
 		},
 	}
 
@@ -189,21 +189,21 @@ func TestBuildCategoryOptions(t *testing.T) {
 func TestBuildCategoryOptionsFor_ValueAdjustment(t *testing.T) {
 	categories := []*category.Category{
 		{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Name:      "Food",
-			Type:      category.TypeExpense,
+			ID:   types.NewID(),
+			Name: "Food",
+			Type: category.TypeExpense,
 		},
 		{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Name:      category.TransferCategoryName,
-			Type:      category.TypeExpense,
-			IsSystem:  true,
+			ID:       types.NewID(),
+			Name:     category.TransferCategoryName,
+			Type:     category.TypeExpense,
+			IsSystem: true,
 		},
 		{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Name:      category.ValueAdjustmentCategoryName,
-			Type:      category.TypeExpense,
-			IsSystem:  true,
+			ID:       types.NewID(),
+			Name:     category.ValueAdjustmentCategoryName,
+			Type:     category.TypeExpense,
+			IsSystem: true,
 		},
 	}
 
@@ -235,10 +235,10 @@ func TestBuildCategoryOptionsFor_ValueAdjustment(t *testing.T) {
 func TestBuildCategoryOptionsForAccount(t *testing.T) {
 	categories := []*category.Category{
 		{
-			BaseModel: types.BaseModel{ID: types.NewID()},
-			Name:      category.ValueAdjustmentCategoryName,
-			Type:      category.TypeExpense,
-			IsSystem:  true,
+			ID:       types.NewID(),
+			Name:     category.ValueAdjustmentCategoryName,
+			Type:     category.TypeExpense,
+			IsSystem: true,
 		},
 	}
 
@@ -266,9 +266,9 @@ func TestBuildCategoryOptionsForAccount(t *testing.T) {
 }
 
 func TestAccountIsAssetByID(t *testing.T) {
-	asset := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeAsset}
-	checking := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeChecking}
-	investment := &account.Account{BaseModel: types.BaseModel{ID: types.NewID()}, Type: account.TypeInvestment}
+	asset := &account.Account{ID: types.NewID(), Type: account.TypeAsset}
+	checking := &account.Account{ID: types.NewID(), Type: account.TypeChecking}
+	investment := &account.Account{ID: types.NewID(), Type: account.TypeInvestment}
 	accounts := []*account.Account{asset, checking, investment}
 
 	if !accountIsAssetByID(accounts, asset.ID) {
@@ -475,9 +475,9 @@ func TestApp_HandleRegisterKeys_NewKey(t *testing.T) {
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{AccountID: accountID, CurrentBalance: types.ZeroMoney},
@@ -609,7 +609,7 @@ func TestApp_Update_TransactionDialogSavedMsg(t *testing.T) {
 	}
 	// Set up sidebar with a selected account
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	msg := transactionDialogSavedMsg{}
@@ -630,7 +630,7 @@ func TestApp_Update_TransactionDialogSavedMsg_StoresStickyDate(t *testing.T) {
 		sidebar:     sidebar.New(),
 	}
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	saved := types.NewDate(2024, time.January, 15)
@@ -755,7 +755,7 @@ func TestApp_SubmitTransactionDialog_PassesSavedDateInMessage(t *testing.T) {
 			categoryIDs: []types.ID{types.NilID, types.NewID()}},
 	}
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	_, cmd := app.submitTransactionDialog()
@@ -785,7 +785,7 @@ func TestApp_SubmitThenSaved_UpdatesStickyDate_AcrossOpens(t *testing.T) {
 		sidebar:     sidebar.New(),
 	}
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	// First saved date.
@@ -1041,7 +1041,7 @@ func TestApp_SubmitTransactionDialog_ValidNonSplit(t *testing.T) {
 	}
 
 	app.sidebar.SetAccounts([]*account.Account{
-		{BaseModel: types.BaseModel{ID: accountID}, Name: "Checking", Active: true, Type: account.TypeChecking},
+		{ID: accountID, Name: "Checking", Active: true, Type: account.TypeChecking},
 	})
 
 	model, cmd := app.submitTransactionDialog()
@@ -1163,9 +1163,9 @@ func TestApp_HandleTransactionDialogKey_NilDialog(t *testing.T) {
 
 func TestBuildCategoryOptions_Sorted(t *testing.T) {
 	categories := []*category.Category{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Utilities", Type: category.TypeExpense},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Food", Type: category.TypeExpense},
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Housing", Type: category.TypeExpense},
+		{ID: types.NewID(), Name: "Utilities", Type: category.TypeExpense},
+		{ID: types.NewID(), Name: "Food", Type: category.TypeExpense},
+		{ID: types.NewID(), Name: "Housing", Type: category.TypeExpense},
 	}
 
 	options, _ := buildCategoryOptions(categories)
@@ -1187,7 +1187,7 @@ func TestBuildCategoryOptions_Sorted(t *testing.T) {
 func TestBuildCategoryOptions_IDMapping(t *testing.T) {
 	catID := types.NewID()
 	categories := []*category.Category{
-		{BaseModel: types.BaseModel{ID: catID}, Name: "Food", Type: category.TypeExpense},
+		{ID: catID, Name: "Food", Type: category.TypeExpense},
 	}
 
 	options, ids := buildCategoryOptions(categories)
@@ -1229,9 +1229,9 @@ func TestApp_RenderLayout_WithTransactionDialog(t *testing.T) {
 		keys:        defaultKeyMap(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: types.NewID()},
-				Name:      "Checking",
-				Active:    true,
+				ID:     types.NewID(),
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions:  []*transaction.Transaction{},
 			balance:       &account.Balance{CurrentBalance: types.ZeroMoney},
@@ -1756,16 +1756,16 @@ func TestBuildTransactionDialog_EditMode_PrefillsFromExisting(t *testing.T) {
 	otherPayeeID := types.NewID()
 
 	cats := []*category.Category{
-		{BaseModel: types.BaseModel{ID: parentID}, Name: "Food", Type: category.TypeExpense},
-		{BaseModel: types.BaseModel{ID: groceriesID}, Name: "Groceries",
+		{ID: parentID, Name: "Food", Type: category.TypeExpense},
+		{ID: groceriesID, Name: "Groceries",
 			ParentID: types.NullableID{ID: parentID, Valid: true}, Type: category.TypeExpense},
-		{BaseModel: types.BaseModel{ID: otherID}, Name: "Auto", Type: category.TypeExpense},
+		{ID: otherID, Name: "Auto", Type: category.TypeExpense},
 	}
 	options, ids := buildCategoryOptions(cats)
 
 	pys := []*payee.Payee{
-		{BaseModel: types.BaseModel{ID: otherPayeeID}, Name: "Shell"},
-		{BaseModel: types.BaseModel{ID: payeeID}, Name: "Kroger"},
+		{ID: otherPayeeID, Name: "Shell"},
+		{ID: payeeID, Name: "Kroger"},
 	}
 
 	existing := transaction.NewTransactionFull(
@@ -1846,7 +1846,7 @@ func TestBuildTransactionDialog_EditMode_PrefillsFromExisting(t *testing.T) {
 // transaction has neither set.
 func TestBuildTransactionDialog_EditMode_NoPayeeOrCategory(t *testing.T) {
 	cats := []*category.Category{
-		{BaseModel: types.BaseModel{ID: types.NewID()}, Name: "Auto", Type: category.TypeExpense},
+		{ID: types.NewID(), Name: "Auto", Type: category.TypeExpense},
 	}
 	options, ids := buildCategoryOptions(cats)
 
@@ -1894,13 +1894,13 @@ func TestApp_HandleRegisterKeys_EnterOpensEditFlow_ForPlainTransaction(t *testin
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-25"),
@@ -1941,13 +1941,13 @@ func TestApp_HandleRegisterKeys_EnterOnVoidTransaction_NoOp(t *testing.T) {
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.ZeroMoney,
@@ -1990,13 +1990,13 @@ func TestApp_HandleRegisterKeys_EnterOnReconciledTransaction_NoOp(t *testing.T) 
 		sidebar:     sidebar.New(),
 		register: registerViewState{data: &registerData{
 			account: &account.Account{
-				BaseModel: types.BaseModel{ID: accountID},
-				Name:      "Checking",
-				Active:    true,
+				ID:     accountID,
+				Name:   "Checking",
+				Active: true,
 			},
 			transactions: []*transaction.Transaction{
 				{
-					BaseModel: types.BaseModel{ID: types.NewID()},
+					ID:        types.NewID(),
 					AccountID: accountID,
 					Date:      types.Today(),
 					Amount:    types.MustNewMoney("-25"),
@@ -2034,8 +2034,8 @@ func TestApp_Update_TransactionDialogDataMsg_EditMode(t *testing.T) {
 	payeeID := types.NewID()
 
 	cats := []*category.Category{
-		{BaseModel: types.BaseModel{ID: parentID}, Name: "Food", Type: category.TypeExpense},
-		{BaseModel: types.BaseModel{ID: groceriesID}, Name: "Groceries",
+		{ID: parentID, Name: "Food", Type: category.TypeExpense},
+		{ID: groceriesID, Name: "Groceries",
 			ParentID: types.NullableID{ID: parentID, Valid: true}, Type: category.TypeExpense},
 	}
 
@@ -2056,7 +2056,7 @@ func TestApp_Update_TransactionDialogDataMsg_EditMode(t *testing.T) {
 	}
 
 	data := &transactionDialogData{
-		payees:     []*payee.Payee{{BaseModel: types.BaseModel{ID: payeeID}, Name: "Kroger"}},
+		payees:     []*payee.Payee{{ID: payeeID, Name: "Kroger"}},
 		categories: cats,
 		payeeMap:   map[string]*payee.Payee{"kroger": {BaseModel: types.BaseModel{ID: payeeID}, Name: "Kroger"}},
 		mode:       transactionDialogModeEdit,
