@@ -511,6 +511,22 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 		}
 	})
 
+	t.Run("a transfer dated before the shares were bought is refused", func(t *testing.T) {
+		env, src, dst, sec := setup(t, "BDE", false)
+
+		// The first buy is dated 2023-02-01. A transfer out on 2023-01-15 would
+		// send shares the replay does not have yet, and the heal that every
+		// share operation runs first would then fail for this account.
+		if _, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, types.NewDate(2023, time.January, 15), types.MustNewQuantity("5"), "", nil); err == nil {
+			t.Fatal("TransferShares() error = nil, want insufficient shares on the transfer date")
+		}
+		more := types.MustNewMoney("100.00")
+		if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.September, 2), types.MustNewQuantity("1"), &more, nil, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy() after the refused transfer error = %v", err)
+		}
+		assertPositionMatchesReplay(t, env, src.ID, sec.ID)
+	})
+
 	t.Run("deleting a transfer-in a later sell needs is refused", func(t *testing.T) {
 		env, src, dst, sec := setup(t, "BDD", false)
 		result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)

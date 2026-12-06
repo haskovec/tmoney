@@ -39,12 +39,15 @@ func createInvestmentTransferTestDB(t *testing.T) string {
 		t.Fatalf("failed to create security: %v", err)
 	}
 
+	// Bought before every transfer date the tests use: a transfer out dated
+	// before the shares arrived is refused (the ledger replay would be short).
+	held := types.NewDate(2025, time.January, 2)
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(src.ID, types.Today(), types.MustNewMoney("50000"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(src.ID, held, types.MustNewMoney("50000"), ""); err != nil {
 		t.Fatalf("failed to deposit: %v", err)
 	}
 	pps := types.MustNewMoney("150")
-	if _, err := svc.Investment.Buy(src.ID, sec.ID, types.Today(), types.MustNewQuantity("10"), nil, &pps, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(src.ID, sec.ID, held, types.MustNewQuantity("10"), nil, &pps, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy: %v", err)
 	}
 
