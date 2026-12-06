@@ -94,8 +94,7 @@ func (s *Service) Buy(
 		}
 
 		// Auto-create price record from transaction
-		b.autoCreatePrice(securityID, date, computed.PricePerShare)
-		return nil
+		return b.autoCreatePrice(securityID, date, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -171,8 +170,7 @@ func (s *Service) Sell(
 		}
 
 		// Auto-create price record from transaction
-		b.autoCreatePrice(securityID, date, computed.PricePerShare)
-		return nil
+		return b.autoCreatePrice(securityID, date, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}

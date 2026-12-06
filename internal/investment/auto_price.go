@@ -1,6 +1,9 @@
 package investment
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
@@ -14,28 +17,41 @@ import (
 
 // autoCreatePrice creates a price record with source=transaction for the given security+date.
 // If a manual or import price already exists for that date, it does NOT overwrite it.
-func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePerShare types.Money) {
+//
+// It runs inside the trade's transaction. DuckDB discards the whole
+// transaction when one statement fails, so this step cannot be best-effort: it
+// returns every error. A price that rounds to $0 at the 4 places that
+// security_prices keeps is skipped, because CHECK (price > 0) refuses it, and a
+// trade at a fraction of a cent per share is still a valid trade.
+func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePerShare types.Money) error {
 	if s.priceRepo == nil {
-		return
+		return nil
+	}
+	if !storablePrice(pricePerShare) {
+		return nil
 	}
 
 	// Check if a price already exists for this security+date
 	existing, err := s.priceRepo.GetBySecurityAndDate(securityID, date)
 	if err == nil && existing != nil {
 		// Price already exists — do not overwrite
-		return
+		return nil
 	}
-
-	// Only proceed if the error was NotFoundError (no existing price)
-	if err != nil {
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
-			// Unexpected error — silently skip price creation
-			return
-		}
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); err != nil && !notFound {
+		return fmt.Errorf("failed to read the price on %s: %w", date, err)
 	}
 
 	p := price.NewPrice(securityID, date, pricePerShare, price.SourceTransaction)
-	_ = s.priceRepo.Create(p)
+	if err := s.priceRepo.Create(p); err != nil {
+		return fmt.Errorf("failed to save the price from the trade: %w", err)
+	}
+	return nil
+}
+
+// storablePrice reports whether security_prices can keep p: the column keeps 4
+// places and has CHECK (price > 0), so a price that rounds to $0 is refused.
+func storablePrice(p types.Money) bool {
+	return p.Decimal().Round(4).Sign() > 0
 }
 
 // cleanupAutoPrice reconciles the auto-created (source=transaction) price row
@@ -46,42 +62,50 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 //   - If no price-generating transaction remains on that date, the row is an
 //     orphan and is removed. (This prevents the classic "fixed a buy's year
 //     from 0018 to 2018 but the 0018 price row stayed behind" bug, which
-//     stretched the price chart across ~2000 years.)
+//     stretched the price chart across ~2000 years.) A transaction whose
+//     price rounds to $0 at 4 places does not count: it cannot seed a price.
 //   - If one or more remain — e.g. two same-day lots and only one was edited or
 //     deleted — the row is kept and re-pointed to a surviving transaction's
 //     price, so the stored daily price always reflects a transaction that
 //     actually exists on that date.
 //
-// Manual, import, and API prices are never touched. Best-effort: any repo error
-// leaves existing state untouched rather than failing the surrounding edit.
-func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) {
+// Manual, import, and API prices are never touched. It returns every repo
+// error: inside a transaction (a delete), a failed statement discards the
+// whole transaction, so the caller must fail too. An edit runs it after its
+// transaction and can ignore the error.
+func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	if s.priceRepo == nil {
-		return
+		return nil
 	}
 	existing, err := s.priceRepo.GetBySecurityAndDate(securityID, date)
-	if err != nil || existing == nil {
-		return // nothing on this date (or unexpected error) — leave it alone
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound || (err == nil && existing == nil) {
+		return nil // nothing on this date
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read the price on %s: %w", date, err)
 	}
 	if existing.Source != price.SourceTransaction {
-		return // never disturb a manual / import / api price
+		return nil // never disturb a manual / import / api price
 	}
 
 	// Collect the price-generating transactions still on this date, in creation
 	// order (ListBySecurity returns date ASC, created_at ASC).
 	txns, err := s.repo.ListBySecurity(securityID)
 	if err != nil {
-		return
+		return fmt.Errorf("failed to list the transactions on %s: %w", date, err)
 	}
 	var survivors []*Transaction
 	for _, t := range txns {
-		if t.Date.Equal(date) && t.Type.CreatesAutoPrice() && t.PricePerShare.Valid {
+		if t.Date.Equal(date) && t.Type.CreatesAutoPrice() && t.PricePerShare.Valid && storablePrice(t.PricePerShare.Money) {
 			survivors = append(survivors, t)
 		}
 	}
 
 	if len(survivors) == 0 {
-		_ = s.priceRepo.Delete(existing.ID)
-		return
+		if err := s.priceRepo.Delete(existing.ID); err != nil {
+			return fmt.Errorf("failed to delete the orphan price on %s: %w", date, err)
+		}
+		return nil
 	}
 
 	// Re-point to the earliest surviving transaction's price (preserving the
@@ -89,6 +113,9 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) {
 	want := survivors[0].PricePerShare.Money
 	if !existing.Price.Equal(want) {
 		existing.Price = want
-		_ = s.priceRepo.CreateOrUpdate(existing)
+		if err := s.priceRepo.CreateOrUpdate(existing); err != nil {
+			return fmt.Errorf("failed to update the price on %s: %w", date, err)
+		}
 	}
+	return nil
 }

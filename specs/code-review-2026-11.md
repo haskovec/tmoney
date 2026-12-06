@@ -70,7 +70,7 @@
   - **Files:** `internal/undo/transaction.go:100-143`, `internal/transaction/service_transfer_line.go:265-280`
   - **Issue:** `Delete` removes both the counterpart and the parent's `transaction_splits` row, but `Undo` only recreates the counterpart, leaving parent splits unbalanced and the counterpart orphaned (`MalformedPairError`).
 
-- [ ] **CRIT-16: A swallowed statement error inside `WithTx` silently discards the whole transaction, and the caller sees success**
+- [x] **CRIT-16: A swallowed statement error inside `WithTx` silently discards the whole transaction, and the caller sees success** *(fixed on `fix/withtx-aborted-commit`: before the commit, `WithTx` runs a probe statement, which fails only in an aborted transaction; it then rolls back and returns `db.ErrTxAborted` with the first statement error. `autoCreatePrice` skips a price that rounds to `$0` and, like `cleanupAutoPrice` and the spin-off reversal, returns its repo errors)*
   - **Files:** `internal/db/tx.go:25-52`, `internal/investment/auto_price.go:37-38` (and any other ignored error inside a transaction)
   - **Issue:** DuckDB aborts a transaction on any failed statement; `COMMIT` then returns `nil` and writes nothing. `autoCreatePrice` ignores the error from `priceRepo.Create`, so a buy whose price rounds to `$0` at 4 places (`security_prices` has `CHECK (price > 0)`) returns its transaction with no error, but neither the row nor the position is written. Verified by probe: insert, swallowed CHECK failure, commit → `nil` error and 0 rows. Found while fixing CRIT-04. Make `WithTx` detect an aborted transaction before commit and return an error, and skip auto-prices that round to `$0`.
 

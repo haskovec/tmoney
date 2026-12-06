@@ -1,9 +1,16 @@
 package db
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 )
+
+// ErrTxAborted reports that a statement inside WithTx failed, its caller
+// ignored the error, and DuckDB therefore discarded the whole transaction.
+var ErrTxAborted = errors.New("a statement in the transaction failed and its error was ignored; nothing was saved")
 
 // WithTx runs fn inside a single SQL transaction. If fn returns an error
 // or panics, the transaction is rolled back; otherwise it is committed.
@@ -22,6 +29,13 @@ import (
 // invalidates the whole instance rather than just the statement that tripped it.
 // The plain `return err` from fn needs no such handling: the rollback that
 // precedes it succeeded, which is itself proof the handle still works.
+//
+// DuckDB aborts the whole transaction when any statement in it fails, and a
+// later COMMIT then returns nil and writes nothing. So fn returning nil does
+// not prove that its writes will be kept: a caller that ignored one statement
+// error loses every write and sees success. Before the commit, WithTx runs a
+// probe statement, which fails only in an aborted transaction; then it rolls
+// back and returns ErrTxAborted with the first statement error that fn saw.
 func (db *DB) WithTx(fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
@@ -38,7 +52,8 @@ func (db *DB) WithTx(fn func(tx Queryer) error) error {
 		}
 	}()
 
-	if err := fn(tx); err != nil {
+	rec := &stmtRecorder{tx: tx}
+	if err := fn(rec); err != nil {
 		done = true
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return db.healAfterFatal(&DatabaseError{Op: "rollback", Err: errors.Join(err, rbErr)})
@@ -47,10 +62,71 @@ func (db *DB) WithTx(fn func(tx Queryer) error) error {
 	}
 
 	done = true
+	var probe int
+	if err := tx.QueryRow(`SELECT 1`).Scan(&probe); err != nil {
+		cause := rec.firstErr()
+		if cause == nil {
+			cause = err
+		}
+		aborted := &DatabaseError{Op: "commit transaction", Err: fmt.Errorf("%w: %w", ErrTxAborted, cause)}
+		if rbErr := tx.Rollback(); rbErr != nil {
+			return db.healAfterFatal(&DatabaseError{Op: "rollback", Err: errors.Join(aborted, rbErr)})
+		}
+		return db.healAfterFatal(aborted)
+	}
 	if err := tx.Commit(); err != nil {
 		return db.healAfterFatal(&DatabaseError{Op: "commit transaction", Err: err})
 	}
 	return nil
+}
+
+// stmtRecorder is the Queryer that WithTx gives to fn. It passes each call to
+// the transaction and keeps the first statement error, so that WithTx can say
+// why DuckDB aborted the transaction.
+type stmtRecorder struct {
+	tx *sql.Tx
+
+	mu    sync.Mutex
+	first error
+}
+
+func (r *stmtRecorder) note(err error) {
+	if err == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.first == nil {
+		r.first = err
+	}
+}
+
+func (r *stmtRecorder) firstErr() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.first
+}
+
+// Exec runs query in the transaction and records its error.
+func (r *stmtRecorder) Exec(query string, args ...any) (sql.Result, error) {
+	res, err := r.tx.Exec(query, args...)
+	r.note(err)
+	return res, err
+}
+
+// Query runs query in the transaction and records its error.
+func (r *stmtRecorder) Query(query string, args ...any) (*sql.Rows, error) {
+	rows, err := r.tx.Query(query, args...)
+	r.note(err)
+	return rows, err
+}
+
+// QueryRow runs query in the transaction and records its error. Row.Err does
+// not report sql.ErrNoRows, so a lookup that finds nothing is not recorded.
+func (r *stmtRecorder) QueryRow(query string, args ...any) *sql.Row {
+	row := r.tx.QueryRow(query, args...)
+	r.note(row.Err())
+	return row
 }
 
 // healAfterFatal returns cause, first restoring the connection if cause left the

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -199,9 +200,18 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		}
 	}
 
-	// Delete the seeded child price record on the spin date (best effort).
-	if existing, perr := s.priceRepo.GetBySecurityAndDate(childID, spinDate); perr == nil && existing != nil {
-		_ = s.priceRepo.Delete(existing.ID)
+	// Delete the seeded child price record on the spin date. A failed delete
+	// discards the whole transaction (DuckDB), so its error is returned.
+	existing, perr := s.priceRepo.GetBySecurityAndDate(childID, spinDate)
+	_, notFound := errors.AsType[*dberrors.NotFoundError](perr)
+	switch {
+	case notFound:
+	case perr != nil:
+		return fmt.Errorf("failed to read the spin-off price: %w", perr)
+	case existing != nil:
+		if err := s.priceRepo.Delete(existing.ID); err != nil {
+			return fmt.Errorf("failed to delete the spin-off price: %w", err)
+		}
 	}
 
 	// Delete the audit row.
