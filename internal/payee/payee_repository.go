@@ -231,34 +231,40 @@ func (r *Repository) verifyDefaultCategory(catID types.NullableID) error {
 	return nil
 }
 
-// Delete removes a payee from the database.
-// This will fail if the payee has any transactions.
+// Delete removes a payee and its aliases from the database. It fails with
+// HasDependentsError, before any write, if a transaction or a scheduled
+// transaction references the payee.
+//
+// The alias and payee deletes are two statements, so call Delete on a
+// transaction-bound repository (Service.Delete does) to make them atomic.
+// Migration 039 dropped the payee_aliases FK so both deletes can share one
+// transaction.
 func (r *Repository) Delete(id types.ID) error {
-	// Check for transactions
-	var txnCount int
-	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transactions WHERE CAST(payee_id AS VARCHAR) = ?
-	`, id.String()).Scan(&txnCount)
-	if err != nil {
-		return fmt.Errorf("failed to check transactions: %w", err)
-	}
-	if txnCount > 0 {
-		return &dberrors.HasDependentsError{
-			Entity:     "payee",
-			ID:         id.String(),
-			Dependents: "transactions",
-			Count:      txnCount,
+	for _, dep := range []struct{ label, query string }{
+		{"transactions", `SELECT COUNT(*) FROM transactions WHERE payee_id = CAST(? AS UUID)`},
+		{"scheduled transactions", `SELECT COUNT(*) FROM scheduled_transactions WHERE payee_id = CAST(? AS UUID)`},
+	} {
+		var count int
+		err := r.q().QueryRow(dep.query, id.String()).Scan(&count)
+		if err != nil {
+			return fmt.Errorf("failed to check %s: %w", dep.label, err)
+		}
+		if count > 0 {
+			return &dberrors.HasDependentsError{
+				Entity:     "payee",
+				ID:         id.String(),
+				Dependents: dep.label,
+				Count:      count,
+			}
 		}
 	}
 
-	// Delete associated aliases first
-	_, err = r.q().Exec(`DELETE FROM payee_aliases WHERE CAST(payee_id AS VARCHAR) = ?`, id.String())
+	_, err := r.q().Exec(`DELETE FROM payee_aliases WHERE payee_id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete payee aliases: %w", err)
 	}
 
-	// Delete the payee
-	result, err := r.q().Exec(`DELETE FROM payees WHERE CAST(id AS VARCHAR) = ?`, id.String())
+	result, err := r.q().Exec(`DELETE FROM payees WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete payee: %w", err)
 	}
@@ -280,7 +286,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 // CreateAlias inserts a new alias into the database.
 func (r *Repository) CreateAlias(alias *Alias) error {
-	// Verify payee exists
+	// Verify payee exists. No FK enforces this since migration 039.
 	var exists bool
 	err := r.q().QueryRow(`SELECT EXISTS(SELECT 1 FROM payees WHERE CAST(id AS VARCHAR) = ?)`, alias.PayeeID.String()).Scan(&exists)
 	if err != nil {
@@ -359,6 +365,7 @@ func (r *Repository) GetAliasesByPayee(payeeID types.ID) ([]*Alias, error) {
 
 // UpdateAlias updates an existing alias in the database.
 func (r *Repository) UpdateAlias(alias *Alias) error {
+	// Verify payee exists. No FK enforces this since migration 039.
 	var exists bool
 	err := r.q().QueryRow(`SELECT EXISTS(SELECT 1 FROM payees WHERE CAST(id AS VARCHAR) = ?)`, alias.PayeeID.String()).Scan(&exists)
 	if err != nil {

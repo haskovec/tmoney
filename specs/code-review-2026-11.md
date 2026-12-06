@@ -17,7 +17,7 @@
   - **Files:** `internal/category/category_service.go:607-680`, `internal/payee/payee_service.go:327-418`
   - **Issue:** ~~`MergeCategories` never updated `scheduled_split_items.category_id`~~ *(fixed in PR #143)*. Remaining: calling `InTx(tx).MergeCategories(...)` or `InTx(tx).MergePayees(...)` runs the trailing `DELETE` inside `tx`, hitting DuckDB's same-tx FK delete restriction.
 
-- [ ] **CRIT-03: `payee.Repository.Delete` permanently destroys `payee_aliases` before failing on `scheduled_transactions` FK**
+- [x] **CRIT-03: `payee.Repository.Delete` permanently destroys `payee_aliases` before failing on `scheduled_transactions` FK** *(fixed on `fix/payee-delete-atomic`: `Delete` checks `transactions` and `scheduled_transactions` before any write; migration `039` drops the `payee_aliases.payee_id` FK, which DuckDB enforced against same-tx deletes, so `Service.Delete` removes aliases and payee in one `runInTx`; `CreateAlias`/`UpdateAlias` verify the payee in-tx)*
   - **Files:** `internal/payee/payee_repository.go:205-244`
   - **Issue:** Checks only `transactions` for dependents, deletes all `payee_aliases` outside a transaction, then runs `DELETE FROM payees`. When the payee is referenced by `scheduled_transactions`, all aliases are permanently lost before the FK error fires.
 

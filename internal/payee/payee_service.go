@@ -88,9 +88,13 @@ func (s *Service) Update(payee *Payee) error {
 	})
 }
 
-// Delete removes a payee. The payee must have no transactions.
+// Delete removes a payee and its aliases in one transaction. The payee must
+// have no transactions and no scheduled transactions; if it has any, nothing is
+// deleted.
 func (s *Service) Delete(id types.ID) error {
-	return s.repo.Delete(id)
+	return s.runInTx(func(b *Service) error {
+		return b.repo.Delete(id)
+	})
 }
 
 // List returns all payees ordered by name.
@@ -256,12 +260,15 @@ func (s *Service) GetDefaultCategory(payeeID types.ID) (*types.ID, error) {
 // Alias Management Operations
 // =============================================================================
 
-// CreateAlias creates a new alias for a payee.
+// CreateAlias creates a new alias for a payee. The payee check and the insert
+// share one transaction, so a concurrent Delete cannot leave an orphan alias.
 func (s *Service) CreateAlias(alias *Alias) error {
 	if err := s.validateAlias(alias); err != nil {
 		return err
 	}
-	return s.repo.CreateAlias(alias)
+	return s.runInTx(func(b *Service) error {
+		return b.repo.CreateAlias(alias)
+	})
 }
 
 // GetAliasByID retrieves an alias by its ID.
@@ -274,12 +281,15 @@ func (s *Service) GetAliasesByPayee(payeeID types.ID) ([]*Alias, error) {
 	return s.repo.GetAliasesByPayee(payeeID)
 }
 
-// UpdateAlias updates an existing alias.
+// UpdateAlias updates an existing alias. The payee check and the update share
+// one transaction, so a concurrent Delete cannot leave an orphan alias.
 func (s *Service) UpdateAlias(alias *Alias) error {
 	if err := s.validateAlias(alias); err != nil {
 		return err
 	}
-	return s.repo.UpdateAlias(alias)
+	return s.runInTx(func(b *Service) error {
+		return b.repo.UpdateAlias(alias)
+	})
 }
 
 // DeleteAlias removes an alias.
@@ -297,10 +307,10 @@ func (s *Service) DeleteAlias(id types.ID) error {
 // The source payee is then deleted.
 //
 // Rules:
-// - Cannot merge a payee into itself
-// - Must not be called on an InTx-bound service (returns ErrMergeInTx), because
-//   DuckDB forbids deleting a parent key in the same transaction that
-//   dereferenced its foreign keys.
+//   - Cannot merge a payee into itself
+//   - Must not be called on an InTx-bound service (returns ErrMergeInTx), because
+//     DuckDB forbids deleting a parent key in the same transaction that
+//     dereferenced its foreign keys.
 func (s *Service) MergePayees(sourceID, targetID types.ID) error {
 	if s.tx != nil {
 		return ErrMergeInTx
@@ -394,8 +404,7 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 		// Only create if not a duplicate pattern
 		if err := s.repo.CreateAlias(exactAlias); err != nil {
 			// Ignore duplicate pattern error - the alias might already exist
-			var dup *dberrors.DuplicateError
-			if !errors.As(err, &dup) {
+			if _, ok := errors.AsType[*dberrors.DuplicateError](err); !ok {
 				return fmt.Errorf("failed to create name alias: %w", err)
 			}
 		}

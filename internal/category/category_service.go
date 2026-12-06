@@ -556,12 +556,12 @@ func (s *Service) ListChildren(parentID types.ID) ([]*Category, error) {
 // updated to use the target category. The source category is then deleted.
 //
 // Rules:
-// - Source and target must have the same type (income/expense)
-// - System categories cannot be merged
-// - Cannot merge a category into itself
-// - Must not be called on an InTx-bound service (returns ErrMergeInTx), because
-//   DuckDB forbids deleting a parent key in the same transaction that
-//   dereferenced its foreign keys.
+//   - Source and target must have the same type (income/expense)
+//   - System categories cannot be merged
+//   - Cannot merge a category into itself
+//   - Must not be called on an InTx-bound service (returns ErrMergeInTx), because
+//     DuckDB forbids deleting a parent key in the same transaction that
+//     dereferenced its foreign keys.
 func (s *Service) MergeCategories(sourceID, targetID types.ID) error {
 	if s.tx != nil {
 		return ErrMergeInTx
