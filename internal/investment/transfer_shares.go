@@ -25,8 +25,11 @@ type ShareTransferResult struct {
 // The source position is reduced and the destination position is increased with the same cost basis.
 // No cash movement occurs in either account.
 // Both accounts must be investment accounts and must be different.
-// For lot-tracking source accounts, lotAllocations specifies which lots to transfer from.
+// For lot-tracking source accounts, lotAllocations specifies which lots to transfer from;
+// for other source accounts it must be empty.
 // For lot-tracking destination accounts, new lots are created preserving original purchase_date and cost_per_share.
+// A source that does not track lots has neither, so the destination gets one lot at the
+// source's average cost, dated the transfer.
 func (s *Service) TransferShares(
 	sourceAccountID, destAccountID types.ID,
 	securityID types.ID,
@@ -123,7 +126,13 @@ func (s *Service) TransferShares(
 			totalCostBasis = totalCostBasis.Add(lot.CostPerShare.Mul(alloc.Shares.Decimal()))
 		}
 	} else {
-		// Non-lot-tracking source: use position average cost
+		// Non-lot-tracking source: it has no lots to allocate from, so an
+		// allocation names a lot this transfer cannot reduce.
+		if len(lotAllocations) > 0 {
+			return nil, fmt.Errorf("lot allocations given, but source account %q does not track lots", srcAcct.Name)
+		}
+
+		// Use position average cost
 		srcPos, err := s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get source position: %w", err)
@@ -217,7 +226,8 @@ func (s *Service) TransferShares(
 		}
 
 		// Update destination side
-		if dstAcct.TrackLots {
+		switch {
+		case dstAcct.TrackLots && srcAcct.TrackLots:
 			// Create new lots in destination preserving original purchase_date and cost_per_share
 			for i, alloc := range lotAllocations {
 				srcLot := srcLots[i]
@@ -226,7 +236,15 @@ func (s *Service) TransferShares(
 					return fmt.Errorf("failed to create destination lot: %w", err)
 				}
 			}
-		} else {
+		case dstAcct.TrackLots:
+			// A non-lot source keeps no per-lot purchase dates, so open one lot
+			// at its average cost, dated the transfer: the same lot an
+			// enable-lots backfill builds from this transfer-in row.
+			newLot := NewLot(destAccountID, securityID, shares, costPerShare, date, dstTxn.ID)
+			if err := b.lotRepo.Create(&newLot); err != nil {
+				return fmt.Errorf("failed to create destination lot: %w", err)
+			}
+		default:
 			// Non-lot-tracking destination: update position
 			dstPos, err := b.positionRepo.GetByAccountAndSecurity(destAccountID, securityID)
 			if err != nil {

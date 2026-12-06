@@ -1331,7 +1331,10 @@ tmoney -f personal.tdb investment transfer --from Brokerage --to RolloverIRA \
 `--shares`. No cash changes hands; the share count moves from the
 source account to the destination account. Date defaults to today.
 For lot-tracked source accounts, pass `--lot <id>` to allocate against
-a specific open lot.
+a specific open lot; `--lot` is refused when the source does not track
+lots. Such a source keeps no per-lot purchase dates, so a lot-tracked
+destination receives one lot at the source's average cost, dated the
+transfer — the same lot `enable-lots` builds from that inbound row.
 
 > **Linked cash transfers involving an investment account** — whether
 > bank↔investment or investment↔investment (e.g. IRA-to-IRA cash

@@ -21,7 +21,7 @@
   - **Files:** `internal/payee/payee_repository.go:205-244`
   - **Issue:** Checks only `transactions` for dependents, deletes all `payee_aliases` outside a transaction, then runs `DELETE FROM payees`. When the payee is referenced by `scheduled_transactions`, all aliases are permanently lost before the FK error fires.
 
-- [ ] **CRIT-04: `investment.Service.TransferShares` from non-lot account to lot-tracked account destroys shares (or panics)**
+- [x] **CRIT-04: `investment.Service.TransferShares` from non-lot account to lot-tracked account destroys shares (or panics)** *(fixed on `fix/transfer-shares-nonlot-to-lot`: the destination gets one lot at the source's average cost, dated the transfer — the lot `enable-lots` backfill builds from the same row; lot allocations for a non-lot source are refused before any write)*
   - **Files:** `internal/investment/transfer_shares.go:125-142, 220-228`
   - **Issue:** When `srcAcct.TrackLots == false`, `srcLots` is `nil` and callers pass `lotAllocations == nil`. The source position is reduced, both ledger rows are inserted, and the `for i, alloc := range lotAllocations` loop runs 0 times — destination receives 0 lots (or panics on `srcLots[i]` if allocations were passed).
 
@@ -32,6 +32,7 @@
 - [ ] **CRIT-06: Deleting/editing a full sell on a non-lot account wipes out cost basis (`AverageCostPerShare = $0`); reversing buys allows negative shares/basis**
   - **Files:** `internal/investment/trades.go:206-209`, `internal/investment/reverse.go:73-96, 127-136, 180-202`
   - **Issue:** Selling to 0 shares deletes the `investment_positions` row; reversing that sell recreates it with `AverageCostPerShare = $0`. Reversing a buy/transfer-in after partial sells allows `newShares < 0` and negative `AverageCostPerShare`.
+  - **Also:** `reverseTransferShares` sends the source leg through the same `reverseShareRemoval`, so deleting or editing a share transfer that moved a non-lot account's *whole* position restores the shares at `$0` cost (seen while fixing CRIT-04).
 
 - [ ] **CRIT-07: `Sell` & `FeeLiquidation` with `commission > 0` use the Buy formula in `SmartCompute`**
   - **Files:** `internal/investment/computation.go:13-28, 40-78`, `internal/investment/trades.go:142-148`, `internal/investment/trades_income.go:124-131`, `internal/investment/total_return.go:81-128`
