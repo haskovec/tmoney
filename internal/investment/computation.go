@@ -76,3 +76,21 @@ func SmartCompute(
 
 	return result, nil
 }
+
+// storablePrice reports whether p is still above $0 at the 4 decimal places
+// that tmoney keeps for a per-share amount (security_prices.price, and the
+// price_per_share, cost_per_share and average_cost_per_share columns).
+func storablePrice(p types.Money) bool {
+	return p.Decimal().Round(4).Sign() > 0
+}
+
+// checkStorableCost refuses a share purchase at a price above $0 that rounds
+// to $0 at 4 places: the lot or position would keep a $0 cost per share, and
+// the purchase's cost basis would be lost. A price of exactly $0 is a
+// deliberate zero cost and is accepted.
+func checkStorableCost(shares types.Quantity, c *SmartComputeResult) error {
+	if c.PricePerShare.IsPositive() && !storablePrice(c.PricePerShare) {
+		return &UnstorableCostBasisError{Shares: shares, PricePerShare: c.PricePerShare}
+	}
+	return nil
+}

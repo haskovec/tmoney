@@ -48,12 +48,6 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 	return nil
 }
 
-// storablePrice reports whether security_prices can keep p: the column keeps 4
-// places and has CHECK (price > 0), so a price that rounds to $0 is refused.
-func storablePrice(p types.Money) bool {
-	return p.Decimal().Round(4).Sign() > 0
-}
-
 // cleanupAutoPrice reconciles the auto-created (source=transaction) price row
 // at (securityID, date) after a price-generating transaction has been moved
 // off that date or deleted. Auto prices are keyed per (security, date) and are

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
-	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -579,15 +578,9 @@ func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
 			if _, err := env.svc.Deposit(src.ID, date, types.MustNewMoney("10.00"), ""); err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
-			// A manual price for the day, so the buy adds no auto-price: the
-			// $0 one it would add breaks security_prices' CHECK (price > 0),
-			// and DuckDB then drops the whole buy at commit (CRIT-16).
-			if err := env.priceRepo.Create(price.NewPrice(sec.ID, date, types.MustNewMoney("0.01"), price.SourceManual)); err != nil {
-				t.Fatalf("price Create() error = %v", err)
-			}
-			// $0.000001 a share: $0 at the 4 places the ledger keeps.
-			cost := types.MustNewMoney("1.00")
-			if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("1000000"), &cost, nil, types.ZeroMoney, ""); err != nil {
+			// Shares received at no cost: a buy at exactly $0 leaves a $0 basis.
+			zero := types.ZeroMoney
+			if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("1000000"), nil, &zero, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
 			var allocs []SellLotAllocation

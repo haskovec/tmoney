@@ -47,6 +47,9 @@ func (s *Service) Buy(
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute buy fields: %w", err)
 	}
+	if err := checkStorableCost(shares, computed); err != nil {
+		return nil, err
+	}
 
 	// Cash balance is allowed to go negative — bank statements often list
 	// the day's sales after the day's buys, and we shouldn't require the
