@@ -25,7 +25,7 @@
   - **Files:** `internal/investment/transfer_shares.go:125-142, 220-228`
   - **Issue:** When `srcAcct.TrackLots == false`, `srcLots` is `nil` and callers pass `lotAllocations == nil`. The source position is reduced, both ledger rows are inserted, and the `for i, alloc := range lotAllocations` loop runs 0 times — destination receives 0 lots (or panics on `srcLots[i]` if allocations were passed).
 
-- [ ] **CRIT-05: Reversing a multi-lot share transfer deletes only ONE destination lot, duplicating the rest**
+- [x] **CRIT-05: Reversing a multi-lot share transfer deletes only ONE destination lot, duplicating the rest** *(fixed on `fix/reverse-multi-lot-transfer`: the reversal lists every destination lot with `LotRepository.ListBySourceTransaction`, refuses if any of them was sold from, and only then deletes them all)*
   - **Files:** `internal/investment/reverse.go:162-175`, `internal/investment/lot_repository.go:181-191`
   - **Issue:** `TransferShares` creates one destination lot per source lot allocation (all sharing `source_transaction_id = dstTxn.ID`), but `reverseTransferShares` calls `GetBySourceTransaction` (`QueryRow`), checking and deleting only a single lot on edit/delete.
 

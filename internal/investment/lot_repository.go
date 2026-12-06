@@ -177,7 +177,9 @@ func (r *LotRepository) UpdateSharesAndClosed(id types.ID, shares types.Quantity
 }
 
 // GetBySourceTransaction retrieves the lot (if any) created by the given source transaction.
-// Returns NotFoundError when no lot references the transaction.
+// Returns NotFoundError when no lot references the transaction. Use it only for
+// a transaction that creates one lot; a share transfer's destination leg can
+// create more, so use ListBySourceTransaction for it.
 func (r *LotRepository) GetBySourceTransaction(txnID types.ID) (*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots WHERE CAST(source_transaction_id AS VARCHAR) = ?`
 	l, err := scanLot(r.q().QueryRow(query, txnID.String()))
@@ -188,6 +190,34 @@ func (r *LotRepository) GetBySourceTransaction(txnID types.ID) (*Lot, error) {
 		return nil, fmt.Errorf("failed to get lot by source transaction: %w", err)
 	}
 	return l, nil
+}
+
+// ListBySourceTransaction returns every lot, open or closed, that the given
+// transaction created, by purchase date. A buy creates one lot, but the
+// destination leg of a lot-to-lot share transfer creates one lot for each
+// source lot it moved, all with the same source transaction.
+func (r *LotRepository) ListBySourceTransaction(txnID types.ID) ([]*Lot, error) {
+	query := `SELECT ` + lotColumns + ` FROM investment_lots
+		WHERE CAST(source_transaction_id AS VARCHAR) = ?
+		ORDER BY purchase_date ASC, created_at ASC`
+	rows, err := r.q().Query(query, txnID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list lots by source transaction: %w", err)
+	}
+	defer rows.Close()
+
+	lots := make([]*Lot, 0)
+	for rows.Next() {
+		l, err := scanLot(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan lot: %w", err)
+		}
+		lots = append(lots, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating lots: %w", err)
+	}
+	return lots, nil
 }
 
 // Delete removes a lot from the database. The lot's junction rows are NOT
