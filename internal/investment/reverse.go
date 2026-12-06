@@ -145,8 +145,16 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	}
 
 	if txn.TotalAmount.IsNegative() {
-		// Source side: behaves like a sell for the purpose of share counts.
-		return s.reverseShareRemoval(txn)
+		// Source side. A lot-tracked source restores the lots its junctions
+		// name, as a sell does.
+		srcAcct, err := s.getInvestmentAccount(txn.AccountID)
+		if err != nil {
+			return fmt.Errorf("reverseTransferShares: %w", err)
+		}
+		if srcAcct.TrackLots {
+			return s.reverseShareRemoval(txn)
+		}
+		return s.restoreTransferredOutShares(txn)
 	}
 
 	// Destination side: behaves like a buy/reinvest.
@@ -196,6 +204,31 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	}
 	pos.Shares = newShares
 	pos.AverageCostPerShare = newCost.Mul(alpacadecimal.NewFromInt(1).Div(newShares.Decimal()))
+	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+		return fmt.Errorf("reverseTransferShares: %w", err)
+	}
+	return nil
+}
+
+// restoreTransferredOutShares undoes the source leg of a share transfer on an
+// account that does not track lots. The leg carries the cost basis that left
+// (its negated total), so adding that back gives the average the position
+// would have without the transfer, also when the transfer emptied the
+// position and its row was deleted. reverseShareRemoval keeps the current
+// average, which is zero for a deleted row: a sell carries proceeds, not
+// basis, so it has nothing better (CRIT-06).
+func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
+	if !txn.Shares.Quantity.IsPositive() {
+		return fmt.Errorf("reverseTransferShares: non-positive shares on txn %s", txn.ID)
+	}
+	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
+	if err != nil {
+		return fmt.Errorf("reverseTransferShares: %w", err)
+	}
+	totalCost := pos.CostBasis().Add(txn.TotalAmount.Neg())
+	pos.Shares = pos.Shares.Add(txn.Shares.Quantity)
+	pos.AverageCostPerShare = types.NewMoneyFromDecimal(totalCost.Decimal().Div(pos.Shares.Decimal()))
+	pos.Touch()
 	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}

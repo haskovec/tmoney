@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,9 +168,9 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 		f := newNonLotToLotFixture(t, "VNQ", types.MustNewQuantity("30"), types.MustNewMoney("2400.00"))
 		date := types.NewDate(2024, time.June, 3)
 
-		// A part transfer: reversing a full transfer-out zeroes the source
-		// average cost, which is CRIT-06, not this fix.
-		result, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("25"), "", nil)
+		// The whole position moves, so the source position row is deleted and
+		// the edit must restore its basis from the leg, not from that row.
+		result, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("30"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
@@ -179,8 +180,18 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 			t.Fatalf("UpdateTransferShares() error = %v", err)
 		}
 
-		if got := f.srcShares(t).String(); got != "18" {
+		srcPos, err := f.env.positionRepo.GetByAccountAndSecurity(f.src.ID, f.sec.ID)
+		if err != nil {
+			t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
+		}
+		if got := srcPos.Shares.String(); got != "18" {
 			t.Errorf("source shares = %s, want 18", got)
+		}
+		if got := srcPos.AverageCostPerShare.String(); got != "80" {
+			t.Errorf("source average cost = %s, want 80", got)
+		}
+		if !edited.SourceTransaction.IsShareTransferSource() {
+			t.Errorf("edited source leg total = %s, want a negative source leg", edited.SourceTransaction.TotalAmount)
 		}
 		lots := f.dstLots(t)
 		if len(lots) != 1 {
@@ -267,6 +278,102 @@ func TestService_TransferShares_NonLotToLot_Conserves(t *testing.T) {
 						got.Shares, got.CostPerShare, got.PurchaseDate, got.SourceTransactionID,
 						want.Shares, want.CostPerShare, want.PurchaseDate, want.SourceTransactionID)
 				}
+			}
+		})
+	}
+}
+
+// TestService_DeleteShareTransfer_RestoresSourceBasis deletes share transfers
+// out of an account that does not track lots and checks that the source
+// position is the one a replay of its remaining ledger gives: the same shares
+// and the same average cost. It covers part and full transfers, both kinds of
+// destination, and a later buy at another price. Before the fix, a full
+// transfer came back at $0 average cost.
+func TestService_DeleteShareTransfer_RestoresSourceBasis(t *testing.T) {
+	cases := []struct {
+		name      string
+		dstLots   bool
+		moved     string
+		laterBuy  bool
+		wantShare string
+		wantCost  string
+	}{
+		{"part to lot account", true, "15", false, "40", "75"},
+		{"full to lot account", true, "40", false, "40", "75"},
+		{"part to average account", false, "15", false, "40", "75"},
+		{"full to average account", false, "40", false, "40", "75"},
+		{"full then a later buy", true, "40", true, "50", "80"},
+		{"part then a later buy", false, "15", true, "50", "80"},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := createFullTestService(t)
+			src := createInvAccount(t, env.accountRepo, "Average Brokerage")
+			var dst *account.Account
+			if tc.dstLots {
+				dst = createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
+			} else {
+				dst = createInvAccount(t, env.accountRepo, "Other Brokerage")
+			}
+			sec := createSec(t, env.secRepo, "DEL"+string(rune('A'+i)))
+			buyDate := types.NewDate(2023, time.February, 1)
+			if _, err := env.svc.Deposit(src.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
+				t.Fatalf("Deposit() error = %v", err)
+			}
+			// 40 shares at $75.
+			cost := types.MustNewMoney("3000.00")
+			if _, err := env.svc.Buy(src.ID, sec.ID, buyDate, types.MustNewQuantity("40"), &cost, nil, types.ZeroMoney, ""); err != nil {
+				t.Fatalf("Buy() error = %v", err)
+			}
+			result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity(tc.moved), "", nil)
+			if err != nil {
+				t.Fatalf("TransferShares() error = %v", err)
+			}
+			if tc.laterBuy {
+				// 10 shares at $100: with the 40 at $75 that is 50 at $80.
+				later := types.MustNewMoney("1000.00")
+				if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.July, 1), types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
+					t.Fatalf("later Buy() error = %v", err)
+				}
+			}
+
+			if err := env.svc.DeleteTransaction(result.SourceTransaction.ID); err != nil {
+				t.Fatalf("DeleteTransaction() error = %v", err)
+			}
+
+			got, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+			if err != nil {
+				t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
+			}
+			if got.Shares.String() != tc.wantShare || got.AverageCostPerShare.String() != tc.wantCost {
+				t.Errorf("source position = %s @ %s, want %s @ %s", got.Shares, got.AverageCostPerShare, tc.wantShare, tc.wantCost)
+			}
+
+			txns, err := env.invRepo.ListByAccount(src.ID, TransactionFilter{})
+			if err != nil {
+				t.Fatalf("ListByAccount(src) error = %v", err)
+			}
+			var ledger []*Transaction
+			for _, txn := range txns {
+				if txn.SecurityID.Valid && txn.SecurityID.ID == sec.ID {
+					ledger = append(ledger, txn)
+				}
+			}
+			slices.SortStableFunc(ledger, func(a, b *Transaction) int {
+				if c := a.Date.Time().Compare(b.Date.Time()); c != 0 {
+					return c
+				}
+				return a.CreatedAt.Time().Compare(b.CreatedAt.Time())
+			})
+			want, err := env.svc.replayPosition(src.ID, sec.ID, ledger, nil)
+			if err != nil {
+				t.Fatalf("replayPosition() error = %v", err)
+			}
+			// positions keep average cost at DECIMAL(19, 4).
+			wantCost := want.AverageCostPerShare.Decimal().Round(4)
+			if got.Shares.Cmp(want.Shares) != 0 || !got.AverageCostPerShare.Decimal().Equal(wantCost) {
+				t.Errorf("source position = %s @ %s, replay of its ledger gives %s @ %s",
+					got.Shares, got.AverageCostPerShare, want.Shares, wantCost)
 			}
 		})
 	}

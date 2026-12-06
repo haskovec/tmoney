@@ -32,7 +32,7 @@
 - [ ] **CRIT-06: Deleting/editing a full sell on a non-lot account wipes out cost basis (`AverageCostPerShare = $0`); reversing buys allows negative shares/basis**
   - **Files:** `internal/investment/trades.go:206-209`, `internal/investment/reverse.go:73-96, 127-136, 180-202`
   - **Issue:** Selling to 0 shares deletes the `investment_positions` row; reversing that sell recreates it with `AverageCostPerShare = $0`. Reversing a buy/transfer-in after partial sells allows `newShares < 0` and negative `AverageCostPerShare`.
-  - **Also:** `reverseTransferShares` sends the source leg through the same `reverseShareRemoval`, so deleting or editing a share transfer that moved a non-lot account's *whole* position restores the shares at `$0` cost (seen while fixing CRIT-04).
+  - **Share-transfer part fixed in PR #151:** `reverseTransferShares` sent a non-lot source leg through `reverseShareRemoval`, so deleting or editing a transfer that moved the *whole* position restored the shares at `$0` cost (and an edit then wrote a `$0`, non-negative source leg). It now adds back the basis the leg carries, which also corrects a part transfer followed by a buy at another price. Sells remain: a sell row carries proceeds, not basis.
 
 - [ ] **CRIT-07: `Sell` & `FeeLiquidation` with `commission > 0` use the Buy formula in `SmartCompute`**
   - **Files:** `internal/investment/computation.go:13-28, 40-78`, `internal/investment/trades.go:142-148`, `internal/investment/trades_income.go:124-131`, `internal/investment/total_return.go:81-128`
