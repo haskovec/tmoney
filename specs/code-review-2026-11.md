@@ -291,6 +291,9 @@
   - **Files:** `internal/chart/pie.go:28-31,109-138`, `internal/termimg/termimg.go:165-171`, `internal/termimg/probe_unix.go:38-55`
 - [ ] **MED-19: TUI & CLI usability/state bugs (empty dir traps file browser; `applyScheduledDueCount` wipes statusbar notifications; Dashboard `"in 0 days"` UTC-midnight bug; stuck in `ViewReconciliation` on load error; `price_import_dialog` hardcodes `"USD"`; closed-account transfer names vanish in Register/Reconciliation; `portfolio_view.go:495` nil `valuation` deref; `switchDatabase` keeps `prevDB` exclusively locked and skips its quit backup; `cmdutil.OpenServices` writes auto-post to `os.Stdout` and mutates DB on read-only CLI commands)**
   - **Files:** `internal/tui/file_dialog.go:489-502,640-643`, `internal/tui/scheduled_view.go:465-511`, `internal/tui/dashboard_view.go:684,693`, `internal/tui/reconciliation_view.go:233,519-521`, `internal/tui/register_view.go:104`, `internal/tui/price_import_dialog.go:102`, `internal/tui/portfolio_view.go:495`, `internal/cli/cmdutil/services.go:47-53`
+- [ ] **MED-20: Per-share amounts are stored at 4 decimal places, so a sub-cent price loses cost basis**
+  - **Files:** `internal/db/migrations/034_account_type_hsa_investment.sql` (`price_per_share`, `cost_per_share`, `average_cost_per_share` are `DECIMAL(19, 4)`), `security_prices.price` (`DECIMAL(19, 4)`), `internal/investment/computation.go` (`checkStorableCost`)
+  - **Issue:** A buy of 1,000,000 shares for $150 has a price of $0.00015, which is stored as $0.0002, so the lot's basis becomes $200. A price that rounds to $0 is refused since CRIT-16 (`UnstorableCostBasisError`), but any other price with more than 4 places is rounded. Found while fixing CRIT-16. Widen the per-share columns (and `security_prices.price`) with a migration, or keep a lot's total cost and derive the per-share cost from it.
 
 ---
 
