@@ -396,7 +396,15 @@ func (s *EditService) UpdateTransferShares(
 		}
 		var terr error
 		result, terr = b.TransferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations)
-		return terr
+		if terr != nil {
+			return terr
+		}
+		// TransferShares replays the new pairs; an edit that moves the
+		// transfer to another account or security leaves the old pairs too.
+		return b.resyncAverageCostPositions(
+			[2]types.ID{srcOld.AccountID, oldSecurityID},
+			[2]types.ID{dstOld.AccountID, oldSecurityID},
+		)
 	}); err != nil {
 		return nil, err
 	}

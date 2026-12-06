@@ -211,12 +211,12 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 }
 
 // restoreTransferredOutShares undoes the source leg of a share transfer on an
-// account that does not track lots. The leg carries the cost basis that left
-// (its negated total), so adding that back gives the average the position
-// would have without the transfer, also when the transfer emptied the
-// position and its row was deleted. reverseShareRemoval keeps the current
-// average, which is zero for a deleted row: a sell carries proceeds, not
-// basis, so it has nothing better (CRIT-06).
+// account that does not track lots, by adding back the cost basis the leg
+// carries (its negated total). reverseShareRemoval keeps the current average,
+// which is zero when the transfer emptied the position and its row was
+// deleted. DeleteTransaction and UpdateTransferShares then replay the pair,
+// which is exact also when a later row removed shares at another average; this
+// restore is what stays when no replay can run (a merger or spin-off).
 func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
 	if !txn.Shares.Quantity.IsPositive() {
 		return fmt.Errorf("reverseTransferShares: non-positive shares on txn %s", txn.ID)

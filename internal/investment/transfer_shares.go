@@ -132,10 +132,19 @@ func (s *Service) TransferShares(
 			return nil, fmt.Errorf("lot allocations given, but source account %q does not track lots", srcAcct.Name)
 		}
 
-		// Use position average cost
-		srcPos, err := s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
+		// The shares leave at the average cost on the transfer date, which is
+		// what a replay of the ledger gives them: a later buy must not move a
+		// back-dated transfer's basis.
+		srcPos, ok, err := s.replayedPosition(srcAcct, securityID, &date)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get source position: %w", err)
+			return nil, fmt.Errorf("failed to replay source position: %w", err)
+		}
+		if !ok {
+			// A merger or spin-off: the stored position is all there is.
+			srcPos, err = s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get source position: %w", err)
+			}
 		}
 
 		if srcPos.Shares.Cmp(shares) < 0 {
@@ -146,7 +155,9 @@ func (s *Service) TransferShares(
 			}
 		}
 
-		costPerShare = srcPos.AverageCostPerShare
+		// investment_positions keeps average cost at 4 places; a replay does
+		// not round, so round as the stored position would.
+		costPerShare = types.NewMoneyFromDecimal(srcPos.AverageCostPerShare.Decimal().Round(4))
 		totalCostBasis = costPerShare.Mul(shares.Decimal())
 	}
 
@@ -266,7 +277,12 @@ func (s *Service) TransferShares(
 			}
 		}
 
-		return nil
+		// A back-dated transfer lands before later rows, and an average-cost
+		// position depends on their order: replay each average-cost side.
+		return b.resyncAverageCostPositions(
+			[2]types.ID{sourceAccountID, securityID},
+			[2]types.ID{destAccountID, securityID},
+		)
 	}); err != nil {
 		return nil, err
 	}
