@@ -378,6 +378,13 @@ func (s *EditService) UpdateTransferShares(
 		}
 	}
 
+	// An edit that keeps the date keeps the transfer's place among that day's
+	// rows; new rows would otherwise go after rows that followed it.
+	placedAt := types.Now()
+	if date.Time().Equal(srcOld.Date.Time()) {
+		placedAt = srcOld.CreatedAt
+	}
+
 	// Reverse both legs, delete both old rows, and create the new pair in one
 	// transaction — the edit fully lands or the original pair is left intact.
 	var result *ShareTransferResult
@@ -395,8 +402,16 @@ func (s *EditService) UpdateTransferShares(
 			return fmt.Errorf("failed to delete source transfer for edit: %w", err)
 		}
 		var terr error
-		result, terr = b.TransferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations)
-		return terr
+		result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt)
+		if terr != nil {
+			return terr
+		}
+		// TransferShares replays the new pairs; an edit that moves the
+		// transfer to another account or security leaves the old pairs too.
+		return b.resyncAverageCostPositions(
+			[2]types.ID{srcOld.AccountID, oldSecurityID},
+			[2]types.ID{dstOld.AccountID, oldSecurityID},
+		)
 	}); err != nil {
 		return nil, err
 	}

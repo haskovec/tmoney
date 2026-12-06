@@ -135,6 +135,20 @@ func (e *ShareTransferDestinationLegError) Error() string {
 	)
 }
 
+// ZeroBasisShareTransferError is returned when a share transfer would carry
+// no cost basis at the 4 places the ledger keeps. A share-transfer leg records
+// its direction by the sign of its total (IsShareTransferSource), so a $0 pair
+// would replay as shares arriving in both accounts.
+type ZeroBasisShareTransferError struct {
+	SecurityID string
+	Shares     types.Quantity
+}
+
+func (e *ZeroBasisShareTransferError) Error() string {
+	return fmt.Sprintf("cannot transfer %s shares of security %s: their cost basis is $0, and a share transfer records its direction by the sign of its cost basis",
+		e.Shares, e.SecurityID)
+}
+
 // BrokenShareTransferError is returned when a share transfer's rows do not
 // form one intact pair that an edit can rewrite. Nothing is written.
 type BrokenShareTransferError struct {

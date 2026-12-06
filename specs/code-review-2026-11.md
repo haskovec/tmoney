@@ -21,7 +21,7 @@
   - **Files:** `internal/payee/payee_repository.go:205-244`
   - **Issue:** Checks only `transactions` for dependents, deletes all `payee_aliases` outside a transaction, then runs `DELETE FROM payees`. When the payee is referenced by `scheduled_transactions`, all aliases are permanently lost before the FK error fires.
 
-- [ ] **CRIT-04: `investment.Service.TransferShares` from non-lot account to lot-tracked account destroys shares (or panics)**
+- [x] **CRIT-04: `investment.Service.TransferShares` from non-lot account to lot-tracked account destroys shares (or panics)** *(fixed on `fix/transfer-shares-nonlot-to-lot`: the destination gets one lot at the source's average cost, dated the transfer — the lot `enable-lots` backfill builds from the same row; lot allocations for a non-lot source are refused before any write)*
   - **Files:** `internal/investment/transfer_shares.go:125-142, 220-228`
   - **Issue:** When `srcAcct.TrackLots == false`, `srcLots` is `nil` and callers pass `lotAllocations == nil`. The source position is reduced, both ledger rows are inserted, and the `for i, alloc := range lotAllocations` loop runs 0 times — destination receives 0 lots (or panics on `srcLots[i]` if allocations were passed).
 
@@ -32,6 +32,7 @@
 - [ ] **CRIT-06: Deleting/editing a full sell on a non-lot account wipes out cost basis (`AverageCostPerShare = $0`); reversing buys allows negative shares/basis**
   - **Files:** `internal/investment/trades.go:206-209`, `internal/investment/reverse.go:73-96, 127-136, 180-202`
   - **Issue:** Selling to 0 shares deletes the `investment_positions` row; reversing that sell recreates it with `AverageCostPerShare = $0`. Reversing a buy/transfer-in after partial sells allows `newShares < 0` and negative `AverageCostPerShare`.
+  - **Share-transfer part fixed in PR #151:** deleting or editing a transfer that moved a non-lot account's *whole* position restored the shares at `$0` cost (and an edit then wrote a `$0`, non-negative source leg); a back-dated transfer took today's average, not the one on its date. A non-lot source now leaves at the replayed average at the transfer's place in the ledger, and create/delete/edit of a share transfer rebuild each replayable non-lot `(account, security)` pair by replay only (`resyncAverageCostPositions`; no step updates, which also used the wrong share units across a later split). A change a later sell depends on is refused, and so is a transfer whose basis is `$0` at 4 places (`ZeroBasisShareTransferError`: the leg's sign is its only direction). Sells and buys remain: their delete/edit still reverse incrementally.
 
 - [ ] **CRIT-07: `Sell` & `FeeLiquidation` with `commission > 0` use the Buy formula in `SmartCompute`**
   - **Files:** `internal/investment/computation.go:13-28, 40-78`, `internal/investment/trades.go:142-148`, `internal/investment/trades_income.go:124-131`, `internal/investment/total_return.go:81-128`
@@ -68,6 +69,10 @@
 - [ ] **CRIT-15: `undo.DeleteTransactionCommand.Undo()` corrupts DB when undoing deletion of a split-line counterpart**
   - **Files:** `internal/undo/transaction.go:100-143`, `internal/transaction/service_transfer_line.go:265-280`
   - **Issue:** `Delete` removes both the counterpart and the parent's `transaction_splits` row, but `Undo` only recreates the counterpart, leaving parent splits unbalanced and the counterpart orphaned (`MalformedPairError`).
+
+- [ ] **CRIT-16: A swallowed statement error inside `WithTx` silently discards the whole transaction, and the caller sees success**
+  - **Files:** `internal/db/tx.go:25-52`, `internal/investment/auto_price.go:37-38` (and any other ignored error inside a transaction)
+  - **Issue:** DuckDB aborts a transaction on any failed statement; `COMMIT` then returns `nil` and writes nothing. `autoCreatePrice` ignores the error from `priceRepo.Create`, so a buy whose price rounds to `$0` at 4 places (`security_prices` has `CHECK (price > 0)`) returns its transaction with no error, but neither the row nor the position is written. Verified by probe: insert, swallowed CHECK failure, commit → `nil` error and 0 rows. Found while fixing CRIT-04. Make `WithTx` detect an aborted transaction before commit and return an error, and skip auto-prices that round to `$0`.
 
 ---
 
@@ -130,6 +135,7 @@
 - [ ] **HIGH-14: Same-day replay ordering breaks after `UpdateBuy` (`CreatedAt` changes)**
   - **Files:** `internal/investment/rebuild.go:82-88, 262-267`, `internal/investment/backfill.go:118-123`, `internal/investment/total_return.go:281-286`, `internal/investment/performance.go:159-166`
   - **Issue:** `UpdateBuy` deletes and inserts a new row with fresh `CreatedAt`. Same-day sorts use `CreatedAt ASC` only, so a same-day sell now replays *before* the edited buy and fails with insufficient shares. Order share-additions before share-removals on the same date.
+  - **Share-transfer part fixed in PR #151:** `UpdateTransferShares` keeps the original `CreatedAt` when the date is unchanged, so an edited transfer keeps its place among that day's rows.
 
 - [ ] **HIGH-15: Stale `investment_positions` rows on lot-tracking accounts break `security.Service.Hide`, `SharesBySecurity`, and `Split.adjustPositions`**
   - **Files:** `internal/investment/rebuild.go:90-121`, `internal/security/security_service.go:206-214`, `internal/investment/queries.go:101-181`, `internal/investment/corporate_action_split.go:143-151`

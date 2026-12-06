@@ -76,6 +76,11 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 		if err := b.reverseTxnEffects(txn); err != nil {
 			return fmt.Errorf("failed to reverse transaction effects before delete: %w", err)
 		}
+		// The (account, security) pairs a share transfer's legs touched.
+		var transferPairs [][2]types.ID
+		if txn.Type == TransactionTypeTransferShares && txn.SecurityID.Valid {
+			transferPairs = append(transferPairs, [2]types.ID{txn.AccountID, txn.SecurityID.ID})
+		}
 
 		if txn.TransferID.Valid {
 			switch txn.Type {
@@ -108,6 +113,9 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 						if err := b.repo.Delete(o.ID); err != nil {
 							return fmt.Errorf("failed to delete paired share-transfer row: %w", err)
 						}
+						if o.SecurityID.Valid {
+							transferPairs = append(transferPairs, [2]types.ID{o.AccountID, o.SecurityID.ID})
+						}
 					}
 				}
 			}
@@ -115,6 +123,12 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 
 		if err := b.repo.Delete(id); err != nil {
 			return fmt.Errorf("failed to delete investment transaction: %w", err)
+		}
+		// The reversal above is incremental, which is exact only when no later
+		// row removed shares at another average: replay each average-cost
+		// side. A later sell that needed the deleted shares refuses the delete.
+		if err := b.resyncAverageCostPositions(transferPairs...); err != nil {
+			return fmt.Errorf("failed to replay positions after share-transfer delete: %w", err)
 		}
 		// Reconcile the auto-price this transaction may have seeded: drop it if
 		// the delete orphaned it, or re-point it to a surviving same-day

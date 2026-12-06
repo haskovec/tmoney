@@ -3,9 +3,11 @@ package investment
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -225,49 +227,19 @@ func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
 	// For a security whose only actions are splits we heal a non-lot account by
 	// replaying the ledger split-aware; mergers/spin-offs (cross-security, cost-
 	// basis reallocation) and lot-tracked split healing stay gated for now.
-	// Read corporate-action state through the service's (bindable) repo, not a
-	// freshly built s.db one: when the service is tx-bound (heal-before-trade,
-	// which runs syncPositionAndLots inside db.WithTx), a fresh unbound repo
-	// would read the pool and miss the transaction's own uncommitted writes.
-	involved, err := s.corporateActionRepo.InvolvedSecurityIDs()
-	if err != nil {
-		return fmt.Errorf("syncPositionAndLots: %w", err)
-	}
+	// replayedPosition applies that gate.
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 
-	var splits []splitEvent
-	if involved[securityID] {
-		hasNonSplit, err := s.securityHasNonSplitAction(securityID)
-		if err != nil {
-			return fmt.Errorf("syncPositionAndLots: %w", err)
-		}
-		if hasNonSplit || acct.TrackLots {
-			return nil
-		}
-		splits, err = s.splitEventsForSecurity(securityID)
-		if err != nil {
-			return fmt.Errorf("syncPositionAndLots: %w", err)
-		}
-	}
-
 	// Recompute the aggregate position for this (account, security).
-	secFilter := securityID
-	txns, err := s.repo.ListByAccount(accountID, TransactionFilter{SecurityID: &secFilter})
+	pos, ok, err := s.replayedPosition(acct, securityID, nil)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
-	sort.SliceStable(txns, func(i, j int) bool {
-		if txns[i].Date.Time().Equal(txns[j].Date.Time()) {
-			return txns[i].CreatedAt.Time().Before(txns[j].CreatedAt.Time())
-		}
-		return txns[i].Date.Time().Before(txns[j].Date.Time())
-	})
-	pos, err := s.replayPosition(accountID, securityID, txns, splits)
-	if err != nil {
-		return fmt.Errorf("syncPositionAndLots: %w", err)
+	if !ok {
+		return nil
 	}
 	if err := s.persistRebuiltPosition(accountID, securityID, pos); err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
@@ -308,6 +280,112 @@ func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
 		}
 	}
 	return nil
+}
+
+// resyncAverageCostPositions replays the position of each (account, security)
+// pair whose account does not track lots. Average cost depends on the order of
+// the rows, so an incremental update after a back-dated change cannot be exact
+// once a later row has removed shares; the replay is. A replay that fails — a
+// later sell the change leaves short of shares — fails the caller, so a
+// tx-bound caller rolls the whole change back.
+func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
+	for _, p := range pairs {
+		acct, err := s.getInvestmentAccount(p[0])
+		if err != nil {
+			return err
+		}
+		if acct.TrackLots {
+			continue
+		}
+		if err := s.syncPositionAndLots(p[0], p[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replayGate reports whether a replay can rebuild the account's position in
+// the security, and returns the splits that replay applies. It is false when
+// the security takes part in a corporate action a replay cannot rebuild (a
+// merger or spin-off, or any action on a lot-tracked account); see
+// syncPositionAndLots for why.
+func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]splitEvent, bool, error) {
+	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
+	// uncommitted writes.
+	involved, err := s.corporateActionRepo.InvolvedSecurityIDs()
+	if err != nil {
+		return nil, false, err
+	}
+	if !involved[securityID] {
+		return nil, true, nil
+	}
+	hasNonSplit, err := s.securityHasNonSplitAction(securityID)
+	if err != nil {
+		return nil, false, err
+	}
+	if hasNonSplit || acct.TrackLots {
+		return nil, false, nil
+	}
+	splits, err := s.splitEventsForSecurity(securityID)
+	if err != nil {
+		return nil, false, err
+	}
+	return splits, true, nil
+}
+
+// replayCutoff is a place in an account's ledger, in the order replayPosition
+// uses: a row comes before it when its date is earlier, or the same with an
+// earlier CreatedAt.
+type replayCutoff struct {
+	Date      types.Date
+	CreatedAt types.Timestamp
+}
+
+func (c replayCutoff) before(t *Transaction) bool {
+	if !t.Date.Time().Equal(c.Date.Time()) {
+		return t.Date.Time().Before(c.Date.Time())
+	}
+	return t.CreatedAt.Time().Before(c.CreatedAt.Time())
+}
+
+// replayedPosition replays the account's ledger for one security, oldest
+// first, and returns the position it gives. With a cutoff, only the rows
+// before it count, and only the splits a row on the cutoff's date sees first:
+// that is the position a new row placed there leaves from.
+//
+// ok is false when replayGate is: the caller then keeps the stored position.
+func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, cutoff *replayCutoff) (*Position, bool, error) {
+	splits, ok, err := s.replayGate(acct, securityID)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+
+	secFilter := securityID
+	txns, err := s.repo.ListByAccount(acct.ID, TransactionFilter{SecurityID: &secFilter})
+	if err != nil {
+		return nil, false, err
+	}
+	if cutoff != nil {
+		txns = slices.DeleteFunc(txns, func(t *Transaction) bool { return !cutoff.before(t) })
+		// applyDueSplits applies a split before a row dated after it; on the
+		// split's own date the row comes first.
+		due := 0
+		for due < len(splits) && splits[due].Date.Time().Before(cutoff.Date.Time()) {
+			due++
+		}
+		splits = splits[:due]
+	}
+	sort.SliceStable(txns, func(i, j int) bool {
+		if txns[i].Date.Time().Equal(txns[j].Date.Time()) {
+			return txns[i].CreatedAt.Time().Before(txns[j].CreatedAt.Time())
+		}
+		return txns[i].Date.Time().Before(txns[j].Date.Time())
+	})
+	pos, err := s.replayPosition(acct.ID, securityID, txns, splits)
+	if err != nil {
+		return nil, false, err
+	}
+	return pos, true, nil
 }
 
 // replayPosition reconstructs an aggregate (account, security) position from
