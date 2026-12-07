@@ -31,6 +31,7 @@ func TestMigration041(t *testing.T) {
 		bT1  = "00000000-0000-7000-8000-000000000003"
 		bT2  = "00000000-0000-7000-8000-000000000004"
 		bV   = "00000000-0000-7000-8000-000000000005"
+		bW   = "00000000-0000-7000-8000-000000000006"
 
 		lotA = "00000000-0000-7000-8000-0000000000a1" // open through both splits
 		lotB = "00000000-0000-7000-8000-0000000000b1" // closed before the first split
@@ -45,6 +46,7 @@ func TestMigration041(t *testing.T) {
 		lotT = "00000000-0000-7000-8000-000000000051" // scaled by the 3:1 split, not the last 2:1
 		lotU = "00000000-0000-7000-8000-000000000061" // scaled by the last 2:1 split, not the 3:1
 		lotV = "00000000-0000-7000-8000-000000000071" // caught up to an earlier split; scaled by the last split only
+		lotW = "00000000-0000-7000-8000-000000000081" // back-dated, not caught up; scaled by the 3:1 split only
 		gone = "00000000-0000-7000-8000-000000000099" // no lot row
 
 		jA1 = "00000000-0000-7000-8000-00000000a001" // before both splits
@@ -67,6 +69,8 @@ func TestMigration041(t *testing.T) {
 		jU2 = "00000000-0000-7000-8000-000000006102"
 		jV1 = "00000000-0000-7000-8000-000000007101"
 		jV2 = "00000000-0000-7000-8000-000000007102"
+		jW1 = "00000000-0000-7000-8000-000000008101"
+		jW2 = "00000000-0000-7000-8000-000000008102"
 		jX1 = "00000000-0000-7000-8000-000000009901"
 	)
 	seed := []string{
@@ -85,7 +89,8 @@ func TestMigration041(t *testing.T) {
 		        ('` + sell + `', '` + acct + `', '2024-02-01', 'sell', '` + acme + `', 4, 150, 600),
 		        ('` + bT1 + `', '` + acct + `', '2024-01-10', 'buy', '` + tide + `', 10, 60, -600),
 		        ('` + bT2 + `', '` + acct + `', '2024-01-11', 'buy', '` + tide + `', 10, 60, -600),
-		        ('` + bV + `', '` + acct + `', '2024-01-15', 'buy', '` + grnt + `', 10, 80, -800)`,
+		        ('` + bV + `', '` + acct + `', '2024-01-15', 'buy', '` + grnt + `', 10, 80, -800),
+		        ('` + bW + `', '` + acct + `', '2024-01-16', 'buy', '` + tide + `', 10, 60, -600)`,
 		// ACME: a 2:1 split dated 2024-03-01 but entered on 2024-03-10, then a
 		// 3:1 split dated and entered on 2024-05-02.
 		`INSERT INTO corporate_actions (id, action_type, security_id, action_date, parameters, created_at)
@@ -125,8 +130,15 @@ func TestMigration041(t *testing.T) {
 		// caught up (20 @ 40), 1 sold, a sale of 19 (closed), 4:1, that sale
 		// deleted (19 @ 40), 2 sold, the last 2:1 (34 @ 20).
 		// original_shares - shares = 6 = 4×1 + 2 = 2×1 + 2×2, and
-		// original_shares / 10 = 4 = the 4:1 split alone, because nothing
-		// keeps the catch-up. So the source transaction must not decide.
+		// original_shares / 10 = 4 is the 4:1 split with no catch-up, or the
+		// last 2:1 split with the catch-up. Nothing keeps the catch-up, so the
+		// source transaction cannot decide.
+		//
+		// lotW is a TIDE buy dated before the first 2:1 split, entered after
+		// it without --catch-up-splits: 10 @ 60, 1 sold, 3:1 (27 @ 20), 1
+		// sold, a sale of 26 (closed), the last 2:1, that sale deleted (26 @
+		// 20). original_shares / 10 = 3 is the 3:1 split, with no catch-up;
+		// the last 2:1 split gives 2 or, with the catch-up, 4.
 		`INSERT INTO investment_lots (id, account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id, closed)
 		 VALUES ('` + lotA + `', '` + acct + `', '` + acme + `', 24, 60, 16.6667, '2024-01-10', '` + buy + `', FALSE),
 		        ('` + lotB + `', '` + acct + `', '` + acme + `', 0, 5, 80, '2024-01-15', '` + buy + `', TRUE),
@@ -141,7 +153,8 @@ func TestMigration041(t *testing.T) {
 		`INSERT INTO investment_lots (id, account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id, closed, created_at)
 		 VALUES ('` + lotT + `', '` + acct + `', '` + tide + `', 56, 60, 10, '2024-01-10', '` + bT1 + `', FALSE, '2024-01-10 09:00:00'),
 		        ('` + lotU + `', '` + acct + `', '` + tide + `', 36, 40, 15, '2024-01-11', '` + bT2 + `', FALSE, '2024-01-11 09:00:00'),
-		        ('` + lotV + `', '` + acct + `', '` + grnt + `', 34, 40, 20, '2024-01-15', '` + bV + `', FALSE, '2024-02-15 09:00:00')`,
+		        ('` + lotV + `', '` + acct + `', '` + grnt + `', 34, 40, 20, '2024-01-15', '` + bV + `', FALSE, '2024-02-15 09:00:00'),
+		        ('` + lotW + `', '` + acct + `', '` + tide + `', 26, 30, 20, '2024-01-16', '` + bW + `', FALSE, '2024-02-16 09:00:00')`,
 		`INSERT INTO investment_transaction_lots (id, transaction_id, lot_id, shares, created_at)
 		 VALUES ('` + jA1 + `', '` + sell + `', '` + lotA + `', 4, '2024-02-01 10:00:00'),
 		        ('` + jA2 + `', '` + sell + `', '` + lotA + `', 2, '2024-04-01 10:00:00'),
@@ -163,6 +176,8 @@ func TestMigration041(t *testing.T) {
 		        ('` + jU2 + `', '` + sell + `', '` + lotU + `', 1, '2024-04-02 10:00:00'),
 		        ('` + jV1 + `', '` + sell + `', '` + lotV + `', 1, '2024-02-20 10:00:00'),
 		        ('` + jV2 + `', '` + sell + `', '` + lotV + `', 2, '2024-04-03 10:00:00'),
+		        ('` + jW1 + `', '` + sell + `', '` + lotW + `', 1, '2024-02-21 10:00:00'),
+		        ('` + jW2 + `', '` + sell + `', '` + lotW + `', 1, '2024-04-04 10:00:00'),
 		        ('` + jX1 + `', '` + sell + `', '` + gone + `', 1, '2024-02-01 10:00:00')`,
 	}
 	for _, q := range seed {
@@ -200,9 +215,11 @@ func TestMigration041(t *testing.T) {
 		{jT2, "lotT after the 3:1 split", "1.00000000", valid("10.0000")},
 		{jU1, "lotU before the 3:1 split", "2.00000000", valid("30.0000")},
 		{jU2, "lotU after the 3:1 split", "2.00000000", valid("30.0000")},
-		// Without the source transaction, the tie goes to the later split.
+		// Both sets pass the source test, so the tie goes to the later split.
 		{jV1, "lotV before the 4:1 split", "2.00000000", valid("40.0000")},
 		{jV2, "lotV after the 4:1 split", "4.00000000", valid("40.0000")},
+		{jW1, "lotW before the 3:1 split", "3.00000000", valid("60.0000")},
+		{jW2, "lotW after the 3:1 split", "1.00000000", valid("20.0000")},
 		{jX1, "junction with no lot", "1.00000000", sql.NullString{}},
 	}
 	for _, w := range want {
@@ -225,7 +242,7 @@ func TestMigration041(t *testing.T) {
 	// Each lot that the engine scaled now has shares = original_shares -
 	// SUM(lot_shares) again. lotG's split was the first one, so 12 - (4 + 8).
 	// lotH cannot.
-	for _, lot := range []string{lotA, lotB, lotC, lotG, lotD, lotF, lotP, lotR, lotS, lotT, lotU, lotV} {
+	for _, lot := range []string{lotA, lotB, lotC, lotG, lotD, lotF, lotP, lotR, lotS, lotT, lotU, lotV, lotW} {
 		var bad bool
 		if err := database.Conn().QueryRow(`
 			SELECT l.shares <> l.original_shares - SUM(j.lot_shares)

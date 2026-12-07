@@ -47,13 +47,14 @@
 -- before a later 2:1 split give 3 + 1 = 2 + 2), so a second test uses the
 -- lot's source transaction: a split does not change a transaction, so when
 -- that transaction made only this lot, original_shares over its shares is the
--- product of all the splits that scaled the lot. The second test is not used
--- for a lot that a split already recorded when the lot was made applies to
--- (purchase date on or before the split's date): `investment buy
--- --catch-up-splits` and `investment split-lot` scale such a lot by a factor
--- that the data does not keep. The backfill uses the set that
--- agrees with the equation, then with the second test, then is nearest to the
--- first estimate, then has the later splits. When no set agrees with the
+-- product of all the splits that scaled the lot. `investment buy
+-- --catch-up-splits` and `investment split-lot` can also have scaled a new lot
+-- by splits already recorded when it was made (purchase date on or before the
+-- split's date), and nothing keeps that. So a set passes the second test when
+-- its product, times that of some (or none) of those recorded splits, gives
+-- the ratio; when two sets pass, the data cannot tell them apart. The backfill
+-- uses the set that agrees with the equation, then passes the second test,
+-- then is nearest to the first estimate, then has the later splits. When no set agrees with the
 -- equation (a sale deleted before 041 gave back shares in the wrong units), it
 -- uses the first estimate. A spin-off does not change the shares, so neither
 -- test can show it; the first estimate stays for spin-offs.
@@ -121,9 +122,7 @@ WHERE a.action_type IN ('split', 'reverse_split')
 
 -- The product of all the splits that scaled each lot, where the data keeps it:
 -- original_shares over the shares of the lot's source transaction, when that
--- transaction made only this lot, and no split that was recorded when the lot
--- was made applies to it (CatchUpSplitsForLot and SplitLot can have scaled such
--- a lot by that split, and nothing records it).
+-- transaction made only this lot.
 CREATE TEMPORARY TABLE crit08_origin AS
 SELECT lt.lot_id, CAST(lt.original_shares AS DOUBLE) / CAST(src.shares AS DOUBLE) AS ratio
 FROM crit08_lot lt
@@ -131,14 +130,39 @@ JOIN investment_lots l ON l.id = lt.lot_id
 JOIN investment_transactions src ON src.id = l.source_transaction_id
 WHERE src.security_id = lt.security_id
   AND src.shares > 0
-  AND (SELECT count(*) FROM investment_lots o WHERE o.source_transaction_id = l.source_transaction_id) = 1
-  AND NOT EXISTS (
-      SELECT 1
-      FROM crit08_action a
-      WHERE a.security_id = lt.security_id
-        AND a.action_type IN ('split', 'reverse_split')
-        AND a.created_at <= lt.created_at
-        AND a.action_date >= lt.purchase_date);
+  AND (SELECT count(*) FROM investment_lots o WHERE o.source_transaction_id = l.source_transaction_id) = 1;
+
+-- The splits already recorded when each lot was made that apply to it.
+-- CatchUpSplitsForLot and SplitLot can have scaled the lot by some of them
+-- before its first junction, and nothing records which.
+CREATE TEMPORARY TABLE crit08_catchup AS
+SELECT
+    lt.lot_id,
+    a.share_ratio,
+    row_number() OVER (PARTITION BY lt.lot_id ORDER BY a.created_at, a.id) - 1 AS bit
+FROM crit08_lot lt
+JOIN crit08_action a ON a.security_id = lt.security_id
+WHERE a.action_type IN ('split', 'reverse_split')
+  AND a.created_at <= lt.created_at
+  AND a.action_date >= lt.purchase_date;
+
+-- Each factor a catch-up can have scaled each lot by: the product of each set
+-- of those splits, 1 for none. A lot with more than 6 such splits has no row,
+-- so the second test passes no set of it.
+CREATE TEMPORARY TABLE crit08_catchup_factor AS
+SELECT f.lot_id, f.cmask, COALESCE(product(c.share_ratio), 1.0) AS ratio
+FROM (
+    SELECT lot_id, unnest(range(0, 1 << n)) AS cmask
+    FROM (
+        SELECT lt.lot_id, count(c.bit) AS n
+        FROM crit08_lot lt
+        LEFT JOIN crit08_catchup c ON c.lot_id = lt.lot_id
+        GROUP BY lt.lot_id
+    )
+    WHERE n <= 6
+) AS f
+LEFT JOIN crit08_catchup c ON c.lot_id = f.lot_id AND (f.cmask >> c.bit) & 1 = 1
+GROUP BY f.lot_id, f.cmask;
 
 -- The product of the splits that ran after each lot was made and before its
 -- first junction. They scaled the lot but no junction.
@@ -173,6 +197,17 @@ FROM crit08_mask m
 LEFT JOIN crit08_split s ON s.lot_id = m.lot_id AND (m.mask >> s.bit) & 1 = 1
 GROUP BY m.lot_id, m.mask;
 
+-- The sets that pass the second test: with the splits before the first
+-- junction and some catch-up, their product gives the source ratio.
+CREATE TEMPORARY TABLE crit08_origin_fit AS
+SELECT mr.lot_id, mr.mask
+FROM crit08_mask_ratio mr
+JOIN crit08_origin o ON o.lot_id = mr.lot_id
+JOIN crit08_catchup_factor f ON f.lot_id = mr.lot_id
+LEFT JOIN crit08_pre p ON p.lot_id = mr.lot_id
+WHERE abs(COALESCE(p.ratio, 1.0) * mr.ratio * f.ratio - o.ratio) <= 0.000001 * o.ratio
+GROUP BY mr.lot_id, mr.mask;
+
 -- For each set and junction, the product of the ratios of the splits in the
 -- set that ran after the junction.
 CREATE TEMPORARY TABLE crit08_try AS
@@ -192,39 +227,27 @@ LEFT JOIN crit08_split s
 GROUP BY m.lot_id, m.mask, m.assumed_mask, j.id, j.shares;
 
 -- For each lot, the set that agrees with shares = original_shares -
--- SUM(lot_shares), then with the source transaction, then is nearest to the
+-- SUM(lot_shares), then passes the second test, then is nearest to the
 -- first estimate, then has the later splits; with none that agrees, the first
 -- estimate. The engine rounded the lot's shares to 8 places after each split.
 CREATE TEMPORARY TABLE crit08_chosen AS
 SELECT lot_id, mask
 FROM (
     SELECT
-        lot_id,
-        mask,
-        assumed_mask,
-        agrees,
-        agrees AND origin IS NOT NULL AND abs(pre * mask_ratio - origin) <= 0.000001 * origin AS origin_agrees
-    FROM (
-        SELECT
-            t.lot_id,
-            t.mask,
-            t.assumed_mask,
-            abs(CAST(lt.original_shares - lt.shares AS DOUBLE) - sum(CAST(t.shares AS DOUBLE) * t.share_ratio))
-                <= 0.000001 * (lt.junctions + 1) AS agrees,
-            o.ratio AS origin,
-            COALESCE(p.ratio, 1.0) AS pre,
-            mr.ratio AS mask_ratio
-        FROM crit08_try t
-        JOIN crit08_lot lt ON lt.lot_id = t.lot_id
-        JOIN crit08_mask_ratio mr ON mr.lot_id = t.lot_id AND mr.mask = t.mask
-        LEFT JOIN crit08_origin o ON o.lot_id = t.lot_id
-        LEFT JOIN crit08_pre p ON p.lot_id = t.lot_id
-        GROUP BY t.lot_id, t.mask, t.assumed_mask, lt.original_shares, lt.shares, lt.junctions, o.ratio, p.ratio, mr.ratio
-    )
+        t.lot_id,
+        t.mask,
+        t.assumed_mask,
+        abs(CAST(lt.original_shares - lt.shares AS DOUBLE) - sum(CAST(t.shares AS DOUBLE) * t.share_ratio))
+            <= 0.000001 * (lt.junctions + 1) AS agrees,
+        fit.mask IS NOT NULL AS origin_fits
+    FROM crit08_try t
+    JOIN crit08_lot lt ON lt.lot_id = t.lot_id
+    LEFT JOIN crit08_origin_fit fit ON fit.lot_id = t.lot_id AND fit.mask = t.mask
+    GROUP BY t.lot_id, t.mask, t.assumed_mask, lt.original_shares, lt.shares, lt.junctions, fit.mask
 )
 QUALIFY row_number() OVER (
     PARTITION BY lot_id
-    ORDER BY agrees DESC, origin_agrees DESC, bit_count(xor(mask, assumed_mask)), mask DESC) = 1;
+    ORDER BY agrees DESC, agrees AND origin_fits DESC, bit_count(xor(mask, assumed_mask)), mask DESC) = 1;
 
 -- The spin-offs that lowered the lot's cost after each junction, by the first
 -- estimate.
@@ -263,9 +286,12 @@ WHERE lot_shares IS NULL;
 DROP TABLE crit08_spin;
 DROP TABLE crit08_chosen;
 DROP TABLE crit08_try;
+DROP TABLE crit08_origin_fit;
 DROP TABLE crit08_mask_ratio;
 DROP TABLE crit08_mask;
 DROP TABLE crit08_pre;
+DROP TABLE crit08_catchup_factor;
+DROP TABLE crit08_catchup;
 DROP TABLE crit08_origin;
 DROP TABLE crit08_split;
 DROP TABLE crit08_action;
