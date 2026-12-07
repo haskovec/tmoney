@@ -27,8 +27,11 @@ import (
 //     and is refused (refuseLotRowBeforeAction).
 //   - A position that does not track lots and that no replay can rebuild is
 //     changed in steps, in the units and at the cost of the row. A row dated
-//     on or before a split, a spin-off or a merger of the security cannot be
-//     undone that way, and is refused (refuseStepBeforeAction).
+//     on or before a split, a spin-off or a merger of the security, or a
+//     merger or a spin-off that gave the security shares, cannot be undone
+//     that way, and is refused (refuseStepBeforeAction). The lots that such
+//     an action gives a target are new lots, so a lot-tracked target is not
+//     refused.
 
 // actionsOn returns the corporate actions whose subject is the security, in
 // the order that ListBySecurity gives: by action date. A spin-off's new
@@ -76,13 +79,16 @@ func lotRowBeforeActionError(txn *Transaction, ca *CorporateAction) *LotRowBefor
 }
 
 // refuseStepBeforeAction refuses to undo, in steps on the stored position, a
-// row dated on or before a split, a spin-off or a merger of its security. A
-// step adds or removes the row's shares at the row's cost, but the action
-// changed the shares or the cost of the position after the row.
+// row dated on or before a split, a spin-off or a merger of its security, or
+// a merger or a spin-off that gave shares to it (its target, or its new
+// security). A step adds or removes the row's shares at the row's cost, but
+// the action changed the shares or the cost of the position after the row:
+// shares that a merger or a spin-off added at their own cost changed the
+// average that a sale's shares would come back at.
 func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
-	actions, err := s.actionsOn(txn.SecurityID.ID)
+	actions, err := s.corporateActionRepo.ListBySecurity(txn.SecurityID.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 	for _, ca := range actions {
 		if onOrAfter(ca, txn.Date) {

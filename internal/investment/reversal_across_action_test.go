@@ -26,8 +26,9 @@ import (
 //   - A position that does not track lots and that no replay can rebuild (the
 //     security has a merger or a spin-off) is changed in steps. A step is in
 //     the units and at the cost of the row, so a row dated on or before a
-//     split, a spin-off or a merger of the security cannot be undone by
-//     steps, and it is refused.
+//     split, a spin-off or a merger of the security, or a merger or a
+//     spin-off that gave it shares, cannot be undone by steps, and it is
+//     refused.
 
 // investmentTables returns every row of the tables that an investment delete
 // or edit writes.
@@ -444,4 +445,72 @@ func TestReverseAverageCostRow_BeforeCorporateAction_Refused(t *testing.T) {
 	if err := env.invSvc.DeleteTransaction(afterSplit.ID); err != nil {
 		t.Fatalf("DeleteTransaction(after the split) error = %v", err)
 	}
+}
+
+// A merger adds shares to its target, and a spin-off to its new security, at
+// the cost that it moved. In an account that does not track lots, the
+// position of such a security is changed in steps, so a row dated on or
+// before the action is refused there too. Before the fix, a delete of a sale
+// of the target made before the merger gave its 4 shares back at the average
+// that the merger's shares lowered: 20 @ 68.75, not 20 @ 75.
+func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
+	setup := func(t *testing.T) (*testCAServiceEnv, types.ID) {
+		t.Helper()
+		env := createCATestEnv(t)
+		acct := createInvAccount(t, env.accountRepo, "Average Brokerage")
+		if _, err := env.invSvc.Deposit(acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+			t.Fatalf("Deposit() error = %v", err)
+		}
+		return env, acct.ID
+	}
+	buy := func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares, price string) {
+		t.Helper()
+		p := bm(price)
+		if _, err := env.invSvc.Buy(acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy() error = %v", err)
+		}
+	}
+	sell := func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares string) *Transaction {
+		t.Helper()
+		p := bm("110")
+		txn, err := env.invSvc.Sell(acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
+		if err != nil {
+			t.Fatalf("Sell() error = %v", err)
+		}
+		return txn
+	}
+	refused := assertRefusedUnchanged[*UnreplayableReversalError]
+
+	t.Run("the target of a merger", func(t *testing.T) {
+		env, acct := setup(t)
+		old := createSec(t, env.secRepo, "OLDM").ID
+		target := createSec(t, env.secRepo, "NEWM").ID
+		buy(t, env, acct, target, day(time.January, 10), "10", "100")
+		buy(t, env, acct, old, day(time.January, 15), "10", "50")
+		early := sell(t, env, acct, target, day(time.February, 1), "4")
+		if _, err := env.caSvc.Merger(old, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			t.Fatalf("Merger() error = %v", err)
+		}
+		late := sell(t, env, acct, target, day(time.April, 1), "1")
+
+		refused(t, env, "delete of a sale before the merger", env.invSvc.DeleteTransaction(early.ID), investmentTables(t, env))
+		if err := env.invSvc.DeleteTransaction(late.ID); err != nil {
+			t.Fatalf("DeleteTransaction(after the merger) error = %v", err)
+		}
+	})
+
+	t.Run("the new security of a spin-off", func(t *testing.T) {
+		env, acct := setup(t)
+		parent := createSec(t, env.secRepo, "PARS").ID
+		child := createSec(t, env.secRepo, "CHLD").ID
+		buy(t, env, acct, parent, day(time.January, 10), "10", "100")
+		buy(t, env, acct, child, day(time.January, 15), "10", "30")
+		early := sell(t, env, acct, child, day(time.February, 1), "4")
+		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
+			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
+			t.Fatalf("SpinOff() error = %v", err)
+		}
+
+		refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), investmentTables(t, env))
+	})
 }
