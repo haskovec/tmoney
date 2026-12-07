@@ -570,6 +570,29 @@ func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
 
 		deleteAndCheck(t, env, early, child, "10", "30")
 	})
+
+	// Two mergers into one target on one date write the same exchange rows.
+	// The second merger was recorded after the sale and gave shares to the
+	// other account only, so it does not stop the delete of the sale. Before
+	// the fix, the exchange row of the first merger counted for the second.
+	t.Run("two mergers into one target on one date, the second recorded after the sale", func(t *testing.T) {
+		env, holder := setup(t)
+		other := otherAccount(t, env)
+		first := createSec(t, env.secRepo, "FRST").ID
+		second := createSec(t, env.secRepo, "SCND").ID
+		target := createSec(t, env.secRepo, "NEWM").ID
+		buy(t, env, other, first, day(time.January, 10), "10", "50")
+		buy(t, env, holder, second, day(time.January, 15), "10", "20")
+		if _, err := env.caSvc.Merger(first, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			t.Fatalf("Merger(first) error = %v", err)
+		}
+		sale := sell(t, env, other, target, day(time.April, 1), "4")
+		if _, err := env.caSvc.Merger(second, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			t.Fatalf("Merger(second) error = %v", err)
+		}
+
+		deleteAndCheck(t, env, sale, target, "10", "50")
+	})
 }
 
 // A closed lot that missed two splits gets them one at a time, each from the

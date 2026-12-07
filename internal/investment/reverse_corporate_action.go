@@ -117,7 +117,7 @@ func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 	}
 	for _, ca := range actions {
 		if ca.SecurityID != txn.SecurityID.ID {
-			gave, err := s.gaveSharesTo(ca, txn.AccountID)
+			gave, err := s.gaveSharesTo(ca, actions, txn.AccountID)
 			if err != nil {
 				return err
 			}
@@ -145,9 +145,25 @@ func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 // of its target or new security. Merger and SpinOff write an exchange row of
 // that security, dated the action date, into each account they give shares
 // to, also when the account gets less than one share.
-func (s *Service) gaveSharesTo(ca *CorporateAction, accountID types.ID) (bool, error) {
+//
+// Another action into the same security on the same date writes the same
+// rows, so a row is the action's only if it was created while the action ran:
+// at or after the action's CreatedAt, which it gets before it runs, and
+// before the CreatedAt of the next such action. actions are the corporate
+// actions of the security, as ListBySecurity gives them.
+func (s *Service) gaveSharesTo(ca *CorporateAction, actions []*CorporateAction, accountID types.ID) (bool, error) {
 	if !ca.TargetSecurityID.Valid {
 		return false, nil
+	}
+	var next *CorporateAction
+	for _, o := range actions {
+		if o.ID == ca.ID || o.TargetSecurityID != ca.TargetSecurityID ||
+			!o.ActionDate.Time().Equal(ca.ActionDate.Time()) || !o.CreatedAt.Time().After(ca.CreatedAt.Time()) {
+			continue
+		}
+		if next == nil || o.CreatedAt.Time().Before(next.CreatedAt.Time()) {
+			next = o
+		}
 	}
 	exchange := TransactionTypeExchange
 	rows, err := s.repo.ListByAccount(accountID, TransactionFilter{
@@ -160,7 +176,14 @@ func (s *Service) gaveSharesTo(ca *CorporateAction, accountID types.ID) (bool, e
 		return false, fmt.Errorf("failed to list the exchange rows of the %s on %s: %w",
 			strings.ToLower(ca.ActionType.DisplayName()), ca.ActionDate, err)
 	}
-	return len(rows) > 0, nil
+	for _, row := range rows {
+		if row.CreatedAt.Time().Before(ca.CreatedAt.Time()) ||
+			(next != nil && !row.CreatedAt.Time().Before(next.CreatedAt.Time())) {
+			continue // another action, or the user, wrote it
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // catchUpClosedLot gives a closed lot each split of its security that ran
