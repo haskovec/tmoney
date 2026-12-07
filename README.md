@@ -486,11 +486,12 @@ Reached via the Securities-view `a` shortcut or **Securities → Corporate Actio
 
 Splits, reverse splits, and **spin-offs** are reversible: `d` confirms, then
 unwinds the action — for a spin-off, it removes the spun-off child lots,
-positions, and generated transactions, restores the parent lots' cost basis,
-and deletes the seeded child price. If the spun-off shares have already been
-sold (or the parent traded on/after the action date), the reversal **refuses**
-and names the blocking transaction; nothing is cascade-deleted. Mergers are not
-yet reversible.
+positions, and generated transactions (the cash-in-lieu sale too), restores
+the parent lots' cost basis, and deletes the seeded child price. If the
+spun-off shares have already been sold (other than by the spin-off's own
+cash-in-lieu sale), or the parent traded on/after the action date, the
+reversal **refuses** and names the blocking transaction; nothing is
+cascade-deleted. Mergers are not yet reversible.
 
 #### Prices
 
@@ -1446,7 +1447,10 @@ child (spin-off) security; `--parent-allocation` is the percentage
 remainder shifted to the child. `--spin-off-price` is the per-share
 price of the child used to record the action. All open positions in
 the parent (and, for lot-tracked accounts, the underlying lots) are
-adjusted accordingly. Date defaults to today.
+adjusted accordingly. Each account keeps the whole child shares; the
+fraction of a share over them is recorded as a **cash-in-lieu sale** at
+`--spin-off-price`, which realizes the fraction's part of the cost basis.
+Date defaults to today.
 
 ```bash
 # Recompute positions / lot shares for one or all investment accounts
