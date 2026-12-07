@@ -628,7 +628,7 @@ func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
 // replay applies the split after the transfer on both sides.
 func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 	env := createFullTestService(t)
-	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
 	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
 	dst := createInvAccount(t, env.accountRepo, "Other Brokerage")
 	sec := createSec(t, env.secRepo, "RSPL")

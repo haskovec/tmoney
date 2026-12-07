@@ -342,7 +342,7 @@ func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID,
 			return fmt.Errorf("failed to update lot: %w", err)
 		}
 
-		tl := NewTransactionLot(txn.ID, lot.ID, alloc.Shares)
+		tl := NewTransactionLot(txn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
 		if err := s.transactionLotRepo.Create(&tl); err != nil {
 			return fmt.Errorf("failed to create transaction lot: %w", err)
 		}

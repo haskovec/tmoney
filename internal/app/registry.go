@@ -128,7 +128,7 @@ func NewServices(database *db.DB) *Services {
 	scheduledSvc := scheduled.NewService(scheduledRepo, txnRepo, txnSvc, database, accountRepo)
 	reconciliationSvc := reconciliation.NewService(reconciliationRepo, txnRepo, accountRepo, database)
 	reportSvc := report.NewService(accountRepo, database, report.WithInvestmentValuer(&investmentValuerAdapter{svc: investmentValuationSvc}))
-	corporateActionSvc := investment.NewCorporateActionService(corporateActionRepo, lotRepo, positionRepo, priceRepo, investmentRepo, securityRepo, database)
+	corporateActionSvc := investment.NewCorporateActionService(corporateActionRepo, lotRepo, transactionLotRepo, positionRepo, priceRepo, investmentRepo, securityRepo, database)
 	transferSvc := transfer.NewService(txnRepo, investmentRepo, splitRepo, accountRepo, categoryRepo, database)
 	// transferlink decides what to link; the transfer owner performs the link,
 	// so there is one place that stamps a transfer_id and mutual

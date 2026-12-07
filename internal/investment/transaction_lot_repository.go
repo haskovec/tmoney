@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -36,11 +37,14 @@ func (r *TransactionLotRepository) WithTx(tx db.Queryer) *TransactionLotReposito
 	return &c
 }
 
-const transactionLotColumns = `id, transaction_id, lot_id, shares, created_at`
+// Migration 041 fills lot_shares on every row, and Create writes it, so it is
+// NULL only on a row that raw SQL wrote without it (a test fixture). No split
+// has scaled such a row, so its shares are its lot shares.
+const transactionLotColumns = `id, transaction_id, lot_id, shares, COALESCE(lot_shares, shares), cost_per_share, created_at`
 
 func scanTransactionLot(row interface{ Scan(...any) error }) (*TransactionLot, error) {
 	tl := &TransactionLot{}
-	err := row.Scan(&tl.ID, &tl.TransactionID, &tl.LotID, &tl.Shares, &tl.CreatedAt)
+	err := row.Scan(&tl.ID, &tl.TransactionID, &tl.LotID, &tl.Shares, &tl.LotShares, &tl.CostPerShare, &tl.CreatedAt)
 	return tl, err
 }
 
@@ -48,12 +52,12 @@ func scanTransactionLot(row interface{ Scan(...any) error }) (*TransactionLot, e
 func (r *TransactionLotRepository) Create(tl *TransactionLot) error {
 	query := `
 		INSERT INTO investment_transaction_lots (
-			id, transaction_id, lot_id, shares, created_at
-		) VALUES (?, CAST(? AS UUID), CAST(? AS UUID), ?, ?)
+			id, transaction_id, lot_id, shares, lot_shares, cost_per_share, created_at
+		) VALUES (?, CAST(? AS UUID), CAST(? AS UUID), ?, ?, ?, ?)
 	`
 	_, err := r.q().Exec(query,
 		tl.ID, tl.TransactionID.String(), tl.LotID.String(),
-		tl.Shares.String(), tl.CreatedAt.Time(),
+		tl.Shares.String(), tl.LotShares.String(), tl.CostPerShare, tl.CreatedAt.Time(),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create transaction lot: %w", err)
@@ -62,7 +66,9 @@ func (r *TransactionLotRepository) Create(tl *TransactionLot) error {
 }
 
 // SumSharesByLot returns total consumed shares per lot ID for the supplied
-// lot IDs. Lots with no junctions are returned with a zero quantity.
+// lot IDs, in the units of each lot (lot_shares), so that a lot holds its
+// original_shares less this sum. Lots with no junctions are returned with a
+// zero quantity.
 func (r *TransactionLotRepository) SumSharesByLot(lotIDs []types.ID) (map[types.ID]types.Quantity, error) {
 	result := make(map[types.ID]types.Quantity, len(lotIDs))
 	for _, id := range lotIDs {
@@ -83,7 +89,7 @@ func (r *TransactionLotRepository) SumSharesByLot(lotIDs []types.ID) (map[types.
 		args = append(args, id.String())
 	}
 
-	query := `SELECT CAST(lot_id AS VARCHAR), shares FROM investment_transaction_lots WHERE CAST(lot_id AS VARCHAR) IN (` + sb.String() + `)`
+	query := `SELECT CAST(lot_id AS VARCHAR), COALESCE(lot_shares, shares) FROM investment_transaction_lots WHERE CAST(lot_id AS VARCHAR) IN (` + sb.String() + `)`
 	rows, err := r.q().Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query junctions: %w", err)
@@ -172,4 +178,49 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 		return nil, fmt.Errorf("error iterating transaction lots: %w", err)
 	}
 	return results, nil
+}
+
+// ScaleLotShares multiplies the lot_shares of every junction on the lot by mul.
+// A split calls it with the factor by which it scales the lot's shares and
+// original_shares, so that the lot still holds original_shares − Σ lot_shares,
+// and a reversal of an earlier sell gives the lot back its shares in the
+// lot's units. shares and cost_per_share stay in the units of the transaction.
+func (r *TransactionLotRepository) ScaleLotShares(lotID types.ID, mul alpacadecimal.Decimal) error {
+	rows, err := r.q().Query(`
+		SELECT CAST(id AS VARCHAR), COALESCE(lot_shares, shares)
+		FROM investment_transaction_lots
+		WHERE lot_id = CAST(? AS UUID)`, lotID.String())
+	if err != nil {
+		return fmt.Errorf("failed to list junctions of lot %s: %w", lotID, err)
+	}
+	type junctionShares struct {
+		id     string
+		shares types.Quantity
+	}
+	var list []junctionShares
+	for rows.Next() {
+		var j junctionShares
+		if err := rows.Scan(&j.id, &j.shares); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("failed to scan junction of lot %s: %w", lotID, err)
+		}
+		list = append(list, j)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("error iterating junctions of lot %s: %w", lotID, err)
+	}
+	// Read every row before the first write: the statements share one
+	// connection inside a transaction.
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("failed to close junctions of lot %s: %w", lotID, err)
+	}
+	for _, j := range list {
+		if _, err := r.q().Exec(`
+			UPDATE investment_transaction_lots SET lot_shares = ?
+			WHERE id = CAST(? AS UUID)`, j.shares.Mul(mul).String(), j.id); err != nil {
+			return fmt.Errorf("failed to scale junction %s: %w", j.id, err)
+		}
+	}
+	return nil
 }

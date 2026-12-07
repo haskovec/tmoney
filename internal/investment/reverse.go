@@ -161,7 +161,9 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 			if err != nil {
 				return fmt.Errorf("reverseShareRemoval: %w", err)
 			}
-			newShares := lot.Shares.Add(j.Shares)
+			// LotShares, not Shares: a split since the sell scaled the lot
+			// and LotShares with it, while Shares stays in the sell's units.
+			newShares := lot.Shares.Add(j.LotShares)
 			if err := s.lotRepo.UpdateSharesAndClosed(lot.ID, newShares, false); err != nil {
 				return fmt.Errorf("reverseShareRemoval: %w", err)
 			}

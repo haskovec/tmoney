@@ -44,7 +44,7 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		}
 		_ = buyTxn // used indirectly via lot creation
 
-		tl := NewTransactionLot(sellTxn.ID, lot.ID, types.MustNewQuantity("5"))
+		tl := NewTransactionLot(sellTxn.ID, lot.ID, types.MustNewQuantity("5"), lot.CostPerShare)
 		err := tlRepo.Create(&tl)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
@@ -70,6 +70,12 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		if results[0].Shares.String() != "5" {
 			t.Errorf("Expected shares 5, got %q", results[0].Shares.String())
 		}
+		if !results[0].LotShares.Equal(types.MustNewQuantity("5")) {
+			t.Errorf("Expected lot_shares 5, got %s", results[0].LotShares)
+		}
+		if !results[0].CostPerShare.Valid || !results[0].CostPerShare.Money.Equal(lot.CostPerShare) {
+			t.Errorf("Expected cost_per_share %s, got %+v", lot.CostPerShare, results[0].CostPerShare)
+		}
 	})
 
 	t.Run("accepts orphan transaction_id (FK was dropped in migration 013)", func(t *testing.T) {
@@ -88,7 +94,7 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		_, _, _, lot := createTestTransactionLotData(t, accountRepo, secRepo, txnRepo, lotRepo)
 
 		fakeTxnID := types.NewID()
-		tl := NewTransactionLot(fakeTxnID, lot.ID, types.MustNewQuantity("5"))
+		tl := NewTransactionLot(fakeTxnID, lot.ID, types.MustNewQuantity("5"), lot.CostPerShare)
 
 		if err := tlRepo.Create(&tl); err != nil {
 			t.Fatalf("Expected Create with orphan transaction_id to succeed, got: %v", err)
@@ -118,7 +124,7 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		}
 
 		fakeLotID := types.NewID()
-		tl := NewTransactionLot(sellTxn.ID, fakeLotID, types.MustNewQuantity("5"))
+		tl := NewTransactionLot(sellTxn.ID, fakeLotID, types.MustNewQuantity("5"), types.MustNewMoney("185.00"))
 
 		if err := tlRepo.Create(&tl); err != nil {
 			t.Fatalf("Expected Create with orphan lot_id to succeed, got: %v", err)
@@ -159,8 +165,8 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 			t.Fatalf("Create sell transaction error = %v", err)
 		}
 
-		tl1 := NewTransactionLot(sellTxn.ID, lot1.ID, types.MustNewQuantity("5"))
-		tl2 := NewTransactionLot(sellTxn.ID, lot2.ID, types.MustNewQuantity("2"))
+		tl1 := NewTransactionLot(sellTxn.ID, lot1.ID, types.MustNewQuantity("5"), lot1.CostPerShare)
+		tl2 := NewTransactionLot(sellTxn.ID, lot2.ID, types.MustNewQuantity("2"), lot2.CostPerShare)
 		for _, tl := range []*TransactionLot{&tl1, &tl2} {
 			if err := tlRepo.Create(tl); err != nil {
 				t.Fatalf("Create transaction lot error = %v", err)
@@ -216,8 +222,8 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 			t.Fatalf("Create sell transaction error = %v", err)
 		}
 
-		tl1 := NewTransactionLot(sellTxn.ID, lot1.ID, types.MustNewQuantity("5"))
-		tl2 := NewTransactionLot(sellTxn.ID, lot2.ID, types.MustNewQuantity("2"))
+		tl1 := NewTransactionLot(sellTxn.ID, lot1.ID, types.MustNewQuantity("5"), lot1.CostPerShare)
+		tl2 := NewTransactionLot(sellTxn.ID, lot2.ID, types.MustNewQuantity("2"), lot2.CostPerShare)
 		for _, tl := range []*TransactionLot{&tl1, &tl2} {
 			if err := tlRepo.Create(tl); err != nil {
 				t.Fatalf("Create transaction lot error = %v", err)
@@ -290,7 +296,7 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 		}
 
 		// Link only sellTxn1 to the lot
-		tl := NewTransactionLot(sellTxn1.ID, lot.ID, types.MustNewQuantity("3"))
+		tl := NewTransactionLot(sellTxn1.ID, lot.ID, types.MustNewQuantity("3"), lot.CostPerShare)
 		if err := tlRepo.Create(&tl); err != nil {
 			t.Fatalf("Create transaction lot error = %v", err)
 		}
@@ -313,4 +319,82 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 			t.Fatalf("Expected 1 allocation for sellTxn1, got %d", len(results))
 		}
 	})
+}
+
+// ScaleLotShares scales the lot_shares of the junctions on one lot, and leaves
+// their shares and cost_per_share, and the junctions of other lots, alone. A
+// junction written before migration 041 with a NULL lot_shares is scaled from
+// its shares. SumSharesByLot sums lot_shares.
+func TestTransactionLotRepository_ScaleLotShares(t *testing.T) {
+	database := createTestDB(t)
+	accountRepo := account.NewRepository(database)
+	secRepo := security.NewRepository(database)
+	txnRepo := NewRepository(database)
+	lotRepo := NewLotRepository(database)
+	tlRepo := NewTransactionLotRepository(database)
+
+	acct, sec, _, lot := createTestTransactionLotData(t, accountRepo, secRepo, txnRepo, lotRepo)
+	other := NewLot(acct.ID, sec.ID, types.MustNewQuantity("4"), types.MustNewMoney("150.00"), types.NewDate(2024, 2, 1), types.NewID())
+	if err := lotRepo.Create(&other); err != nil {
+		t.Fatalf("Create other lot error = %v", err)
+	}
+	sell := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 6, 15), TransactionTypeSell, types.MustNewMoney("700.00"), sec.ID, types.MustNewQuantity("4"))
+	if err := txnRepo.Create(sell); err != nil {
+		t.Fatalf("Create sell error = %v", err)
+	}
+	onLot := NewTransactionLot(sell.ID, lot.ID, types.MustNewQuantity("3"), lot.CostPerShare)
+	onOther := NewTransactionLot(sell.ID, other.ID, types.MustNewQuantity("1"), other.CostPerShare)
+	for _, tl := range []*TransactionLot{&onLot, &onOther} {
+		if err := tlRepo.Create(tl); err != nil {
+			t.Fatalf("Create junction error = %v", err)
+		}
+	}
+	// A junction from before migration 041.
+	legacy := types.NewID()
+	if _, err := database.Conn().Exec(`
+		INSERT INTO investment_transaction_lots (id, transaction_id, lot_id, shares)
+		VALUES (CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), 0.5)`,
+		legacy.String(), sell.ID.String(), lot.ID.String()); err != nil {
+		t.Fatalf("insert legacy junction: %v", err)
+	}
+
+	if err := tlRepo.ScaleLotShares(lot.ID, types.MustNewQuantity("2").Decimal()); err != nil {
+		t.Fatalf("ScaleLotShares() error = %v", err)
+	}
+
+	got, err := tlRepo.GetByTransaction(sell.ID)
+	if err != nil {
+		t.Fatalf("GetByTransaction() error = %v", err)
+	}
+	want := map[types.ID]struct {
+		shares, lotShares string
+		cost              types.NullableMoney
+	}{
+		onLot.ID:   {"3", "6", types.NullableMoney{Money: lot.CostPerShare, Valid: true}},
+		onOther.ID: {"1", "1", types.NullableMoney{Money: other.CostPerShare, Valid: true}},
+		legacy:     {"0.5", "1", types.NullableMoney{}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("GetByTransaction() = %d junctions, want %d", len(got), len(want))
+	}
+	for _, j := range got {
+		w, ok := want[j.ID]
+		if !ok {
+			t.Fatalf("unexpected junction %s", j.ID)
+		}
+		if !j.Shares.Equal(types.MustNewQuantity(w.shares)) || !j.LotShares.Equal(types.MustNewQuantity(w.lotShares)) {
+			t.Errorf("junction %s: shares %s lot_shares %s, want %s and %s", j.ID, j.Shares, j.LotShares, w.shares, w.lotShares)
+		}
+		if j.CostPerShare.Valid != w.cost.Valid || !j.CostPerShare.Money.Equal(w.cost.Money) {
+			t.Errorf("junction %s: cost_per_share %+v, want %+v", j.ID, j.CostPerShare, w.cost)
+		}
+	}
+
+	sums, err := tlRepo.SumSharesByLot([]types.ID{lot.ID, other.ID})
+	if err != nil {
+		t.Fatalf("SumSharesByLot() error = %v", err)
+	}
+	if !sums[lot.ID].Equal(types.MustNewQuantity("7")) || !sums[other.ID].Equal(types.MustNewQuantity("1")) {
+		t.Errorf("SumSharesByLot() = %v, want 7 and 1", sums)
+	}
 }
