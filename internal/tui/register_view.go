@@ -63,6 +63,28 @@ type registerData struct {
 	payeeNames    map[types.ID]string
 	categoryNames map[types.ID]string
 	accountNames  map[types.ID]string
+	// splitLineParents maps the transfer_id of each row that is the
+	// counterpart of a split's transfer line to that split's parent.
+	splitLineParents map[types.ID]transaction.SplitLineParent
+}
+
+// splitLineParent returns the split that owns txn when txn is the
+// counterpart of one of its transfer lines.
+func (d *registerData) splitLineParent(txn *transaction.Transaction) (transaction.SplitLineParent, bool) {
+	if d == nil || txn == nil || !txn.TransferID.Valid {
+		return transaction.SplitLineParent{}, false
+	}
+	p, ok := d.splitLineParents[txn.TransferID.ID]
+	return p, ok
+}
+
+// splitLineRefusal is the notice for a void or a delete (verb) of a row that
+// is the counterpart of a split's transfer line. The line belongs to the
+// parent's splits, so both verbs refuse the row; the register says so before
+// it asks, and names the parent.
+func splitLineRefusal(verb string, p transaction.SplitLineParent) string {
+	return fmt.Sprintf("Line of a split in %s on %s: %s that transaction or edit its splits",
+		p.AccountName, p.Date.Time().Format("01/02/06"), verb)
 }
 
 // registerLoadedMsg is sent when register data has been loaded.
@@ -116,6 +138,12 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.transactions = txns
+
+			parents, err := svc.Transaction.SplitLineParents(accountID)
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.splitLineParents = parents
 		}
 
 		// Load payee names
@@ -372,6 +400,11 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	if p, ok := a.register.data.splitLineParent(txn); ok {
+		a.statusbar.AddNotification(splitLineRefusal("void", p), widget.NotificationAlert)
+		return a, nil
+	}
+
 	// Build confirmation message
 	msg := "Void this transaction? Amount will be set to $0.00 and memo replaced with **VOID**."
 	if txn.IsTransfer() {
@@ -437,6 +470,11 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 	// Cannot delete reconciled transactions (Service.Delete rejects with IsReconciledError).
 	if txn.IsReconciled() {
 		a.statusbar.AddNotification("Cannot delete reconciled transaction (un-reconcile first)", widget.NotificationAlert)
+		return a, nil
+	}
+
+	if p, ok := a.register.data.splitLineParent(txn); ok {
+		a.statusbar.AddNotification(splitLineRefusal("delete", p), widget.NotificationAlert)
 		return a, nil
 	}
 

@@ -16,6 +16,25 @@ import (
 // It is also the only cluster with a private dependency of its own —
 // investmentCounterpart, used by these methods and nothing else in the package.
 
+// SplitLineParent is the split transaction that owns a transfer line, as seen
+// from the account that holds the line's counterpart.
+type SplitLineParent struct {
+	TransactionID types.ID
+	AccountID     types.ID
+	AccountName   string
+	Date          types.Date
+}
+
+// SplitLineParents returns the parent of every split transfer line whose
+// counterpart lives in accountID, keyed by the line's transfer_id.
+//
+// A register uses it to refuse a void or a delete of such a counterpart
+// before it asks the user. The verbs refuse the row anyway: VoidTransaction
+// with SplitLineCounterpartError, and transfer.Service with SplitLineError.
+func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLineParent, error) {
+	return s.splitRepo.ListLineParentsByTarget(accountID)
+}
+
 // createTransferLineCounterpart mints the paired counter-transaction for
 // a transfer-line split. If the target account is investment-type, the
 // row is created on the investment_transactions table via the configured
