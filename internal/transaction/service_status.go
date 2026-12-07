@@ -66,13 +66,16 @@ func (s *Service) MarkTransactionUncleared(id types.ID) error {
 }
 
 // VoidTransaction voids a transaction by setting its amount to 0, memo to **VOID**,
-// and status to void. For transfers, both sides are voided atomically.
+// and status to void.
 // For split transactions, all splits are removed and any paired
 // counter-transactions minted from transfer-line splits are cascade-
 // deleted alongside the splits — matching the Delete cascade. Bank-side
 // and investment-side counterparts are both handled; a reconciled
 // counterpart blocks the void with IsReconciledError.
-// Void and reconciled transactions cannot be voided.
+// Void and reconciled transactions cannot be voided. A leg of a whole
+// transfer is refused with IsTransferError (transfer.Service.Void voids both
+// legs), and the counterpart of a split's transfer line with
+// SplitLineCounterpartError.
 func (s *Service) VoidTransaction(id types.ID) error {
 	txn, err := s.txnRepo.GetByID(id)
 	if err != nil {
@@ -96,8 +99,13 @@ func (s *Service) VoidTransaction(id types.ID) error {
 
 	// A whole-transaction transfer is voided through transfer.Service, which
 	// zeroes both legs wherever they live and refuses by name when a leg is on
-	// the investment ledger (which has no void status). A split-line counterpart
-	// falls through to the cascade below, as before.
+	// the investment ledger (which has no void status).
+	//
+	// A split-line counterpart is refused too. A void here would zero this row
+	// only: the parent's split line would still move the old amount, so the
+	// pair would not balance, and a later edit of the parent would write an
+	// amount back onto the void row. The void belongs to the parent, which
+	// removes the counterpart with its splits.
 	if txn.IsTransfer() {
 		parentSplit, err := s.splitRepo.GetByTransferID(txn.TransferID.ID)
 		if err != nil {
@@ -106,6 +114,7 @@ func (s *Service) VoidTransaction(id types.ID) error {
 		if parentSplit == nil {
 			return &IsTransferError{ID: id.String()}
 		}
+		return &SplitLineCounterpartError{ID: id.String(), ParentID: parentSplit.TransactionID.String()}
 	}
 
 	// Void the transaction

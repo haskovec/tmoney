@@ -14,7 +14,8 @@ import (
 // orphan the other. transfer.Service owns the pair.
 //
 // A transfer LINE's counterpart inside a multi-line split is NOT this error: the
-// split lifecycle owns those, and they keep their reverse-cascade path.
+// split lifecycle owns those, and Update and Delete keep their reverse-cascade
+// path. VoidTransaction refuses one with SplitLineCounterpartError.
 type IsTransferError struct {
 	ID string
 }
@@ -23,6 +24,27 @@ func (e *IsTransferError) Error() string {
 	return fmt.Sprintf(
 		"transaction %s is a leg of a transfer; edit, void or delete the transfer itself",
 		e.ID,
+	)
+}
+
+// SplitLineCounterpartError is returned when VoidTransaction is given the
+// counterpart of a transfer line in a multi-line split (e.g. the 401k deposit
+// of a paycheck).
+//
+// A void zeroes one row. The parent's split line would still move the old
+// amount to this account, so the pair would no longer balance, and a later
+// edit of the parent would write the amount back onto the void row. Void the
+// parent transaction, or remove the line from its splits.
+type SplitLineCounterpartError struct {
+	ID       string
+	ParentID string
+}
+
+func (e *SplitLineCounterpartError) Error() string {
+	return fmt.Sprintf(
+		"transaction %s is the other side of a transfer line in split transaction %s; "+
+			"void the parent transaction or edit its splits",
+		e.ID, e.ParentID,
 	)
 }
 
