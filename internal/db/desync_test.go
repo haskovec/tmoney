@@ -700,7 +700,12 @@ func TestReconnectKeepsPoolPublishedWhenReopenFails(t *testing.T) {
 	t.Cleanup(func() {
 		_ = os.Chmod(dir, 0o755)
 		_ = os.Chmod(dbPath, 0o644)
-		_ = database.Close()
+		// The reads below find the handle stale, and each starts a reconnect
+		// in the background (healStale). Close does not wait for one, so with
+		// the permissions back it can open the file, or take its gate, while
+		// TempDir removes the folder: "directory not empty". CloseAndSettle
+		// waits for it (reopenMu).
+		_, _ = database.CloseAndSettle(SettleTimeout)
 	})
 
 	// Make the reopen fail without corrupting anything.
