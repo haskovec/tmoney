@@ -24,10 +24,13 @@
 -- A sell made the auto price (source 'transaction') on its date at its price,
 -- so that price moves to the new one too, unless a buy, or a sell with no
 -- commission, on the same date has the old price: then the price can be
--- theirs, and it stays. Fee liquidations make no auto price. Manual, import
--- and API prices never change. Neither UPDATE sets an indexed column, so
--- DuckDB updates the rows in place and the FK from
--- investment_transaction_lots to investment_transactions(id) is not checked.
+-- theirs, and it stays. The service keeps the price that is already on file,
+-- so when sells on one date share the old price, the price is the first
+-- one's (the earliest created_at), and it moves to that sell's new price.
+-- Fee liquidations make no auto price. Manual, import and API prices never
+-- change. Neither UPDATE sets an indexed column, so DuckDB updates the rows
+-- in place and the FK from investment_transaction_lots to
+-- investment_transactions(id) is not checked.
 
 CREATE TEMPORARY TABLE crit07_reprice AS
 SELECT
@@ -35,6 +38,7 @@ SELECT
     transaction_type,
     security_id,
     date,
+    created_at,
     price_per_share AS old_price,
     CAST(
         CAST(
@@ -52,7 +56,7 @@ WHERE transaction_type IN ('sell', 'fee_liquidation')
 UPDATE security_prices
 SET price = r.new_price
 FROM (
-    SELECT security_id, date, old_price, MIN(new_price) AS new_price
+    SELECT security_id, date, old_price, arg_min(new_price, (created_at, id)) AS new_price
     FROM crit07_reprice
     WHERE transaction_type = 'sell'
     GROUP BY security_id, date, old_price
