@@ -16,14 +16,21 @@ import (
 // TestReplaceSplits_LineKindChanges_Property edits one split parent many times
 // through ReplaceSplits, the only verb that changes a split set. Each edit is a
 // random set of categorized lines, bank transfer lines and investment transfer
-// lines, sent as the TUI split dialog sends it (no transfer_id). So a line
-// changes from categorized to transfer and back, moves from one target to
-// another (bank or investment), and changes its amount and category.
+// lines. So a line changes from categorized to transfer and back, moves from one
+// target to another (bank or investment), and changes its amount and category.
+//
+// Half of the edits are sent as the TUI split dialog sends them (no
+// transfer_id). The other half give some transfer lines a transfer_id, as a
+// caller that edits the stored lines in place sends them: the id of a stored
+// line, whatever its target, the id of an earlier line of the same edit, or a
+// new id.
 //
 // UpdateSplit, the old per-line verb, lost the counterpart when a line changed
-// kind (CRIT-11). This test checks that ReplaceSplits keeps the ledger whole
-// after every edit:
+// kind (CRIT-11), and ReplaceSplits kept the old counterpart of a line that
+// moved to a new target with its transfer_id (CRIT-12). This test checks that
+// ReplaceSplits keeps the ledger whole after every edit:
 //   - the stored lines are the lines sent;
+//   - no two lines share a transfer_id;
 //   - each transfer line has exactly one counterpart, in its target, for the
 //     negated amount (and, on a bank target, with the line's category);
 //   - no target holds a counterpart that no line owns;
@@ -60,6 +67,33 @@ func (l splitLineSpec) split(parentID types.ID) *Split {
 		CategoryID:        l.category,
 		Amount:            l.amount,
 		TransferAccountID: l.target,
+	}
+}
+
+// carryTransferIDs gives some transfer lines of splits a transfer_id, as a
+// caller that edits the stored lines in place sends them: most get the id of a
+// random stored line (whatever its target), some the id that an earlier line of
+// this edit got, and the rest a new id.
+func carryTransferIDs(rng *rand.Rand, stored, splits []*Split) {
+	var storedIDs, given []types.NullableID
+	for _, s := range stored {
+		if s.TransferID.Valid {
+			storedIDs = append(storedIDs, s.TransferID)
+		}
+	}
+	for _, s := range splits {
+		if !s.TransferAccountID.Valid || rng.IntN(4) == 0 {
+			continue
+		}
+		switch r := rng.IntN(6); {
+		case r < 4 && len(storedIDs) > 0:
+			s.TransferID = storedIDs[rng.IntN(len(storedIDs))]
+		case r == 4 && len(given) > 0:
+			s.TransferID = given[rng.IntN(len(given))]
+		default:
+			s.TransferID = types.NullableID{ID: types.NewID(), Valid: true}
+		}
+		given = append(given, s.TransferID)
 	}
 }
 
@@ -181,6 +215,9 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 			if !s.TransferID.Valid {
 				t.Fatalf("%s: transfer line to %s has no transfer_id", desc, target)
 			}
+			if lineTransferIDs[s.TransferID.ID] {
+				t.Fatalf("%s: two lines share transfer_id %s", desc, s.TransferID.ID)
+			}
 			lineTransferIDs[s.TransferID.ID] = true
 			bankRows, err := svc.txnRepo.ListByTransferID(s.TransferID.ID)
 			if err != nil {
@@ -270,6 +307,9 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 		splits = make([]*Split, len(lines))
 		for i, l := range lines {
 			splits[i] = l.split(parent.ID)
+		}
+		if rng.IntN(2) == 0 {
+			carryTransferIDs(rng, old, splits)
 		}
 		if err := svc.ReplaceSplits(parent.ID, splits); err != nil {
 			t.Fatalf("seed %d step %d: ReplaceSplits(%v): %v", seed, step, lines, err)
