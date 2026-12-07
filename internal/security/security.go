@@ -284,18 +284,6 @@ func (s *Security) SetExchange(exchange string) {
 	}
 }
 
-// CanHide returns true if the security can be hidden.
-// Placeholder: returns true when no positions exist. Will be enhanced after positions are built.
-func (s *Security) CanHide() bool {
-	return true
-}
-
-// CanDelete returns true if the security can be deleted.
-// Placeholder: returns true. Will be enhanced after transaction/price history checks are built.
-func (s *Security) CanDelete() bool {
-	return true
-}
-
 // Hide marks the security as hidden and updates the timestamp.
 func (s *Security) Hide() {
 	s.Hidden = true

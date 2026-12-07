@@ -327,27 +327,40 @@ func (r *Repository) Update(security *Security) error {
 	return nil
 }
 
-// Delete removes a security from the database.
-// Fails if the security has dependent prices or transactions.
+// securityDependents counts, for each kind of row that refers to a security,
+// the rows that refer to the security given as the one parameter. Delete
+// checks them in this order. Migration 010 dropped every foreign key to
+// securities(id), so this list is all that keeps such a row from pointing at a
+// deleted security: a new column that refers to a security must be added here.
+var securityDependents = []struct{ label, query string }{
+	{"investment transactions", `SELECT COUNT(*) FROM investment_transactions WHERE security_id = CAST(? AS UUID)`},
+	{"lots", `SELECT COUNT(*) FROM investment_lots WHERE security_id = CAST(? AS UUID)`},
+	{"positions", `SELECT COUNT(*) FROM investment_positions WHERE security_id = CAST(? AS UUID)`},
+	{"corporate actions", `SELECT COUNT(*) FROM corporate_actions WHERE CAST(? AS UUID) IN (security_id, target_security_id)`},
+	{"prices", `SELECT COUNT(*) FROM security_prices WHERE security_id = CAST(? AS UUID)`},
+}
+
+// Delete removes a security from the database. It fails with a
+// HasDependentsError, and writes nothing, if any row in securityDependents
+// refers to the security. Run it in a transaction (WithTx) so that no such
+// row can be added between the checks and the delete.
 func (r *Repository) Delete(id types.ID) error {
-	// Check for price dependents
-	var priceCount int
-	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM security_prices WHERE CAST(security_id AS VARCHAR) = ?
-	`, id.String()).Scan(&priceCount)
-	if err != nil {
-		return fmt.Errorf("failed to check security prices: %w", err)
-	}
-	if priceCount > 0 {
-		return &dberrors.HasDependentsError{
-			Entity:     "security",
-			ID:         id.String(),
-			Dependents: "prices",
-			Count:      priceCount,
+	for _, dep := range securityDependents {
+		var count int
+		if err := r.q().QueryRow(dep.query, id.String()).Scan(&count); err != nil {
+			return fmt.Errorf("failed to check security %s: %w", dep.label, err)
+		}
+		if count > 0 {
+			return &dberrors.HasDependentsError{
+				Entity:     "security",
+				ID:         id.String(),
+				Dependents: dep.label,
+				Count:      count,
+			}
 		}
 	}
 
-	result, err := r.q().Exec(`DELETE FROM securities WHERE CAST(id AS VARCHAR) = ?`, id.String())
+	result, err := r.q().Exec(`DELETE FROM securities WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete security: %w", err)
 	}
