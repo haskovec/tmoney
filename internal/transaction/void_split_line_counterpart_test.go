@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -134,5 +137,66 @@ func TestVoidTransaction_SplitLineCounterpart_ParentVoidRemovesIt(t *testing.T) 
 	}
 	if n := accountTxnCount(t, f.svc, f.savingsID); n != 0 {
 		t.Errorf("savings has %d transactions after the parent's void, want 0", n)
+	}
+}
+
+// TestSplitLineParents pins the read a register uses to refuse a void or a
+// delete of a counterpart before it asks: each transfer line is listed under
+// the account that holds its counterpart, keyed by its transfer_id, on either
+// ledger, and nowhere else.
+func TestSplitLineParents(t *testing.T) {
+	svc, accountRepo, _, categoryRepo := createTestServiceWithAdapter(t)
+	checking := createTestAccount(t, accountRepo, "Checking")
+	savings := createTestAccount(t, accountRepo, "Savings")
+	ira := createTestAccountOfType(t, accountRepo, "Rollover IRA", account.TypeInvestment)
+
+	salary := category.NewCategory("Salary", category.TypeIncome)
+	if err := categoryRepo.Create(salary); err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+
+	date := types.NewDate(2026, time.March, 13)
+	parent := NewTransaction(checking.ID, date, types.MustNewMoney("700.00"))
+	splits := []*Split{
+		NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00")),
+		makeTransferLineSplit(parent.ID, savings.ID, types.MustNewMoney("-100.00")),
+		makeTransferLineSplit(parent.ID, ira.ID, types.MustNewMoney("-200.00")),
+	}
+	if err := svc.CreateWithSplits(parent, splits); err != nil {
+		t.Fatalf("CreateWithSplits: %v", err)
+	}
+
+	saved, err := svc.GetSplits(parent.ID)
+	if err != nil {
+		t.Fatalf("GetSplits: %v", err)
+	}
+	lineTo := map[types.ID]types.ID{} // target account -> transfer_id
+	for _, s := range saved {
+		if s.TransferAccountID.Valid {
+			lineTo[s.TransferAccountID.ID] = s.TransferID.ID
+		}
+	}
+
+	want := SplitLineParent{TransactionID: parent.ID, AccountID: checking.ID, AccountName: "Checking", Date: date}
+	for _, target := range []*account.Account{savings, ira} {
+		got, err := svc.SplitLineParents(target.ID)
+		if err != nil {
+			t.Fatalf("SplitLineParents(%s): %v", target.Name, err)
+		}
+		if len(got) != 1 {
+			t.Fatalf("SplitLineParents(%s) has %d entries, want 1: %v", target.Name, len(got), got)
+		}
+		if p, ok := got[lineTo[target.ID]]; !ok || p != want {
+			t.Errorf("SplitLineParents(%s)[line] = %+v, %v; want %+v", target.Name, p, ok, want)
+		}
+	}
+
+	// The parent's own account holds no counterpart.
+	got, err := svc.SplitLineParents(checking.ID)
+	if err != nil {
+		t.Fatalf("SplitLineParents(Checking): %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("SplitLineParents(Checking) = %v, want none", got)
 	}
 }

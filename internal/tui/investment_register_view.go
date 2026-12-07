@@ -57,6 +57,20 @@ type investmentRegisterData struct {
 	securityFullNames map[types.ID]string
 	cashBalance       types.Money
 	valuation         *investment.AccountValuation
+	// splitLineParents maps the transfer_id of each row that is the
+	// counterpart of a split's transfer line (e.g. the 401k deposit of a
+	// paycheck) to that split's parent.
+	splitLineParents map[types.ID]transaction.SplitLineParent
+}
+
+// splitLineParent returns the split that owns txn when txn is the
+// counterpart of one of its transfer lines.
+func (d *investmentRegisterData) splitLineParent(txn *investment.Transaction) (transaction.SplitLineParent, bool) {
+	if d == nil || txn == nil || !txn.TransferID.Valid {
+		return transaction.SplitLineParent{}, false
+	}
+	p, ok := d.splitLineParents[txn.TransferID.ID]
+	return p, ok
 }
 
 // investmentRegisterLoadedMsg is sent when investment register data has been loaded.
@@ -72,11 +86,12 @@ type investmentRegisterLoadedMsg struct {
 // rules are pinned by the guards that run over viewControllers. config is the
 // user's config, for the valuation options; it is bound with the services.
 type investmentRegisterDeps struct {
-	accounts    func() *account.Service
-	investments func() *investment.Service
-	valuations  func() *investment.ValuationService
-	securities  func() *security.Service
-	config      func() *config.Config
+	accounts     func() *account.Service
+	investments  func() *investment.Service
+	valuations   func() *investment.ValuationService
+	securities   func() *security.Service
+	transactions func() *transaction.Service
+	config       func() *config.Config
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
 }
@@ -88,12 +103,13 @@ func (a *App) investmentRegisterDeps() investmentRegisterDeps {
 	svc, cfg := a.services, copyConfig(a.cfg)
 	file := a.fileOfOpen()
 	return investmentRegisterDeps{
-		accounts:    func() *account.Service { return svc.Account },
-		investments: func() *investment.Service { return svc.Investment },
-		valuations:  func() *investment.ValuationService { return svc.InvestmentValuation },
-		securities:  func() *security.Service { return svc.Security },
-		config:      func() *config.Config { return cfg },
-		file:        func() fileOf { return file },
+		accounts:     func() *account.Service { return svc.Account },
+		investments:  func() *investment.Service { return svc.Investment },
+		valuations:   func() *investment.ValuationService { return svc.InvestmentValuation },
+		securities:   func() *security.Service { return svc.Security },
+		transactions: func() *transaction.Service { return svc.Transaction },
+		config:       func() *config.Config { return cfg },
+		file:         func() fileOf { return file },
 	}
 }
 
@@ -137,6 +153,15 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 				return errMsg{err: err, fileOf: file}
 			}
 			data.cashBalance = cash
+		}
+
+		// Load the split-line counterparts, which delete refuses
+		if transactions := d.transactions(); transactions != nil {
+			parents, err := transactions.SplitLineParents(accountID)
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.splitLineParents = parents
 		}
 
 		// Load security names for display
@@ -289,6 +314,10 @@ func (a *App) editInvestmentTransaction() (tea.Model, tea.Cmd) {
 func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 	txn := a.investmentRegister.selectedTransaction()
 	if txn != nil {
+		if p, ok := a.investmentRegister.data.splitLineParent(txn); ok {
+			a.statusbar.AddNotification(splitLineRefusal("delete", p), widget.NotificationAlert)
+			return a, nil
+		}
 		txnID := txn.ID
 		// Transfer-typed rows have a paired counterpart in another
 		// account that must be deleted with them — surface that in

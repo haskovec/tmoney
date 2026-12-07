@@ -235,6 +235,7 @@ var viewControllers = []controllerSurface{
 				func() any { return d.investments() },
 				func() any { return d.valuations() },
 				func() any { return d.securities() },
+				func() any { return d.transactions() },
 				func() any { return d.config() },
 				func() any { return d.file() },
 			}

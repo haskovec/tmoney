@@ -186,6 +186,40 @@ func (r *SplitRepository) GetByTransferID(transferID types.ID) (*Split, error) {
 	return splits[0], nil
 }
 
+// ListLineParentsByTarget returns the parent of every transfer line whose
+// counterpart lives in accountID, keyed by the line's transfer_id. The
+// counterpart can be on either ledger: the target account is on the split row.
+func (r *SplitRepository) ListLineParentsByTarget(accountID types.ID) (map[types.ID]SplitLineParent, error) {
+	query := `
+		SELECT s.transfer_id, t.id, t.account_id, a.name, t.date
+		FROM transaction_splits s
+		JOIN transactions t ON t.id = s.transaction_id
+		JOIN accounts a ON a.id = t.account_id
+		WHERE s.transfer_account_id = CAST(? AS UUID)
+		  AND s.transfer_id IS NOT NULL
+	`
+
+	rows, err := r.q().Query(query, accountID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to query split-line parents: %w", err)
+	}
+	defer rows.Close()
+
+	parents := make(map[types.ID]SplitLineParent)
+	for rows.Next() {
+		var transferID types.ID
+		var p SplitLineParent
+		if err := rows.Scan(&transferID, &p.TransactionID, &p.AccountID, &p.AccountName, &p.Date); err != nil {
+			return nil, fmt.Errorf("failed to scan split-line parent: %w", err)
+		}
+		parents[transferID] = p
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating split-line parents: %w", err)
+	}
+	return parents, nil
+}
+
 // ListByTransaction retrieves all splits for a transaction.
 func (r *SplitRepository) ListByTransaction(transactionID types.ID) ([]*Split, error) {
 	query := `
