@@ -527,8 +527,8 @@ func keepOpen(open []*backfillLot) []*backfillLot {
 }
 
 // backfillBuyPrice returns the per-share cost basis for a buy/reinvest lot,
-// preferring the stored price_per_share (already net of commission) and falling
-// back to deriving it from the cash outlay.
+// preferring the stored price_per_share (the execution price, which excludes the
+// commission) and falling back to deriving it from the cash outlay.
 func backfillBuyPrice(t *Transaction) types.Money {
 	if t.PricePerShare.Valid {
 		return t.PricePerShare.Money
@@ -541,7 +541,7 @@ func backfillBuyPrice(t *Transaction) types.Money {
 	if t.Commission.Valid {
 		comm = t.Commission.Money
 	}
-	price, err := ComputePricePerShare(gross, t.Shares.Quantity, comm)
+	price, err := ComputePricePerShare(BuySide, gross, t.Shares.Quantity, comm)
 	if err != nil {
 		return types.ZeroMoney
 	}

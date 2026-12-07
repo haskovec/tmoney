@@ -539,9 +539,9 @@ func TestSumFeesForAccount_OnlyAccountLevelFees(t *testing.T) {
 
 // TR-006: realizedGainLotTracked walks the transaction_lots junction for sell
 // and fee_liquidation transactions and sums
-// (txn.price_per_share − lot.cost_per_share) × junction.shares. Commission is
-// already netted into txn.price_per_share by ComputePricePerShare; it is
-// counted separately as a fee, not subtracted twice.
+// (txn.price_per_share − lot.cost_per_share) × junction.shares. The
+// price_per_share is the execution price, before the commission; the
+// commission is counted once, as a fee.
 
 func TestRealizedGainLotTracked_SingleSell_AtGain(t *testing.T) {
 	env := createFullTestService(t)
@@ -1314,7 +1314,7 @@ func TestTotalCostDeployedForAccount_SumsAcrossSecurities(t *testing.T) {
 //
 // Fixture: non-lot Brokerage / AAPL.
 //   - Buy 10 @ price 100 with $10 commission → total_amount $1010, position
-//     avg cost $100 (commission excluded per ComputePricePerShare).
+//     avg cost $100 (the commission is a fee, not cost basis).
 //   - Buy 10 @ price 120, no commission → total_amount $1200, avg cost now
 //     (10·100 + 10·120) / 20 = $110.
 //   - Sell 5 @ price 150, no commission. replayRealizedGain captures avg

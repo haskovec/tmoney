@@ -55,7 +55,7 @@ func (s *Service) reinvestDividend(
 	}
 
 	// Smart compute missing fields (no commission for reinvest)
-	computed, err := SmartCompute(shares, totalAmount, pricePerShare, types.ZeroMoney)
+	computed, err := SmartCompute(BuySide, shares, totalAmount, pricePerShare, types.ZeroMoney)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute reinvest dividend fields: %w", err)
 	}
@@ -147,7 +147,7 @@ func (s *Service) feeLiquidation(
 	}
 
 	// Smart compute missing fields
-	computed, err := SmartCompute(shares, totalAmount, pricePerShare, commission)
+	computed, err := SmartCompute(SellSide, shares, totalAmount, pricePerShare, commission)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute fee liquidation fields: %w", err)
 	}
