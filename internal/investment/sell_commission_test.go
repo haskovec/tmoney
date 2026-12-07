@@ -316,3 +316,25 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 	}
 	t.Fatal("no holding for the security")
 }
+
+// TestSell_StoredPriceRoundsHalfAway pins the rounding that migration 040
+// copies: a price of exactly half a unit at the 4th place is stored rounded
+// away from zero. (99.9601 + 0.04) / 2 = 50.00005 is stored as 50.0001.
+func TestSell_StoredPriceRoundsHalfAway(t *testing.T) {
+	env := createFullTestService(t)
+	acct := createInvAccount(t, env.accountRepo, "Brokerage")
+	sec := createSec(t, env.secRepo, "ACME")
+	date := types.NewDate(2024, time.May, 3)
+	buyAt(t, env, acct.ID, sec.ID, date, "2", "40")
+
+	txn, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("2"),
+		moneyPtr("99.9601"), nil, types.MustNewMoney("0.04"), "", nil)
+	if err != nil {
+		t.Fatalf("Sell() error = %v", err)
+	}
+	stored, err := env.invRepo.GetByID(txn.ID)
+	if err != nil {
+		t.Fatalf("GetByID() error = %v", err)
+	}
+	assertMoney(t, "stored price per share", stored.PricePerShare.Money, "50.0001")
+}
