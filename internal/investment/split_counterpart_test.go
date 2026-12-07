@@ -413,11 +413,12 @@ func TestSplitCounterpart_VoidParent_CascadesToInvestmentRow(t *testing.T) {
 	}
 }
 
-// TestSplitCounterpart_UpdateSplitAmount_PropagatesToInvestmentRow is the
+// TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow is the
 // edit-line half of the P2-003 acceptance criterion: editing a transfer-
 // line split's amount must update the linked investment-side row's
-// TotalAmount accordingly, with the sign flipped to the destination frame.
-func TestSplitCounterpart_UpdateSplitAmount_PropagatesToInvestmentRow(t *testing.T) {
+// TotalAmount accordingly, with the sign flipped to the destination frame,
+// in place (the same row, not a new one).
+func TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow(t *testing.T) {
 	database := createTestDB(t)
 
 	txnRepo := transaction.NewRepository(database)
@@ -451,28 +452,28 @@ func TestSplitCounterpart_UpdateSplitAmount_PropagatesToInvestmentRow(t *testing
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
-	// Find the persisted transfer-line split and bump its amount from
-	// -200 to -250 (a "raised 401k contribution" edit). The salary line
-	// is reduced to keep the splits in balance with the new -250 amount
-	// (parent stays at +800 = 950 + -50 - 200 ... but we just want the
-	// transfer-line amount edit to flow to the investment row).
-	splits, err := txnSvc.GetSplits(parent.ID)
+	invBefore, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
 	if err != nil {
-		t.Fatalf("GetSplits: %v", err)
+		t.Fatalf("ListByAccount(IRA) pre-edit: %v", err)
 	}
-	var xfer *transaction.Split
-	for _, s := range splits {
-		if s.TransferAccountID.Valid {
-			xfer = s
-		}
-	}
-	if xfer == nil {
-		t.Fatalf("transfer-line not found")
+	if len(invBefore) != 1 {
+		t.Fatalf("expected 1 investment row pre-edit, got %d", len(invBefore))
 	}
 
-	xfer.Amount = types.MustNewMoney("-250.00")
-	if err := txnSvc.UpdateSplit(xfer); err != nil {
-		t.Fatalf("UpdateSplit: %v", err)
+	// Raise the contribution from -200 to -250 and the salary line from 1000
+	// to 1050, so the parent stays at +800. The split set is sent whole, with
+	// no transfer_id, as the TUI split dialog sends it.
+	if err := txnSvc.ReplaceSplits(parent.ID, []*transaction.Split{
+		transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1050.00")),
+		{
+			BaseModel:         types.NewBaseModel(),
+			TransactionID:     parent.ID,
+			CategoryID:        types.NilID,
+			Amount:            types.MustNewMoney("-250.00"),
+			TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
+		},
+	}); err != nil {
+		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
 	// Investment side must now read +250.
@@ -482,6 +483,9 @@ func TestSplitCounterpart_UpdateSplitAmount_PropagatesToInvestmentRow(t *testing
 	}
 	if len(invRows) != 1 {
 		t.Fatalf("expected 1 investment row post-edit, got %d", len(invRows))
+	}
+	if invRows[0].ID != invBefore[0].ID {
+		t.Errorf("investment row replaced (id %s -> %s); an amount edit must update it in place", invBefore[0].ID, invRows[0].ID)
 	}
 	if !invRows[0].TotalAmount.Equal(types.MustNewMoney("250.00")) {
 		t.Errorf("investment-row TotalAmount = %s, want 250.00 (negated split)", invRows[0].TotalAmount.String())

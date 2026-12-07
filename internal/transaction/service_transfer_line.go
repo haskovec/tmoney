@@ -47,7 +47,7 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 // investment-side counterpart carries none — the split line holds it alone.
 //
 // The split must already carry a valid TransferID (CreateWithSplits and
-// moveTransferLine mint it before calling here).
+// planSplitReplacement mint it before calling here).
 func (s *Service) createTransferLineCounterpart(
 	parentAcctID types.ID,
 	parentDate types.Date,
@@ -58,8 +58,8 @@ func (s *Service) createTransferLineCounterpart(
 	transferID := split.TransferID.ID
 
 	// Guard the target account: it must be open, and an investment target
-	// requires the counterpart adapter. Guards CreateWithSplits,
-	// moveTransferLine (which re-targets a split), and ReplaceSplits.
+	// requires the counterpart adapter. Guards CreateWithSplits and
+	// ReplaceSplits (whose added lines include a line moved to a new target).
 	isInv, err := s.ensureTransferTargetRoutable(targetAcctID)
 	if err != nil {
 		return err
@@ -139,31 +139,6 @@ func (s *Service) findPairedByTransferID(transferID types.ID) (*Transaction, err
 	return matches[0], nil
 }
 
-// moveTransferLine handles the target-account-change cascade: delete the old
-// paired counter-transaction, mint a fresh transfer_id on the split-line,
-// persist the split, and create a new paired counterpart in the new target.
-// The new counterpart is routed to the investment table when the new
-// target is an investment account, and carries the split's category onto a
-// regular-side counterpart (via createTransferLineCounterpart).
-func (s *Service) moveTransferLine(parent *Transaction, existing, split *Split) error {
-	split.TransferID = types.NullableID{ID: types.NewID(), Valid: true}
-
-	// Delete the old counterpart, rewrite the split row, and mint the new
-	// counterpart in one transaction: a failure at any step leaves the original
-	// split and counterpart untouched.
-	return s.runInTx(func(b *Service) error {
-		if existing.TransferID.Valid {
-			if err := b.deletePairedCounterTransaction(existing.TransferID.ID); err != nil {
-				return err
-			}
-		}
-		if err := b.splitRepo.Update(split); err != nil {
-			return err
-		}
-		return b.createTransferLineCounterpart(parent.AccountID, parent.Date, split)
-	})
-}
-
 // mirrorToPairedCounterpart syncs the paired counter-transaction of a retained
 // transfer line to the line's current amount and category. A regular-side
 // counterpart mirrors both amount and category. An investment-side counterpart
@@ -219,7 +194,7 @@ func splitCategoryNullable(split *Split) types.NullableID {
 
 // ensureRetainedCounterpartMutable verifies a retained transfer line's
 // counterpart can be re-synced, mirroring mirrorToPairedCounterpart's own
-// blocking rule so ReplaceSplits/UpdateSplit fail cleanly before any write. A
+// blocking rule so ReplaceSplits fails cleanly before any write. A
 // regular-side counterpart mirrors both fields, so a reconciled one always
 // blocks; an investment-side counterpart is written only when the amount
 // changed, so a reconciled one blocks only then (a category-only change never

@@ -77,10 +77,6 @@ func TestTransactionService_MutationsRejectedOnClosedAccount(t *testing.T) {
 	t.Run("VoidTransaction", func(t *testing.T) {
 		assertAccountClosed(t, svc.VoidTransaction(txn.ID))
 	})
-	t.Run("AddSplit", func(t *testing.T) {
-		split := NewSplit(txn.ID, types.NewID(), types.MustNewMoney("-50.00"))
-		assertAccountClosed(t, svc.AddSplit(split))
-	})
 	t.Run("ReplaceSplits", func(t *testing.T) {
 		split := NewSplit(txn.ID, types.NewID(), types.MustNewMoney("-50.00"))
 		assertAccountClosed(t, svc.ReplaceSplits(txn.ID, []*Split{split}))
