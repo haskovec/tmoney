@@ -206,6 +206,9 @@ func (s *Service) feeLiquidationWithLots(txn *Transaction, accountID, securityID
 	if len(lotAllocations) == 0 {
 		return fmt.Errorf("lot allocations required for lot-tracking account")
 	}
+	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txn.Type, securityID, txn.Date); err != nil {
+		return err
+	}
 
 	// Validate total shares across allocations equals fee liquidation shares
 	totalAllocated := types.ZeroQuantity

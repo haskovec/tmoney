@@ -2,6 +2,7 @@ package investment
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -207,4 +208,21 @@ type UnreplayableReversalError struct {
 func (e *UnreplayableReversalError) Error() string {
 	return fmt.Sprintf("cannot undo the %s %s: %s; a merger or spin-off of this security stops tmoney from rebuilding the position from the ledger",
 		e.Type, e.TxnID, e.Reason)
+}
+
+// LotSaleBeforeCorporateActionError is returned when a sell, fee liquidation
+// or share transfer would take shares from lots on or before the date of a
+// split or spin-off of the security that has already run. That action changed
+// the lots, so they cannot give a row dated before it the right shares or the
+// right cost basis. Nothing is written.
+type LotSaleBeforeCorporateActionError struct {
+	TxnType    TransactionType
+	Date       types.Date
+	ActionType ActionType
+	ActionDate types.Date
+}
+
+func (e *LotSaleBeforeCorporateActionError) Error() string {
+	return fmt.Sprintf("cannot take shares from lots for a %s dated %s: the %s on %s has already changed the lots of this security; date the row after %s",
+		e.TxnType, e.Date, strings.ToLower(e.ActionType.DisplayName()), e.ActionDate, e.ActionDate)
 }

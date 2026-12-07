@@ -102,6 +102,9 @@ func (s *Service) transferShares(
 		if len(lotAllocations) == 0 {
 			return nil, fmt.Errorf("lot allocations required for lot-tracking account")
 		}
+		if err := refuseLotSaleBeforeAction(s.corporateActionRepo, TransactionTypeTransferShares, securityID, date); err != nil {
+			return nil, err
+		}
 
 		totalAllocated := types.ZeroQuantity
 		for _, alloc := range lotAllocations {

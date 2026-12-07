@@ -27,16 +27,27 @@
 --
 -- The backfill finds the actions that changed each lot after the junction was
 -- written, in the order the engine ran them (created_at). The engine changed
--- the lots that were open when it ran: a closed lot is taken to have been
--- closed at the last junction on it. A split changed only the lots bought on or
--- before its date. For each junction, lot_shares is shares times the ratio of
--- each such split, and cost_per_share is the lot's cost_per_share times the
--- ratio of each such split, divided by the parent fraction of each such
--- spin-off, rounded to the 4 places that the column keeps. The engine rounded
--- the lot's cost after each action, so a recovered cost can be off by a unit in
--- the 4th place. A junction whose lot is gone keeps a NULL cost_per_share; the
--- service then uses the lot's cost, as before.
+-- only the lots that were open when it ran, and a split changed only the lots
+-- bought on or before its date. For each junction, lot_shares is shares times
+-- the ratio of each such split, and cost_per_share is the lot's cost_per_share
+-- times the ratio of each such split, divided by the parent fraction of each
+-- such spin-off, rounded to the 4 places that the column keeps. The engine
+-- rounded the lot's cost after each action, so a recovered cost can be off by a
+-- unit in the 4th place. A junction whose lot is gone keeps a NULL
+-- cost_per_share; the service then uses the lot's cost, as before.
 --
+-- The data does not keep when a lot was open. The first estimate is that a lot
+-- that is open now was open at each action, and that a closed lot closed at the
+-- last junction on it. That is wrong for a lot that closed and then opened
+-- again when its last sale was deleted: the splits between the two did not
+-- scale it. The splits must give shares = original_shares - SUM(lot_shares),
+-- so for each lot the backfill tries each set of its splits that ran after its
+-- first junction (at most 2^12 sets) and uses the set that agrees with this
+-- equation and is nearest to the first estimate. When no set agrees (a sale
+-- deleted before 041 gave back shares in the wrong units), it uses the first
+-- estimate. A spin-off does not change the shares, so the equation cannot show
+-- it; the first estimate stays for spin-offs.
+
 -- DuckDB does not add a column with a constraint, so both columns are nullable;
 -- the repository reads lot_shares as COALESCE(lot_shares, shares). Neither
 -- column has an index, so the UPDATEs change the rows in place and do not check
@@ -45,10 +56,21 @@
 ALTER TABLE investment_transaction_lots ADD COLUMN lot_shares DECIMAL(19, 8);
 ALTER TABLE investment_transaction_lots ADD COLUMN cost_per_share DECIMAL(19, 4);
 
-CREATE TEMPORARY TABLE crit08_last_taken AS
-SELECT lot_id, max(created_at) AS last_taken
-FROM investment_transaction_lots
-GROUP BY lot_id;
+-- The lots that have junctions.
+CREATE TEMPORARY TABLE crit08_lot AS
+SELECT
+    l.id AS lot_id,
+    l.security_id,
+    l.purchase_date,
+    l.closed,
+    l.shares,
+    l.original_shares,
+    min(j.created_at) AS first_taken,
+    max(j.created_at) AS last_taken,
+    count(*) AS junctions
+FROM investment_lots l
+JOIN investment_transaction_lots j ON j.lot_id = l.id
+GROUP BY l.id, l.security_id, l.purchase_date, l.closed, l.shares, l.original_shares;
 
 CREATE TEMPORARY TABLE crit08_action AS
 SELECT
@@ -62,9 +84,8 @@ SELECT
             / CAST(json_extract(parameters, '$.denominator') AS DOUBLE)
          ELSE 1.0 END AS share_ratio,
     CASE WHEN action_type IN ('split', 'reverse_split')
-         THEN CAST(json_extract(parameters, '$.numerator') AS DOUBLE)
-            / CAST(json_extract(parameters, '$.denominator') AS DOUBLE)
-         ELSE 100.0 / CAST(json_extract(parameters, '$.parent_allocation_pct') AS DOUBLE) END AS cost_ratio
+         THEN 1.0
+         ELSE 100.0 / CAST(json_extract(parameters, '$.parent_allocation_pct') AS DOUBLE) END AS spin_ratio
 FROM corporate_actions
 WHERE (action_type IN ('split', 'reverse_split')
        AND CAST(json_extract(parameters, '$.numerator') AS DOUBLE) > 0
@@ -72,33 +93,100 @@ WHERE (action_type IN ('split', 'reverse_split')
    OR (action_type = 'spin_off'
        AND CAST(json_extract(parameters, '$.parent_allocation_pct') AS DOUBLE) > 0);
 
-CREATE TEMPORARY TABLE crit08_factor AS
+-- The splits that can have scaled a junction of each lot, numbered from 0 in
+-- the order the engine ran them. assumed is the first estimate.
+CREATE TEMPORARY TABLE crit08_split AS
 SELECT
-    j.id,
-    product(a.share_ratio) AS share_ratio,
-    product(a.cost_ratio) AS cost_ratio
+    lt.lot_id,
+    a.created_at,
+    a.share_ratio,
+    row_number() OVER (PARTITION BY lt.lot_id ORDER BY a.created_at, a.id) - 1 AS bit,
+    (NOT lt.closed OR lt.last_taken > a.created_at) AS assumed
+FROM crit08_lot lt
+JOIN crit08_action a ON a.security_id = lt.security_id
+WHERE a.action_type IN ('split', 'reverse_split')
+  AND a.created_at > lt.first_taken
+  AND a.action_date >= lt.purchase_date;
+
+-- The sets of splits to try for each lot, as bit masks. A lot with more than
+-- 12 such splits tries only the first estimate.
+CREATE TEMPORARY TABLE crit08_mask AS
+SELECT lot_id, assumed_mask, unnest(CASE WHEN n <= 12 THEN range(0, 1 << n) ELSE [assumed_mask] END) AS mask
+FROM (
+    SELECT
+        lt.lot_id,
+        count(s.bit) AS n,
+        COALESCE(sum(CASE WHEN s.assumed THEN CAST(1 AS BIGINT) << s.bit ELSE 0 END), 0) AS assumed_mask
+    FROM crit08_lot lt
+    LEFT JOIN crit08_split s ON s.lot_id = lt.lot_id
+    GROUP BY lt.lot_id
+);
+
+-- For each set and junction, the product of the ratios of the splits in the
+-- set that ran after the junction.
+CREATE TEMPORARY TABLE crit08_try AS
+SELECT
+    m.lot_id,
+    m.mask,
+    m.assumed_mask,
+    j.id AS junction_id,
+    j.shares,
+    COALESCE(product(s.share_ratio), 1.0) AS share_ratio
+FROM crit08_mask m
+JOIN investment_transaction_lots j ON j.lot_id = m.lot_id
+LEFT JOIN crit08_split s
+       ON s.lot_id = m.lot_id
+      AND s.created_at > j.created_at
+      AND (m.mask >> s.bit) & 1 = 1
+GROUP BY m.lot_id, m.mask, m.assumed_mask, j.id, j.shares;
+
+-- For each lot, the set that agrees with shares = original_shares -
+-- SUM(lot_shares), nearest to the first estimate; with none, the first
+-- estimate. The engine rounded the lot's shares to 8 places after each split.
+CREATE TEMPORARY TABLE crit08_chosen AS
+SELECT lot_id, mask
+FROM (
+    SELECT
+        t.lot_id,
+        t.mask,
+        t.assumed_mask,
+        abs(CAST(lt.original_shares - lt.shares AS DOUBLE) - sum(CAST(t.shares AS DOUBLE) * t.share_ratio))
+            <= 0.000001 * (lt.junctions + 1) AS agrees
+    FROM crit08_try t
+    JOIN crit08_lot lt ON lt.lot_id = t.lot_id
+    GROUP BY t.lot_id, t.mask, t.assumed_mask, lt.original_shares, lt.shares, lt.junctions
+)
+QUALIFY row_number() OVER (
+    PARTITION BY lot_id
+    ORDER BY agrees DESC, bit_count(xor(mask, assumed_mask)), mask DESC) = 1;
+
+-- The spin-offs that lowered the lot's cost after each junction, by the first
+-- estimate.
+CREATE TEMPORARY TABLE crit08_spin AS
+SELECT j.id, product(a.spin_ratio) AS spin_ratio
 FROM investment_transaction_lots j
-JOIN investment_lots l ON l.id = j.lot_id
-JOIN crit08_last_taken t ON t.lot_id = j.lot_id
-JOIN crit08_action a ON a.security_id = l.security_id
-WHERE a.created_at > j.created_at
-  AND (NOT l.closed OR t.last_taken > a.created_at)
-  AND (a.action_type = 'spin_off' OR a.action_date >= l.purchase_date)
+JOIN crit08_lot lt ON lt.lot_id = j.lot_id
+JOIN crit08_action a ON a.security_id = lt.security_id
+WHERE a.action_type = 'spin_off'
+  AND a.created_at > j.created_at
+  AND (NOT lt.closed OR lt.last_taken > a.created_at)
 GROUP BY j.id;
 
 UPDATE investment_transaction_lots
 SET lot_shares = CAST(round(src.shares * CAST(src.share_ratio AS DECIMAL(18, 12)), 8) AS DECIMAL(19, 8)),
-    cost_per_share = CAST(round(src.lot_cost * CAST(src.cost_ratio AS DECIMAL(18, 12)), 4) AS DECIMAL(19, 4))
+    cost_per_share = CAST(round(src.lot_cost * CAST(src.share_ratio * src.spin_ratio AS DECIMAL(18, 12)), 4) AS DECIMAL(19, 4))
 FROM (
     SELECT
         j.id,
         j.shares,
         l.cost_per_share AS lot_cost,
-        COALESCE(f.share_ratio, 1.0) AS share_ratio,
-        COALESCE(f.cost_ratio, 1.0) AS cost_ratio
+        COALESCE(t.share_ratio, 1.0) AS share_ratio,
+        COALESCE(sp.spin_ratio, 1.0) AS spin_ratio
     FROM investment_transaction_lots j
     JOIN investment_lots l ON l.id = j.lot_id
-    LEFT JOIN crit08_factor f ON f.id = j.id
+    JOIN crit08_chosen c ON c.lot_id = j.lot_id
+    JOIN crit08_try t ON t.lot_id = c.lot_id AND t.mask = c.mask AND t.junction_id = j.id
+    LEFT JOIN crit08_spin sp ON sp.id = j.id
 ) AS src
 WHERE investment_transaction_lots.id = src.id;
 
@@ -106,6 +194,10 @@ UPDATE investment_transaction_lots
 SET lot_shares = shares
 WHERE lot_shares IS NULL;
 
-DROP TABLE crit08_factor;
+DROP TABLE crit08_spin;
+DROP TABLE crit08_chosen;
+DROP TABLE crit08_try;
+DROP TABLE crit08_mask;
+DROP TABLE crit08_split;
 DROP TABLE crit08_action;
-DROP TABLE crit08_last_taken;
+DROP TABLE crit08_lot;

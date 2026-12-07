@@ -285,6 +285,9 @@ func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID,
 	if len(lotAllocations) == 0 {
 		return fmt.Errorf("lot allocations required for lot-tracking account")
 	}
+	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txn.Type, securityID, txn.Date); err != nil {
+		return err
+	}
 
 	// Validate total shares across allocations equals sell shares
 	totalAllocated := types.ZeroQuantity

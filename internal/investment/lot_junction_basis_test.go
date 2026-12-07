@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"testing"
@@ -217,6 +218,121 @@ func TestDeleteTransferShares_BeforeSplit_RestoresPostSplitShares(t *testing.T) 
 	}
 	if len(destLots) != 0 {
 		t.Errorf("destination still has %d lots after the transfer was deleted", len(destLots))
+	}
+}
+
+// assertLotSaleRefused checks that err is a LotSaleBeforeCorporateActionError.
+func assertLotSaleRefused(t *testing.T, what string, err error) {
+	t.Helper()
+	if _, ok := errors.AsType[*LotSaleBeforeCorporateActionError](err); !ok {
+		t.Errorf("%s: error = %v, want *LotSaleBeforeCorporateActionError", what, err)
+	}
+}
+
+// After a split has run, the lots are in post-split units, so a sell, a fee
+// liquidation or a share transfer dated on or before the split cannot take
+// shares from them. Nothing is written. A row dated after the split can.
+func TestLotSale_OnOrBeforeSplit_Refused(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
+	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
+	splitDate := types.NewDate(2024, time.March, 1)
+	if _, err := env.caSvc.Split(sec, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+		t.Fatalf("Split() error = %v", err)
+	}
+	alloc := []SellLotAllocation{{LotID: lot.ID, Shares: bq("4")}}
+	price := bm("150")
+
+	_, err := env.invSvc.Sell(acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	assertLotSaleRefused(t, "sell before the split", err)
+	_, err = env.invSvc.Sell(acct, sec, splitDate, bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	assertLotSaleRefused(t, "sell on the split date", err)
+	_, err = env.invSvc.FeeLiquidation(acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	assertLotSaleRefused(t, "fee liquidation before the split", err)
+	_, err = env.invSvc.FeeLiquidation(acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", nil)
+	assertLotSaleRefused(t, "FIFO fee liquidation before the split", err)
+	_, err = env.invSvc.TransferShares(acct, dest.ID, sec, types.NewDate(2024, time.February, 1), bq("4"), "", alloc)
+	assertLotSaleRefused(t, "share transfer before the split", err)
+
+	assertLot(t, env, lot.ID, "20", "20", false)
+	txns, err := env.invRepo.ListByAccount(acct, TransactionFilter{SecurityID: &sec})
+	if err != nil {
+		t.Fatalf("ListByAccount() error = %v", err)
+	}
+	if len(txns) != 1 {
+		t.Errorf("the account has %d rows for the security, want only the buy", len(txns))
+	}
+
+	basisSell(t, env, acct, sec, splitDate.AddDays(1), lot.ID, bq("4"), bm("80"))
+	assertLot(t, env, lot.ID, "16", "20", false)
+}
+
+// After a spin-off has run, the lots keep only the parent's part of their
+// cost, so a sale dated before the spin-off cannot take shares from them.
+func TestLotSale_BeforeSpinOff_Refused(t *testing.T) {
+	env, acct, parent := basisEnv(t)
+	child := createSec(t, env.secRepo, "ACMC").ID
+	lot := basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("60"))
+	if _, err := env.caSvc.SpinOff(parent, child, types.NewDate(2024, time.March, 1),
+		SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
+		t.Fatalf("SpinOff() error = %v", err)
+	}
+	price := bm("70")
+	_, err := env.invSvc.Sell(acct, parent, types.NewDate(2024, time.February, 1), bq("3"), nil, &price, types.ZeroMoney, "",
+		[]SellLotAllocation{{LotID: lot.ID, Shares: bq("3")}})
+	assertLotSaleRefused(t, "sell before the spin-off", err)
+	assertLot(t, env, lot.ID, "10", "10", false)
+}
+
+// An edit re-creates its row, so an edit of a sale made before a split is
+// refused too, and the edit's transaction rolls the reversal back: the lot,
+// the junction, the sale and the realized gain do not change. Before the
+// guard, the reversal gave back 8 post-split shares and the re-created sale
+// took 4, at the post-split cost.
+func TestUpdateLotSale_BeforeSplit_RefusedAndUnchanged(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
+	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("20"), bm("100"))
+	saleDate := types.NewDate(2024, time.February, 1)
+	alloc := []SellLotAllocation{{LotID: lot.ID, Shares: bq("4")}}
+	price := bm("150")
+	sell := basisSell(t, env, acct, sec, saleDate, lot.ID, bq("4"), price)
+	fee, err := env.invSvc.FeeLiquidation(acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	if err != nil {
+		t.Fatalf("FeeLiquidation() error = %v", err)
+	}
+	transfer, err := env.invSvc.TransferShares(acct, dest.ID, sec, saleDate, bq("4"), "", alloc)
+	if err != nil {
+		t.Fatalf("TransferShares() error = %v", err)
+	}
+	if _, err := env.caSvc.Split(sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+		t.Fatalf("Split() error = %v", err)
+	}
+	// (150 − 100) × 4 for the sell and for the fee liquidation.
+	assertRealizedGain(t, env, acct, sec, "400")
+	assertLot(t, env, lot.ID, "16", "40", false)
+
+	_, err = env.editSvc.UpdateSell(sell.ID, acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "edited", alloc)
+	assertLotSaleRefused(t, "edit of the sell", err)
+	_, err = env.editSvc.UpdateFeeLiquidation(fee.ID, acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "edited", alloc)
+	assertLotSaleRefused(t, "edit of the fee liquidation", err)
+	_, err = env.editSvc.UpdateTransferShares(transfer.SourceTransaction.ID, acct, dest.ID, saleDate, sec, bq("4"), "edited", alloc)
+	assertLotSaleRefused(t, "edit of the share transfer", err)
+
+	assertLot(t, env, lot.ID, "16", "40", false)
+	assertLotBalances(t, env, lot.ID)
+	assertRealizedGain(t, env, acct, sec, "400")
+	for _, id := range []types.ID{sell.ID, fee.ID, transfer.SourceTransaction.ID, transfer.DestinationTransaction.ID} {
+		if _, err := env.invRepo.GetByID(id); err != nil {
+			t.Errorf("row %s is gone after a refused edit: %v", id, err)
+		}
+	}
+	junctions, err := env.transactionLotRepo.GetByTransaction(sell.ID)
+	if err != nil || len(junctions) != 1 {
+		t.Fatalf("GetByTransaction() = %v, %v; want 1 junction", junctions, err)
+	}
+	if j := junctions[0]; !j.Shares.Equal(bq("4")) || !j.LotShares.Equal(bq("8")) || !j.CostPerShare.Money.Equal(bm("100")) {
+		t.Errorf("sell junction: shares %s lot_shares %s cost %s, want 4, 8, 100", j.Shares, j.LotShares, j.CostPerShare.Money)
 	}
 }
 
