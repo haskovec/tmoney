@@ -88,15 +88,18 @@ func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 // those counterparts consistent by diffing the new transfer lines against
 // the current ones rather than blindly dropping and recreating every row:
 //
-//   - a retained transfer line (matched by transfer_id, else by target
-//     account) keeps its counterpart; an amount or category change mirrors
-//     onto it;
+//   - a retained transfer line (an old line on the same target, matched by
+//     transfer_id, else by target account) keeps its counterpart; an amount or
+//     category change mirrors onto it;
 //   - a removed transfer line's counterpart is deleted;
 //   - an added transfer line mints a transfer_id and creates a counterpart
 //     (carrying the line's category onto a regular-side counterpart).
 //
 // Callers may omit transfer_id on retained lines (the TUI split dialog does),
-// so matching falls back to the target account. A reconciled counterpart that
+// so matching falls back to the target account. A line that keeps an old
+// transfer_id but points at another target is a move: the old counterpart is
+// deleted and the line gets a new transfer_id and counterpart (see
+// planSplitReplacement). A reconciled counterpart that
 // would be deleted or amount-changed blocks the whole operation before any
 // mutation. Without this, a rewrite of a split set containing a transfer line
 // trips the transfer_id/transfer_account_id pairing CHECK mid-flight and

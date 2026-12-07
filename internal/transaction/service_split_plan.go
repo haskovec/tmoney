@@ -37,63 +37,84 @@ type splitReplacementPlan struct {
 }
 
 // planSplitReplacement diffs the desired transfer lines against the current
-// ones and assigns transfer_ids onto the new splits in place: a retained line
-// (matched first by transfer_id, then by target account) inherits its match's
-// transfer_id; an added line keeps a caller-supplied transfer_id or is minted
-// a fresh one. A retained line whose amount or category changed is recorded so
-// its counterpart is re-synced. Plain categorized (non-transfer) lines are
-// ignored (they carry no counterpart and are recreated wholesale by
-// ReplaceSplits).
+// ones and assigns transfer_ids onto the new splits in place.
+//
+// A new line is retained when it matches an old line on the same target: first
+// a line that names an old line's transfer_id, then, for the lines left, the
+// first unmatched old line on its target. A retained line inherits its match's
+// transfer_id, and a change of amount or category is recorded so its
+// counterpart is re-synced. The target must be the same: the counterpart lives
+// in the old line's target, so a line that names a transfer_id but points at
+// another account is a move, not an edit. Matching by transfer_id alone kept
+// the old counterpart for such a line, and the split row then pointed at the
+// new target while its counterpart stayed in the old one (CRIT-12).
+//
+// A new line with no match is added. It keeps a caller-supplied transfer_id
+// only when no old line holds that id and no other added line kept it first;
+// otherwise it is minted a fresh one, so two lines never share a counterpart.
+// The void-undo restore path relies on the kept id: it replays the captured
+// lines' original ids onto a transaction that has no lines left.
+//
+// Plain categorized (non-transfer) lines are ignored (they carry no
+// counterpart and are recreated wholesale by ReplaceSplits).
 func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 	type oldTransfer struct {
 		split    *Split
 		consumed bool
 	}
 	olds := make([]*oldTransfer, 0, len(oldSplits))
+	oldIDs := make(map[types.ID]bool, len(oldSplits))
 	for _, os := range oldSplits {
 		if os.TransferAccountID.Valid {
 			olds = append(olds, &oldTransfer{split: os})
+			if os.TransferID.Valid {
+				oldIDs[os.TransferID.ID] = true
+			}
 		}
 	}
 
-	matchByTransferID := func(id types.NullableID) *oldTransfer {
-		if !id.Valid {
-			return nil
-		}
+	// match claims the first unconsumed old line on target that also passes
+	// sameID.
+	match := func(target types.ID, sameID func(*Split) bool) *oldTransfer {
 		for _, o := range olds {
-			if !o.consumed && o.split.TransferID.Valid && o.split.TransferID.ID == id.ID {
+			if !o.consumed && o.split.TransferAccountID.ID == target && sameID(o.split) {
+				o.consumed = true
 				return o
 			}
 		}
 		return nil
 	}
-	matchByTarget := func(acctID types.ID) *oldTransfer {
-		for _, o := range olds {
-			if !o.consumed && o.split.TransferAccountID.ID == acctID {
-				return o
-			}
+
+	matches := make([]*oldTransfer, len(newSplits))
+	for i, ns := range newSplits {
+		if !ns.TransferAccountID.Valid || !ns.TransferID.Valid {
+			continue
 		}
-		return nil
+		matches[i] = match(ns.TransferAccountID.ID, func(os *Split) bool {
+			return os.TransferID.Valid && os.TransferID.ID == ns.TransferID.ID
+		})
+	}
+	for i, ns := range newSplits {
+		if !ns.TransferAccountID.Valid || matches[i] != nil {
+			continue
+		}
+		matches[i] = match(ns.TransferAccountID.ID, func(*Split) bool { return true })
 	}
 
 	var plan splitReplacementPlan
-	for _, ns := range newSplits {
+	addedIDs := make(map[types.ID]bool)
+	for i, ns := range newSplits {
 		if !ns.TransferAccountID.Valid {
 			continue
 		}
-		match := matchByTransferID(ns.TransferID)
-		if match == nil {
-			match = matchByTarget(ns.TransferAccountID.ID)
-		}
-		if match != nil {
-			match.consumed = true
+		if m := matches[i]; m != nil {
 			// Retained: adopt the existing counterpart's transfer_id.
-			ns.TransferID = match.split.TransferID
-			amountChanged := !ns.Amount.Equal(match.split.Amount)
-			categoryChanged := ns.CategoryID != match.split.CategoryID
+			ns.TransferID = m.split.TransferID
+			amountChanged := !ns.Amount.Equal(m.split.Amount)
+			categoryChanged := ns.CategoryID != m.split.CategoryID
 			if amountChanged || categoryChanged {
 				plan.retainedChanged = append(plan.retainedChanged, retainedTransferChange{
-					transferID:    match.split.TransferID.ID,
+					transferID:    m.split.TransferID.ID,
 					newAmount:     ns.Amount,
 					newCategory:   splitCategoryNullable(ns),
 					amountChanged: amountChanged,
@@ -101,11 +122,13 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 			}
 			continue
 		}
-		// Added: mint a transfer_id unless the caller replayed one (e.g. the
-		// void-undo restore path carries the captured lines' original ids).
-		if !ns.TransferID.Valid {
+		// Added: keep a caller-supplied transfer_id that no other line holds
+		// (e.g. the void-undo restore path carries the captured lines' original
+		// ids), else mint one.
+		if !ns.TransferID.Valid || oldIDs[ns.TransferID.ID] || addedIDs[ns.TransferID.ID] {
 			ns.TransferID = types.NullableID{ID: types.NewID(), Valid: true}
 		}
+		addedIDs[ns.TransferID.ID] = true
 		plan.addedSplits = append(plan.addedSplits, ns)
 	}
 
