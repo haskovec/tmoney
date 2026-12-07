@@ -1,6 +1,7 @@
 package security
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -153,21 +154,22 @@ func (s *Service) Update(security *Security) error {
 	return s.repo.Update(security)
 }
 
-// Delete removes a security. If the security has prices or transactions,
-// returns a HasDependentsError suggesting hiding instead.
+// Delete removes a security. If any investment transaction, lot, position,
+// corporate action or price refers to the security, it returns a
+// HasDependentsError that suggests hiding instead, and writes nothing. The
+// checks and the delete run in one transaction.
 func (s *Service) Delete(id types.ID) error {
-	err := s.repo.Delete(id)
-	if err != nil {
-		if depErr, ok := err.(*dberrors.HasDependentsError); ok {
-			return &HasDependentsError{
-				ID:         depErr.ID,
-				Dependents: depErr.Dependents,
-				Count:      depErr.Count,
-			}
+	err := s.db.WithTx(func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).Delete(id)
+	})
+	if depErr, ok := errors.AsType[*dberrors.HasDependentsError](err); ok {
+		return &HasDependentsError{
+			ID:         depErr.ID,
+			Dependents: depErr.Dependents,
+			Count:      depErr.Count,
 		}
-		return err
 	}
-	return nil
+	return err
 }
 
 // List returns securities matching the given filter.

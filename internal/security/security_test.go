@@ -512,24 +512,6 @@ func TestSecurityOptionalFields(t *testing.T) {
 	})
 }
 
-func TestSecurityCanHide(t *testing.T) {
-	t.Run("CanHide returns true when no positions exist", func(t *testing.T) {
-		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if !sec.CanHide() {
-			t.Error("CanHide should return true when no positions exist")
-		}
-	})
-}
-
-func TestSecurityCanDelete(t *testing.T) {
-	t.Run("CanDelete returns true as placeholder", func(t *testing.T) {
-		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if !sec.CanDelete() {
-			t.Error("CanDelete should return true as placeholder")
-		}
-	})
-}
-
 func TestSecurityHideUnhide(t *testing.T) {
 	t.Run("Hide sets hidden to true", func(t *testing.T) {
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)

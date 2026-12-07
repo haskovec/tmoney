@@ -59,7 +59,7 @@
   - **Files:** `internal/transaction/service_split_plan.go:59-103`
   - **Issue:** `matchByTransferID` matches an old transfer split without verifying `o.split.TransferAccountID.ID == ns.TransferAccountID.ID`, updating `transaction_splits.transfer_account_id` to Account C while leaving the counterpart row in Account B.
 
-- [ ] **CRIT-13: `security.Repository.Delete` fails to check investment & corporate-action tables, allowing orphaned references**
+- [x] **CRIT-13: `security.Repository.Delete` fails to check investment & corporate-action tables, allowing orphaned references** *(fixed on `fix/security-delete-dependents`: `Repository.Delete` checks every column that refers to a security (`investment_transactions`, `investment_lots`, `investment_positions`, `corporate_actions` as the source or the target security, and `security_prices`) and refuses with `HasDependentsError`, which suggests hiding, before any write. `Service.Delete` runs the checks and the delete in one `WithTx`, so no reference can come between them. No migration: the schema does not change, and a database where an old delete already left such rows keeps them. Tests: `TestService_Delete_References_Property` deletes a security with each of the 64 sets of references and checks that the delete succeeds only with none, and that a refused delete changes no row; `TestSecurityRefs_CoverSchema` fails when the schema gets a new `*security_id` column that the test, and so the check, does not cover. The dead `CanHide`/`CanDelete` placeholders of LOW-07 went with it)*
   - **Files:** `internal/security/security_repository.go:332-364`, `internal/db/migrations/010_drop_security_fks.sql`
   - **Issue:** Migration 010 dropped all DB FKs referencing `securities(id)`, relying on app checks, but `Delete` only checks `security_prices` — missing `investment_transactions`, `investment_lots`, `investment_positions`, and `corporate_actions`.
 
@@ -311,7 +311,7 @@
 - [ ] **LOW-04:** `transaction.Split.Validate` doesn't validate `PaycheckSection` enum; `transferlink.Service` has unused `db` field & dead rollback code.
 - [ ] **LOW-05:** `backup.enforceRetention` aborts loop on first `os.Remove` error (`internal/backup/backup.go:550-557`).
 - [ ] **LOW-06:** `report.SpendingByCategory` doesn't deterministically sort `Subcategories` (`internal/report/report_service.go:391-403`).
-- [ ] **LOW-07:** Swallowed DB errors in `investment/holdings.go:266-280`, `queries.go:71-74`, `auto_price.go:30-38`; unescaped SQL `LIKE` wildcards in `security_service.go:247-257`; stale `UnsupportedReversalError` text; dead `CanHide()`/`CanDelete()` methods.
+- [ ] **LOW-07:** Swallowed DB errors in `investment/holdings.go:266-280`, `queries.go:71-74`, `auto_price.go:30-38`; unescaped SQL `LIKE` wildcards in `security_service.go:247-257`; stale `UnsupportedReversalError` text; ~~dead `CanHide()`/`CanDelete()` methods~~ *(removed with CRIT-13)*.
 - [ ] **LOW-08:** TUI/CLI polish: `menubar.go` uses `len(label)` instead of `lipgloss.Width`; `corporate_action_history.go:390` unclamped `a.height - 10`; `MenuActionDashboard` skips reload; `afterAccountDialogSave` doesn't reload investment views; `ViewSecurities` search resets on reload; `afterLoanWizardSave` always prints `"Loan created."`; `cli/price/import.go` drops `hiddenSkipped` from summary; `cli/export.go` stale error message & deferred `Close()` ignoring error; `cli/report/spending.go` doesn't reject conflicting period flags.
 
 ---
