@@ -179,18 +179,25 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	// Destination side lacks a per-share price field on lot-tracked accounts
 	// when the destination is non-lot-tracked. Compute the implicit price.
 	if acct.TrackLots {
-		// Lot-tracked dest: delete the lot that this transfer created.
-		lot, err := s.lotRepo.GetBySourceTransaction(txn.ID)
+		// Lot-tracked dest: delete every lot that this transfer created. A
+		// lot-to-lot transfer creates one lot for each source lot it moved.
+		// Check all of them before deleting any, so that a refusal deletes
+		// nothing.
+		lots, err := s.lotRepo.ListBySourceTransaction(txn.ID)
 		if err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); ok {
-				return nil
-			}
 			return fmt.Errorf("reverseTransferShares: %w", err)
 		}
-		if lot.Shares.Cmp(lot.OriginalShares) != 0 {
-			return fmt.Errorf("cannot edit transfer-in: lot %s has already been sold against", lot.ID)
+		for _, lot := range lots {
+			if lot.Shares.Cmp(lot.OriginalShares) != 0 {
+				return fmt.Errorf("cannot edit transfer-in: lot %s has already been sold against", lot.ID)
+			}
 		}
-		return s.lotRepo.Delete(lot.ID)
+		for _, lot := range lots {
+			if err := s.lotRepo.Delete(lot.ID); err != nil {
+				return fmt.Errorf("reverseTransferShares: %w", err)
+			}
+		}
+		return nil
 	}
 	// Non-lot-tracked dest: compute implicit price-per-share from total/shares.
 	if txn.Shares.Quantity.IsZero() {
