@@ -102,6 +102,9 @@ func (s *Service) transferShares(
 		if len(lotAllocations) == 0 {
 			return nil, fmt.Errorf("lot allocations required for lot-tracking account")
 		}
+		if err := refuseLotSaleBeforeAction(s.corporateActionRepo, TransactionTypeTransferShares, securityID, date); err != nil {
+			return nil, err
+		}
 
 		totalAllocated := types.ZeroQuantity
 		for _, alloc := range lotAllocations {
@@ -243,7 +246,7 @@ func (s *Service) transferShares(
 					return fmt.Errorf("failed to update lot: %w", err)
 				}
 
-				tl := NewTransactionLot(srcTxn.ID, lot.ID, alloc.Shares)
+				tl := NewTransactionLot(srcTxn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
 				if err := b.transactionLotRepo.Create(&tl); err != nil {
 					return fmt.Errorf("failed to create transaction lot: %w", err)
 				}

@@ -1056,7 +1056,7 @@ func TestRealizedGain_NonLot_WithCorporateActions_Unavailable(t *testing.T) {
 
 	// Apply a spin-off — reallocates cost basis across securities, which a
 	// per-security replay can't reconstruct.
-	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
 	if _, err := caSvc.SpinOff(sec.ID, spinco.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("25")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
@@ -1120,7 +1120,7 @@ func TestRealizedGain_LotTracked_WithCorporateActions_StillComputed(t *testing.T
 	}
 
 	// Apply 4:1 split — the lone lot becomes 40 shares @ $25 cost_per_share.
-	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
 	if _, err := caSvc.Split(sec.ID, dSplit, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
@@ -2439,7 +2439,7 @@ func TestRealizedGain_NonLot_CorporateActionOnUnrelatedSecurity_StillComputed(t 
 
 	// Apply a stock split to AAPL (unrelated security). Pre-fix, this
 	// would make SCHF's non-lot realized return "unavailable".
-	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
 	if _, err := caSvc.Split(aapl.ID, dSplit, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
 		t.Fatalf("Split(AAPL) error = %v", err)
 	}
@@ -2494,7 +2494,7 @@ func TestGetAccountValuation_PartialRealized_WhenAnyHoldingUnavailable(t *testin
 		&buyAAPL, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(AAPL) error = %v", err)
 	}
-	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
 	if _, err := caSvc.SpinOff(aapl.ID, spinco.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("25")); err != nil {
 		t.Fatalf("SpinOff(AAPL) error = %v", err)
 	}

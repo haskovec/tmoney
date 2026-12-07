@@ -443,7 +443,7 @@ func replayLotsForSecurity(accountID, securityID types.ID, txns []*Transaction, 
 			if take.Cmp(need) > 0 {
 				take = need
 			}
-			junctions = append(junctions, NewTransactionLot(t.ID, bl.lot.ID, take))
+			junctions = append(junctions, NewTransactionLot(t.ID, bl.lot.ID, take, bl.lot.CostPerShare))
 			bl.remaining = bl.remaining.Sub(take)
 			need = need.Sub(take)
 		}

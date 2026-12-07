@@ -88,3 +88,45 @@ func validateInvestmentTransaction(accountRepo *account.Repository, txn *Transac
 	}
 	return nil
 }
+
+// refuseLotSaleBeforeAction refuses a sell, fee liquidation or share transfer
+// that takes shares from lots on or before the date of a split or spin-off of
+// the security that has already run. The action changed the open lots in
+// place: a split put their shares and cost in post-split units, and a spin-off
+// moved part of their cost to the new security. A row dated before the action
+// is in the units and at the cost of before it, so the lots cannot give it the
+// right shares or the right cost basis (CRIT-08). A row on the action's date
+// comes before the action, as in a replay. An edit re-creates its row through
+// the same path, so an edit of such a row is refused too, and its transaction
+// rolls the reversal back.
+//
+// caRepo is the repository the caller is bound to, so a guard inside a
+// transaction reads that transaction's view.
+func refuseLotSaleBeforeAction(caRepo *CorporateActionRepository, txnType TransactionType, securityID types.ID, date types.Date) error {
+	actions, err := caRepo.ListBySecurity(securityID)
+	if err != nil {
+		return fmt.Errorf("failed to list corporate actions: %w", err)
+	}
+	// ListBySecurity orders by action date, so the first match is the
+	// earliest action that the row is not after.
+	for _, ca := range actions {
+		if ca.SecurityID != securityID {
+			continue // the security is this action's target, not its subject
+		}
+		switch ca.ActionType {
+		case ActionTypeSplit, ActionTypeReverseSplit, ActionTypeSpinOff:
+		default:
+			continue
+		}
+		if ca.ActionDate.Time().Before(date.Time()) {
+			continue
+		}
+		return &LotSaleBeforeCorporateActionError{
+			TxnType:    txnType,
+			Date:       date,
+			ActionType: ca.ActionType,
+			ActionDate: ca.ActionDate,
+		}
+	}
+	return nil
+}

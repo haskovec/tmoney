@@ -12,25 +12,27 @@ import (
 // one predicate that decides whether an account tracks a security by lot.
 //
 // The four event families live in sibling corporate_action_*.go files. The type
-// has no dependency on investment.Service in either direction — they share six
+// has no dependency on investment.Service in either direction — they share seven
 // repositories and observe each other only through the database.
 
 // CorporateActionService provides business logic for corporate action operations.
 type CorporateActionService struct {
-	caRepo       *CorporateActionRepository
-	lotRepo      *LotRepository
-	positionRepo *PositionRepository
-	priceRepo    *price.Repository
-	invRepo      *Repository
-	secRepo      *security.Repository
-	db           *db.DB
-	tx           db.Queryer // nil outside a transaction
+	caRepo             *CorporateActionRepository
+	lotRepo            *LotRepository
+	transactionLotRepo *TransactionLotRepository
+	positionRepo       *PositionRepository
+	priceRepo          *price.Repository
+	invRepo            *Repository
+	secRepo            *security.Repository
+	db                 *db.DB
+	tx                 db.Queryer // nil outside a transaction
 }
 
 // NewCorporateActionService creates a new CorporateActionService.
 func NewCorporateActionService(
 	caRepo *CorporateActionRepository,
 	lotRepo *LotRepository,
+	transactionLotRepo *TransactionLotRepository,
 	positionRepo *PositionRepository,
 	priceRepo *price.Repository,
 	invRepo *Repository,
@@ -38,13 +40,14 @@ func NewCorporateActionService(
 	database *db.DB,
 ) *CorporateActionService {
 	return &CorporateActionService{
-		caRepo:       caRepo,
-		lotRepo:      lotRepo,
-		positionRepo: positionRepo,
-		priceRepo:    priceRepo,
-		invRepo:      invRepo,
-		secRepo:      secRepo,
-		db:           database,
+		caRepo:             caRepo,
+		lotRepo:            lotRepo,
+		transactionLotRepo: transactionLotRepo,
+		positionRepo:       positionRepo,
+		priceRepo:          priceRepo,
+		invRepo:            invRepo,
+		secRepo:            secRepo,
+		db:                 database,
 	}
 }
 
@@ -57,6 +60,7 @@ func (s *CorporateActionService) InTx(tx db.Queryer) *CorporateActionService {
 	c.tx = tx
 	c.caRepo = s.caRepo.WithTx(tx)
 	c.lotRepo = s.lotRepo.WithTx(tx)
+	c.transactionLotRepo = s.transactionLotRepo.WithTx(tx)
 	c.positionRepo = s.positionRepo.WithTx(tx)
 	c.priceRepo = s.priceRepo.WithTx(tx)
 	c.invRepo = s.invRepo.WithTx(tx)

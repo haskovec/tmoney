@@ -209,7 +209,7 @@ func TestSolveXIRR(t *testing.T) {
 }
 
 func newCASvc(env *testServiceEnv) *CorporateActionService {
-	return NewCorporateActionService(env.caRepo, env.lotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	return NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
 }
 
 // Split processing rewrites the stored pre-split prices into post-split

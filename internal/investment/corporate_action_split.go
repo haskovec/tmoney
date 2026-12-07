@@ -78,13 +78,16 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 // are left untouched — they were acquired post-split and are already at
 // split-adjusted quantities.
 //
-// original_shares is scaled in lock-step with shares so the lot's
-// "remaining = original − consumed" invariant survives a split (consumed
-// junction shares are recorded post-split). reverseSplit passes the inverse
-// multipliers, so a forward-then-reverse round-trips original_shares exactly.
-// Keeping original_shares aligned also means the buy/reinvest edit guard
-// (shares != original_shares ⇒ "already sold against") no longer mis-fires on
-// a freshly-split lot, and lot-tracked heal can recompute shares correctly.
+// original_shares and the lot_shares of the lot's junctions are scaled in
+// lock-step with shares, so the lot keeps shares = original_shares − Σ
+// lot_shares, and a reversal of a sell made before the split gives the lot back
+// the shares that sell took in post-split units. The junctions' shares and
+// cost_per_share stay in the units of their transactions, so the realized gain
+// of a sell made before the split does not change (CRIT-08). reverseSplit
+// passes the inverse multipliers, so a forward-then-reverse round-trips
+// original_shares exactly. Keeping original_shares aligned also means the
+// buy/reinvest edit guard (shares != original_shares ⇒ "already sold against")
+// no longer mis-fires on a freshly-split lot.
 func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types.Date, shareMul, costMul alpacadecimal.Decimal) error {
 	lots, err := s.lotRepo.GetOpenLotsBySecurity(securityID)
 	if err != nil {
@@ -100,6 +103,9 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 		lot.CostPerShare = lot.CostPerShare.Mul(costMul)
 		if err := s.lotRepo.Update(lot); err != nil {
 			return fmt.Errorf("failed to update lot %s: %w", lot.ID.String(), err)
+		}
+		if err := s.transactionLotRepo.ScaleLotShares(lot.ID, shareMul); err != nil {
+			return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
 		}
 	}
 	return nil

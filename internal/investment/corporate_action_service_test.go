@@ -17,17 +17,18 @@ import (
 // =============================================================================
 
 type testCAServiceEnv struct {
-	caSvc        *CorporateActionService
-	invSvc       *Service
-	valSvc       *ValuationService
-	editSvc      *EditService
-	accountRepo  *account.Repository
-	secRepo      *security.Repository
-	priceRepo    *price.Repository
-	positionRepo *PositionRepository
-	lotRepo      *LotRepository
-	caRepo       *CorporateActionRepository
-	invRepo      *Repository
+	caSvc              *CorporateActionService
+	invSvc             *Service
+	valSvc             *ValuationService
+	editSvc            *EditService
+	accountRepo        *account.Repository
+	secRepo            *security.Repository
+	priceRepo          *price.Repository
+	positionRepo       *PositionRepository
+	lotRepo            *LotRepository
+	transactionLotRepo *TransactionLotRepository
+	caRepo             *CorporateActionRepository
+	invRepo            *Repository
 }
 
 func createCATestEnv(t *testing.T) *testCAServiceEnv {
@@ -44,21 +45,22 @@ func createCATestEnv(t *testing.T) *testCAServiceEnv {
 	invRepo := NewRepository(database)
 
 	invSvc := NewService(invRepo, accountRepo, positionRepo, lotRepo, transactionLotRepo, priceRepo, caRepo, database)
-	caSvc := NewCorporateActionService(caRepo, lotRepo, positionRepo, priceRepo, invRepo, secRepo, database)
+	caSvc := NewCorporateActionService(caRepo, lotRepo, transactionLotRepo, positionRepo, priceRepo, invRepo, secRepo, database)
 	valSvc := NewValuationService(invRepo, accountRepo, positionRepo, lotRepo, transactionLotRepo, priceRepo, caRepo, database)
 
 	return &testCAServiceEnv{
-		caSvc:        caSvc,
-		invSvc:       invSvc,
-		valSvc:       valSvc,
-		editSvc:      NewEditService(invSvc),
-		accountRepo:  accountRepo,
-		secRepo:      secRepo,
-		priceRepo:    priceRepo,
-		positionRepo: positionRepo,
-		lotRepo:      lotRepo,
-		caRepo:       caRepo,
-		invRepo:      invRepo,
+		caSvc:              caSvc,
+		invSvc:             invSvc,
+		valSvc:             valSvc,
+		editSvc:            NewEditService(invSvc),
+		accountRepo:        accountRepo,
+		secRepo:            secRepo,
+		priceRepo:          priceRepo,
+		positionRepo:       positionRepo,
+		lotRepo:            lotRepo,
+		transactionLotRepo: transactionLotRepo,
+		caRepo:             caRepo,
+		invRepo:            invRepo,
 	}
 }
 

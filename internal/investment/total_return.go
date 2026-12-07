@@ -103,9 +103,15 @@ func (s *ValuationService) sumFeesForSecurity(accountID, securityID types.ID) (t
 // realizedGainLotTracked returns the realized gain for a (account, security)
 // pair in a lot-tracking account. It walks the `transaction_lots` junction
 // table for every `sell` and `fee_liquidation` transaction on the security
-// and sums (txn.price_per_share − lot.cost_per_share) × junction.shares.
+// and sums (txn.price_per_share − junction.cost_per_share) × junction.shares.
 // `txn.price_per_share` is the execution price, before the commission (see
 // SmartCompute); the commission is counted once, as a fee (tradeFee).
+//
+// The junction keeps the lot's cost per share at the time of the sale, in the
+// units of the sale. The lot's cost of today is not used: a later split or
+// spin-off changes it in place, and a sale made before the action would then
+// get its gain against the cost after it (CRIT-08). A junction with no cost
+// (see TransactionLot.CostPerShare) uses the lot's cost, as before.
 func (s *ValuationService) realizedGainLotTracked(accountID, securityID types.ID) (types.Money, error) {
 	filter := TransactionFilter{
 		SecurityID: &securityID,
@@ -128,11 +134,15 @@ func (s *ValuationService) realizedGainLotTracked(accountID, securityID types.ID
 			return types.ZeroMoney, fmt.Errorf("failed to get transaction lot junctions: %w", err)
 		}
 		for _, j := range junctions {
-			lot, err := s.lotRepo.GetByID(j.LotID)
-			if err != nil {
-				return types.ZeroMoney, fmt.Errorf("failed to get lot %s: %w", j.LotID, err)
+			cost := j.CostPerShare.Money
+			if !j.CostPerShare.Valid {
+				lot, err := s.lotRepo.GetByID(j.LotID)
+				if err != nil {
+					return types.ZeroMoney, fmt.Errorf("failed to get lot %s: %w", j.LotID, err)
+				}
+				cost = lot.CostPerShare
 			}
-			perShareGain := txn.PricePerShare.Money.Sub(lot.CostPerShare)
+			perShareGain := txn.PricePerShare.Money.Sub(cost)
 			total = total.Add(perShareGain.Mul(j.Shares.Decimal()))
 		}
 	}
@@ -254,10 +264,10 @@ func (s *ValuationService) replayRealizedGain(accountID, securityID types.ID, tx
 // replay, so the check is scoped to ListBySecurity rather than CountAll.
 // Callers surface this as Holding.RealizedGainUnavailable.
 //
-// The lot-tracked path is robust to corporate actions because the
-// corporate-action service mutates lots in place and transaction_lots
-// junction rows reference post-action lots, so junction-based math
-// remains correct.
+// The lot-tracked path is robust to corporate actions because each
+// transaction_lots junction keeps the cost basis and the shares of its sale in
+// the units of the sale, which no later action changes; see
+// realizedGainLotTracked.
 func (s *ValuationService) realizedGain(accountID, securityID types.ID, trackLots bool) (types.Money, bool, error) {
 	if trackLots {
 		gain, err := s.realizedGainLotTracked(accountID, securityID)
