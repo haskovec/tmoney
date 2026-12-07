@@ -634,34 +634,47 @@ func TestDelete_AllFourShapes(t *testing.T) {
 	}
 }
 
-// TestRecreate_ReusesTheTransferID is what undo needs: the recreated transfer
-// must be the same transfer, so a second undo step still addresses it.
-func TestRecreate_ReusesTheTransferID(t *testing.T) {
+// TestRecreate_ReusesTheTransferIDAndRows is what undo needs: the recreated
+// transfer must be the same transfer, with the same leg rows, so a later undo
+// step still addresses it and each of its legs. Each leg also gets back its own
+// status: here the To leg alone was cleared before the delete.
+func TestRecreate_ReusesTheTransferIDAndRows(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			spec := sc.spec(h, "90.00")
-			created, err := h.svc.Create(spec)
+			created, err := h.svc.Create(sc.spec(h, "90.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 			transferID := created.TransferID
-			if _, err := h.svc.Delete(transferID); err != nil {
+			if _, err := h.svc.SetLegStatus(created.To.RowID, transaction.StatusCleared); err != nil {
+				t.Fatalf("SetLegStatus: %v", err)
+			}
+			deleted, err := h.svc.Delete(transferID)
+			if err != nil {
 				t.Fatalf("Delete: %v", err)
 			}
 
-			res, err := h.svc.Recreate(transferID, spec)
+			res, err := h.svc.Recreate(deleted.Before)
 			if err != nil {
 				t.Fatalf("Recreate: %v", err)
 			}
 			if res.TransferID != transferID {
 				t.Errorf("Recreate minted a new transfer_id %s, want %s", res.TransferID, transferID)
 			}
+			if res.From.RowID != created.From.RowID || res.To.RowID != created.To.RowID {
+				t.Errorf("Recreate wrote legs %s and %s, want the deleted rows %s and %s",
+					res.From.RowID, res.To.RowID, created.From.RowID, created.To.RowID)
+			}
 			got, err := h.svc.Get(transferID)
 			if err != nil {
 				t.Fatalf("Get after Recreate: %v", err)
 			}
 			assertTransfer(t, got, sc.wantKind, sc.fromOf(h).ID, sc.toOf(h).ID, "90.00")
+			if got.From.Status != transaction.StatusUncleared || got.To.Status != transaction.StatusCleared {
+				t.Errorf("leg statuses after Recreate = %s and %s, want %s and %s",
+					got.From.Status, got.To.Status, transaction.StatusUncleared, transaction.StatusCleared)
+			}
 		})
 	}
 }

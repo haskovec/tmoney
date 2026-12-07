@@ -46,11 +46,15 @@ func (f *fakeInvCounterpart) CreateCounterpart(
 	amount types.Money,
 	memo string,
 	transferID types.ID,
+	rowID types.ID,
 ) (types.ID, error) {
 	if f.createErr != nil {
 		return types.ID{}, f.createErr
 	}
-	id := types.NewID()
+	id := rowID
+	if id.IsNil() {
+		id = types.NewID()
+	}
 	f.rows[id] = &fakeInvRow{
 		id:           id,
 		invAcctID:    invAcctID,

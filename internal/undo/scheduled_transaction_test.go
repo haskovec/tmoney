@@ -40,9 +40,12 @@ func createScheduledTestEnv(t *testing.T) *scheduledTestEnv {
 	categoryRepo := category.NewRepository(database)
 	scheduledRepo := scheduled.NewRepository(database)
 
-	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, nil, database)
+	invRepo := investment.NewRepository(database)
+
+	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo,
+		investment.NewCounterpartService(invRepo, accountRepo), database)
 	scheduledSvc := scheduled.NewService(scheduledRepo, txnRepo, txnSvc, database, accountRepo)
-	transferSvc := transfer.NewService(txnRepo, investment.NewRepository(database),
+	transferSvc := transfer.NewService(txnRepo, invRepo,
 		splitRepo, accountRepo, categoryRepo, database)
 	scheduledSvc.SetTransferPort(transferSvc)
 

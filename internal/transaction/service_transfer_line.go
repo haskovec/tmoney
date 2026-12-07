@@ -48,10 +48,15 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 //
 // The split must already carry a valid TransferID (CreateWithSplits and
 // planSplitReplacement mint it before calling here).
+//
+// rowID is the ID of the new row; zero mints one. RecreateWithSplits passes the
+// ID of the counterpart that a delete removed, so the re-created row is the
+// same row.
 func (s *Service) createTransferLineCounterpart(
 	parentAcctID types.ID,
 	parentDate types.Date,
 	split *Split,
+	rowID types.ID,
 ) error {
 	targetAcctID := split.TransferAccountID.ID
 	counterAmount := split.Amount.Neg()
@@ -68,7 +73,7 @@ func (s *Service) createTransferLineCounterpart(
 	if isInv {
 		if _, err := s.investmentCounterpart.CreateCounterpart(
 			s.q(),
-			targetAcctID, parentAcctID, parentDate, counterAmount, "", transferID,
+			targetAcctID, parentAcctID, parentDate, counterAmount, "", transferID, rowID,
 		); err != nil {
 			return fmt.Errorf("failed to create investment-side paired transfer transaction: %w", err)
 		}
@@ -76,6 +81,9 @@ func (s *Service) createTransferLineCounterpart(
 	}
 
 	paired := NewTransaction(targetAcctID, parentDate, counterAmount)
+	if !rowID.IsNil() {
+		paired.ID = rowID
+	}
 	paired.SetTransfer(transferID, parentAcctID)
 	if !split.CategoryID.IsNil() {
 		paired.SetCategory(split.CategoryID)
@@ -122,6 +130,42 @@ func (s *Service) ensureTransferTargetRoutable(targetAcctID types.ID) (bool, err
 		)
 	}
 	return isInv, nil
+}
+
+// TransferLineCounterparts returns the row ID of the counterpart of each
+// transfer line in splits, keyed by the line's transfer_id. The counterpart can
+// be in either ledger. A line whose counterpart is missing has no entry.
+//
+// An undo that deletes a split transaction keeps the result, and its redo
+// passes it to RecreateWithSplits, so that a later command that names a
+// counterpart row still finds it.
+func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]types.ID, error) {
+	ids := make(map[types.ID]types.ID)
+	for _, split := range splits {
+		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
+			continue
+		}
+		transferID := split.TransferID.ID
+		paired, err := s.findPairedByTransferID(transferID)
+		if err != nil {
+			return nil, err
+		}
+		if paired != nil {
+			ids[transferID] = paired.ID
+			continue
+		}
+		if s.investmentCounterpart == nil {
+			continue
+		}
+		rowID, _, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			ids[transferID] = rowID
+		}
+	}
+	return ids, nil
 }
 
 // findPairedByTransferID returns the paired single-line counter-transaction

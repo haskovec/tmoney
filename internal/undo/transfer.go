@@ -119,13 +119,13 @@ func (c *EditTransferCommand) Result() *transfer.Result { return c.result }
 // =============================================================================
 
 // DeleteTransferCommand deletes a transfer and undoes it by recreating both legs
-// under the ORIGINAL transfer_id, so a second undo step still addresses the same
-// transfer.
+// under the ORIGINAL transfer_id and row IDs, so a second undo step still
+// addresses the same transfer and the same legs.
 type DeleteTransferCommand struct {
 	svc        *transfer.Service
 	transferID types.ID
 
-	spec transfer.Spec // reconstructed from the pre-delete state
+	before *transfer.Transfer // the deleted transfer, captured on Execute
 }
 
 // NewDeleteTransferCommand creates a command that will delete a transfer.
@@ -138,24 +138,15 @@ func (c *DeleteTransferCommand) Execute() error {
 	if err != nil {
 		return err
 	}
-	before := res.Before
-	c.spec = transfer.Spec{
-		FromAccountID: before.From.AccountID,
-		ToAccountID:   before.To.AccountID,
-		Date:          before.Date,
-		Amount:        before.Amount,
-		Memo:          before.Memo,
-		CategoryID:    before.CategoryID,
-		Status:        before.Status,
-	}
+	c.before = res.Before
 	return nil
 }
 
 func (c *DeleteTransferCommand) Undo() error {
-	if c.spec.Amount.IsZero() && c.spec.FromAccountID.IsNil() {
+	if c.before == nil {
 		return fmt.Errorf("cannot undo a transfer delete that did not run")
 	}
-	_, err := c.svc.Recreate(c.transferID, c.spec)
+	_, err := c.svc.Recreate(c.before)
 	return err
 }
 

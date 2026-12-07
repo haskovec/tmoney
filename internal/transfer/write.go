@@ -361,19 +361,37 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 	return res, nil
 }
 
-// Recreate re-creates a previously deleted transfer from a snapshot, reusing its
-// original transfer_id so undo history and any external reference stay valid.
+// Recreate re-creates a deleted transfer from before, the snapshot that Delete
+// returned as Result.Before. The pair gets back its transfer_id, and each leg
+// its row ID and its own status, so undo history and anything that names the
+// transfer or one of its legs stay valid. A later undo step that clears one leg
+// names that leg's row: with a new row ID, its redo found nothing and stuck.
 //
 // transaction.Service.RecreateTransferPair routes through Service.Create per leg
 // today and therefore skips pair validation entirely; this runs validatePair.
-func (s *Service) Recreate(transferID types.ID, spec Spec) (*Result, error) {
-	spec = spec.withDefaults()
+func (s *Service) Recreate(before *Transfer) (*Result, error) {
+	transferID := before.TransferID
+	spec := Spec{
+		FromAccountID: before.From.AccountID,
+		ToAccountID:   before.To.AccountID,
+		Date:          before.Date,
+		Amount:        before.Amount,
+		Memo:          before.Memo,
+		CategoryID:    before.CategoryID,
+		Status:        before.Status,
+	}.withDefaults()
 
 	from, to, err := s.guardSpec(spec)
 	if err != nil {
 		return nil, err
 	}
 	plans := planLegs(from, to, spec, transferID)
+	for i, leg := range before.Legs() {
+		plans[i].rowID = leg.RowID
+		if leg.Status != "" {
+			plans[i].status = leg.Status
+		}
+	}
 
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {

@@ -500,8 +500,8 @@ func (a *App) applyAutoPostResult(summary *scheduled.AutoPostSummary) tea.Cmd {
 		widget.NotificationInfo,
 	)
 	// Register auto-post as a single undo step
-	if a.undoManager != nil && a.services.Transaction != nil && a.services.Scheduled != nil {
-		a.undoManager.Push(undo.NewAutoPostCommand(a.services.Transaction, a.services.Transfer, a.services.Scheduled, summary))
+	if a.undoManager != nil && a.db != nil && a.services.Transaction != nil && a.services.Scheduled != nil {
+		a.undoManager.Push(undo.NewAutoPostCommand(a.db, a.services.Transaction, a.services.Transfer, a.services.Scheduled, summary))
 	}
 	// Reload data since auto-posting created transactions
 	return tea.Batch(
