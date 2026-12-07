@@ -839,8 +839,9 @@ plans (e.g. a 401k's recordkeeping fee) charge against a fund instead
 of a cash balance.
 
 Supply either `--amount` (the fee total) or `--price-per-share`, or
-both; the third value is derived. For lot-tracked accounts pass
-`--lot` to allocate against a specific open lot.
+both; the third value is derived. A commission comes out of the
+proceeds: the fee total is shares × price − commission. For lot-tracked
+accounts pass `--lot` to allocate against a specific open lot.
 
 **Required flags:** `--account`, `--shares`, and a security selector
 (`--ticker`, `--isin`, or `--name`)
@@ -968,7 +969,7 @@ tmoney investment reinvest --account Brokerage --ticker AAPL \
 
 `Use: investment sell` · `Args: NoArgs`
 
-Sell shares of a security in an investment account. Supply either `--amount` (total proceeds) or `--price-per-share`, or both. For lot-tracked accounts, pass `--lot` to allocate against a specific open lot.
+Sell shares of a security in an investment account. Supply either `--amount` (the proceeds after the commission, shares × price − commission) or `--price-per-share`, or both. For lot-tracked accounts, pass `--lot` to allocate against a specific open lot.
 
 **Required flags:** `--account`, `--ticker`, `--shares`
 

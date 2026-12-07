@@ -674,7 +674,7 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		totalAmount := types.MustNewMoney("1001.50")
 		commission := types.MustNewMoney("1.50")
 
-		result, err := SmartCompute(shares, &totalAmount, nil, commission)
+		result, err := SmartCompute(BuySide, shares, &totalAmount, nil, commission)
 		if err != nil {
 			t.Fatalf("SmartCompute error = %v", err)
 		}

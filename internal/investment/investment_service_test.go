@@ -1202,8 +1202,8 @@ func TestService_Sell_NonLotTracking(t *testing.T) {
 		buyShares := types.MustNewQuantity("10")
 		_, _ = env.svc.Buy(acct.ID, sec.ID, date, buyShares, &buyTotal, nil, types.ZeroMoney, "")
 
-		// Sell 5 shares, total proceeds 1004.95 with 4.95 commission
-		sellTotal := types.MustNewMoney("1004.95")
+		// Sell 5 shares, proceeds 995.05 after a 4.95 commission
+		sellTotal := types.MustNewMoney("995.05")
 		sellShares := types.MustNewQuantity("5")
 		commission := types.MustNewMoney("4.95")
 		txn, err := env.svc.Sell(acct.ID, sec.ID, date, sellShares, &sellTotal, nil, commission, "", nil)
@@ -1211,7 +1211,7 @@ func TestService_Sell_NonLotTracking(t *testing.T) {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
-		// Price per share = (1004.95 - 4.95) / 5 = 200
+		// Price per share = (995.05 + 4.95) / 5 = 200
 		if !txn.HasPricePerShare() || txn.PricePerShare.Money.String() != "200" {
 			t.Errorf("Expected price_per_share '200', got %q", txn.PricePerShare.Money.String())
 		}
@@ -2561,13 +2561,13 @@ func TestService_FeeLiquidation_NonLotTracking(t *testing.T) {
 
 		feeDate := types.NewDate(2024, time.June, 15)
 		feeShares := types.MustNewQuantity("2")
-		feeTotal := types.MustNewMoney("210.00")
+		feeTotal := types.MustNewMoney("190.00")
 		commission := types.MustNewMoney("10.00")
 		txn, err := env.svc.FeeLiquidation(acct.ID, sec.ID, feeDate, feeShares, &feeTotal, nil, commission, "", nil)
 		if err != nil {
 			t.Fatalf("FeeLiquidation() error = %v", err)
 		}
-		// price_per_share = (210 - 10) / 2 = 100
+		// price_per_share = (190 + 10) / 2 = 100
 		if txn.PricePerShare.Money.String() != "100" {
 			t.Errorf("Expected price_per_share '100', got %q", txn.PricePerShare.Money.String())
 		}

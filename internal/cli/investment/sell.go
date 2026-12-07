@@ -37,8 +37,9 @@ func newInvestmentSellCmd() *cobra.Command {
 		Use:   "sell",
 		Short: "Sell shares of a security in an investment account",
 		Long: "Record a sell of shares in an investment account. " +
-			"Supply either --amount (total proceeds) or --price-per-share, " +
-			"or both. Cash is credited to the account; for lot-tracked " +
+			"Supply either --amount (the proceeds after the commission) or " +
+			"--price-per-share, or both. Cash is credited to the account: the " +
+			"shares times the price, less the commission. For lot-tracked " +
 			"accounts pass --lot to allocate against a specific open lot.",
 		Example: "  tmoney investment sell --account Brokerage --ticker AAPL --shares 5 --price-per-share 160\n" +
 			"  tmoney investment sell --account Brokerage --ticker AAPL --shares 5 --amount 800 --commission 10",
@@ -52,7 +53,7 @@ func newInvestmentSellCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Security ticker (or use --isin / --name)")
 	cmd.Flags().StringVar(&opts.shares, "shares", "", "Number of shares (required)")
-	cmd.Flags().StringVar(&opts.amount, "amount", "", "Total proceeds (alternative or in addition to --price-per-share)")
+	cmd.Flags().StringVar(&opts.amount, "amount", "", "Proceeds after the commission (alternative or in addition to --price-per-share)")
 	cmd.Flags().StringVar(&opts.pricePerShare, "price-per-share", "", "Price per share")
 	cmd.Flags().StringVar(&opts.commission, "commission", "", "Commission amount (default 0)")
 	cmd.Flags().StringVar(&opts.date, "date", "", "Transaction date YYYY-MM-DD (default today)")

@@ -42,7 +42,9 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 			"cash effect (the share count drops; cash is unchanged). This is how " +
 			"some retirement plans charge fees against a fund instead of a cash " +
 			"balance. Supply either --amount (the fee total) or --price-per-share, " +
-			"or both; the third value is derived. For lot-tracked accounts pass " +
+			"or both; the third value is derived. A commission comes out of the " +
+			"proceeds, so the fee is the shares times the price, less the " +
+			"commission. For lot-tracked accounts pass " +
 			"--lot to allocate against a specific open lot.",
 		Example: "  tmoney investment fee-liquidation --account \"Acme 401k\" --ticker FXAIX --shares 0.123 --amount 5.00\n" +
 			"  tmoney investment fee-liquidation --account \"Acme 401k\" --ticker FXAIX --shares 0.123 --price-per-share 40.65 --memo \"Q2 recordkeeping fee\"",
@@ -56,7 +58,7 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Security ticker to liquidate (or use --isin / --name)")
 	cmd.Flags().StringVar(&opts.shares, "shares", "", "Number of shares to liquidate (required)")
-	cmd.Flags().StringVar(&opts.amount, "amount", "", "Fee total (alternative or in addition to --price-per-share)")
+	cmd.Flags().StringVar(&opts.amount, "amount", "", "Fee total, after the commission (alternative or in addition to --price-per-share)")
 	cmd.Flags().StringVar(&opts.pricePerShare, "price-per-share", "", "Price per share")
 	cmd.Flags().StringVar(&opts.commission, "commission", "", "Commission amount (default 0)")
 	cmd.Flags().StringVar(&opts.date, "date", "", "Transaction date YYYY-MM-DD (default today)")

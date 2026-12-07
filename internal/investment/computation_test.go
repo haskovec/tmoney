@@ -1,8 +1,11 @@
 package investment
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"testing"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -16,7 +19,7 @@ func TestComputePricePerShare(t *testing.T) {
 		total := types.MustNewMoney("1850")
 		shares := types.MustNewQuantity("10")
 
-		price, err := ComputePricePerShare(total, shares, types.ZeroMoney)
+		price, err := ComputePricePerShare(BuySide, total, shares, types.ZeroMoney)
 		if err != nil {
 			t.Fatalf("ComputePricePerShare() error = %v", err)
 		}
@@ -31,7 +34,7 @@ func TestComputePricePerShare(t *testing.T) {
 		shares := types.MustNewQuantity("10")
 		commission := types.MustNewMoney("50")
 
-		price, err := ComputePricePerShare(total, shares, commission)
+		price, err := ComputePricePerShare(BuySide, total, shares, commission)
 		if err != nil {
 			t.Fatalf("ComputePricePerShare() error = %v", err)
 		}
@@ -45,7 +48,7 @@ func TestComputePricePerShare(t *testing.T) {
 		total := types.MustNewMoney("100")
 		shares := types.MustNewQuantity("3")
 
-		price, err := ComputePricePerShare(total, shares, types.ZeroMoney)
+		price, err := ComputePricePerShare(BuySide, total, shares, types.ZeroMoney)
 		if err != nil {
 			t.Fatalf("ComputePricePerShare() error = %v", err)
 		}
@@ -60,7 +63,7 @@ func TestComputePricePerShare(t *testing.T) {
 		total := types.MustNewMoney("1000")
 		shares := types.MustNewQuantity("0")
 
-		_, err := ComputePricePerShare(total, shares, types.ZeroMoney)
+		_, err := ComputePricePerShare(BuySide, total, shares, types.ZeroMoney)
 		if err == nil {
 			t.Fatal("Expected error for zero shares")
 		}
@@ -71,7 +74,7 @@ func TestComputePricePerShare(t *testing.T) {
 		total := types.MustNewMoney("4.95")
 		shares := types.MustNewQuantity("1")
 
-		price, err := ComputePricePerShare(total, shares, types.ZeroMoney)
+		price, err := ComputePricePerShare(BuySide, total, shares, types.ZeroMoney)
 		if err != nil {
 			t.Fatalf("ComputePricePerShare() error = %v", err)
 		}
@@ -91,7 +94,7 @@ func TestComputeTotalAmount(t *testing.T) {
 		shares := types.MustNewQuantity("10")
 		price := types.MustNewMoney("185")
 
-		total := ComputeTotalAmount(shares, price, types.ZeroMoney)
+		total := ComputeTotalAmount(BuySide, shares, price, types.ZeroMoney)
 		if total.String() != "1850" {
 			t.Errorf("Expected total '1850', got %q", total.String())
 		}
@@ -103,7 +106,7 @@ func TestComputeTotalAmount(t *testing.T) {
 		price := types.MustNewMoney("185")
 		commission := types.MustNewMoney("4.95")
 
-		total := ComputeTotalAmount(shares, price, commission)
+		total := ComputeTotalAmount(BuySide, shares, price, commission)
 		if total.String() != "1854.95" {
 			t.Errorf("Expected total '1854.95', got %q", total.String())
 		}
@@ -114,7 +117,7 @@ func TestComputeTotalAmount(t *testing.T) {
 		shares := types.MustNewQuantity("2.5")
 		price := types.MustNewMoney("100")
 
-		total := ComputeTotalAmount(shares, price, types.ZeroMoney)
+		total := ComputeTotalAmount(BuySide, shares, price, types.ZeroMoney)
 		if total.String() != "250" {
 			t.Errorf("Expected total '250', got %q", total.String())
 		}
@@ -124,7 +127,7 @@ func TestComputeTotalAmount(t *testing.T) {
 		shares := types.MustNewQuantity("0")
 		price := types.MustNewMoney("185")
 
-		total := ComputeTotalAmount(shares, price, types.ZeroMoney)
+		total := ComputeTotalAmount(BuySide, shares, price, types.ZeroMoney)
 		if !total.IsZero() {
 			t.Errorf("Expected zero total, got %q", total.String())
 		}
@@ -136,7 +139,7 @@ func TestComputeTotalAmount(t *testing.T) {
 		price := types.MustNewMoney("9.99")
 		commission := types.MustNewMoney("0.01")
 
-		total := ComputeTotalAmount(shares, price, commission)
+		total := ComputeTotalAmount(BuySide, shares, price, commission)
 		if total.String() != "10" {
 			t.Errorf("Expected total '10', got %q", total.String())
 		}
@@ -152,7 +155,7 @@ func TestSmartCompute(t *testing.T) {
 		shares := types.MustNewQuantity("10")
 		total := types.MustNewMoney("1850")
 
-		result, err := SmartCompute(shares, &total, nil, types.ZeroMoney)
+		result, err := SmartCompute(BuySide, shares, &total, nil, types.ZeroMoney)
 		if err != nil {
 			t.Fatalf("SmartCompute() error = %v", err)
 		}
@@ -168,7 +171,7 @@ func TestSmartCompute(t *testing.T) {
 		shares := types.MustNewQuantity("10")
 		price := types.MustNewMoney("185")
 
-		result, err := SmartCompute(shares, nil, &price, types.ZeroMoney)
+		result, err := SmartCompute(BuySide, shares, nil, &price, types.ZeroMoney)
 		if err != nil {
 			t.Fatalf("SmartCompute() error = %v", err)
 		}
@@ -185,7 +188,7 @@ func TestSmartCompute(t *testing.T) {
 		total := types.MustNewMoney("1850")
 		commission := types.MustNewMoney("50")
 
-		result, err := SmartCompute(shares, &total, nil, commission)
+		result, err := SmartCompute(BuySide, shares, &total, nil, commission)
 		if err != nil {
 			t.Fatalf("SmartCompute() error = %v", err)
 		}
@@ -203,7 +206,7 @@ func TestSmartCompute(t *testing.T) {
 		price := types.MustNewMoney("185")
 		commission := types.MustNewMoney("4.95")
 
-		result, err := SmartCompute(shares, nil, &price, commission)
+		result, err := SmartCompute(BuySide, shares, nil, &price, commission)
 		if err != nil {
 			t.Fatalf("SmartCompute() error = %v", err)
 		}
@@ -221,7 +224,7 @@ func TestSmartCompute(t *testing.T) {
 		total := types.MustNewMoney("1850")
 		price := types.MustNewMoney("999") // should be overridden
 
-		result, err := SmartCompute(shares, &total, &price, types.ZeroMoney)
+		result, err := SmartCompute(BuySide, shares, &total, &price, types.ZeroMoney)
 		if err != nil {
 			t.Fatalf("SmartCompute() error = %v", err)
 		}
@@ -237,7 +240,7 @@ func TestSmartCompute(t *testing.T) {
 	t.Run("neither total nor price returns error", func(t *testing.T) {
 		shares := types.MustNewQuantity("10")
 
-		_, err := SmartCompute(shares, nil, nil, types.ZeroMoney)
+		_, err := SmartCompute(BuySide, shares, nil, nil, types.ZeroMoney)
 		if err == nil {
 			t.Fatal("Expected error when neither total nor price is given")
 		}
@@ -247,7 +250,7 @@ func TestSmartCompute(t *testing.T) {
 		shares := types.MustNewQuantity("0")
 		total := types.MustNewMoney("1000")
 
-		_, err := SmartCompute(shares, &total, nil, types.ZeroMoney)
+		_, err := SmartCompute(BuySide, shares, &total, nil, types.ZeroMoney)
 		if err == nil {
 			t.Fatal("Expected error for zero shares")
 		}
@@ -257,9 +260,119 @@ func TestSmartCompute(t *testing.T) {
 		shares := types.MustNewQuantity("-5")
 		total := types.MustNewMoney("1000")
 
-		_, err := SmartCompute(shares, &total, nil, types.ZeroMoney)
+		_, err := SmartCompute(BuySide, shares, &total, nil, types.ZeroMoney)
 		if err == nil {
 			t.Fatal("Expected error for negative shares")
 		}
 	})
+}
+
+// =============================================================================
+// CRIT-07: a sell's commission comes out of its proceeds
+// =============================================================================
+
+func TestSmartCompute_SellSide(t *testing.T) {
+	shares := types.MustNewQuantity("10")
+	commission := types.MustNewMoney("10")
+	cases := []struct {
+		name         string
+		total, price *types.Money
+		wantTotal    string
+		wantPrice    string
+	}{
+		// 10 × 150 − 10
+		{"price given: total is net proceeds", nil, moneyPtr("150"), "1490", "150"},
+		// (1490 + 10) / 10
+		{"net proceeds given: price adds the commission back", moneyPtr("1490"), nil, "1490", "150"},
+		{"both given: total takes precedence", moneyPtr("1490"), moneyPtr("999"), "1490", "150"},
+		// (5 + 10) / 10: net proceeds below the commission are valid.
+		{"net proceeds below commission", moneyPtr("5"), nil, "5", "1.5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := SmartCompute(SellSide, shares, tc.total, tc.price, commission)
+			if err != nil {
+				t.Fatalf("SmartCompute() error = %v", err)
+			}
+			assertMoney(t, "total", got.TotalAmount, tc.wantTotal)
+			assertMoney(t, "price per share", got.PricePerShare, tc.wantPrice)
+		})
+	}
+
+	t.Run("commission at or above gross proceeds is refused", func(t *testing.T) {
+		for _, price := range []string{"1", "0.5", "0"} {
+			if _, err := SmartCompute(SellSide, shares, nil, moneyPtr(price), commission); err == nil {
+				t.Errorf("SmartCompute(10 @ %s, commission 10) succeeded, want an error", price)
+			}
+		}
+	})
+
+	t.Run("buy side keeps adding the commission", func(t *testing.T) {
+		got, err := SmartCompute(BuySide, shares, nil, moneyPtr("150"), commission)
+		if err != nil {
+			t.Fatalf("SmartCompute() error = %v", err)
+		}
+		assertMoney(t, "total", got.TotalAmount, "1510")
+	})
+}
+
+// TestSmartCompute_Property checks SmartCompute on random trades: given a
+// price, a buy's total is shares × price + commission and a sell's total is
+// shares × price − commission, so the two differ by twice the commission; and
+// SmartCompute given that total gets the price back.
+func TestSmartCompute_Property(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 0x736d617274))
+	for i := range 2000 {
+		shares := alpacadecimal.New(1+rng.Int64N(100_000_000), -int32(rng.IntN(5)))
+		price := alpacadecimal.New(1+rng.Int64N(10_000_000), -4)
+		gross := shares.Mul(price)
+		commission := alpacadecimal.Zero
+		if rng.IntN(4) > 0 {
+			commission = alpacadecimal.New(rng.Int64N(5000), -2)
+		}
+		qty := types.MustNewQuantity(shares.String())
+		pps := types.NewMoneyFromDecimal(price)
+		comm := types.NewMoneyFromDecimal(commission)
+		trade := fmt.Sprintf("trade %d: %s @ %s, commission %s", i, shares, price, commission)
+
+		buy, err := SmartCompute(BuySide, qty, nil, &pps, comm)
+		if err != nil {
+			t.Fatalf("%s: buy SmartCompute() error = %v", trade, err)
+		}
+		if want := gross.Add(commission); !buy.TotalAmount.Decimal().Equal(want) {
+			t.Fatalf("%s: buy total = %s, want %s", trade, buy.TotalAmount, want)
+		}
+
+		sell, err := SmartCompute(SellSide, qty, nil, &pps, comm)
+		if commission.GreaterThanOrEqual(gross) && commission.IsPositive() {
+			if err == nil {
+				t.Fatalf("%s: sell with commission ≥ gross %s succeeded, want an error", trade, gross)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: sell SmartCompute() error = %v", trade, err)
+		}
+		if want := gross.Sub(commission); !sell.TotalAmount.Decimal().Equal(want) {
+			t.Fatalf("%s: sell total = %s, want %s", trade, sell.TotalAmount, want)
+		}
+		if diff := buy.TotalAmount.Sub(sell.TotalAmount).Decimal(); !diff.Equal(commission.Mul(alpacadecimal.NewFromInt(2))) {
+			t.Fatalf("%s: buy total − sell total = %s, want twice the commission", trade, diff)
+		}
+
+		for _, tc := range []struct {
+			side TradeSide
+			res  *SmartComputeResult
+		}{{BuySide, buy}, {SellSide, sell}} {
+			total := tc.res.TotalAmount
+			back, err := SmartCompute(tc.side, qty, &total, nil, comm)
+			if err != nil {
+				t.Fatalf("%s: side %d SmartCompute(total %s) error = %v", trade, tc.side, total, err)
+			}
+			// The price is a quotient, so allow for its last decimal places.
+			if diff := back.PricePerShare.Decimal().Sub(price).Abs(); diff.GreaterThan(alpacadecimal.New(1, -8)) {
+				t.Fatalf("%s: side %d price from total %s = %s, want %s", trade, tc.side, total, back.PricePerShare, price)
+			}
+		}
+	}
 }

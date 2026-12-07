@@ -61,7 +61,7 @@ func (s *Service) buy(
 	}
 
 	// Smart compute missing fields
-	computed, err := SmartCompute(shares, totalAmount, pricePerShare, commission)
+	computed, err := SmartCompute(BuySide, shares, totalAmount, pricePerShare, commission)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute buy fields: %w", err)
 	}
@@ -167,7 +167,7 @@ func (s *Service) sell(
 	}
 
 	// Smart compute missing fields
-	computed, err := SmartCompute(shares, totalAmount, pricePerShare, commission)
+	computed, err := SmartCompute(SellSide, shares, totalAmount, pricePerShare, commission)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute sell fields: %w", err)
 	}

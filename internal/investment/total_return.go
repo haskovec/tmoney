@@ -60,12 +60,28 @@ func (s *ValuationService) sumInterestForAccount(accountID types.ID) (types.Mone
 	return total, nil
 }
 
+// tradeFee returns the fees that a transaction on a security paid, as a
+// positive magnitude: the commission of a buy, sell or reinvest_dividend, and
+// for a fee_liquidation the value of the shares it sold, which is the fee
+// (total_amount) plus the commission that came out of the proceeds. Other
+// types pay no fee on a security.
+func tradeFee(txn *Transaction) types.Money {
+	commission := types.ZeroMoney
+	if txn.Commission.Valid {
+		commission = txn.Commission.Money
+	}
+	switch txn.Type {
+	case TransactionTypeBuy, TransactionTypeSell, TransactionTypeReinvestDividend:
+		return commission
+	case TransactionTypeFeeLiquidation:
+		return txn.TotalAmount.Add(commission)
+	}
+	return types.ZeroMoney
+}
+
 // sumFeesForSecurity returns the total fees paid for the given
-// (account, security) pair, as a positive magnitude. Fees include
-// commissions on buy, sell, and reinvest_dividend transactions, plus
-// the full total_amount of any fee_liquidation transactions (the
-// whole transaction is the fee paid in shares). Account-level `fee`
-// transactions (no security_id) are summed separately by
+// (account, security) pair, as a positive magnitude: the sum of tradeFee.
+// Account-level `fee` transactions (no security_id) are summed separately by
 // sumFeesForAccount.
 func (s *ValuationService) sumFeesForSecurity(accountID, securityID types.ID) (types.Money, error) {
 	filter := TransactionFilter{
@@ -79,14 +95,7 @@ func (s *ValuationService) sumFeesForSecurity(accountID, securityID types.ID) (t
 
 	total := types.ZeroMoney
 	for _, txn := range txns {
-		switch txn.Type {
-		case TransactionTypeBuy, TransactionTypeSell, TransactionTypeReinvestDividend:
-			if txn.Commission.Valid {
-				total = total.Add(txn.Commission.Money)
-			}
-		case TransactionTypeFeeLiquidation:
-			total = total.Add(txn.TotalAmount)
-		}
+		total = total.Add(tradeFee(txn))
 	}
 	return total, nil
 }
@@ -95,8 +104,8 @@ func (s *ValuationService) sumFeesForSecurity(accountID, securityID types.ID) (t
 // pair in a lot-tracking account. It walks the `transaction_lots` junction
 // table for every `sell` and `fee_liquidation` transaction on the security
 // and sums (txn.price_per_share − lot.cost_per_share) × junction.shares.
-// `txn.price_per_share` is already net of commission per ComputePricePerShare;
-// commission is counted separately as a fee, not subtracted twice here.
+// `txn.price_per_share` is the execution price, before the commission (see
+// SmartCompute); the commission is counted once, as a fee (tradeFee).
 func (s *ValuationService) realizedGainLotTracked(accountID, securityID types.ID) (types.Money, error) {
 	filter := TransactionFilter{
 		SecurityID: &securityID,
@@ -397,16 +406,12 @@ func (s *ValuationService) sumFeesForAccount(accountID types.ID) (types.Money, e
 	total := types.ZeroMoney
 	for _, txn := range txns {
 		switch txn.Type {
-		case TransactionTypeBuy, TransactionTypeSell, TransactionTypeReinvestDividend:
-			if txn.Commission.Valid {
-				total = total.Add(txn.Commission.Money)
-			}
-		case TransactionTypeFeeLiquidation:
-			total = total.Add(txn.TotalAmount)
 		case TransactionTypeFee:
 			// `Fee` transactions store `total_amount` as a negative cash
 			// debit; take the magnitude so it adds to the fee total.
 			total = total.Add(txn.TotalAmount.Abs())
+		default:
+			total = total.Add(tradeFee(txn))
 		}
 	}
 	return total, nil

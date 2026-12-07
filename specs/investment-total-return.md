@@ -116,10 +116,11 @@ realized_gain += Σ over junction rows of:
     (txn.price_per_share − lot.cost_per_share) × junction.shares
 ```
 
-`txn.price_per_share` is already net of commission per
-`ComputePricePerShare` (`internal/investment/computation.go:13`). Commission
-itself is treated as a fee on the security, **not** netted into realized
-gain a second time — see Component 5.
+`txn.price_per_share` is the execution price, before the commission
+(`SmartCompute` in `internal/investment/computation.go`): a buy pays
+shares × price + commission, and a sell gets shares × price − commission.
+Commission itself is treated as a fee on the security, **not** netted into
+realized gain — see Component 5.
 
 **Non-lot-tracking accounts** — replayed from the ledger using the existing
 `replayPosition` machinery (`internal/investment/rebuild.go:77`). The
@@ -177,7 +178,8 @@ interest_received = Σ txn.total_amount
 fees_paid[secID] = Σ (buy.commission)
                  + Σ (sell.commission)
                  + Σ (reinvest_dividend.commission)
-                 + Σ (fee_liquidation.total_amount)   -- whole txn is a fee paid in shares
+                 + Σ (fee_liquidation.total_amount    -- whole txn is a fee paid in shares
+                      + fee_liquidation.commission)
     where security_id = secID
 
 fees_paid[account] = Σ fees_paid[secID]
@@ -191,8 +193,9 @@ fee here closes that gap so total return reflects every dollar that left
 the trade.
 
 `fee_liquidation` (a fee paid by selling shares) has two independent
-effects on total return. Its full `total_amount` is counted as a fee here
-(Component 5). Separately, it is a **disposition**: the shares leave the
+effects on total return. Its full `total_amount` is counted as a fee here,
+with its commission (Component 5): the commission comes out of the
+proceeds, so the two together are the value of the shares sold. Separately, it is a **disposition**: the shares leave the
 position at their market price, so it realizes gain against cost basis
 just like a sell — see Component 2. These are different dollars (the fee
 is what you spent; the realized gain is the appreciation on the shares

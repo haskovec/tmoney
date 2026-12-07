@@ -1177,11 +1177,15 @@ tmoney -f personal.tdb investment sell --account Brokerage --ticker AAPL \
 ```
 
 `investment sell` requires `--account`, `--ticker`, and `--shares`.
-Supply either `--amount` (total proceeds), `--price-per-share`, or both.
-Commission defaults to `0`; date defaults to today. For lot-tracked
-accounts, pass `--lot <id>` to allocate the sell against a specific
-open lot. On an account that does not track lots, the account must
-hold the shares on the sell date, not only today. A back-dated sell is
+Supply either `--amount` (the proceeds after the commission),
+`--price-per-share`, or both. The commission comes out of the proceeds:
+the cash credited is the shares times the price, less the commission, so
+`--shares 5 --amount 800 --commission 10` is a price of $162. With
+`--price-per-share`, the commission must be less than the shares times
+the price. Commission defaults to `0`; date defaults to today. For
+lot-tracked accounts, pass `--lot <id>` to allocate the sell against a
+specific open lot. On an account that does not track lots, the account
+must hold the shares on the sell date, not only today. A back-dated sell is
 refused if a later sell or fee liquidation would then be short of
 shares. A back-dated buy, reinvest, sell or fee liquidation changes the
 average cost that the later rows use, and tmoney recalculates the
@@ -1300,11 +1304,13 @@ security** rather than debiting cash — the model some retirement plans
 share count drops and the dollar amount is booked as a fee, with **no net
 cash effect**. It requires `--account`, `--ticker`, and `--shares`, plus
 either `--amount` (the fee total) or `--price-per-share` (the third value
-is derived). Commission defaults to `0`; date defaults to today. On a
-lot-tracked account the shares are drawn FIFO (oldest lot first) by
-default; pass `--lot <id>` to allocate against a specific open lot
-instead. In the TUI, choose **Fee via Liquidation** from the investment
-register's `n` transaction-type selector.
+is derived). A commission comes out of the proceeds, so the fee total is
+the shares times the price, less the commission, and the fees paid are
+the fee total plus the commission. Commission defaults to `0`; date
+defaults to today. On a lot-tracked account the shares are drawn FIFO
+(oldest lot first) by default; pass `--lot <id>` to allocate against a
+specific open lot instead. In the TUI, choose **Fee via Liquidation**
+from the investment register's `n` transaction-type selector.
 
 ```bash
 # Deposit cash into an investment account (cash credited; share count unchanged)
