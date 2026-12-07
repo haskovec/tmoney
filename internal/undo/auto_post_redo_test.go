@@ -20,13 +20,13 @@ import (
 // shape the engine posts, then undoes and redoes the auto-post through a
 // Manager a random number of times. After each undo, the ledger and the
 // schedules must be as they were before the auto-post; after each redo, as the
-// auto-post left them, with each posted regular row under its own ID. A last
-// undo shows that the redos do not leave the stack stuck.
+// auto-post left them, each row under its own row ID. A last undo shows that
+// the redos do not leave the stack stuck.
 //
 // The shapes: a plain row whose payee has a default category (which the
 // auto-post does not give the row), a categorized row, a split with a
-// categorized line and a transfer line, and transfers bank↔bank, bank→investment
-// and investment↔investment.
+// categorized line and a transfer line to a bank or an investment account, and
+// transfers bank↔bank, bank→investment and investment↔investment.
 func TestAutoPostCommand_UndoRedo_Property(t *testing.T) {
 	seeds := uint64(10)
 	if testing.Short() {
@@ -82,7 +82,7 @@ func randomAutoPostSchedule(rng *rand.Rand, f autoPostFixture) *scheduled.Transa
 	amount := randomOutflow(rng)
 
 	var st *scheduled.Transaction
-	switch rng.IntN(6) {
+	switch rng.IntN(7) {
 	case 0:
 		st = scheduled.NewTransactionWithAmount(f.checking, freq, start, amount)
 		st.SetPayee(f.market)
@@ -98,9 +98,16 @@ func randomAutoPostSchedule(rng *rand.Rand, f autoPostFixture) *scheduled.Transa
 			scheduled.NewTransferSplit(st.ID, f.savings, line),
 		}
 	case 3:
+		line := randomOutflow(rng)
+		st = scheduled.NewTransactionWithAmount(f.checking, freq, start, amount.Add(line))
+		st.Splits = scheduled.SplitCollection{
+			scheduled.NewCategorizedSplit(st.ID, f.groceries, amount),
+			scheduled.NewTransferSplit(st.ID, f.brokerage, line),
+		}
+	case 4:
 		st = scheduled.NewTransactionWithAmount(f.checking, freq, start, amount)
 		st.SetTransfer(f.savings)
-	case 4:
+	case 5:
 		st = scheduled.NewTransactionWithAmount(f.checking, freq, start, amount)
 		st.SetTransfer(f.brokerage)
 	default:
@@ -133,17 +140,6 @@ func runAutoPostUndoRedo(t *testing.T, seed uint64) {
 	}
 	after := autoPostState(t, env.database)
 
-	// The regular rows that a later command can name by ID. Transfer legs and
-	// the counterparts of transfer lines come back under their transfer_id.
-	var rowIDs []types.ID
-	for _, r := range summary.Results {
-		if len(r.TransferIDs) == 0 {
-			for _, txn := range r.Transactions {
-				rowIDs = append(rowIDs, txn.ID)
-			}
-		}
-	}
-
 	mgr := undo.NewManager()
 	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
 
@@ -157,11 +153,6 @@ func runAutoPostUndoRedo(t *testing.T, seed uint64) {
 			t.Fatalf("cycle %d: Redo() error = %v", cycle, err)
 		}
 		assertAutoPostState(t, env.database, after, fmt.Sprintf("cycle %d, after redo", cycle))
-		for _, id := range rowIDs {
-			if _, err := env.txnSvc.GetByID(id); err != nil {
-				t.Fatalf("cycle %d: posted row %s is not back under its own ID: %v", cycle, id, err)
-			}
-		}
 	}
 
 	if _, err := mgr.Undo(); err != nil {
@@ -325,27 +316,22 @@ func TestAutoPostCommand_RedoWritesStoredAmounts(t *testing.T) {
 }
 
 // autoPostState returns the rows of every table that an auto-post writes, as
-// text. The row IDs and timestamps of ledger rows are left out: a transfer leg
-// and the counterpart of a transfer line come back under their transfer_id
-// with a new row ID. The tests check the IDs of posted regular rows apart.
-// Schedules keep their IDs; their updated_at changes with each write.
+// text, row IDs included. The timestamps are left out: a re-created transfer
+// leg or transfer-line counterpart is a new insert, and each schedule write
+// sets updated_at.
 func autoPostState(t *testing.T, database *db.DB) string {
 	t.Helper()
-	ledger := []string{"id", "created_at", "updated_at"}
 	stamps := []string{"created_at", "updated_at"}
 	var b strings.Builder
-	for _, table := range []struct {
-		name string
-		skip []string
-	}{
-		{"transactions", ledger},
-		{"transaction_splits", ledger},
-		{"investment_transactions", ledger},
-		{"scheduled_transactions", stamps},
-		{"scheduled_split_items", stamps},
+	for _, table := range []string{
+		"transactions",
+		"transaction_splits",
+		"investment_transactions",
+		"scheduled_transactions",
+		"scheduled_split_items",
 	} {
-		fmt.Fprintf(&b, "%s:\n", table.name)
-		for _, row := range tableRows(t, database, table.name, table.skip) {
+		fmt.Fprintf(&b, "%s:\n", table)
+		for _, row := range tableRows(t, database, table, stamps) {
 			fmt.Fprintf(&b, "  %s\n", row)
 		}
 	}
@@ -403,5 +389,102 @@ func setTransactionStatus(t *testing.T, database *db.DB, id types.ID, status tra
 		`UPDATE transactions SET status = ? WHERE id = CAST(? AS UUID)`, string(status), id.String(),
 	); err != nil {
 		t.Fatalf("set status of %s: %v", id, err)
+	}
+}
+
+// TestAutoPostCommand_RedoKeepsRowsForLaterCommands: a command above the
+// auto-post on the stack can name a row that the auto-post wrote. A cleared
+// toggle names one leg of a transfer, and an edit of a split's transfer line in
+// the target register names the line's counterpart. After two undos and two
+// redos, that command must find its row again. The redo of the auto-post used
+// to write the leg and the counterpart under new row IDs, so the second redo
+// failed and stayed stuck on the redo stack.
+func TestAutoPostCommand_RedoKeepsRowsForLaterCommands(t *testing.T) {
+	t.Run("transfer leg status", func(t *testing.T) {
+		env := createScheduledTestEnv(t)
+		checking := createTestAccount(t, env.accountRepo, "Checking")
+		savings := createTestAccountOfType(t, env.accountRepo, "Savings", account.TypeSavings)
+		st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-75.00"))
+		st.SetTransfer(savings.ID)
+		mgr, summary := autoPostOne(t, env, st)
+		leg := summary.Results[0].Transactions[0].ID
+
+		if err := mgr.Execute(undo.NewSetTransferLegStatusCommand(env.transferSvc, leg, transaction.StatusCleared)); err != nil {
+			t.Fatalf("clear the leg: %v", err)
+		}
+		undoTwiceRedoTwice(t, mgr)
+
+		got, err := env.txnSvc.GetByID(leg)
+		if err != nil {
+			t.Fatalf("GetByID(leg) after the redos: %v", err)
+		}
+		if got.Status != transaction.StatusCleared {
+			t.Errorf("leg status after the redos = %s, want %s", got.Status, transaction.StatusCleared)
+		}
+	})
+
+	t.Run("transfer line counterpart edit", func(t *testing.T) {
+		env := createScheduledTestEnv(t)
+		checking := createTestAccount(t, env.accountRepo, "Checking")
+		savings := createTestAccountOfType(t, env.accountRepo, "Savings", account.TypeSavings)
+		groceries := createTestCategory(t, env.categoryRepo, "Groceries")
+		st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-150.00"))
+		st.Splits = scheduled.SplitCollection{
+			scheduled.NewCategorizedSplit(st.ID, groceries.ID, types.MustNewMoney("-50.00")),
+			scheduled.NewTransferSplit(st.ID, savings.ID, types.MustNewMoney("-100.00")),
+		}
+		mgr, _ := autoPostOne(t, env, st)
+		rows, err := env.txnSvc.ListByAccount(savings.ID)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("savings rows = %d, error %v; want the one counterpart", len(rows), err)
+		}
+		edited := *rows[0]
+		edited.SetMemo("rent share")
+
+		if err := mgr.Execute(undo.NewEditTransactionCommand(env.txnSvc, &edited)); err != nil {
+			t.Fatalf("edit the counterpart: %v", err)
+		}
+		undoTwiceRedoTwice(t, mgr)
+
+		got, err := env.txnSvc.GetByID(edited.ID)
+		if err != nil {
+			t.Fatalf("GetByID(counterpart) after the redos: %v", err)
+		}
+		if got.Memo.String != "rent share" {
+			t.Errorf("counterpart memo after the redos = %q, want %q", got.Memo.String, "rent share")
+		}
+	})
+}
+
+// autoPostOne creates st as an auto-post schedule, auto-posts it, and returns a
+// Manager with the auto-post on its undo stack.
+func autoPostOne(t *testing.T, env *scheduledTestEnv, st *scheduled.Transaction) (*undo.Manager, *scheduled.AutoPostSummary) {
+	t.Helper()
+	st.SetAutoPost(true)
+	if err := env.scheduledSvc.Create(st); err != nil {
+		t.Fatalf("Create() schedule: %v", err)
+	}
+	summary, err := env.scheduledSvc.AutoPost()
+	if err != nil || summary.PostedCount != 1 {
+		t.Fatalf("AutoPost() posted %d, error %v; want 1", summary.PostedCount, err)
+	}
+	mgr := undo.NewManager()
+	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
+	return mgr, summary
+}
+
+// undoTwiceRedoTwice undoes the last command and the auto-post under it, then
+// redoes both.
+func undoTwiceRedoTwice(t *testing.T, mgr *undo.Manager) {
+	t.Helper()
+	for i := range 2 {
+		if _, err := mgr.Undo(); err != nil {
+			t.Fatalf("Undo() %d: %v", i+1, err)
+		}
+	}
+	for i := range 2 {
+		if _, err := mgr.Redo(); err != nil {
+			t.Fatalf("Redo() %d: %v", i+1, err)
+		}
 	}
 }

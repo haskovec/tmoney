@@ -59,7 +59,7 @@ func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
 	// Roll the outer transaction back deliberately.
 	err := database.WithTx(func(tx db.Queryer) error {
 		id, cerr := cp.CreateCounterpart(tx, brokerage.ID, checking.ID,
-			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "401k line", transferID)
+			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "401k line", transferID, types.NilID)
 		if cerr != nil {
 			return cerr
 		}
@@ -104,7 +104,7 @@ func TestCounterpart_FaultLeavesNoPartialState(t *testing.T) {
 	err := database.WithTx(func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failOn: 1}
 		_, cerr := cp.CreateCounterpart(fw, brokerage.ID, checking.ID,
-			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", transferID)
+			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", transferID, types.NilID)
 		return cerr
 	})
 	if err == nil {
@@ -131,7 +131,7 @@ func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
 	var rowID types.ID
 	if err := database.WithTx(func(tx db.Queryer) error {
 		id, cerr := cp.CreateCounterpart(tx, brokerage.ID, checking.ID,
-			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", transferID)
+			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", transferID, types.NilID)
 		rowID = id
 		return cerr
 	}); err != nil {

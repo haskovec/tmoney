@@ -54,6 +54,9 @@ func (s *CounterpartService) InTx(tx db.Queryer) *CounterpartService {
 // transfer-LINE split (e.g. a paycheck → 401k contribution line) whose target is
 // an investment account. Satisfies transaction.InvestmentCounterpartPort.
 //
+// rowID is the ID of the new row; zero mints one. A redo of a deleted split
+// transaction passes the counterpart's old ID, so the row comes back as itself.
+//
 // Every write runs on q, the caller's transaction, so the counterpart commits
 // with the split row that owns it. Reads go through the bound copy too: an
 // unbound read would miss the caller's own uncommitted writes.
@@ -64,6 +67,7 @@ func (s *CounterpartService) CreateCounterpart(
 	amount types.Money,
 	memo string,
 	transferID types.ID,
+	rowID types.ID,
 ) (types.ID, error) {
 	b := s.InTx(q)
 	if err := requireOpenInvestmentAccount(b.accountRepo, invAcctID); err != nil {
@@ -71,6 +75,9 @@ func (s *CounterpartService) CreateCounterpart(
 	}
 
 	txn := NewTransaction(invAcctID, date, TransactionTypeTransferCash, amount)
+	if !rowID.IsNil() {
+		txn.ID = rowID
+	}
 	txn.SetTransfer(transferID, otherAcctID)
 	if memo != "" {
 		txn.SetMemo(memo)

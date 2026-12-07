@@ -26,8 +26,10 @@ import (
 // from the loan's live balance, so a second post can write other amounts than
 // the first (specs/loan-wizard.md, "Undo/redo determinism"). Undo therefore
 // keeps a copy of each row it deletes and of each schedule it rewinds, and Redo
-// writes those copies back. A regular row keeps its ID and a transfer its
-// transfer_id, so a command above this one on the stack still finds them.
+// writes those copies back. Every row comes back under its own row ID — a
+// regular row, a transfer leg, the counterpart of a transfer line — and a
+// transfer under its own transfer_id, so a command above this one on the stack
+// that names one of them still finds it.
 //
 // Execute used to be a no-op. A redo then wrote nothing but put the command back
 // on the undo stack, and the next undo failed on rows that were already gone,
@@ -69,9 +71,12 @@ type autoPostedOccurrence struct {
 	// transfer lines.
 	txnID types.ID
 
-	transfer transfer.Spec
+	transfer *transfer.Transfer
 	txn      *transaction.Transaction
 	splits   []*transaction.Split
+	// counterparts is the row ID of each transfer line's counterpart, by the
+	// line's transfer_id.
+	counterparts map[types.ID]types.ID
 }
 
 // NewAutoPostCommand creates a command representing an already-completed
@@ -244,7 +249,7 @@ func (b autoPostServices) deleteOccurrence(post autoPostedOccurrence) (autoPoste
 		if err != nil {
 			return post, fmt.Errorf("failed to delete auto-posted transfer: %w", err)
 		}
-		post.transfer = specOf(res.Before)
+		post.transfer = res.Before
 		return post, nil
 	}
 
@@ -256,10 +261,14 @@ func (b autoPostServices) deleteOccurrence(post autoPostedOccurrence) (autoPoste
 	if err != nil {
 		return post, fmt.Errorf("failed to read auto-posted splits: %w", err)
 	}
+	counterparts, err := b.txns.TransferLineCounterparts(splits)
+	if err != nil {
+		return post, fmt.Errorf("failed to read auto-posted counterparts: %w", err)
+	}
 	if err := b.txns.Delete(post.txnID); err != nil {
 		return post, fmt.Errorf("failed to delete auto-posted transaction: %w", err)
 	}
-	post.txn, post.splits = txn, splits
+	post.txn, post.splits, post.counterparts = txn, splits, counterparts
 	return post, nil
 }
 
@@ -270,18 +279,16 @@ func (b autoPostServices) recreateOccurrence(post autoPostedOccurrence) error {
 		if b.transfers == nil {
 			return errors.New("cannot redo an auto-posted transfer: no transfer service")
 		}
-		if _, err := b.transfers.Recreate(post.transferID, post.transfer); err != nil {
+		if _, err := b.transfers.Recreate(post.transfer); err != nil {
 			return fmt.Errorf("failed to re-create auto-posted transfer: %w", err)
 		}
 		return nil
 	}
 
-	// CreateWithSplits also for a row with no splits: Create gives an
+	// RecreateWithSplits also for a row with no splits: Create gives an
 	// uncategorized row its payee's default category, which the auto-post did
-	// not, so the row would come back changed. CreateWithSplits writes the row
-	// as it was, and re-creates the counterpart of each transfer line under the
-	// line's own transfer_id.
-	if err := b.txns.CreateWithSplits(post.txn, post.splits); err != nil {
+	// not, so the row would come back changed.
+	if err := b.txns.RecreateWithSplits(post.txn, post.splits, post.counterparts); err != nil {
 		return fmt.Errorf("failed to re-create auto-posted transaction: %w", err)
 	}
 	return nil

@@ -46,8 +46,9 @@ import (
 type InvestmentCounterpartPort interface {
 	// CreateCounterpart mints the investment-side row on q. amount carries the
 	// sign in the destination frame (positive = cash arriving, negative = cash
-	// leaving); the caller provides the shared transferID. Returns the new row's
-	// ID.
+	// leaving); the caller provides the shared transferID. rowID is the ID of
+	// the new row, and zero mints one: a redo passes the ID of the row that its
+	// undo deleted. Returns the new row's ID.
 	CreateCounterpart(
 		q db.Queryer,
 		invAcctID, otherAcctID types.ID,
@@ -55,6 +56,7 @@ type InvestmentCounterpartPort interface {
 		amount types.Money,
 		memo string,
 		transferID types.ID,
+		rowID types.ID,
 	) (types.ID, error)
 
 	// FindCounterpart returns the investment row linked to transferID.

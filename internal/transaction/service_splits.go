@@ -24,6 +24,24 @@ import (
 // single-line transaction in the target account with the inverted amount
 // and matching transfer_id.
 func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) error {
+	return s.createWithSplits(transaction, splits, nil)
+}
+
+// RecreateWithSplits re-creates a deleted transaction and its splits, with the
+// checks of CreateWithSplits. The counterpart of each transfer line gets back
+// the row ID that counterparts gives for the line's transfer_id (from
+// TransferLineCounterparts before the delete), so that a later command that
+// names the counterpart still finds it. A line with no entry gets a new row.
+//
+// Unlike Create, it does not give an uncategorized row its payee's default
+// category: a redo must write the row as it was.
+func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID) error {
+	return s.createWithSplits(transaction, splits, counterparts)
+}
+
+// createWithSplits is CreateWithSplits; counterparts names the row IDs of
+// transfer-line counterparts by transfer_id, and nil mints them all.
+func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID) error {
 	if err := s.validateTransaction(transaction); err != nil {
 		return err
 	}
@@ -65,7 +83,8 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 				continue
 			}
 
-			if err := b.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split); err != nil {
+			rowID := counterparts[split.TransferID.ID]
+			if err := b.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split, rowID); err != nil {
 				return err
 			}
 		}
@@ -178,7 +197,7 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 
 		// Mint counterparts for the added transfer lines.
 		for _, split := range plan.addedSplits {
-			if err := b.createTransferLineCounterpart(txn.AccountID, txn.Date, split); err != nil {
+			if err := b.createTransferLineCounterpart(txn.AccountID, txn.Date, split, types.NilID); err != nil {
 				return err
 			}
 		}

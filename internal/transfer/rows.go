@@ -21,6 +21,9 @@ type legPlan struct {
 	categoryID types.NullableID
 	status     transaction.Status
 	date       types.Date
+	// rowID is the ID of the row to write; zero mints a new one. Recreate sets
+	// it, so that a re-created leg is the row that was deleted.
+	rowID types.ID
 }
 
 // planLegs is where the four-way graph used to be.
@@ -81,6 +84,9 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 			return LegRef{}, err
 		}
 		row := investment.NewTransaction(p.accountID, p.date, investment.TransactionTypeTransferCash, p.amount)
+		if !p.rowID.IsNil() {
+			row.ID = p.rowID
+		}
 		row.SetTransfer(transferID, p.other)
 		row.Status = status
 		if p.memo != "" {
@@ -96,6 +102,9 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 
 	default:
 		row := transaction.NewTransaction(p.accountID, p.date, p.amount)
+		if !p.rowID.IsNil() {
+			row.ID = p.rowID
+		}
 		row.SetTransfer(transferID, p.other)
 		row.Status = p.status
 		if p.memo != "" {
