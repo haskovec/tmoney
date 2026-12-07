@@ -297,9 +297,12 @@ for the design rationale and full implementation plan.
    counterparts are deleted from `investment_transactions` via the
    investment service. (A reconciled paired side blocks the
    cascade.)
-7. Deleting the paired side from its own register reverse-cascades:
-   the parent's transfer-line is removed (same imbalance-blocking
-   rule applies).
+7. Deleting or voiding the paired side from its own register is
+   refused (`SplitLineCounterpartError`, which names the parent):
+   delete or void the parent, or remove the line from its splits.
+   A delete that removed the parent's line left the parent's splits
+   short of its amount, and its undo wrote back the paired side
+   without the line (CRIT-15).
 8. A transfer-line's `transfer_account_id` must not equal the
    parent's `account_id` (no self-transfers).
 9. If either side is reconciled, the cascade is refused — the user
@@ -364,7 +367,7 @@ clears the category on both legs, and inv↔inv edits reject `--category`.
 - Whole-transaction transfer: both sides are deleted as a pair (TUI prompts; CLI's `transfer delete` does not)
 - Multi-line transaction with transfer-lines: cascade delete every paired counter-transaction in target accounts
 - Single transfer-line removed from a parent split: cascade delete its paired counter-transaction; parent retains other lines (may be imbalanced — hard validation blocks the next Save until rebalanced)
-- Paired side deleted from its own (target) register: reverse cascade — remove the corresponding line from the parent split
+- Paired side deleted from its own (target) register: refused (`SplitLineCounterpartError`); delete the parent, or remove the line from its splits
 - Reconciled transaction: warn user (v1.5)
 
 ### Duplicate Transaction

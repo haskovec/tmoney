@@ -136,9 +136,11 @@ func (s *Service) cascadeAmountToParentSplit(parentSplit *Split, newSplitAmount 
 	return nil
 }
 
-// Delete removes a transaction.
-// For transfers, this will delete both sides after confirmation.
-// Void and reconciled transactions cannot be deleted.
+// Delete removes a transaction, with its splits and the counterpart of each of
+// its transfer lines. Void and reconciled transactions cannot be deleted. A leg
+// of a whole transfer is refused with IsTransferError (transfer.Service.Delete
+// removes both legs), and the counterpart of a split's transfer line with
+// SplitLineCounterpartError.
 func (s *Service) Delete(id types.ID) error {
 	txn, err := s.txnRepo.GetByID(id)
 	if err != nil {
@@ -160,29 +162,20 @@ func (s *Service) Delete(id types.ID) error {
 		return err
 	}
 
-	// A transfer-linked row is one of two things, and only one of them belongs
-	// to this service.
+	// A transfer-linked row is not deleted here.
+	//
+	// A leg of a whole-transaction transfer is owned by transfer.Service.
+	// Deleting one leg here would leave the counterpart orphaned whenever it
+	// lives in investment_transactions.
+	//
+	// The counterpart of a transfer line in a multi-line split (e.g. a
+	// paycheck's 401k contribution) is owned by the parent's splits. A delete
+	// here used to remove the row and the parent's line, which left the
+	// parent's splits short of its amount; the undo then wrote back the row but
+	// not the line, so the row had no other side (CRIT-15). Delete the parent,
+	// or remove the line from its splits.
 	if txn.IsTransfer() {
-		// (a) The counterpart of a transfer LINE inside a multi-line split
-		// (e.g. a paycheck's 401k contribution line). The split lifecycle owns
-		// those, so the reverse cascade stays here: remove the parent's
-		// transfer-line split-item, then the paired row.
-		parentSplit, err := s.splitRepo.GetByTransferID(txn.TransferID.ID)
-		if err != nil {
-			return err
-		}
-		if parentSplit != nil {
-			return s.runInTx(func(b *Service) error {
-				return b.deletePairedSideOfMultiLine(txn, parentSplit)
-			})
-		}
-
-		// (b) A leg of a whole-transaction transfer, owned by
-		// transfer.Service. Deleting one leg here would leave the counterpart
-		// orphaned whenever it lives in investment_transactions — which the old
-		// two-leg branch could not even see, since it read the pair through a
-		// repository that assumed both legs were on `transactions`.
-		return &IsTransferError{ID: id.String()}
+		return s.transferRowError(txn)
 	}
 
 	// Cascade to paired counter-transactions of any transfer-typed split-

@@ -12,12 +12,19 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// These tests pin CRIT-10: VoidTransaction on the counterpart of a split's
-// transfer line used to zero and void that row only. The parent's split line
-// still moved the old amount to the counterpart's account, so the pair no
-// longer balanced, and a later edit of the parent wrote an amount back onto
-// the void row. The void is now refused and writes nothing; the parent's void
-// removes the counterpart with its splits.
+// These tests pin CRIT-10 and CRIT-15.
+//
+// CRIT-10: VoidTransaction on the counterpart of a split's transfer line used
+// to zero and void that row only. The parent's split line still moved the old
+// amount to the counterpart's account, so the pair no longer balanced, and a
+// later edit of the parent wrote an amount back onto the void row.
+//
+// CRIT-15: Delete on such a counterpart removed the row and the parent's line,
+// which left the parent's splits short of its amount. The undo of that delete
+// wrote back the row but not the line, so the row had no other side.
+//
+// Both verbs now refuse the counterpart and write nothing; the parent's void or
+// delete removes the counterpart with its splits.
 
 // splitLedgerSnapshot renders every row of the given accounts and every split
 // of the parent, so a test can show that a refused call wrote nothing.
@@ -49,6 +56,19 @@ func splitLedgerSnapshot(t *testing.T, svc *Service, parentID types.ID, accountI
 }
 
 func TestVoidTransaction_SplitLineCounterpart_Refused(t *testing.T) {
+	assertSplitLineCounterpartRefused(t, "VoidTransaction", (*Service).VoidTransaction)
+}
+
+func TestDelete_SplitLineCounterpart_Refused(t *testing.T) {
+	assertSplitLineCounterpartRefused(t, "Delete", (*Service).Delete)
+}
+
+// assertSplitLineCounterpartRefused gives verb the counterpart of a split's
+// transfer line, with the parent open, reconciled, and in a closed account. The
+// verb must refuse with SplitLineCounterpartError, which names the row and the
+// parent, and must write nothing.
+func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Service, types.ID) error) {
+	t.Helper()
 	tests := []struct {
 		name string
 		// prepare puts the parent in the state under test.
@@ -93,10 +113,10 @@ func TestVoidTransaction_SplitLineCounterpart_Refused(t *testing.T) {
 			}
 			before := splitLedgerSnapshot(t, f.svc, f.parentID, parent.AccountID, f.savingsID)
 
-			err = f.svc.VoidTransaction(f.counterpartID)
+			err = verb(f.svc, f.counterpartID)
 			lineErr, ok := errors.AsType[*SplitLineCounterpartError](err)
 			if !ok {
-				t.Fatalf("VoidTransaction(counterpart) error = %T %v, want *SplitLineCounterpartError", err, err)
+				t.Fatalf("%s(counterpart) error = %T %v, want *SplitLineCounterpartError", name, err, err)
 			}
 			if lineErr.ID != f.counterpartID.String() {
 				t.Errorf("error ID = %s, want the counterpart %s", lineErr.ID, f.counterpartID)
@@ -106,7 +126,7 @@ func TestVoidTransaction_SplitLineCounterpart_Refused(t *testing.T) {
 			}
 
 			if after := splitLedgerSnapshot(t, f.svc, f.parentID, parent.AccountID, f.savingsID); after != before {
-				t.Errorf("refused void changed the ledger\nbefore:\n%s\nafter:\n%s", before, after)
+				t.Errorf("refused %s changed the ledger\nbefore:\n%s\nafter:\n%s", name, before, after)
 			}
 		})
 	}
@@ -137,6 +157,30 @@ func TestVoidTransaction_SplitLineCounterpart_ParentVoidRemovesIt(t *testing.T) 
 	}
 	if n := accountTxnCount(t, f.svc, f.savingsID); n != 0 {
 		t.Errorf("savings has %d transactions after the parent's void, want 0", n)
+	}
+}
+
+// TestDelete_SplitLineCounterpart_ParentDeleteRemovesIt shows the delete the
+// refusal names: the parent's delete removes its splits and the counterpart, so
+// no row is left that moves money to the other account.
+func TestDelete_SplitLineCounterpart_ParentDeleteRemovesIt(t *testing.T) {
+	f := setupBankXfer(t)
+
+	if err := f.svc.Delete(f.counterpartID); err == nil {
+		t.Fatal("Delete(counterpart) succeeded, want a refusal")
+	}
+	if err := f.svc.Delete(f.parentID); err != nil {
+		t.Fatalf("Delete(parent): %v", err)
+	}
+
+	if _, err := f.svc.GetByID(f.parentID); err == nil {
+		t.Error("GetByID(parent) succeeded after the delete, want not found")
+	}
+	if splits, _ := f.svc.GetSplits(f.parentID); len(splits) != 0 {
+		t.Errorf("parent has %d splits after delete, want 0", len(splits))
+	}
+	if n := accountTxnCount(t, f.svc, f.savingsID); n != 0 {
+		t.Errorf("savings has %d transactions after the parent's delete, want 0", n)
 	}
 }
 

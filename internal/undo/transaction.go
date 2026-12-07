@@ -97,11 +97,20 @@ func (c *EditTransactionCommand) Description() string {
 // =============================================================================
 
 // DeleteTransactionCommand deletes a transaction and can undo it by recreating.
+//
+// transaction.Service.Delete refuses a transfer-linked row (a leg of a whole
+// transfer, or the counterpart of a split's transfer line), so this command
+// deletes a plain row or a split parent only, and never lands on the undo
+// stack for the other kinds.
 type DeleteTransactionCommand struct {
 	svc    *transaction.Service
 	id     types.ID
 	before *transaction.Transaction // full entity captured on Execute for undo
 	splits []*transaction.Split     // splits captured on Execute for undo
+	// counterparts holds the row ID of each transfer line's counterpart, by
+	// transfer_id, captured on Execute so the undo writes each one back as
+	// the same row.
+	counterparts map[types.ID]types.ID
 }
 
 // NewDeleteTransactionCommand creates a command that will delete a transaction.
@@ -119,23 +128,34 @@ func (c *DeleteTransactionCommand) Execute() error {
 	if err != nil {
 		return err
 	}
-	c.before = txn
 
 	// Capture splits before deleting
 	splits, err := c.svc.GetSplits(c.id)
 	if err != nil {
 		return err
 	}
-	c.splits = splits
 
-	return c.svc.Delete(c.id)
+	counterparts, err := c.svc.TransferLineCounterparts(splits)
+	if err != nil {
+		return err
+	}
+
+	if err := c.svc.Delete(c.id); err != nil {
+		return err
+	}
+	c.before, c.splits, c.counterparts = txn, splits, counterparts
+	return nil
 }
 
+// Undo writes the row back as it was. RecreateWithSplits, not Create: Create
+// would give an uncategorized row its payee's default category, and would give
+// each transfer line's counterpart a new row ID, so a later command on the
+// stack that names the counterpart would not find it.
 func (c *DeleteTransactionCommand) Undo() error {
-	if len(c.splits) > 0 {
-		return c.svc.CreateWithSplits(c.before, c.splits)
+	if c.before == nil {
+		return fmt.Errorf("DeleteTransactionCommand: cannot undo before Execute")
 	}
-	return c.svc.Create(c.before)
+	return c.svc.RecreateWithSplits(c.before, c.splits, c.counterparts)
 }
 
 func (c *DeleteTransactionCommand) Description() string {

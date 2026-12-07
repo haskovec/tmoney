@@ -11,7 +11,7 @@ import (
 // A split line pointing at another account mints a paired counter-transaction in
 // that account. This file owns the whole contract: creating the counterpart,
 // routing it to the bank or investment ledger, mirroring later edits onto it,
-// refusing edits it must not accept, and cascade-deleting it.
+// refusing the verbs it must not accept, and cascade-deleting it.
 //
 // It is also the only cluster with a private dependency of its own —
 // investmentCounterpart, used by these methods and nothing else in the package.
@@ -30,7 +30,8 @@ type SplitLineParent struct {
 //
 // A register uses it to refuse a void or a delete of such a counterpart
 // before it asks the user. The verbs refuse the row anyway: VoidTransaction
-// with SplitLineCounterpartError, and transfer.Service with SplitLineError.
+// and Delete with SplitLineCounterpartError, and transfer.Service with
+// SplitLineError.
 func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLineParent, error) {
 	return s.splitRepo.ListLineParentsByTarget(accountID)
 }
@@ -294,27 +295,19 @@ func (s *Service) ensureCounterpartNotReconciled(transferID types.ID) error {
 	return nil
 }
 
-// deletePairedSideOfMultiLine reverse-cascades a paired-side delete back to
-// the parent multi-line transaction: the parent's transfer-line split-item
-// is removed first, then the paired single-line counter-transaction itself.
-// A reconciled parent blocks the cascade with IsReconciledError. The
-// parent's other split-items are left intact even if the totals are now
-// out of balance — the caller will reconcile on a later save.
-func (s *Service) deletePairedSideOfMultiLine(paired *Transaction, parentSplit *Split) error {
-	parent, err := s.txnRepo.GetByID(parentSplit.TransactionID)
+// transferRowError returns the refusal for a verb that writes one row
+// (VoidTransaction, Delete) when it is given a transfer-linked row: a leg of
+// a whole transfer gets IsTransferError, and the counterpart of a split's
+// transfer line gets SplitLineCounterpartError, which names the parent.
+func (s *Service) transferRowError(txn *Transaction) error {
+	parentSplit, err := s.splitRepo.GetByTransferID(txn.TransferID.ID)
 	if err != nil {
 		return err
 	}
-	if parent.IsReconciled() {
-		return &IsReconciledError{ID: parent.ID.String()}
+	if parentSplit == nil {
+		return &IsTransferError{ID: txn.ID.String()}
 	}
-	if err := s.splitRepo.Delete(parentSplit.ID); err != nil {
-		return fmt.Errorf("failed to delete parent split-item: %w", err)
-	}
-	if err := s.txnRepo.Delete(paired.ID); err != nil {
-		return fmt.Errorf("failed to delete paired transaction: %w", err)
-	}
-	return nil
+	return &SplitLineCounterpartError{ID: txn.ID.String(), ParentID: parentSplit.TransactionID.String()}
 }
 
 // deleteTransferLinePairs deletes the paired counter-transaction of every
