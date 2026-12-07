@@ -138,17 +138,22 @@ func (c *DeleteTransferCommand) Execute() error {
 	if err != nil {
 		return err
 	}
-	before := res.Before
-	c.spec = transfer.Spec{
-		FromAccountID: before.From.AccountID,
-		ToAccountID:   before.To.AccountID,
-		Date:          before.Date,
-		Amount:        before.Amount,
-		Memo:          before.Memo,
-		CategoryID:    before.CategoryID,
-		Status:        before.Status,
-	}
+	c.spec = specOf(res.Before)
 	return nil
+}
+
+// specOf returns the spec that re-creates the deleted transfer t with
+// transfer.Service.Recreate.
+func specOf(t *transfer.Transfer) transfer.Spec {
+	return transfer.Spec{
+		FromAccountID: t.From.AccountID,
+		ToAccountID:   t.To.AccountID,
+		Date:          t.Date,
+		Amount:        t.Amount,
+		Memo:          t.Memo,
+		CategoryID:    t.CategoryID,
+		Status:        t.Status,
+	}
 }
 
 func (c *DeleteTransferCommand) Undo() error {

@@ -186,7 +186,7 @@ func TestCutover_CLIVoid_InvestmentInvolvingIsNamed(t *testing.T) {
 // deleted the posted rows one at a time through transaction.Service.Delete —
 // which phase 5a made refuse a transfer leg.
 func TestCutover_AutoPostUndo_TransferSchedule(t *testing.T) {
-	svc, _ := openTransferServices(t)
+	svc, database := openTransferServices(t)
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 	savings := makeTransferAccount(t, svc, "Savings", account.TypeSavings)
 
@@ -216,7 +216,7 @@ func TestCutover_AutoPostUndo_TransferSchedule(t *testing.T) {
 		}
 	}
 
-	cmd := undo.NewAutoPostCommand(svc.Transaction, svc.Transfer, svc.Scheduled, summary)
+	cmd := undo.NewAutoPostCommand(database, svc.Transaction, svc.Transfer, svc.Scheduled, summary)
 	if err := cmd.Undo(); err != nil {
 		t.Fatalf("AutoPostCommand.Undo after a transfer post: %v", err)
 	}

@@ -74,7 +74,7 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 	}
 	assertRows("after auto-post", 1)
 
-	cmd := undo.NewAutoPostCommand(env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
+	cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
 	if uerr := cmd.Undo(); uerr != nil {
 		t.Fatalf("Undo(): %v", uerr)
 	}

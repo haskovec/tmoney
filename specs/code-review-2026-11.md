@@ -63,7 +63,7 @@
   - **Files:** `internal/security/security_repository.go:332-364`, `internal/db/migrations/010_drop_security_fks.sql`
   - **Issue:** Migration 010 dropped all DB FKs referencing `securities(id)`, relying on app checks, but `Delete` only checks `security_prices` — missing `investment_transactions`, `investment_lots`, `investment_positions`, and `corporate_actions`.
 
-- [ ] **CRIT-14: `undo.AutoPostCommand.Execute()` is a no-op — Redo does nothing and wedges subsequent Undo**
+- [x] **CRIT-14: `undo.AutoPostCommand.Execute()` is a no-op — Redo does nothing and wedges subsequent Undo** *(fixed on `fix/auto-post-redo`: `Undo` keeps a copy of each row that it deletes (a regular row with its splits, or the `transfer.Spec` of a pair) and of each schedule as the auto-post left it. `Execute` writes those copies back: a regular row under its own ID through `CreateWithSplits`, which also re-creates the counterparts of its transfer lines (`Create` would give an uncategorized row its payee's default category), and a pair under its own `transfer_id` through `transfer.Service.Recreate`; then it writes the schedules back. The redo does not post again, because a variable-amount estimate or a loan payment can then come out different (`specs/loan-wizard.md`, "Undo/redo determinism"). `Undo` and `Execute` each run in one `WithTx`, so a step that fails writes nothing and the command stays on its stack; `NewAutoPostCommand` takes the `*db.DB` for this. `Execute` before an `Undo` is refused. Tests: `TestAutoPostCommand_UndoRedo_Property` (random schedules of six shapes, undo and redo cycles through a `Manager`, the tables compared with the states before and after the auto-post), `TestAutoPostCommand_UndoFailureWritesNothing`, `TestAutoPostCommand_RedoFailureWritesNothing`, `TestAutoPostCommand_RedoWritesStoredAmounts`, `TestAutoPostCommand_ExecuteBeforeUndoRefused`)*
   - **Files:** `internal/undo/auto_post.go:50-52`, `internal/undo/manager.go:68-94`
   - **Issue:** Redoing an undone auto-post returns `nil` without re-creating transactions/transfers or advancing schedules, moves the command back onto `undoStack`, and causes the next Undo to fail with `NotFoundError` and wedge the stack.
 
@@ -224,6 +224,7 @@
 
 - [ ] **HIGH-36: Non-atomic multi-step Undo/Redo commands (`PostScheduledTransfer`, `PostScheduledTransactionWithEdits`, `AutoPost`, `DeletePayee`, `CompoundCommand.Undo`)**
   - **Files:** `internal/undo/scheduled_transaction.go:183-255, 325-335`, `internal/undo/auto_post.go:56-100`, `internal/undo/payee.go:121-135`, `internal/undo/command.go:49-56`
+  - **`AutoPost` part fixed with CRIT-14:** `AutoPostCommand.Undo` and its redo each run in one `WithTx`.
 
 ### CLI & TUI
 

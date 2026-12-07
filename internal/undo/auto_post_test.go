@@ -15,7 +15,7 @@ import (
 
 func TestAutoPostCommand_Description(t *testing.T) {
 	summary := &scheduled.AutoPostSummary{PostedCount: 3}
-	cmd := undo.NewAutoPostCommand(nil, nil, nil, summary)
+	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
 	want := "Auto-post 3 scheduled transaction(s)"
 	if cmd.Description() != want {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), want)
@@ -24,18 +24,21 @@ func TestAutoPostCommand_Description(t *testing.T) {
 
 func TestAutoPostCommand_DescriptionSingle(t *testing.T) {
 	summary := &scheduled.AutoPostSummary{PostedCount: 1}
-	cmd := undo.NewAutoPostCommand(nil, nil, nil, summary)
+	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
 	want := "Auto-post 1 scheduled transaction(s)"
 	if cmd.Description() != want {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), want)
 	}
 }
 
-func TestAutoPostCommand_ExecuteIsNoop(t *testing.T) {
-	summary := &scheduled.AutoPostSummary{PostedCount: 0}
-	cmd := undo.NewAutoPostCommand(nil, nil, nil, summary)
-	if err := cmd.Execute(); err != nil {
-		t.Errorf("Execute() should be no-op, got error = %v", err)
+// TestAutoPostCommand_ExecuteBeforeUndoRefused: Execute is the redo of an
+// undone auto-post. Before an Undo, the posted rows still exist, so a write
+// would post them a second time.
+func TestAutoPostCommand_ExecuteBeforeUndoRefused(t *testing.T) {
+	summary := &scheduled.AutoPostSummary{PostedCount: 1}
+	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
+	if err := cmd.Execute(); err == nil {
+		t.Error("Execute() before Undo = nil, want an error")
 	}
 }
 
@@ -78,7 +81,7 @@ func TestAutoPostCommand_UndoDeletesTransactionsAndRestoresSchedule(t *testing.T
 		}
 
 		// Create the undo command and undo
-		cmd := undo.NewAutoPostCommand(env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
+		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
 		if err := cmd.Undo(); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
@@ -144,7 +147,7 @@ func TestAutoPostCommand_UndoMultipleOverdueOccurrences(t *testing.T) {
 		}
 
 		// Undo the entire auto-post session
-		cmd := undo.NewAutoPostCommand(env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
+		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
 		if err := cmd.Undo(); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
@@ -202,7 +205,7 @@ func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
 		}
 
 		// Undo
-		cmd := undo.NewAutoPostCommand(env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
+		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
 		if err := cmd.Undo(); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
@@ -254,7 +257,7 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 
 		// Push to manager (not Execute, since auto-post already ran)
 		mgr := undo.NewManager()
-		cmd := undo.NewAutoPostCommand(env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
+		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
 		mgr.Push(cmd)
 
 		if !mgr.CanUndo() {
@@ -279,9 +282,32 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 			t.Error("Transaction should not exist after undo")
 		}
 
-		// Redo should be available (Execute is no-op, but it goes back on undo stack)
 		if !mgr.CanRedo() {
-			t.Error("Should be able to redo after undo")
+			t.Fatal("Should be able to redo after undo")
+		}
+
+		// Redo writes the row back under its own ID and advances the
+		// schedule again. It used to do nothing, and the next undo then
+		// failed on the missing row and stuck on top of the stack.
+		if _, err := mgr.Redo(); err != nil {
+			t.Fatalf("Manager.Redo() error = %v", err)
+		}
+		if _, err := env.txnSvc.GetByID(txnID); err != nil {
+			t.Errorf("Transaction should exist again after redo: %v", err)
+		}
+		redone, err := env.scheduledSvc.GetByID(st.ID)
+		if err != nil {
+			t.Fatalf("GetByID() after redo error = %v", err)
+		}
+		if redone.NextDate.Equal(st.NextDate) {
+			t.Errorf("next_date after redo = %v, want the schedule advanced past it", redone.NextDate)
+		}
+
+		if _, err := mgr.Undo(); err != nil {
+			t.Fatalf("Manager.Undo() after redo error = %v", err)
+		}
+		if _, err := env.txnSvc.GetByID(txnID); err == nil {
+			t.Error("Transaction should not exist after the second undo")
 		}
 	})
 }
@@ -306,7 +332,7 @@ func TestAutoPostCommand_SkippedResultsNotUndone(t *testing.T) {
 		}
 
 		// Create undo command (should handle gracefully even with no transactions)
-		cmd := undo.NewAutoPostCommand(env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
+		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
 		if err := cmd.Undo(); err != nil {
 			t.Fatalf("Undo() should succeed even with only skipped results, got error = %v", err)
 		}
