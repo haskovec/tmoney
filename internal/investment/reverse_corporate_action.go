@@ -27,11 +27,16 @@ import (
 //     and is refused (refuseLotRowBeforeAction).
 //   - A position that does not track lots and that no replay can rebuild is
 //     changed in steps, in the units and at the cost of the row. A row dated
-//     on or before a split, a spin-off or a merger of the security, or a
-//     merger or a spin-off that gave the security shares, cannot be undone
-//     that way, and is refused (refuseStepBeforeAction). The lots that such
-//     an action gives a target are new lots, so a lot-tracked target is not
-//     refused.
+//     on or before a split of the security, or a row that a spin-off or a
+//     merger of the security applies to, or one that gave the security
+//     shares, cannot be undone that way, and is refused
+//     (refuseStepBeforeAction). The lots that such an action gives a target
+//     are new lots, so a lot-tracked target is not refused.
+//
+// A split applies to the shares held on its date. A spin-off and a merger
+// apply to each lot and position there when they run, whatever their date, so
+// one also applies to a row that was recorded before it ran, even if the row
+// is dated after it (appliesToRow).
 
 // actionsOn returns the corporate actions whose subject is the security, in
 // the order that ListBySecurity gives: by action date. A spin-off's new
@@ -50,8 +55,19 @@ func onOrAfter(ca *CorporateAction, date types.Date) bool {
 	return !ca.ActionDate.Time().Before(date.Time())
 }
 
+// appliesToRow reports whether a spin-off or a merger applies to the shares
+// of the row. It does when it is dated on or after the row, and also when it
+// ran after the row was recorded: unlike a split, a spin-off and a merger
+// change each lot and position that is there when they run, whatever its
+// date, so one dated before the row but recorded after it changed what the
+// row left (it lowered the cost of the lot and gave shares of the new
+// security for it, or closed it).
+func appliesToRow(ca *CorporateAction, txn *Transaction) bool {
+	return onOrAfter(ca, txn.Date) || ca.CreatedAt.Time().After(txn.CreatedAt.Time())
+}
+
 // refuseLotRowBeforeAction refuses to undo a row of a lot-tracked account
-// that is dated on or before a spin-off or a merger of its security. The
+// that a spin-off or a merger of its security applies to (appliesToRow). The
 // action changed the lots after the row, and that change cannot be undone
 // with the row alone. A split is not refused: an open lot is in its units,
 // and a closed lot gets it before it opens again.
@@ -61,7 +77,7 @@ func (s *Service) refuseLotRowBeforeAction(txn *Transaction) error {
 		return err
 	}
 	for _, ca := range actions {
-		if (ca.ActionType == ActionTypeSpinOff || ca.ActionType == ActionTypeMerger) && onOrAfter(ca, txn.Date) {
+		if !isSplitAction(ca.ActionType) && appliesToRow(ca, txn) {
 			return lotRowBeforeActionError(txn, ca)
 		}
 	}
@@ -79,19 +95,25 @@ func lotRowBeforeActionError(txn *Transaction, ca *CorporateAction) *LotRowBefor
 }
 
 // refuseStepBeforeAction refuses to undo, in steps on the stored position, a
-// row dated on or before a split, a spin-off or a merger of its security, or
-// a merger or a spin-off that gave shares to it (its target, or its new
-// security). A step adds or removes the row's shares at the row's cost, but
-// the action changed the shares or the cost of the position after the row:
-// shares that a merger or a spin-off added at their own cost changed the
-// average that a sale's shares would come back at.
+// row dated on or before a split of its security, or a row that a spin-off or
+// a merger applies to (appliesToRow): one of its security, or one that gave
+// shares to it (its target, or its new security). A step adds or removes the
+// row's shares at the row's cost, but the action changed the shares or the
+// cost of the position after the row: shares that a merger or a spin-off
+// added at their own cost changed the average that a sale's shares would
+// come back at. A split splits only the shares held on its date, so its date
+// alone tells whether it came after the row.
 func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 	actions, err := s.corporateActionRepo.ListBySecurity(txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 	for _, ca := range actions {
-		if onOrAfter(ca, txn.Date) {
+		after := onOrAfter(ca, txn.Date)
+		if !isSplitAction(ca.ActionType) {
+			after = appliesToRow(ca, txn)
+		}
+		if after {
 			return &UnreplayableReversalError{
 				TxnID: txn.ID.String(),
 				Type:  txn.Type,
@@ -108,9 +130,13 @@ func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 // split dated before the lot's purchase does not apply to it, as in
 // adjustLots. The splits are applied in the order they ran, with the same
 // arithmetic as adjustLots, and they scale the lot_shares of every junction
-// on the lot, txn's too. A spin-off or a merger that ran while the lot was
-// closed cannot be given to it, so the reversal is refused. scaled reports
-// whether the lot changed.
+// on the lot, txn's too. adjustLots reads each lot again for each split, so
+// it starts each split from the values the columns keep (8 places for
+// shares, 4 for a cost); the lot is read again after each split here too, or
+// a ratio such as 1:3 would leave it with other values than an open lot. A
+// spin-off or a merger that ran while the lot was closed cannot be given to
+// it, so the reversal is refused, whatever its date: it changes each lot that
+// is open when it runs. scaled reports whether the lot changed.
 func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err error) {
 	closedAt, ok, err := s.transactionLotRepo.LastTakenAt(lot.ID)
 	if err != nil || !ok {
@@ -122,11 +148,14 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 	}
 	var missed []*CorporateAction
 	for _, ca := range actions {
-		if !ca.CreatedAt.Time().After(closedAt.Time()) || ca.ActionDate.Time().Before(lot.PurchaseDate.Time()) {
-			continue // it ran while the lot was open, or it does not apply to the lot
+		if !ca.CreatedAt.Time().After(closedAt.Time()) {
+			continue // it ran while the lot was open
 		}
 		if !isSplitAction(ca.ActionType) {
 			return false, lotRowBeforeActionError(txn, ca)
+		}
+		if ca.ActionDate.Time().Before(lot.PurchaseDate.Time()) {
+			continue // the split does not apply to the lot
 		}
 		missed = append(missed, ca)
 	}
@@ -142,6 +171,10 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot,
 			alpacadecimal.NewFromFloat(ratio), alpacadecimal.NewFromFloat(1.0/ratio)); err != nil {
 			return false, err
+		}
+		id := lot.ID
+		if lot, err = s.lotRepo.GetByID(id); err != nil {
+			return false, fmt.Errorf("failed to read lot %s again after a split: %w", id, err)
 		}
 	}
 	return len(missed) > 0, nil

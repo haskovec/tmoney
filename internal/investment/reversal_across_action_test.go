@@ -514,3 +514,116 @@ func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
 		refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), investmentTables(t, env))
 	})
 }
+
+// A closed lot that missed two splits gets them one at a time, each from the
+// values that the lot keeps (8 places for shares, 4 for a cost), as adjustLots
+// gives them to an open lot. A ratio such as 1:3 does not end within those
+// places, so the lot must be read again after each split. It must end equal
+// to a twin lot that stayed open through the same splits. Before the fix the
+// lot kept the unrounded values between the splits: after 1:3 and 3:1 its
+// original shares were 10 while its junction gave back 9.99999999, and after
+// 3:1 and 1:2 its cost was $66.6667, not $66.6666.
+func TestDeleteLotSale_ClosedLotMissedSplits_RoundLikeAnOpenLot(t *testing.T) {
+	for _, splits := range [][]SplitParams{
+		{{Numerator: 1, Denominator: 3}, {Numerator: 3, Denominator: 1}},
+		{{Numerator: 3, Denominator: 1}, {Numerator: 1, Denominator: 2}},
+	} {
+		t.Run(splits[0].RatioString()+" then "+splits[1].RatioString(), func(t *testing.T) {
+			env, acct, sec := basisEnv(t)
+			twinSec := createSec(t, env.secRepo, "TWIN").ID
+			lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("100"))
+			twin := basisBuy(t, env, acct, twinSec, day(time.January, 10), bq("10"), bm("100"))
+			sell := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("10"), bm("150"))
+			for i, p := range splits {
+				for _, s := range []types.ID{sec, twinSec} {
+					if _, err := env.caSvc.Split(s, day(time.March, 1+i), p); err != nil {
+						t.Fatalf("Split(%s) error = %v", p.RatioString(), err)
+					}
+				}
+			}
+			if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+				t.Fatalf("DeleteTransaction() error = %v", err)
+			}
+			compareLots(t, env, "the lot opened again", lot.ID, twin.ID)
+			assertLotBalances(t, env, lot.ID)
+		})
+	}
+}
+
+// A spin-off or a merger changes each lot that is open when it runs, whatever
+// its date. One dated before a row but recorded after it applied to the row's
+// lot: it lowered its cost and gave shares of the new security for the
+// shares the lot held then, or it closed the lot. So a delete of the row is
+// refused as for an action dated after it. Before the fix, a delete of a
+// sale gave its shares back at the cost that the spin-off lowered, with no
+// shares of the new security, and a delete of a buy kept the new security's
+// lot that came from it.
+func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
+	spinOff := func(t *testing.T, env *testCAServiceEnv, parent types.ID) {
+		t.Helper()
+		child := createSec(t, env.secRepo, "ACMC").ID
+		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
+			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
+			t.Fatalf("SpinOff() error = %v", err)
+		}
+	}
+	lotRefused := assertRefusedUnchanged[*LotRowBeforeCorporateActionError]
+
+	t.Run("a sale from a lot still open, then a spin-off dated before it", func(t *testing.T) {
+		env, acct, parent := basisEnv(t)
+		lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
+		sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("4"), bm("75"))
+		spinOff(t, env, parent)
+		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+	})
+
+	t.Run("a buy, then a spin-off dated before it", func(t *testing.T) {
+		env, acct, parent := basisEnv(t)
+		lot := basisBuy(t, env, acct, parent, day(time.April, 1), bq("10"), bm("60"))
+		spinOff(t, env, parent)
+		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(lot.SourceTransactionID), investmentTables(t, env))
+	})
+
+	t.Run("a sale, then a merger dated before the lot was bought", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		target := createSec(t, env.secRepo, "ACMT").ID
+		lot := basisBuy(t, env, acct, sec, day(time.March, 15), bq("10"), bm("100"))
+		sell := basisSell(t, env, acct, sec, day(time.April, 1), lot.ID, bq("4"), bm("150"))
+		if _, err := env.caSvc.Merger(sec, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
+			t.Fatalf("Merger() error = %v", err)
+		}
+		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+	})
+
+	t.Run("a sale recorded after the spin-off can still be deleted", func(t *testing.T) {
+		env, acct, parent := basisEnv(t)
+		lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
+		spinOff(t, env, parent)
+		sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("4"), bm("75"))
+		if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+			t.Fatalf("DeleteTransaction() error = %v", err)
+		}
+		assertLot(t, env, lot.ID, "10", "10", false)
+		assertLotCost(t, env, lot.ID, "48")
+	})
+
+	t.Run("an average-cost sale, then a spin-off dated before it", func(t *testing.T) {
+		env := createCATestEnv(t)
+		acct := createInvAccount(t, env.accountRepo, "Average Brokerage").ID
+		parent := createSec(t, env.secRepo, "PARN").ID
+		if _, err := env.invSvc.Deposit(acct, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+			t.Fatalf("Deposit() error = %v", err)
+		}
+		p := bm("100")
+		if _, err := env.invSvc.Buy(acct, parent, day(time.January, 10), bq("10"), nil, &p, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy() error = %v", err)
+		}
+		sell, err := env.invSvc.Sell(acct, parent, day(time.April, 1), bq("4"), nil, &p, types.ZeroMoney, "", nil)
+		if err != nil {
+			t.Fatalf("Sell() error = %v", err)
+		}
+		spinOff(t, env, parent)
+		assertRefusedUnchanged[*UnreplayableReversalError](t, env, "delete",
+			env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+	})
+}
