@@ -193,7 +193,7 @@ The cascades below apply uniformly to bank-side and investment-side counterparts
 | Delete transfer-line from parent | Cascade delete paired side; parent retains other lines (may now be imbalanced — see Hard Validation) |
 | Delete entire parent transaction | Cascade delete all paired sides (regular and investment alike) |
 | Void entire parent transaction | Same cascade as Delete: paired sides are removed before the parent is set to `**VOID**` and splits are dropped |
-| Delete paired side from target register | Reverse cascade: remove the corresponding line from the parent; parent must be rebalanced before saving |
+| Delete or void paired side from target register | Refused with `SplitLineCounterpartError`, which names the parent: delete or void the parent, or remove the line from its splits |
 | Edit paired side amount in target register | Update parent's transfer-line amount; parent must remain balanced |
 
 A reconciled paired counterpart (on either table) blocks every cascade with `IsReconciledError`. The user must un-reconcile the counterpart before editing or deleting the parent.

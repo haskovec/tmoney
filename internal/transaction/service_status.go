@@ -107,14 +107,7 @@ func (s *Service) VoidTransaction(id types.ID) error {
 	// amount back onto the void row. The void belongs to the parent, which
 	// removes the counterpart with its splits.
 	if txn.IsTransfer() {
-		parentSplit, err := s.splitRepo.GetByTransferID(txn.TransferID.ID)
-		if err != nil {
-			return err
-		}
-		if parentSplit == nil {
-			return &IsTransferError{ID: id.String()}
-		}
-		return &SplitLineCounterpartError{ID: id.String(), ParentID: parentSplit.TransactionID.String()}
+		return s.transferRowError(txn)
 	}
 
 	// Void the transaction
