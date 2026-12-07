@@ -355,9 +355,9 @@ type basisSale struct {
 //
 //   - the realized gain is Σ (price − cost at the sale) × shares;
 //   - each junction keeps its shares and cost, and has the model's lot shares;
-//   - each lot holds original_shares − Σ lot_shares;
-//   - deleting a random sale gives its lot back the model's lot shares, and
-//     takes the sale's gain out of the realized gain.
+//   - each lot holds original_shares − Σ lot_shares.
+//
+// TestLotSaleDelete_Property (CRIT-17) checks the delete of a sale.
 //
 // The split ratios and the 2-place sale sizes keep every share count within
 // the 8 places the columns keep, so the model can compare exactly. A failure
@@ -479,31 +479,6 @@ func runBasisModel(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, seed
 		}
 	}
 
-	checkBasisModel(t, env, acct, sec, lots, sales)
-	if len(sales) == 0 {
-		return
-	}
-
-	// Delete a random sale.
-	i := rng.IntN(len(sales))
-	gone := sales[i]
-	before, err := env.lotRepo.GetByID(gone.lot)
-	if err != nil {
-		t.Fatalf("GetByID() error = %v", err)
-	}
-	if err := env.invSvc.DeleteTransaction(gone.txn); err != nil {
-		t.Fatalf("DeleteTransaction(sale %d) error = %v", i, err)
-	}
-	logf("delete sale %d", i)
-	after, err := env.lotRepo.GetByID(gone.lot)
-	if err != nil {
-		t.Fatalf("GetByID() error = %v", err)
-	}
-	if want := before.Shares.Decimal().Add(gone.lotShares); !after.Shares.Decimal().Equal(want) || after.Closed {
-		t.Errorf("after the delete the lot holds %s (closed %v), want %s + %s = %s",
-			after.Shares, after.Closed, before.Shares, gone.lotShares, want)
-	}
-	sales = append(sales[:i], sales[i+1:]...)
 	checkBasisModel(t, env, acct, sec, lots, sales)
 }
 

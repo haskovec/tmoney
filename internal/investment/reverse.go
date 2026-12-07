@@ -23,6 +23,9 @@ import (
 // the new row is in. Steps on the stored position are exact only when no later
 // row removed shares, and across a split dated after the row they would work
 // in the wrong share units.
+//
+// A row that a split, a spin-off or a merger of its security ran after needs
+// more than the reversal of the row: see reverse_corporate_action.go.
 
 // reverseTxnEffects undoes a transaction's effect on positions and lots.
 // Callers MUST invoke this *before* deleting the underlying transaction,
@@ -70,6 +73,11 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 	}
 
 	if acct.TrackLots {
+		// A split dated after the row scaled the lot with its shares, so the
+		// lot is whole in today's units. A spin-off or a merger is refused.
+		if err := s.refuseLotRowBeforeAction(txn); err != nil {
+			return err
+		}
 		lot, err := s.lotRepo.GetBySourceTransaction(txn.ID)
 		if err != nil {
 			if _, ok := err.(*dberrors.NotFoundError); ok {
@@ -95,6 +103,9 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 	}
 	if replayed {
 		return nil
+	}
+	if err := s.refuseStepBeforeAction(txn); err != nil {
+		return err
 	}
 	return s.removeAddedShares(txn, txn.PricePerShare.Money.Mul(txn.Shares.Quantity.Decimal()))
 }
@@ -152,9 +163,41 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 	}
 
 	if acct.TrackLots {
+		if err := s.refuseLotRowBeforeAction(txn); err != nil {
+			return err
+		}
 		junctions, err := s.transactionLotRepo.GetByTransaction(txn.ID)
 		if err != nil {
 			return fmt.Errorf("reverseShareRemoval: %w", err)
+		}
+		// A split skipped each lot that was closed when it ran. Give such a
+		// lot the splits it missed before it opens again, so it gets back the
+		// shares in the units of today (CRIT-17). A split scales the
+		// lot_shares of every junction on the lot, so read them again.
+		caughtUp := false
+		seen := make(map[types.ID]bool, len(junctions))
+		for _, j := range junctions {
+			if seen[j.LotID] {
+				continue
+			}
+			seen[j.LotID] = true
+			lot, err := s.lotRepo.GetByID(j.LotID)
+			if err != nil {
+				return fmt.Errorf("reverseShareRemoval: %w", err)
+			}
+			if !lot.Closed {
+				continue
+			}
+			scaled, err := s.catchUpClosedLot(lot, txn)
+			if err != nil {
+				return err
+			}
+			caughtUp = caughtUp || scaled
+		}
+		if caughtUp {
+			if junctions, err = s.transactionLotRepo.GetByTransaction(txn.ID); err != nil {
+				return fmt.Errorf("reverseShareRemoval: %w", err)
+			}
 		}
 		for _, j := range junctions {
 			lot, err := s.lotRepo.GetByID(j.LotID)
@@ -177,6 +220,9 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 	}
 	if replayed {
 		return nil
+	}
+	if err := s.refuseStepBeforeAction(txn); err != nil {
+		return err
 	}
 	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
 	if err != nil {
@@ -223,6 +269,11 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	if replayed {
 		return nil
 	}
+	if !acct.TrackLots {
+		if err := s.refuseStepBeforeAction(txn); err != nil {
+			return err
+		}
+	}
 
 	if txn.TotalAmount.IsNegative() {
 		// Source side. A lot-tracked source restores the lots its junctions
@@ -239,6 +290,9 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	}
 	// A transfer-in leg keeps no per-share price; its total is its cost.
 	if acct.TrackLots {
+		if err := s.refuseLotRowBeforeAction(txn); err != nil {
+			return err
+		}
 		// Lot-tracked dest: delete every lot that this transfer created. A
 		// lot-to-lot transfer creates one lot for each source lot it moved.
 		// Check all of them before deleting any, so that a refusal deletes

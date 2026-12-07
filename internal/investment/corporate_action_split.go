@@ -98,15 +98,27 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 		if lot.PurchaseDate.Time().After(splitDate.Time()) {
 			continue // acquired after the split — already split-adjusted
 		}
-		lot.Shares = lot.Shares.Mul(shareMul)
-		lot.OriginalShares = lot.OriginalShares.Mul(shareMul)
-		lot.CostPerShare = lot.CostPerShare.Mul(costMul)
-		if err := s.lotRepo.Update(lot); err != nil {
-			return fmt.Errorf("failed to update lot %s: %w", lot.ID.String(), err)
+		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, shareMul, costMul); err != nil {
+			return err
 		}
-		if err := s.transactionLotRepo.ScaleLotShares(lot.ID, shareMul); err != nil {
-			return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
-		}
+	}
+	return nil
+}
+
+// scaleLot applies one split to one lot: shares, original_shares and the
+// lot_shares of its junctions are multiplied by shareMul, and cost_per_share
+// by costMul. adjustLots calls it for each open lot, and a reversal calls it
+// for a closed lot that a split skipped, before the lot opens again
+// (catchUpClosedLot), so both give the same lot.
+func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotRepository, lot *Lot, shareMul, costMul alpacadecimal.Decimal) error {
+	lot.Shares = lot.Shares.Mul(shareMul)
+	lot.OriginalShares = lot.OriginalShares.Mul(shareMul)
+	lot.CostPerShare = lot.CostPerShare.Mul(costMul)
+	if err := lotRepo.Update(lot); err != nil {
+		return fmt.Errorf("failed to update lot %s: %w", lot.ID.String(), err)
+	}
+	if err := transactionLotRepo.ScaleLotShares(lot.ID, shareMul); err != nil {
+		return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
 	}
 	return nil
 }

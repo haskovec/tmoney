@@ -226,3 +226,29 @@ func (e *LotSaleBeforeCorporateActionError) Error() string {
 	return fmt.Sprintf("cannot take shares from lots for a %s dated %s: the %s on %s has already changed the lots of this security; date the row after %s",
 		e.TxnType, e.Date, strings.ToLower(e.ActionType.DisplayName()), e.ActionDate, e.ActionDate)
 }
+
+// LotRowBeforeCorporateActionError is returned when a delete or an edit would
+// undo a buy, reinvest, sell, fee liquidation or share transfer of an account
+// that tracks lots, and a spin-off or a merger of the security applies to the
+// shares of the row. A spin-off lowered the cost of the lots and gave the
+// account shares of the new security; a merger closed the lots and opened
+// lots of the target. Undoing the row alone would keep those results, so the
+// shares would come back without them, or the shares of the new security
+// would stay after the shares they came from were gone. Nothing is written.
+type LotRowBeforeCorporateActionError struct {
+	TxnID      string
+	TxnType    TransactionType
+	Date       types.Date
+	ActionType ActionType
+	ActionDate types.Date
+}
+
+func (e *LotRowBeforeCorporateActionError) Error() string {
+	action := strings.ToLower(e.ActionType.DisplayName())
+	remedy := "reverse the " + action + " first"
+	if e.ActionType == ActionTypeMerger {
+		remedy = "tmoney cannot reverse a merger"
+	}
+	return fmt.Sprintf("cannot change or delete the %s dated %s: the %s on %s applies to the shares of this row, and tmoney cannot undo the row without the %s; %s",
+		e.TxnType, e.Date, action, e.ActionDate, action, remedy)
+}

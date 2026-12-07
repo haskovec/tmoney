@@ -7,6 +7,7 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
@@ -29,6 +30,7 @@ type testCAServiceEnv struct {
 	transactionLotRepo *TransactionLotRepository
 	caRepo             *CorporateActionRepository
 	invRepo            *Repository
+	db                 *db.DB
 }
 
 func createCATestEnv(t *testing.T) *testCAServiceEnv {
@@ -61,6 +63,7 @@ func createCATestEnv(t *testing.T) *testCAServiceEnv {
 		transactionLotRepo: transactionLotRepo,
 		caRepo:             caRepo,
 		invRepo:            invRepo,
+		db:                 database,
 	}
 }
 
