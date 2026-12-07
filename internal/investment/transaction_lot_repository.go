@@ -180,6 +180,20 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 	return results, nil
 }
 
+// LastTakenAt returns when the newest junction on the lot was written. ok is
+// false when the lot has no junction. A closed lot closed when its newest
+// junction took its last shares: only an open lot gets a new junction, and a
+// lot that opens again loses the junction whose reversal opened it.
+func (r *TransactionLotRepository) LastTakenAt(lotID types.ID) (at types.Timestamp, ok bool, err error) {
+	var last types.NullableTimestamp
+	if err := r.q().QueryRow(`
+		SELECT max(created_at) FROM investment_transaction_lots
+		WHERE lot_id = CAST(? AS UUID)`, lotID.String()).Scan(&last); err != nil {
+		return types.ZeroTimestamp, false, fmt.Errorf("failed to read the newest junction of lot %s: %w", lotID, err)
+	}
+	return last.Timestamp, last.Valid, nil
+}
+
 // ScaleLotShares multiplies the lot_shares of every junction on the lot by mul.
 // A split calls it with the factor by which it scales the lot's shares and
 // original_shares, so that the lot still holds original_shares − Σ lot_shares,
