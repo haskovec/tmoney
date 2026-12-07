@@ -134,7 +134,9 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 		// the delete orphaned it, or re-point it to a surviving same-day
 		// transaction.
 		if txn.SecurityID.Valid && txn.Type.CreatesAutoPrice() {
-			b.cleanupAutoPrice(txn.SecurityID.ID, txn.Date)
+			if err := b.cleanupAutoPrice(txn.SecurityID.ID, txn.Date); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

@@ -1139,7 +1139,10 @@ tmoney -f personal.tdb investment buy --account Brokerage --ticker AAPL \
 `investment buy` requires `--account`, `--ticker`, and `--shares`. Supply
 either `--amount` (total cost), `--price-per-share`, or both. Commission
 defaults to `0`; date defaults to today. If lot tracking is enabled on
-the account, a new lot is opened.
+the account, a new lot is opened. tmoney keeps a cost per share to 4
+decimal places, so a buy or reinvest whose price per share is above `$0`
+but rounds to `$0.0000` is refused: its shares would have no cost basis.
+A price of exactly `$0` is accepted.
 
 Pass `--catch-up-splits` to repair a **back-dated** buy on a lot-tracked
 account: after recording the buy at its real (pre-split) shares and

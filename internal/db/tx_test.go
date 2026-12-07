@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -147,5 +148,80 @@ func TestWithTx_SeesOwnWrites(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("WithTx() error = %v", err)
+	}
+}
+
+// TestWithTx_SwallowedStatementErrorFailsCommit pins CRIT-16. DuckDB aborts the
+// whole transaction when any statement fails, and COMMIT then returns nil and
+// writes nothing. A caller that drops one statement error must get an error
+// from WithTx, not a success that lost every write.
+func TestWithTx_SwallowedStatementErrorFailsCommit(t *testing.T) {
+	tests := []struct {
+		name    string
+		swallow func(tx Queryer)
+		cause   string
+	}{
+		{
+			name: "exec constraint",
+			swallow: func(tx Queryer) {
+				// 0.00001 rounds to 0.0000 at 4 places and fails CHECK (p > 0).
+				_, _ = tx.Exec(`INSERT INTO tx_check (p) VALUES (?)`, "0.00001")
+			},
+			cause: "CHECK constraint",
+		},
+		{
+			name: "query row catalog",
+			swallow: func(tx Queryer) {
+				var n int
+				_ = tx.QueryRow(`SELECT COUNT(*) FROM no_such_table`).Scan(&n)
+			},
+			cause: "no_such_table",
+		},
+		{
+			name: "query catalog",
+			swallow: func(tx Queryer) {
+				rows, err := tx.Query(`SELECT * FROM no_such_table`)
+				if err == nil {
+					_ = rows.Close()
+				}
+			},
+			cause: "no_such_table",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := newTxTestDB(t)
+			if _, err := db.Conn().Exec(`CREATE TABLE tx_check (p DECIMAL(19, 4) NOT NULL CHECK (p > 0))`); err != nil {
+				t.Fatalf("create tx_check table: %v", err)
+			}
+
+			err := db.WithTx(func(tx Queryer) error {
+				if _, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 101, "lost"); err != nil {
+					return err
+				}
+				tt.swallow(tx)
+				return nil
+			})
+			if !errors.Is(err, ErrTxAborted) {
+				t.Fatalf("WithTx() error = %v, want wraps ErrTxAborted", err)
+			}
+			if !strings.Contains(err.Error(), tt.cause) {
+				t.Errorf("WithTx() error = %q, want it to name the cause %q", err, tt.cause)
+			}
+			if got := countRows(t, db, 101); got != 0 {
+				t.Errorf("row count after aborted tx = %d, want 0", got)
+			}
+
+			// The handle still works: the next transaction commits.
+			if err := db.WithTx(func(tx Queryer) error {
+				_, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 102, "next")
+				return err
+			}); err != nil {
+				t.Fatalf("WithTx() after abort error = %v", err)
+			}
+			if got := countRows(t, db, 102); got != 1 {
+				t.Errorf("row count after next commit = %d, want 1", got)
+			}
+		})
 	}
 }

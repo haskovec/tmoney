@@ -93,7 +93,7 @@ func (s *EditService) UpdateBuy(
 	// orphaned it, or re-point it to a surviving same-day transaction. Best-effort
 	// cosmetic cleanup, deliberately outside the edit tx.
 	if old.SecurityID.Valid {
-		s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
+		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
 	}
 	return newTxn, nil
 }
@@ -127,7 +127,7 @@ func (s *EditService) UpdateSell(
 		return nil, err
 	}
 	if old.SecurityID.Valid {
-		s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
+		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
 	}
 	return newTxn, nil
 }
@@ -169,7 +169,7 @@ func (s *EditService) UpdateFeeLiquidation(
 		return nil, err
 	}
 	if old.SecurityID.Valid {
-		s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
+		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
 	}
 	return newTxn, nil
 }
@@ -201,7 +201,7 @@ func (s *EditService) UpdateReinvestDividend(
 		return nil, err
 	}
 	if old.SecurityID.Valid {
-		s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
+		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
 	}
 	return newTxn, nil
 }

@@ -44,6 +44,9 @@ func (s *Service) ReinvestDividend(
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute reinvest dividend fields: %w", err)
 	}
+	if err := checkStorableCost(shares, computed); err != nil {
+		return nil, err
+	}
 
 	// Create transaction — no cash movement, so TotalAmount stored as positive for record-keeping
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeReinvestDividend, computed.TotalAmount, securityID, shares)
