@@ -597,17 +597,32 @@ A parent company spins off a division as a new publicly traded security. Cost ba
   - User must enter this based on IRS guidelines (relative market values on first trading day)
 
 **Effect (per account holding the parent security):**
-1. For each lot of parent security:
+1. The account gets `parent_shares × spin_off_ratio` spin-off shares, rounded
+   to 8 places once for the account. Each lot (or the average-cost position)
+   gets its part by cumulative rounding, so the parts add up to the account's
+   total exactly.
+2. For each lot of parent security:
    - Reduce cost_per_share: `new_parent_cost = old_cost × (parent_allocation_pct / 100)`
    - Create new lot for spin-off:
-     - shares = parent_lot_shares × spin_off_ratio
+     - shares = the lot's part of the account's spin-off shares, the fraction included
      - cost_per_share = `(old_cost × (1 - parent_allocation_pct / 100) × parent_lot_shares) / spin_off_shares`
      - purchase_date = original parent lot purchase_date (preserves holding period)
-2. If fractional shares result:
-   - Round down to nearest whole share (or supported fraction)
-   - Record cash-in-lieu for fractional portion at spin-off price
-   - Cash-in-lieu is a small taxable event
-3. Create a price record for the spin-off security on the spin-off date
+3. If the account's spin-off shares have a fraction:
+   - The account keeps the whole shares. The fraction is found once for the
+     account, not once per lot, as a broker pays it.
+   - Record cash-in-lieu as a `sell` of the fraction at the spin-off price,
+     dated the spin-off, with memo `MemoSpinOffCashInLieu`. In a lot-tracked
+     account it sells from the new lots, oldest first.
+   - Cash-in-lieu is a small taxable event: the sale realizes the fraction's
+     part of the moved basis. An account with less than one share sells all
+     of it, so its basis is realized, not lost.
+4. Create a price record for the spin-off security on the spin-off date
+
+A spin-off recorded before CRIT-09 divided the moved basis over the whole
+shares only, floored each lot alone, and posted cash-in-lieu as a `deposit`.
+No migration rewrites those rows: a rewrite would change share counts and
+cash that the user reconciled against a statement. Reversal still removes
+the old deposit rows, so such a spin-off can be reversed and entered again.
 
 ### Corporate Action Audit Log
 

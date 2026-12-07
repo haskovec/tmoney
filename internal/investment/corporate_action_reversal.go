@@ -88,11 +88,12 @@ func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 }
 
 // reverseSpinOff undoes a spin-off: it removes the spun-off child lots,
-// positions, exchange/cash-in-lieu transactions, and the seeded child price,
+// positions, exchange receipts, cash-in-lieu sales (and the cash-in-lieu
+// deposits of spin-offs recorded before CRIT-09), and the seeded child price,
 // and restores the parent's cost basis. It refuses (with a *DownstreamEventsError
 // naming the blocker) when the parent has any transaction on/after the spin date
 // or when the child has any transaction other than the spin-off's own same-date
-// exchange receipts — i.e. when the spun-off shares have been sold or otherwise
+// rows (isSpinOffRow) — i.e. when the spun-off shares have been sold or otherwise
 // used, since those consume the lots this reversal would delete.
 func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	params, err := ParseSpinOffParams(ca.Parameters)
@@ -116,15 +117,15 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		return s.downstreamError(parentID, spinDate, earliest.Date, string(earliest.Type))
 	}
 
-	// Guard B: the only child transactions may be the spin-off's own exchange
-	// receipts dated the spin date. A sale, later buy, or transfer of the child
-	// means the spun-off shares were used; refuse and name the blocker.
+	// Guard B: the only child transactions may be the spin-off's own rows
+	// dated the spin date. A sale, later buy, or transfer of the child means
+	// the spun-off shares were used; refuse and name the blocker.
 	childTxns, err := s.invRepo.ListBySecurity(childID)
 	if err != nil {
 		return fmt.Errorf("failed to list child transactions: %w", err)
 	}
 	for _, t := range childTxns {
-		if t.Type != TransactionTypeExchange || !t.Date.Time().Equal(spinDate.Time()) {
+		if !isSpinOffRow(t, spinDate) {
 			return s.downstreamError(childID, spinDate, t.Date, string(t.Type))
 		}
 	}
@@ -158,8 +159,23 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		touched[pos.AccountID] = true
 	}
 
+	// Delete the cash-in-lieu sales first: a delete of a transaction removes
+	// its lot junctions, which point at the child lots deleted next.
+	for _, t := range childTxns {
+		if t.Type != TransactionTypeSell {
+			continue
+		}
+		touched[t.AccountID] = true
+		if err := s.invRepo.Delete(t.ID); err != nil {
+			return fmt.Errorf("failed to delete cash-in-lieu sale %s: %w", t.ID, err)
+		}
+	}
+
 	// Delete child lots and the exchange transactions that created them.
 	for _, t := range childTxns {
+		if t.Type != TransactionTypeExchange {
+			continue
+		}
 		touched[t.AccountID] = true
 		if lot, lerr := s.lotRepo.GetBySourceTransaction(t.ID); lerr == nil && lot != nil {
 			if err := s.lotRepo.Delete(lot.ID); err != nil {
@@ -184,7 +200,8 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		}
 	}
 
-	// Delete cash-in-lieu deposits on the spin date in any touched account.
+	// Delete cash-in-lieu deposits on the spin date in any touched account. A
+	// spin-off recorded before CRIT-09 paid the fraction as a deposit.
 	for acctID := range touched {
 		txns, err := s.invRepo.ListByAccount(acctID, TransactionFilter{})
 		if err != nil {
@@ -219,6 +236,22 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		return fmt.Errorf("failed to delete corporate action: %w", err)
 	}
 	return nil
+}
+
+// isSpinOffRow reports whether a transaction in the spun-off security is one
+// that the spin-off dated spinDate wrote: an exchange receipt, or the sale of
+// the fraction paid as cash-in-lieu.
+func isSpinOffRow(t *Transaction, spinDate types.Date) bool {
+	if !t.Date.Time().Equal(spinDate.Time()) {
+		return false
+	}
+	switch t.Type {
+	case TransactionTypeExchange:
+		return true
+	case TransactionTypeSell:
+		return t.Memo.Valid && t.Memo.String == MemoSpinOffCashInLieu
+	}
+	return false
 }
 
 // checkNoDownstreamEvents returns a *DownstreamEventsError naming the

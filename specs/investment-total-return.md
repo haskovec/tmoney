@@ -474,10 +474,12 @@ carried on `AccountValuation` (`internal/investment/performance.go`):
 `total_amount`) and `transfer_shares` (the cost basis that moved; the ledger
 stores no market value for it). Buys, sells, dividends, interest, fees and
 corporate-action `exchange` rows are internal and are not flows. The
-`deposit` rows a merger (cash consideration) or spin-off (cash-in-lieu)
-posts are proceeds of a holding, not contributions: they are recognised by
-their memo (`MemoMergerCashConsideration`, `MemoSpinOffCashInLieu`) and
-treated as internal.
+`deposit` rows a merger (cash consideration) or an older spin-off
+(cash-in-lieu) posts are proceeds of a holding, not contributions: they are
+recognised by their memo (`MemoMergerCashConsideration`,
+`MemoSpinOffCashInLieu`) and treated as internal. A spin-off recorded after
+CRIT-09 posts cash-in-lieu as the `sell` of the fraction, which is internal
+like any sell.
 
 **Historical value.** Both need the account's value on every flow date. A
 single ascending pass over the ledger rebuilds cash from the cash-affecting

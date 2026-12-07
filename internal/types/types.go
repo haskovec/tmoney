@@ -320,6 +320,12 @@ func NewQuantityFromFloat(f float64) Quantity {
 	return Quantity{value: alpacadecimal.NewFromFloat(f)}
 }
 
+// NewQuantityFromDecimal creates a Quantity from a raw decimal, preserving its
+// full precision. It is the inverse of Quantity.Decimal.
+func NewQuantityFromDecimal(d alpacadecimal.Decimal) Quantity {
+	return Quantity{value: d}
+}
+
 // String returns the string representation of the Quantity.
 func (q Quantity) String() string {
 	return q.value.String()

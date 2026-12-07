@@ -111,17 +111,20 @@ type CorporateAction struct {
 	CreatedAt        types.Timestamp  `json:"created_at"`
 }
 
-// Memos on the cash rows a corporate action posts as `deposit`. Reversal and
-// the performance figures identify those rows by memo, so the strings are
-// shared here rather than repeated.
+// Memos on the cash rows a corporate action posts. Merger cash consideration
+// is a `deposit`. Spin-off cash-in-lieu is the `sell` of the fraction of a
+// share the broker pays in cash; a spin-off recorded before CRIT-09 posted it
+// as a `deposit`. Reversal and the performance figures identify those rows by
+// memo, so the strings are shared here rather than repeated.
 const (
 	MemoMergerCashConsideration = "Merger cash consideration"
 	MemoSpinOffCashInLieu       = "Spin-off cash-in-lieu for fractional shares"
 )
 
 // isCorporateActionCash reports whether a deposit row is merger cash
-// consideration or spin-off cash-in-lieu — proceeds of a holding rather than
-// money the investor put in.
+// consideration or (from a spin-off recorded before CRIT-09) spin-off
+// cash-in-lieu — proceeds of a holding rather than money the investor put in.
+// A cash-in-lieu sale is a sell, which is not an external flow either.
 func isCorporateActionCash(t *Transaction) bool {
 	if t.Type != TransactionTypeDeposit || !t.Memo.Valid {
 		return false
