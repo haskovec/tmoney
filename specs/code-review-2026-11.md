@@ -85,7 +85,7 @@
 
 ### Core Ledger, Transfers & Schema
 
-- [ ] **HIGH-01: `accounts.interest_rate` is `DECIMAL(5, 4)` (max `9.9999`), rejecting any loan APR ≥ 10%**
+- [x] **HIGH-01: `accounts.interest_rate` is `DECIMAL(5, 4)` (max `9.9999`), rejecting any loan APR ≥ 10%** *(fixed on `fix/interest-rate-precision`: migration `042` rebuilds `accounts` with `interest_rate DECIMAL(7, 4)`, which holds the whole validated `0..100` range at the same 4 decimal places. DuckDB refuses `ALTER COLUMN ... TYPE` while the six child tables hold FKs to `accounts`, so the migration uses the backup-drop-recreate recipe of `034` with each `CREATE` copied from the `041` catalog. `TestMigration042` diffs the catalog and every rebuilt row; a `testing/quick` property test shows that every rate from `0` to `100` at 4 places is stored and read back exactly through `account.Service`)*
   - **Files:** `internal/db/migrations/034_account_type_hsa_investment.sql:68`, `internal/types/validation.go:172-179`
   - **Issue:** Domain validation permits `0..100%`, `loan` math expects percentage points (e.g., `12.5`), but `DECIMAL(5, 4)` overflows at `10.0%`. Widen to `DECIMAL(7, 4)`.
 
