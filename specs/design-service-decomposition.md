@@ -164,6 +164,17 @@ deleting cascade coverage that `ReplaceSplits` only exercises in bulk.
 `AddSplit`/`UpdateSplit`/`DeleteSplit` until the file split has made the cascade
 tests' true subject visible.
 
+**Resolved 2026-12-07 (CRIT-11 in `specs/code-review-2026-11.md`):** the file
+split shipped, and `UpdateSplit` then had a real bug: it lost the counterpart
+when a line changed between categorized and transfer. Still no production caller
+used it, so `AddSplit`, `UpdateSplit`, `DeleteSplit` and `moveTransferLine` were
+deleted, not fixed. So were the repository methods that only they called
+(`GetByID`, `GetTotalByTransaction`, `ValidateSplitsAgainstTransaction`, and the
+already unused `CountByCategory`) and the two error types that only `AddSplit`
+returned. Each cascade test had a `ReplaceSplits` twin, or was moved onto
+`ReplaceSplits`; `TestReplaceSplits_LineKindChanges_Property` now covers the
+per-line cascade (kind change, move, amount, category) through the live verb.
+
 **Cost correction (measured after the decision).** An earlier draft of this
 section implied the deletion was "118 lines plus their own tests." It is not.
 The four methods have **33 test call sites**, and the majority are *fixtures for
@@ -227,7 +238,8 @@ re-derive them:
 - **`splitRepo.ValidateSplitsAgainstTransaction` is not dead.** It looks like an
   orphan once the service passthrough goes, but `AddSplit`
   (`transaction_service.go:621`) is a live second caller feeding
-  `SplitTotalMismatchError`. Keep it.
+  `SplitTotalMismatchError`. Keep it. *(Superseded 2026-12-07: `AddSplit` is gone,
+  so the method and the error went with it; see §1.4.)*
 - **One composite path is no longer exercised:** reconciled → un-reconciled →
   void, which only `TestStatusLifecycle_FullCycle` walked. This is acceptable
   because `VoidTransaction` inspects only the row's *current* status

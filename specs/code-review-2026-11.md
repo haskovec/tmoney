@@ -51,7 +51,7 @@
   - **Files:** `internal/transaction/service_status.go:101-128`
   - **Issue:** Zeroes and voids the counterpart row without touching the parent split (or checking parent reconciled/closed status), leaving an active parent split pointing to a `$0` void row that later edits overwrite with non-zero amounts.
 
-- [ ] **CRIT-11: `transaction.Service.UpdateSplit` breaks when converting between categorized and transfer-line splits**
+- [x] **CRIT-11: `transaction.Service.UpdateSplit` breaks when converting between categorized and transfer-line splits** *(fixed on `fix/remove-dead-split-verbs`: `UpdateSplit` had no production caller (the TUI split dialog and the edit undo command send the whole set to `ReplaceSplits` / `UpdateWithSplits`), so it was deleted, not fixed, as the dead-code policy and the 2026-08-07 hold in `specs/design-service-decomposition.md` §1.4 say. `AddSplit`, `DeleteSplit` and `moveTransferLine` went with it, and so did the split repository methods that only they called (`GetByID`, `GetTotalByTransaction`, `ValidateSplitsAgainstTransaction`, the unused `CountByCategory`) and the error types `TransferCannotHaveSplitsError` and `SplitTotalMismatchError`. A test with a `ReplaceSplits` twin was deleted; one without was moved onto `ReplaceSplits` (bank↔investment moves, category clear, target move with a category, the real-adapter amount edit). Property test: `TestReplaceSplits_LineKindChanges_Property`, which changes lines between categorized, bank-transfer and investment-transfer at random and checks that each transfer line has exactly one counterpart, that no target holds an orphan, and that a line edited in place keeps its `transfer_id`)*
   - **Files:** `internal/transaction/service_splits.go:148-215`
   - **Issue:** Both `wasTransfer && !isTransfer` (orphans counterpart) and `!wasTransfer && isTransfer` (skips `TransferID` minting, routing checks, and counterpart creation) fall through directly to `splitRepo.Update`. Also never checks `split.TransactionID == existing.TransactionID`.
 
@@ -114,7 +114,7 @@
 
 - [ ] **HIGH-08: Split-line counterparts bypass target `OpeningDate` and closed-account freeze; `ValidateTransferCategory` never enforced on splits; `AddSplit` broken for transfer lines**
   - **Files:** `internal/transaction/service_transfer_line.go:32-68, 159-339`, `internal/transaction/service_splits.go:21-131, 285-366`
-  - **Issue:** Regular targets skip `ValidateTransactionDate`; edit/delete cascades skip `ensureAccountOpen` and `IsVoid`; `ValidateTransferCategory` is never called in `internal/transaction/`; `CreateWithSplits`/`ReplaceSplits` allow splits on transfers; `AddSplit` skips all transfer-line logic and persists before checking split total mismatch.
+  - **Issue:** Regular targets skip `ValidateTransactionDate`; edit/delete cascades skip `ensureAccountOpen` and `IsVoid`; `ValidateTransferCategory` is never called in `internal/transaction/`; `CreateWithSplits`/`ReplaceSplits` allow splits on transfers; ~~`AddSplit` skips all transfer-line logic and persists before checking split total mismatch~~ *(`AddSplit` deleted with CRIT-11)*.
 
 - [ ] **HIGH-09: `transaction.Repository.GetByBankReferenceID` swallows all DB errors as not-found**
   - **Files:** `internal/transaction/transaction_repository.go:482-484`

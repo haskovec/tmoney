@@ -6,8 +6,13 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// The split lifecycle: creating a transaction with splits, and adding, updating,
-// removing or wholesale replacing the split lines of an existing one.
+// The split lifecycle: creating a transaction with splits, reading them, and
+// replacing the whole split set of an existing one.
+//
+// A split set changes only as a whole, through ReplaceSplits (or
+// UpdateWithSplits, which adds the parent's own fields): the TUI split dialog
+// and the edit undo command each send the full set. There is no verb that adds,
+// edits or removes one split line alone.
 //
 // Every method here that touches a transfer line delegates the counterpart work
 // to service_transfer_line.go rather than writing the paired row itself.
@@ -72,192 +77,6 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 // GetSplits returns all splits for a transaction.
 func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 	return s.splitRepo.ListByTransaction(transactionID)
-}
-
-// AddSplit adds a new split to an existing transaction.
-// After adding, the splits must still sum to the transaction amount.
-// Void and reconciled transactions cannot have splits added.
-func (s *Service) AddSplit(split *Split) error {
-	if err := s.validateSplit(split); err != nil {
-		return err
-	}
-
-	// Get the transaction
-	txn, err := s.txnRepo.GetByID(split.TransactionID)
-	if err != nil {
-		return err
-	}
-
-	// Prevent modifying void transactions
-	if txn.IsVoid() {
-		return &IsVoidError{ID: txn.ID.String()}
-	}
-
-	// Prevent modifying reconciled transactions
-	if txn.IsReconciled() {
-		return &IsReconciledError{ID: txn.ID.String()}
-	}
-
-	// Transfers cannot have splits
-	if txn.IsTransfer() {
-		return &TransferCannotHaveSplitsError{ID: txn.ID.String()}
-	}
-
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
-		return err
-	}
-
-	// Create the split
-	if err := s.splitRepo.Create(split); err != nil {
-		return err
-	}
-
-	// Validate total (warning only - the user may be adding more splits)
-	valid, err := s.splitRepo.ValidateSplitsAgainstTransaction(split.TransactionID)
-	if err != nil {
-		return fmt.Errorf("failed to validate splits: %w", err)
-	}
-	if !valid {
-		// Return a specific error so caller knows splits don't match
-		total, _ := s.splitRepo.GetTotalByTransaction(split.TransactionID)
-		return &SplitTotalMismatchError{
-			TransactionID:     split.TransactionID.String(),
-			TransactionAmount: txn.Amount,
-			SplitTotal:        total,
-		}
-	}
-
-	return nil
-}
-
-// UpdateSplit updates an existing split.
-// Splits on void or reconciled transactions cannot be updated.
-//
-// For transfer-line splits, the paired single-line counter-transaction in
-// the target account is kept in sync:
-//   - An amount edit mirrors the new (negated) amount onto the paired side.
-//   - A target-account edit deletes the old paired side and creates a new
-//     one in the new target with a fresh transfer_id.
-//
-// Self-transfers (transfer_account_id == parent.account_id) are rejected.
-func (s *Service) UpdateSplit(split *Split) error {
-	if err := s.validateSplit(split); err != nil {
-		return err
-	}
-
-	existing, err := s.splitRepo.GetByID(split.ID)
-	if err != nil {
-		return err
-	}
-
-	txn, err := s.txnRepo.GetByID(split.TransactionID)
-	if err != nil {
-		return err
-	}
-
-	if txn.IsVoid() {
-		return &IsVoidError{ID: txn.ID.String()}
-	}
-
-	if txn.IsReconciled() {
-		return &IsReconciledError{ID: txn.ID.String()}
-	}
-
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
-		return err
-	}
-
-	if split.TransferAccountID.Valid && split.TransferAccountID.ID == txn.AccountID {
-		errors := types.ValidationErrors{}
-		errors.Add("transfer_account_id",
-			(&SelfTransferError{AccountID: txn.AccountID.String()}).Error())
-		return &types.ServiceValidationError{Errors: errors}
-	}
-
-	wasTransfer := existing.TransferAccountID.Valid
-	isTransfer := split.TransferAccountID.Valid
-
-	if wasTransfer && isTransfer {
-		targetMoved := existing.TransferAccountID.ID != split.TransferAccountID.ID
-		if targetMoved {
-			return s.moveTransferLine(txn, existing, split)
-		}
-		// Preserve the linkage so callers may omit transfer_id on edits.
-		if !split.TransferID.Valid && existing.TransferID.Valid {
-			split.TransferID = existing.TransferID
-		}
-		// Mirror an amount or category change onto the paired counterpart. A
-		// category edit alone still cascades so the counterpart's label stays in
-		// sync with the canonical split line. Pre-flight the counterpart before
-		// persisting the split row so a reconciled counterpart fails cleanly with
-		// no partial write.
-		amountChanged := !existing.Amount.Equal(split.Amount)
-		categoryChanged := existing.CategoryID != split.CategoryID
-		cascade := existing.TransferID.Valid && (amountChanged || categoryChanged)
-		if cascade {
-			if err := s.ensureRetainedCounterpartMutable(existing.TransferID.ID, amountChanged); err != nil {
-				return err
-			}
-		}
-		// Persist the split row and mirror onto its counterpart atomically so a
-		// failed mirror can't leave the split and counterpart out of sync.
-		return s.runInTx(func(b *Service) error {
-			if err := b.splitRepo.Update(split); err != nil {
-				return err
-			}
-			if cascade {
-				return b.mirrorToPairedCounterpart(existing.TransferID.ID, split.Amount.Neg(), splitCategoryNullable(split), amountChanged)
-			}
-			return nil
-		})
-	}
-
-	return s.splitRepo.Update(split)
-}
-
-// DeleteSplit removes a split from a transaction.
-// Splits on void or reconciled transactions cannot be deleted.
-//
-// For transfer-line splits, the paired single-line counter-transaction in
-// the target account is also deleted. A reconciled paired side blocks the
-// cascade with IsReconciledError. The parent transaction is left intact —
-// its remaining splits may now leave the totals out of balance, which is
-// the caller's responsibility to resolve on a subsequent save.
-func (s *Service) DeleteSplit(splitID types.ID) error {
-	// Get the split to find its parent transaction
-	split, err := s.splitRepo.GetByID(splitID)
-	if err != nil {
-		return err
-	}
-
-	// Check the parent transaction status
-	txn, err := s.txnRepo.GetByID(split.TransactionID)
-	if err != nil {
-		return err
-	}
-
-	if txn.IsVoid() {
-		return &IsVoidError{ID: txn.ID.String()}
-	}
-
-	if txn.IsReconciled() {
-		return &IsReconciledError{ID: txn.ID.String()}
-	}
-
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
-		return err
-	}
-
-	// Delete the counterpart and the split row atomically so a mid-cascade
-	// failure leaves both the split and its counterpart intact.
-	return s.runInTx(func(b *Service) error {
-		if split.TransferAccountID.Valid && split.TransferID.Valid {
-			if err := b.deletePairedCounterTransaction(split.TransferID.ID); err != nil {
-				return err
-			}
-		}
-		return b.splitRepo.Delete(splitID)
-	})
 }
 
 // ReplaceSplits replaces all splits for a transaction with new ones.

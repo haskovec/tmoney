@@ -12,8 +12,9 @@ import (
 // These tests pin Phase 7: a categorized transfer line (a "categorized
 // transfer", e.g. a loan payment's principal line labeled Loan:Principal)
 // mirrors its category onto the paired counter-transaction and preserves it
-// through create / edit / move / ReplaceSplits, without disturbing the
-// delete/void cascades. See specs/transfer-categories.md Phase 7.
+// through create and through every ReplaceSplits edit (re-categorize, clear,
+// move), without disturbing the delete/void cascades. See
+// specs/transfer-categories.md Phase 7.
 
 // makeCategorizedTransferLineSplit builds a transfer-line split that also
 // carries a category, shaped as the TUI split dialog emits it (TransferID
@@ -99,13 +100,15 @@ func TestCreateWithSplits_CategorizedTransferLine_MirrorsToBankCounterpart(t *te
 	setupCatBankXfer(t)
 }
 
-func TestUpdateSplit_TransferLineCategoryChange_MirrorsToCounterpart(t *testing.T) {
+func TestReplaceSplits_TransferLineCategoryCleared_MirrorsToCounterpart(t *testing.T) {
 	f := setupCatBankXfer(t)
 
-	line := transferLineOf(t, f.svc, f.parentID)
-	line.CategoryID = f.rentID // Bills -> Rent, amount unchanged
-	if err := f.svc.UpdateSplit(line); err != nil {
-		t.Fatalf("UpdateSplit: %v", err)
+	// Amount and target unchanged, category Bills -> none.
+	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
+		makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-40.00")),
+	}); err != nil {
+		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
 	cp, err := f.svc.findPairedByTransferID(f.transferID)
@@ -113,39 +116,26 @@ func TestUpdateSplit_TransferLineCategoryChange_MirrorsToCounterpart(t *testing.
 		t.Fatalf("counterpart lost: err=%v cp=%v", err, cp)
 	}
 	if cp.ID != f.counterpartID {
-		t.Errorf("counterpart identity churned on category edit")
+		t.Errorf("counterpart identity churned on category clear")
 	}
-	if !cp.HasCategory() || cp.CategoryID.ID != f.rentID {
-		t.Errorf("counterpart category = %v, want Rent %v", cp.CategoryID, f.rentID)
-	}
-}
-
-func TestUpdateSplit_TransferLineCategoryCleared_MirrorsToCounterpart(t *testing.T) {
-	f := setupCatBankXfer(t)
-
-	line := transferLineOf(t, f.svc, f.parentID)
-	line.CategoryID = types.NilID // clear the category
-	if err := f.svc.UpdateSplit(line); err != nil {
-		t.Fatalf("UpdateSplit: %v", err)
-	}
-
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
-	if err != nil || cp == nil {
-		t.Fatalf("counterpart lost: err=%v cp=%v", err, cp)
+	if line := transferLineOf(t, f.svc, f.parentID); line == nil || !line.CategoryID.IsNil() {
+		t.Errorf("split line category should be cleared, got %+v", line)
 	}
 	if cp.HasCategory() {
 		t.Errorf("counterpart category should be cleared, got %v", cp.CategoryID)
 	}
 }
 
-func TestMoveTransferLine_CarriesCategoryToNewCounterpart(t *testing.T) {
+func TestReplaceSplits_TargetChange_CarriesCategoryToNewCounterpart(t *testing.T) {
 	f := setupCatBankXfer(t)
 	vacation := createTestAccount(t, f.accountRepo, "Vacation")
 
-	line := transferLineOf(t, f.svc, f.parentID)
-	line.TransferAccountID = types.NullableID{ID: vacation.ID, Valid: true}
-	if err := f.svc.UpdateSplit(line); err != nil {
-		t.Fatalf("UpdateSplit (move target): %v", err)
+	// Same amount and category, target Savings -> Vacation.
+	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
+		makeCategorizedTransferLineSplit(f.parentID, vacation.ID, f.billsID, types.MustNewMoney("-40.00")),
+	}); err != nil {
+		t.Fatalf("ReplaceSplits (move target): %v", err)
 	}
 
 	// Old counterpart in Savings gone.
@@ -287,21 +277,6 @@ func TestReplaceSplits_ReconciledCounterpartBlocksCategoryOnlyChange(t *testing.
 	}
 }
 
-func TestDeleteSplit_CategorizedTransferLine_DeletesCounterpart(t *testing.T) {
-	f := setupCatBankXfer(t)
-
-	line := transferLineOf(t, f.svc, f.parentID)
-	if err := f.svc.DeleteSplit(line.ID); err != nil {
-		t.Fatalf("DeleteSplit: %v", err)
-	}
-	if cp, _ := f.svc.findPairedByTransferID(f.transferID); cp != nil {
-		t.Errorf("counterpart should be deleted, still present: %s", cp.ID)
-	}
-	if n := accountTxnCount(t, f.svc, f.savingsID); n != 0 {
-		t.Errorf("savings has %d transactions, want 0", n)
-	}
-}
-
 // TestCreateWithSplits_CategorizedInvestmentTransferLine_LineHoldsCategory
 // verifies an investment-target categorized transfer line keeps its category
 // on the split line while the investment adapter counterpart (which has no
@@ -425,55 +400,5 @@ func TestReplaceSplits_CategoryOnlyChange_InvestmentReconciledCounterpart_Allowe
 	after := f.adapter.findRowByTransferID(f.transferID)
 	if after == nil || !after.reconciled || !after.amount.Equal(types.MustNewMoney("200.00")) {
 		t.Errorf("investment counterpart should be untouched: %+v", after)
-	}
-}
-
-// TestUpdateSplit_CategoryOnlyChange_InvestmentReconciledCounterpart_Allowed is
-// the UpdateSplit twin of the above.
-func TestUpdateSplit_CategoryOnlyChange_InvestmentReconciledCounterpart_Allowed(t *testing.T) {
-	f := setupCatInvXfer(t)
-	row := f.adapter.findRowByTransferID(f.transferID)
-	row.reconciled = true
-
-	line := transferLineOf(t, f.svc, f.parentID)
-	line.CategoryID = f.altCatID // category-only, amount unchanged
-	if err := f.svc.UpdateSplit(line); err != nil {
-		t.Fatalf("category-only UpdateSplit should not be blocked by a reconciled investment counterpart: %v", err)
-	}
-	got := transferLineOf(t, f.svc, f.parentID)
-	if got == nil || got.CategoryID != f.altCatID {
-		t.Errorf("split line category = %+v, want alt", got)
-	}
-	if !row.reconciled || !row.amount.Equal(types.MustNewMoney("200.00")) {
-		t.Errorf("investment counterpart should be untouched: %+v", row)
-	}
-}
-
-// TestUpdateSplit_CategoryChange_ReconciledRegularCounterpart_NoPartialWrite
-// pins the review fix that UpdateSplit pre-flights the counterpart before
-// persisting the split row, so a reconciled regular counterpart blocks the edit
-// with no partial mutation of the split line.
-func TestUpdateSplit_CategoryChange_ReconciledRegularCounterpart_NoPartialWrite(t *testing.T) {
-	f := setupCatBankXfer(t)
-
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
-	if err != nil || cp == nil {
-		t.Fatalf("counterpart missing: %v", err)
-	}
-	cp.SetStatus(StatusReconciled)
-	if err := f.svc.txnRepo.Update(cp); err != nil {
-		t.Fatalf("reconcile counterpart: %v", err)
-	}
-
-	line := transferLineOf(t, f.svc, f.parentID)
-	line.CategoryID = f.rentID // Bills -> Rent
-	err = f.svc.UpdateSplit(line)
-	if _, ok := errors.AsType[*IsReconciledError](err); !ok {
-		t.Fatalf("expected IsReconciledError, got %v", err)
-	}
-	// The split row must be unchanged (pre-flight ran before splitRepo.Update).
-	got := transferLineOf(t, f.svc, f.parentID)
-	if got == nil || got.CategoryID != f.billsID {
-		t.Errorf("split line mutated despite block (partial write): got %+v, want Bills", got)
 	}
 }

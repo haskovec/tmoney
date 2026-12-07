@@ -134,31 +134,6 @@ func (r *SplitRepository) Create(split *Split) error {
 	return nil
 }
 
-// GetByID retrieves a split by its ID.
-func (r *SplitRepository) GetByID(id types.ID) (*Split, error) {
-	query := `
-		SELECT ` + splitColumns + `
-		FROM transaction_splits
-		WHERE CAST(id AS VARCHAR) = ?
-	`
-
-	rows, err := r.q().Query(query, id.String())
-	if err != nil {
-		return nil, fmt.Errorf("failed to get split: %w", err)
-	}
-	defer rows.Close()
-
-	splits, err := r.scanSplits(rows)
-	if err != nil {
-		return nil, err
-	}
-	if len(splits) == 0 {
-		return nil, &dberrors.NotFoundError{Entity: "split", ID: id.String()}
-	}
-
-	return splits[0], nil
-}
-
 // GetByTransferID retrieves the split-item linked to a paired counter-
 // transaction's transfer_id, or nil if none exists. Multi-line transfer-
 // lines mint a fresh transfer_id per line, so at most one split has any
@@ -355,70 +330,6 @@ func (r *SplitRepository) CountByTransaction(transactionID types.ID) (int, error
 		return 0, fmt.Errorf("failed to count splits: %w", err)
 	}
 	return count, nil
-}
-
-// CountByCategory returns the number of splits for a category.
-func (r *SplitRepository) CountByCategory(categoryID types.ID) (int, error) {
-	var count int
-	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transaction_splits WHERE CAST(category_id AS VARCHAR) = ?
-	`, categoryID.String()).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("failed to count splits: %w", err)
-	}
-	return count, nil
-}
-
-// GetTotalByTransaction returns the sum of all split amounts for a transaction.
-func (r *SplitRepository) GetTotalByTransaction(transactionID types.ID) (types.Money, error) {
-	var totalStr sql.NullString
-	err := r.q().QueryRow(`
-		SELECT CAST(SUM(amount) AS VARCHAR) FROM transaction_splits WHERE CAST(transaction_id AS VARCHAR) = ?
-	`, transactionID.String()).Scan(&totalStr)
-	if err != nil {
-		return types.ZeroMoney, fmt.Errorf("failed to sum splits: %w", err)
-	}
-
-	if !totalStr.Valid || totalStr.String == "" {
-		return types.ZeroMoney, nil
-	}
-
-	total, err := types.NewMoney(totalStr.String)
-	if err != nil {
-		return types.ZeroMoney, fmt.Errorf("failed to parse split total: %w", err)
-	}
-
-	return total, nil
-}
-
-// ValidateSplitsAgainstTransaction validates that the splits for a transaction
-// sum to the transaction amount.
-func (r *SplitRepository) ValidateSplitsAgainstTransaction(transactionID types.ID) (bool, error) {
-	// Get the transaction amount
-	var txnAmountStr string
-	err := r.q().QueryRow(`
-		SELECT CAST(amount AS VARCHAR) FROM transactions WHERE CAST(id AS VARCHAR) = ?
-	`, transactionID.String()).Scan(&txnAmountStr)
-	if err == sql.ErrNoRows {
-		return false, &dberrors.NotFoundError{Entity: "transaction", ID: transactionID.String()}
-	}
-	if err != nil {
-		return false, fmt.Errorf("failed to get transaction amount: %w", err)
-	}
-
-	txnAmount, err := types.NewMoney(txnAmountStr)
-	if err != nil {
-		return false, fmt.Errorf("failed to parse transaction amount: %w", err)
-	}
-
-	// Get the split total
-	splitTotal, err := r.GetTotalByTransaction(transactionID)
-	if err != nil {
-		return false, err
-	}
-
-	// Compare
-	return txnAmount.Equal(splitTotal), nil
 }
 
 // querySplitsWithArgs executes a query with arguments and returns a slice of splits.

@@ -14,6 +14,37 @@ import (
 // Split CRUD Tests
 // =============================================================================
 
+// readSplit reads a split back through ListByTransaction, the read the service
+// uses, and fails the test when the split is not stored.
+func readSplit(t *testing.T, repo *SplitRepository, split *Split) *Split {
+	t.Helper()
+	splits, err := repo.ListByTransaction(split.TransactionID)
+	if err != nil {
+		t.Fatalf("ListByTransaction() error = %v", err)
+	}
+	for _, s := range splits {
+		if s.ID == split.ID {
+			return s
+		}
+	}
+	t.Fatalf("split %s is not stored", split.ID)
+	return nil
+}
+
+// splitsSumTo reports whether the stored splits of txn sum to its amount.
+func splitsSumTo(t *testing.T, repo *SplitRepository, txn *Transaction) bool {
+	t.Helper()
+	splits, err := repo.ListByTransaction(txn.ID)
+	if err != nil {
+		t.Fatalf("ListByTransaction() error = %v", err)
+	}
+	total := types.ZeroMoney
+	for _, s := range splits {
+		total = total.Add(s.Amount)
+	}
+	return total.Equal(txn.Amount)
+}
+
 func TestSplitRepository_Create(t *testing.T) {
 	t.Run("creates valid split", func(t *testing.T) {
 		database := createTestDB(t)
@@ -50,10 +81,7 @@ func TestSplitRepository_Create(t *testing.T) {
 		}
 
 		// Verify it was created
-		retrieved, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID() error = %v", err)
-		}
+		retrieved := readSplit(t, splitRepo, split)
 		if retrieved.TransactionID != txn.ID {
 			t.Errorf("Expected transaction ID %v, got %v", txn.ID, retrieved.TransactionID)
 		}
@@ -97,10 +125,7 @@ func TestSplitRepository_Create(t *testing.T) {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID() error = %v", err)
-		}
+		retrieved := readSplit(t, splitRepo, split)
 		if !retrieved.Memo.Valid || retrieved.Memo.String != "Lunch items" {
 			t.Error("Expected memo to be set")
 		}
@@ -191,10 +216,7 @@ func TestSplitRepository_Create(t *testing.T) {
 			t.Fatalf("Create() categorized transfer split error = %v", err)
 		}
 
-		retrieved, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID() error = %v", err)
-		}
+		retrieved := readSplit(t, splitRepo, split)
 		if retrieved.CategoryID != cat.ID {
 			t.Errorf("Expected category ID %v, got %v", cat.ID, retrieved.CategoryID)
 		}
@@ -237,61 +259,6 @@ func TestSplitRepository_Create(t *testing.T) {
 		}
 		if _, ok := err.(*dberrors.NotFoundError); !ok {
 			t.Errorf("Expected NotFoundError (category), got %T: %v", err, err)
-		}
-	})
-}
-
-func TestSplitRepository_GetByID(t *testing.T) {
-	t.Run("retrieves existing split", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-		categoryRepo := category.NewRepository(database)
-
-		// Create dependencies
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
-			t.Fatalf("Create category error = %v", err)
-		}
-
-		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-75.00"))
-		if err := txnRepo.Create(txn); err != nil {
-			t.Fatalf("Create transaction error = %v", err)
-		}
-
-		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-75.00"))
-		if err := splitRepo.Create(split); err != nil {
-			t.Fatalf("Create split error = %v", err)
-		}
-
-		retrieved, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID() error = %v", err)
-		}
-		if retrieved.ID != split.ID {
-			t.Errorf("Expected ID %v, got %v", split.ID, retrieved.ID)
-		}
-	})
-
-	t.Run("returns NotFoundError for non-existent split", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-
-		fakeID := types.NewID()
-		_, err := splitRepo.GetByID(fakeID)
-		if err == nil {
-			t.Error("GetByID() expected error for non-existent split")
-		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
-			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
 }
@@ -469,10 +436,7 @@ func TestSplitRepository_Update(t *testing.T) {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID() error = %v", err)
-		}
+		retrieved := readSplit(t, splitRepo, split)
 		if retrieved.CategoryID != category2.ID {
 			t.Errorf("Expected category ID %v, got %v", category2.ID, retrieved.CategoryID)
 		}
@@ -597,9 +561,14 @@ func TestSplitRepository_Delete(t *testing.T) {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := splitRepo.GetByID(split.ID)
-		if err == nil {
-			t.Error("GetByID() expected error after delete")
+		remaining, err := splitRepo.ListByTransaction(split.TransactionID)
+		if err != nil {
+			t.Fatalf("ListByTransaction() error = %v", err)
+		}
+		for _, r := range remaining {
+			if r.ID == split.ID {
+				t.Error("split still stored after delete")
+			}
 		}
 	})
 
@@ -753,267 +722,6 @@ func TestSplitRepository_CountByTransaction(t *testing.T) {
 	})
 }
 
-func TestSplitRepository_CountByCategory(t *testing.T) {
-	t.Run("counts splits for category", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-		categoryRepo := category.NewRepository(database)
-
-		// Create dependencies
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
-			t.Fatalf("Create category error = %v", err)
-		}
-
-		// Create multiple transactions with splits in this category
-		for range 2 {
-			txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-50.00"))
-			if err := txnRepo.Create(txn); err != nil {
-				t.Fatalf("Create transaction error = %v", err)
-			}
-			split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-50.00"))
-			if err := splitRepo.Create(split); err != nil {
-				t.Fatalf("Create split error = %v", err)
-			}
-		}
-
-		count, err := splitRepo.CountByCategory(cat.ID)
-		if err != nil {
-			t.Fatalf("CountByCategory() error = %v", err)
-		}
-		if count != 2 {
-			t.Errorf("Expected 2, got %d", count)
-		}
-	})
-}
-
-func TestSplitRepository_GetTotalByTransaction(t *testing.T) {
-	t.Run("returns total of all splits", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-		categoryRepo := category.NewRepository(database)
-
-		// Create dependencies
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		category1 := category.NewCategory("Cat1", category.TypeExpense)
-		category2 := category.NewCategory("Cat2", category.TypeExpense)
-		if err := categoryRepo.Create(category1); err != nil {
-			t.Fatalf("Create category1 error = %v", err)
-		}
-		if err := categoryRepo.Create(category2); err != nil {
-			t.Fatalf("Create category2 error = %v", err)
-		}
-
-		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-150.00"))
-		if err := txnRepo.Create(txn); err != nil {
-			t.Fatalf("Create transaction error = %v", err)
-		}
-
-		// Create splits
-		split1 := NewSplit(txn.ID, category1.ID, types.MustNewMoney("-120.00"))
-		split2 := NewSplit(txn.ID, category2.ID, types.MustNewMoney("-30.00"))
-		if err := splitRepo.Create(split1); err != nil {
-			t.Fatalf("Create split1 error = %v", err)
-		}
-		if err := splitRepo.Create(split2); err != nil {
-			t.Fatalf("Create split2 error = %v", err)
-		}
-
-		total, err := splitRepo.GetTotalByTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("GetTotalByTransaction() error = %v", err)
-		}
-		if !total.Equal(types.MustNewMoney("-150.00")) {
-			t.Errorf("Expected -150.00, got %s", total.String())
-		}
-	})
-
-	t.Run("returns zero for transaction without splits", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-
-		// Create account and transaction
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
-			t.Fatalf("Create transaction error = %v", err)
-		}
-
-		total, err := splitRepo.GetTotalByTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("GetTotalByTransaction() error = %v", err)
-		}
-		if !total.IsZero() {
-			t.Errorf("Expected 0, got %s", total.String())
-		}
-	})
-}
-
-// =============================================================================
-// Validation Tests
-// =============================================================================
-
-func TestSplitRepository_ValidateSplitsAgainstTransaction(t *testing.T) {
-	t.Run("returns true when splits match transaction amount", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-		categoryRepo := category.NewRepository(database)
-
-		// Create dependencies
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		category1 := category.NewCategory("Cat1", category.TypeExpense)
-		category2 := category.NewCategory("Cat2", category.TypeExpense)
-		if err := categoryRepo.Create(category1); err != nil {
-			t.Fatalf("Create category1 error = %v", err)
-		}
-		if err := categoryRepo.Create(category2); err != nil {
-			t.Fatalf("Create category2 error = %v", err)
-		}
-
-		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-150.00"))
-		if err := txnRepo.Create(txn); err != nil {
-			t.Fatalf("Create transaction error = %v", err)
-		}
-
-		// Create splits that sum to transaction amount
-		split1 := NewSplit(txn.ID, category1.ID, types.MustNewMoney("-120.00"))
-		split2 := NewSplit(txn.ID, category2.ID, types.MustNewMoney("-30.00"))
-		if err := splitRepo.Create(split1); err != nil {
-			t.Fatalf("Create split1 error = %v", err)
-		}
-		if err := splitRepo.Create(split2); err != nil {
-			t.Fatalf("Create split2 error = %v", err)
-		}
-
-		valid, err := splitRepo.ValidateSplitsAgainstTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("ValidateSplitsAgainstTransaction() error = %v", err)
-		}
-		if !valid {
-			t.Error("Expected validation to pass")
-		}
-	})
-
-	t.Run("returns false when splits don't match transaction amount", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-		categoryRepo := category.NewRepository(database)
-
-		// Create dependencies
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
-			t.Fatalf("Create category error = %v", err)
-		}
-
-		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-150.00"))
-		if err := txnRepo.Create(txn); err != nil {
-			t.Fatalf("Create transaction error = %v", err)
-		}
-
-		// Create split that doesn't match transaction amount
-		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-100.00"))
-		if err := splitRepo.Create(split); err != nil {
-			t.Fatalf("Create split error = %v", err)
-		}
-
-		valid, err := splitRepo.ValidateSplitsAgainstTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("ValidateSplitsAgainstTransaction() error = %v", err)
-		}
-		if valid {
-			t.Error("Expected validation to fail")
-		}
-	})
-
-	t.Run("returns false for transaction without splits", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-		accountRepo := account.NewRepository(database)
-		txnRepo := NewRepository(database)
-
-		// Create account and transaction
-		now := time.Now()
-		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
-			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
-			t.Fatalf("Create account error = %v", err)
-		}
-
-		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
-			t.Fatalf("Create transaction error = %v", err)
-		}
-
-		valid, err := splitRepo.ValidateSplitsAgainstTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("ValidateSplitsAgainstTransaction() error = %v", err)
-		}
-		if valid {
-			t.Error("Expected validation to fail for transaction without splits")
-		}
-	})
-
-	t.Run("returns error for non-existent transaction", func(t *testing.T) {
-		database := createTestDB(t)
-		splitRepo := NewSplitRepository(database)
-
-		fakeID := types.NewID()
-		_, err := splitRepo.ValidateSplitsAgainstTransaction(fakeID)
-		if err == nil {
-			t.Error("Expected error for non-existent transaction")
-		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
-			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
-		}
-	})
-}
-
-// =============================================================================
-// Transfer-Line Round-Trip (MS-003)
-// =============================================================================
-
 func TestSplitItemRepo_TransferLine_RoundTrip(t *testing.T) {
 	database := createTestDB(t)
 	splitRepo := NewSplitRepository(database)
@@ -1064,10 +772,7 @@ func TestSplitItemRepo_TransferLine_RoundTrip(t *testing.T) {
 		t.Fatalf("Create transfer-line split: %v", err)
 	}
 
-	gotCat, err := splitRepo.GetByID(categorized.ID)
-	if err != nil {
-		t.Fatalf("GetByID categorized: %v", err)
-	}
+	gotCat := readSplit(t, splitRepo, categorized)
 	if gotCat.CategoryID != cat.ID {
 		t.Errorf("categorized.CategoryID = %v, want %v", gotCat.CategoryID, cat.ID)
 	}
@@ -1078,10 +783,7 @@ func TestSplitItemRepo_TransferLine_RoundTrip(t *testing.T) {
 		t.Errorf("categorized.TransferID should be NULL, got %v", gotCat.TransferID.ID)
 	}
 
-	gotXfer, err := splitRepo.GetByID(transferLine.ID)
-	if err != nil {
-		t.Fatalf("GetByID transfer-line: %v", err)
-	}
+	gotXfer := readSplit(t, splitRepo, transferLine)
 	if !gotXfer.CategoryID.IsNil() {
 		t.Errorf("transfer.CategoryID = %v, want NilID", gotXfer.CategoryID)
 	}
@@ -1183,10 +885,7 @@ func TestSplitItemRepo_TransferLine_Update(t *testing.T) {
 		t.Fatalf("Update: %v", err)
 	}
 
-	got, err := splitRepo.GetByID(split.ID)
-	if err != nil {
-		t.Fatalf("GetByID after update: %v", err)
-	}
+	got := readSplit(t, splitRepo, split)
 	if got.TransferAccountID.ID != dest2Acct.ID {
 		t.Errorf("TransferAccountID = %v, want %v",
 			got.TransferAccountID.ID, dest2Acct.ID)
@@ -1243,7 +942,7 @@ func paycheckSectionFixtures(t *testing.T) (
 }
 
 func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
-	t.Run("tag persists through Create + GetByID", func(t *testing.T) {
+	t.Run("tag persists through Create and a read back", func(t *testing.T) {
 		_, cat, txn, splitRepo := paycheckSectionFixtures(t)
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("5000.00"))
@@ -1252,10 +951,7 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID: %v", err)
-		}
+		got := readSplit(t, splitRepo, split)
 		if !got.PaycheckSection.Valid {
 			t.Fatalf("PaycheckSection invalid after round-trip, want valid")
 		}
@@ -1301,10 +997,7 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID after update: %v", err)
-		}
+		got := readSplit(t, splitRepo, split)
 		if !got.PaycheckSection.Valid || got.PaycheckSection.String != "post_tax" {
 			t.Errorf("PaycheckSection after Update = %+v, want valid 'post_tax'",
 				got.PaycheckSection)
@@ -1313,7 +1006,7 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 }
 
 func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
-	t.Run("unset tag stays NULL through Create + GetByID", func(t *testing.T) {
+	t.Run("unset tag stays NULL through Create and a read back", func(t *testing.T) {
 		_, cat, txn, splitRepo := paycheckSectionFixtures(t)
 
 		// Generic dialog code path: PaycheckSection left at zero value.
@@ -1322,10 +1015,7 @@ func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID: %v", err)
-		}
+		got := readSplit(t, splitRepo, split)
 		if got.PaycheckSection.Valid {
 			t.Errorf("PaycheckSection should be NULL (Valid=false), got %+v",
 				got.PaycheckSection)
@@ -1345,10 +1035,7 @@ func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
-		if err != nil {
-			t.Fatalf("GetByID after update: %v", err)
-		}
+		got := readSplit(t, splitRepo, split)
 		if got.PaycheckSection.Valid {
 			t.Errorf("PaycheckSection should remain NULL after Update, got %+v",
 				got.PaycheckSection)
@@ -1403,11 +1090,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		}
 
 		// Validate splits match transaction
-		valid, err := splitRepo.ValidateSplitsAgainstTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("ValidateSplitsAgainstTransaction() error = %v", err)
-		}
-		if !valid {
+		if !splitsSumTo(t, splitRepo, txn) {
 			t.Error("Expected splits to match transaction amount")
 		}
 
@@ -1427,11 +1110,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		}
 
 		// Now validation should fail
-		valid, err = splitRepo.ValidateSplitsAgainstTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("ValidateSplitsAgainstTransaction() error = %v", err)
-		}
-		if valid {
+		if splitsSumTo(t, splitRepo, txn) {
 			t.Error("Expected validation to fail after updating split amount")
 		}
 
@@ -1442,11 +1121,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		}
 
 		// Validation should pass again
-		valid, err = splitRepo.ValidateSplitsAgainstTransaction(txn.ID)
-		if err != nil {
-			t.Fatalf("ValidateSplitsAgainstTransaction() error = %v", err)
-		}
-		if !valid {
+		if !splitsSumTo(t, splitRepo, txn) {
 			t.Error("Expected validation to pass after adding corrective split")
 		}
 

@@ -301,64 +301,10 @@ func TestCreateWithSplits_InvestmentCounterpartRollback(t *testing.T) {
 	}
 }
 
-// TestUpdateSplit_InvestmentTarget_AmountEditPropagates verifies that
-// an amount edit on a transfer-line split whose target is an investment
-// account propagates to the investment-side row.
-func TestUpdateSplit_InvestmentTarget_AmountEditPropagates(t *testing.T) {
-	svc, accountRepo, adapter, categoryRepo := createTestServiceWithAdapter(t)
-	checking := createTestAccount(t, accountRepo, "Checking")
-	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
-
-	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
-		t.Fatalf("Create salary category: %v", err)
-	}
-
-	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
-	salaryLine := NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
-	contribLine := &Split{
-		BaseModel:         types.NewBaseModel(),
-		TransactionID:     parent.ID,
-		CategoryID:        types.NilID,
-		Amount:            types.MustNewMoney("-200.00"),
-		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
-	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
-		t.Fatalf("CreateWithSplits() error = %v", err)
-	}
-
-	splits, err := svc.GetSplits(parent.ID)
-	if err != nil {
-		t.Fatalf("GetSplits() error = %v", err)
-	}
-	var xfer *Split
-	for _, s := range splits {
-		if s.TransferAccountID.Valid {
-			xfer = s
-		}
-	}
-	if xfer == nil {
-		t.Fatalf("transfer-line not found")
-	}
-
-	xfer.Amount = types.MustNewMoney("-250.00")
-	if err := svc.UpdateSplit(xfer); err != nil {
-		t.Fatalf("UpdateSplit() error = %v", err)
-	}
-
-	row := adapter.findRowByTransferID(xfer.TransferID.ID)
-	if row == nil {
-		t.Fatalf("investment counterpart not found after edit")
-	}
-	if !row.amount.Equal(types.MustNewMoney("250.00")) {
-		t.Errorf("counterpart amount after edit = %s, want 250.00", row.amount.String())
-	}
-}
-
-// TestUpdateSplit_MoveFromBankToInvestment_RoutesCorrectly verifies the
+// TestReplaceSplits_MoveFromBankToInvestment_RoutesCorrectly verifies the
 // cross-table target-change cascade: old paired (regular) row is
 // deleted, new paired (investment) row is created via the adapter.
-func TestUpdateSplit_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
+func TestReplaceSplits_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 	svc, accountRepo, adapter, categoryRepo := createTestServiceWithAdapter(t)
 	checking := createTestAccount(t, accountRepo, "Checking")
 	savings := createTestAccount(t, accountRepo, "Savings")
@@ -395,24 +341,12 @@ func TestUpdateSplit_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 		t.Fatalf("expected 0 investment counterparts before move, got %d", len(adapter.rows))
 	}
 
-	splits, err := svc.GetSplits(parent.ID)
-	if err != nil {
-		t.Fatalf("GetSplits() error = %v", err)
-	}
-	var xfer *Split
-	for _, s := range splits {
-		if s.TransferAccountID.Valid {
-			xfer = s
-		}
-	}
-	if xfer == nil {
-		t.Fatalf("transfer-line not found")
-	}
-
-	// Move target from Savings to IRA.
-	xfer.TransferAccountID = types.NullableID{ID: ira.ID, Valid: true}
-	if err := svc.UpdateSplit(xfer); err != nil {
-		t.Fatalf("UpdateSplit() to move target: %v", err)
+	// Move target from Savings to IRA, shaped as the TUI split dialog sends it.
+	if err := svc.ReplaceSplits(parent.ID, []*Split{
+		NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00")),
+		makeTransferLineSplit(parent.ID, ira.ID, types.MustNewMoney("-200.00")),
+	}); err != nil {
+		t.Fatalf("ReplaceSplits() to move target: %v", err)
 	}
 
 	// Post-state: 0 paired rows in Savings; 1 investment counterpart on IRA.
@@ -436,10 +370,10 @@ func TestUpdateSplit_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 	}
 }
 
-// TestUpdateSplit_MoveFromInvestmentToBank_RoutesCorrectly verifies the
+// TestReplaceSplits_MoveFromInvestmentToBank_RoutesCorrectly verifies the
 // reverse direction: old investment-side row is removed, new bank-side
 // regular row is created.
-func TestUpdateSplit_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
+func TestReplaceSplits_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
 	svc, accountRepo, adapter, categoryRepo := createTestServiceWithAdapter(t)
 	checking := createTestAccount(t, accountRepo, "Checking")
 	savings := createTestAccount(t, accountRepo, "Savings")
@@ -466,24 +400,12 @@ func TestUpdateSplit_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
 		t.Fatalf("expected 1 investment counterpart pre-move, got %d", len(adapter.rows))
 	}
 
-	splits, err := svc.GetSplits(parent.ID)
-	if err != nil {
-		t.Fatalf("GetSplits() error = %v", err)
-	}
-	var xfer *Split
-	for _, s := range splits {
-		if s.TransferAccountID.Valid {
-			xfer = s
-		}
-	}
-	if xfer == nil {
-		t.Fatalf("transfer-line not found")
-	}
-
-	// Move target from IRA to Savings.
-	xfer.TransferAccountID = types.NullableID{ID: savings.ID, Valid: true}
-	if err := svc.UpdateSplit(xfer); err != nil {
-		t.Fatalf("UpdateSplit() to move target: %v", err)
+	// Move target from IRA to Savings, shaped as the TUI split dialog sends it.
+	if err := svc.ReplaceSplits(parent.ID, []*Split{
+		NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00")),
+		makeTransferLineSplit(parent.ID, savings.ID, types.MustNewMoney("-200.00")),
+	}); err != nil {
+		t.Fatalf("ReplaceSplits() to move target: %v", err)
 	}
 
 	if len(adapter.rows) != 0 {
@@ -532,54 +454,6 @@ func TestDelete_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *testing.T
 
 	if len(adapter.rows) != 0 {
 		t.Errorf("expected 0 investment counterparts after parent delete, got %d (cascade missed)", len(adapter.rows))
-	}
-}
-
-// TestDeleteSplit_InvestmentTarget_RemovesInvestmentRow verifies the
-// single-split delete cascade.
-func TestDeleteSplit_InvestmentTarget_RemovesInvestmentRow(t *testing.T) {
-	svc, accountRepo, adapter, categoryRepo := createTestServiceWithAdapter(t)
-	checking := createTestAccount(t, accountRepo, "Checking")
-	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
-
-	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
-		t.Fatalf("Create salary category: %v", err)
-	}
-
-	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
-	salaryLine := NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
-	contribLine := &Split{
-		BaseModel:         types.NewBaseModel(),
-		TransactionID:     parent.ID,
-		CategoryID:        types.NilID,
-		Amount:            types.MustNewMoney("-200.00"),
-		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
-	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
-		t.Fatalf("CreateWithSplits() error = %v", err)
-	}
-
-	splits, err := svc.GetSplits(parent.ID)
-	if err != nil {
-		t.Fatalf("GetSplits() error = %v", err)
-	}
-	var xfer *Split
-	for _, s := range splits {
-		if s.TransferAccountID.Valid {
-			xfer = s
-		}
-	}
-	if xfer == nil {
-		t.Fatalf("transfer-line not found")
-	}
-
-	if err := svc.DeleteSplit(xfer.ID); err != nil {
-		t.Fatalf("DeleteSplit() error = %v", err)
-	}
-
-	if len(adapter.rows) != 0 {
-		t.Errorf("expected 0 investment counterparts after DeleteSplit, got %d", len(adapter.rows))
 	}
 }
 
