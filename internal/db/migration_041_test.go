@@ -13,7 +13,8 @@ import (
 // before the junction, or on a lot that was closed then, or (a split) on a lot
 // bought after its date, does not. A lot that a deleted sale opened again was
 // closed at the splits between: shares = original_shares - SUM(lot_shares)
-// shows which splits scaled it.
+// shows which splits scaled it, and when two sets of splits agree with it, the
+// lot's own source transaction does.
 func TestMigration041(t *testing.T) {
 	database := openAtVersion(t, 40)
 
@@ -22,9 +23,12 @@ func TestMigration041(t *testing.T) {
 		acme = "22222222-2222-2222-2222-222222222222" // two splits
 		umbr = "33333333-3333-3333-3333-333333333333" // a spin-off
 		plan = "44444444-4444-4444-4444-444444444444" // no action
+		tide = "55555555-5555-5555-5555-555555555555" // three splits
 
 		buy  = "00000000-0000-7000-8000-000000000001"
 		sell = "00000000-0000-7000-8000-000000000002"
+		bT1  = "00000000-0000-7000-8000-000000000003"
+		bT2  = "00000000-0000-7000-8000-000000000004"
 
 		lotA = "00000000-0000-7000-8000-0000000000a1" // open through both splits
 		lotB = "00000000-0000-7000-8000-0000000000b1" // closed before the first split
@@ -36,6 +40,8 @@ func TestMigration041(t *testing.T) {
 		lotR = "00000000-0000-7000-8000-000000000021" // closed at both splits, opened again after them
 		lotS = "00000000-0000-7000-8000-000000000031" // closed at the first split, opened again before the second
 		lotH = "00000000-0000-7000-8000-000000000041" // no set of splits agrees with its shares
+		lotT = "00000000-0000-7000-8000-000000000051" // scaled by the 3:1 split, not the last 2:1
+		lotU = "00000000-0000-7000-8000-000000000061" // scaled by the last 2:1 split, not the 3:1
 		gone = "00000000-0000-7000-8000-000000000099" // no lot row
 
 		jA1 = "00000000-0000-7000-8000-00000000a001" // before both splits
@@ -52,6 +58,10 @@ func TestMigration041(t *testing.T) {
 		jR1 = "00000000-0000-7000-8000-000000002101"
 		jS1 = "00000000-0000-7000-8000-000000003101"
 		jH1 = "00000000-0000-7000-8000-000000004101"
+		jT1 = "00000000-0000-7000-8000-000000005101"
+		jT2 = "00000000-0000-7000-8000-000000005102"
+		jU1 = "00000000-0000-7000-8000-000000006101"
+		jU2 = "00000000-0000-7000-8000-000000006102"
 		jX1 = "00000000-0000-7000-8000-000000009901"
 	)
 	seed := []string{
@@ -60,18 +70,24 @@ func TestMigration041(t *testing.T) {
 		`INSERT INTO securities (id, ticker, name, security_type)
 		 VALUES ('` + acme + `', 'ACME', 'Acme Total Market Index', 'etf'),
 		        ('` + umbr + `', 'UMBR', 'Umbrella Holdings', 'stock'),
-		        ('` + plan + `', 'PLAN', 'Plain Bond Index', 'mutual_fund')`,
+		        ('` + plan + `', 'PLAN', 'Plain Bond Index', 'mutual_fund'),
+		        ('` + tide + `', 'TIDE', 'Tidewater Industrial', 'stock')`,
 		// The junctions need a transaction row (FK); the lots do not.
 		`INSERT INTO investment_transactions
 		   (id, account_id, date, transaction_type, security_id, shares, price_per_share, total_amount)
 		 VALUES ('` + buy + `', '` + acct + `', '2024-01-10', 'buy', '` + acme + `', 10, 100, -1000),
-		        ('` + sell + `', '` + acct + `', '2024-02-01', 'sell', '` + acme + `', 4, 150, 600)`,
+		        ('` + sell + `', '` + acct + `', '2024-02-01', 'sell', '` + acme + `', 4, 150, 600),
+		        ('` + bT1 + `', '` + acct + `', '2024-01-10', 'buy', '` + tide + `', 10, 60, -600),
+		        ('` + bT2 + `', '` + acct + `', '2024-01-11', 'buy', '` + tide + `', 10, 60, -600)`,
 		// ACME: a 2:1 split dated 2024-03-01 but entered on 2024-03-10, then a
 		// 3:1 split dated and entered on 2024-05-02.
 		`INSERT INTO corporate_actions (id, action_type, security_id, action_date, parameters, created_at)
 		 VALUES (uuidv7(), 'split', '` + acme + `', '2024-03-01', '{"numerator":2,"denominator":1}', '2024-03-10 12:00:00'),
 		        (uuidv7(), 'split', '` + acme + `', '2024-05-02', '{"numerator":3,"denominator":1}', '2024-05-02 12:00:00'),
-		        (uuidv7(), 'spin_off', '` + umbr + `', '2024-06-01', '{"share_ratio":0.5,"parent_allocation_pct":80}', '2024-06-01 12:00:00')`,
+		        (uuidv7(), 'spin_off', '` + umbr + `', '2024-06-01', '{"share_ratio":0.5,"parent_allocation_pct":80}', '2024-06-01 12:00:00'),
+		        (uuidv7(), 'split', '` + tide + `', '2024-01-20', '{"numerator":2,"denominator":1}', '2024-01-20 12:00:00'),
+		        (uuidv7(), 'split', '` + tide + `', '2024-03-01', '{"numerator":3,"denominator":1}', '2024-03-10 12:00:00'),
+		        (uuidv7(), 'split', '` + tide + `', '2024-05-02', '{"numerator":2,"denominator":1}', '2024-05-02 12:00:00')`,
 		// Lots as the engine left them. lotA: 10 @ 100, 4 sold, 2:1 (12 @ 50),
 		// 2 sold, 3:1 (30 @ 16.6667), 6 sold. lotB: 5 @ 80, all sold before
 		// the split. lotC: 3 @ 40 bought after the 2:1 split's date, 1 sold
@@ -84,6 +100,15 @@ func TestMigration041(t *testing.T) {
 		// 2:1, the sale of 6 deleted (6 @ 60), 3:1 (18 @ 20). lotH: 10 @ 100,
 		// 2 sold, 3 sold, both splits (30 @ 16.6667), the sale of 3 deleted by
 		// a binary before 041, which gave back 3 pre-split shares (33).
+		//
+		// TIDE splits 2:1, then 3:1, then 2:1; lotT and lotU each have their
+		// own buy. lotT: 10 @ 60, 2:1 (20 @ 30), 1 sold, 3:1 (57 @ 10), 1
+		// sold, a sale of 56 (closed), the last 2:1, that sale deleted (56 @
+		// 10). lotU: 10 @ 60, 2:1 (20 @ 30), 1 sold, a sale of 19 (closed),
+		// 3:1, that sale deleted (19 @ 30), 1 sold, the last 2:1 (36 @ 15).
+		// For both, original_shares - shares = 4 = 3×1 + 1 = 2×1 + 2×1, so
+		// the sum agrees with either set; original_shares / 10 tells them
+		// apart.
 		`INSERT INTO investment_lots (id, account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id, closed)
 		 VALUES ('` + lotA + `', '` + acct + `', '` + acme + `', 24, 60, 16.6667, '2024-01-10', '` + buy + `', FALSE),
 		        ('` + lotB + `', '` + acct + `', '` + acme + `', 0, 5, 80, '2024-01-15', '` + buy + `', TRUE),
@@ -95,6 +120,9 @@ func TestMigration041(t *testing.T) {
 		        ('` + lotR + `', '` + acct + `', '` + acme + `', 6, 10, 70, '2024-01-25', '` + buy + `', FALSE),
 		        ('` + lotS + `', '` + acct + `', '` + acme + `', 18, 30, 20, '2024-01-26', '` + buy + `', FALSE),
 		        ('` + lotH + `', '` + acct + `', '` + acme + `', 33, 60, 16.6667, '2024-01-27', '` + buy + `', FALSE)`,
+		`INSERT INTO investment_lots (id, account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id, closed, created_at)
+		 VALUES ('` + lotT + `', '` + acct + `', '` + tide + `', 56, 60, 10, '2024-01-10', '` + bT1 + `', FALSE, '2024-01-10 09:00:00'),
+		        ('` + lotU + `', '` + acct + `', '` + tide + `', 36, 40, 15, '2024-01-11', '` + bT2 + `', FALSE, '2024-01-11 09:00:00')`,
 		`INSERT INTO investment_transaction_lots (id, transaction_id, lot_id, shares, created_at)
 		 VALUES ('` + jA1 + `', '` + sell + `', '` + lotA + `', 4, '2024-02-01 10:00:00'),
 		        ('` + jA2 + `', '` + sell + `', '` + lotA + `', 2, '2024-04-01 10:00:00'),
@@ -110,6 +138,10 @@ func TestMigration041(t *testing.T) {
 		        ('` + jR1 + `', '` + sell + `', '` + lotR + `', 4, '2024-02-05 10:00:00'),
 		        ('` + jS1 + `', '` + sell + `', '` + lotS + `', 4, '2024-02-07 10:00:00'),
 		        ('` + jH1 + `', '` + sell + `', '` + lotH + `', 2, '2024-02-09 10:00:00'),
+		        ('` + jT1 + `', '` + sell + `', '` + lotT + `', 1, '2024-02-01 10:00:00'),
+		        ('` + jT2 + `', '` + sell + `', '` + lotT + `', 1, '2024-04-01 10:00:00'),
+		        ('` + jU1 + `', '` + sell + `', '` + lotU + `', 1, '2024-02-02 10:00:00'),
+		        ('` + jU2 + `', '` + sell + `', '` + lotU + `', 1, '2024-04-02 10:00:00'),
 		        ('` + jX1 + `', '` + sell + `', '` + gone + `', 1, '2024-02-01 10:00:00')`,
 	}
 	for _, q := range seed {
@@ -143,6 +175,10 @@ func TestMigration041(t *testing.T) {
 		{jS1, "lotS opened again between the splits", "12.00000000", valid("60.0000")},
 		// No set gives 60 - 33 = 27, so the first estimate stays.
 		{jH1, "lotH with no agreeing set", "12.00000000", valid("100.0002")},
+		{jT1, "lotT before the 3:1 split", "3.00000000", valid("30.0000")},
+		{jT2, "lotT after the 3:1 split", "1.00000000", valid("10.0000")},
+		{jU1, "lotU before the 3:1 split", "2.00000000", valid("30.0000")},
+		{jU2, "lotU after the 3:1 split", "2.00000000", valid("30.0000")},
 		{jX1, "junction with no lot", "1.00000000", sql.NullString{}},
 	}
 	for _, w := range want {
@@ -165,7 +201,7 @@ func TestMigration041(t *testing.T) {
 	// Each lot that the engine scaled now has shares = original_shares -
 	// SUM(lot_shares) again. lotG's split was the first one, so 12 - (4 + 8).
 	// lotH cannot.
-	for _, lot := range []string{lotA, lotB, lotC, lotG, lotD, lotF, lotP, lotR, lotS} {
+	for _, lot := range []string{lotA, lotB, lotC, lotG, lotD, lotF, lotP, lotR, lotS, lotT, lotU} {
 		var bad bool
 		if err := database.Conn().QueryRow(`
 			SELECT l.shares <> l.original_shares - SUM(j.lot_shares)

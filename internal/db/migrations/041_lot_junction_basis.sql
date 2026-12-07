@@ -42,11 +42,17 @@
 -- again when its last sale was deleted: the splits between the two did not
 -- scale it. The splits must give shares = original_shares - SUM(lot_shares),
 -- so for each lot the backfill tries each set of its splits that ran after its
--- first junction (at most 2^12 sets) and uses the set that agrees with this
--- equation and is nearest to the first estimate. When no set agrees (a sale
--- deleted before 041 gave back shares in the wrong units), it uses the first
--- estimate. A spin-off does not change the shares, so the equation cannot show
--- it; the first estimate stays for spin-offs.
+-- first junction (at most 2^12 sets). Two sets can agree with this equation
+-- and scale different junctions (one share sold before a 3:1 split and one
+-- before a later 2:1 split give 3 + 1 = 2 + 2), so a second test uses the
+-- lot's source transaction: a split does not change a transaction, so when
+-- that transaction made only this lot, original_shares over its shares is the
+-- product of all the splits that scaled the lot. The backfill uses the set that
+-- agrees with the equation, then with the second test, then is nearest to the
+-- first estimate, then has the later splits. When no set agrees with the
+-- equation (a sale deleted before 041 gave back shares in the wrong units), it
+-- uses the first estimate. A spin-off does not change the shares, so neither
+-- test can show it; the first estimate stays for spin-offs.
 
 -- DuckDB does not add a column with a constraint, so both columns are nullable;
 -- the repository reads lot_shares as COALESCE(lot_shares, shares). Neither
@@ -65,12 +71,13 @@ SELECT
     l.closed,
     l.shares,
     l.original_shares,
+    l.created_at,
     min(j.created_at) AS first_taken,
     max(j.created_at) AS last_taken,
     count(*) AS junctions
 FROM investment_lots l
 JOIN investment_transaction_lots j ON j.lot_id = l.id
-GROUP BY l.id, l.security_id, l.purchase_date, l.closed, l.shares, l.original_shares;
+GROUP BY l.id, l.security_id, l.purchase_date, l.closed, l.shares, l.original_shares, l.created_at;
 
 CREATE TEMPORARY TABLE crit08_action AS
 SELECT
@@ -108,6 +115,30 @@ WHERE a.action_type IN ('split', 'reverse_split')
   AND a.created_at > lt.first_taken
   AND a.action_date >= lt.purchase_date;
 
+-- The product of all the splits that scaled each lot, where the data keeps it:
+-- original_shares over the shares of the lot's source transaction, when that
+-- transaction made only this lot.
+CREATE TEMPORARY TABLE crit08_origin AS
+SELECT lt.lot_id, CAST(lt.original_shares AS DOUBLE) / CAST(src.shares AS DOUBLE) AS ratio
+FROM crit08_lot lt
+JOIN investment_lots l ON l.id = lt.lot_id
+JOIN investment_transactions src ON src.id = l.source_transaction_id
+WHERE src.security_id = lt.security_id
+  AND src.shares > 0
+  AND (SELECT count(*) FROM investment_lots o WHERE o.source_transaction_id = l.source_transaction_id) = 1;
+
+-- The product of the splits that ran after each lot was made and before its
+-- first junction. They scaled the lot but no junction.
+CREATE TEMPORARY TABLE crit08_pre AS
+SELECT lt.lot_id, product(a.share_ratio) AS ratio
+FROM crit08_lot lt
+JOIN crit08_action a ON a.security_id = lt.security_id
+WHERE a.action_type IN ('split', 'reverse_split')
+  AND a.created_at > lt.created_at
+  AND a.created_at <= lt.first_taken
+  AND a.action_date >= lt.purchase_date
+GROUP BY lt.lot_id;
+
 -- The sets of splits to try for each lot, as bit masks. A lot with more than
 -- 12 such splits tries only the first estimate.
 CREATE TEMPORARY TABLE crit08_mask AS
@@ -121,6 +152,13 @@ FROM (
     LEFT JOIN crit08_split s ON s.lot_id = lt.lot_id
     GROUP BY lt.lot_id
 );
+
+-- The product of the splits in each set.
+CREATE TEMPORARY TABLE crit08_mask_ratio AS
+SELECT m.lot_id, m.mask, COALESCE(product(s.share_ratio), 1.0) AS ratio
+FROM crit08_mask m
+LEFT JOIN crit08_split s ON s.lot_id = m.lot_id AND (m.mask >> s.bit) & 1 = 1
+GROUP BY m.lot_id, m.mask;
 
 -- For each set and junction, the product of the ratios of the splits in the
 -- set that ran after the junction.
@@ -141,24 +179,39 @@ LEFT JOIN crit08_split s
 GROUP BY m.lot_id, m.mask, m.assumed_mask, j.id, j.shares;
 
 -- For each lot, the set that agrees with shares = original_shares -
--- SUM(lot_shares), nearest to the first estimate; with none, the first
+-- SUM(lot_shares), then with the source transaction, then is nearest to the
+-- first estimate, then has the later splits; with none that agrees, the first
 -- estimate. The engine rounded the lot's shares to 8 places after each split.
 CREATE TEMPORARY TABLE crit08_chosen AS
 SELECT lot_id, mask
 FROM (
     SELECT
-        t.lot_id,
-        t.mask,
-        t.assumed_mask,
-        abs(CAST(lt.original_shares - lt.shares AS DOUBLE) - sum(CAST(t.shares AS DOUBLE) * t.share_ratio))
-            <= 0.000001 * (lt.junctions + 1) AS agrees
-    FROM crit08_try t
-    JOIN crit08_lot lt ON lt.lot_id = t.lot_id
-    GROUP BY t.lot_id, t.mask, t.assumed_mask, lt.original_shares, lt.shares, lt.junctions
+        lot_id,
+        mask,
+        assumed_mask,
+        agrees,
+        agrees AND origin IS NOT NULL AND abs(pre * mask_ratio - origin) <= 0.000001 * origin AS origin_agrees
+    FROM (
+        SELECT
+            t.lot_id,
+            t.mask,
+            t.assumed_mask,
+            abs(CAST(lt.original_shares - lt.shares AS DOUBLE) - sum(CAST(t.shares AS DOUBLE) * t.share_ratio))
+                <= 0.000001 * (lt.junctions + 1) AS agrees,
+            o.ratio AS origin,
+            COALESCE(p.ratio, 1.0) AS pre,
+            mr.ratio AS mask_ratio
+        FROM crit08_try t
+        JOIN crit08_lot lt ON lt.lot_id = t.lot_id
+        JOIN crit08_mask_ratio mr ON mr.lot_id = t.lot_id AND mr.mask = t.mask
+        LEFT JOIN crit08_origin o ON o.lot_id = t.lot_id
+        LEFT JOIN crit08_pre p ON p.lot_id = t.lot_id
+        GROUP BY t.lot_id, t.mask, t.assumed_mask, lt.original_shares, lt.shares, lt.junctions, o.ratio, p.ratio, mr.ratio
+    )
 )
 QUALIFY row_number() OVER (
     PARTITION BY lot_id
-    ORDER BY agrees DESC, bit_count(xor(mask, assumed_mask)), mask DESC) = 1;
+    ORDER BY agrees DESC, origin_agrees DESC, bit_count(xor(mask, assumed_mask)), mask DESC) = 1;
 
 -- The spin-offs that lowered the lot's cost after each junction, by the first
 -- estimate.
@@ -197,7 +250,10 @@ WHERE lot_shares IS NULL;
 DROP TABLE crit08_spin;
 DROP TABLE crit08_chosen;
 DROP TABLE crit08_try;
+DROP TABLE crit08_mask_ratio;
 DROP TABLE crit08_mask;
+DROP TABLE crit08_pre;
+DROP TABLE crit08_origin;
 DROP TABLE crit08_split;
 DROP TABLE crit08_action;
 DROP TABLE crit08_lot;
