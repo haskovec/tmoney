@@ -513,6 +513,63 @@ func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
 
 		refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), investmentTables(t, env))
 	})
+
+	// A merger or a spin-off changes only the accounts that held its
+	// security. In an account that held only the target or the new security,
+	// it changed nothing, so a row before it can still be undone in steps.
+	// Before the fix, each such row was refused.
+	otherAccount := func(t *testing.T, env *testCAServiceEnv) types.ID {
+		t.Helper()
+		acct := createInvAccount(t, env.accountRepo, "Other Brokerage")
+		if _, err := env.invSvc.Deposit(acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+			t.Fatalf("Deposit() error = %v", err)
+		}
+		return acct.ID
+	}
+	deleteAndCheck := func(t *testing.T, env *testCAServiceEnv, txn *Transaction, sec types.ID, shares, cost string) {
+		t.Helper()
+		if err := env.invSvc.DeleteTransaction(txn.ID); err != nil {
+			t.Fatalf("DeleteTransaction(before the action, in an account it did not change) error = %v", err)
+		}
+		pos, err := env.positionRepo.GetByAccountAndSecurity(txn.AccountID, sec)
+		if err != nil {
+			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		}
+		if !pos.Shares.Equal(bq(shares)) || !pos.AverageCostPerShare.Equal(bm(cost)) {
+			t.Errorf("position = %s @ %s, want %s @ %s", pos.Shares, pos.AverageCostPerShare, shares, cost)
+		}
+	}
+
+	t.Run("the target of a merger, in an account that did not hold the merged security", func(t *testing.T) {
+		env, holder := setup(t)
+		other := otherAccount(t, env)
+		old := createSec(t, env.secRepo, "OLDM").ID
+		target := createSec(t, env.secRepo, "NEWM").ID
+		buy(t, env, holder, old, day(time.January, 15), "10", "50")
+		buy(t, env, other, target, day(time.January, 10), "10", "100")
+		early := sell(t, env, other, target, day(time.February, 1), "4")
+		if _, err := env.caSvc.Merger(old, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			t.Fatalf("Merger() error = %v", err)
+		}
+
+		deleteAndCheck(t, env, early, target, "10", "100")
+	})
+
+	t.Run("the new security of a spin-off, in an account that did not hold the parent", func(t *testing.T) {
+		env, holder := setup(t)
+		other := otherAccount(t, env)
+		parent := createSec(t, env.secRepo, "PARS").ID
+		child := createSec(t, env.secRepo, "CHLD").ID
+		buy(t, env, holder, parent, day(time.January, 10), "10", "100")
+		buy(t, env, other, child, day(time.January, 15), "10", "30")
+		early := sell(t, env, other, child, day(time.February, 1), "4")
+		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
+			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
+			t.Fatalf("SpinOff() error = %v", err)
+		}
+
+		deleteAndCheck(t, env, early, child, "10", "30")
+	})
 }
 
 // A closed lot that missed two splits gets them one at a time, each from the

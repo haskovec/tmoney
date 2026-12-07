@@ -28,8 +28,8 @@ import (
 //   - A position that does not track lots and that no replay can rebuild is
 //     changed in steps, in the units and at the cost of the row. A row dated
 //     on or before a split of the security, or a row that a spin-off or a
-//     merger of the security applies to, or one that gave the security
-//     shares, cannot be undone that way, and is refused
+//     merger of the security applies to, or one that gave the row's account
+//     shares of the security, cannot be undone that way, and is refused
 //     (refuseStepBeforeAction). The lots that such an action gives a target
 //     are new lots, so a lot-tracked target is not refused.
 //
@@ -97,18 +97,34 @@ func lotRowBeforeActionError(txn *Transaction, ca *CorporateAction) *LotRowBefor
 // refuseStepBeforeAction refuses to undo, in steps on the stored position, a
 // row dated on or before a split of its security, or a row that a spin-off or
 // a merger applies to (appliesToRow): one of its security, or one that gave
-// shares to it (its target, or its new security). A step adds or removes the
-// row's shares at the row's cost, but the action changed the shares or the
-// cost of the position after the row: shares that a merger or a spin-off
-// added at their own cost changed the average that a sale's shares would
-// come back at. A split splits only the shares held on its date, so its date
-// alone tells whether it came after the row.
+// the row's account shares of it (its target, or its new security). A step
+// adds or removes the row's shares at the row's cost, but the action changed
+// the shares or the cost of the position after the row: shares that a merger
+// or a spin-off added at their own cost changed the average that a sale's
+// shares would come back at. A split splits only the shares held on its date,
+// so its date alone tells whether it came after the row.
+//
+// An action that gave shares of the row's security to other accounts only
+// did not change this account's position, and a row of this account cannot
+// change which accounts it gave them to, so it is not refused. An action of
+// the row's own security is refused in each account: an account that held no
+// shares when it ran would have held some without a sale that the reversal
+// undoes.
 func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 	actions, err := s.corporateActionRepo.ListBySecurity(txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 	for _, ca := range actions {
+		if ca.SecurityID != txn.SecurityID.ID {
+			gave, err := s.gaveSharesTo(ca, txn.AccountID)
+			if err != nil {
+				return err
+			}
+			if !gave {
+				continue
+			}
+		}
 		after := onOrAfter(ca, txn.Date)
 		if !isSplitAction(ca.ActionType) {
 			after = appliesToRow(ca, txn)
@@ -123,6 +139,28 @@ func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 		}
 	}
 	return nil
+}
+
+// gaveSharesTo reports whether a merger or a spin-off gave the account shares
+// of its target or new security. Merger and SpinOff write an exchange row of
+// that security, dated the action date, into each account they give shares
+// to, also when the account gets less than one share.
+func (s *Service) gaveSharesTo(ca *CorporateAction, accountID types.ID) (bool, error) {
+	if !ca.TargetSecurityID.Valid {
+		return false, nil
+	}
+	exchange := TransactionTypeExchange
+	rows, err := s.repo.ListByAccount(accountID, TransactionFilter{
+		Type:       &exchange,
+		SecurityID: &ca.TargetSecurityID.ID,
+		FromDate:   &ca.ActionDate,
+		ToDate:     &ca.ActionDate,
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to list the exchange rows of the %s on %s: %w",
+			strings.ToLower(ca.ActionType.DisplayName()), ca.ActionDate, err)
+	}
+	return len(rows) > 0, nil
 }
 
 // catchUpClosedLot gives a closed lot each split of its security that ran
