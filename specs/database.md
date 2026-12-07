@@ -96,7 +96,7 @@ CREATE TABLE accounts (
     opening_balance DECIMAL(19, 4) NOT NULL DEFAULT 0,
     opening_date DATE NOT NULL,
     credit_limit DECIMAL(19, 4),
-    interest_rate DECIMAL(5, 4),
+    interest_rate DECIMAL(7, 4),  -- percentage points: 12.5 = 12.5% APR
     notes TEXT,
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
