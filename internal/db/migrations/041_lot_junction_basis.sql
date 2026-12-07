@@ -47,7 +47,11 @@
 -- before a later 2:1 split give 3 + 1 = 2 + 2), so a second test uses the
 -- lot's source transaction: a split does not change a transaction, so when
 -- that transaction made only this lot, original_shares over its shares is the
--- product of all the splits that scaled the lot. The backfill uses the set that
+-- product of all the splits that scaled the lot. The second test is not used
+-- for a lot that a split already recorded when the lot was made applies to
+-- (purchase date on or before the split's date): `investment buy
+-- --catch-up-splits` and `investment split-lot` scale such a lot by a factor
+-- that the data does not keep. The backfill uses the set that
 -- agrees with the equation, then with the second test, then is nearest to the
 -- first estimate, then has the later splits. When no set agrees with the
 -- equation (a sale deleted before 041 gave back shares in the wrong units), it
@@ -117,7 +121,9 @@ WHERE a.action_type IN ('split', 'reverse_split')
 
 -- The product of all the splits that scaled each lot, where the data keeps it:
 -- original_shares over the shares of the lot's source transaction, when that
--- transaction made only this lot.
+-- transaction made only this lot, and no split that was recorded when the lot
+-- was made applies to it (CatchUpSplitsForLot and SplitLot can have scaled such
+-- a lot by that split, and nothing records it).
 CREATE TEMPORARY TABLE crit08_origin AS
 SELECT lt.lot_id, CAST(lt.original_shares AS DOUBLE) / CAST(src.shares AS DOUBLE) AS ratio
 FROM crit08_lot lt
@@ -125,7 +131,14 @@ JOIN investment_lots l ON l.id = lt.lot_id
 JOIN investment_transactions src ON src.id = l.source_transaction_id
 WHERE src.security_id = lt.security_id
   AND src.shares > 0
-  AND (SELECT count(*) FROM investment_lots o WHERE o.source_transaction_id = l.source_transaction_id) = 1;
+  AND (SELECT count(*) FROM investment_lots o WHERE o.source_transaction_id = l.source_transaction_id) = 1
+  AND NOT EXISTS (
+      SELECT 1
+      FROM crit08_action a
+      WHERE a.security_id = lt.security_id
+        AND a.action_type IN ('split', 'reverse_split')
+        AND a.created_at <= lt.created_at
+        AND a.action_date >= lt.purchase_date);
 
 -- The product of the splits that ran after each lot was made and before its
 -- first junction. They scaled the lot but no junction.
