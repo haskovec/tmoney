@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -15,6 +16,13 @@ import (
 // exclusive — which is why update_edit.go was split by owner rather than by
 // file. Callers MUST reverse before deleting the underlying row, because
 // Repository.Delete cascades the junction rows the reversal reads.
+//
+// An average-cost position (an account that does not track lots) that a replay
+// can rebuild is not reversed here. Its callers replay it once the change is
+// written: DeleteTransaction after the delete, and an edit's create step after
+// the new row is in. Steps on the stored position are exact only when no later
+// row removed shares, and across a split dated after the row they would work
+// in the wrong share units.
 
 // reverseTxnEffects undoes a transaction's effect on positions and lots.
 // Callers MUST invoke this *before* deleting the underlying transaction,
@@ -37,6 +45,17 @@ func (s *Service) reverseTxnEffects(txn *Transaction) error {
 	default:
 		return fmt.Errorf("reverseTxnEffects: unsupported transaction type %s", txn.Type)
 	}
+}
+
+// replaysAverageCost reports whether the account keeps an average-cost position
+// in the security that a replay of the ledger rebuilds, so that a reversal
+// leaves it to the caller's replay.
+func (s *Service) replaysAverageCost(acct *account.Account, securityID types.ID) (bool, error) {
+	if acct.TrackLots {
+		return false, nil
+	}
+	_, ok, err := s.replayGate(acct, securityID)
+	return ok, err
 }
 
 // reverseShareAddition undoes a buy/reinvest's effect on the account's position or lot.
@@ -70,27 +89,53 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 		return nil
 	}
 
-	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
+	replayed, err := s.replaysAverageCost(acct, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseShareAddition: %w", err)
 	}
-	addedCost := txn.PricePerShare.Money.Mul(txn.Shares.Quantity.Decimal())
-	currentCost := pos.AverageCostPerShare.Mul(pos.Shares.Decimal())
-	newCost := currentCost.Sub(addedCost)
-	newShares := pos.Shares.Sub(txn.Shares.Quantity)
+	if replayed {
+		return nil
+	}
+	return s.removeAddedShares(txn, txn.PricePerShare.Money.Mul(txn.Shares.Quantity.Decimal()))
+}
 
+// removeAddedShares takes the shares that a buy, reinvest or transfer in added
+// back out of a stored average-cost position, with the cost they added. It is
+// for a security that no replay can rebuild. It refuses when later rows
+// removed some of those shares and the shares or the cost left would be
+// negative.
+func (s *Service) removeAddedShares(txn *Transaction, addedCost types.Money) error {
+	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
+	if err != nil {
+		return fmt.Errorf("reverse %s: %w", txn.Type, err)
+	}
+	newShares := pos.Shares.Sub(txn.Shares.Quantity)
 	if newShares.IsZero() {
 		if err := s.positionRepo.Delete(txn.AccountID, txn.SecurityID.ID); err != nil {
 			if _, ok := err.(*dberrors.NotFoundError); !ok {
-				return fmt.Errorf("reverseShareAddition: %w", err)
+				return fmt.Errorf("reverse %s: %w", txn.Type, err)
 			}
 		}
 		return nil
 	}
+	newCost := pos.CostBasis().Sub(addedCost)
+	// The stored average keeps 4 places, so the stored cost can be short of
+	// the true cost by half a unit in the 4th place for each share.
+	if newCost.IsNegative() && newCost.Neg().Decimal().LessThanOrEqual(pos.Shares.Decimal().Mul(alpacadecimal.New(5, -5))) {
+		newCost = types.ZeroMoney
+	}
+	if newShares.IsNegative() || newCost.IsNegative() {
+		return &UnreplayableReversalError{
+			TxnID:  txn.ID.String(),
+			Type:   txn.Type,
+			Reason: fmt.Sprintf("later rows removed some of the %s shares it added", txn.Shares.Quantity),
+		}
+	}
 	pos.Shares = newShares
-	pos.AverageCostPerShare = newCost.Mul(alpacadecimal.NewFromInt(1).Div(newShares.Decimal()))
+	pos.AverageCostPerShare = types.NewMoneyFromDecimal(newCost.Decimal().Div(newShares.Decimal()))
+	pos.Touch()
 	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
-		return fmt.Errorf("reverseShareAddition: %w", err)
+		return fmt.Errorf("reverse %s: %w", txn.Type, err)
 	}
 	return nil
 }
@@ -124,11 +169,27 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 		return nil
 	}
 
+	replayed, err := s.replaysAverageCost(acct, txn.SecurityID.ID)
+	if err != nil {
+		return fmt.Errorf("reverseShareRemoval: %w", err)
+	}
+	if replayed {
+		return nil
+	}
 	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
 	}
-	// Sells/fee-liquidations don't change avg cost, only share count.
+	// Sells/fee-liquidations don't change avg cost, only share count, so the
+	// shares come back at the current average. An empty position has none:
+	// its row was deleted, and the cost basis of the shares with it.
+	if !pos.Shares.IsPositive() {
+		return &UnreplayableReversalError{
+			TxnID:  txn.ID.String(),
+			Type:   txn.Type,
+			Reason: "the position it removed shares from is now empty, so the cost basis of those shares is gone",
+		}
+	}
 	pos.Shares = pos.Shares.Add(txn.Shares.Quantity)
 	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
@@ -153,14 +214,12 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	if err != nil {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}
-	if !acct.TrackLots {
-		_, replayed, err := s.replayGate(acct, txn.SecurityID.ID)
-		if err != nil {
-			return fmt.Errorf("reverseTransferShares: %w", err)
-		}
-		if replayed {
-			return nil
-		}
+	replayed, err := s.replaysAverageCost(acct, txn.SecurityID.ID)
+	if err != nil {
+		return fmt.Errorf("reverseTransferShares: %w", err)
+	}
+	if replayed {
+		return nil
 	}
 
 	if txn.TotalAmount.IsNegative() {
@@ -176,8 +235,7 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 	if txn.PricePerShare.Valid {
 		return s.reverseShareAddition(txn)
 	}
-	// Destination side lacks a per-share price field on lot-tracked accounts
-	// when the destination is non-lot-tracked. Compute the implicit price.
+	// A transfer-in leg keeps no per-share price; its total is its cost.
 	if acct.TrackLots {
 		// Lot-tracked dest: delete every lot that this transfer created. A
 		// lot-to-lot transfer creates one lot for each source lot it moved.
@@ -199,33 +257,8 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 		}
 		return nil
 	}
-	// Non-lot-tracked dest: compute implicit price-per-share from total/shares.
-	if txn.Shares.Quantity.IsZero() {
-		return fmt.Errorf("reverseTransferShares: zero shares on txn %s", txn.ID)
-	}
-	implicit := txn.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(txn.Shares.Quantity.Decimal()))
-	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
-	if err != nil {
-		return fmt.Errorf("reverseTransferShares: %w", err)
-	}
-	addedCost := implicit.Mul(txn.Shares.Quantity.Decimal())
-	currentCost := pos.AverageCostPerShare.Mul(pos.Shares.Decimal())
-	newCost := currentCost.Sub(addedCost)
-	newShares := pos.Shares.Sub(txn.Shares.Quantity)
-	if newShares.IsZero() {
-		if err := s.positionRepo.Delete(txn.AccountID, txn.SecurityID.ID); err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); !ok {
-				return fmt.Errorf("reverseTransferShares: %w", err)
-			}
-		}
-		return nil
-	}
-	pos.Shares = newShares
-	pos.AverageCostPerShare = newCost.Mul(alpacadecimal.NewFromInt(1).Div(newShares.Decimal()))
-	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
-		return fmt.Errorf("reverseTransferShares: %w", err)
-	}
-	return nil
+	// Non-lot-tracked dest: the leg's total is the cost the shares added.
+	return s.removeAddedShares(txn, txn.TotalAmount)
 }
 
 // restoreTransferredOutShares undoes the source leg of a share transfer on an
@@ -253,7 +286,9 @@ func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
 
 // loadAndReverseForEdit fetches the existing transaction, reverses its
 // position/lot effects, and deletes the record. On any failure it leaves the
-// original state intact and returns the error.
+// original state intact and returns the error. An average-cost position that a
+// replay can rebuild is not reversed: the edit's create step replays it with
+// the new row, and the edit replays the old row's position if the row moved.
 func (s *Service) loadAndReverseForEdit(oldID types.ID) (*Transaction, error) {
 	old, err := s.repo.GetByID(oldID)
 	if err != nil {

@@ -175,3 +175,36 @@ func (e *BrokenShareTransferError) Error() string {
 	return fmt.Sprintf("share transfer %s (row %s) cannot be edited: %s; nothing was changed",
 		e.TransferID, e.ID, e.Reason)
 }
+
+// LedgerShortOfSharesError is returned when a replay of an account's ledger
+// for one security reaches a row that removes more shares than the account
+// holds at that row. A change that would cause this — for example a deleted
+// buy that a later sell used — is refused, and nothing is written.
+type LedgerShortOfSharesError struct {
+	TxnID   string
+	Type    TransactionType
+	Date    types.Date
+	Held    types.Quantity
+	Removed types.Quantity
+}
+
+func (e *LedgerShortOfSharesError) Error() string {
+	return fmt.Sprintf("the %s on %s (row %s) removes %s shares, but the account holds only %s shares then",
+		e.Type, e.Date, e.TxnID, e.Removed, e.Held)
+}
+
+// UnreplayableReversalError is returned when a buy, reinvest, sell, fee
+// liquidation or share transfer in an account that does not track lots cannot
+// be undone exactly. The security has a merger or spin-off, so tmoney cannot
+// replay the position from the ledger, and the stored position does not hold
+// what the reversal needs. Nothing is written.
+type UnreplayableReversalError struct {
+	TxnID  string
+	Type   TransactionType
+	Reason string
+}
+
+func (e *UnreplayableReversalError) Error() string {
+	return fmt.Sprintf("cannot undo the %s %s: %s; a merger or spin-off of this security stops tmoney from rebuilding the position from the ledger",
+		e.Type, e.TxnID, e.Reason)
+}

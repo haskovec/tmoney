@@ -403,6 +403,11 @@ func assertPositionMatchesReplay(t *testing.T, env *testServiceEnv, accountID, s
 	if err != nil {
 		t.Fatalf("replayPosition() error = %v", err)
 	}
+	// A position with no shares is not stored, so it reads back at a $0
+	// average whatever average the replay ends with.
+	if want.Shares.IsZero() {
+		want.AverageCostPerShare = types.ZeroMoney
+	}
 	// positions keep average cost at DECIMAL(19, 4).
 	wantCost := want.AverageCostPerShare.Decimal().Round(4)
 	if got.Shares.Cmp(want.Shares) != 0 || !got.AverageCostPerShare.Decimal().Equal(wantCost) {

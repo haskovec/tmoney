@@ -27,6 +27,24 @@ func (s *Service) Buy(
 	commission types.Money,
 	memo string,
 ) (*Transaction, error) {
+	return s.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, types.Now())
+}
+
+// buy is Buy with the row's place in the ledger: its CreatedAt, which orders
+// it among rows of the same date when a position is replayed. A new buy goes
+// after the rows already on its date; an edit that keeps the date keeps the
+// buy's place.
+func (s *Service) buy(
+	accountID types.ID,
+	securityID types.ID,
+	date types.Date,
+	shares types.Quantity,
+	totalAmount *types.Money,
+	pricePerShare *types.Money,
+	commission types.Money,
+	memo string,
+	placedAt types.Timestamp,
+) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -58,6 +76,7 @@ func (s *Service) Buy(
 	// Create transaction with negative total (buy deducts cash)
 	negTotal := computed.TotalAmount.Neg()
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeBuy, negTotal, securityID, shares)
+	txn.CreatedAt = placedAt
 	txn.SetPricePerShare(computed.PricePerShare)
 	if !commission.IsZero() {
 		txn.SetCommission(commission)
@@ -83,17 +102,8 @@ func (s *Service) Buy(
 			if err := b.lotRepo.Create(&lot); err != nil {
 				return fmt.Errorf("failed to create lot: %w", err)
 			}
-		} else {
-			pos, err := b.positionRepo.GetByAccountAndSecurity(accountID, securityID)
-			if err != nil {
-				return fmt.Errorf("failed to get position: %w", err)
-			}
-			if err := pos.AddShares(shares, computed.PricePerShare); err != nil {
-				return fmt.Errorf("failed to update position: %w", err)
-			}
-			if err := b.positionRepo.CreateOrUpdate(pos); err != nil {
-				return fmt.Errorf("failed to save position: %w", err)
-			}
+		} else if err := b.addToPosition(acct, txn, computed.PricePerShare); err != nil {
+			return err
 		}
 
 		// Auto-create price record from transaction
@@ -126,6 +136,22 @@ func (s *Service) Sell(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
+	return s.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, types.Now())
+}
+
+// sell is Sell with the row's place in the ledger; see buy.
+func (s *Service) sell(
+	accountID types.ID,
+	securityID types.ID,
+	date types.Date,
+	shares types.Quantity,
+	totalAmount *types.Money,
+	pricePerShare *types.Money,
+	commission types.Money,
+	memo string,
+	lotAllocations []SellLotAllocation,
+	placedAt types.Timestamp,
+) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -148,6 +174,7 @@ func (s *Service) Sell(
 
 	// Create transaction with positive total (sell adds cash)
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeSell, computed.TotalAmount, securityID, shares)
+	txn.CreatedAt = placedAt
 	txn.SetPricePerShare(computed.PricePerShare)
 	if !commission.IsZero() {
 		txn.SetCommission(commission)
@@ -166,10 +193,8 @@ func (s *Service) Sell(
 			if err := b.sellWithLots(txn, accountID, securityID, shares, lotAllocations); err != nil {
 				return err
 			}
-		} else {
-			if err := b.sellWithPosition(txn, accountID, securityID, shares); err != nil {
-				return err
-			}
+		} else if err := b.removeFromPosition(acct, txn); err != nil {
+			return err
 		}
 
 		// Auto-create price record from transaction
@@ -181,39 +206,77 @@ func (s *Service) Sell(
 	return txn, nil
 }
 
-// sellWithPosition handles sell for non-lot-tracking accounts.
-func (s *Service) sellWithPosition(txn *Transaction, accountID, securityID types.ID, shares types.Quantity) error {
-	pos, err := s.positionRepo.GetByAccountAndSecurity(accountID, securityID)
+// addToPosition applies a new buy or reinvest, whose row is written, to an
+// account that does not track lots. A position that a replay can rebuild is
+// replayed with the new row, because a back-dated row changes the average
+// that later sells take out. A security with a merger or spin-off keeps its
+// stored position, and the shares are added to it.
+func (s *Service) addToPosition(acct *account.Account, txn *Transaction, price types.Money) error {
+	securityID := txn.SecurityID.ID
+	replayed, err := s.replayToPosition(acct, securityID)
+	if err != nil || replayed {
+		return err
+	}
+	pos, err := s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID)
 	if err != nil {
 		return fmt.Errorf("failed to get position: %w", err)
 	}
+	if err := pos.AddShares(txn.Shares.Quantity, price); err != nil {
+		return fmt.Errorf("failed to update position: %w", err)
+	}
+	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+		return fmt.Errorf("failed to save position: %w", err)
+	}
+	return nil
+}
 
-	if pos.Shares.Cmp(shares) < 0 {
+// removeFromPosition writes a new sell or fee liquidation and applies it to an
+// account that does not track lots. The account must hold the shares at the
+// row's place in the ledger, not only today. A position that a replay can
+// rebuild is then replayed, which refuses the row if a later row that removes
+// shares no longer has them. A security with a merger or spin-off keeps its
+// stored position, and the shares are taken from it.
+func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) error {
+	securityID := txn.SecurityID.ID
+	shares := txn.Shares.Quantity
+	held, replayed, err := s.replayedPosition(acct, securityID, &replayCutoff{Date: txn.Date, CreatedAt: txn.CreatedAt})
+	if err != nil {
+		return fmt.Errorf("failed to replay position: %w", err)
+	}
+	if !replayed {
+		// A merger or spin-off: the stored position is all there is.
+		if held, err = s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID); err != nil {
+			return fmt.Errorf("failed to get position: %w", err)
+		}
+	}
+	if held.Shares.Cmp(shares) < 0 {
 		return &InsufficientSharesError{
 			SecurityID: securityID.String(),
-			Available:  pos.Shares,
+			Available:  held.Shares,
 			Requested:  shares,
 		}
 	}
 
 	if err := s.repo.Create(txn); err != nil {
-		return fmt.Errorf("failed to create sell transaction: %w", err)
+		return fmt.Errorf("failed to create %s transaction: %w", txn.Type, err)
+	}
+	if replayed {
+		_, err := s.replayToPosition(acct, securityID)
+		return err
 	}
 
-	if err := pos.RemoveShares(shares); err != nil {
+	if err := held.RemoveShares(shares); err != nil {
 		return fmt.Errorf("failed to update position: %w", err)
 	}
-
-	if pos.Shares.IsZero() {
-		if err := s.positionRepo.Delete(accountID, securityID); err != nil {
+	if held.Shares.IsZero() {
+		if err := s.positionRepo.Delete(acct.ID, securityID); err != nil {
 			return fmt.Errorf("failed to delete zero position: %w", err)
 		}
-	} else {
-		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
-			return fmt.Errorf("failed to save position: %w", err)
-		}
+		return nil
 	}
-
+	if err := s.positionRepo.CreateOrUpdate(held); err != nil {
+		return fmt.Errorf("failed to save position: %w", err)
+	}
 	return nil
 }
 

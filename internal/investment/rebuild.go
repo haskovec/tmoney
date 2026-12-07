@@ -234,15 +234,12 @@ func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
 	}
 
 	// Recompute the aggregate position for this (account, security).
-	pos, ok, err := s.replayedPosition(acct, securityID, nil)
+	ok, err := s.replayToPosition(acct, securityID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 	if !ok {
 		return nil
-	}
-	if err := s.persistRebuiltPosition(accountID, securityID, pos); err != nil {
-		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 
 	// For lot-tracking accounts, also bring this security's lots in line with
@@ -297,11 +294,23 @@ func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
 		if acct.TrackLots {
 			continue
 		}
-		if err := s.syncPositionAndLots(p[0], p[1]); err != nil {
+		if _, err := s.replayToPosition(acct, p[1]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// replayToPosition replays the account's ledger for the security and stores
+// the position it gives. It reports false and writes nothing when replayGate
+// does: the caller then keeps the stored position. A replay that reaches a row
+// short of shares returns a *LedgerShortOfSharesError.
+func (s *Service) replayToPosition(acct *account.Account, securityID types.ID) (bool, error) {
+	pos, ok, err := s.replayedPosition(acct, securityID, nil)
+	if err != nil || !ok {
+		return false, err
+	}
+	return true, s.persistRebuiltPosition(acct.ID, securityID, pos)
 }
 
 // replayGate reports whether a replay can rebuild the account's position in
@@ -411,8 +420,7 @@ func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transac
 			}
 		case TransactionTypeSell, TransactionTypeFeeLiquidation:
 			if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
-				return nil, fmt.Errorf("replayPosition Sell/FeeLiquidation %s: have %s shares, sold %s",
-					t.ID, pos.Shares.String(), t.Shares.Quantity.String())
+				return nil, shortOfShares(t, pos.Shares)
 			}
 			if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 				return nil, fmt.Errorf("replayPosition Sell/FeeLiquidation %s: %w", t.ID, err)
@@ -421,8 +429,7 @@ func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transac
 			if t.TotalAmount.IsNegative() {
 				// outgoing transfer (shares leaving)
 				if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
-					return nil, fmt.Errorf("replayPosition TransferShares %s: have %s shares, sent %s",
-						t.ID, pos.Shares.String(), t.Shares.Quantity.String())
+					return nil, shortOfShares(t, pos.Shares)
 				}
 				if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 					return nil, fmt.Errorf("replayPosition TransferShares %s: %w", t.ID, err)
@@ -447,6 +454,18 @@ func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transac
 		applySplitToPosition(&pos, splits[si].Ratio)
 	}
 	return &pos, nil
+}
+
+// shortOfShares is the error for a replayed row that removes more shares than
+// the account holds at it.
+func shortOfShares(t *Transaction, held types.Quantity) *LedgerShortOfSharesError {
+	return &LedgerShortOfSharesError{
+		TxnID:   t.ID.String(),
+		Type:    t.Type,
+		Date:    t.Date,
+		Held:    held,
+		Removed: t.Shares.Quantity,
+	}
 }
 
 // persistRebuiltPosition writes the recomputed position to the position
