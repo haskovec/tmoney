@@ -26,6 +26,21 @@ func (s *Service) ReinvestDividend(
 	pricePerShare *types.Money,
 	memo string,
 ) (*Transaction, error) {
+	return s.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, types.Now())
+}
+
+// reinvestDividend is ReinvestDividend with the row's place in the ledger; see
+// buy.
+func (s *Service) reinvestDividend(
+	accountID types.ID,
+	securityID types.ID,
+	date types.Date,
+	shares types.Quantity,
+	totalAmount *types.Money,
+	pricePerShare *types.Money,
+	memo string,
+	placedAt types.Timestamp,
+) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -50,6 +65,7 @@ func (s *Service) ReinvestDividend(
 
 	// Create transaction — no cash movement, so TotalAmount stored as positive for record-keeping
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeReinvestDividend, computed.TotalAmount, securityID, shares)
+	txn.CreatedAt = placedAt
 	txn.SetPricePerShare(computed.PricePerShare)
 	if memo != "" {
 		txn.SetMemo(memo)
@@ -71,19 +87,9 @@ func (s *Service) ReinvestDividend(
 			if err := b.lotRepo.Create(&lot); err != nil {
 				return fmt.Errorf("failed to create lot: %w", err)
 			}
-		} else {
-			pos, err := b.positionRepo.GetByAccountAndSecurity(accountID, securityID)
-			if err != nil {
-				return fmt.Errorf("failed to get position: %w", err)
-			}
-			if err := pos.AddShares(shares, computed.PricePerShare); err != nil {
-				return fmt.Errorf("failed to update position: %w", err)
-			}
-			if err := b.positionRepo.CreateOrUpdate(pos); err != nil {
-				return fmt.Errorf("failed to save position: %w", err)
-			}
+			return nil
 		}
-		return nil
+		return b.addToPosition(acct, txn, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -110,6 +116,23 @@ func (s *Service) FeeLiquidation(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
+	return s.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, types.Now())
+}
+
+// feeLiquidation is FeeLiquidation with the row's place in the ledger; see
+// buy.
+func (s *Service) feeLiquidation(
+	accountID types.ID,
+	securityID types.ID,
+	date types.Date,
+	shares types.Quantity,
+	totalAmount *types.Money,
+	pricePerShare *types.Money,
+	commission types.Money,
+	memo string,
+	lotAllocations []SellLotAllocation,
+	placedAt types.Timestamp,
+) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -131,6 +154,7 @@ func (s *Service) FeeLiquidation(
 
 	// Create transaction — TotalAmount stored as positive for record-keeping (no cash effect)
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeFeeLiquidation, computed.TotalAmount, securityID, shares)
+	txn.CreatedAt = placedAt
 	txn.SetPricePerShare(computed.PricePerShare)
 	if !commission.IsZero() {
 		txn.SetCommission(commission)
@@ -166,7 +190,7 @@ func (s *Service) FeeLiquidation(
 		if acct.TrackLots {
 			return b.feeLiquidationWithLots(txn, accountID, securityID, shares, lotAllocations)
 		}
-		return b.feeLiquidationWithPosition(txn, accountID, securityID, shares)
+		return b.removeFromPosition(acct, txn)
 	}); err != nil {
 		return nil, err
 	}
@@ -175,42 +199,6 @@ func (s *Service) FeeLiquidation(
 	// per-share value is total_amount÷rounded-shares, unreliable for tiny fees.
 	// The security is priced from buys/sells instead.
 	return txn, nil
-}
-
-// feeLiquidationWithPosition handles fee liquidation for non-lot-tracking accounts.
-func (s *Service) feeLiquidationWithPosition(txn *Transaction, accountID, securityID types.ID, shares types.Quantity) error {
-	pos, err := s.positionRepo.GetByAccountAndSecurity(accountID, securityID)
-	if err != nil {
-		return fmt.Errorf("failed to get position: %w", err)
-	}
-
-	if pos.Shares.Cmp(shares) < 0 {
-		return &InsufficientSharesError{
-			SecurityID: securityID.String(),
-			Available:  pos.Shares,
-			Requested:  shares,
-		}
-	}
-
-	if err := s.repo.Create(txn); err != nil {
-		return fmt.Errorf("failed to create fee liquidation transaction: %w", err)
-	}
-
-	if err := pos.RemoveShares(shares); err != nil {
-		return fmt.Errorf("failed to update position: %w", err)
-	}
-
-	if pos.Shares.IsZero() {
-		if err := s.positionRepo.Delete(accountID, securityID); err != nil {
-			return fmt.Errorf("failed to delete zero position: %w", err)
-		}
-	} else {
-		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
-			return fmt.Errorf("failed to save position: %w", err)
-		}
-	}
-
-	return nil
 }
 
 // feeLiquidationWithLots handles fee liquidation for lot-tracking accounts.

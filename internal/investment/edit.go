@@ -14,6 +14,10 @@ import (
 // the old row and re-create it from the new values, then reconcile the auto-price
 // afterwards. Re-creating through the ordinary create path is what keeps an
 // edited transaction indistinguishable from one entered correctly the first time.
+// The re-created row keeps the old row's place among the rows of its date when
+// the date is unchanged (editPlace). An average-cost position is replayed from
+// the ledger, not reversed in steps, so an edit that a later sell cannot
+// support is refused and the original is left intact.
 //
 // The methods move to EditService in the next step of this file's history; the
 // reverse helpers they call stay on Service, in reverse.go, because delete needs
@@ -84,8 +88,11 @@ func (s *EditService) UpdateBuy(
 		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 			return err
 		}
-		newTxn, err = b.Buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo)
-		return err
+		newTxn, err = b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, editPlace(old, date))
+		if err != nil {
+			return err
+		}
+		return b.resyncMovedFrom(old, accountID, securityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -121,8 +128,11 @@ func (s *EditService) UpdateSell(
 		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 			return err
 		}
-		newTxn, err = b.Sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations)
-		return err
+		newTxn, err = b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
+		if err != nil {
+			return err
+		}
+		return b.resyncMovedFrom(old, accountID, securityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -163,8 +173,11 @@ func (s *EditService) UpdateFeeLiquidation(
 		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 			return err
 		}
-		newTxn, err = b.FeeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations)
-		return err
+		newTxn, err = b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
+		if err != nil {
+			return err
+		}
+		return b.resyncMovedFrom(old, accountID, securityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -195,8 +208,11 @@ func (s *EditService) UpdateReinvestDividend(
 		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 			return err
 		}
-		newTxn, err = b.ReinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo)
-		return err
+		newTxn, err = b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, editPlace(old, date))
+		if err != nil {
+			return err
+		}
+		return b.resyncMovedFrom(old, accountID, securityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -378,12 +394,7 @@ func (s *EditService) UpdateTransferShares(
 		}
 	}
 
-	// An edit that keeps the date keeps the transfer's place among that day's
-	// rows; new rows would otherwise go after rows that followed it.
-	placedAt := types.Now()
-	if date.Time().Equal(srcOld.Date.Time()) {
-		placedAt = srcOld.CreatedAt
-	}
+	placedAt := editPlace(srcOld, date)
 
 	// Reverse both legs, delete both old rows, and create the new pair in one
 	// transaction — the edit fully lands or the original pair is left intact.
@@ -416,6 +427,29 @@ func (s *EditService) UpdateTransferShares(
 		return nil, err
 	}
 	return result, nil
+}
+
+// editPlace is the CreatedAt of the row an edit writes, which orders it among
+// the rows of its date when a position is replayed. An edit that keeps the
+// date keeps the old row's place: new rows would otherwise go after the rows
+// that followed it, and a same-day sell could then come before the shares it
+// sold. An edit that moves the row goes after the rows already on its new
+// date.
+func editPlace(old *Transaction, date types.Date) types.Timestamp {
+	if date.Time().Equal(old.Date.Time()) {
+		return old.CreatedAt
+	}
+	return types.Now()
+}
+
+// resyncMovedFrom replays the old row's average-cost position when an edit
+// moved the row to another account or security. The create step replays the
+// new one.
+func (s *Service) resyncMovedFrom(old *Transaction, accountID, securityID types.ID) error {
+	if !old.SecurityID.Valid || (old.AccountID == accountID && old.SecurityID.ID == securityID) {
+		return nil
+	}
+	return s.resyncAverageCostPositions([2]types.ID{old.AccountID, old.SecurityID.ID})
 }
 
 // shareTransferCounterpart checks that src is the sending leg of an intact

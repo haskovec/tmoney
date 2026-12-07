@@ -1180,7 +1180,12 @@ tmoney -f personal.tdb investment sell --account Brokerage --ticker AAPL \
 Supply either `--amount` (total proceeds), `--price-per-share`, or both.
 Commission defaults to `0`; date defaults to today. For lot-tracked
 accounts, pass `--lot <id>` to allocate the sell against a specific
-open lot.
+open lot. On an account that does not track lots, the account must
+hold the shares on the sell date, not only today. A back-dated sell is
+refused if a later sell or fee liquidation would then be short of
+shares. A back-dated buy, reinvest, sell or fee liquidation changes the
+average cost that the later rows use, and tmoney recalculates the
+position from the ledger to include this.
 
 ```bash
 # List the investment register (newest first)
@@ -1216,7 +1221,16 @@ tmoney -f personal.tdb investment edit --txn-id <uuid> --status cleared
 security are not editable.
 It routes through the same update paths as the TUI's edit dialogs, so
 positions and lots are reversed and re-applied — the re-created row gets
-a new UUID. Cleared status carries over by default; `--status
+a new UUID. An edit that keeps the date keeps the row's place among the
+rows of that day. On an account that does not track lots, an edit or a
+delete (in the TUI) of a buy, reinvest, sell or fee liquidation
+recalculates the position from the ledger. Thus a sell that sold the
+whole position comes back at its average cost. An edit or a delete that
+a later sell or fee liquidation needs (it would be short of shares) is
+refused, and nothing changes. A security with a merger or spin-off
+cannot be recalculated from the ledger, so its stored position is
+changed instead. An edit or a delete that would bring back shares with
+no cost basis, or leave negative shares or cost, is refused. Cleared status carries over by default; `--status
 cleared|pending` sets it explicitly via a narrow status-only update (a
 status-only edit keeps the UUID), and `--status reconciled` is rejected.
 Reconciled transactions and transfer legs are refused (use `tmoney

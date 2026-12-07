@@ -138,7 +138,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	// Non-lot accounts: leave allocations nil (feeLiquidationWithPosition ignores
+	// Non-lot accounts: leave allocations nil (removeFromPosition ignores
 	// them). Lot-tracked accounts: --lot builds a single allocation, which
 	// feeLiquidationWithLots requires — exactly mirroring `investment sell`.
 	var lotAllocations []investmentdom.SellLotAllocation
