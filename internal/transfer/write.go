@@ -147,37 +147,6 @@ func (s *Service) Reverse(transferID types.ID) (*Result, error) {
 	return res, nil
 }
 
-// SetStatus sets the same status on both legs.
-func (s *Service) SetStatus(transferID types.ID, status transaction.Status) (*Result, error) {
-	if !status.IsValid() {
-		return nil, fmt.Errorf("invalid transfer status: %q", status)
-	}
-	if status == transaction.StatusVoid {
-		return nil, fmt.Errorf("use Void to void a transfer, not SetStatus")
-	}
-
-	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		before, err := b.Get(transferID)
-		if err != nil {
-			return err
-		}
-		if err := checkMutable(before); err != nil {
-			return err
-		}
-		for _, leg := range before.Legs() {
-			if err := b.setLegStatus(leg, status); err != nil {
-				return err
-			}
-		}
-		res = resultFrom(before)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return res, nil
-}
-
 // SetLegStatus sets the status of ONE leg, leaving the other alone.
 //
 // This is what the register's cleared toggle needs: clearing your side of a
@@ -185,14 +154,19 @@ func (s *Service) SetStatus(transferID types.ID, status transaction.Status) (*Re
 // other account's side has. The toggle reaches transaction.Service.Update today,
 // which rewrites the whole row and has no transfer-aware path at all.
 //
+// The status must be cleared or uncleared (checkLegStatus). A voided transfer
+// is refused: a void leg given a live status is a $0 transfer, and a live leg
+// beside a void one is half a transfer.
+//
 // Reconciled legs are refused, but a reconciled leg on the OTHER side does not
-// block this one — the two sides reconcile independently.
+// block this one — the two sides reconcile independently. A closed account
+// works the same way: this leg's account must be open, the other side's need
+// not be, because only this leg's row changes. A transfer to an account that
+// was then closed must still clear on the open side, or the open account could
+// not be reconciled.
 func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*Result, error) {
-	if !status.IsValid() {
-		return nil, fmt.Errorf("invalid transfer status: %q", status)
-	}
-	if status == transaction.StatusVoid {
-		return nil, fmt.Errorf("use Void to void a transfer, not SetLegStatus")
+	if err := checkLegStatus(status); err != nil {
+		return nil, err
 	}
 
 	var res *Result
@@ -222,6 +196,12 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 		if target.Status == transaction.StatusReconciled {
 			return &ReconciledLegError{TransferID: before.TransferID, RowID: target.RowID}
 		}
+		if err := checkNoVoidLeg(before); err != nil {
+			return err
+		}
+		if err := checkOpen(before.accountOf(target)); err != nil {
+			return err
+		}
 
 		if err := b.setLegStatus(target, status); err != nil {
 			return err
@@ -240,7 +220,8 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 // Only bank↔bank transfers can be voided: investment_transactions' status CHECK
 // has no `void` value. The refusal is typed, replacing the misleading "expected 2
 // transactions for transfer, found 1" a user gets today when voiding the bank leg
-// of an inv↔reg transfer.
+// of an inv↔reg transfer. A transfer with a closed account on either side is
+// refused (checkLive), because the void changes both accounts' balances.
 func (s *Service) Void(transferID types.ID) (*Result, error) {
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
@@ -282,9 +263,16 @@ func (s *Service) Void(transferID types.ID) (*Result, error) {
 // both amounts zeroed, so orientation cannot be recovered from the sign, and
 // TransferPair.Validate's cross-references are a symmetric mutual pointer that
 // cannot orient any pair either.
+//
+// Restore is the undo of Void, so it accepts only what Void leaves and what a
+// void can have destroyed: both legs void, and two snapshots, one per leg, that
+// make a live transfer (non-zero amounts, equal and opposite, each status
+// cleared or uncleared, because Void refuses a reconciled leg). Anything else
+// would overwrite a live or a reconciled leg, or write a pair that is not a
+// transfer. Both accounts must be open, as for Void.
 func (s *Service) Restore(transferID types.ID, legs []RestoreLeg) (*Result, error) {
-	if len(legs) != 2 {
-		return nil, fmt.Errorf("restore needs exactly 2 leg snapshots, got %d", len(legs))
+	if err := checkRestoreLegs(legs); err != nil {
+		return nil, err
 	}
 
 	var res *Result
@@ -299,16 +287,24 @@ func (s *Service) Restore(transferID types.ID, legs []RestoreLeg) (*Result, erro
 		if before.HasInvestmentLeg() {
 			return &VoidNotSupportedError{TransferID: transferID, Kind: before.Kind}
 		}
-
-		byRow := map[types.ID]Leg{}
 		for _, leg := range before.Legs() {
-			byRow[leg.RowID] = leg
+			if leg.Status != transaction.StatusVoid {
+				return &NotVoidError{TransferID: transferID, RowID: leg.RowID, Status: leg.Status}
+			}
 		}
+		if err := checkOpen(before.FromAccount, before.ToAccount); err != nil {
+			return err
+		}
+
+		// The two snapshots name two different rows (checkRestoreLegs), so if
+		// each is a leg of this transfer, together they name both legs.
 		for _, snap := range legs {
-			if _, ok := byRow[snap.RowID]; !ok {
+			if snap.RowID != before.From.RowID && snap.RowID != before.To.RowID {
 				return fmt.Errorf("restore snapshot names row %s, which is not a leg of transfer %s",
 					snap.RowID.String(), transferID.String())
 			}
+		}
+		for _, snap := range legs {
 			row, err := b.txnRepo.GetByID(snap.RowID)
 			if err != nil {
 				return fmt.Errorf("failed to load leg %s for restore: %w", snap.RowID.String(), err)
@@ -337,7 +333,34 @@ type RestoreLeg struct {
 	Status transaction.Status
 }
 
-// Delete removes both legs of a transfer.
+// checkRestoreLegs checks the snapshots Restore is to write, before any read:
+// two of them, on two different rows, each with a status that a live leg may
+// have, and with amounts that make a transfer (non-zero, equal and opposite).
+func checkRestoreLegs(legs []RestoreLeg) error {
+	if len(legs) != 2 {
+		return fmt.Errorf("restore needs exactly 2 leg snapshots, got %d", len(legs))
+	}
+	if legs[0].RowID == legs[1].RowID {
+		return fmt.Errorf("restore snapshots both name row %s; a transfer has two legs", legs[0].RowID.String())
+	}
+	for _, snap := range legs {
+		if err := checkLegStatus(snap.Status); err != nil {
+			return err
+		}
+	}
+	if legs[0].Amount.IsZero() {
+		return &InvalidAmountError{Amount: legs[0].Amount}
+	}
+	if !legs[0].Amount.Neg().Equal(legs[1].Amount) {
+		return fmt.Errorf("restore snapshot amounts %s and %s are not equal and opposite",
+			legs[0].Amount.String(), legs[1].Amount.String())
+	}
+	return nil
+}
+
+// Delete removes both legs of a transfer. A transfer with a closed account on
+// either side is refused (checkMutable): the delete changes both accounts'
+// balances.
 func (s *Service) Delete(transferID types.ID) (*Result, error) {
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {

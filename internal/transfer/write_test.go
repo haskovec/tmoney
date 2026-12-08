@@ -478,30 +478,6 @@ func TestReverse_AllFourShapes(t *testing.T) {
 // Status
 // =============================================================================
 
-func TestSetStatus_SetsBothLegs(t *testing.T) {
-	for _, sc := range allShapes() {
-		t.Run(sc.name, func(t *testing.T) {
-			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "20.00"))
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-			if _, err := h.svc.SetStatus(created.TransferID, transaction.StatusCleared); err != nil {
-				t.Fatalf("SetStatus: %v", err)
-			}
-			got, err := h.svc.Get(created.TransferID)
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			for _, leg := range got.Legs() {
-				if leg.Status != transaction.StatusCleared {
-					t.Errorf("leg %s status = %q, want cleared", leg.RowID, leg.Status)
-				}
-			}
-		})
-	}
-}
-
 // TestSetLegStatus_TouchesOneLegOnly is what the register's cleared toggle needs:
 // clearing your side of a transfer says your bank posted it, independent of the
 // other account.
@@ -783,9 +759,6 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 	_, err = h.svc.Void(transferID)
 	assertSplitRefusal(t, "Void", err)
 
-	_, err = h.svc.SetStatus(transferID, transaction.StatusCleared)
-	assertSplitRefusal(t, "SetStatus", err)
-
 	_, err = h.svc.SetLegStatus(counterpartLeg, transaction.StatusCleared)
 	assertSplitRefusal(t, "SetLegStatus", err)
 }
@@ -814,9 +787,6 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 	_, err = h.svc.Delete(transferID)
 	assertShareRefusal(t, "Delete", err)
 
-	_, err = h.svc.SetStatus(transferID, transaction.StatusCleared)
-	assertShareRefusal(t, "SetStatus", err)
-
 	_, err = h.svc.SetLegStatus(srcLeg, transaction.StatusCleared)
 	assertShareRefusal(t, "SetLegStatus", err)
 }
@@ -838,9 +808,7 @@ func TestVerbs_RefuseReconciledLegs(t *testing.T) {
 				t.Fatalf("Create: %v", err)
 			}
 			// Reconcile ONE leg only.
-			if _, err := h.svc.SetLegStatus(created.From.RowID, transaction.StatusReconciled); err != nil {
-				t.Fatalf("SetLegStatus(reconciled): %v", err)
-			}
+			h.forceLegStatus(created.From.Ledger, created.From.RowID, transaction.StatusReconciled)
 
 			for name, err := range map[string]error{
 				"Update":  errOf(h.svc.Update(created.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("1.00")})),

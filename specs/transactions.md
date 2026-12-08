@@ -230,14 +230,28 @@ positive, and each leg's table comes from its own account type, so 2 signs ×
 | inv → inv | both rows in `investment_transactions`, type `transfer_cash`, signed opposite |
 
 The verbs are `Create`, `Get`, `Resolve` (from any leg's row ID), `Update`,
-`Reverse`, `SetStatus`, `SetLegStatus`, `Void`, `Restore`, `Delete`, `Recreate`
-and `LinkExisting`. `Update` edits both legs IN PLACE, so a transfer keeps its
+`Reverse`, `SetLegStatus`, `Void`, `Restore`, `Delete`, `Recreate` and
+`LinkExisting`. `Update` edits both legs IN PLACE, so a transfer keeps its
 `transfer_id` and row identities across an edit.
 
 Accounts are immutable on `Update`: delete and recreate to re-account a
 transfer. Reads (`Resolve`) succeed for a transfer LINE inside a multi-line
 split so callers can explain the refusal; every verb refuses it, along with
 share transfers and reconciled legs.
+
+**Closed accounts**: a verb that writes both legs (`Update`, `Reverse`,
+`Void`, `Restore`, `Delete`) is refused with `account.AccountClosedError` when
+either account is closed, so a transfer to a closed account cannot be voided or
+deleted from the open side. `SetLegStatus` writes one leg, so only that leg's
+own account must be open: the open side of a transfer to a closed account still
+clears, and the open account can still be reconciled.
+
+**Leg status**: `SetLegStatus` sets cleared or uncleared only, and refuses a
+voided transfer. `Void` and `Restore` own the void status, because they move
+the amounts with it; a reconciliation owns reconciled. `Restore` is the undo of
+`Void`: it accepts a transfer whose two legs are void, with one snapshot per
+leg whose amounts are non-zero, equal and opposite, and whose statuses are
+cleared or uncleared.
 
 This replaced four service methods, two edit methods, five hand-written 4-arm
 switches in the TUI and CLI, three cross-table leg resolvers, three result

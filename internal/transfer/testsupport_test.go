@@ -106,6 +106,47 @@ func (h *harness) newCategory(name string, t category.Type) *category.Category {
 	return c
 }
 
+// bind points the harness's fixture helpers at t, a subtest of the test that
+// made the harness, and returns the function that points them back. A harness
+// shared by subtests must report a setup failure through the subtest that is
+// running: t.Fatalf stops the goroutine of its own test only.
+func (h *harness) bind(t *testing.T) (unbind func()) {
+	prev := h.t
+	h.t = t
+	return func() { h.t = prev }
+}
+
+// forceLegStatus writes one leg's status straight through its ledger's
+// repository, the way internal/reconciliation writes reconciled. SetLegStatus
+// sets only cleared and uncleared, so a test that needs a reconciled leg, or
+// the half-void pair that SetLegStatus used to make, sets the status here.
+func (h *harness) forceLegStatus(ledger Ledger, rowID types.ID, status transaction.Status) {
+	h.t.Helper()
+	if ledger == LedgerInvestment {
+		invStatus, err := StatusFromRegular(status)
+		if err != nil {
+			h.t.Fatalf("setup: status %q on investment leg %s: %v", status, rowID, err)
+		}
+		if err := h.invRepo.UpdateStatus(rowID, invStatus); err != nil {
+			h.t.Fatalf("setup: set investment leg %s status: %v", rowID, err)
+		}
+		return
+	}
+	if err := h.txnRepo.UpdateStatus(rowID, status); err != nil {
+		h.t.Fatalf("setup: set regular leg %s status: %v", rowID, err)
+	}
+}
+
+// closeAccount closes an account the way the guard matrix does: Active is the
+// source of truth for IsClosed.
+func (h *harness) closeAccount(a *account.Account) {
+	h.t.Helper()
+	a.Active = false
+	if err := h.accountRepo.Update(a); err != nil {
+		h.t.Fatalf("setup: close account %q: %v", a.Name, err)
+	}
+}
+
 // testDate is a fixed date inside every fixture account's open window.
 func testDate() types.Date { return types.NewDate(2024, time.June, 15) }
 

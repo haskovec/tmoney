@@ -59,10 +59,8 @@ func (s *Service) guardSpec(spec Spec) (from, to *account.Account, err error) {
 		return nil, nil, err
 	}
 
-	for _, acct := range []*account.Account{from, to} {
-		if acct.IsClosed() {
-			return nil, nil, &account.AccountClosedError{ID: acct.ID.String()}
-		}
+	if err := checkOpen(from, to); err != nil {
+		return nil, nil, err
 	}
 
 	// Both legs are date-guarded against their OWN account's opening date. The
@@ -121,9 +119,26 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 	return transaction.ValidateTransferCategory(cat)
 }
 
-// checkMutable reports whether an existing transfer may be edited or deleted.
+// checkOpen refuses a write that touches a closed account. A closed account is
+// frozen: no new rows, edits, deletes, voids or status changes, the rule
+// transaction.Service enforces on every one of its own writes.
 //
-// Every rule here is enforced for bank↔bank today and for nothing else:
+// This is the one closed-account guard of this package, so a new verb gets it
+// by calling one function, not by restating the loop.
+func checkOpen(accts ...*account.Account) error {
+	for _, acct := range accts {
+		if acct.IsClosed() {
+			return &account.AccountClosedError{ID: acct.ID.String()}
+		}
+	}
+	return nil
+}
+
+// checkMutable reports whether an existing transfer may be edited or deleted.
+// The checks run in a fixed order: split line, share transfer, a reconciled
+// leg, then a closed account on either side.
+//
+// Every rule but the last is enforced for bank↔bank today and for nothing else:
 // transaction.Service.checkTransferEditable covers the regular pair, while
 // internal/investment has no reconciled guard at all (grep IsReconciled in
 // investment_service.go returns one hit, inside FindTransferCashCounterpart), so
@@ -133,6 +148,11 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 // Both legs are inspected, so a HALF-reconciled pair is refused — which is the
 // case that matters, since reconciliation reconciles one leg at a time and never
 // touches investment_transactions.
+//
+// Both accounts are inspected too. Each verb that comes here writes both legs,
+// so a transfer to a closed account cannot be deleted or voided from the open
+// side: that would change the closed account's balance. The TUI freezes only
+// the register it shows, so the open side's register used to reach that write.
 func checkMutable(t *Transfer) error {
 	if t.Shape == ShapeSplitLine {
 		return &SplitLineError{TransferID: t.TransferID, ParentID: t.ParentTransactionID}
@@ -145,7 +165,7 @@ func checkMutable(t *Transfer) error {
 			return &ReconciledLegError{TransferID: t.TransferID, RowID: leg.RowID}
 		}
 	}
-	return nil
+	return checkOpen(t.FromAccount, t.ToAccount)
 }
 
 // checkLive additionally refuses a transfer with a voided leg, for the verbs
@@ -154,10 +174,33 @@ func checkLive(t *Transfer) error {
 	if err := checkMutable(t); err != nil {
 		return err
 	}
+	return checkNoVoidLeg(t)
+}
+
+// checkNoVoidLeg refuses a transfer with a voided leg. A void is a state of the
+// whole pair, so one void leg is enough to refuse.
+func checkNoVoidLeg(t *Transfer) error {
 	for _, leg := range t.Legs() {
 		if leg.Status == transaction.StatusVoid {
 			return &VoidLegError{TransferID: t.TransferID, RowID: leg.RowID}
 		}
 	}
 	return nil
+}
+
+// checkLegStatus refuses a leg status that a status write may not set.
+//
+// Only the two states of the cleared toggle are settable. Void belongs to Void
+// and Restore, which move the amounts together with the status: a status write
+// alone gave a voided $0 pair a live status (or one leg of it, which left the
+// pair half void). Reconciled belongs to internal/reconciliation, which sets it
+// when a reconciliation finishes; a leg reconciled here could not be toggled
+// back, because the guards refuse a reconciled leg.
+func checkLegStatus(status transaction.Status) error {
+	switch status {
+	case transaction.StatusCleared, transaction.StatusUncleared:
+		return nil
+	default:
+		return &LegStatusError{Status: status}
+	}
 }

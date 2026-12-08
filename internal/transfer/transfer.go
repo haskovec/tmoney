@@ -90,6 +90,15 @@ func (t *Transfer) LegForAccount(acctID types.ID) (Leg, bool) {
 	return Leg{}, false
 }
 
+// accountOf returns the loaded account of leg, which must be one of t's two
+// legs.
+func (t *Transfer) accountOf(leg Leg) *account.Account {
+	if leg.RowID == t.To.RowID {
+		return t.ToAccount
+	}
+	return t.FromAccount
+}
+
 // HasInvestmentLeg reports whether either leg lives in investment_transactions.
 // A transfer with one cannot be voided (investment_transactions has no void
 // status) and cannot be fully reconciled.
