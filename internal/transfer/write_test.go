@@ -367,7 +367,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 func sc0(h *harness, amount string) Spec { return allShapes()[0].spec(h, amount) }
 
 // =============================================================================
-// Update / Reverse
+// Update
 // =============================================================================
 
 // TestUpdate_AllFourShapes_EditsInPlace pins the identity-preserving property.
@@ -384,10 +384,11 @@ func TestUpdate_AllFourShapes_EditsInPlace(t *testing.T) {
 
 			newDate := types.NewDate(2024, time.July, 4)
 			res, err := h.svc.Update(created.TransferID, Edit{
-				Date:   newDate,
-				Amount: types.MustNewMoney("175.50"),
-				Memo:   "edited",
-				Status: transaction.StatusCleared,
+				Date:       newDate,
+				Amount:     types.MustNewMoney("175.50"),
+				Memo:       "edited",
+				FromStatus: transaction.StatusCleared,
+				ToStatus:   transaction.StatusCleared,
 			})
 			if err != nil {
 				t.Fatalf("Update: %v", err)
@@ -421,43 +422,6 @@ func TestUpdate_AllFourShapes_EditsInPlace(t *testing.T) {
 			}
 			if got.Status != transaction.StatusCleared {
 				t.Errorf("Status = %q, want cleared", got.Status)
-			}
-		})
-	}
-}
-
-// TestReverse_AllFourShapes flips direction while keeping row identity.
-func TestReverse_AllFourShapes(t *testing.T) {
-	for _, sc := range allShapes() {
-		t.Run(sc.name, func(t *testing.T) {
-			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "60.00"))
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-
-			res, err := h.svc.Reverse(created.TransferID)
-			if err != nil {
-				t.Fatalf("Reverse: %v", err)
-			}
-			if res.TransferID != created.TransferID {
-				t.Errorf("transfer_id changed by Reverse")
-			}
-
-			got, err := h.svc.Get(created.TransferID)
-			if err != nil {
-				t.Fatalf("Get after Reverse: %v", err)
-			}
-			// Direction flipped: the original To account is now the From side.
-			assertTransfer(t, got, ClassifyKind(sc.toOf(h).Type, sc.fromOf(h).Type),
-				sc.toOf(h).ID, sc.fromOf(h).ID, "60.00")
-
-			// The same two rows still hold the transfer.
-			rows := map[types.ID]bool{created.From.RowID: true, created.To.RowID: true}
-			for _, leg := range got.Legs() {
-				if !rows[leg.RowID] {
-					t.Errorf("Reverse replaced row %s instead of updating in place", leg.RowID)
-				}
 			}
 		})
 	}
@@ -739,9 +703,6 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 	_, err := h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
 	assertSplitRefusal(t, "Update", err)
 
-	_, err = h.svc.Reverse(transferID)
-	assertSplitRefusal(t, "Reverse", err)
-
 	_, err = h.svc.Delete(transferID)
 	assertSplitRefusal(t, "Delete", err)
 
@@ -782,9 +743,6 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 	_, err = h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
 	assertShareRefusal(t, "Update", err)
 
-	_, err = h.svc.Reverse(transferID)
-	assertShareRefusal(t, "Reverse", err)
-
 	_, err = h.svc.Delete(transferID)
 	assertShareRefusal(t, "Delete", err)
 
@@ -816,9 +774,8 @@ func TestVerbs_RefuseReconciledLegs(t *testing.T) {
 			h.forceLegStatus(created.From.Ledger, created.From.RowID, transaction.StatusReconciled)
 
 			for name, err := range map[string]error{
-				"Update":  errOf(h.svc.Update(created.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("1.00")})),
-				"Reverse": errOf(h.svc.Reverse(created.TransferID)),
-				"Delete":  errOf(h.svc.Delete(created.TransferID)),
+				"Update": errOf(h.svc.Update(created.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("1.00")})),
+				"Delete": errOf(h.svc.Delete(created.TransferID)),
 			} {
 				if _, ok := errors.AsType[*ReconciledLegError](err); !ok {
 					t.Errorf("%s error = %T (%v), want *ReconciledLegError", name, err, err)

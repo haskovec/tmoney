@@ -99,12 +99,15 @@ func (c *EditTransferCommand) Undo() error {
 	if c.before == nil {
 		return fmt.Errorf("cannot undo a transfer edit that did not run")
 	}
+	// Each leg gets its own status back: the two sides clear independently,
+	// so the pre-edit pair can be cleared on one side only.
 	_, err := c.svc.Update(c.transferID, transfer.Edit{
 		Date:       c.before.Date,
 		Amount:     c.before.Amount,
 		Memo:       c.before.Memo,
 		CategoryID: c.before.CategoryID,
-		Status:     c.before.Status,
+		FromStatus: c.before.From.Status,
+		ToStatus:   c.before.To.Status,
 	})
 	return err
 }

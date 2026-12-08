@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -19,12 +20,19 @@ import (
 // investment.UpdateTransferCash's signature accepts new account IDs, so the
 // capability exists in the service layer today even though no front end can
 // reach it.
+//
+// The two legs have a status each, because each side clears on its own: your
+// bank posting the transfer says nothing about the other account's bank.
+// FromStatus and ToStatus set one leg each, and an empty one keeps that leg's
+// status. A single status for the pair wrote the From leg's status over the To
+// leg on every edit, which cleared or un-cleared a side nobody touched.
 type Edit struct {
 	Date       types.Date
 	Amount     types.Money // positive magnitude
 	Memo       string
 	CategoryID types.NullableID
-	Status     transaction.Status
+	FromStatus transaction.Status
+	ToStatus   transaction.Status
 }
 
 // Update rewrites both legs of an existing transfer in place.
@@ -49,6 +57,10 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 			return err
 		}
 
+		// checkMutable passed, so each leg's own status is cleared or
+		// uncleared, and keeping it is always valid.
+		fromStatus := cmp.Or(edit.FromStatus, before.From.Status)
+		toStatus := cmp.Or(edit.ToStatus, before.To.Status)
 		spec := Spec{
 			FromAccountID: before.From.AccountID,
 			ToAccountID:   before.To.AccountID,
@@ -56,14 +68,20 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 			Amount:        edit.Amount,
 			Memo:          edit.Memo,
 			CategoryID:    edit.CategoryID,
-			Status:        edit.Status,
-		}.withDefaults()
+			Status:        fromStatus,
+		}
 
+		// guardSpec checks the From leg's status as its last step; the To
+		// leg's status is checked here, after it.
 		from, to, err := b.guardSpec(spec)
 		if err != nil {
 			return err
 		}
+		if err := checkLegStatus(toStatus); err != nil {
+			return err
+		}
 		plans := planLegs(from, to, spec, transferID)
+		plans[1].status = toStatus
 
 		// Plans are ordered (From, To) and so are the legs, so each plan lands
 		// on the leg it describes.
@@ -79,65 +97,6 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 			Kind:       ClassifyKind(from.Type, to.Type),
 			From:       LegRef{Ledger: before.From.Ledger, RowID: before.From.RowID, AccountID: before.From.AccountID},
 			To:         LegRef{Ledger: before.To.Ledger, RowID: before.To.RowID, AccountID: before.To.AccountID},
-			Before:     before,
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return res, nil
-}
-
-// Reverse flips a transfer's direction, keeping its identity, amount, date, memo
-// and category.
-//
-// It replaces the "flip the direction" behavior users reach today by editing an
-// inv↔inv transfer's From/To in the dialog, which internally deletes and
-// recreates both rows. Here it is two signed in-place updates.
-func (s *Service) Reverse(transferID types.ID) (*Result, error) {
-	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		before, err := b.Get(transferID)
-		if err != nil {
-			return err
-		}
-		if err := checkMutable(before); err != nil {
-			return err
-		}
-
-		// Swapping the plans is the whole operation: the From leg's row now
-		// holds the positive amount and vice versa. Each row keeps its account
-		// and its transfer_account_id, which are unchanged by a direction flip.
-		spec := Spec{
-			FromAccountID: before.To.AccountID,
-			ToAccountID:   before.From.AccountID,
-			Date:          before.Date,
-			Amount:        before.Amount,
-			Memo:          before.Memo,
-			CategoryID:    before.CategoryID,
-			Status:        before.Status,
-		}.withDefaults()
-
-		from, to, err := b.guardSpec(spec)
-		if err != nil {
-			return err
-		}
-		plans := planLegs(from, to, spec, transferID)
-
-		// plans[0] describes the new From (previously To) and plans[1] the new
-		// To (previously From).
-		if err := b.updateLeg(before.To, plans[0]); err != nil {
-			return err
-		}
-		if err := b.updateLeg(before.From, plans[1]); err != nil {
-			return err
-		}
-
-		res = &Result{
-			TransferID: transferID,
-			Kind:       ClassifyKind(from.Type, to.Type),
-			From:       LegRef{Ledger: before.To.Ledger, RowID: before.To.RowID, AccountID: before.To.AccountID},
-			To:         LegRef{Ledger: before.From.Ledger, RowID: before.From.RowID, AccountID: before.From.AccountID},
 			Before:     before,
 		}
 		return nil

@@ -778,10 +778,11 @@ func TestEditTransferCommand_ExecuteAndUndo(t *testing.T) {
 		newAmount := types.MustNewMoney("250.00")
 		newDate := types.NewDate(2024, time.March, 15)
 		cmd := undo.NewEditTransferCommand(env.transferSvc, transferID, transfer.Edit{
-			Date:   newDate,
-			Amount: newAmount,
-			Memo:   "updated",
-			Status: transaction.StatusCleared,
+			Date:       newDate,
+			Amount:     newAmount,
+			Memo:       "updated",
+			FromStatus: transaction.StatusCleared,
+			ToStatus:   transaction.StatusCleared,
 		})
 
 		if err := cmd.Execute(); err != nil {

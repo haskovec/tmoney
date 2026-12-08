@@ -102,7 +102,6 @@ func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
 	cmd := undo.NewEditTransferCommand(env.transferSvc, transferID, transfer.Edit{
 		Date:       types.Today(),
 		Amount:     types.MustNewMoney("100.00"),
-		Status:     transaction.StatusUncleared,
 		CategoryID: types.NullableID{ID: catB.ID, Valid: true},
 	})
 	if err := cmd.Execute(); err != nil {

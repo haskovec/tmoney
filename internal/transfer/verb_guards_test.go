@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -111,9 +112,6 @@ func TestVerbs_ClosedAccount_Property(t *testing.T) {
 	verbs := []verb{
 		{name: "Update", writesFrom: true, writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
 			return errOf(h.svc.Update(res.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("26.00"), Memo: "edited"}))
-		}},
-		{name: "Reverse", writesFrom: true, writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
-			return errOf(h.svc.Reverse(res.TransferID))
 		}},
 		{name: "Delete", writesFrom: true, writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
 			return errOf(h.svc.Delete(res.TransferID))
@@ -470,14 +468,13 @@ func TestRestore_Property(t *testing.T) {
 	}
 }
 
-// TestCreateUpdate_StatusGuard_Property checks the status rule of the two verbs
-// that take a status from the caller, in the four shapes: Create and Update
-// write both legs as cleared or uncleared (no status means uncleared). Void
-// belongs to Void, and reconciled to a reconciliation; every other status is
-// refused with *LegStatusError and writes nothing. They used to accept
-// reconciled, and a transfer written so could not be edited back, because the
-// guards refuse a reconciled leg.
-func TestCreateUpdate_StatusGuard_Property(t *testing.T) {
+// TestCreate_StatusGuard_Property checks the status rule of Create in the four
+// shapes: it writes both legs as cleared or uncleared (no status means
+// uncleared). Void belongs to Void, and reconciled to a reconciliation; every
+// other status is refused with *LegStatusError and writes nothing. Create used
+// to accept reconciled, and a transfer written so could not be edited back,
+// because the guards refuse a reconciled leg.
+func TestCreate_StatusGuard_Property(t *testing.T) {
 	asked := []transaction.Status{
 		"", transaction.StatusUncleared, transaction.StatusCleared,
 		transaction.StatusReconciled, transaction.StatusVoid, "posted",
@@ -492,25 +489,13 @@ func TestCreateUpdate_StatusGuard_Property(t *testing.T) {
 		}
 		return ""
 	}
-	assertBothLegs := func(t *testing.T, tr *Transfer, want transaction.Status) {
-		t.Helper()
-		for _, leg := range tr.Legs() {
-			if leg.Status != want {
-				t.Errorf("leg %s status = %q, want %q", leg.RowID, leg.Status, want)
-			}
-		}
-	}
 
 	h := newHarness(t)
 	for _, sc := range allShapes() {
 		from, to := sc.fromOf(h), sc.toOf(h)
-		// Update edits one transfer per shape. A call that succeeds leaves it
-		// live, so each call starts from a transfer that Update accepts.
-		existing := h.createBetween(from, to, "40.00")
 		for _, status := range asked {
 			want := written(status)
-
-			t.Run(fmt.Sprintf("%s/Create/%q", sc.name, status), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%q", sc.name, status), func(t *testing.T) {
 				defer h.bind(t)()
 				rowsBefore := h.rowsIn(from) + h.rowsIn(to)
 
@@ -531,32 +516,89 @@ func TestCreateUpdate_StatusGuard_Property(t *testing.T) {
 				if err != nil {
 					t.Fatalf("error = %v, want nil", err)
 				}
-				assertBothLegs(t, getTransfer(t, h, res.TransferID), want)
-			})
-
-			t.Run(fmt.Sprintf("%s/Update/%q", sc.name, status), func(t *testing.T) {
-				before := getTransfer(t, h, existing.TransferID)
-
-				_, err := h.svc.Update(existing.TransferID, Edit{
-					Date: testDate(), Amount: types.MustNewMoney("41.00"),
-					Memo: "edited " + string(status), Status: status,
-				})
-
-				after := getTransfer(t, h, existing.TransferID)
-				if want == "" {
-					if !isA[*LegStatusError](err) {
-						t.Fatalf("error = %T (%v), want *LegStatusError", err, err)
+				for _, leg := range getTransfer(t, h, res.TransferID).Legs() {
+					if leg.Status != want {
+						t.Errorf("leg %s status = %q, want %q", leg.RowID, leg.Status, want)
 					}
-					if render(after) != render(before) {
-						t.Errorf("a refused Update wrote the legs:\nbefore %s\n after %s", render(before), render(after))
-					}
-					return
 				}
-				if err != nil {
-					t.Fatalf("error = %v, want nil", err)
-				}
-				assertBothLegs(t, after, want)
 			})
+		}
+	}
+}
+
+// TestUpdate_LegStatus_Property checks that Update sets each leg's status on
+// its own, for the four shapes, each pair of live leg statuses, and each pair
+// of statuses asked for. Edit.FromStatus sets the From leg and Edit.ToStatus
+// the To leg; an empty one keeps that leg's status. A status other than
+// cleared or uncleared, on either side, is refused with *LegStatusError and
+// writes nothing.
+//
+// Update used to take one status for the pair, so an edit wrote the From leg's
+// status over the To leg: editing the memo of a transfer cleared on one side
+// cleared or un-cleared the other side too.
+func TestUpdate_LegStatus_Property(t *testing.T) {
+	live := []transaction.Status{transaction.StatusUncleared, transaction.StatusCleared}
+	type ask struct{ from, to transaction.Status }
+	var asks []ask
+	for _, f := range []transaction.Status{"", transaction.StatusUncleared, transaction.StatusCleared} {
+		for _, to := range []transaction.Status{"", transaction.StatusUncleared, transaction.StatusCleared} {
+			asks = append(asks, ask{f, to})
+		}
+	}
+	for _, bad := range []transaction.Status{transaction.StatusReconciled, transaction.StatusVoid, "posted"} {
+		asks = append(asks, ask{bad, ""}, ask{"", bad})
+	}
+	valid := func(s transaction.Status) bool {
+		return s == "" || s == transaction.StatusUncleared || s == transaction.StatusCleared
+	}
+
+	h := newHarness(t)
+	for _, sc := range allShapes() {
+		// This test closes no account, so the fixture pair of each shape serves
+		// every case.
+		from, to := sc.fromOf(h), sc.toOf(h)
+		for _, fromStatus := range live {
+			for _, toStatus := range live {
+				// One transfer per starting state. After each call the parent
+				// loop puts the starting statuses back.
+				res := h.createBetween(from, to, "40.00")
+				h.forceLegStatus(res.From.Ledger, res.From.RowID, fromStatus)
+				h.forceLegStatus(res.To.Ledger, res.To.RowID, toStatus)
+
+				for _, a := range asks {
+					name := fmt.Sprintf("%s/%s+%s/ask %q+%q", sc.name, fromStatus, toStatus, a.from, a.to)
+					t.Run(name, func(t *testing.T) {
+						before := getTransfer(t, h, res.TransferID)
+
+						_, err := h.svc.Update(res.TransferID, Edit{
+							Date: testDate(), Amount: types.MustNewMoney("41.00"), Memo: "edited",
+							FromStatus: a.from, ToStatus: a.to,
+						})
+
+						after := getTransfer(t, h, res.TransferID)
+						if !valid(a.from) || !valid(a.to) {
+							if !isA[*LegStatusError](err) {
+								t.Fatalf("error = %T (%v), want *LegStatusError", err, err)
+							}
+							if render(after) != render(before) {
+								t.Errorf("a refused Update wrote the legs:\nbefore %s\n after %s", render(before), render(after))
+							}
+							return
+						}
+						if err != nil {
+							t.Fatalf("error = %v, want nil", err)
+						}
+						if got, want := after.From.Status, cmp.Or(a.from, fromStatus); got != want {
+							t.Errorf("From leg status = %q, want %q", got, want)
+						}
+						if got, want := after.To.Status, cmp.Or(a.to, toStatus); got != want {
+							t.Errorf("To leg status = %q, want %q", got, want)
+						}
+					})
+					h.forceLegStatus(res.From.Ledger, res.From.RowID, fromStatus)
+					h.forceLegStatus(res.To.Ledger, res.To.RowID, toStatus)
+				}
+			}
 		}
 	}
 }

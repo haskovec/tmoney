@@ -221,10 +221,11 @@ func (c *PostScheduledTransferCommand) Execute() error {
 		status = transaction.StatusCleared
 	}
 	edit := transfer.Edit{
-		Date:   c.date,
-		Amount: c.amount,
-		Memo:   c.memo,
-		Status: status,
+		Date:       c.date,
+		Amount:     c.amount,
+		Memo:       c.memo,
+		FromStatus: status,
+		ToStatus:   status,
 	}
 	// Only carry the one-off category when the pair can hold one.
 	// transfer.Kind.StoresCategory() is false for exactly KindInvToInv, and an

@@ -76,10 +76,23 @@ type transferDialogData struct {
 	// service there is one payload, and it is the read model itself.
 	mode     transferDialogMode
 	existing *transfer.Transfer
+	// editLegID is the leg the edit was opened from: the row of the register
+	// on screen. The Status field shows and sets this leg only, because each
+	// side of a transfer clears on its own.
+	editLegID types.ID
 
 	// replaces is set in new mode when the transfer replaces a plain Deposit
 	// or Withdrawal row of the investment register (see openToReplace).
 	replaces *investment.Transaction
+}
+
+// editLeg is the leg that the edit dialog's Status field belongs to: the leg
+// the edit was opened from, or the From leg when that is unknown.
+func (d *transferDialogData) editLeg() transfer.Leg {
+	if d.existing.To.RowID == d.editLegID {
+		return d.existing.To
+	}
+	return d.existing.From
 }
 
 // transferDialogDataMsg is sent when transfer dialog data has been loaded.
@@ -339,7 +352,7 @@ func (s *transferSurface) applyData(data *transferDialogData, selectedAccountID 
 		}
 		fromName, toName := transferAccountNames(data)
 		s.dlg = buildEditTransferDialog(
-			fromName, toName, t.Amount, t.Date, t.Memo, t.Status,
+			fromName, toName, t.Amount, t.Date, t.Memo, data.editLeg().Status,
 			editTransferIncludesCategory(data), categoryOptions,
 			categoryComboIndex(categoryIDs, t.CategoryID))
 		return
@@ -498,6 +511,7 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 		}
 
 		data.existing = t
+		data.editLegID = legRowID
 		return transferDialogDataMsg{data: data, fileOf: file}
 	}
 }
@@ -804,6 +818,20 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 	// to dispatch on.
 	transferID := existing.TransferID
 
+	// The Status field is the status of the leg the edit was opened from; the
+	// other leg keeps its own.
+	edit := transfer.Edit{
+		Date:       date,
+		Amount:     amount,
+		Memo:       memo,
+		CategoryID: categoryID,
+	}
+	if s.data.editLeg().RowID == existing.To.RowID {
+		edit.ToStatus = status
+	} else {
+		edit.FromStatus = status
+	}
+
 	s.close()
 
 	file := deps.file()
@@ -814,13 +842,7 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 			return errMsg{err: fmt.Errorf("transfer service not available")}
 		}
 
-		cmd := undo.NewEditTransferCommand(svc, transferID, transfer.Edit{
-			Date:       date,
-			Amount:     amount,
-			Memo:       memo,
-			CategoryID: categoryID,
-			Status:     status,
-		})
+		cmd := undo.NewEditTransferCommand(svc, transferID, edit)
 		if err := undoMgr.Execute(cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to update transfer: %w", err)}
 		}

@@ -133,9 +133,9 @@ func checkOpen(accts ...*account.Account) error {
 	return nil
 }
 
-// checkMutable reports whether an existing transfer may be edited, reversed,
-// voided or deleted. The checks run in a fixed order: split line, share
-// transfer, a reconciled leg, a closed account on either side, then a void leg.
+// checkMutable reports whether an existing transfer may be edited, voided or
+// deleted. The checks run in a fixed order: split line, share transfer, a
+// reconciled leg, a closed account on either side, then a void leg.
 //
 // Every rule but the last is enforced for bank↔bank today and for nothing else:
 // transaction.Service.checkTransferEditable covers the regular pair, while
