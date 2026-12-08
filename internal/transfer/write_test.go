@@ -360,18 +360,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid and void status refused", func(t *testing.T) {
-		h := newHarness(t)
-		spec := sc0(h, "10.00")
-		spec.Status = transaction.Status("banana")
-		if _, err := h.svc.Create(spec); err == nil {
-			t.Error("expected an error for an invalid status")
-		}
-		spec.Status = transaction.StatusVoid
-		if _, err := h.svc.Create(spec); err == nil {
-			t.Error("expected an error for creating directly into void")
-		}
-	})
+	// The status rule (step 8) is TestCreateUpdate_StatusGuard_Property.
 }
 
 // sc0 is the reg↔reg spec, used by guard cases that are shape-independent.
@@ -477,30 +466,6 @@ func TestReverse_AllFourShapes(t *testing.T) {
 // =============================================================================
 // Status
 // =============================================================================
-
-func TestSetStatus_SetsBothLegs(t *testing.T) {
-	for _, sc := range allShapes() {
-		t.Run(sc.name, func(t *testing.T) {
-			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "20.00"))
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-			if _, err := h.svc.SetStatus(created.TransferID, transaction.StatusCleared); err != nil {
-				t.Fatalf("SetStatus: %v", err)
-			}
-			got, err := h.svc.Get(created.TransferID)
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			for _, leg := range got.Legs() {
-				if leg.Status != transaction.StatusCleared {
-					t.Errorf("leg %s status = %q, want cleared", leg.RowID, leg.Status)
-				}
-			}
-		})
-	}
-}
 
 // TestSetLegStatus_TouchesOneLegOnly is what the register's cleared toggle needs:
 // clearing your side of a transfer says your bank posted it, independent of the
@@ -783,9 +748,6 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 	_, err = h.svc.Void(transferID)
 	assertSplitRefusal(t, "Void", err)
 
-	_, err = h.svc.SetStatus(transferID, transaction.StatusCleared)
-	assertSplitRefusal(t, "SetStatus", err)
-
 	_, err = h.svc.SetLegStatus(counterpartLeg, transaction.StatusCleared)
 	assertSplitRefusal(t, "SetLegStatus", err)
 }
@@ -796,7 +758,8 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 // calling reverseTxnEffects, silently corrupting lots and positions.
 func TestVerbs_RefuseShareTransfers(t *testing.T) {
 	h := newHarness(t)
-	transferID, srcLeg, _ := h.seedShareTransferPair()
+	transferID, srcLeg, dstLeg := h.seedShareTransferPair()
+	before := legStates(t, h, transferID)
 
 	assertShareRefusal := func(t *testing.T, name string, err error) {
 		t.Helper()
@@ -805,7 +768,18 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 		}
 	}
 
-	_, err := h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
+	_, err := h.svc.Void(transferID)
+	assertShareRefusal(t, "Void", err)
+
+	// Valid snapshots, so the refusal comes from the transfer and not from
+	// checkRestoreLegs.
+	_, err = h.svc.Restore(transferID, []RestoreLeg{
+		{RowID: srcLeg, Amount: types.MustNewMoney("-1500.00"), Status: transaction.StatusUncleared},
+		{RowID: dstLeg, Amount: types.MustNewMoney("1500.00"), Status: transaction.StatusUncleared},
+	})
+	assertShareRefusal(t, "Restore", err)
+
+	_, err = h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
 	assertShareRefusal(t, "Update", err)
 
 	_, err = h.svc.Reverse(transferID)
@@ -814,11 +788,12 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 	_, err = h.svc.Delete(transferID)
 	assertShareRefusal(t, "Delete", err)
 
-	_, err = h.svc.SetStatus(transferID, transaction.StatusCleared)
-	assertShareRefusal(t, "SetStatus", err)
-
 	_, err = h.svc.SetLegStatus(srcLeg, transaction.StatusCleared)
 	assertShareRefusal(t, "SetLegStatus", err)
+
+	if after := legStates(t, h, transferID); after != before {
+		t.Errorf("a refused verb wrote the share transfer:\nbefore %s\n after %s", before, after)
+	}
 }
 
 // TestVerbs_RefuseReconciledLegs is NEW ENFORCEMENT for every
@@ -838,9 +813,7 @@ func TestVerbs_RefuseReconciledLegs(t *testing.T) {
 				t.Fatalf("Create: %v", err)
 			}
 			// Reconcile ONE leg only.
-			if _, err := h.svc.SetLegStatus(created.From.RowID, transaction.StatusReconciled); err != nil {
-				t.Fatalf("SetLegStatus(reconciled): %v", err)
-			}
+			h.forceLegStatus(created.From.Ledger, created.From.RowID, transaction.StatusReconciled)
 
 			for name, err := range map[string]error{
 				"Update":  errOf(h.svc.Update(created.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("1.00")})),

@@ -40,7 +40,7 @@ func (s *Service) resolveAccounts(fromID, toID types.ID) (from, to *account.Acco
 //  6. category exists + non-system -> dberrors.NotFoundError /
 //     *transaction.SystemCategoryTransferError
 //  7. category storable for Kind   -> *CategoryNotSupportedError
-//  8. status valid                 -> error naming the invalid status
+//  8. status cleared or uncleared  -> *LegStatusError
 //
 // Steps 6 and 7 are NEW ENFORCEMENT for the three investment paths:
 // internal/investment performs no category validation whatsoever, and its
@@ -59,10 +59,8 @@ func (s *Service) guardSpec(spec Spec) (from, to *account.Account, err error) {
 		return nil, nil, err
 	}
 
-	for _, acct := range []*account.Account{from, to} {
-		if acct.IsClosed() {
-			return nil, nil, &account.AccountClosedError{ID: acct.ID.String()}
-		}
+	if err := checkOpen(from, to); err != nil {
+		return nil, nil, err
 	}
 
 	// Both legs are date-guarded against their OWN account's opening date. The
@@ -80,14 +78,13 @@ func (s *Service) guardSpec(spec Spec) (from, to *account.Account, err error) {
 		return nil, nil, err
 	}
 
-	if !spec.Status.IsValid() {
-		return nil, nil, fmt.Errorf("invalid transfer status: %q", spec.Status)
-	}
-	if spec.Status == transaction.StatusVoid {
-		// A transfer is voided through Void, not by writing void legs: the
-		// investment ledger has no void status, and Void's contract is to
-		// preserve the pre-void amounts for Restore.
-		return nil, nil, fmt.Errorf("cannot create or edit a transfer directly into the void status; use Void")
+	// A transfer is voided through Void, not by writing void legs: the
+	// investment ledger has no void status, and Void's contract is to preserve
+	// the pre-void amounts for Restore. A reconciliation sets reconciled; a
+	// transfer written as reconciled could not be edited back, because
+	// checkMutable refuses a reconciled leg.
+	if err := checkLegStatus(spec.Status); err != nil {
+		return nil, nil, err
 	}
 
 	return from, to, nil
@@ -121,9 +118,26 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 	return transaction.ValidateTransferCategory(cat)
 }
 
-// checkMutable reports whether an existing transfer may be edited or deleted.
+// checkOpen refuses a write that touches a closed account. A closed account is
+// frozen: no new rows, edits, deletes, voids or status changes, the rule
+// transaction.Service enforces on every one of its own writes.
 //
-// Every rule here is enforced for bank↔bank today and for nothing else:
+// This is the one closed-account guard of this package, so a new verb gets it
+// by calling one function, not by restating the loop.
+func checkOpen(accts ...*account.Account) error {
+	for _, acct := range accts {
+		if acct.IsClosed() {
+			return &account.AccountClosedError{ID: acct.ID.String()}
+		}
+	}
+	return nil
+}
+
+// checkMutable reports whether an existing transfer may be edited, reversed,
+// voided or deleted. The checks run in a fixed order: split line, share
+// transfer, a reconciled leg, a closed account on either side, then a void leg.
+//
+// Every rule but the last is enforced for bank↔bank today and for nothing else:
 // transaction.Service.checkTransferEditable covers the regular pair, while
 // internal/investment has no reconciled guard at all (grep IsReconciled in
 // investment_service.go returns one hit, inside FindTransferCashCounterpart), so
@@ -133,6 +147,11 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 // Both legs are inspected, so a HALF-reconciled pair is refused — which is the
 // case that matters, since reconciliation reconciles one leg at a time and never
 // touches investment_transactions.
+//
+// Both accounts are inspected too. Each verb that comes here writes both legs,
+// so a transfer to a closed account cannot be deleted or voided from the open
+// side: that would change the closed account's balance. The TUI freezes only
+// the register it shows, so the open side's register used to reach that write.
 func checkMutable(t *Transfer) error {
 	if t.Shape == ShapeSplitLine {
 		return &SplitLineError{TransferID: t.TransferID, ParentID: t.ParentTransactionID}
@@ -145,19 +164,40 @@ func checkMutable(t *Transfer) error {
 			return &ReconciledLegError{TransferID: t.TransferID, RowID: leg.RowID}
 		}
 	}
-	return nil
-}
-
-// checkLive additionally refuses a transfer with a voided leg, for the verbs
-// that need a live transfer (edit, reverse, void).
-func checkLive(t *Transfer) error {
-	if err := checkMutable(t); err != nil {
+	if err := checkOpen(t.FromAccount, t.ToAccount); err != nil {
 		return err
 	}
+	// A void transfer is a record of a transfer that did not happen: only
+	// Restore writes it. Delete refuses it too, as transaction.Service.Delete
+	// refuses a void row: its $0 legs are not a transfer that Recreate (the
+	// undo of Delete) can write back.
+	return checkNoVoidLeg(t)
+}
+
+// checkNoVoidLeg refuses a transfer with a voided leg. A void is a state of the
+// whole pair, so one void leg is enough to refuse.
+func checkNoVoidLeg(t *Transfer) error {
 	for _, leg := range t.Legs() {
 		if leg.Status == transaction.StatusVoid {
 			return &VoidLegError{TransferID: t.TransferID, RowID: leg.RowID}
 		}
 	}
 	return nil
+}
+
+// checkLegStatus refuses a leg status that a status write may not set.
+//
+// Only the two states of the cleared toggle are settable. Void belongs to Void
+// and Restore, which move the amounts together with the status: a status write
+// alone gave a voided $0 pair a live status (or one leg of it, which left the
+// pair half void). Reconciled belongs to internal/reconciliation, which sets it
+// when a reconciliation finishes; a leg reconciled here could not be toggled
+// back, because the guards refuse a reconciled leg.
+func checkLegStatus(status transaction.Status) error {
+	switch status {
+	case transaction.StatusCleared, transaction.StatusUncleared:
+		return nil
+	default:
+		return &LegStatusError{Status: status}
+	}
 }

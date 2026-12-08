@@ -3,6 +3,7 @@ package transfer
 import (
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -139,6 +140,40 @@ type VoidLegError struct {
 
 func (e *VoidLegError) Error() string {
 	return fmt.Sprintf("transfer %s has a voided leg (%s)", e.TransferID.String(), e.RowID.String())
+}
+
+// NotVoidError is returned when Restore is handed a transfer with a leg that is
+// not void. Restore writes the snapshot's amounts and statuses over the legs, so
+// on a live leg it would overwrite a later edit, or a reconciled leg.
+type NotVoidError struct {
+	TransferID types.ID
+	RowID      types.ID
+	Status     transaction.Status
+}
+
+func (e *NotVoidError) Error() string {
+	return fmt.Sprintf(
+		"transfer %s is not void (leg %s is %s); only a voided transfer can be restored",
+		e.TransferID.String(), e.RowID.String(), e.Status,
+	)
+}
+
+// LegStatusError is returned when SetLegStatus or Restore is asked to write a
+// leg status that it may not set. Only cleared and uncleared are settable: see
+// checkLegStatus.
+type LegStatusError struct {
+	Status transaction.Status
+}
+
+func (e *LegStatusError) Error() string {
+	switch e.Status {
+	case transaction.StatusVoid:
+		return "a transfer leg cannot be set to void: Void voids both legs and zeroes their amounts"
+	case transaction.StatusReconciled:
+		return "a transfer leg cannot be set to reconciled: a reconciliation sets that status"
+	default:
+		return fmt.Sprintf("invalid transfer leg status: %q (want cleared or uncleared)", e.Status)
+	}
 }
 
 // VoidNotSupportedError is returned when a void is attempted on a transfer with
