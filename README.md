@@ -773,7 +773,8 @@ tmoney transfer add --from Checking --to Visa --amount 500.00 \
 
 # Edit or delete a transfer by either leg's UUID (find IDs with
 # `transaction list --show-ids`). Both work for every account-type
-# combination. Only supplied flags take effect on edit.
+# combination. Only supplied flags take effect on edit; --status sets
+# only the leg that --txn-id names, because each side clears on its own.
 tmoney transfer edit --txn-id <id> --amount 600.00 --status cleared
 # Set, change, or clear the category (an explicit "" clears both legs)
 tmoney transfer edit --txn-id <id> --category "Bills:Credit Card"

@@ -26,17 +26,20 @@ type resolvedTransfer struct {
 	amount      types.Money // positive
 	date        types.Date
 	memo        string
-	status      transaction.Status
+
+	// The leg that --txn-id names. Each leg has a status of its own, because
+	// each side of a transfer clears on its own, so `transfer edit --status`
+	// sets this leg's status and keeps the other's.
+	legIsFrom bool
+	legStatus transaction.Status
+
+	// reconciled reports whether either leg is reconciled.
+	reconciled bool
 
 	// categoryID is the transfer's category, read from whichever leg carries
 	// one. Threaded back through the edit so an edit that does not touch the
 	// category preserves it.
 	categoryID types.NullableID
-
-	// investmentTxnID is the ID of an investment-side leg of the transfer,
-	// suitable for passing to investment.Service.UpdateTransferCash /
-	// DeleteTransaction. Set for every dispatch kind except DispatchRegToReg.
-	investmentTxnID types.ID
 }
 
 // errTransferLineSplit is returned by resolveTransferPair when the supplied
@@ -90,14 +93,16 @@ func resolveTransferPair(svc *app.Services, legID types.ID) (*resolvedTransfer, 
 		amount:      t.Amount,
 		date:        t.Date,
 		memo:        t.Memo,
-		status:      t.Status,
+		legIsFrom:   legID == t.From.RowID,
 		categoryID:  t.CategoryID,
 	}
 
 	for _, leg := range t.Legs() {
-		if leg.Ledger == xfer.LedgerInvestment {
-			res.investmentTxnID = leg.RowID
-			break
+		if leg.RowID == legID {
+			res.legStatus = leg.Status
+		}
+		if leg.Status == transaction.StatusReconciled {
+			res.reconciled = true
 		}
 	}
 

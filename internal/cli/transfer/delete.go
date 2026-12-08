@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
-	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
 )
@@ -64,7 +63,7 @@ func runTransferDelete(opts *transferDeleteOptions, w io.Writer) error {
 		return err
 	}
 
-	if res.status == transaction.StatusReconciled {
+	if res.reconciled {
 		return fmt.Errorf("transfer is reconciled and cannot be deleted; unreconcile it first")
 	}
 

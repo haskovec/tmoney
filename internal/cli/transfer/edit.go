@@ -42,8 +42,10 @@ func newTransferEditCmd() *cobra.Command {
 		Long: "Edit a whole-transaction transfer, identified by the UUID of either leg " +
 			"(`--txn-id`). Only supplied flags take effect; at least one of `--amount`, " +
 			"`--date`, `--memo`, `--status`, or `--category` is required. From/To accounts " +
-			"are not editable (delete and re-add to move accounts). `--status` accepts " +
-			"`cleared` or `uncleared`; reconciling is owned by `tmoney reconcile`. " +
+			"are not editable (delete and re-add to move accounts). `--status` sets the " +
+			"leg that `--txn-id` names to `cleared` or `uncleared` and keeps the other " +
+			"leg's status, because each side of a transfer clears on its own; " +
+			"reconciling is owned by `tmoney reconcile`. " +
 			"`--category` labels the transfer with an existing non-system category (both " +
 			"legs); pass `--category \"\"` to clear it. " +
 			"Works for every account-type combination.",
@@ -63,7 +65,7 @@ func newTransferEditCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.amount, "amount", "", "New transfer amount; must be positive")
 	cmd.Flags().StringVar(&opts.date, "date", "", "New transfer date YYYY-MM-DD")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "New memo")
-	cmd.Flags().StringVar(&opts.status, "status", "", "New status: cleared or uncleared")
+	cmd.Flags().StringVar(&opts.status, "status", "", "New status of the --txn-id leg: cleared or uncleared")
 	cmd.Flags().StringVar(&opts.category, "category", "", "New category label (existing non-system category); \"\" clears it")
 	_ = cmd.MarkFlagRequired("txn-id")
 	return cmd
@@ -96,7 +98,7 @@ func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
 		return err
 	}
 
-	if res.status == transaction.StatusReconciled {
+	if res.reconciled {
 		return fmt.Errorf("transfer is reconciled and cannot be edited; unreconcile it first")
 	}
 
@@ -133,7 +135,7 @@ func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
 		memo = opts.memo
 	}
 
-	status := res.status
+	status := res.legStatus
 	if opts.statusChanged {
 		status, err = parseEditStatus(opts.status)
 		if err != nil {
@@ -156,13 +158,21 @@ func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
 	// investment-account/direction-string derivation and its two service methods
 	// -- is gone, and with it the delete-and-recreate that UpdateTransferCash
 	// performed: the edit is now in place, so the transfer keeps its identity.
-	if _, err := svc.Transfer.Update(res.transferID, xfer.Edit{
+	edit := xfer.Edit{
 		Date:       date,
 		Amount:     amount,
 		Memo:       memo,
 		CategoryID: categoryID,
-		Status:     status,
-	}); err != nil {
+	}
+	// --status sets the named leg only; the other leg keeps its status.
+	if opts.statusChanged {
+		if res.legIsFrom {
+			edit.FromStatus = status
+		} else {
+			edit.ToStatus = status
+		}
+	}
+	if _, err := svc.Transfer.Update(res.transferID, edit); err != nil {
 		return fmt.Errorf("failed to update transfer: %w", err)
 	}
 

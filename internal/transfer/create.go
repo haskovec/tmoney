@@ -56,7 +56,7 @@ type Result struct {
 	To         LegRef
 
 	// Before is the state before the call, set by every verb that writes an
-	// existing transfer (Update, Reverse, SetLegStatus, Void, Restore, Delete)
+	// existing transfer (Update, SetLegStatus, Void, Restore, Delete)
 	// and nil for the verbs that make one (Create, Recreate,
 	// ReplaceWithTransfer). Undo commands snapshot it instead of re-deriving
 	// the old values from a dialog.

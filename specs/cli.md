@@ -2072,7 +2072,9 @@ account type the same way `transfer add` does, so every combination
 - `--category string` — New category (`Parent` or `Parent:Subcategory`, existing
   non-system only), mirrored onto both legs; explicit `--category ""` clears the
   category from both legs. Rejected for `investment → investment` transfers.
-- `--status string` — New status: `cleared` or `uncleared`
+- `--status string` — New status of the leg that `--txn-id` names: `cleared` or
+  `uncleared`. The other leg keeps its own status, because each side of a
+  transfer clears on its own; without `--status`, both legs keep theirs.
 
 `--status reconciled` is rejected — reconciling is owned by `tmoney
 reconcile`. Reconciled transfers cannot be edited. Transfer-line
