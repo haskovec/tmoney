@@ -226,17 +226,6 @@ func (s *Service) mirrorToPairedCounterpart(transferID types.ID, newAmount types
 	return s.investmentCounterpart.UpdateCounterpartAmount(s.q(), rowID, newAmount)
 }
 
-// splitCategoryNullable converts a split's plain CategoryID into a NullableID
-// for mirroring onto a counter-transaction (whose category column is nullable).
-// A nil category becomes an unset NullableID (which clears the counterpart's
-// category).
-func splitCategoryNullable(split *Split) types.NullableID {
-	if split.CategoryID.IsNil() {
-		return types.NullableID{Valid: false}
-	}
-	return types.NullableID{ID: split.CategoryID, Valid: true}
-}
-
 // ensureRetainedCounterpartMutable verifies a retained transfer line's
 // counterpart can be re-synced, mirroring mirrorToPairedCounterpart's own
 // blocking rule so ReplaceSplits fails cleanly before any write. A

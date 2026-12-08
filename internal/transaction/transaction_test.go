@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"testing"
+	"testing/quick"
 	"time"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -851,6 +852,29 @@ func TestSplitMemo(t *testing.T) {
 			t.Error("Memo should not be valid after clearing")
 		}
 	})
+}
+
+// TestSplitNullableCategoryID_Property checks that NullableCategoryID is valid
+// exactly when the split has a category, and then carries that category. The
+// nil ID, which is how a split keeps "no category", must give an unset value:
+// a valid nil ID names a category that does not exist (HIGH-03).
+func TestSplitNullableCategoryID_Property(t *testing.T) {
+	property := func(raw [16]byte) bool {
+		id := types.ID(raw)
+		got := NewSplit(types.NewID(), id, types.MustNewMoney("-30.00")).NullableCategoryID()
+		if id.IsNil() {
+			return got == types.NullableID{}
+		}
+		return got == types.NullableID{ID: id, Valid: true}
+	}
+	if err := quick.Check(property, nil); err != nil {
+		t.Error(err)
+	}
+	// quick almost never draws sixteen zero bytes, so check the nil ID itself.
+	if !property([16]byte{}) {
+		t.Errorf("NullableCategoryID() of an uncategorized split = %+v, want unset",
+			NewSplit(types.NewID(), types.NilID, types.MustNewMoney("-30.00")).NullableCategoryID())
+	}
 }
 
 func TestSplitValidation(t *testing.T) {

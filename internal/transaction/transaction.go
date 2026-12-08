@@ -399,6 +399,17 @@ func NewSplitWithMemo(transactionID, categoryID types.ID, amount types.Money, me
 	return s
 }
 
+// NullableCategoryID returns the split's category in the nullable form that
+// transactions and transfers use. A split keeps "no category" as the nil ID
+// (category_id is NULL in the database), so a nil CategoryID gives an unset
+// NullableID, not a valid one that names the nil ID.
+func (s *Split) NullableCategoryID() types.NullableID {
+	if s.CategoryID.IsNil() {
+		return types.NullableID{}
+	}
+	return types.NullableID{ID: s.CategoryID, Valid: true}
+}
+
 // SetMemo sets the memo for this split.
 func (s *Split) SetMemo(memo string) {
 	if memo == "" {
