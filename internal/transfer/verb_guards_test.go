@@ -211,14 +211,6 @@ func TestVerbs_ClosedAccount_Property(t *testing.T) {
 // legs: it used to give one leg of a voided $0 pair a live status, which left
 // the pair half void.
 func TestSetLegStatus_StatusMachine_Property(t *testing.T) {
-	// Only a bank↔bank transfer can be voided, so only its legs can be void.
-	statuses := func(sc shapeCase) []transaction.Status {
-		s := []transaction.Status{transaction.StatusUncleared, transaction.StatusCleared, transaction.StatusReconciled}
-		if sc.wantKind == KindRegToReg {
-			s = append(s, transaction.StatusVoid)
-		}
-		return s
-	}
 	asked := []transaction.Status{
 		transaction.StatusUncleared, transaction.StatusCleared,
 		transaction.StatusReconciled, transaction.StatusVoid, "posted",
@@ -229,8 +221,8 @@ func TestSetLegStatus_StatusMachine_Property(t *testing.T) {
 		// This test closes no account, so the fixture pair of each shape serves
 		// every case.
 		from, to := sc.fromOf(h), sc.toOf(h)
-		for _, fromStatus := range statuses(sc) {
-			for _, toStatus := range statuses(sc) {
+		for _, fromStatus := range legStatuses(sc) {
+			for _, toStatus := range legStatuses(sc) {
 				// One transfer per starting state. SetLegStatus writes the status
 				// column only, so after a call that succeeds, putting the old
 				// status back gives the starting state again.
@@ -298,6 +290,16 @@ func TestSetLegStatus_StatusMachine_Property(t *testing.T) {
 			}
 		}
 	}
+}
+
+// legStatuses lists the statuses a leg of the shape can have. Only a bank↔bank
+// transfer can be voided, so only its legs can be void.
+func legStatuses(sc shapeCase) []transaction.Status {
+	s := []transaction.Status{transaction.StatusUncleared, transaction.StatusCleared, transaction.StatusReconciled}
+	if sc.wantKind == KindRegToReg {
+		s = append(s, transaction.StatusVoid)
+	}
+	return s
 }
 
 // isA reports whether err is, or wraps, an error of type T.
@@ -466,4 +468,172 @@ func TestRestore_Property(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestCreateUpdate_StatusGuard_Property checks the status rule of the two verbs
+// that take a status from the caller, in the four shapes: Create and Update
+// write both legs as cleared or uncleared (no status means uncleared). Void
+// belongs to Void, and reconciled to a reconciliation; every other status is
+// refused with *LegStatusError and writes nothing. They used to accept
+// reconciled, and a transfer written so could not be edited back, because the
+// guards refuse a reconciled leg.
+func TestCreateUpdate_StatusGuard_Property(t *testing.T) {
+	asked := []transaction.Status{
+		"", transaction.StatusUncleared, transaction.StatusCleared,
+		transaction.StatusReconciled, transaction.StatusVoid, "posted",
+	}
+	// written is the status both legs get, or "" when the call is refused.
+	written := func(s transaction.Status) transaction.Status {
+		switch s {
+		case "", transaction.StatusUncleared:
+			return transaction.StatusUncleared
+		case transaction.StatusCleared:
+			return transaction.StatusCleared
+		}
+		return ""
+	}
+	assertBothLegs := func(t *testing.T, tr *Transfer, want transaction.Status) {
+		t.Helper()
+		for _, leg := range tr.Legs() {
+			if leg.Status != want {
+				t.Errorf("leg %s status = %q, want %q", leg.RowID, leg.Status, want)
+			}
+		}
+	}
+
+	h := newHarness(t)
+	for _, sc := range allShapes() {
+		from, to := sc.fromOf(h), sc.toOf(h)
+		// Update edits one transfer per shape. A call that succeeds leaves it
+		// live, so each call starts from a transfer that Update accepts.
+		existing := h.createBetween(from, to, "40.00")
+		for _, status := range asked {
+			want := written(status)
+
+			t.Run(fmt.Sprintf("%s/Create/%q", sc.name, status), func(t *testing.T) {
+				defer h.bind(t)()
+				rowsBefore := h.rowsIn(from) + h.rowsIn(to)
+
+				res, err := h.svc.Create(Spec{
+					FromAccountID: from.ID, ToAccountID: to.ID, Date: testDate(),
+					Amount: types.MustNewMoney("15.00"), Memo: "status", Status: status,
+				})
+
+				if want == "" {
+					if !isA[*LegStatusError](err) {
+						t.Fatalf("error = %T (%v), want *LegStatusError", err, err)
+					}
+					if rows := h.rowsIn(from) + h.rowsIn(to); rows != rowsBefore {
+						t.Errorf("a refused Create wrote rows: %d before, %d after", rowsBefore, rows)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("error = %v, want nil", err)
+				}
+				assertBothLegs(t, getTransfer(t, h, res.TransferID), want)
+			})
+
+			t.Run(fmt.Sprintf("%s/Update/%q", sc.name, status), func(t *testing.T) {
+				before := getTransfer(t, h, existing.TransferID)
+
+				_, err := h.svc.Update(existing.TransferID, Edit{
+					Date: testDate(), Amount: types.MustNewMoney("41.00"),
+					Memo: "edited " + string(status), Status: status,
+				})
+
+				after := getTransfer(t, h, existing.TransferID)
+				if want == "" {
+					if !isA[*LegStatusError](err) {
+						t.Fatalf("error = %T (%v), want *LegStatusError", err, err)
+					}
+					if render(after) != render(before) {
+						t.Errorf("a refused Update wrote the legs:\nbefore %s\n after %s", render(before), render(after))
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("error = %v, want nil", err)
+				}
+				assertBothLegs(t, after, want)
+			})
+		}
+	}
+}
+
+// TestDelete_UndoableWhenAllowed_Property checks that Delete accepts exactly
+// the transfers that its undo can write back, for each pair of leg statuses
+// that each shape can have. Delete refuses a reconciled leg
+// (*ReconciledLegError) or a void leg (*VoidLegError) and writes nothing. It
+// deletes every other transfer, and Recreate (the undo of DeleteTransferCommand)
+// then gives it back as it was: the same rows, amounts, memos and statuses.
+// Delete used to accept a void transfer, and Recreate then refused its $0 legs,
+// so the undo failed.
+func TestDelete_UndoableWhenAllowed_Property(t *testing.T) {
+	h := newHarness(t)
+	for _, sc := range allShapes() {
+		// This test closes no account, so the fixture pair of each shape serves
+		// every case.
+		from, to := sc.fromOf(h), sc.toOf(h)
+		for _, fromStatus := range legStatuses(sc) {
+			for _, toStatus := range legStatuses(sc) {
+				t.Run(fmt.Sprintf("%s/%s+%s", sc.name, fromStatus, toStatus), func(t *testing.T) {
+					defer h.bind(t)()
+					voided := fromStatus == transaction.StatusVoid || toStatus == transaction.StatusVoid
+					res := h.createBetween(from, to, "40.00")
+					// A void leg is made the way Void makes it: both legs at $0.
+					if voided {
+						if _, err := h.svc.Void(res.TransferID); err != nil {
+							t.Fatalf("setup: Void: %v", err)
+						}
+					}
+					h.forceLegStatus(res.From.Ledger, res.From.RowID, fromStatus)
+					h.forceLegStatus(res.To.Ledger, res.To.RowID, toStatus)
+					before := getTransfer(t, h, res.TransferID)
+
+					del, err := h.svc.Delete(res.TransferID)
+
+					var wantErr string
+					var isWantErr func(error) bool
+					switch {
+					case fromStatus == transaction.StatusReconciled || toStatus == transaction.StatusReconciled:
+						wantErr, isWantErr = "*ReconciledLegError", isA[*ReconciledLegError]
+					case voided:
+						wantErr, isWantErr = "*VoidLegError", isA[*VoidLegError]
+					}
+					if isWantErr != nil {
+						if !isWantErr(err) {
+							t.Fatalf("error = %T (%v), want %s", err, err, wantErr)
+						}
+						if after := legStates(t, h, res.TransferID); after != render(before) {
+							t.Errorf("a refused Delete wrote the legs:\nbefore %s\n after %s", render(before), after)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatalf("Delete error = %v, want nil", err)
+					}
+					if _, gerr := h.svc.Get(res.TransferID); !isA[*dberrors.NotFoundError](gerr) {
+						t.Fatalf("Get after Delete error = %v, want NotFoundError", gerr)
+					}
+
+					if _, err := h.svc.Recreate(del.Before); err != nil {
+						t.Fatalf("Recreate (the undo of Delete) error = %v, want nil", err)
+					}
+					if after := legStates(t, h, res.TransferID); after != render(before) {
+						t.Errorf("Recreate did not give back the deleted transfer:\nbefore %s\n after %s", render(before), after)
+					}
+				})
+			}
+		}
+	}
+}
+
+// rowsIn counts the rows of an account's own ledger.
+func (h *harness) rowsIn(acct *account.Account) int {
+	h.t.Helper()
+	if LedgerFor(acct.Type) == LedgerInvestment {
+		return h.invCount(acct.ID)
+	}
+	return h.regCount(acct.ID)
 }

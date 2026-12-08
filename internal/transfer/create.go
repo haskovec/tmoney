@@ -55,9 +55,11 @@ type Result struct {
 	From       LegRef
 	To         LegRef
 
-	// Before is the pre-edit state, set by Update / Reverse / SetStatus / Void
-	// and nil for Create. Undo commands snapshot it instead of re-deriving the
-	// old values from a dialog.
+	// Before is the state before the call, set by every verb that writes an
+	// existing transfer (Update, Reverse, SetLegStatus, Void, Restore, Delete)
+	// and nil for the verbs that make one (Create, Recreate,
+	// ReplaceWithTransfer). Undo commands snapshot it instead of re-deriving
+	// the old values from a dialog.
 	Before *Transfer
 }
 

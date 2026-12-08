@@ -45,7 +45,7 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 		if err != nil {
 			return err
 		}
-		if err := checkLive(before); err != nil {
+		if err := checkMutable(before); err != nil {
 			return err
 		}
 
@@ -101,7 +101,7 @@ func (s *Service) Reverse(transferID types.ID) (*Result, error) {
 		if err != nil {
 			return err
 		}
-		if err := checkLive(before); err != nil {
+		if err := checkMutable(before); err != nil {
 			return err
 		}
 
@@ -221,7 +221,7 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 // has no `void` value. The refusal is typed, replacing the misleading "expected 2
 // transactions for transfer, found 1" a user gets today when voiding the bank leg
 // of an inv↔reg transfer. A transfer with a closed account on either side is
-// refused (checkLive), because the void changes both accounts' balances.
+// refused (checkMutable), because the void changes both accounts' balances.
 func (s *Service) Void(transferID types.ID) (*Result, error) {
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
@@ -229,7 +229,7 @@ func (s *Service) Void(transferID types.ID) (*Result, error) {
 		if err != nil {
 			return err
 		}
-		if err := checkLive(before); err != nil {
+		if err := checkMutable(before); err != nil {
 			return err
 		}
 		if before.HasInvestmentLeg() {
@@ -283,6 +283,9 @@ func (s *Service) Restore(transferID types.ID, legs []RestoreLeg) (*Result, erro
 		}
 		if before.Shape == ShapeSplitLine {
 			return &SplitLineError{TransferID: transferID, ParentID: before.ParentTransactionID}
+		}
+		if before.Movement == MovementShares {
+			return &ShareTransferError{TransferID: transferID}
 		}
 		if before.HasInvestmentLeg() {
 			return &VoidNotSupportedError{TransferID: transferID, Kind: before.Kind}
@@ -358,9 +361,9 @@ func checkRestoreLegs(legs []RestoreLeg) error {
 	return nil
 }
 
-// Delete removes both legs of a transfer. A transfer with a closed account on
-// either side is refused (checkMutable): the delete changes both accounts'
-// balances.
+// Delete removes both legs of a transfer. checkMutable refuses a transfer with
+// a closed account on either side, because the delete changes both accounts'
+// balances, and a void transfer, because Recreate could not write it back.
 func (s *Service) Delete(transferID types.ID) (*Result, error) {
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {

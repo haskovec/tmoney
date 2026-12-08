@@ -360,18 +360,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid and void status refused", func(t *testing.T) {
-		h := newHarness(t)
-		spec := sc0(h, "10.00")
-		spec.Status = transaction.Status("banana")
-		if _, err := h.svc.Create(spec); err == nil {
-			t.Error("expected an error for an invalid status")
-		}
-		spec.Status = transaction.StatusVoid
-		if _, err := h.svc.Create(spec); err == nil {
-			t.Error("expected an error for creating directly into void")
-		}
-	})
+	// The status rule (step 8) is TestCreateUpdate_StatusGuard_Property.
 }
 
 // sc0 is the reg↔reg spec, used by guard cases that are shape-independent.
@@ -769,7 +758,8 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 // calling reverseTxnEffects, silently corrupting lots and positions.
 func TestVerbs_RefuseShareTransfers(t *testing.T) {
 	h := newHarness(t)
-	transferID, srcLeg, _ := h.seedShareTransferPair()
+	transferID, srcLeg, dstLeg := h.seedShareTransferPair()
+	before := legStates(t, h, transferID)
 
 	assertShareRefusal := func(t *testing.T, name string, err error) {
 		t.Helper()
@@ -778,7 +768,18 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 		}
 	}
 
-	_, err := h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
+	_, err := h.svc.Void(transferID)
+	assertShareRefusal(t, "Void", err)
+
+	// Valid snapshots, so the refusal comes from the transfer and not from
+	// checkRestoreLegs.
+	_, err = h.svc.Restore(transferID, []RestoreLeg{
+		{RowID: srcLeg, Amount: types.MustNewMoney("-1500.00"), Status: transaction.StatusUncleared},
+		{RowID: dstLeg, Amount: types.MustNewMoney("1500.00"), Status: transaction.StatusUncleared},
+	})
+	assertShareRefusal(t, "Restore", err)
+
+	_, err = h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
 	assertShareRefusal(t, "Update", err)
 
 	_, err = h.svc.Reverse(transferID)
@@ -789,6 +790,10 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 
 	_, err = h.svc.SetLegStatus(srcLeg, transaction.StatusCleared)
 	assertShareRefusal(t, "SetLegStatus", err)
+
+	if after := legStates(t, h, transferID); after != before {
+		t.Errorf("a refused verb wrote the share transfer:\nbefore %s\n after %s", before, after)
+	}
 }
 
 // TestVerbs_RefuseReconciledLegs is NEW ENFORCEMENT for every

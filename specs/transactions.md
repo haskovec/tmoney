@@ -246,12 +246,16 @@ deleted from the open side. `SetLegStatus` writes one leg, so only that leg's
 own account must be open: the open side of a transfer to a closed account still
 clears, and the open account can still be reconciled.
 
-**Leg status**: `SetLegStatus` sets cleared or uncleared only, and refuses a
-voided transfer. `Void` and `Restore` own the void status, because they move
-the amounts with it; a reconciliation owns reconciled. `Restore` is the undo of
-`Void`: it accepts a transfer whose two legs are void, with one snapshot per
-leg whose amounts are non-zero, equal and opposite, and whose statuses are
-cleared or uncleared.
+**Leg status**: `Create`, `Update` and `SetLegStatus` write cleared or
+uncleared only (`LegStatusError` for any other status), and `SetLegStatus`
+refuses a voided transfer. `Void` and `Restore` own the void status, because
+they move the amounts with it; a reconciliation owns reconciled. `Restore` is
+the undo of `Void`: it accepts a transfer whose two legs are void, with one
+snapshot per leg whose amounts are non-zero, equal and opposite, and whose
+statuses are cleared or uncleared. `Update`, `Reverse`, `Void` and `Delete`
+refuse a transfer with a void leg (`VoidLegError`): `Delete` refuses it as
+`transaction.Service.Delete` refuses a void row, and because `Recreate`, the
+undo of `Delete`, cannot write back $0 legs.
 
 This replaced four service methods, two edit methods, five hand-written 4-arm
 switches in the TUI and CLI, three cross-table leg resolvers, three result
@@ -378,7 +382,7 @@ clears the category on both legs, and inv↔inv edits reject `--category`.
 ### Delete Transaction
 
 - Regular transaction: delete immediately
-- Whole-transaction transfer: both sides are deleted as a pair (TUI prompts; CLI's `transfer delete` does not)
+- Whole-transaction transfer: both sides are deleted as a pair (TUI prompts; CLI's `transfer delete` does not). A void transfer is refused, as a void regular row is
 - Multi-line transaction with transfer-lines: cascade delete every paired counter-transaction in target accounts
 - Single transfer-line removed from a parent split: cascade delete its paired counter-transaction; parent retains other lines (may be imbalanced — hard validation blocks the next Save until rebalanced)
 - Paired side deleted from its own (target) register: refused (`SplitLineCounterpartError`); delete the parent, or remove the line from its splits
