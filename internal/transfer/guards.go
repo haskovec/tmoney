@@ -118,6 +118,84 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 	return transaction.ValidateTransferCategory(cat)
 }
 
+// guardLink runs every precondition for LinkExisting, in the order that
+// LinkExisting's comment gives, and returns the category that the pair is to
+// carry on both legs.
+func (s *Service) guardLink(fromRow, toRow *transaction.Transaction, categoryID types.NullableID) (types.NullableID, error) {
+	for _, row := range []*transaction.Transaction{fromRow, toRow} {
+		if err := s.checkLinkableRow(row); err != nil {
+			return types.NullableID{}, err
+		}
+	}
+	if fromRow.AccountID == toRow.AccountID {
+		return types.NullableID{}, &SameAccountError{AccountID: fromRow.AccountID}
+	}
+	if fromRow.Amount.IsZero() {
+		return types.NullableID{}, &InvalidAmountError{Amount: fromRow.Amount}
+	}
+	if !fromRow.Amount.Neg().Equal(toRow.Amount) {
+		return types.NullableID{}, &UnmatchedAmountsError{FromAmount: fromRow.Amount, ToAmount: toRow.Amount}
+	}
+
+	shared := categoryID
+	if !shared.Valid {
+		if !sameCategory(fromRow.CategoryID, toRow.CategoryID) {
+			return types.NullableID{}, &CategoryMismatchError{
+				FromCategoryID: fromRow.CategoryID,
+				ToCategoryID:   toRow.CategoryID,
+			}
+		}
+		shared = fromRow.CategoryID
+	}
+	// Both rows are in regular accounts (checkLinkableRow), so the pair is
+	// bank↔bank and both legs can store the category.
+	if err := s.guardCategory(KindRegToReg, shared); err != nil {
+		return types.NullableID{}, err
+	}
+	return shared, nil
+}
+
+// checkLinkableRow refuses a row that cannot become one leg of a transfer.
+//
+// A row that already has a transfer_id is a leg of another transfer, or the
+// counterpart of a split's transfer line: a new transfer_id orphaned its old
+// partner, or left the parent's line pointing at nothing. A void row is a
+// record of a transaction that did not happen. A row with splits is not a
+// transfer leg: no verb of this package writes one, and a whole transfer has
+// no splits. A regular row in an investment account is not where that
+// account's transfer legs live, and a closed account is frozen.
+func (s *Service) checkLinkableRow(row *transaction.Transaction) error {
+	if row.TransferID.Valid || row.TransferAccountID.Valid {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonAlreadyTransfer}
+	}
+	if row.IsVoid() {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonVoid}
+	}
+	splits, err := s.splitRepo.CountByTransaction(row.ID)
+	if err != nil {
+		return fmt.Errorf("failed to count the splits of transaction %s: %w", row.ID.String(), err)
+	}
+	if splits > 0 {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonHasSplits}
+	}
+	acct, err := s.accountRepo.GetByID(row.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to load the account of transaction %s: %w", row.ID.String(), err)
+	}
+	if acct.Type.IsInvestmentType() {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonInvestmentAccount}
+	}
+	return checkOpen(acct)
+}
+
+// sameCategory reports whether two rows carry the same category, or both none.
+func sameCategory(a, b types.NullableID) bool {
+	if a.Valid != b.Valid {
+		return false
+	}
+	return !a.Valid || a.ID == b.ID
+}
+
 // checkOpen refuses a write that touches a closed account. A closed account is
 // frozen: no new rows, edits, deletes, voids or status changes, the rule
 // transaction.Service enforces on every one of its own writes.

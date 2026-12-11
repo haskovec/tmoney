@@ -407,14 +407,39 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 // LinkExisting turns two pre-existing, unlinked rows into a transfer pair by
 // stamping a shared transfer_id and mutual transfer_account_ids.
 //
-// This is what transferlink needs. It deliberately does NOT adopt Update's guard
-// preamble: transferlink links rows that are already reconciled and rows dated
-// before their account's opening date, and today it succeeds at both. Adding the
-// guards here would be a silent capability reduction dressed as a refactor.
-// LinkExisting changes who performs the write, not what may be linked.
+// This is what transferlink needs: imported rows that are the two halves of one
+// transfer. The rows are read and checked inside the transaction that writes
+// them, so no check passes on a state that changed before the write
+// (transferlink's candidates come from a scan that ran before). The checks keep
+// the result a transfer that every other verb can read and change. They run in
+// a fixed order (guardLink):
+//
+//  1. neither row is a transfer leg already  -> *NotLinkableError
+//  2. neither row is void                    -> *NotLinkableError
+//  3. neither row has splits                 -> *NotLinkableError
+//  4. neither account is an investment one   -> *NotLinkableError
+//  5. neither account is closed              -> account.AccountClosedError
+//  6. the accounts differ                    -> *SameAccountError
+//  7. the amounts are not zero               -> *InvalidAmountError
+//  8. the amounts are equal and opposite     -> *UnmatchedAmountsError
+//  9. the legs get one category              -> *CategoryMismatchError
+//  10. it exists and is not a system one     -> dberrors.NotFoundError /
+//     *transaction.SystemCategoryTransferError
+//
+// Steps 1 to 5 check the From row, then the To row. Without them, a link
+// relinked a leg of another transfer and orphaned its partner, and made
+// transfers that no verb could change: void, split, frozen or lopsided pairs,
+// or pairs labeled with a system category.
+//
+// It deliberately does NOT check the date or the status as Create does:
+// transferlink links rows that are already reconciled and rows dated before
+// their account's opening date. A link moves no money and changes no date, so
+// a reconciled balance stays right.
+//
 // categoryID, when valid, is written to BOTH legs, which is how transferlink
 // reconciles a pair where only one side was categorized (or the two disagreed).
-// A zero categoryID leaves each leg's existing category untouched.
+// A zero categoryID keeps each leg's category, so the two must already agree.
+// The sign of the amounts orients the pair, as Get reads it.
 func (s *Service) LinkExisting(fromRowID, toRowID types.ID, categoryID types.NullableID) (types.ID, error) {
 	if fromRowID == toRowID {
 		return types.NilID, fmt.Errorf("cannot link a transaction to itself")
@@ -430,15 +455,16 @@ func (s *Service) LinkExisting(fromRowID, toRowID types.ID, categoryID types.Nul
 		if err != nil {
 			return fmt.Errorf("failed to load transaction %s: %w", toRowID.String(), err)
 		}
-		if fromRow.AccountID == toRow.AccountID {
-			return &SameAccountError{AccountID: fromRow.AccountID}
+		shared, err := b.guardLink(fromRow, toRow, categoryID)
+		if err != nil {
+			return err
 		}
 
 		fromRow.SetTransfer(transferID, toRow.AccountID)
 		toRow.SetTransfer(transferID, fromRow.AccountID)
-		if categoryID.Valid {
-			fromRow.SetCategory(categoryID.ID)
-			toRow.SetCategory(categoryID.ID)
+		if shared.Valid {
+			fromRow.SetCategory(shared.ID)
+			toRow.SetCategory(shared.ID)
 		}
 
 		if err := b.txnRepo.Update(fromRow); err != nil {

@@ -15,7 +15,7 @@ import (
 type Service struct {
 	txnRepo      *transaction.Repository
 	invRepo      *investment.Repository
-	splitRepo    *transaction.SplitRepository // read-only: Shape detection
+	splitRepo    *transaction.SplitRepository // read-only: Shape detection, link guard
 	accountRepo  *account.Repository
 	categoryRepo *category.Repository
 	db           *db.DB
