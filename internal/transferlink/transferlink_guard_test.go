@@ -97,7 +97,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			change: func(t *testing.T, env *linkTestEnv, from, _ *transaction.Transaction) {
 				third := env.newAccount(t, "Credit Union", account.TypeChecking)
 				other := env.newTxn(t, third.ID, "100.00", nil)
-				if _, err := env.linker.LinkExisting(from.ID, other.ID, from.CategoryID); err != nil {
+				if _, err := env.linker.LinkExisting(from.ID, other.ID); err != nil {
 					t.Fatalf("link to another row: %v", err)
 				}
 			},
@@ -140,29 +140,27 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			want: isErr[*transfer.UnmatchedAmountsError],
 		},
 		{
-			name: "to row re-categorized",
+			name: "to row given a system category",
 			change: func(t *testing.T, env *linkTestEnv, _, to *transaction.Transaction) {
 				row, err := env.txnRepo.GetByID(to.ID)
 				if err != nil {
 					t.Fatalf("reload to: %v", err)
 				}
-				row.SetCategory(env.newCategory(t, "Groceries").ID)
+				row.SetCategory(env.valueAdjustment(t).ID)
 				if err := env.txnRepo.Update(row); err != nil {
 					t.Fatalf("re-categorize: %v", err)
 				}
 			},
-			want: isErr[*transfer.CategoryMismatchError],
+			want: isErr[*transaction.SystemCategoryTransferError],
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newLinkTestEnv(t)
-			// Both rows have the same category at the scan, so linkOne asks the
-			// Linker to keep each row's category.
 			bills := env.newCategory(t, "Bills")
 			from := env.newTxn(t, env.checking.ID, "-100.00", bills)
-			to := env.newTxn(t, env.savings.ID, "100.00", bills)
+			to := env.newTxn(t, env.savings.ID, "100.00", nil)
 
 			res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
 			if err != nil {
@@ -191,6 +189,48 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 				t.Errorf("a refused candidate's structs got a transfer link")
 			}
 		})
+	}
+}
+
+// TestLink_CategoryFromRowsAtLink re-categorizes a row of a clean candidate
+// after the scan, and pins that the link takes the pair's category from the
+// rows as they are at the link. The scan saw only the To row categorized, so a
+// choice made from the scan put the To row's category over the From row's new
+// one; the outflow (From) row's category wins.
+func TestLink_CategoryFromRowsAtLink(t *testing.T) {
+	env := newLinkTestEnv(t)
+	bills := env.newCategory(t, "Bills")
+	groceries := env.newCategory(t, "Groceries")
+	from := env.newTxn(t, env.checking.ID, "-100.00", nil)
+	to := env.newTxn(t, env.savings.ID, "100.00", bills)
+
+	res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+	if err != nil {
+		t.Fatalf("FindUnlinked: %v", err)
+	}
+	if len(res.Clean) != 1 {
+		t.Fatalf("expected 1 clean candidate, got %d", len(res.Clean))
+	}
+	row, err := env.txnRepo.GetByID(from.ID)
+	if err != nil {
+		t.Fatalf("reload from: %v", err)
+	}
+	row.SetCategory(groceries.ID)
+	if err := env.txnRepo.Update(row); err != nil {
+		t.Fatalf("re-categorize from: %v", err)
+	}
+
+	linked, errs := env.svc.Link(res.Clean)
+	if linked != 1 || len(errs) != 0 {
+		t.Fatalf("Link = %d linked, errors %v; want 1 linked", linked, errs)
+	}
+	want := types.NullableID{ID: groceries.ID, Valid: true}
+	for _, id := range []types.ID{from.ID, to.ID} {
+		row, err := env.txnRepo.GetByID(id)
+		if err != nil {
+			t.Fatalf("reload %s: %v", id, err)
+		}
+		assertCategory(t, row, want, id.String())
 	}
 }
 

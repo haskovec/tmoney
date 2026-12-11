@@ -286,7 +286,7 @@ func TestLinkExisting_RowGuards_Property(t *testing.T) {
 				before := f.dumpLedger()
 				others := f.dumpLedger(fromID, toID)
 
-				transferID, err := f.svc.LinkExisting(fromID, toID, types.NullableID{})
+				transferID, err := f.svc.LinkExisting(fromID, toID)
 
 				if want != nil {
 					if !want(err) {
@@ -362,7 +362,7 @@ type amountCase struct {
 	want     func(err error) bool // nil: the amounts make a transfer
 }
 
-// catCase is a category: of a row, or the categoryID of a link.
+// catCase is the category of a row.
 type catCase int
 
 const (
@@ -370,18 +370,18 @@ const (
 	catBills
 	catGroceries
 	catSystem
-	catMissing // a category that does not exist; only as categoryID
 )
 
 func (c catCase) String() string {
-	return [...]string{"none", "bills", "groceries", "system", "missing"}[c]
+	return [...]string{"none", "bills", "groceries", "system"}[c]
 }
 
 // TestLinkExisting_AmountsAndCategories_Property links two plain rows with each
-// pair of amounts, each pair of row categories and each categoryID. The amounts
-// must be non-zero, equal and opposite, in either order. The pair gets one
-// category: categoryID when it is given, else the one the two rows share, and
-// it must exist and not be a system category. A refused link writes nothing.
+// pair of amounts and each pair of row categories. A row with a system category
+// is refused, the From row first. The amounts must be non-zero, equal and
+// opposite, in either order. The pair gets one category on both legs: the
+// outflow row's when it has one, else the inflow row's. A refused link writes
+// nothing.
 func TestLinkExisting_AmountsAndCategories_Property(t *testing.T) {
 	f := newLinkFixture(t)
 	cats := map[catCase]types.NullableID{
@@ -389,7 +389,6 @@ func TestLinkExisting_AmountsAndCategories_Property(t *testing.T) {
 		catBills:     {ID: f.newCategory("Bills", category.TypeExpense).ID, Valid: true},
 		catGroceries: {ID: f.newCategory("Groceries", category.TypeExpense).ID, Valid: true},
 		catSystem:    {ID: f.systemCategory().ID, Valid: true},
-		catMissing:   {ID: types.NewID(), Valid: true},
 	}
 	amounts := []amountCase{
 		{name: "opposite", from: "-100.00", to: "100.00"},
@@ -399,57 +398,61 @@ func TestLinkExisting_AmountsAndCategories_Property(t *testing.T) {
 		{name: "zero", from: "0.00", to: "0.00", want: isA[*InvalidAmountError]},
 	}
 	rowCats := []catCase{catNone, catBills, catGroceries, catSystem}
-	argCats := []catCase{catNone, catBills, catSystem, catMissing}
 
 	for _, amt := range amounts {
 		for _, fromCat := range rowCats {
 			for _, toCat := range rowCats {
-				for _, arg := range argCats {
-					name := fmt.Sprintf("%s/%s+%s/arg=%s", amt.name, fromCat, toCat, arg)
-					t.Run(name, func(t *testing.T) {
-						defer f.bind(t)()
-						withCat := func(c catCase) func(*transaction.Transaction) {
-							return func(r *transaction.Transaction) { r.CategoryID = cats[c] }
-						}
-						fromID := f.newRow(f.checking, testDate(), amt.from, withCat(fromCat))
-						toID := f.newRow(f.savings, testDate(), amt.to, withCat(toCat))
-						fromRow, toRow := f.getRow(fromID), f.getRow(toID)
+				t.Run(fmt.Sprintf("%s/%s+%s", amt.name, fromCat, toCat), func(t *testing.T) {
+					defer f.bind(t)()
+					withCat := func(c catCase) func(*transaction.Transaction) {
+						return func(r *transaction.Transaction) { r.CategoryID = cats[c] }
+					}
+					fromID := f.newRow(f.checking, testDate(), amt.from, withCat(fromCat))
+					toID := f.newRow(f.savings, testDate(), amt.to, withCat(toCat))
+					fromRow, toRow := f.getRow(fromID), f.getRow(toID)
 
-						shared := arg
-						if arg == catNone {
-							shared = fromCat
-						}
-						want := amt.want
-						switch {
-						case want != nil:
-						case arg == catNone && fromCat != toCat:
-							want = isA[*CategoryMismatchError]
-						case shared == catMissing:
-							want = isA[*dberrors.NotFoundError]
-						case shared == catSystem:
-							want = isA[*transaction.SystemCategoryTransferError]
-						}
+					// The model of linkCategory: the outflow row's category,
+					// else the inflow row's.
+					outCat, inCat := fromCat, toCat
+					if toRow.Amount.IsNegative() {
+						outCat, inCat = toCat, fromCat
+					}
+					shared := outCat
+					if shared == catNone {
+						shared = inCat
+					}
+					want := amt.want
+					if fromCat == catSystem || toCat == catSystem {
+						want = isA[*transaction.SystemCategoryTransferError]
+					}
 
-						before := f.dumpLedger()
-						transferID, err := f.svc.LinkExisting(fromID, toID, cats[arg])
-						if want != nil {
-							if !want(err) {
-								t.Fatalf("LinkExisting = %T (%v), want a refusal", err, err)
-							}
-							if after := f.dumpLedger(); after != before {
-								t.Errorf("a refused link wrote:\nbefore:\n%s\nafter:\n%s", before, after)
-							}
-							return
+					before := f.dumpLedger()
+					transferID, err := f.svc.LinkExisting(fromID, toID)
+					if want != nil {
+						if !want(err) {
+							t.Fatalf("LinkExisting = %T (%v), want a refusal", err, err)
 						}
-						if err != nil {
-							t.Fatalf("LinkExisting: %v", err)
+						if after := f.dumpLedger(); after != before {
+							t.Errorf("a refused link wrote:\nbefore:\n%s\nafter:\n%s", before, after)
 						}
-						assertLinked(t, getTransfer(t, f.harness, transferID), fromRow, toRow, cats[shared])
-					})
-				}
+						return
+					}
+					if err != nil {
+						t.Fatalf("LinkExisting: %v", err)
+					}
+					assertLinked(t, getTransfer(t, f.harness, transferID), fromRow, toRow, cats[shared])
+				})
 			}
 		}
 	}
+}
+
+// sameCategory reports whether two rows carry the same category, or both none.
+func sameCategory(a, b types.NullableID) bool {
+	if a.Valid != b.Valid {
+		return false
+	}
+	return !a.Valid || a.ID == b.ID
 }
 
 // systemCategory returns the Value Adjustment system category, made if the

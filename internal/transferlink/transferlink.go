@@ -67,11 +67,12 @@ type Service struct {
 // transfer_id and mutual transfer_account_ids.
 //
 // LinkExisting reads and checks both rows again inside its own transaction, so
-// a candidate that went stale after the scan (a row voided, split, linked or
-// re-categorized since) is refused, not written. It still links rows that are
-// already reconciled and rows dated before their account's opening date.
+// a candidate that went stale after the scan (a row voided, split or linked
+// since) is refused, not written, and it decides the pair's category from the
+// rows as they are then. It still links rows that are already reconciled and
+// rows dated before their account's opening date.
 type Linker interface {
-	LinkExisting(fromRowID, toRowID types.ID, categoryID types.NullableID) (types.ID, error)
+	LinkExisting(fromRowID, toRowID types.ID) (types.ID, error)
 }
 
 // NewService wires up the transferlink service.
@@ -197,6 +198,8 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 // Link converts each candidate into a real transfer through the Linker, which
 // checks both rows again as they are now. A candidate that the Linker refuses
 // is skipped and reported in the returned errors, and nothing of it is written.
+// The candidates' structs do not change: they keep the rows as the scan read
+// them, and no caller reads them after the link.
 func (s *Service) Link(candidates []*Candidate) (linked int, errs []error) {
 	for _, c := range candidates {
 		if err := s.linkOne(c); err != nil {
@@ -209,44 +212,13 @@ func (s *Service) Link(candidates []*Candidate) (linked int, errs []error) {
 	return linked, errs
 }
 
-// linkOne writes the transfer linkage for a single candidate. Both sides
-// of an existing pair already have IDs and persistence rows, so the Linker
-// stamps them with a shared transfer ID. The Linker checks the rows as they
-// are in the database, not as the scan saw them, so this does not check them
-// again.
+// linkOne links a single candidate through the Linker. The Linker reads both
+// rows again and decides the pair's one category from them (the outflow
+// side's, else the inflow side's), so nothing here reads the candidate's
+// rows, which are as the scan saw them.
 func (s *Service) linkOne(c *Candidate) error {
-	// A transfer carries at most one shared category. Decide the single shared
-	// value before writing:
-	//   - exactly one leg categorized → mirror it onto the other;
-	//   - both categorized and different → the outflow (From) leg wins;
-	//   - both the same or both empty → leave them untouched (zero shared value).
-	var shared types.NullableID
-	switch {
-	case c.From.HasCategory() && !c.To.HasCategory():
-		shared = c.From.CategoryID
-	case !c.From.HasCategory() && c.To.HasCategory():
-		shared = c.To.CategoryID
-	case c.From.HasCategory() && c.To.HasCategory() && c.From.CategoryID.ID != c.To.CategoryID.ID:
-		shared = c.From.CategoryID
-	}
-
-	// The transfer owner stamps the transfer_id and both transfer_account_ids
-	// and writes the shared category, atomically.
-	transferID, err := s.linker.LinkExisting(c.From.ID, c.To.ID, shared)
-	if err != nil {
-		// The caller's structs are still as the scan read them, so a retry
-		// starts clean.
-		return err
-	}
-
-	// Reflect the committed state onto the caller's structs.
-	c.From.SetTransfer(transferID, c.To.AccountID)
-	c.To.SetTransfer(transferID, c.From.AccountID)
-	if shared.Valid {
-		c.From.SetCategory(shared.ID)
-		c.To.SetCategory(shared.ID)
-	}
-	return nil
+	_, err := s.linker.LinkExisting(c.From.ID, c.To.ID)
+	return err
 }
 
 // isEligible decides whether a transaction can participate in transfer

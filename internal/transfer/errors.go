@@ -227,26 +227,6 @@ func (e *UnmatchedAmountsError) Error() string {
 		e.FromAmount.String(), e.ToAmount.String())
 }
 
-// CategoryMismatchError is returned when LinkExisting is told to keep each
-// row's category and the two rows have different ones. A transfer carries one
-// category, on both of its regular legs.
-type CategoryMismatchError struct {
-	FromCategoryID types.NullableID
-	ToCategoryID   types.NullableID
-}
-
-func (e *CategoryMismatchError) Error() string {
-	return fmt.Sprintf("the two rows have different categories (%s and %s); give the category the transfer is to carry",
-		nullableIDString(e.FromCategoryID), nullableIDString(e.ToCategoryID))
-}
-
-func nullableIDString(id types.NullableID) string {
-	if !id.Valid {
-		return "none"
-	}
-	return id.ID.String()
-}
-
 // NotReplaceableError is returned when ReplaceWithTransfer is handed a row it
 // cannot turn into a transfer. Reason says why in words a user can act on.
 type NotReplaceableError struct {

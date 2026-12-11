@@ -196,16 +196,15 @@ func TestLinkOne_BothEmpty_NoCategory(t *testing.T) {
 	assertCategory(t, to, types.NullableID{}, "to")
 }
 
-func TestLinkOne_FailureLeavesCandidateUntouched(t *testing.T) {
-	// Make the link fail (the From row is deleted before the link write) and
-	// assert linkOne leaves the candidate's structs as the scan read them: the
-	// original categories and no transfer link.
+// TestLink_MissingRow_LinksNothing deletes the From row of a candidate before
+// the link, and pins that Link reports the failure and leaves the To row
+// unlinked.
+func TestLink_MissingRow_LinksNothing(t *testing.T) {
 	env := newLinkTestEnv(t)
 	fromCat := env.newCategory(t, "Bills")
 	fromTxn := env.newTxn(t, env.checking.ID, "-100.00", fromCat)
 	toTxn := env.newTxn(t, env.savings.ID, "100.00", nil)
 
-	// Delete the persisted From row so the pair Update hits a missing row.
 	if err := env.txnRepo.Delete(fromTxn.ID); err != nil {
 		t.Fatalf("delete from row: %v", err)
 	}
@@ -216,14 +215,16 @@ func TestLinkOne_FailureLeavesCandidateUntouched(t *testing.T) {
 		FromAccount: env.checking.Name,
 		ToAccount:   env.savings.Name,
 	}
-	if err := env.svc.linkOne(c); err == nil {
-		t.Fatalf("expected linkOne to fail on a missing From row")
+	linked, errs := env.svc.Link([]*Candidate{c})
+	if linked != 0 || len(errs) != 1 {
+		t.Fatalf("Link = %d linked, errors %v; want 0 linked and 1 error", linked, errs)
 	}
-
-	// The original categories, and no transfer link, on both structs.
-	assertCategory(t, c.From, types.NullableID{ID: fromCat.ID, Valid: true}, "from after failure")
-	assertCategory(t, c.To, types.NullableID{}, "to after failure")
-	if c.From.IsTransfer() || c.To.IsTransfer() {
-		t.Fatalf("a failed link should leave no transfer link: from=%v to=%v", c.From.IsTransfer(), c.To.IsTransfer())
+	to, err := env.txnRepo.GetByID(toTxn.ID)
+	if err != nil {
+		t.Fatalf("reload to: %v", err)
 	}
+	if to.IsTransfer() {
+		t.Fatalf("the to row was linked")
+	}
+	assertCategory(t, to, types.NullableID{}, "to after failure")
 }

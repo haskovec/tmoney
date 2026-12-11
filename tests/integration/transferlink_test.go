@@ -180,7 +180,7 @@ func TestTransferLink_SkipsAlreadyLinked(t *testing.T) {
 
 	// Pre-link them through the transfer owner, which is now the only thing that
 	// stamps a transfer_id and mutual transfer_account_ids.
-	if _, err := f.linker.LinkExisting(out.ID, in.ID, types.NullableID{}); err != nil {
+	if _, err := f.linker.LinkExisting(out.ID, in.ID); err != nil {
 		t.Fatalf("pre-link: %v", err)
 	}
 

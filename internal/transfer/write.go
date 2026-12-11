@@ -417,16 +417,14 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 //  1. neither row is a transfer leg already  -> *NotLinkableError
 //  2. neither row is void                    -> *NotLinkableError
 //  3. neither row has splits                 -> *NotLinkableError
-//  4. neither account is an investment one   -> *NotLinkableError
-//  5. neither account is closed              -> account.AccountClosedError
-//  6. the accounts differ                    -> *SameAccountError
-//  7. the amounts are not zero               -> *InvalidAmountError
-//  8. the amounts are equal and opposite     -> *UnmatchedAmountsError
-//  9. the legs get one category              -> *CategoryMismatchError
-//  10. it exists and is not a system one     -> dberrors.NotFoundError /
-//     *transaction.SystemCategoryTransferError
+//  4. neither row has a system category      -> *transaction.SystemCategoryTransferError
+//  5. neither account is an investment one   -> *NotLinkableError
+//  6. neither account is closed              -> account.AccountClosedError
+//  7. the accounts differ                    -> *SameAccountError
+//  8. the amounts are not zero               -> *InvalidAmountError
+//  9. the amounts are equal and opposite     -> *UnmatchedAmountsError
 //
-// Steps 1 to 5 check the From row, then the To row. Without them, a link
+// Steps 1 to 6 check the From row, then the To row. Without them, a link
 // relinked a leg of another transfer and orphaned its partner, and made
 // transfers that no verb could change: void, split, frozen or lopsided pairs,
 // or pairs labeled with a system category.
@@ -436,11 +434,10 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 // their account's opening date. A link moves no money and changes no date, so
 // a reconciled balance stays right.
 //
-// categoryID, when valid, is written to BOTH legs, which is how transferlink
-// reconciles a pair where only one side was categorized (or the two disagreed).
-// A zero categoryID keeps each leg's category, so the two must already agree.
-// The sign of the amounts orients the pair, as Get reads it.
-func (s *Service) LinkExisting(fromRowID, toRowID types.ID, categoryID types.NullableID) (types.ID, error) {
+// Both legs get one category (linkCategory): the outflow row's if it has one,
+// else the inflow row's. The sign of the amounts orients the pair, as Get reads
+// it, so the order of the two IDs does not matter.
+func (s *Service) LinkExisting(fromRowID, toRowID types.ID) (types.ID, error) {
 	if fromRowID == toRowID {
 		return types.NilID, fmt.Errorf("cannot link a transaction to itself")
 	}
@@ -455,7 +452,7 @@ func (s *Service) LinkExisting(fromRowID, toRowID types.ID, categoryID types.Nul
 		if err != nil {
 			return fmt.Errorf("failed to load transaction %s: %w", toRowID.String(), err)
 		}
-		shared, err := b.guardLink(fromRow, toRow, categoryID)
+		shared, err := b.guardLink(fromRow, toRow)
 		if err != nil {
 			return err
 		}
