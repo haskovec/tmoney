@@ -248,10 +248,10 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 			cp := bankRows[0]
 			if cp.AccountID != target || !cp.Amount.Equal(s.Amount.Neg()) ||
 				cp.TransferAccountID != (types.NullableID{ID: checking.ID, Valid: true}) ||
-				cp.CategoryID != splitCategoryNullable(s) {
+				cp.CategoryID != s.NullableCategoryID() {
 				t.Fatalf("%s: bank counterpart account %s amount %s other %v category %v; want %s, %s, %s, %v",
 					desc, cp.AccountID, cp.Amount, cp.TransferAccountID, cp.CategoryID,
-					target, s.Amount.Neg(), checking.ID, splitCategoryNullable(s))
+					target, s.Amount.Neg(), checking.ID, s.NullableCategoryID())
 			}
 		}
 

@@ -116,7 +116,7 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 				plan.retainedChanged = append(plan.retainedChanged, retainedTransferChange{
 					transferID:    m.split.TransferID.ID,
 					newAmount:     ns.Amount,
-					newCategory:   splitCategoryNullable(ns),
+					newCategory:   ns.NullableCategoryID(),
 					amountChanged: amountChanged,
 				})
 			}

@@ -265,7 +265,8 @@ func (s *Service) assembleSplitLine(transferID types.ID, legs []Leg, split *tran
 		Date:           parent.Date,
 		Amount:         split.Amount,
 		Status:         parent.Status,
-		CategoryID:     types.NullableID{ID: split.CategoryID, Valid: true},
+		// An uncategorized line keeps the nil ID: it reads as no category.
+		CategoryID: split.NullableCategoryID(),
 	}
 	if split.Memo.Valid {
 		splitLeg.Memo = split.Memo.String
@@ -300,7 +301,7 @@ func (s *Service) assembleSplitLine(transferID types.ID, legs []Leg, split *tran
 		Date:                parent.Date,
 		Memo:                splitLeg.Memo,
 		Status:              parent.Status,
-		CategoryID:          types.NullableID{ID: split.CategoryID, Valid: true},
+		CategoryID:          splitLeg.CategoryID,
 	}, nil
 }
 
