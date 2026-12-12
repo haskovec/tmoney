@@ -28,24 +28,24 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 }
 
 // RecreateWithSplits re-creates a deleted transaction and its splits, with the
-// checks of CreateWithSplits. The counterpart of each transfer line gets back
-// the row ID that counterparts gives for the line's transfer_id (from
-// TransferLineCounterparts before the delete), so that a later command that
-// names the counterpart still finds it. A line with no entry gets a new row.
+// checks of CreateWithSplits. The counterpart of each transfer line comes back
+// as counterparts gives it for the line's transfer_id (from
+// TransferLineCounterparts before the delete; see LineCounterpart). A line with
+// no entry gets a new row.
 //
 // Unlike Create, it does not give an uncategorized row its payee's default
 // category: a redo must write the row as it was. For the same reason it does
 // not check the currency of a transfer line's target (ensureLineCurrencies): a
 // line saved between two currencies before that check existed comes back as
 // it was, or the undo of its delete stays on top of the undo stack.
-func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID) error {
+func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
 	return s.createWithSplits(transaction, splits, counterparts, false)
 }
 
-// createWithSplits is CreateWithSplits; counterparts names the row IDs of
-// transfer-line counterparts by transfer_id, and nil mints them all.
+// createWithSplits is CreateWithSplits; counterparts gives the transfer-line
+// counterparts to write back, by transfer_id, and nil mints them all.
 // checkCurrency runs ensureLineCurrencies; only a re-create leaves it out.
-func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID, checkCurrency bool) error {
+func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, checkCurrency bool) error {
 	if err := s.validateTransaction(transaction); err != nil {
 		return err
 	}
@@ -93,8 +93,8 @@ func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, co
 				continue
 			}
 
-			rowID := counterparts[split.TransferID.ID]
-			if err := b.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split, rowID); err != nil {
+			saved := counterparts[split.TransferID.ID]
+			if err := b.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split, saved); err != nil {
 				return err
 			}
 		}
@@ -134,14 +134,15 @@ func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 // trips the transfer_id/transfer_account_id pairing CHECK mid-flight and
 // orphans the counterpart.
 func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
-	return s.replaceSplits(transactionID, splits, true)
+	return s.replaceSplits(transactionID, splits, nil, true)
 }
 
-// replaceSplits is ReplaceSplits. checkCurrency runs ensureLineCurrencies on
-// the lines that the replacement adds; only an undo that writes back the
-// split set as it was (a void's or an edit's) leaves it out, for the reason
-// RecreateWithSplits gives.
-func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, checkCurrency bool) error {
+// replaceSplits is ReplaceSplits. counterparts gives the counterparts of the
+// lines that the replacement adds, by transfer_id, as an undo kept them (see
+// LineCounterpart); nil mints them all. checkCurrency runs ensureLineCurrencies
+// on the added lines; only an undo that writes back the split set as it was (a
+// void's or an edit's) leaves it out, for the reason RecreateWithSplits gives.
+func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, checkCurrency bool) error {
 	// Get the transaction
 	txn, err := s.txnRepo.GetByID(transactionID)
 	if err != nil {
@@ -220,9 +221,11 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, checkCu
 			}
 		}
 
-		// Mint counterparts for the added transfer lines.
+		// Mint counterparts for the added transfer lines, or write back the
+		// ones that an undo kept.
 		for _, split := range plan.addedSplits {
-			if err := b.createTransferLineCounterpart(txn.AccountID, txn.Date, split, types.NilID); err != nil {
+			saved := counterparts[split.TransferID.ID]
+			if err := b.createTransferLineCounterpart(txn.AccountID, txn.Date, split, saved); err != nil {
 				return err
 			}
 		}
@@ -238,25 +241,30 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, checkCu
 // ReplaceSplits are each individually transactional, but wrapping them here makes
 // the pair atomic — a failure in the split rewrite rolls the parent update back.
 func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) error {
-	return s.updateWithSplits(transaction, splits, true)
+	return s.updateWithSplits(transaction, splits, nil, true)
 }
 
 // RevertWithSplits writes back a transaction and its splits as they were
-// before an edit: the undo of UpdateWithSplits. It runs every check of
-// UpdateWithSplits but the currency check of the lines it adds back, for the
-// reason RecreateWithSplits gives: an edit that removed a line saved between
-// two currencies before that check existed must be undone, or the undo stays
-// on top of the undo stack.
-func (s *Service) RevertWithSplits(transaction *Transaction, splits []*Split) error {
-	return s.updateWithSplits(transaction, splits, false)
+// before the last change: the undo of an edit (UpdateWithSplits), and the redo
+// after that undo. A line that it adds back gets its counterpart from
+// counterparts, by transfer_id, as TransferLineCounterparts read it before the
+// change (see LineCounterpart).
+//
+// It runs every check of UpdateWithSplits but the currency check of the lines
+// it adds back, for the reason RecreateWithSplits gives: an edit that removed
+// a line saved between two currencies before that check existed must be
+// undone, or the undo stays on top of the undo stack.
+func (s *Service) RevertWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
+	return s.updateWithSplits(transaction, splits, counterparts, false)
 }
 
-// updateWithSplits is UpdateWithSplits; checkCurrency goes to replaceSplits.
-func (s *Service) updateWithSplits(transaction *Transaction, splits []*Split, checkCurrency bool) error {
+// updateWithSplits is UpdateWithSplits; counterparts and checkCurrency go to
+// replaceSplits.
+func (s *Service) updateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, checkCurrency bool) error {
 	return s.runInTx(func(b *Service) error {
 		if err := b.Update(transaction); err != nil {
 			return err
 		}
-		return b.replaceSplits(transaction.ID, splits, checkCurrency)
+		return b.replaceSplits(transaction.ID, splits, counterparts, checkCurrency)
 	})
 }

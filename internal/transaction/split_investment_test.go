@@ -30,6 +30,7 @@ type fakeInvRow struct {
 	date         types.Date
 	amount       types.Money
 	memo         string
+	status       string
 	transferID   types.ID
 	reconciled   bool
 	createCalled int
@@ -44,7 +45,7 @@ func (f *fakeInvCounterpart) CreateCounterpart(
 	invAcctID, otherAcctID types.ID,
 	date types.Date,
 	amount types.Money,
-	memo string,
+	memo, status string,
 	transferID types.ID,
 	rowID types.ID,
 ) (types.ID, error) {
@@ -62,6 +63,7 @@ func (f *fakeInvCounterpart) CreateCounterpart(
 		date:         date,
 		amount:       amount,
 		memo:         memo,
+		status:       status,
 		transferID:   transferID,
 		createCalled: 1,
 	}
@@ -75,6 +77,14 @@ func (f *fakeInvCounterpart) FindCounterpart(_ db.Queryer, transferID types.ID) 
 		}
 	}
 	return types.ID{}, false, false, nil
+}
+
+func (f *fakeInvCounterpart) ReadCounterpart(_ db.Queryer, rowID types.ID) (types.Date, string, string, error) {
+	r, ok := f.rows[rowID]
+	if !ok {
+		return types.Date{}, "", "", fmt.Errorf("no investment counterpart %s", rowID)
+	}
+	return r.date, r.memo, r.status, nil
 }
 
 func (f *fakeInvCounterpart) DeleteCounterpart(_ db.Queryer, rowID types.ID) error {

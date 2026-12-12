@@ -46,15 +46,16 @@ import (
 type InvestmentCounterpartPort interface {
 	// CreateCounterpart mints the investment-side row on q. amount carries the
 	// sign in the destination frame (positive = cash arriving, negative = cash
-	// leaving); the caller provides the shared transferID. rowID is the ID of
-	// the new row, and zero mints one: a redo passes the ID of the row that its
-	// undo deleted. Returns the new row's ID.
+	// leaving); the caller provides the shared transferID. status is the row's
+	// status, and "" gives a new row's status. rowID is the ID of the new row,
+	// and zero mints one. An undo passes the status and the ID of the row that
+	// it writes back. Returns the new row's ID.
 	CreateCounterpart(
 		q db.Queryer,
 		invAcctID, otherAcctID types.ID,
 		date types.Date,
 		amount types.Money,
-		memo string,
+		memo, status string,
 		transferID types.ID,
 		rowID types.ID,
 	) (types.ID, error)
@@ -63,6 +64,12 @@ type InvestmentCounterpartPort interface {
 	// found=false means no investment-side row exists for it (the counterpart
 	// may be on the regular table, or none was ever minted).
 	FindCounterpart(q db.Queryer, transferID types.ID) (rowID types.ID, reconciled bool, found bool, err error)
+
+	// ReadCounterpart returns the date, the memo and the status of the
+	// investment row rowID, read on q: the values of the row that its transfer
+	// line does not give. An undo keeps them, so that the row it writes back is
+	// the row that was removed.
+	ReadCounterpart(q db.Queryer, rowID types.ID) (date types.Date, memo, status string, err error)
 
 	// DeleteCounterpart removes the investment row by ID.
 	DeleteCounterpart(q db.Queryer, rowID types.ID) error
