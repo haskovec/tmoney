@@ -3,8 +3,10 @@ package undo_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
+	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
@@ -13,7 +15,9 @@ import (
 // TestSplitCommands_UndoRedoKeepCounterparts_Property runs random stacks of
 // the commands that write a split's transfer lines (create, edit, void,
 // delete), with edits of the lines' bank counterparts between them, through a
-// Manager. It then undoes and redoes the whole stack a random number of times.
+// Manager. Before each stack, some investment counterparts are cleared, as
+// investment.Service.SetClearedStatus can do. It then undoes and redoes the
+// whole stack a random number of times.
 // Each undo and each redo must give the tables exactly as they were at that
 // point of the stack: every row under its own ID, with every value.
 //
@@ -47,6 +51,7 @@ func runSplitCounterpartUndoProperty(t *testing.T, seed uint64) {
 		g.newSplitRow().Execute()
 	}
 	for round := range 4 {
+		g.clearSomeInvestmentCounterparts()
 		mgr := undo.NewManager()
 		states := []string{ledgerTables(t, env.database)}
 		var names []string
@@ -239,6 +244,32 @@ func (g splitCommandGen) otherTarget(not types.ID) types.ID {
 	}
 }
 
+// clearSomeInvestmentCounterparts toggles the cleared status of about a third
+// of the investment-side counterparts. No register does it, but
+// investment.Service.SetClearedStatus does not refuse it, so an undo must
+// keep the status that it finds.
+func (g splitCommandGen) clearSomeInvestmentCounterparts() {
+	repo := investment.NewRepository(g.env.database)
+	for _, id := range g.ids(`SELECT CAST(i.id AS VARCHAR) FROM investment_transactions i
+		JOIN transaction_splits s ON s.transfer_id = i.transfer_id
+		ORDER BY i.id`) {
+		if g.rng.IntN(3) != 0 {
+			continue
+		}
+		row, err := repo.GetByID(id)
+		if err != nil {
+			g.t.Fatalf("read investment counterpart: %v", err)
+		}
+		status := investment.TransactionStatusCleared
+		if row.Status == investment.TransactionStatusCleared {
+			status = investment.TransactionStatusPending
+		}
+		if err := repo.UpdateStatus(id, status); err != nil {
+			g.t.Fatalf("set investment counterpart status: %v", err)
+		}
+	}
+}
+
 // editableRows returns the Checking rows that an edit, a void or a delete
 // accepts: not void, not reconciled, and not a transfer leg.
 func (g splitCommandGen) editableRows() []types.ID {
@@ -286,4 +317,63 @@ func linesTotal(lines []*transaction.Split) types.Money {
 
 func pick[T any](rng *rand.Rand, from []T) T {
 	return from[rng.IntN(len(from))]
+}
+
+// TestRecreateWithSplits_InvestmentCounterpartWithoutDate gives
+// RecreateWithSplits a kept investment counterpart that has only its row ID.
+// The row must come back under that ID, on the parent's date: a zero date
+// failed the date check of the row.
+func TestRecreateWithSplits_InvestmentCounterpartWithoutDate(t *testing.T) {
+	env := createScheduledTestEnv(t)
+	f := newAutoPostFixture(t, env)
+	parent := transaction.NewTransaction(f.checking, types.Today().AddDays(-3), types.MustNewMoney("-25.00"))
+	line := transferLineSplit(parent.ID, f.brokerage, types.MustNewMoney("-25.00"))
+	if err := env.txnSvc.CreateWithSplits(parent, []*transaction.Split{line}); err != nil {
+		t.Fatalf("CreateWithSplits: %v", err)
+	}
+	kept, err := env.txnSvc.TransferLineCounterparts([]*transaction.Split{line})
+	if err != nil {
+		t.Fatalf("TransferLineCounterparts: %v", err)
+	}
+	rowID := kept[line.TransferID.ID].Investment.ID
+	if err := env.txnSvc.Delete(parent.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	partial := map[types.ID]transaction.LineCounterpart{
+		line.TransferID.ID: {Investment: &transaction.InvestmentCounterpart{ID: rowID}},
+	}
+	if err := env.txnSvc.RecreateWithSplits(parent, []*transaction.Split{line}, partial); err != nil {
+		t.Fatalf("RecreateWithSplits() error = %v", err)
+	}
+	row, err := investment.NewRepository(env.database).GetByID(rowID)
+	if err != nil {
+		t.Fatalf("the counterpart did not come back under its row ID: %v", err)
+	}
+	if row.Date != parent.Date {
+		t.Errorf("counterpart date = %s, want the parent's date %s", row.Date, parent.Date)
+	}
+}
+
+// TestVoidTransactionCommand_RefusedVoidKeepsNoState gives the command a
+// reconciled row, which VoidTransaction refuses. The command must keep
+// nothing: an Undo then refuses, as before any Execute, and writes nothing.
+func TestVoidTransactionCommand_RefusedVoidKeepsNoState(t *testing.T) {
+	env := createScheduledTestEnv(t)
+	f := newAutoPostFixture(t, env)
+	txn := transaction.NewTransaction(f.checking, types.Today(), types.MustNewMoney("-12.00"))
+	txn.SetCategory(f.groceries)
+	mustCreate(t, env.txnSvc, txn)
+	setTransactionStatus(t, env.database, txn.ID, transaction.StatusReconciled)
+	before := ledgerTables(t, env.database)
+
+	cmd := undo.NewVoidTransactionCommand(env.txnSvc, txn.ID)
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("Execute() of a void of a reconciled row succeeded")
+	}
+	err := cmd.Undo()
+	if err == nil || !strings.Contains(err.Error(), "cannot undo before Execute") {
+		t.Fatalf("Undo() after a refused Execute: error = %v, want the refusal of an undo before Execute", err)
+	}
+	assertLedgerTables(t, env.database, before, "after the refused void and its undo")
 }

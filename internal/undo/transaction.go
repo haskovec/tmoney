@@ -172,16 +172,12 @@ func (c *DeleteTransactionCommand) Description() string {
 // VoidTransactionCommand voids a transaction and can undo it by restoring
 // the original amount, memo, and status.
 type VoidTransactionCommand struct {
-	svc          *transaction.Service
-	id           types.ID
-	beforeAmount types.Money
-	beforeMemo   types.NullableString
-	beforeStatus transaction.Status
-	beforeSplits []*transaction.Split // splits removed during void
-	// beforeCounterparts is each transfer line's counterpart, which the void
-	// removes, by transfer_id: Undo writes each one back as it was.
-	beforeCounterparts map[types.ID]transaction.LineCounterpart
-	captured           bool
+	svc *transaction.Service
+	id  types.ID
+	// before is the row, its splits and their counterparts as Execute found
+	// them: the void removes the splits and the counterparts, and Undo writes
+	// each one back as it was.
+	before *splitState
 }
 
 // NewVoidTransactionCommand creates a command that will void a transaction.
@@ -194,34 +190,25 @@ func NewVoidTransactionCommand(svc *transaction.Service, id types.ID) *VoidTrans
 }
 
 func (c *VoidTransactionCommand) Execute() error {
-	// Capture before state
-	txn, err := c.svc.GetByID(c.id)
+	before, err := readSplitState(c.svc, c.id)
 	if err != nil {
 		return err
 	}
-	c.beforeAmount = txn.Amount
-	c.beforeMemo = txn.Memo
-	c.beforeStatus = txn.Status
-
-	// Capture splits (they are removed during void)
-	splits, err := c.svc.GetSplits(c.id)
-	if err != nil {
+	if err := c.svc.VoidTransaction(c.id); err != nil {
 		return err
 	}
-	counterparts, err := c.svc.TransferLineCounterparts(splits)
-	if err != nil {
-		return err
-	}
-	c.beforeSplits, c.beforeCounterparts = splits, counterparts
-	c.captured = true
-
-	return c.svc.VoidTransaction(c.id)
+	c.before = before
+	return nil
 }
 
 func (c *VoidTransactionCommand) Undo() error {
+	if c.before == nil {
+		return fmt.Errorf("VoidTransactionCommand: cannot undo before Execute")
+	}
 	// Restore the row (bypassing the void check in Update) and its removed splits
 	// in one transaction so the undo can't leave the row restored but split-less.
-	return c.svc.RestoreVoidedTransactionWithSplits(c.id, c.beforeAmount, c.beforeMemo, c.beforeStatus, c.beforeSplits, c.beforeCounterparts)
+	b := c.before
+	return c.svc.RestoreVoidedTransactionWithSplits(c.id, b.txn.Amount, b.txn.Memo, b.txn.Status, b.splits, b.counterparts)
 }
 
 func (c *VoidTransactionCommand) Description() string {

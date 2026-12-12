@@ -44,8 +44,9 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 // comes back as it was: under its own row ID, so that another command on the
 // undo or redo stack that names the row still finds it, and with the values
 // that a user can change on it (a bank counterpart's memo, payee, status,
-// date), or that stay when the parent's date changes (its date). The zero
-// value is no counterpart: the line gets a new one.
+// date; an investment counterpart's status), or that stay when the parent's
+// date changes (its date). The zero value is no counterpart: the line gets a
+// new one.
 type LineCounterpart struct {
 	// Bank is the counterpart on the transactions table, every column of it.
 	Bank *Transaction
@@ -54,11 +55,13 @@ type LineCounterpart struct {
 }
 
 // InvestmentCounterpart is what the transfer line does not give of an
-// investment-side counterpart: its row ID, date and memo.
+// investment-side counterpart: its row ID, date, memo and status. A zero Date
+// gives the parent's date, and an empty Status a new row's status.
 type InvestmentCounterpart struct {
-	ID   types.ID
-	Date types.Date
-	Memo string
+	ID     types.ID
+	Date   types.Date
+	Memo   string
+	Status string
 }
 
 // createTransferLineCounterpart mints the paired counter-transaction for
@@ -99,13 +102,16 @@ func (s *Service) createTransferLineCounterpart(
 	}
 
 	if isInv {
-		date, memo, rowID := parentDate, "", types.NilID
+		date, memo, status, rowID := parentDate, "", "", types.NilID
 		if inv := saved.Investment; inv != nil {
-			date, memo, rowID = inv.Date, inv.Memo, inv.ID
+			memo, status, rowID = inv.Memo, inv.Status, inv.ID
+			if !inv.Date.IsZero() {
+				date = inv.Date
+			}
 		}
 		if _, err := s.investmentCounterpart.CreateCounterpart(
 			s.q(),
-			targetAcctID, parentAcctID, date, counterAmount, memo, transferID, rowID,
+			targetAcctID, parentAcctID, date, counterAmount, memo, status, transferID, rowID,
 		); err != nil {
 			return fmt.Errorf("failed to create investment-side paired transfer transaction: %w", err)
 		}
@@ -236,11 +242,11 @@ func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]LineCo
 		if !found {
 			continue
 		}
-		date, memo, err := s.investmentCounterpart.ReadCounterpart(s.q(), rowID)
+		date, memo, status, err := s.investmentCounterpart.ReadCounterpart(s.q(), rowID)
 		if err != nil {
 			return nil, err
 		}
-		saved[transferID] = LineCounterpart{Investment: &InvestmentCounterpart{ID: rowID, Date: date, Memo: memo}}
+		saved[transferID] = LineCounterpart{Investment: &InvestmentCounterpart{ID: rowID, Date: date, Memo: memo, Status: status}}
 	}
 	return saved, nil
 }

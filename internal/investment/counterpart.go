@@ -54,8 +54,9 @@ func (s *CounterpartService) InTx(tx db.Queryer) *CounterpartService {
 // transfer-LINE split (e.g. a paycheck → 401k contribution line) whose target is
 // an investment account. Satisfies transaction.InvestmentCounterpartPort.
 //
-// rowID is the ID of the new row; zero mints one. A redo of a deleted split
-// transaction passes the counterpart's old ID, so the row comes back as itself.
+// status is the row's status, and "" leaves a new row's status. rowID is the
+// ID of the new row; zero mints one. An undo that writes back a removed
+// counterpart passes its old status and ID, so the row comes back as itself.
 //
 // Every write runs on q, the caller's transaction, so the counterpart commits
 // with the split row that owns it. Reads go through the bound copy too: an
@@ -65,7 +66,7 @@ func (s *CounterpartService) CreateCounterpart(
 	invAcctID, otherAcctID types.ID,
 	date types.Date,
 	amount types.Money,
-	memo string,
+	memo, status string,
 	transferID types.ID,
 	rowID types.ID,
 ) (types.ID, error) {
@@ -81,6 +82,13 @@ func (s *CounterpartService) CreateCounterpart(
 	txn.SetTransfer(transferID, otherAcctID)
 	if memo != "" {
 		txn.SetMemo(memo)
+	}
+	if status != "" {
+		parsed, err := ParseTransactionStatus(status)
+		if err != nil {
+			return types.ID{}, err
+		}
+		txn.Status = parsed
 	}
 
 	if err := validateInvestmentTransaction(b.accountRepo, txn); err != nil {
@@ -110,17 +118,16 @@ func (s *CounterpartService) FindCounterpart(q db.Queryer, transferID types.ID) 
 	return row.ID, row.IsReconciled(), true, nil
 }
 
-// ReadCounterpart returns the date and the memo of the investment row rowID,
-// read on q. A transfer line gives the row's other values, so an undo that
-// keeps these two can write back the row that a delete or a void removed.
-// The status is not returned: no verb changes the status of a transfer line's
-// counterpart, and a reconciled one refuses the write that would remove it.
-func (s *CounterpartService) ReadCounterpart(q db.Queryer, rowID types.ID) (types.Date, string, error) {
+// ReadCounterpart returns the date, the memo and the status of the investment
+// row rowID, read on q. A transfer line gives the row's other values, so an
+// undo that keeps these three can write back the row that a delete, a void or
+// an edit removed.
+func (s *CounterpartService) ReadCounterpart(q db.Queryer, rowID types.ID) (types.Date, string, string, error) {
 	row, err := s.InTx(q).repo.GetByID(rowID)
 	if err != nil {
-		return types.Date{}, "", fmt.Errorf("failed to read investment-side counterpart: %w", err)
+		return types.Date{}, "", "", fmt.Errorf("failed to read investment-side counterpart: %w", err)
 	}
-	return row.Date, row.Memo.String, nil
+	return row.Date, row.Memo.String, row.Status.String(), nil
 }
 
 // DeleteCounterpart removes the investment row identified by rowID, on q. The
