@@ -3,6 +3,7 @@ package transaction
 import (
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -131,6 +132,41 @@ func (s *Service) ensureTransferTargetRoutable(targetAcctID types.ID) (bool, err
 		)
 	}
 	return isInv, nil
+}
+
+// ensureLineCurrencies refuses a transfer line among splits whose target
+// account keeps another currency than the parent's account, parentAcctID,
+// with a *account.CurrencyMismatchError. The line's counterpart gets the
+// line's amount, negated, so the two accounts must keep one currency: tmoney
+// has no exchange rates. The parent's account is the From side of the error.
+//
+// It returns nil when accountRepo is not wired, as targetIsInvestment does;
+// only test fixtures hit that path.
+func (s *Service) ensureLineCurrencies(parentAcctID types.ID, splits []*Split) error {
+	if s.accountRepo == nil {
+		return nil
+	}
+	var parent *account.Account
+	for _, split := range splits {
+		if !split.TransferAccountID.Valid {
+			continue
+		}
+		if parent == nil {
+			acct, err := s.accountRepo.GetByID(parentAcctID)
+			if err != nil {
+				return fmt.Errorf("failed to load the account of the split transaction: %w", err)
+			}
+			parent = acct
+		}
+		target, err := s.accountRepo.GetByID(split.TransferAccountID.ID)
+		if err != nil {
+			return fmt.Errorf("failed to load target account: %w", err)
+		}
+		if err := account.CheckTransferCurrency(parent, target); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // TransferLineCounterparts returns the row ID of the counterpart of each

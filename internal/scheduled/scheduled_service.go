@@ -145,6 +145,37 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 	return nil
 }
 
+// ensureOneCurrency refuses a schedule whose transfer, or one of whose transfer
+// lines, joins two accounts that keep different currencies, with a
+// *account.CurrencyMismatchError. Each post of it writes one amount in both
+// accounts, so the transfer owner and transaction.Service refuse the post; a
+// schedule that can never post is refused when it is saved. The schedule's
+// own account is the From side of the error. Nil-tolerant for fixtures
+// constructed without an accountRepo, like ensureNoClosedAccounts.
+func (s *Service) ensureOneCurrency(st *Transaction) error {
+	if s.accountRepo == nil {
+		return nil
+	}
+	targets := referencedAccountIDs(st)[1:]
+	if len(targets) == 0 {
+		return nil
+	}
+	source, err := s.accountRepo.GetByID(st.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to load account for currency check: %w", err)
+	}
+	for _, id := range targets {
+		target, err := s.accountRepo.GetByID(id)
+		if err != nil {
+			return fmt.Errorf("failed to load account for currency check: %w", err)
+		}
+		if err := account.CheckTransferCurrency(source, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Create validates and creates a new scheduled transaction. If st carries
 // child Splits, the schedule is multi-line: child rows are persisted and
 // validation enforces the signed-sum / mutually-exclusive-shape rules.
@@ -159,6 +190,9 @@ func (s *Service) Create(st *Transaction) error {
 		return err
 	}
 	if err := s.ensureNoClosedAccounts(st); err != nil {
+		return err
+	}
+	if err := s.ensureOneCurrency(st); err != nil {
 		return err
 	}
 	// Persist the parent and all child splits in one transaction: a mid-flow
@@ -194,6 +228,9 @@ func (s *Service) Update(st *Transaction) error {
 		return err
 	}
 	if err := s.validateTransferCategory(st); err != nil {
+		return err
+	}
+	if err := s.ensureOneCurrency(st); err != nil {
 		return err
 	}
 	// NextDate is the date of the next pending occurrence; it must never

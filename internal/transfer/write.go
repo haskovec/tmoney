@@ -73,7 +73,7 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 
 		// guardSpec checks the From leg's status as its last step; the To
 		// leg's status is checked here, after it.
-		from, to, err := b.guardSpec(spec)
+		from, to, err := b.guardSpec(spec, guardWrite)
 		if err != nil {
 			return err
 		}
@@ -354,6 +354,10 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 //
 // transaction.Service.RecreateTransferPair routes through Service.Create per leg
 // today and therefore skips pair validation entirely; this runs validatePair.
+//
+// It runs every check of Create but the currency check (guardRecreate): it
+// writes back a transfer that existed, and one saved between two currencies
+// before that check existed must come back as it was.
 func (s *Service) Recreate(before *Transfer) (*Result, error) {
 	transferID := before.TransferID
 	spec := Spec{
@@ -366,7 +370,7 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 		Status:        before.Status,
 	}.withDefaults()
 
-	from, to, err := s.guardSpec(spec)
+	from, to, err := s.guardSpec(spec, guardRecreate)
 	if err != nil {
 		return nil, err
 	}
@@ -421,13 +425,15 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 //  5. neither account is an investment one   -> *NotLinkableError
 //  6. neither account is closed              -> account.AccountClosedError
 //  7. the accounts differ                    -> *SameAccountError
-//  8. the amounts are not zero               -> *InvalidAmountError
-//  9. the amounts are equal and opposite     -> *UnmatchedAmountsError
+//  8. the accounts keep one currency         -> *account.CurrencyMismatchError
+//  9. the amounts are not zero               -> *InvalidAmountError
+//  10. the amounts are equal and opposite    -> *UnmatchedAmountsError
 //
 // Steps 1 to 6 check the From row, then the To row. Without them, a link
 // relinked a leg of another transfer and orphaned its partner, and made
 // transfers that no verb could change: void, split, frozen or lopsided pairs,
-// or pairs labeled with a system category.
+// or pairs labeled with a system category. Without step 8, -100 in a USD
+// account and +100 in a EUR account became one transfer at a rate of 1.
 //
 // It deliberately does NOT check the date or the status as Create does:
 // transferlink links rows that are already reconciled and rows dated before

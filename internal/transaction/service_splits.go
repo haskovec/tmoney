@@ -24,7 +24,7 @@ import (
 // single-line transaction in the target account with the inverted amount
 // and matching transfer_id.
 func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) error {
-	return s.createWithSplits(transaction, splits, nil)
+	return s.createWithSplits(transaction, splits, nil, true)
 }
 
 // RecreateWithSplits re-creates a deleted transaction and its splits, with the
@@ -34,14 +34,18 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 // names the counterpart still finds it. A line with no entry gets a new row.
 //
 // Unlike Create, it does not give an uncategorized row its payee's default
-// category: a redo must write the row as it was.
+// category: a redo must write the row as it was. For the same reason it does
+// not check the currency of a transfer line's target (ensureLineCurrencies): a
+// line saved between two currencies before that check existed comes back as
+// it was, or the undo of its delete stays on top of the undo stack.
 func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID) error {
-	return s.createWithSplits(transaction, splits, counterparts)
+	return s.createWithSplits(transaction, splits, counterparts, false)
 }
 
 // createWithSplits is CreateWithSplits; counterparts names the row IDs of
 // transfer-line counterparts by transfer_id, and nil mints them all.
-func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID) error {
+// checkCurrency runs ensureLineCurrencies; only a re-create leaves it out.
+func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]types.ID, checkCurrency bool) error {
 	if err := s.validateTransaction(transaction); err != nil {
 		return err
 	}
@@ -55,6 +59,12 @@ func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, co
 
 	if transaction.HasCategory() && len(splits) > 0 {
 		return &HasSplitsError{ID: transaction.ID.String()}
+	}
+
+	if checkCurrency {
+		if err := s.ensureLineCurrencies(transaction.AccountID, splits); err != nil {
+			return err
+		}
 	}
 
 	// Mint transfer_ids for transfer-lines so the split row and its paired
@@ -159,9 +169,9 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 	plan := planSplitReplacement(oldSplits, splits)
 
 	// Pre-flight every fallible counterpart operation before mutating anything,
-	// so a reconciled or unroutable counterpart fails cleanly with no partial
-	// write.
-	if err := s.preflightSplitReplacement(plan); err != nil {
+	// so a reconciled, unroutable or other-currency counterpart fails cleanly
+	// with no partial write.
+	if err := s.preflightSplitReplacement(txn.AccountID, plan); err != nil {
 		return err
 	}
 

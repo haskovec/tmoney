@@ -98,7 +98,11 @@ tmoney -f personal.tdb account balance
 
 ### Accounts
 - Multiple account types: checking, savings, credit card, investment, HSA, HSA investment, cash, loan, asset
-- Per-account currency setting (USD, EUR, GBP)
+- Per-account currency setting (USD, EUR, GBP). tmoney has no exchange
+  rates, so a transfer of any kind (cash, a split's transfer line, shares, or
+  a schedule of one) joins two accounts that keep one currency. An account's
+  currency cannot change while it has a transfer with an account in another
+  currency
 - Credit limit for credit card accounts
 - Interest rate (APR) for checking, savings, credit card, investment, HSA, HSA investment, and loan accounts
 - Investment and HSA investment accounts are lot-tracked by default (override with

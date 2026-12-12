@@ -24,7 +24,9 @@ type ShareTransferResult struct {
 // TransferShares transfers shares of a security between two investment accounts.
 // The source position is reduced and the destination position is increased with the same cost basis.
 // No cash movement occurs in either account.
-// Both accounts must be investment accounts and must be different.
+// Both accounts must be investment accounts, must be different, and must keep
+// one currency (*account.CurrencyMismatchError): the cost basis moves as one
+// amount.
 // For lot-tracking source accounts, lotAllocations specifies which lots to transfer from;
 // for other source accounts it must be empty.
 // For lot-tracking destination accounts, new lots are created preserving original purchase_date and cost_per_share.
@@ -58,13 +60,6 @@ func (s *Service) transferShares(
 		return nil, fmt.Errorf("shares must be positive, got %s", shares)
 	}
 
-	if err := s.healInOwnTx(sourceAccountID, securityID); err != nil {
-		return nil, err
-	}
-	if err := s.healInOwnTx(destAccountID, securityID); err != nil {
-		return nil, err
-	}
-
 	// Validate both accounts are investment accounts
 	srcAcct, err := s.getInvestmentAccount(sourceAccountID)
 	if err != nil {
@@ -87,6 +82,22 @@ func (s *Service) transferShares(
 	// Reject same account
 	if sourceAccountID == destAccountID {
 		return nil, fmt.Errorf("cannot transfer shares between the same account")
+	}
+
+	// The cost basis moves with the shares, as one amount in both accounts.
+	// Between two currencies that gave the destination a basis in the
+	// source's currency, at a rate of 1 that nobody gave.
+	if err := account.CheckTransferCurrency(srcAcct, dstAcct); err != nil {
+		return nil, err
+	}
+
+	// The heals commit on their own, so they run after the account checks: a
+	// refused transfer writes nothing.
+	if err := s.healInOwnTx(sourceAccountID, securityID); err != nil {
+		return nil, err
+	}
+	if err := s.healInOwnTx(destAccountID, securityID); err != nil {
+		return nil, err
 	}
 
 	// Determine cost basis based on source account type

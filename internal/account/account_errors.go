@@ -134,3 +134,41 @@ func (e *LedgerChangeError) Error() string {
 		e.AccountID, e.From, e.To, e.Rows, ledger,
 	)
 }
+
+// CurrencyMismatchError is returned when a transfer would join two accounts
+// that keep different currencies. A transfer writes one amount on both sides,
+// negated on one, so it is right only when both accounts keep one currency.
+// tmoney has no exchange rates and never adds money in different currencies:
+// 100 out of a USD account is not 100 into a JPY account.
+//
+// From and To are the two sides as the caller named them. Each holds the
+// account's name, or its ID when the caller had only that.
+type CurrencyMismatchError struct {
+	From, FromCurrency string
+	To, ToCurrency     string
+}
+
+func (e *CurrencyMismatchError) Error() string {
+	return fmt.Sprintf(
+		"cannot transfer between %s (%s) and %s (%s): a transfer needs both accounts in one currency",
+		e.From, e.FromCurrency, e.To, e.ToCurrency,
+	)
+}
+
+// CurrencyChangeError is returned by a change of an account's currency that
+// would leave a transfer, or a schedule of one, between two currencies.
+// Partner is an account that the transfer or the schedule joins to the
+// changed account, and PartnerCurrency is its currency.
+type CurrencyChangeError struct {
+	Account         string
+	From, To        string
+	Partner         string
+	PartnerCurrency string
+}
+
+func (e *CurrencyChangeError) Error() string {
+	return fmt.Sprintf(
+		"cannot change the currency of %s from %s to %s: it has transfers with %s (%s), which would then join two currencies",
+		e.Account, e.From, e.To, e.Partner, e.PartnerCurrency,
+	)
+}

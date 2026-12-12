@@ -143,8 +143,13 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 // preflightSplitReplacement verifies every counterpart mutation the plan
 // implies can succeed, so ReplaceSplits fails before it deletes any split row.
 // Counterparts that will be deleted or re-synced (amount or category change)
-// must not be reconciled; added transfer lines must target a routable account.
-func (s *Service) preflightSplitReplacement(plan splitReplacementPlan) error {
+// must not be reconciled; added transfer lines must target a routable account
+// that keeps the currency of the parent's account, parentAcctID.
+//
+// A retained line is not checked for currency: it is not a new transfer, and
+// one saved between two currencies before that check existed must not stop
+// an edit of the parent's other lines.
+func (s *Service) preflightSplitReplacement(parentAcctID types.ID, plan splitReplacementPlan) error {
 	for _, transferID := range plan.removedTransferIDs {
 		if err := s.ensureCounterpartNotReconciled(transferID); err != nil {
 			return err
@@ -160,5 +165,5 @@ func (s *Service) preflightSplitReplacement(plan splitReplacementPlan) error {
 			return err
 		}
 	}
-	return nil
+	return s.ensureLineCurrencies(parentAcctID, plan.addedSplits)
 }

@@ -82,11 +82,23 @@ func (s *Service) GetByName(name string) (*Account, error) {
 // LedgerChangeError while the ledger the account is leaving still holds rows
 // for it. Same-ledger changes (checking → savings, investment →
 // hsa_investment) pass through unchanged.
+//
+// A currency change is refused with a CurrencyChangeError while a transfer, or
+// a schedule of one, joins the account to an account in another currency
+// (Repository.CheckCurrencyChange): the transfer would then move one amount
+// between two currencies.
 func (s *Service) Update(account *Account) error {
 	if err := s.validateAccount(account); err != nil {
 		return err
 	}
-	if err := s.guardLedgerChange(account); err != nil {
+	before, err := s.repo.GetByID(account.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.guardLedgerChange(before, account); err != nil {
+		return err
+	}
+	if err := s.repo.CheckCurrencyChange(before, account.Currency); err != nil {
 		return err
 	}
 	return s.repo.Update(account)
@@ -94,11 +106,7 @@ func (s *Service) Update(account *Account) error {
 
 // guardLedgerChange compares the stored type's ledger with the requested one
 // and refuses when the departing ledger is not empty.
-func (s *Service) guardLedgerChange(account *Account) error {
-	before, err := s.repo.GetByID(account.ID)
-	if err != nil {
-		return err
-	}
+func (s *Service) guardLedgerChange(before, account *Account) error {
 	fromInv := before.Type.IsInvestmentType()
 	if fromInv == account.Type.IsInvestmentType() {
 		return nil

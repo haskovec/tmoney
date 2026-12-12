@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -86,6 +87,20 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 			}
 			result.Skipped = true
 			result.SkipReason = "references a closed account"
+		}
+
+		// Skip, for the same reason, a schedule that joins two currencies. The
+		// transfer owner refuses each post of it, and that refusal is not a
+		// skip, so it aborted the batch. Create and Update refuse such a
+		// schedule, but one saved before they did still exists.
+		if !result.Skipped {
+			if cerr := s.ensureOneCurrency(st); cerr != nil {
+				if _, ok := errors.AsType[*account.CurrencyMismatchError](cerr); !ok {
+					return nil, cerr
+				}
+				result.Skipped = true
+				result.SkipReason = "transfer between accounts in different currencies"
+			}
 		}
 
 		// Skip — again, don't error the batch — a transfer schedule carrying a

@@ -249,3 +249,66 @@ func isErr[T error](err error) bool {
 	_, ok := errors.AsType[T](err)
 	return ok
 }
+
+// newAccountIn is newAccount in the given currency.
+func (e *linkTestEnv) newAccountIn(t *testing.T, name string, typ account.Type, currency string) *account.Account {
+	t.Helper()
+	a := account.NewAccount(name, typ, currency, types.ZeroMoney, types.NewDate(2000, time.January, 1))
+	if err := e.accountRepo.Create(a); err != nil {
+		t.Fatalf("create account %q: %v", name, err)
+	}
+	return a
+}
+
+// TestFindUnlinked_OneCurrencyOnly pins that a candidate joins two accounts of
+// one currency (HIGH-05). -100 USD and +100 EUR sum to zero only as numbers:
+// they were a clean candidate, and the link made a transfer at a rate of 1.
+// The other-currency row is not a candidate at all, so it does not make the
+// same-currency pair ambiguous either. Codes that differ only in case are one
+// currency.
+func TestFindUnlinked_OneCurrencyOnly(t *testing.T) {
+	for _, partner := range []string{"USD", "usd", "EUR", "JPY"} {
+		t.Run("partner "+partner, func(t *testing.T) {
+			env := newLinkTestEnv(t)
+			other := env.newAccountIn(t, "Other", account.TypeSavings, partner)
+			out := env.newTxn(t, env.checking.ID, "-100.00", nil)
+			in := env.newTxn(t, other.ID, "100.00", nil)
+
+			res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+			if err != nil {
+				t.Fatalf("FindUnlinked: %v", err)
+			}
+			if len(res.Ambiguous) != 0 {
+				t.Errorf("ambiguous = %d, want 0", len(res.Ambiguous))
+			}
+			if !account.SameCurrency(env.checking, other) {
+				if len(res.Clean) != 0 {
+					t.Errorf("clean = %d, want 0: USD and %s are two currencies", len(res.Clean), partner)
+				}
+				return
+			}
+			if len(res.Clean) != 1 || res.Clean[0].From.ID != out.ID || res.Clean[0].To.ID != in.ID {
+				t.Fatalf("clean = %+v, want the one pair %s -> %s", res.Clean, out.ID, in.ID)
+			}
+		})
+	}
+
+	t.Run("other-currency row beside a same-currency pair", func(t *testing.T) {
+		env := newLinkTestEnv(t)
+		euro := env.newAccountIn(t, "Euro Savings", account.TypeSavings, "EUR")
+		out := env.newTxn(t, env.checking.ID, "-100.00", nil)
+		in := env.newTxn(t, env.savings.ID, "100.00", nil)
+		env.newTxn(t, euro.ID, "100.00", nil)
+
+		res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+		if err != nil {
+			t.Fatalf("FindUnlinked: %v", err)
+		}
+		if len(res.Ambiguous) != 0 {
+			t.Errorf("ambiguous = %d, want 0: the EUR row is no candidate", len(res.Ambiguous))
+		}
+		if len(res.Clean) != 1 || res.Clean[0].From.ID != out.ID || res.Clean[0].To.ID != in.ID {
+			t.Fatalf("clean = %+v, want the one USD pair", res.Clean)
+		}
+	})
+}

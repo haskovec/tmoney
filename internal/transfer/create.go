@@ -85,7 +85,7 @@ func (s *Service) Create(spec Spec) (*Result, error) {
 
 	// Guards and account loads run OUTSIDE the transaction: keep transactions
 	// short, per specs/design-withtx.md. Nothing here writes.
-	from, to, err := s.guardSpec(spec)
+	from, to, err := s.guardSpec(spec, guardWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func (s *Service) ReplaceWithTransfer(rowID types.ID, spec Spec) (*Result, error
 		return nil, &NotReplaceableError{RowID: rowID, Reason: "the transfer must include the account the row is in"}
 	}
 
-	from, to, err := s.guardSpec(spec)
+	from, to, err := s.guardSpec(spec, guardWrite)
 	if err != nil {
 		return nil, err
 	}

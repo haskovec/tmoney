@@ -2,7 +2,9 @@ package account
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -446,6 +448,65 @@ func (r *Repository) DeleteBlocker(id types.ID) (*dberrors.HasDependentsError, e
 		}
 	}
 	return nil, nil
+}
+
+// CheckCurrencyChange refuses a change of before's currency to currency that
+// would leave a transfer between two currencies, with a *CurrencyChangeError.
+// It returns nil when the currency does not change (case is ignored, as in
+// SameCurrency).
+//
+// A transfer partner is an account that a row or a schedule joins to before,
+// in either direction, on either ledger:
+//
+//   - a leg of a whole transfer, live or void (a void one can be restored);
+//   - a split's transfer line and the counterpart it made;
+//   - a scheduled transfer and a scheduled split's transfer line.
+//
+// Each such partner must keep the new currency, or the transfer moves one
+// amount between two currencies. The error names the first partner by name.
+func (r *Repository) CheckCurrencyChange(before *Account, currency string) error {
+	if strings.EqualFold(before.Currency, currency) {
+		return nil
+	}
+	query := `
+		WITH me AS (SELECT CAST(? AS UUID) AS id),
+		partners AS (
+			SELECT t.transfer_account_id AS id FROM transactions t, me WHERE t.account_id = me.id
+			UNION SELECT t.account_id FROM transactions t, me WHERE t.transfer_account_id = me.id
+			UNION SELECT i.transfer_account_id FROM investment_transactions i, me WHERE i.account_id = me.id
+			UNION SELECT i.account_id FROM investment_transactions i, me WHERE i.transfer_account_id = me.id
+			UNION SELECT s.transfer_account_id
+			      FROM transaction_splits s JOIN transactions t ON t.id = s.transaction_id, me
+			      WHERE t.account_id = me.id
+			UNION SELECT t.account_id
+			      FROM transaction_splits s JOIN transactions t ON t.id = s.transaction_id, me
+			      WHERE s.transfer_account_id = me.id
+			UNION SELECT st.transfer_account_id FROM scheduled_transactions st, me WHERE st.account_id = me.id
+			UNION SELECT st.account_id FROM scheduled_transactions st, me WHERE st.transfer_account_id = me.id
+			UNION SELECT si.transfer_account_id
+			      FROM scheduled_split_items si JOIN scheduled_transactions st ON st.id = si.scheduled_transaction_id, me
+			      WHERE st.account_id = me.id
+			UNION SELECT st.account_id
+			      FROM scheduled_split_items si JOIN scheduled_transactions st ON st.id = si.scheduled_transaction_id, me
+			      WHERE si.transfer_account_id = me.id
+		)
+		SELECT a.name, a.currency
+		FROM accounts a JOIN partners p ON a.id = p.id, me
+		WHERE a.id <> me.id AND UPPER(a.currency) <> UPPER(?)
+		ORDER BY a.name
+		LIMIT 1`
+	var name, partnerCurrency string
+	err := r.q().QueryRow(query, before.ID.String(), currency).Scan(&name, &partnerCurrency)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to check the transfer partners of account %s: %w", before.ID.String(), err)
+	}
+	return &CurrencyChangeError{
+		Account: before.Name, From: before.Currency, To: currency,
+		Partner: name, PartnerCurrency: partnerCurrency,
+	}
 }
 
 // CountLedgerRows returns how many rows the account owns in one ledger. With
