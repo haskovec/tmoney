@@ -3,6 +3,7 @@ package investment
 import (
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -370,6 +371,21 @@ func (s *EditService) UpdateTransferShares(
 		if err := s.core.ensureAccountOpen(id); err != nil {
 			return nil, err
 		}
+	}
+
+	// The new pair must join two accounts of one currency. transferShares
+	// checks that too, but only inside the edit's transaction, after the heals
+	// below have committed on their own: a refused edit wrote them.
+	srcAcct, err := s.core.getInvestmentAccount(sourceAccountID)
+	if err != nil {
+		return nil, err
+	}
+	dstAcct, err := s.core.getInvestmentAccount(destAccountID)
+	if err != nil {
+		return nil, err
+	}
+	if err := account.CheckTransferCurrency(srcAcct, dstAcct); err != nil {
+		return nil, err
 	}
 
 	// Heal every account/security pair the edit touches, old and new, each in

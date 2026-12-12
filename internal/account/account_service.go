@@ -88,6 +88,21 @@ func (s *Service) GetByName(name string) (*Account, error) {
 // (Repository.CheckCurrencyChange): the transfer would then move one amount
 // between two currencies.
 func (s *Service) Update(account *Account) error {
+	return s.update(account, true)
+}
+
+// Revert writes back an account as it was before an edit: the undo of Update.
+// It runs every check of Update but the currency check. In a file saved
+// before that check existed, a USD account can have a transfer with a EUR
+// account; a change of the USD side to EUR makes it right and is allowed,
+// and the undo of that change must write back what was there, or the undo
+// stays on top of the undo stack and stops every undo under it.
+func (s *Service) Revert(account *Account) error {
+	return s.update(account, false)
+}
+
+// update is Update; checkCurrency runs Repository.CheckCurrencyChange.
+func (s *Service) update(account *Account, checkCurrency bool) error {
 	if err := s.validateAccount(account); err != nil {
 		return err
 	}
@@ -98,8 +113,10 @@ func (s *Service) Update(account *Account) error {
 	if err := s.guardLedgerChange(before, account); err != nil {
 		return err
 	}
-	if err := s.repo.CheckCurrencyChange(before, account.Currency); err != nil {
-		return err
+	if checkCurrency {
+		if err := s.repo.CheckCurrencyChange(before, account.Currency); err != nil {
+			return err
+		}
 	}
 	return s.repo.Update(account)
 }

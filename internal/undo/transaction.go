@@ -281,7 +281,9 @@ func (c *EditTransactionWithSplitsCommand) Undo() error {
 	// Mirror the Execute ordering: restore the parent, then let ReplaceSplits
 	// reconcile the current (after) split set back to the original one,
 	// re-linking each restored transfer line to its counterpart — atomically.
-	return c.svc.UpdateWithSplits(c.before, c.beforeSplits)
+	// RevertWithSplits, not UpdateWithSplits: a line that the edit removed
+	// comes back without the currency check of a new line.
+	return c.svc.RevertWithSplits(c.before, c.beforeSplits)
 }
 
 func (c *EditTransactionWithSplitsCommand) Description() string {

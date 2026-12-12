@@ -160,13 +160,18 @@ func (s *Service) RestoreVoidedTransaction(id types.ID, amount types.Money, memo
 // row restore and the split restore commit together (or not at all); the two
 // bound calls join the single tx opened here. When splits is empty only the row
 // is restored (matching a void of a plain, split-free transaction).
+//
+// The void removed every split, so each transfer line comes back as an added
+// line. It is not checked for currency, for the reason RecreateWithSplits
+// gives: a line saved between two currencies before that check existed comes
+// back as it was, or the undo of the void stays on top of the undo stack.
 func (s *Service) RestoreVoidedTransactionWithSplits(id types.ID, amount types.Money, memo types.NullableString, status Status, splits []*Split) error {
 	return s.runInTx(func(b *Service) error {
 		if err := b.RestoreVoidedTransaction(id, amount, memo, status); err != nil {
 			return err
 		}
 		if len(splits) > 0 {
-			return b.ReplaceSplits(id, splits)
+			return b.replaceSplits(id, splits, false)
 		}
 		return nil
 	})

@@ -160,6 +160,15 @@ func tablesStateNoTimes(t *testing.T, database *db.DB) string {
 	return renderTables(t, database, "COLUMNS(lambda c: c NOT IN ('created_at', 'updated_at'))")
 }
 
+// tablesStateNoIDs is tablesStateNoTimes without the id column. The undo of a
+// void, and of an edit that drops a transfer line, makes the line's
+// counterpart again under a new row ID (an older behavior that HIGH-05 does
+// not change; see MED-15), so such an undo is compared on everything else.
+func tablesStateNoIDs(t *testing.T, database *db.DB) string {
+	t.Helper()
+	return renderTables(t, database, "COLUMNS(lambda c: c NOT IN ('id', 'created_at', 'updated_at'))")
+}
+
 func renderTables(t *testing.T, database *db.DB, columns string) string {
 	t.Helper()
 	var b strings.Builder
@@ -308,6 +317,22 @@ func TestTransferCurrency_EveryWritePath_Property(t *testing.T) {
 				sec := e.boughtShares(t, from)
 				return func() error {
 					_, err := e.svc.Investment.TransferShares(from.ID, to.ID, sec.ID, curDate, types.MustNewQuantity("4"), "", nil)
+					return err
+				}
+			}},
+		{"share transfer edited to another account", account.TypeInvestment, account.TypeInvestment,
+			func(t *testing.T, e *currencyEnv, from, to *account.Account) func() error {
+				// The first transfer goes to an account of from's currency; the
+				// edit moves it to to.
+				first := e.account(t, account.TypeInvestment, from.Currency)
+				sec := e.boughtShares(t, from)
+				res, err := e.svc.Investment.TransferShares(from.ID, first.ID, sec.ID, curDate, types.MustNewQuantity("4"), "", nil)
+				if err != nil {
+					t.Fatalf("setup: share transfer: %v", err)
+				}
+				return func() error {
+					_, err := e.svc.InvestmentEdit.UpdateTransferShares(res.SourceTransaction.ID,
+						from.ID, to.ID, curDate, sec.ID, types.MustNewQuantity("4"), "", nil)
 					return err
 				}
 			}},
@@ -564,46 +589,182 @@ func TestLegacyCrossCurrencyTransfer_Property(t *testing.T) {
 	}
 }
 
-// TestLegacyCrossCurrencySplitLine checks a split's transfer line between two
-// currencies that a file saved before HIGH-05 can hold. An edit of the
-// parent's other line keeps the old line, so it is allowed; a delete of the
-// parent is undone as it was.
-func TestLegacyCrossCurrencySplitLine(t *testing.T) {
+// TestLegacyCrossCurrencySplitLine_Property checks a split's transfer line
+// between two currencies that a file saved before HIGH-05 can hold, with a
+// bank and an investment target. An edit of the parent's other line keeps the
+// old line, so it is allowed. Each command that removes the line (a delete, a
+// void, an edit that drops the line) runs, and its undo writes the line back
+// as it was: the undo puts the line back as an added line, and a refused undo
+// stays on top of the undo stack and stops every undo under it. The redo then
+// runs again.
+func TestLegacyCrossCurrencySplitLine_Property(t *testing.T) {
+	commands := []struct {
+		name string
+		// newCounterpartID marks the undos that make the counterpart again
+		// under a new row ID (tablesStateNoIDs).
+		newCounterpartID bool
+		make             func(e *currencyEnv, parent *transaction.Transaction) undo.Command
+	}{
+		{"delete", false, func(e *currencyEnv, parent *transaction.Transaction) undo.Command {
+			return undo.NewDeleteTransactionCommand(e.svc.Transaction, parent.ID)
+		}},
+		{"void", true, func(e *currencyEnv, parent *transaction.Transaction) undo.Command {
+			return undo.NewVoidTransactionCommand(e.svc.Transaction, parent.ID)
+		}},
+		{"edit that drops the line", true, func(e *currencyEnv, parent *transaction.Transaction) undo.Command {
+			after := *parent
+			return undo.NewEditTransactionWithSplitsCommand(e.svc.Transaction, &after, []*transaction.Split{
+				transaction.NewSplit(parent.ID, e.groceries.ID, types.MustNewMoney("-100.00")),
+			})
+		}},
+	}
 	e := newCurrencyEnv(t)
 	for _, targetType := range []account.Type{account.TypeSavings, account.TypeInvestment} {
-		t.Run(string(targetType), func(t *testing.T) {
-			from := e.account(t, account.TypeChecking, "USD")
-			to := e.account(t, targetType, "USD")
-			parent, _ := e.splitParent(t, from, to)
-			e.forceCurrency(t, to, "EUR")
+		for _, cmd := range commands {
+			t.Run(string(targetType)+"/"+cmd.name, func(t *testing.T) {
+				from := e.account(t, account.TypeChecking, "USD")
+				to := e.account(t, targetType, "USD")
+				parent, _ := e.splitParent(t, from, to)
+				e.forceCurrency(t, to, "EUR")
 
-			// Re-send the set with a new memo on the categorized line; the
-			// transfer line keeps its transfer_id, so it is retained.
-			stored, err := e.svc.Transaction.GetSplits(parent.ID)
-			if err != nil {
-				t.Fatalf("GetSplits: %v", err)
+				// Re-send the set with a new memo on the categorized line; the
+				// transfer line keeps its transfer_id, so it is retained.
+				stored, err := e.svc.Transaction.GetSplits(parent.ID)
+				if err != nil {
+					t.Fatalf("GetSplits: %v", err)
+				}
+				for _, sp := range stored {
+					if !sp.TransferAccountID.Valid {
+						sp.SetMemo("weekly shop")
+					}
+				}
+				if err := e.svc.Transaction.ReplaceSplits(parent.ID, stored); err != nil {
+					t.Fatalf("ReplaceSplits with the old line kept: %v", err)
+				}
+				state := tablesStateNoTimes
+				if cmd.newCounterpartID {
+					state = tablesStateNoIDs
+				}
+				saved := state(t, e.db)
+
+				m := undo.NewManager()
+				if err := m.Execute(cmd.make(e, parent)); err != nil {
+					t.Fatalf("%s: %v", cmd.name, err)
+				}
+				if _, err := m.Undo(); err != nil {
+					t.Fatalf("undo of the %s: %v", cmd.name, err)
+				}
+				if after := state(t, e.db); after != saved {
+					t.Errorf("the undo did not write the row back as it was:%s", stateDiff(saved, after))
+				}
+				if _, err := m.Redo(); err != nil {
+					t.Errorf("redo of the %s: %v", cmd.name, err)
+				}
+			})
+		}
+	}
+}
+
+// TestLegacyCrossCurrencySchedule_Property checks a schedule between two
+// currencies that a file saved before HIGH-05 can hold, as a transfer and as
+// a split line. Each command that changes it (a delete, a skip, an edit that
+// moves it to an account of its own currency) runs, and its undo writes the
+// schedule back as it was; a refused undo stays on top of the undo stack.
+func TestLegacyCrossCurrencySchedule_Property(t *testing.T) {
+	commands := []struct {
+		name string
+		make func(e *currencyEnv, st *scheduled.Transaction, fixed *account.Account) undo.Command
+	}{
+		{"delete", func(e *currencyEnv, st *scheduled.Transaction, _ *account.Account) undo.Command {
+			return undo.NewDeleteScheduledTransactionCommand(e.svc.Scheduled, st.ID)
+		}},
+		{"skip", func(e *currencyEnv, st *scheduled.Transaction, _ *account.Account) undo.Command {
+			return undo.NewSkipScheduledTransactionCommand(e.svc.Scheduled, st.ID)
+		}},
+		{"edit to a USD account", func(e *currencyEnv, st *scheduled.Transaction, fixed *account.Account) undo.Command {
+			after := *st
+			after.Splits = st.Splits.Clone()
+			if after.IsTransfer() {
+				after.SetTransfer(fixed.ID)
 			}
-			for _, sp := range stored {
-				if !sp.TransferAccountID.Valid {
-					sp.SetMemo("weekly shop")
+			for _, sp := range after.Splits {
+				if sp.IsTransfer() {
+					sp.TransferAccountID = types.NullableID{ID: fixed.ID, Valid: true}
 				}
 			}
-			if err := e.svc.Transaction.ReplaceSplits(parent.ID, stored); err != nil {
-				t.Fatalf("ReplaceSplits with the old line kept: %v", err)
-			}
-			saved := tablesStateNoTimes(t, e.db)
+			return undo.NewEditScheduledTransactionCommand(e.svc.Scheduled, &after)
+		}},
+	}
+	e := newCurrencyEnv(t)
+	for _, shape := range []string{"transfer", "split line"} {
+		for _, cmd := range commands {
+			t.Run(shape+"/"+cmd.name, func(t *testing.T) {
+				from := e.account(t, account.TypeChecking, "USD")
+				to := e.account(t, account.TypeSavings, "USD")
+				fixed := e.account(t, account.TypeSavings, "USD")
+				st := transferSchedule(from, to)
+				if shape == "split line" {
+					st = e.lineSchedule(from, to)
+				}
+				if err := e.svc.Scheduled.Create(st); err != nil {
+					t.Fatalf("setup: schedule: %v", err)
+				}
+				e.forceCurrency(t, to, "EUR")
+				stored, err := e.svc.Scheduled.GetByID(st.ID)
+				if err != nil {
+					t.Fatalf("GetByID: %v", err)
+				}
+				saved := tablesStateNoTimes(t, e.db)
 
-			m := undo.NewManager()
-			if err := m.Execute(undo.NewDeleteTransactionCommand(e.svc.Transaction, parent.ID)); err != nil {
-				t.Fatalf("delete: %v", err)
-			}
-			if _, err := m.Undo(); err != nil {
-				t.Fatalf("undo of the delete: %v", err)
-			}
-			if after := tablesStateNoTimes(t, e.db); after != saved {
-				t.Errorf("the undo did not write the row back as it was:%s", stateDiff(saved, after))
-			}
-		})
+				m := undo.NewManager()
+				if err := m.Execute(cmd.make(e, stored, fixed)); err != nil {
+					t.Fatalf("%s: %v", cmd.name, err)
+				}
+				if _, err := m.Undo(); err != nil {
+					t.Fatalf("undo of the %s: %v", cmd.name, err)
+				}
+				if after := tablesStateNoTimes(t, e.db); after != saved {
+					t.Errorf("the undo did not write the schedule back as it was:%s", stateDiff(saved, after))
+				}
+			})
+		}
+	}
+}
+
+// TestLegacyCrossCurrencyAccountEdit checks the undo of a currency change that
+// makes a transfer saved between two currencies right. In a file saved before
+// HIGH-05, a USD account can have a transfer with a EUR account. A change of
+// the USD side to EUR is allowed; its undo writes back USD, and a refused undo
+// stays on top of the undo stack. The redo makes it right again.
+func TestLegacyCrossCurrencyAccountEdit(t *testing.T) {
+	e := newCurrencyEnv(t)
+	usd := e.account(t, account.TypeChecking, "USD")
+	eur := e.account(t, account.TypeSavings, "USD")
+	if _, err := e.svc.Transfer.Create(transfer.Spec{
+		FromAccountID: usd.ID, ToAccountID: eur.ID, Date: curDate, Amount: types.MustNewMoney("25.00"),
+	}); err != nil {
+		t.Fatalf("setup: transfer: %v", err)
+	}
+	e.forceCurrency(t, eur, "EUR")
+
+	after := *usd
+	after.Currency = "EUR"
+	m := undo.NewManager()
+	if err := m.Execute(undo.NewEditAccountCommand(e.svc.Account, &after)); err != nil {
+		t.Fatalf("change to EUR: %v", err)
+	}
+	if _, err := m.Undo(); err != nil {
+		t.Fatalf("undo of the change: %v", err)
+	}
+	got, err := e.svc.Account.GetByID(usd.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if got.Currency != "USD" {
+		t.Errorf("currency after the undo = %s, want USD", got.Currency)
+	}
+	if _, err := m.Redo(); err != nil {
+		t.Errorf("redo of the change: %v", err)
 	}
 }
 
