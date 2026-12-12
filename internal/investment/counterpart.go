@@ -11,7 +11,7 @@ import (
 // The investment side of a bank-to-investment transfer.
 //
 // internal/transaction owns the bank side and calls in through the
-// InvestmentCounterpartPort interface it declares itself; the four methods here
+// InvestmentCounterpartPort interface it declares itself; the five methods here
 // are what satisfy it.
 //
 // CounterpartService is the smallest possible extracted type, and deliberately
@@ -108,6 +108,19 @@ func (s *CounterpartService) FindCounterpart(q db.Queryer, transferID types.ID) 
 	}
 	row := rows[0]
 	return row.ID, row.IsReconciled(), true, nil
+}
+
+// ReadCounterpart returns the date and the memo of the investment row rowID,
+// read on q. A transfer line gives the row's other values, so an undo that
+// keeps these two can write back the row that a delete or a void removed.
+// The status is not returned: no verb changes the status of a transfer line's
+// counterpart, and a reconciled one refuses the write that would remove it.
+func (s *CounterpartService) ReadCounterpart(q db.Queryer, rowID types.ID) (types.Date, string, error) {
+	row, err := s.InTx(q).repo.GetByID(rowID)
+	if err != nil {
+		return types.Date{}, "", fmt.Errorf("failed to read investment-side counterpart: %w", err)
+	}
+	return row.Date, row.Memo.String, nil
 }
 
 // DeleteCounterpart removes the investment row identified by rowID, on q. The

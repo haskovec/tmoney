@@ -77,6 +77,14 @@ func (f *fakeInvCounterpart) FindCounterpart(_ db.Queryer, transferID types.ID) 
 	return types.ID{}, false, false, nil
 }
 
+func (f *fakeInvCounterpart) ReadCounterpart(_ db.Queryer, rowID types.ID) (types.Date, string, error) {
+	r, ok := f.rows[rowID]
+	if !ok {
+		return types.Date{}, "", fmt.Errorf("no investment counterpart %s", rowID)
+	}
+	return r.date, r.memo, nil
+}
+
 func (f *fakeInvCounterpart) DeleteCounterpart(_ db.Queryer, rowID types.ID) error {
 	if f.deleteErr != nil {
 		return f.deleteErr

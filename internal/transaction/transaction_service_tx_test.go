@@ -242,7 +242,7 @@ func TestRestoreVoidedTransactionWithSplits_HappyPath(t *testing.T) {
 		t.Fatalf("VoidTransaction() error = %v", err)
 	}
 
-	if err := svc.RestoreVoidedTransactionWithSplits(parent.ID, before.Amount, before.Memo, before.Status, beforeSplits); err != nil {
+	if err := svc.RestoreVoidedTransactionWithSplits(parent.ID, before.Amount, before.Memo, before.Status, beforeSplits, nil); err != nil {
 		t.Fatalf("RestoreVoidedTransactionWithSplits() error = %v", err)
 	}
 
