@@ -133,7 +133,7 @@ func NewServices(database *db.DB) *Services {
 	// transferlink decides what to link; the transfer owner performs the link,
 	// so there is one place that stamps a transfer_id and mutual
 	// transfer_account_ids.
-	transferLinkSvc := transferlink.NewService(txnRepo, transferSvc, splitRepo, accountRepo, database)
+	transferLinkSvc := transferlink.NewService(txnRepo, transferSvc, splitRepo, accountRepo, categoryRepo)
 	// Scheduled posting routes transfer occurrences through the transfer owner.
 	// Injected after construction because a direct scheduled → transfer import is
 	// an "import cycle not allowed in test" (see scheduled/transfer_port.go).

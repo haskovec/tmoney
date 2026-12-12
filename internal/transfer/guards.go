@@ -118,6 +118,88 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 	return transaction.ValidateTransferCategory(cat)
 }
 
+// guardLink runs every precondition for LinkExisting, in the order that
+// LinkExisting's comment gives, and returns the category that the pair is to
+// carry on both legs.
+func (s *Service) guardLink(fromRow, toRow *transaction.Transaction) (types.NullableID, error) {
+	for _, row := range []*transaction.Transaction{fromRow, toRow} {
+		if err := s.checkLinkableRow(row); err != nil {
+			return types.NullableID{}, err
+		}
+	}
+	if fromRow.AccountID == toRow.AccountID {
+		return types.NullableID{}, &SameAccountError{AccountID: fromRow.AccountID}
+	}
+	if fromRow.Amount.IsZero() {
+		return types.NullableID{}, &InvalidAmountError{Amount: fromRow.Amount}
+	}
+	if !fromRow.Amount.Neg().Equal(toRow.Amount) {
+		return types.NullableID{}, &UnmatchedAmountsError{FromAmount: fromRow.Amount, ToAmount: toRow.Amount}
+	}
+	return linkCategory(fromRow, toRow), nil
+}
+
+// checkLinkableRow refuses a row that cannot become one leg of a transfer.
+//
+// A row that already has a transfer_id is a leg of another transfer, or the
+// counterpart of a split's transfer line: a new transfer_id orphaned its old
+// partner, or left the parent's line pointing at nothing. A void row is a
+// record of a transaction that did not happen. A row with splits is not a
+// transfer leg: no verb of this package writes one, and a whole transfer has
+// no splits. A row with a system category (a Value Adjustment) is not half of
+// a transfer, and no transfer may carry that category. A regular row in an
+// investment account is not where that account's transfer legs live, and a
+// closed account is frozen.
+func (s *Service) checkLinkableRow(row *transaction.Transaction) error {
+	if row.TransferID.Valid || row.TransferAccountID.Valid {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonAlreadyTransfer}
+	}
+	if row.IsVoid() {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonVoid}
+	}
+	splits, err := s.splitRepo.CountByTransaction(row.ID)
+	if err != nil {
+		return fmt.Errorf("failed to count the splits of transaction %s: %w", row.ID.String(), err)
+	}
+	if splits > 0 {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonHasSplits}
+	}
+	// A linked pair is bank↔bank (the account check below refuses any other
+	// kind), so both legs can store a category, and this checks only that the
+	// category exists and is not a system one.
+	if err := s.guardCategory(KindRegToReg, row.CategoryID); err != nil {
+		return err
+	}
+	acct, err := s.accountRepo.GetByID(row.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to load the account of transaction %s: %w", row.ID.String(), err)
+	}
+	if acct.Type.IsInvestmentType() {
+		return &NotLinkableError{RowID: row.ID, Reason: reasonInvestmentAccount}
+	}
+	return checkOpen(acct)
+}
+
+// linkCategory gives the category that a linked pair carries on both legs: a
+// transfer carries one category. It is the outflow row's category when that
+// row has one, else the inflow row's, so a pair where one side was categorized
+// gets that category, and the outflow side wins when the two disagree. The
+// amounts are equal and opposite and not zero, so one row is the outflow.
+//
+// LinkExisting decides this from the rows as they are in its transaction. A
+// caller that decided it from an earlier read wrote its stale choice over a
+// row that was re-categorized after that read.
+func linkCategory(fromRow, toRow *transaction.Transaction) types.NullableID {
+	out, in := fromRow, toRow
+	if toRow.Amount.IsNegative() {
+		out, in = toRow, fromRow
+	}
+	if out.CategoryID.Valid {
+		return out.CategoryID
+	}
+	return in.CategoryID
+}
+
 // checkOpen refuses a write that touches a closed account. A closed account is
 // frozen: no new rows, edits, deletes, voids or status changes, the rule
 // transaction.Service enforces on every one of its own writes.

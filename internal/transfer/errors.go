@@ -195,6 +195,38 @@ func (e *VoidNotSupportedError) Error() string {
 	)
 }
 
+// NotLinkableError is returned when LinkExisting is handed a row that cannot
+// become one leg of a transfer. Reason says why in words a user can act on.
+type NotLinkableError struct {
+	RowID  types.ID
+	Reason string
+}
+
+func (e *NotLinkableError) Error() string {
+	return fmt.Sprintf("transaction %s cannot become one leg of a transfer: %s", e.RowID.String(), e.Reason)
+}
+
+// The reasons a NotLinkableError gives.
+const (
+	reasonAlreadyTransfer   = "it is already one leg of a transfer"
+	reasonVoid              = "it is void"
+	reasonHasSplits         = "it has splits"
+	reasonInvestmentAccount = "its account is an investment account, whose transfer legs live in the investment ledger"
+)
+
+// UnmatchedAmountsError is returned when LinkExisting is handed two rows whose
+// amounts are not equal and opposite. A transfer moves one amount out of one
+// account and into the other.
+type UnmatchedAmountsError struct {
+	FromAmount types.Money
+	ToAmount   types.Money
+}
+
+func (e *UnmatchedAmountsError) Error() string {
+	return fmt.Sprintf("amounts %s and %s are not equal and opposite, so they are not the two legs of one transfer",
+		e.FromAmount.String(), e.ToAmount.String())
+}
+
 // NotReplaceableError is returned when ReplaceWithTransfer is handed a row it
 // cannot turn into a transfer. Reason says why in words a user can act on.
 type NotReplaceableError struct {

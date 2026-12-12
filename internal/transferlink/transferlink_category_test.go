@@ -16,12 +16,15 @@ import (
 
 // linkTestEnv bundles the repositories a transferlink test needs.
 type linkTestEnv struct {
-	database *db.DB
-	svc      *Service
-	txnRepo  *transaction.Repository
-	catRepo  *category.Repository
-	checking *account.Account
-	savings  *account.Account
+	database    *db.DB
+	svc         *Service
+	linker      *transfer.Service
+	txnRepo     *transaction.Repository
+	splitRepo   *transaction.SplitRepository
+	catRepo     *category.Repository
+	accountRepo *account.Repository
+	checking    *account.Account
+	savings     *account.Account
 }
 
 func newLinkTestEnv(t *testing.T) *linkTestEnv {
@@ -35,7 +38,7 @@ func newLinkTestEnv(t *testing.T) *linkTestEnv {
 	// The transfer owner performs the link; transferlink decides what to link.
 	linker := transfer.NewService(txnRepo, investment.NewRepository(database),
 		splitRepo, accountRepo, catRepo, database)
-	svc := NewService(txnRepo, linker, splitRepo, accountRepo, database)
+	svc := NewService(txnRepo, linker, splitRepo, accountRepo, catRepo)
 
 	openDate := types.NewDate(2000, time.January, 1)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, openDate)
@@ -48,12 +51,15 @@ func newLinkTestEnv(t *testing.T) *linkTestEnv {
 	}
 
 	return &linkTestEnv{
-		database: database,
-		svc:      svc,
-		txnRepo:  txnRepo,
-		catRepo:  catRepo,
-		checking: checking,
-		savings:  savings,
+		database:    database,
+		svc:         svc,
+		linker:      linker,
+		txnRepo:     txnRepo,
+		splitRepo:   splitRepo,
+		catRepo:     catRepo,
+		accountRepo: accountRepo,
+		checking:    checking,
+		savings:     savings,
 	}
 }
 
@@ -190,16 +196,15 @@ func TestLinkOne_BothEmpty_NoCategory(t *testing.T) {
 	assertCategory(t, to, types.NullableID{}, "to")
 }
 
-func TestLinkOne_RollbackRestoresCategories(t *testing.T) {
-	// Force transferRepo.Update to fail (by deleting the From row before the
-	// link write) and assert linkOne restores both legs' original categories
-	// and clears the in-memory transfer link.
+// TestLink_MissingRow_LinksNothing deletes the From row of a candidate before
+// the link, and pins that Link reports the failure and leaves the To row
+// unlinked.
+func TestLink_MissingRow_LinksNothing(t *testing.T) {
 	env := newLinkTestEnv(t)
 	fromCat := env.newCategory(t, "Bills")
 	fromTxn := env.newTxn(t, env.checking.ID, "-100.00", fromCat)
 	toTxn := env.newTxn(t, env.savings.ID, "100.00", nil)
 
-	// Delete the persisted From row so the pair Update hits a missing row.
 	if err := env.txnRepo.Delete(fromTxn.ID); err != nil {
 		t.Fatalf("delete from row: %v", err)
 	}
@@ -210,15 +215,16 @@ func TestLinkOne_RollbackRestoresCategories(t *testing.T) {
 		FromAccount: env.checking.Name,
 		ToAccount:   env.savings.Name,
 	}
-	if err := env.svc.linkOne(c); err == nil {
-		t.Fatalf("expected linkOne to fail on a missing From row")
+	linked, errs := env.svc.Link([]*Candidate{c})
+	if linked != 0 || len(errs) != 1 {
+		t.Fatalf("Link = %d linked, errors %v; want 0 linked and 1 error", linked, errs)
 	}
-
-	// Categories restored to originals.
-	assertCategory(t, c.From, types.NullableID{ID: fromCat.ID, Valid: true}, "from after rollback")
-	assertCategory(t, c.To, types.NullableID{}, "to after rollback")
-	// Transfer link cleared on both in-memory structs.
-	if c.From.IsTransfer() || c.To.IsTransfer() {
-		t.Fatalf("transfer link should be rolled back: from=%v to=%v", c.From.IsTransfer(), c.To.IsTransfer())
+	to, err := env.txnRepo.GetByID(toTxn.ID)
+	if err != nil {
+		t.Fatalf("reload to: %v", err)
 	}
+	if to.IsTransfer() {
+		t.Fatalf("the to row was linked")
+	}
+	assertCategory(t, to, types.NullableID{}, "to after failure")
 }

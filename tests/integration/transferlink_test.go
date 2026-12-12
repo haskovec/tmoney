@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -37,7 +38,7 @@ func newLinkFixture(t *testing.T) (*linkFixture, func()) {
 
 	linker := transfer.NewService(txnRepo, investment.NewRepository(database),
 		splitRepo, accountRepo, category.NewRepository(database), database)
-	svc := transferlink.NewService(txnRepo, linker, splitRepo, accountRepo, database)
+	svc := transferlink.NewService(txnRepo, linker, splitRepo, accountRepo, category.NewRepository(database))
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("0"), types.NewDate(2024, 1, 1))
@@ -179,7 +180,7 @@ func TestTransferLink_SkipsAlreadyLinked(t *testing.T) {
 
 	// Pre-link them through the transfer owner, which is now the only thing that
 	// stamps a transfer_id and mutual transfer_account_ids.
-	if _, err := f.linker.LinkExisting(out.ID, in.ID, types.NullableID{}); err != nil {
+	if _, err := f.linker.LinkExisting(out.ID, in.ID); err != nil {
 		t.Fatalf("pre-link: %v", err)
 	}
 
@@ -257,9 +258,22 @@ func TestTransferLink_LinkInvalidCandidate(t *testing.T) {
 		t.Errorf("linked = %d, want 0 for invalid candidate", linked)
 	}
 	if len(errs) != 1 {
-		t.Errorf("errors = %d, want 1", len(errs))
+		t.Fatalf("errors = %d, want 1", len(errs))
+	}
+	// The transfer owner checks the rows as they are in the database.
+	if _, ok := errors.AsType[*transfer.UnmatchedAmountsError](errs[0]); !ok {
+		t.Errorf("error = %v, want *transfer.UnmatchedAmountsError", errs[0])
 	}
 	if out.IsTransfer() || mismatch.IsTransfer() {
 		t.Errorf("transactions should not be linked when validation fails")
+	}
+	for _, id := range []types.ID{out.ID, mismatch.ID} {
+		row, err := f.txnRepo.GetByID(id)
+		if err != nil {
+			t.Fatalf("reload %s: %v", id, err)
+		}
+		if row.TransferID.Valid {
+			t.Errorf("row %s was linked in the database", id)
+		}
 	}
 }

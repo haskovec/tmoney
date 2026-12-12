@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
-	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -54,11 +54,11 @@ type Result struct {
 
 // Service finds and links transfer candidates.
 type Service struct {
-	txnRepo     *transaction.Repository
-	linker      Linker
-	splitRepo   *transaction.SplitRepository
-	accountRepo *account.Repository
-	db          *db.DB
+	txnRepo      *transaction.Repository
+	linker       Linker
+	splitRepo    *transaction.SplitRepository
+	accountRepo  *account.Repository
+	categoryRepo *category.Repository
 }
 
 // Linker performs the actual pair write. It is satisfied by
@@ -66,12 +66,13 @@ type Service struct {
 // transfer owner performs the link, so there is one place that stamps a
 // transfer_id and mutual transfer_account_ids.
 //
-// Deliberately NOT the full guard preamble: transferlink links rows that are
-// already reconciled and rows dated before their account's opening date, and it
-// succeeds at both today. Routing through Create-style guards would be a silent
-// capability reduction dressed up as a refactor.
+// LinkExisting reads and checks both rows again inside its own transaction, so
+// a candidate that went stale after the scan (a row voided, split or linked
+// since) is refused, not written, and it decides the pair's category from the
+// rows as they are then. It still links rows that are already reconciled and
+// rows dated before their account's opening date.
 type Linker interface {
-	LinkExisting(fromRowID, toRowID types.ID, categoryID types.NullableID) (types.ID, error)
+	LinkExisting(fromRowID, toRowID types.ID) (types.ID, error)
 }
 
 // NewService wires up the transferlink service.
@@ -80,14 +81,14 @@ func NewService(
 	linker Linker,
 	splitRepo *transaction.SplitRepository,
 	accountRepo *account.Repository,
-	database *db.DB,
+	categoryRepo *category.Repository,
 ) *Service {
 	return &Service{
-		txnRepo:     txnRepo,
-		linker:      linker,
-		splitRepo:   splitRepo,
-		accountRepo: accountRepo,
-		db:          database,
+		txnRepo:      txnRepo,
+		linker:       linker,
+		splitRepo:    splitRepo,
+		accountRepo:  accountRepo,
+		categoryRepo: categoryRepo,
 	}
 }
 
@@ -113,10 +114,21 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 		acctByID[a.ID] = a
 	}
 
+	categories, err := s.categoryRepo.List()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list categories: %w", err)
+	}
+	systemCats := make(map[types.ID]bool)
+	for _, c := range categories {
+		if c.IsSystem {
+			systemCats[c.ID] = true
+		}
+	}
+
 	// Filter out transactions that aren't eligible for transfer linking.
 	eligible := make([]*transaction.Transaction, 0, len(allTxns))
 	for _, t := range allTxns {
-		ok, err := s.isEligible(t, acctByID)
+		ok, err := s.isEligible(t, acctByID, systemCats)
 		if err != nil {
 			return nil, err
 		}
@@ -183,10 +195,11 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 	return res, nil
 }
 
-// Link converts each candidate into a real transfer by setting matching
-// transfer IDs on both sides and writing them back via the underlying
-// transfer repository. Candidates with mismatched amounts or other
-// validation problems are skipped and reported in the returned errors.
+// Link converts each candidate into a real transfer through the Linker, which
+// checks both rows again as they are now. A candidate that the Linker refuses
+// is skipped and reported in the returned errors, and nothing of it is written.
+// The candidates' structs do not change: they keep the rows as the scan read
+// them, and no caller reads them after the link.
 func (s *Service) Link(candidates []*Candidate) (linked int, errs []error) {
 	for _, c := range candidates {
 		if err := s.linkOne(c); err != nil {
@@ -199,67 +212,31 @@ func (s *Service) Link(candidates []*Candidate) (linked int, errs []error) {
 	return linked, errs
 }
 
-// linkOne writes the transfer linkage for a single candidate. Both sides
-// of an existing pair already have IDs and persistence rows, so we just
-// stamp them with a shared transfer ID and call the transfer repo's
-// Update path (which validates and persists both rows).
+// linkOne links a single candidate through the Linker. The Linker reads both
+// rows again and decides the pair's one category from them (the outflow
+// side's, else the inflow side's), so nothing here reads the candidate's
+// rows, which are as the scan saw them.
 func (s *Service) linkOne(c *Candidate) error {
-	if c.From.IsTransfer() || c.To.IsTransfer() {
-		return fmt.Errorf("one or both transactions are already transfers")
-	}
-	if c.From.AccountID == c.To.AccountID {
-		return fmt.Errorf("from and to accounts must differ")
-	}
-	if !c.From.Amount.Add(c.To.Amount).IsZero() {
-		return fmt.Errorf("amounts do not net to zero")
-	}
-
-	// A transfer carries at most one shared category. Decide the single shared
-	// value before writing:
-	//   - exactly one leg categorized → mirror it onto the other;
-	//   - both categorized and different → the outflow (From) leg wins;
-	//   - both the same or both empty → leave them untouched (zero shared value).
-	// Capture the originals so the error rollback can restore them alongside the
-	// transfer fields (importing separately may have left the rows categorized).
-	origFromCat := c.From.CategoryID
-	origToCat := c.To.CategoryID
-	var shared types.NullableID
-	switch {
-	case c.From.HasCategory() && !c.To.HasCategory():
-		shared = c.From.CategoryID
-	case !c.From.HasCategory() && c.To.HasCategory():
-		shared = c.To.CategoryID
-	case c.From.HasCategory() && c.To.HasCategory() && c.From.CategoryID.ID != c.To.CategoryID.ID:
-		shared = c.From.CategoryID
-	}
-
-	// The transfer owner stamps the transfer_id and both transfer_account_ids
-	// and writes the shared category, atomically.
-	transferID, err := s.linker.LinkExisting(c.From.ID, c.To.ID, shared)
-	if err != nil {
-		// Leave the caller's in-memory structs untouched so a retry starts clean.
-		c.From.CategoryID = origFromCat
-		c.To.CategoryID = origToCat
-		return err
-	}
-
-	// Reflect the committed state onto the caller's structs.
-	c.From.SetTransfer(transferID, c.To.AccountID)
-	c.To.SetTransfer(transferID, c.From.AccountID)
-	if shared.Valid {
-		c.From.SetCategory(shared.ID)
-		c.To.SetCategory(shared.ID)
-	}
-	return nil
+	_, err := s.linker.LinkExisting(c.From.ID, c.To.ID)
+	return err
 }
 
 // isEligible decides whether a transaction can participate in transfer
 // linking. The filters mirror the constraints on real transfers:
 // non-void, no splits, not already a transfer, not in an investment
-// account (those go through the dedicated InvestmentService), and a
-// non-zero amount.
-func (s *Service) isEligible(t *transaction.Transaction, acctByID map[types.ID]*account.Account) (bool, error) {
-	if t.IsTransfer() || t.IsVoid() || t.Amount.IsZero() {
+// account (those go through the dedicated InvestmentService), a
+// non-zero amount, and no system category. A row with a system category
+// (a Value Adjustment in an asset account) is not half of a transfer, and
+// a transfer may not carry one, so the Linker would refuse it on every run.
+func (s *Service) isEligible(
+	t *transaction.Transaction,
+	acctByID map[types.ID]*account.Account,
+	systemCats map[types.ID]bool,
+) (bool, error) {
+	if t.TransferID.Valid || t.TransferAccountID.Valid || t.IsVoid() || t.Amount.IsZero() {
+		return false, nil
+	}
+	if t.CategoryID.Valid && systemCats[t.CategoryID.ID] {
 		return false, nil
 	}
 	a, ok := acctByID[t.AccountID]
