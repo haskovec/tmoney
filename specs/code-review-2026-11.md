@@ -111,6 +111,7 @@
 - [ ] **HIGH-07: `transaction.Service.Update` reverse-cascade is non-transactional and violates split/parent invariants**
   - **Files:** `internal/transaction/service_crud.go:51-137`
   - **Issue:** Updates `parentSplit` and `transaction` in separate autocommitted statements; doesn't check parent closed/void; allows setting `CategoryID` on a split transaction (double counting in reports); doesn't propagate date/account edits on a split parent to transfer-line counterparts.
+  - **Found while fixing HIGH-05:** an account change of a split parent, or of a transfer line's counterpart, also skips the currency rule (`account.CheckTransferCurrency`), so it can leave a line between two currencies. Refuse the account change of such a row, or check the currency when it moves.
 
 - [ ] **HIGH-08: Split-line counterparts bypass target `OpeningDate` and closed-account freeze; `ValidateTransferCategory` never enforced on splits; `AddSplit` broken for transfer lines**
   - **Files:** `internal/transaction/service_transfer_line.go:32-68, 159-339`, `internal/transaction/service_splits.go:21-131, 285-366`

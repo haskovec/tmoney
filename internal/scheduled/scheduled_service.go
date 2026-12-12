@@ -156,6 +156,8 @@ func (s *Service) ensureOneCurrency(st *Transaction) error {
 	if s.accountRepo == nil {
 		return nil
 	}
+	// referencedAccountIDs gives the schedule's own account first, then each
+	// account that a transfer or a transfer line of it goes to.
 	targets := referencedAccountIDs(st)[1:]
 	if len(targets) == 0 {
 		return nil
