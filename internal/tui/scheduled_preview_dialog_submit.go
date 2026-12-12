@@ -57,6 +57,7 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 	a.closeSchedulePreviewDialog()
 
 	undoManager := a.undoManager
+	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
 	return a, func() tea.Msg {
@@ -64,7 +65,9 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
 		cmd := undo.NewPostScheduledTransferCommand(
+			database,
 			svc.Scheduled,
+			svc.Transaction,
 			svc.Transfer,
 			templateID,
 			date,
@@ -222,6 +225,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 	a.closeSchedulePreviewDialog()
 
 	undoManager := a.undoManager
+	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
 	return a, func() tea.Msg {
@@ -242,6 +246,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 		}
 
 		cmd := undo.NewPostScheduledTransactionWithEditsCommand(
+			database,
 			svc.Scheduled,
 			svc.Transaction,
 			templateID,

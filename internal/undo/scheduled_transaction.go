@@ -1,6 +1,9 @@
 package undo
 
 import (
+	"errors"
+
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/transfer"
@@ -129,8 +132,11 @@ func (c *DeleteScheduledTransactionCommand) Description() string {
 // schedule from the post-time preview, using the edited date / amount and
 // applying the edited memo + status to both legs. PostWithDate creates a clean
 // linked transfer pair via the transaction service. Undo deletes the created
-// pair (deleting either leg cascades to its counterpart) and restores the
-// schedule to its previous state.
+// pair and restores the schedule to its previous state, and Redo writes back
+// the pair and the advanced schedule as Undo found them (see postBatch), so
+// each leg keeps its row ID and the pair its transfer_id. Redo used to post
+// again, which made a new pair: a command above this one on the stack that
+// named a leg (a status change) then failed.
 type PostScheduledTransferCommand struct {
 	svc *scheduled.Service
 	// transferSvc owns the posted transfer. Both the preview-override apply and
@@ -144,10 +150,9 @@ type PostScheduledTransferCommand struct {
 	memo        string
 	cleared     bool
 	category    types.NullableID
-	beforeST    *scheduled.Transaction
-	// postedTransferID is the transfer created by Execute, captured for Undo.
-	// Undo addresses the transfer, not a leg, so it works for every shape.
-	postedTransferID types.ID
+	// posted is the occurrence that the first Execute posted, as a batch of
+	// one schedule, and is empty before it. Undo and Redo go through it.
+	posted postBatch
 	// createdTxn is the posted regular-ledger leg, exposed for the register's
 	// cursor restore. It is nil for an inv↔inv occurrence, which has no
 	// regular-table row.
@@ -157,9 +162,13 @@ type PostScheduledTransferCommand struct {
 // NewPostScheduledTransferCommand creates a command that posts a transfer
 // schedule occurrence on the given date for the given (positive) amount.
 // category is the one-off category applied to both posted legs (an invalid
-// categoryID leaves the posted transfer uncategorized).
+// categoryID leaves the posted transfer uncategorized). database runs each
+// Undo and Redo in one transaction; txnSvc removes the posted row in the
+// undo of an occurrence that is not a transfer.
 func NewPostScheduledTransferCommand(
+	database *db.DB,
 	svc *scheduled.Service,
+	txnSvc *transaction.Service,
 	transferSvc *transfer.Service,
 	id types.ID,
 	date types.Date,
@@ -177,15 +186,24 @@ func NewPostScheduledTransferCommand(
 		memo:        memo,
 		cleared:     cleared,
 		category:    category,
+		posted: postBatch{
+			db:           database,
+			txnSvc:       txnSvc,
+			transferSvc:  transferSvc,
+			scheduledSvc: svc,
+		},
 	}
 }
 
 func (c *PostScheduledTransferCommand) Execute() error {
+	if len(c.posted.schedules) > 0 {
+		return c.posted.redo()
+	}
+
 	before, err := c.svc.GetByID(c.id)
 	if err != nil {
 		return err
 	}
-	c.beforeST = before
 
 	amount := c.amount
 	txn, transferID, err := c.svc.PostWithDateReturningTransfer(c.id, c.date, &amount)
@@ -198,13 +216,19 @@ func (c *PostScheduledTransferCommand) Execute() error {
 
 	// Take the transfer id from the POSTING PATH, never off a leg. Reading it
 	// off txn.TransferID is what used to break Undo for an inv↔inv occurrence:
-	// there is no regular-ledger leg to read, so postedTransferID stayed zero,
+	// there is no regular-ledger leg to read, so the transfer id stayed zero,
 	// Undo's guard skipped the delete, and the schedule was rewound anyway —
 	// leaving both posted legs in the ledger and re-posting them next time. The
 	// undo reported success throughout.
-	c.postedTransferID = transferID
-	if c.postedTransferID.IsNil() {
-		return nil // not a transfer occurrence; nothing to amend
+	if transferID.IsNil() {
+		// Not a transfer occurrence: nothing to amend, and Undo deletes the
+		// posted row.
+		var posts []postedOccurrence
+		if txn != nil {
+			posts = []postedOccurrence{{txnID: txn.ID}}
+		}
+		c.posted.schedules = []postedSchedule{{before: before, posts: posts}}
+		return nil
 	}
 
 	// Apply the preview's edited memo + status to both legs. PostWithDate posts
@@ -235,24 +259,22 @@ func (c *PostScheduledTransferCommand) Execute() error {
 	if txn != nil {
 		edit.CategoryID = c.category
 	}
-	_, err = c.transferSvc.Update(c.postedTransferID, edit)
-	return err
+	if _, err := c.transferSvc.Update(transferID, edit); err != nil {
+		return err
+	}
+	c.posted.schedules = []postedSchedule{{before: before, posts: []postedOccurrence{{transferID: transferID}}}}
+	return nil
 }
 
+// Undo deletes the posted pair by transfer_id, which removes BOTH legs
+// wherever they live, and rewinds the schedule, in one transaction. Deleting
+// the regular leg through transaction.Service is refused outright, and would
+// leave the counterpart behind even when it worked.
 func (c *PostScheduledTransferCommand) Undo() error {
-	// Deleting by transfer_id removes BOTH legs wherever they live. Deleting the
-	// regular leg through transaction.Service (what this did before) is now
-	// refused outright, and would have left the counterpart behind even when it
-	// worked.
-	if !c.postedTransferID.IsNil() {
-		if _, err := c.transferSvc.Delete(c.postedTransferID); err != nil {
-			return err
-		}
+	if len(c.posted.schedules) == 0 {
+		return errors.New("PostScheduledTransferCommand: cannot undo before Execute")
 	}
-	if c.beforeST != nil {
-		return c.svc.Revert(c.beforeST)
-	}
-	return nil
+	return c.posted.undo()
 }
 
 func (c *PostScheduledTransferCommand) Description() string {
@@ -274,25 +296,32 @@ func (c *PostScheduledTransferCommand) CreatedTransaction() *transaction.Transac
 // real transaction carrying the user's edits and advances the schedule).
 // Undo deletes the created transaction (plus any paired counterparts for
 // multi-line transfer-line splits) and restores the schedule to its
-// previous state.
+// previous state, and Redo writes back the rows and the advanced schedule as
+// Undo found them (see postBatch), each row under its own row ID. Redo used to
+// post again, which gave each transfer line a new counterpart: a command
+// above this one on the stack that named the counterpart (an edit) then
+// failed.
 //
 // The caller is responsible for assembling txn (and splits, for multi-
 // line) with the desired edits already applied — see
 // scheduled.Service.PostWithEdits.
 type PostScheduledTransactionWithEditsCommand struct {
 	svc        *scheduled.Service
-	txnSvc     *transaction.Service
 	id         types.ID
 	txn        *transaction.Transaction // parent to create (with user edits)
 	splits     []*transaction.Split     // nil for single-line; non-nil for multi-line
-	beforeST   *scheduled.Transaction   // schedule state before posting
 	createdTxn *transaction.Transaction // transaction created on Execute
+	// posted is the occurrence that the first Execute posted, as a batch of
+	// one schedule, and is empty before it. Undo and Redo go through it.
+	posted postBatch
 }
 
 // NewPostScheduledTransactionWithEditsCommand creates a command that posts
 // a scheduled transaction with per-instance overrides. txn and splits must
-// already carry any edits the user made in the preview dialog.
+// already carry any edits the user made in the preview dialog. database runs
+// each Undo and Redo in one transaction.
 func NewPostScheduledTransactionWithEditsCommand(
+	database *db.DB,
 	svc *scheduled.Service,
 	txnSvc *transaction.Service,
 	id types.ID,
@@ -301,38 +330,42 @@ func NewPostScheduledTransactionWithEditsCommand(
 ) *PostScheduledTransactionWithEditsCommand {
 	return &PostScheduledTransactionWithEditsCommand{
 		svc:    svc,
-		txnSvc: txnSvc,
 		id:     id,
 		txn:    txn,
 		splits: splits,
+		posted: postBatch{
+			db:           database,
+			txnSvc:       txnSvc,
+			scheduledSvc: svc,
+		},
 	}
 }
 
 func (c *PostScheduledTransactionWithEditsCommand) Execute() error {
+	if len(c.posted.schedules) > 0 {
+		return c.posted.redo()
+	}
+
 	before, err := c.svc.GetByID(c.id)
 	if err != nil {
 		return err
 	}
-	c.beforeST = before
-
 	txn, err := c.svc.PostWithEdits(c.id, c.txn, c.splits)
 	if err != nil {
 		return err
 	}
 	c.createdTxn = txn
+	c.posted.schedules = []postedSchedule{{before: before, posts: []postedOccurrence{{txnID: txn.ID}}}}
 	return nil
 }
 
+// Undo deletes the posted row (Delete removes its splits and the counterpart
+// of each transfer line too) and rewinds the schedule, in one transaction.
 func (c *PostScheduledTransactionWithEditsCommand) Undo() error {
-	// Delete the parent transaction. For multi-line transactions the
-	// transaction service's Delete cascades to paired counter-transactions
-	// (split-item transfer-lines).
-	if c.createdTxn != nil {
-		if err := c.txnSvc.Delete(c.createdTxn.ID); err != nil {
-			return err
-		}
+	if len(c.posted.schedules) == 0 {
+		return errors.New("PostScheduledTransactionWithEditsCommand: cannot undo before Execute")
 	}
-	return c.svc.Revert(c.beforeST)
+	return c.posted.undo()
 }
 
 func (c *PostScheduledTransactionWithEditsCommand) Description() string {
