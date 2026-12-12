@@ -3,9 +3,9 @@
 // account's QIF/OFX/CSV separately) into proper TMoney transfers.
 //
 // The matcher is a post-hoc heuristic: for each pair of distinct accounts
-// it looks for transactions where one side has amount = -X and the other
-// has amount = +X, posted within a configurable number of days of each
-// other. Pairs that are unique (each side matches only one candidate) are
+// that keep one currency it looks for transactions where one side has
+// amount = -X and the other has amount = +X, posted within a configurable
+// number of days of each other. Pairs that are unique (each side matches only one candidate) are
 // considered "clean" and can be linked automatically; everything else is
 // flagged as "ambiguous" so the user can resolve it by hand.
 package transferlink
@@ -138,8 +138,10 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 	}
 
 	// Build candidates: every (negative, positive) pair of eligible
-	// transactions across different accounts whose amounts sum to zero
-	// and whose dates are within the tolerance window.
+	// transactions across different accounts of one currency whose amounts
+	// sum to zero and whose dates are within the tolerance window. -100 USD
+	// and +100 EUR sum to zero only as numbers: they are not one transfer,
+	// and the Linker refuses them.
 	var candidates []*Candidate
 	for i, ti := range eligible {
 		if !ti.Amount.IsNegative() {
@@ -150,6 +152,9 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 				continue
 			}
 			if ti.AccountID == tj.AccountID {
+				continue
+			}
+			if !account.SameCurrency(acctByID[ti.AccountID], acctByID[tj.AccountID]) {
 				continue
 			}
 			if !ti.Amount.Add(tj.Amount).IsZero() {

@@ -69,7 +69,7 @@ func (c *EditAccountCommand) Execute() error {
 }
 
 func (c *EditAccountCommand) Undo() error {
-	return c.svc.Update(c.before)
+	return c.svc.Revert(c.before)
 }
 
 func (c *EditAccountCommand) Description() string {

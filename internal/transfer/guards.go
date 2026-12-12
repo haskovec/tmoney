@@ -36,17 +36,20 @@ func (s *Service) resolveAccounts(fromID, toID types.ID) (from, to *account.Acco
 //  2. from != to                   -> *SameAccountError
 //  3. both accounts exist          -> dberrors.NotFoundError (via resolveAccounts)
 //  4. neither account closed       -> account.AccountClosedError
-//  5. date >= both opening dates   -> account.ValidateTransactionDate's error
-//  6. category exists + non-system -> dberrors.NotFoundError /
+//  5. both accounts one currency   -> *account.CurrencyMismatchError
+//  6. date >= both opening dates   -> account.ValidateTransactionDate's error
+//  7. category exists + non-system -> dberrors.NotFoundError /
 //     *transaction.SystemCategoryTransferError
-//  7. category storable for Kind   -> *CategoryNotSupportedError
-//  8. status cleared or uncleared  -> *LegStatusError
+//  8. category storable for Kind   -> *CategoryNotSupportedError
+//  9. status cleared or uncleared  -> *LegStatusError
 //
-// Steps 6 and 7 are NEW ENFORCEMENT for the three investment paths:
+// Steps 7 and 8 are NEW ENFORCEMENT for the three investment paths:
 // internal/investment performs no category validation whatsoever, and its
 // comments explicitly delegate it to the caller. Inputs the investment paths
 // accept today are rejected here. That is the point.
-func (s *Service) guardSpec(spec Spec) (from, to *account.Account, err error) {
+//
+// Step 5 is left out for guardRecreate, and only there: see guardMode.
+func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Account, err error) {
 	if !spec.Amount.IsPositive() {
 		return nil, nil, &InvalidAmountError{Amount: spec.Amount}
 	}
@@ -61,6 +64,14 @@ func (s *Service) guardSpec(spec Spec) (from, to *account.Account, err error) {
 
 	if err := checkOpen(from, to); err != nil {
 		return nil, nil, err
+	}
+
+	// A transfer writes one amount on both legs. Between two currencies that
+	// moved 100 USD out and 100 JPY in, at a rate of 1 that nobody gave.
+	if mode != guardRecreate {
+		if err := account.CheckTransferCurrency(from, to); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	// Both legs are date-guarded against their OWN account's opening date. The
@@ -89,6 +100,22 @@ func (s *Service) guardSpec(spec Spec) (from, to *account.Account, err error) {
 
 	return from, to, nil
 }
+
+// guardMode tells guardSpec which kind of write it checks.
+type guardMode int
+
+const (
+	// guardWrite checks a transfer that a verb writes now: a new transfer, or
+	// an edit of one.
+	guardWrite guardMode = iota
+	// guardRecreate checks a transfer that Delete removed and Recreate (the
+	// undo of Delete) writes back as it was. It leaves out the currency step:
+	// a transfer saved between two currencies before that step existed can
+	// still be deleted, and the undo of that delete must write it back, or the
+	// undo stays on top of the stack and stops every undo under it. Every
+	// other step still applies.
+	guardRecreate
+)
 
 // guardCategory enforces both halves of the category rule: the category must
 // exist and be non-system, and the transfer's Kind must have somewhere to store
@@ -122,13 +149,19 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 // LinkExisting's comment gives, and returns the category that the pair is to
 // carry on both legs.
 func (s *Service) guardLink(fromRow, toRow *transaction.Transaction) (types.NullableID, error) {
-	for _, row := range []*transaction.Transaction{fromRow, toRow} {
-		if err := s.checkLinkableRow(row); err != nil {
-			return types.NullableID{}, err
-		}
+	fromAcct, err := s.checkLinkableRow(fromRow)
+	if err != nil {
+		return types.NullableID{}, err
+	}
+	toAcct, err := s.checkLinkableRow(toRow)
+	if err != nil {
+		return types.NullableID{}, err
 	}
 	if fromRow.AccountID == toRow.AccountID {
 		return types.NullableID{}, &SameAccountError{AccountID: fromRow.AccountID}
+	}
+	if err := account.CheckTransferCurrency(fromAcct, toAcct); err != nil {
+		return types.NullableID{}, err
 	}
 	if fromRow.Amount.IsZero() {
 		return types.NullableID{}, &InvalidAmountError{Amount: fromRow.Amount}
@@ -149,35 +182,39 @@ func (s *Service) guardLink(fromRow, toRow *transaction.Transaction) (types.Null
 // no splits. A row with a system category (a Value Adjustment) is not half of
 // a transfer, and no transfer may carry that category. A regular row in an
 // investment account is not where that account's transfer legs live, and a
-// closed account is frozen.
-func (s *Service) checkLinkableRow(row *transaction.Transaction) error {
+// closed account is frozen. It returns the row's account, so guardLink can
+// compare the two accounts' currencies.
+func (s *Service) checkLinkableRow(row *transaction.Transaction) (*account.Account, error) {
 	if row.TransferID.Valid || row.TransferAccountID.Valid {
-		return &NotLinkableError{RowID: row.ID, Reason: reasonAlreadyTransfer}
+		return nil, &NotLinkableError{RowID: row.ID, Reason: reasonAlreadyTransfer}
 	}
 	if row.IsVoid() {
-		return &NotLinkableError{RowID: row.ID, Reason: reasonVoid}
+		return nil, &NotLinkableError{RowID: row.ID, Reason: reasonVoid}
 	}
 	splits, err := s.splitRepo.CountByTransaction(row.ID)
 	if err != nil {
-		return fmt.Errorf("failed to count the splits of transaction %s: %w", row.ID.String(), err)
+		return nil, fmt.Errorf("failed to count the splits of transaction %s: %w", row.ID.String(), err)
 	}
 	if splits > 0 {
-		return &NotLinkableError{RowID: row.ID, Reason: reasonHasSplits}
+		return nil, &NotLinkableError{RowID: row.ID, Reason: reasonHasSplits}
 	}
 	// A linked pair is bank↔bank (the account check below refuses any other
 	// kind), so both legs can store a category, and this checks only that the
 	// category exists and is not a system one.
 	if err := s.guardCategory(KindRegToReg, row.CategoryID); err != nil {
-		return err
+		return nil, err
 	}
 	acct, err := s.accountRepo.GetByID(row.AccountID)
 	if err != nil {
-		return fmt.Errorf("failed to load the account of transaction %s: %w", row.ID.String(), err)
+		return nil, fmt.Errorf("failed to load the account of transaction %s: %w", row.ID.String(), err)
 	}
 	if acct.Type.IsInvestmentType() {
-		return &NotLinkableError{RowID: row.ID, Reason: reasonInvestmentAccount}
+		return nil, &NotLinkableError{RowID: row.ID, Reason: reasonInvestmentAccount}
 	}
-	return checkOpen(acct)
+	if err := checkOpen(acct); err != nil {
+		return nil, err
+	}
+	return acct, nil
 }
 
 // linkCategory gives the category that a linked pair carries on both legs: a

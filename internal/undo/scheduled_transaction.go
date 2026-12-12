@@ -73,7 +73,7 @@ func (c *EditScheduledTransactionCommand) Execute() error {
 }
 
 func (c *EditScheduledTransactionCommand) Undo() error {
-	return c.svc.Update(c.before)
+	return c.svc.Revert(c.before)
 }
 
 func (c *EditScheduledTransactionCommand) Description() string {
@@ -114,7 +114,7 @@ func (c *DeleteScheduledTransactionCommand) Execute() error {
 }
 
 func (c *DeleteScheduledTransactionCommand) Undo() error {
-	return c.svc.Create(c.before)
+	return c.svc.Recreate(c.before)
 }
 
 func (c *DeleteScheduledTransactionCommand) Description() string {
@@ -250,7 +250,7 @@ func (c *PostScheduledTransferCommand) Undo() error {
 		}
 	}
 	if c.beforeST != nil {
-		return c.svc.Update(c.beforeST)
+		return c.svc.Revert(c.beforeST)
 	}
 	return nil
 }
@@ -332,7 +332,7 @@ func (c *PostScheduledTransactionWithEditsCommand) Undo() error {
 			return err
 		}
 	}
-	return c.svc.Update(c.beforeST)
+	return c.svc.Revert(c.beforeST)
 }
 
 func (c *PostScheduledTransactionWithEditsCommand) Description() string {
@@ -380,7 +380,7 @@ func (c *SkipScheduledTransactionCommand) Execute() error {
 
 func (c *SkipScheduledTransactionCommand) Undo() error {
 	// Restore the scheduled transaction to its previous state
-	return c.svc.Update(c.beforeST)
+	return c.svc.Revert(c.beforeST)
 }
 
 func (c *SkipScheduledTransactionCommand) Description() string {

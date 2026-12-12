@@ -205,9 +205,11 @@ func (e *InvalidEditError) Error() string { return "invalid account edit: " + e.
 //
 // edited is the account as the caller wants it saved: the plan's target type
 // plus any other field the user changed in the same edit. Inside the
-// transaction the plan is made again and a stale plan is refused, edited is
-// validated, each investment row is rewritten as a register row and its
-// source deleted, and edited is written. A validation failure or a duplicate
+// transaction the plan is made again and a stale plan is refused, a currency
+// change that would leave a transfer between two currencies is refused
+// (account.CurrencyChangeError), edited is validated, each investment row is
+// rewritten as a register row and its source deleted, and edited is written.
+// A validation failure or a duplicate
 // name therefore rolls back the row move too. Lot tracking is cleared when
 // the target type is not an investment type. Transfer ids are preserved, so
 // the partner legs need no change.
@@ -235,6 +237,16 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 		}
 		if fresh.From != plan.From || fresh.Total != plan.Total || !sameCounts(fresh.RowsByType, plan.RowsByType) {
 			return &StalePlanError{AccountID: plan.AccountID}
+		}
+
+		// The edit can change the currency too; account.Service.Update
+		// refuses the same change.
+		before, err := b.accountRepo.GetByID(plan.AccountID)
+		if err != nil {
+			return fmt.Errorf("failed to load account %s: %w", plan.AccountID.String(), err)
+		}
+		if err := b.accountRepo.CheckCurrencyChange(before, edited.Currency); err != nil {
+			return err
 		}
 
 		if fresh.MovesRows() {

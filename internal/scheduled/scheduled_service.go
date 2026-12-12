@@ -145,10 +145,57 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 	return nil
 }
 
+// ensureOneCurrency refuses a schedule whose transfer, or one of whose transfer
+// lines, joins two accounts that keep different currencies, with a
+// *account.CurrencyMismatchError. Each post of it writes one amount in both
+// accounts, so the transfer owner and transaction.Service refuse the post; a
+// schedule that can never post is refused when it is saved. The schedule's
+// own account is the From side of the error. Nil-tolerant for fixtures
+// constructed without an accountRepo, like ensureNoClosedAccounts.
+func (s *Service) ensureOneCurrency(st *Transaction) error {
+	if s.accountRepo == nil {
+		return nil
+	}
+	// referencedAccountIDs gives the schedule's own account first, then each
+	// account that a transfer or a transfer line of it goes to.
+	targets := referencedAccountIDs(st)[1:]
+	if len(targets) == 0 {
+		return nil
+	}
+	source, err := s.accountRepo.GetByID(st.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to load account for currency check: %w", err)
+	}
+	for _, id := range targets {
+		target, err := s.accountRepo.GetByID(id)
+		if err != nil {
+			return fmt.Errorf("failed to load account for currency check: %w", err)
+		}
+		if err := account.CheckTransferCurrency(source, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Create validates and creates a new scheduled transaction. If st carries
 // child Splits, the schedule is multi-line: child rows are persisted and
 // validation enforces the signed-sum / mutually-exclusive-shape rules.
 func (s *Service) Create(st *Transaction) error {
+	return s.create(st, true)
+}
+
+// Recreate writes back a schedule that Delete removed: the undo of Delete. It
+// runs every check of Create but the currency check (ensureOneCurrency): a
+// schedule saved between two currencies before that check existed can still
+// be deleted, and the undo of that delete must write it back, or the undo
+// stays on top of the undo stack and stops every undo under it.
+func (s *Service) Recreate(st *Transaction) error {
+	return s.create(st, false)
+}
+
+// create is Create; checkCurrency runs ensureOneCurrency.
+func (s *Service) create(st *Transaction, checkCurrency bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
 	}
@@ -160,6 +207,11 @@ func (s *Service) Create(st *Transaction) error {
 	}
 	if err := s.ensureNoClosedAccounts(st); err != nil {
 		return err
+	}
+	if checkCurrency {
+		if err := s.ensureOneCurrency(st); err != nil {
+			return err
+		}
 	}
 	// Persist the parent and all child splits in one transaction: a mid-flow
 	// failure rolls the whole thing back, so a parent never lands without its
@@ -187,6 +239,20 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // carries Splits, the existing child rows are replaced (DELETE + INSERT) so
 // the persisted template matches st.Splits exactly.
 func (s *Service) Update(st *Transaction) error {
+	return s.update(st, true)
+}
+
+// Revert writes back a schedule as it was before a command changed it: the
+// undo of an edit, a skip or a post. It runs every check of Update but the
+// currency check, for the reason Recreate gives: a schedule saved between two
+// currencies before that check existed can be skipped, or edited to fix its
+// accounts, and the undo must write back what was there.
+func (s *Service) Revert(st *Transaction) error {
+	return s.update(st, false)
+}
+
+// update is Update; checkCurrency runs ensureOneCurrency.
+func (s *Service) update(st *Transaction, checkCurrency bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
 	}
@@ -195,6 +261,11 @@ func (s *Service) Update(st *Transaction) error {
 	}
 	if err := s.validateTransferCategory(st); err != nil {
 		return err
+	}
+	if checkCurrency {
+		if err := s.ensureOneCurrency(st); err != nil {
+			return err
+		}
 	}
 	// NextDate is the date of the next pending occurrence; it must never
 	// precede StartDate. When the user shifts StartDate forward past the

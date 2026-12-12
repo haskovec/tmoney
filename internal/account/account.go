@@ -221,6 +221,27 @@ func (a *Account) ValidateTransactionDate(d types.Date) error {
 	return nil
 }
 
+// SameCurrency reports whether a and b keep the same currency. The codes are
+// compared without regard to case: validation accepts "usd", and the front
+// ends store "USD".
+func SameCurrency(a, b *Account) bool {
+	return strings.EqualFold(a.Currency, b.Currency)
+}
+
+// CheckTransferCurrency refuses a transfer between from and to when they keep
+// different currencies, with a *CurrencyMismatchError. It is the one currency
+// rule for every kind of transfer: a whole transfer, a split's transfer line,
+// a link of two rows, a share transfer, and a schedule of any of them.
+func CheckTransferCurrency(from, to *Account) error {
+	if SameCurrency(from, to) {
+		return nil
+	}
+	return &CurrencyMismatchError{
+		From: from.Name, FromCurrency: from.Currency,
+		To: to.Name, ToCurrency: to.Currency,
+	}
+}
+
 // Validate validates the account and returns any validation errors.
 func (a *Account) Validate() types.ValidationErrors {
 	v := types.NewValidator()

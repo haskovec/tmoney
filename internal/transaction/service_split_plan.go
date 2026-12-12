@@ -144,6 +144,8 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 // implies can succeed, so ReplaceSplits fails before it deletes any split row.
 // Counterparts that will be deleted or re-synced (amount or category change)
 // must not be reconciled; added transfer lines must target a routable account.
+// The currency of the added lines is checked by replaceSplits, which knows
+// whether the replacement is a new edit or an undo.
 func (s *Service) preflightSplitReplacement(plan splitReplacementPlan) error {
 	for _, transferID := range plan.removedTransferIDs {
 		if err := s.ensureCounterpartNotReconciled(transferID); err != nil {
