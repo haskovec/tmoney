@@ -74,9 +74,9 @@ type autoPostedOccurrence struct {
 	transfer *transfer.Transfer
 	txn      *transaction.Transaction
 	splits   []*transaction.Split
-	// counterparts is the row ID of each transfer line's counterpart, by the
-	// line's transfer_id.
-	counterparts map[types.ID]types.ID
+	// counterparts is each transfer line's counterpart as Undo found it, by
+	// the line's transfer_id.
+	counterparts map[types.ID]transaction.LineCounterpart
 }
 
 // NewAutoPostCommand creates a command representing an already-completed

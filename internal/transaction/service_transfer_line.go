@@ -37,6 +37,30 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 	return s.splitRepo.ListLineParentsByTarget(accountID)
 }
 
+// LineCounterpart is the counterpart of a split's transfer line as it was
+// before a write removed it. TransferLineCounterparts reads it, and an undo
+// that writes the line back (RecreateWithSplits, RevertWithSplits,
+// RestoreVoidedTransactionWithSplits) gives it back, so that the counterpart
+// comes back as it was: under its own row ID, so that another command on the
+// undo or redo stack that names the row still finds it, and with the values
+// that a user can change on it (a bank counterpart's memo, payee, status,
+// date), or that stay when the parent's date changes (its date). The zero
+// value is no counterpart: the line gets a new one.
+type LineCounterpart struct {
+	// Bank is the counterpart on the transactions table, every column of it.
+	Bank *Transaction
+	// Investment is the counterpart on investment_transactions.
+	Investment *InvestmentCounterpart
+}
+
+// InvestmentCounterpart is what the transfer line does not give of an
+// investment-side counterpart: its row ID, date and memo.
+type InvestmentCounterpart struct {
+	ID   types.ID
+	Date types.Date
+	Memo string
+}
+
 // createTransferLineCounterpart mints the paired counter-transaction for
 // a transfer-line split. If the target account is investment-type, the
 // row is created on the investment_transactions table via the configured
@@ -51,14 +75,16 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 // The split must already carry a valid TransferID (CreateWithSplits and
 // planSplitReplacement mint it before calling here).
 //
-// rowID is the ID of the new row; zero mints one. RecreateWithSplits passes the
-// ID of the counterpart that a delete removed, so the re-created row is the
-// same row.
+// saved is the counterpart that a write removed, and the zero value mints a
+// new row on the parent's date. An undo passes the counterpart it kept, so the
+// row comes back as it was. The line still gives the account, the amount and
+// the link: they are the same unless the row is wrong, and then the pair still
+// balances.
 func (s *Service) createTransferLineCounterpart(
 	parentAcctID types.ID,
 	parentDate types.Date,
 	split *Split,
-	rowID types.ID,
+	saved LineCounterpart,
 ) error {
 	targetAcctID := split.TransferAccountID.ID
 	counterAmount := split.Amount.Neg()
@@ -73,23 +99,32 @@ func (s *Service) createTransferLineCounterpart(
 	}
 
 	if isInv {
+		date, memo, rowID := parentDate, "", types.NilID
+		if inv := saved.Investment; inv != nil {
+			date, memo, rowID = inv.Date, inv.Memo, inv.ID
+		}
 		if _, err := s.investmentCounterpart.CreateCounterpart(
 			s.q(),
-			targetAcctID, parentAcctID, parentDate, counterAmount, "", transferID, rowID,
+			targetAcctID, parentAcctID, date, counterAmount, memo, transferID, rowID,
 		); err != nil {
 			return fmt.Errorf("failed to create investment-side paired transfer transaction: %w", err)
 		}
 		return nil
 	}
 
-	paired := NewTransaction(targetAcctID, parentDate, counterAmount)
-	if !rowID.IsNil() {
-		paired.ID = rowID
+	var paired *Transaction
+	if saved.Bank != nil {
+		row := *saved.Bank
+		paired = &row
+		paired.AccountID = targetAcctID
+		paired.Amount = counterAmount
+	} else {
+		paired = NewTransaction(targetAcctID, parentDate, counterAmount)
+		if !split.CategoryID.IsNil() {
+			paired.SetCategory(split.CategoryID)
+		}
 	}
 	paired.SetTransfer(transferID, parentAcctID)
-	if !split.CategoryID.IsNil() {
-		paired.SetCategory(split.CategoryID)
-	}
 	if err := s.txnRepo.Create(paired); err != nil {
 		return fmt.Errorf("failed to create paired transfer transaction: %w", err)
 	}
@@ -169,15 +204,15 @@ func (s *Service) ensureLineCurrencies(parentAcctID types.ID, splits []*Split) e
 	return nil
 }
 
-// TransferLineCounterparts returns the row ID of the counterpart of each
-// transfer line in splits, keyed by the line's transfer_id. The counterpart can
-// be in either ledger. A line whose counterpart is missing has no entry.
+// TransferLineCounterparts returns the counterpart of each transfer line in
+// splits as it is now, keyed by the line's transfer_id. The counterpart can be
+// in either ledger. A line whose counterpart is missing has no entry.
 //
-// An undo that deletes a split transaction keeps the result, and its redo
-// passes it to RecreateWithSplits, so that a later command that names a
-// counterpart row still finds it.
-func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]types.ID, error) {
-	ids := make(map[types.ID]types.ID)
+// A command that removes split lines (a delete, a void, an edit) keeps the
+// result before it writes, and the write that puts the lines back gets it, so
+// that each counterpart comes back as it was (see LineCounterpart).
+func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]LineCounterpart, error) {
+	saved := make(map[types.ID]LineCounterpart)
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
 			continue
@@ -188,7 +223,7 @@ func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]types.
 			return nil, err
 		}
 		if paired != nil {
-			ids[transferID] = paired.ID
+			saved[transferID] = LineCounterpart{Bank: paired}
 			continue
 		}
 		if s.investmentCounterpart == nil {
@@ -198,11 +233,16 @@ func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]types.
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			ids[transferID] = rowID
+		if !found {
+			continue
 		}
+		date, memo, err := s.investmentCounterpart.ReadCounterpart(s.q(), rowID)
+		if err != nil {
+			return nil, err
+		}
+		saved[transferID] = LineCounterpart{Investment: &InvestmentCounterpart{ID: rowID, Date: date, Memo: memo}}
 	}
-	return ids, nil
+	return saved, nil
 }
 
 // findPairedByTransferID returns the paired single-line counter-transaction

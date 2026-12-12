@@ -64,6 +64,12 @@ type InvestmentCounterpartPort interface {
 	// may be on the regular table, or none was ever minted).
 	FindCounterpart(q db.Queryer, transferID types.ID) (rowID types.ID, reconciled bool, found bool, err error)
 
+	// ReadCounterpart returns the date and the memo of the investment row
+	// rowID, read on q: the values of the row that its transfer line does not
+	// give. An undo keeps them, so that the row it writes back is the row that
+	// was removed.
+	ReadCounterpart(q db.Queryer, rowID types.ID) (date types.Date, memo string, err error)
+
 	// DeleteCounterpart removes the investment row by ID.
 	DeleteCounterpart(q db.Queryer, rowID types.ID) error
 
