@@ -138,7 +138,7 @@ func TestPostScheduledTransferCommand_UndoInvestmentToInvestment(t *testing.T) {
 	}
 
 	cmd := undo.NewPostScheduledTransferCommand(
-		env.scheduledSvc, env.transferSvc, st.ID, types.Today(),
+		env.database, env.scheduledSvc, env.txnSvc, env.transferSvc, st.ID, types.Today(),
 		types.MustNewMoney("500.00"), "one-off memo", false, types.NullableID{},
 	)
 	if err := cmd.Execute(); err != nil {
