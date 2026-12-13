@@ -188,6 +188,78 @@ func TestEditSplitDate_RefusedCounterpart(t *testing.T) {
 	}
 }
 
+// TestUndo_WritesBackDateBeforeOpening covers a point from the review of
+// HIGH-07. account.Service.Update can move an account's opening date past the
+// rows that the account holds. An undo then wrote back a row's own date, and
+// the opening-date check refused it: the undo stayed on top of the undo stack
+// and stopped every undo under it. Now an undo does not check a date that it
+// writes back against the opening date, for the parent and for the
+// counterparts in either ledger, for each verb that changes a split and its
+// counterparts: a date edit (Update and UpdateWithSplits), a delete and a
+// void. The redo writes dates after the opening date, and it still runs.
+func TestUndo_WritesBackDateBeforeOpening(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  func(t *testing.T, x splitDateFixture) undo.Command
+	}{
+		{
+			name: "date edit",
+			cmd: func(t *testing.T, x splitDateFixture) undo.Command {
+				after, err := x.env.txnSvc.GetByID(x.parent.ID)
+				if err != nil {
+					t.Fatalf("GetByID: %v", err)
+				}
+				after.Date = x.day.AddDays(2)
+				return undo.NewEditTransactionCommand(x.env.txnSvc, after)
+			},
+		},
+		{
+			name: "date edit with splits",
+			cmd: func(t *testing.T, x splitDateFixture) undo.Command {
+				return x.edit(t, x.day.AddDays(2))
+			},
+		},
+		{
+			name: "delete",
+			cmd: func(_ *testing.T, x splitDateFixture) undo.Command {
+				return undo.NewDeleteTransactionCommand(x.env.txnSvc, x.parent.ID)
+			},
+		},
+		{
+			name: "void",
+			cmd: func(_ *testing.T, x splitDateFixture) undo.Command {
+				return undo.NewVoidTransactionCommand(x.env.txnSvc, x.parent.ID)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			x := newSplitDateFixture(t)
+			before := ledgerTables(t, x.env.database)
+			mgr := undo.NewManager()
+			if err := mgr.Execute(tt.cmd(t, x)); err != nil {
+				t.Fatalf("Execute(%s) error = %v", tt.name, err)
+			}
+			after := ledgerTables(t, x.env.database)
+
+			// The parent's account and both counterparts' accounts now open
+			// after the rows' first date.
+			for _, acct := range []types.ID{x.f.checking, x.f.savings, x.f.brokerage} {
+				setOpeningDate(t, x.env.accountRepo, acct, x.day.AddDays(1))
+			}
+
+			if _, err := mgr.Undo(); err != nil {
+				t.Fatalf("Undo() of the %s error = %v", tt.name, err)
+			}
+			assertLedgerTables(t, x.env.database, before, "undo of the "+tt.name)
+			if _, err := mgr.Redo(); err != nil {
+				t.Fatalf("Redo() of the %s error = %v", tt.name, err)
+			}
+			assertLedgerTables(t, x.env.database, after, "redo of the "+tt.name)
+		})
+	}
+}
+
 func isErr[E error](err error) bool {
 	var target E
 	return errors.As(err, &target)

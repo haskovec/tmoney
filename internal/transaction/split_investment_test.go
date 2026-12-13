@@ -107,7 +107,7 @@ func (f *fakeInvCounterpart) UpdateCounterpartAmount(_ db.Queryer, rowID types.I
 	return nil
 }
 
-func (f *fakeInvCounterpart) UpdateCounterpartDate(_ db.Queryer, rowID types.ID, date types.Date) error {
+func (f *fakeInvCounterpart) UpdateCounterpartDate(_ db.Queryer, rowID types.ID, date types.Date, _ bool) error {
 	if f.updateErr != nil {
 		return f.updateErr
 	}

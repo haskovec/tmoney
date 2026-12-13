@@ -49,7 +49,8 @@ type InvestmentCounterpartPort interface {
 	// leaving); the caller provides the shared transferID. status is the row's
 	// status, and "" gives a new row's status. rowID is the ID of the new row,
 	// and zero mints one. An undo passes the status and the ID of the row that
-	// it writes back. Returns the new row's ID.
+	// it writes back, and then the date is not checked against the account's
+	// opening date (see validateRestored). Returns the new row's ID.
 	CreateCounterpart(
 		q db.Queryer,
 		invAcctID, otherAcctID types.ID,
@@ -79,10 +80,11 @@ type InvestmentCounterpartPort interface {
 	UpdateCounterpartAmount(q db.Queryer, rowID types.ID, newAmount types.Money) error
 
 	// UpdateCounterpartDate moves the investment row to date: the parent of
-	// its transfer line moved to that date, or an undo writes back the row's
-	// own date. It refuses a row in a closed account, or a date before the
-	// account's opening date. The caller refuses a reconciled row first.
-	UpdateCounterpartDate(q db.Queryer, rowID types.ID, date types.Date) error
+	// its transfer line moved to that date, or, with restore, an undo writes
+	// back the row's own date. It refuses a row in a closed account, or,
+	// without restore, a date before the account's opening date (see
+	// validateRestored). The caller refuses a reconciled row first.
+	UpdateCounterpartDate(q db.Queryer, rowID types.ID, date types.Date, restore bool) error
 }
 
 // Service provides business logic for transaction operations.

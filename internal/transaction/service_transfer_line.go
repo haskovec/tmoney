@@ -336,7 +336,10 @@ func (s *Service) mirrorToPairedCounterpart(transferID types.ID, newAmount types
 // account.AccountClosedError, and a date before its account's opening date
 // with account.DateBeforeOpeningError. The caller's transaction then writes
 // nothing.
-func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID types.ID) (types.Date, bool)) error {
+//
+// restore is an undo that writes back each counterpart's own date: that date
+// is not checked against the account's opening date (see validateRestored).
+func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID types.ID) (types.Date, bool), restore bool) error {
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
 			continue
@@ -345,7 +348,7 @@ func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID
 		if !ok {
 			continue
 		}
-		if err := s.redateLineCounterpart(split.TransferID.ID, date); err != nil {
+		if err := s.redateLineCounterpart(split.TransferID.ID, date, restore); err != nil {
 			return err
 		}
 	}
@@ -364,7 +367,7 @@ func keptDates(counterparts map[types.ID]LineCounterpart, parentDate types.Date)
 
 // redateLineCounterpart moves the counterpart linked to transferID, in either
 // ledger, to date. See redateLineCounterparts.
-func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date) error {
+func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date, restore bool) error {
 	paired, err := s.findPairedByTransferID(transferID)
 	if err != nil {
 		return err
@@ -383,7 +386,11 @@ func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date) er
 			return err
 		}
 		paired.Date = date
-		if err := s.validateTransaction(paired); err != nil {
+		validate := s.validateTransaction
+		if restore {
+			validate = validateRestored
+		}
+		if err := validate(paired); err != nil {
 			return err
 		}
 		if err := s.txnRepo.Update(paired); err != nil {
@@ -408,7 +415,7 @@ func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date) er
 	if reconciled {
 		return &IsReconciledError{ID: rowID.String()}
 	}
-	if err := s.investmentCounterpart.UpdateCounterpartDate(s.q(), rowID, date); err != nil {
+	if err := s.investmentCounterpart.UpdateCounterpartDate(s.q(), rowID, date, restore); err != nil {
 		return fmt.Errorf("failed to move the investment-side counterpart of a transfer line: %w", err)
 	}
 	return nil

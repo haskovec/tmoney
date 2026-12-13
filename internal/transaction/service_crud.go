@@ -63,7 +63,7 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // after the new date refuses the edit (see redateLineCounterparts).
 func (s *Service) Update(transaction *Transaction) error {
 	return s.runInTx(func(b *Service) error {
-		existing, splits, err := b.updateRow(transaction, true)
+		existing, splits, err := b.updateRow(transaction, rowEdit)
 		if err != nil {
 			return err
 		}
@@ -72,7 +72,7 @@ func (s *Service) Update(transaction *Transaction) error {
 		}
 		return b.redateLineCounterparts(splits, func(types.ID) (types.Date, bool) {
 			return transaction.Date, true
-		})
+		}, false)
 	})
 }
 
@@ -85,26 +85,45 @@ func (s *Service) Update(transaction *Transaction) error {
 // existed must come back as it was, or the undo stays on top of the undo
 // stack. The counterpart of each transfer line gets back its date from
 // counterparts, not the row's date: a date edit of the row moved it, and it
-// can have had a date of its own.
+// can have had a date of its own. For the same reason, no date that it writes
+// back, the row's or a counterpart's, is checked against its account's
+// opening date (see validateRestored).
 func (s *Service) Revert(transaction *Transaction, counterparts map[types.ID]LineCounterpart) error {
 	return s.runInTx(func(b *Service) error {
-		_, splits, err := b.updateRow(transaction, false)
+		_, splits, err := b.updateRow(transaction, rowRestore)
 		if err != nil {
 			return err
 		}
-		return b.redateLineCounterparts(splits, keptDates(counterparts, transaction.Date))
+		return b.redateLineCounterparts(splits, keptDates(counterparts, transaction.Date), true)
 	})
 }
 
+// rowWrite names the write whose checks updateRow runs.
+type rowWrite int
+
+const (
+	// rowEdit is Update: every check.
+	rowEdit rowWrite = iota
+	// rowEditWithSplits is UpdateWithSplits. It does not check the category
+	// and the amount of a split parent against its current splits:
+	// updateWithSplits checks them against the new splits that it writes in
+	// the same transaction.
+	rowEditWithSplits
+	// rowRestore is Revert and RevertWithSplits, which write back a row as it
+	// was. It does not check the category and the amount of a split parent,
+	// or the row's date against its account's opening date (validateRestored).
+	rowRestore
+)
+
 // updateRow checks the row of Update and writes it, on a bound service. It
-// returns the row as it was and its splits.
-//
-// checkSplits checks the category and the amount of a split parent against
-// its splits. updateWithSplits leaves it out, because it checks them against
-// the new splits that it writes in the same transaction, and so does Revert,
-// which writes back a row as it was.
-func (s *Service) updateRow(transaction *Transaction, checkSplits bool) (*Transaction, []*Split, error) {
-	if err := s.validateTransaction(transaction); err != nil {
+// returns the row as it was and its splits. write names the checks that it
+// runs.
+func (s *Service) updateRow(transaction *Transaction, write rowWrite) (*Transaction, []*Split, error) {
+	validate := s.validateTransaction
+	if write == rowRestore {
+		validate = validateRestored
+	}
+	if err := validate(transaction); err != nil {
 		return nil, nil, err
 	}
 
@@ -175,7 +194,7 @@ func (s *Service) updateRow(transaction *Transaction, checkSplits bool) (*Transa
 		return nil, nil, fmt.Errorf("failed to list splits: %w", err)
 	}
 	if len(splits) > 0 {
-		if err := s.checkSplitParentEdit(existing, transaction, splits, moved, checkSplits); err != nil {
+		if err := s.checkSplitParentEdit(existing, transaction, splits, moved, write == rowEdit); err != nil {
 			return nil, nil, err
 		}
 	}
