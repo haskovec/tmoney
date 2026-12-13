@@ -72,11 +72,13 @@ type InvestmentCounterpartPort interface {
 	// the row that was removed.
 	ReadCounterpart(q db.Queryer, rowID types.ID) (date types.Date, memo, status string, err error)
 
-	// DeleteCounterpart removes the investment row by ID.
+	// DeleteCounterpart removes the investment row by ID. It refuses a row in
+	// a closed account.
 	DeleteCounterpart(q db.Queryer, rowID types.ID) error
 
 	// UpdateCounterpartAmount mirrors a transfer-line amount edit onto the
-	// investment row. newAmount is in the destination frame.
+	// investment row. newAmount is in the destination frame. It refuses a row
+	// in a closed account.
 	UpdateCounterpartAmount(q db.Queryer, rowID types.ID, newAmount types.Money) error
 
 	// UpdateCounterpartDate moves the investment row to date: the parent of

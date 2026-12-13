@@ -181,8 +181,8 @@ func TestPlanSplitReplacement_TransferIDs(t *testing.T) {
 			t.Errorf("line to C got %s, line to B got %s; want the ids of the counterparts on those targets (%s, %s)",
 				news[0].TransferID.ID, news[1].TransferID.ID, y, x)
 		}
-		if len(plan.removedTransferIDs) != 0 || len(plan.addedSplits) != 0 {
-			t.Errorf("plan removes %v and adds %d lines, want neither", plan.removedTransferIDs, len(plan.addedSplits))
+		if len(plan.removedLines) != 0 || len(plan.addedSplits) != 0 {
+			t.Errorf("plan removes %d lines and adds %d, want neither", len(plan.removedLines), len(plan.addedSplits))
 		}
 		if len(plan.retainedChanged) != 2 {
 			t.Errorf("plan re-syncs %d counterparts, want 2 (each target's amount changed)", len(plan.retainedChanged))
@@ -194,8 +194,8 @@ func TestPlanSplitReplacement_TransferIDs(t *testing.T) {
 		news := []*Split{planLine(c, someID(x), "-10.00")}
 		plan := planSplitReplacement(olds, news)
 
-		if len(plan.removedTransferIDs) != 1 || plan.removedTransferIDs[0] != x {
-			t.Errorf("removed %v, want [%s]", plan.removedTransferIDs, x)
+		if len(plan.removedLines) != 1 || plan.removedLines[0] != olds[0] {
+			t.Errorf("removed %v, want the old line with transfer_id %s", plan.removedLines, x)
 		}
 		if len(plan.addedSplits) != 1 || plan.addedSplits[0] != news[0] {
 			t.Fatalf("added %v, want the moved line", plan.addedSplits)

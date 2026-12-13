@@ -12,7 +12,7 @@ import (
 )
 
 // Validation for a scheduled transaction and its split lines, including the rule
-// that a transfer line may not carry a category.
+// that a transfer, or a transfer line, may not carry a system category.
 
 // validateScheduledTransaction validates a scheduled transaction and returns any validation errors.
 func (s *Service) validateScheduledTransaction(st *Transaction) error {
@@ -35,14 +35,41 @@ func (s *Service) validateTransferCategory(st *Transaction) error {
 	if !st.IsTransfer() || !st.HasCategory() || s.db == nil {
 		return nil
 	}
+	return s.checkTransferCategory(st.CategoryID.ID)
+}
+
+// validateTransferLineCategories checks that no transfer line of a multi-line
+// schedule carries a system category (Transfer, Value Adjustment). A post of
+// the schedule goes through transaction.Service.CreateWithSplits, which
+// refuses such a line, so the schedule could never post. Nil-tolerant like
+// validateTransferCategory.
+func (s *Service) validateTransferLineCategories(st *Transaction) error {
+	if s.db == nil {
+		return nil
+	}
+	for _, split := range st.Splits {
+		if !split.TransferAccountID.Valid || !split.CategoryID.Valid {
+			continue
+		}
+		if err := s.checkTransferCategory(split.CategoryID.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkTransferCategory refuses category id as the label of a transfer with a
+// *transaction.SystemCategoryTransferError when it is a system category, and
+// with a *dberrors.NotFoundError when it does not exist.
+func (s *Service) checkTransferCategory(id types.ID) error {
 	var name string
 	var isSystem bool
 	err := s.q().QueryRow(
 		`SELECT name, system_category FROM categories WHERE CAST(id AS VARCHAR) = ?`,
-		st.CategoryID.ID.String(),
+		id.String(),
 	).Scan(&name, &isSystem)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &dberrors.NotFoundError{Entity: "category", ID: st.CategoryID.ID.String()}
+		return &dberrors.NotFoundError{Entity: "category", ID: id.String()}
 	}
 	if err != nil {
 		return fmt.Errorf("failed to check transfer category: %w", err)

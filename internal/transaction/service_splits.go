@@ -23,6 +23,13 @@ import (
 // fresh TransferID, stores it on the split-item, and creates a paired
 // single-line transaction in the target account with the inverted amount
 // and matching transfer_id.
+//
+// A leg of a transfer gets no splits (IsTransferError): its other side moves
+// its whole amount, and the parent of a split is never itself a transfer (see
+// Delete). A transfer line follows the rules of a transfer: its target is
+// open, its counterpart is not dated before the target's opening date, the
+// target keeps the parent account's currency, and its category, if any, is
+// not a system category (SystemCategoryTransferError).
 func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) error {
 	return s.createWithSplits(transaction, splits, nil, false)
 }
@@ -39,15 +46,16 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 // line saved between two currencies before that check existed comes back as
 // it was, or the undo of its delete stays on top of the undo stack. Nor does
 // it check the row's date, or a counterpart's, against its account's opening
-// date (see validateRestored).
+// date (see validateRestored), or the category of a transfer line against the
+// transfer-category rule.
 func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
 	return s.createWithSplits(transaction, splits, counterparts, true)
 }
 
 // createWithSplits is CreateWithSplits; counterparts gives the transfer-line
 // counterparts to write back, by transfer_id, and nil mints them all. restore
-// is RecreateWithSplits: it does not run ensureLineCurrencies, and it checks
-// the row with validateRestored.
+// is RecreateWithSplits: it does not run ensureLineCurrencies or
+// ensureTransferLineCategories, and it checks the row with validateRestored.
 func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
 	validate := s.validateTransaction
 	if restore {
@@ -68,8 +76,15 @@ func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, co
 		return &HasSplitsError{ID: transaction.ID.String()}
 	}
 
+	if transaction.IsTransfer() && len(splits) > 0 {
+		return &IsTransferError{ID: transaction.ID.String()}
+	}
+
 	if !restore {
 		if err := s.ensureLineCurrencies(transaction.AccountID, splits); err != nil {
+			return err
+		}
+		if err := s.ensureTransferLineCategories(splits); err != nil {
 			return err
 		}
 	}
@@ -143,6 +158,15 @@ func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 //
 // A row with a category gets no splits (HasSplitsError): the lines carry the
 // categories, and a category on the row counts its amount twice in a report.
+// A leg of a transfer, or the counterpart of a split's transfer line, gets no
+// splits either (IsTransferError, SplitLineCounterpartError; see
+// CreateWithSplits).
+//
+// A counterpart that the replacement deletes or changes is a row of its target
+// account, so it must be open to that write: not reconciled, not in a closed
+// account, and, for a change, not void (see guardCounterpartWrite). A line
+// that the replacement adds, or a kept line whose category changes, follows
+// the rules of a new transfer line (see CreateWithSplits).
 func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 	return s.replaceSplits(transactionID, splits, nil, false)
 }
@@ -152,9 +176,9 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 // LineCounterpart); nil mints them all.
 //
 // restore is an undo that writes back the split set as it was (a void's or an
-// edit's). It does not run two checks, for the reason RecreateWithSplits
-// gives: the category check of the row, and ensureLineCurrencies on the added
-// lines.
+// edit's). It does not run three checks, for the reason RecreateWithSplits
+// gives: the category check of the row, and ensureLineCurrencies and
+// ensureTransferLineCategories on the lines.
 func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
 	// Get the transaction
 	txn, err := s.txnRepo.GetByID(transactionID)
@@ -174,6 +198,10 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 
 	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
 		return err
+	}
+
+	if txn.IsTransfer() && len(splits) > 0 {
+		return s.transferRowError(txn)
 	}
 
 	if !restore && txn.HasCategory() && len(splits) > 0 {
@@ -206,6 +234,17 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 		if err := s.ensureLineCurrencies(txn.AccountID, plan.addedSplits); err != nil {
 			return err
 		}
+		if err := s.ensureTransferLineCategories(plan.addedSplits); err != nil {
+			return err
+		}
+		for _, change := range plan.retainedChanged {
+			if !change.categoryChanged || !change.newCategory.Valid {
+				continue
+			}
+			if err := s.ensureTransferCategory(change.newCategory.ID); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Execute the whole plan — delete removed counterparts, re-sync retained
@@ -214,13 +253,13 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 	// the original splits and counterparts survive intact.
 	return s.runInTx(func(b *Service) error {
 		// Reconcile counterparts of removed and retained-changed transfer lines.
-		for _, transferID := range plan.removedTransferIDs {
-			if err := b.deletePairedCounterTransaction(transferID); err != nil {
+		for _, line := range plan.removedLines {
+			if err := b.deletePairedCounterTransaction(line.TransferID.ID, line.TransferAccountID.ID); err != nil {
 				return err
 			}
 		}
 		for _, change := range plan.retainedChanged {
-			if err := b.mirrorToPairedCounterpart(change.transferID, change.newAmount.Neg(), change.newCategory, change.amountChanged); err != nil {
+			if err := b.mirrorToPairedCounterpart(change); err != nil {
 				return err
 			}
 		}

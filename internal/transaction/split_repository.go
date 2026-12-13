@@ -2,8 +2,10 @@ package transaction
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/dbutil"
@@ -88,6 +90,24 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 		return &dberrors.NotFoundError{Entity: "category", ID: split.CategoryID.String()}
 	}
 	return nil
+}
+
+// lineCategory returns the name of category id and whether it is a system
+// category: what ValidateTransferCategory needs to judge it as the label of a
+// transfer line. A missing category gives a *dberrors.NotFoundError.
+func (r *SplitRepository) lineCategory(id types.ID) (*category.Category, error) {
+	c := &category.Category{ID: id}
+	err := r.q().QueryRow(
+		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
+		id.String(),
+	).Scan(&c.Name, &c.IsSystem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the category of a transfer line: %w", err)
+	}
+	return c, nil
 }
 
 // Create inserts a new split into the database.

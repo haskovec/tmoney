@@ -12,7 +12,11 @@ import (
 // A split line pointing at another account mints a paired counter-transaction in
 // that account. This file owns the whole contract: creating the counterpart,
 // routing it to the bank or investment ledger, mirroring later edits onto it,
-// refusing the verbs it must not accept, and cascade-deleting it.
+// refusing the verbs it must not accept, and cascade-deleting it. Every write
+// of a counterpart is a write of a row of its own account, so it follows that
+// account's rules: a new row is not dated before the account opened, and a
+// closed account, a reconciled row or a void row refuses the write (see
+// guardCounterpartWrite).
 //
 // It is also the only cluster with a private dependency of its own —
 // investmentCounterpart, used by these methods and nothing else in the package.
@@ -100,7 +104,14 @@ type InvestmentCounterpart struct {
 // new row on the parent's date. An undo passes the counterpart it kept, so the
 // row comes back as it was. The line still gives the account, the amount and
 // the link: they are the same unless the row is wrong, and then the pair still
-// balances.
+// balances. A void bank counterpart keeps its zero amount: a void of one row
+// before CRIT-10 made it, and the line's amount on a void row is a void row
+// that moves money.
+//
+// The counterpart is a row of the target account, so a new one must not be
+// dated before that account opened (account.DateBeforeOpeningError), on the
+// bank side as on the investment side (CreateCounterpart). A row that an undo
+// writes back is not checked against the opening date (see validateRestored).
 func (s *Service) createTransferLineCounterpart(
 	parentAcctID types.ID,
 	parentDate types.Date,
@@ -137,11 +148,15 @@ func (s *Service) createTransferLineCounterpart(
 	}
 
 	var paired *Transaction
+	validate := s.validateTransaction
 	if saved.Bank != nil {
 		row := *saved.Bank
 		paired = &row
 		paired.AccountID = targetAcctID
-		paired.Amount = counterAmount
+		if !paired.IsVoid() {
+			paired.Amount = counterAmount
+		}
+		validate = validateRestored
 	} else {
 		paired = NewTransaction(targetAcctID, parentDate, counterAmount)
 		if !split.CategoryID.IsNil() {
@@ -149,6 +164,9 @@ func (s *Service) createTransferLineCounterpart(
 		}
 	}
 	paired.SetTransfer(transferID, parentAcctID)
+	if err := validate(paired); err != nil {
+		return err
+	}
 	if err := s.txnRepo.Create(paired); err != nil {
 		return fmt.Errorf("failed to create paired transfer transaction: %w", err)
 	}
@@ -228,6 +246,33 @@ func (s *Service) ensureLineCurrencies(parentAcctID types.ID, splits []*Split) e
 	return nil
 }
 
+// ensureTransferLineCategories refuses a transfer line among splits whose
+// category is a system category (Transfer, Value Adjustment), with a
+// *SystemCategoryTransferError: a transfer line is a transfer, and
+// ValidateTransferCategory is the rule of every transfer. A line without a
+// category, and a categorized line that moves no money, are not checked.
+func (s *Service) ensureTransferLineCategories(splits []*Split) error {
+	for _, split := range splits {
+		if !split.TransferAccountID.Valid || split.CategoryID.IsNil() {
+			continue
+		}
+		if err := s.ensureTransferCategory(split.CategoryID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureTransferCategory refuses the category id as the label of a transfer
+// line when it is a system category (see ensureTransferLineCategories).
+func (s *Service) ensureTransferCategory(id types.ID) error {
+	cat, err := s.splitRepo.lineCategory(id)
+	if err != nil {
+		return err
+	}
+	return ValidateTransferCategory(cat)
+}
+
 // TransferLineCounterparts returns the counterpart of each transfer line in
 // splits as it is now, keyed by the line's transfer_id. The counterpart can be
 // in either ledger. A line whose counterpart is missing has no entry.
@@ -284,46 +329,99 @@ func (s *Service) findPairedByTransferID(transferID types.ID) (*Transaction, err
 	return matches[0], nil
 }
 
-// mirrorToPairedCounterpart syncs the paired counter-transaction of a retained
-// transfer line to the line's current amount and category. A regular-side
-// counterpart mirrors both amount and category. An investment-side counterpart
-// has no category column, so only its amount is mirrored — and only when the
-// amount actually changed: a category-only change is a no-op there and must not
-// touch (or be blocked by) the investment row. A reconciled counterpart that
-// would be written blocks the sync with IsReconciledError.
+// counterpartWrite is what a write of a split does to the counterpart of one
+// of its transfer lines (see guardCounterpartWrite).
+type counterpartWrite int
+
+const (
+	// deleteCounterpart removes the counterpart with its line: a delete or a
+	// void of the parent, or an edit that removes or moves the line.
+	deleteCounterpart counterpartWrite = iota
+	// mirrorAmount writes the line's new amount onto the counterpart, and on
+	// the bank side the line's category too.
+	mirrorAmount
+	// mirrorCategory writes only the line's new category. A bank counterpart
+	// takes it. An investment counterpart has no category column, so it is not
+	// written.
+	mirrorCategory
+)
+
+// foundCounterpart is the counterpart of a transfer line as
+// guardCounterpartWrite finds it: a row on the transactions table (bank), a
+// row on investment_transactions (invID), or none (found is false).
+type foundCounterpart struct {
+	bank  *Transaction
+	invID types.ID
+	found bool
+}
+
+// guardCounterpartWrite finds the counterpart of the transfer line transferID,
+// whose target account is targetAcctID, and refuses write when the
+// counterpart is not open to it. A write of the counterpart is a write of a
+// row of the target account, so it follows the rules of an edit or a delete
+// of that row:
 //
-// newAmount is the counterpart's amount (already negated relative to the split
-// line); categoryID is the split line's category (Valid:false clears it);
-// amountChanged reports whether the amount actually changed.
-func (s *Service) mirrorToPairedCounterpart(transferID types.ID, newAmount types.Money, categoryID types.NullableID, amountChanged bool) error {
+//   - a reconciled counterpart refuses with IsReconciledError;
+//   - a counterpart in a closed account refuses with
+//     account.AccountClosedError: a closed account is frozen, and the write
+//     changes its balance;
+//   - a void bank counterpart refuses a mirror with IsVoidError: the line's
+//     amount on a void row makes a void row that moves money.
+//
+// A delete of a void counterpart is allowed. Only a void of the one row,
+// before CRIT-10 refused it, made one, and its pair does not balance. A
+// refusal would leave the parent with no delete, no void and no edit of the
+// line, and the delete removes the bad pair. The undo writes the void row back
+// as it was (see createTransferLineCounterpart).
+//
+// mirrorCategory does not touch an investment counterpart, so it does not
+// look one up. found is false when there is no counterpart to write.
+func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write counterpartWrite) (foundCounterpart, error) {
 	paired, err := s.findPairedByTransferID(transferID)
 	if err != nil {
-		return err
+		return foundCounterpart{}, err
 	}
 	if paired != nil {
-		if paired.IsReconciled() {
-			return &IsReconciledError{ID: paired.ID.String()}
+		row := foundCounterpart{bank: paired, found: true}
+		switch {
+		case write != deleteCounterpart && paired.IsVoid():
+			return row, &IsVoidError{ID: paired.ID.String()}
+		case paired.IsReconciled():
+			return row, &IsReconciledError{ID: paired.ID.String()}
 		}
-		paired.Amount = newAmount
-		paired.CategoryID = categoryID
-		return s.txnRepo.Update(paired)
+		return row, s.ensureAccountOpen(paired.AccountID)
 	}
-	// Investment-side counterpart: no category column, so a category-only change
-	// leaves it untouched.
-	if !amountChanged || s.investmentCounterpart == nil {
-		return nil
+	if write == mirrorCategory || s.investmentCounterpart == nil {
+		return foundCounterpart{}, nil
 	}
 	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
-	if err != nil {
+	if err != nil || !found {
+		return foundCounterpart{}, err
+	}
+	row := foundCounterpart{invID: rowID, found: true}
+	if reconciled {
+		return row, &IsReconciledError{ID: rowID.String()}
+	}
+	return row, s.ensureAccountOpen(targetAcctID)
+}
+
+// mirrorToPairedCounterpart syncs the counterpart of a retained transfer line
+// to the line's new amount and category, after guardCounterpartWrite lets it.
+// A bank counterpart takes both: its amount is the line's amount, negated, and
+// its category the line's (an unset category clears it). An investment
+// counterpart has no category column, so it takes only an amount change.
+func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange) error {
+	row, err := s.guardCounterpartWrite(change.transferID, change.targetAcctID, change.write())
+	if err != nil || !row.found {
 		return err
 	}
-	if !found {
-		return nil
+	newAmount := change.newAmount.Neg()
+	if row.bank != nil {
+		row.bank.Amount = newAmount
+		row.bank.CategoryID = change.newCategory
+		return s.txnRepo.Update(row.bank)
 	}
-	if reconciled {
-		return &IsReconciledError{ID: rowID.String()}
-	}
-	return s.investmentCounterpart.UpdateCounterpartAmount(s.q(), rowID, newAmount)
+	return s.investmentCounterpart.UpdateCounterpartAmount(s.q(), row.invID, newAmount)
 }
 
 // redateLineCounterparts moves the counterpart of each transfer line in splits
@@ -421,68 +519,11 @@ func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date, re
 	return nil
 }
 
-// ensureRetainedCounterpartMutable verifies a retained transfer line's
-// counterpart can be re-synced, mirroring mirrorToPairedCounterpart's own
-// blocking rule so ReplaceSplits fails cleanly before any write. A
-// regular-side counterpart mirrors both fields, so a reconciled one always
-// blocks; an investment-side counterpart is written only when the amount
-// changed, so a reconciled one blocks only then (a category-only change never
-// touches it).
-func (s *Service) ensureRetainedCounterpartMutable(transferID types.ID, amountChanged bool) error {
-	paired, err := s.findPairedByTransferID(transferID)
-	if err != nil {
-		return err
-	}
-	if paired != nil {
-		if paired.IsReconciled() {
-			return &IsReconciledError{ID: paired.ID.String()}
-		}
-		return nil
-	}
-	if !amountChanged || s.investmentCounterpart == nil {
-		return nil
-	}
-	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
-	if err != nil {
-		return err
-	}
-	if found && reconciled {
-		return &IsReconciledError{ID: rowID.String()}
-	}
-	return nil
-}
-
-// ensureCounterpartNotReconciled returns IsReconciledError if the counter-
-// transaction linked to transferID (regular or investment table) is
-// reconciled, and nil if it is unreconciled or absent.
-func (s *Service) ensureCounterpartNotReconciled(transferID types.ID) error {
-	paired, err := s.findPairedByTransferID(transferID)
-	if err != nil {
-		return err
-	}
-	if paired != nil {
-		if paired.IsReconciled() {
-			return &IsReconciledError{ID: paired.ID.String()}
-		}
-		return nil
-	}
-	if s.investmentCounterpart == nil {
-		return nil
-	}
-	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
-	if err != nil {
-		return err
-	}
-	if found && reconciled {
-		return &IsReconciledError{ID: rowID.String()}
-	}
-	return nil
-}
-
 // transferRowError returns the refusal for a verb that writes one row
-// (VoidTransaction, Delete) when it is given a transfer-linked row: a leg of
-// a whole transfer gets IsTransferError, and the counterpart of a split's
-// transfer line gets SplitLineCounterpartError, which names the parent.
+// (VoidTransaction, Delete, ReplaceSplits) when it is given a transfer-linked
+// row: a leg of a whole transfer gets IsTransferError, and the counterpart of
+// a split's transfer line gets SplitLineCounterpartError, which names the
+// parent.
 func (s *Service) transferRowError(txn *Transaction) error {
 	parentSplit, err := s.splitRepo.GetByTransferID(txn.TransferID.ID)
 	if err != nil {
@@ -494,10 +535,10 @@ func (s *Service) transferRowError(txn *Transaction) error {
 	return &SplitLineCounterpartError{ID: txn.ID.String(), ParentID: parentSplit.TransactionID.String()}
 }
 
-// deleteTransferLinePairs deletes the paired counter-transaction of every
-// transfer-typed split-line attached to the given parent transaction. A
-// reconciled paired side blocks the cascade with IsReconciledError so the
-// parent and its other splits remain intact.
+// deleteTransferLinePairs deletes the counterpart of every transfer line of the
+// parent transaction parentID. A counterpart that guardCounterpartWrite does
+// not let go (reconciled, or in a closed account) refuses the cascade, so the
+// parent and its other splits stay as they are.
 func (s *Service) deleteTransferLinePairs(parentID types.ID) error {
 	splits, err := s.splitRepo.ListByTransaction(parentID)
 	if err != nil {
@@ -507,47 +548,28 @@ func (s *Service) deleteTransferLinePairs(parentID types.ID) error {
 		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
 			continue
 		}
-		if err := s.deletePairedCounterTransaction(split.TransferID.ID); err != nil {
+		if err := s.deletePairedCounterTransaction(split.TransferID.ID, split.TransferAccountID.ID); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// deletePairedCounterTransaction removes the single-line counter-transaction
-// linked to a transfer-line's transfer_id. The counterpart may live on
-// the regular transactions table (bank target) or on the
-// investment_transactions table (investment target) — both are checked.
-// Returns nil if no paired side exists; returns IsReconciledError if the
-// paired side is reconciled.
-func (s *Service) deletePairedCounterTransaction(transferID types.ID) error {
-	paired, err := s.findPairedByTransferID(transferID)
-	if err != nil {
+// deletePairedCounterTransaction removes the counterpart of the transfer line
+// transferID, whose target account is targetAcctID, from either ledger, after
+// guardCounterpartWrite lets it. A line with no counterpart is a no-op.
+func (s *Service) deletePairedCounterTransaction(transferID, targetAcctID types.ID) error {
+	row, err := s.guardCounterpartWrite(transferID, targetAcctID, deleteCounterpart)
+	if err != nil || !row.found {
 		return err
 	}
-	if paired != nil {
-		if paired.IsReconciled() {
-			return &IsReconciledError{ID: paired.ID.String()}
-		}
-		if err := s.txnRepo.Delete(paired.ID); err != nil {
+	if row.bank != nil {
+		if err := s.txnRepo.Delete(row.bank.ID); err != nil {
 			return fmt.Errorf("failed to delete paired transfer transaction: %w", err)
 		}
 		return nil
 	}
-	if s.investmentCounterpart == nil {
-		return nil
-	}
-	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return nil
-	}
-	if reconciled {
-		return &IsReconciledError{ID: rowID.String()}
-	}
-	if err := s.investmentCounterpart.DeleteCounterpart(s.q(), rowID); err != nil {
+	if err := s.investmentCounterpart.DeleteCounterpart(s.q(), row.invID); err != nil {
 		return fmt.Errorf("failed to delete investment-side paired transfer transaction: %w", err)
 	}
 	return nil

@@ -5,7 +5,9 @@ import (
 )
 
 // IsTransferError is returned when a whole-transaction transfer leg is handed to
-// a plain-transaction verb (Update, Delete, VoidTransaction).
+// a plain-transaction verb (Update, Delete, VoidTransaction), or given splits
+// (CreateWithSplits, ReplaceSplits): the other leg moves the whole amount, so
+// the row cannot also be a split.
 //
 // Those verbs address ONE row. A transfer is two rows, and its counterpart may
 // live in investment_transactions, so acting on one leg here would silently
@@ -28,7 +30,8 @@ func (e *IsTransferError) Error() string {
 
 // SplitLineCounterpartError is returned when VoidTransaction or Delete is
 // given the counterpart of a transfer line in a multi-line split (e.g. the 401k
-// deposit of a paycheck).
+// deposit of a paycheck), or when ReplaceSplits is asked to give it splits: the
+// parent's line gives its whole amount.
 //
 // A void zeroes one row. The parent's split line would still move the old
 // amount to this account, so the pair would no longer balance, and a later
