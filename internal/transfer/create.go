@@ -24,7 +24,8 @@ type Spec struct {
 	CategoryID    types.NullableID // zero value = no category
 
 	// Status defaults to StatusUncleared when left zero, so callers that do not
-	// care about status can leave it out.
+	// care about status can leave it out. ReplaceWithTransfer sets it on the
+	// new leg only: the leg in the replaced row's account keeps the row's.
 	Status transaction.Status
 }
 
@@ -105,8 +106,13 @@ func (s *Service) Create(spec Spec) (*Result, error) {
 // caller owns the transaction and has already run guardSpec.
 func (b *Service) writePair(from, to *account.Account, spec Spec) (*Result, error) {
 	transferID := types.NewID()
-	plans := planLegs(from, to, spec, transferID)
+	return b.writePlans(transferID, from, to, planLegs(from, to, spec, transferID))
+}
 
+// writePlans inserts the two planned legs of a new transfer, in (From, To)
+// order, on the bound service b. writePair plans both legs from one Spec;
+// ReplaceWithTransfer changes the status of one leg first.
+func (b *Service) writePlans(transferID types.ID, from, to *account.Account, plans [2]legPlan) (*Result, error) {
 	fromRef, err := b.insertLeg(transferID, plans[0])
 	if err != nil {
 		return nil, err
@@ -133,38 +139,73 @@ func (b *Service) writePair(from, to *account.Account, spec Spec) (*Result, erro
 //
 // Only Deposit and Withdrawal qualify: they are the rows that move cash in or
 // out of the account with no other effect. A row that is already a leg is
-// edited through Update instead.
+// edited through Update instead. A reconciled row is refused: a reconciliation
+// agreed it with a statement, and the delete would take it out of that
+// statement. Update and Delete refuse a reconciled leg for the same reason.
+//
+// The leg in the row's account keeps the row's status, because that leg is the
+// row, edited: a cleared deposit stays cleared, as each leg of a transfer keeps
+// its own status through Update. spec.Status sets only the other leg, which is
+// new. Both legs used to get spec.Status, so a cleared row came back uncleared.
+//
+// The row is read and checked inside the transaction that deletes it, as Update
+// reads the transfer it edits, so the row that is deleted is the row that was
+// checked.
 func (s *Service) ReplaceWithTransfer(rowID types.ID, spec Spec) (*Result, error) {
 	spec = spec.withDefaults()
 
-	row, err := s.invRepo.GetByID(rowID)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case row.TransferID.Valid:
-		return nil, &NotReplaceableError{RowID: rowID, Reason: "it is already part of a transfer"}
-	case row.Type != investment.TransactionTypeDeposit && row.Type != investment.TransactionTypeWithdrawal:
-		return nil, &NotReplaceableError{RowID: rowID, Reason: "only a deposit or a withdrawal can become a transfer"}
-	case row.AccountID != spec.FromAccountID && row.AccountID != spec.ToAccountID:
-		return nil, &NotReplaceableError{RowID: rowID, Reason: "the transfer must include the account the row is in"}
-	}
-
-	from, to, err := s.guardSpec(spec, guardWrite)
-	if err != nil {
-		return nil, err
-	}
-
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
+		row, err := b.invRepo.GetByID(rowID)
+		if err != nil {
+			return err
+		}
+		if err := checkReplaceable(row, spec); err != nil {
+			return err
+		}
+		from, to, err := b.guardSpec(spec, guardWrite)
+		if err != nil {
+			return err
+		}
+
+		transferID := types.NewID()
+		plans := planLegs(from, to, spec, transferID)
+		rowLeg := 0
+		if row.AccountID == to.ID {
+			rowLeg = 1
+		}
+		plans[rowLeg].status = StatusToRegular(row.Status)
+
 		if err := b.invRepo.Delete(rowID); err != nil {
 			return err
 		}
-		res, err = b.writePair(from, to, spec)
+		res, err = b.writePlans(transferID, from, to, plans)
 		return err
 	}); err != nil {
 		return nil, err
 	}
 
 	return res, nil
+}
+
+// checkReplaceable refuses a row that ReplaceWithTransfer cannot turn into a
+// transfer. The checks run in a fixed order: a transfer leg, a type other than
+// Deposit or Withdrawal, a reconciled row, then a transfer that leaves out the
+// row's account. A row that passes is pending or cleared, so its status is one
+// that a leg may be written with.
+func checkReplaceable(row *investment.Transaction, spec Spec) error {
+	var reason string
+	switch {
+	case row.TransferID.Valid:
+		reason = reasonReplaceLeg
+	case row.Type != investment.TransactionTypeDeposit && row.Type != investment.TransactionTypeWithdrawal:
+		reason = reasonReplaceType
+	case row.IsReconciled():
+		reason = reasonReplaceReconciled
+	case row.AccountID != spec.FromAccountID && row.AccountID != spec.ToAccountID:
+		reason = reasonReplaceAccount
+	default:
+		return nil
+	}
+	return &NotReplaceableError{RowID: row.ID, Reason: reason}
 }
