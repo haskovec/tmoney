@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -75,6 +76,7 @@ const (
 	replaceFee        replaceRowKind = "fee"
 	replaceInterest   replaceRowKind = "interest"
 	replaceLeg        replaceRowKind = "transfer leg"
+	replaceHalfLinked replaceRowKind = "deposit with only a transfer account"
 )
 
 // replaceSide is where the spec puts the row's account.
@@ -87,7 +89,8 @@ const (
 )
 
 // makeReplaceRow writes one row of kind into acct with status, and returns its
-// ID. A transfer leg is the acct side of a transfer to other.
+// ID. A transfer leg is the acct side of a transfer to other, and a deposit
+// with only a transfer account names other as its transfer account.
 func (h *harness) makeReplaceRow(kind replaceRowKind, acct, other *account.Account, status investment.TransactionStatus) types.ID {
 	h.t.Helper()
 	amount := types.MustNewMoney("40.00")
@@ -108,6 +111,12 @@ func (h *harness) makeReplaceRow(kind replaceRowKind, acct, other *account.Accou
 		if err == nil {
 			row, err = h.invRepo.GetByID(res.From.RowID)
 		}
+	case replaceHalfLinked:
+		// No verb writes a transfer_account_id without a transfer_id, but a
+		// file can hold one, and checkLinkableRow refuses it too.
+		row = investment.NewTransaction(acct.ID, testDate(), investment.TransactionTypeDeposit, amount)
+		row.TransferAccountID = types.NullableID{ID: other.ID, Valid: true}
+		err = h.invRepo.Create(row)
 	}
 	if err != nil {
 		h.t.Fatalf("setup: make %s row: %v", kind, err)
@@ -163,19 +172,19 @@ func (h *harness) dumpLedgers(skip ...types.ID) string {
 
 // TestReplaceWithTransfer_Property checks the guards of ReplaceWithTransfer
 // (HIGH-06) for each kind of row, each row status, a bank and an investment
-// account on the other side, each place of the row's account in the spec, and
-// each set of closed accounts.
+// account on the other side, each place of the row's account in the spec, each
+// set of closed accounts, and a spec status left out or cleared.
 //
 // The call is refused with the error of the first rule broken, in this order,
-// and writes nothing: a transfer leg, a type other than Deposit or Withdrawal,
-// a reconciled row, a spec that leaves out the row's account (each a
-// *NotReplaceableError), then a closed account (*account.AccountClosedError).
-// It used to delete a reconciled row. Otherwise the row is gone, the transfer
-// is the spec, the leg in the row's account keeps the row's status (both legs
-// used to get the spec's), the other leg is uncleared, and no other row
-// changes.
+// and writes nothing: a row linked to another account (a transfer_id or a
+// transfer_account_id), a type other than Deposit or Withdrawal, a reconciled
+// row, a spec that leaves out the row's account (each a *NotReplaceableError),
+// then a closed account (*account.AccountClosedError). It used to delete a
+// reconciled row. Otherwise the row is gone, the transfer is the spec, the leg
+// in the row's account keeps the row's status (both legs used to get the
+// spec's), the other leg has the spec's status, and no other row changes.
 func TestReplaceWithTransfer_Property(t *testing.T) {
-	kinds := []replaceRowKind{replaceDeposit, replaceWithdrawal, replaceFee, replaceInterest, replaceLeg}
+	kinds := []replaceRowKind{replaceDeposit, replaceWithdrawal, replaceFee, replaceInterest, replaceLeg, replaceHalfLinked}
 	statuses := []investment.TransactionStatus{
 		investment.TransactionStatusPending,
 		investment.TransactionStatusCleared,
@@ -191,6 +200,9 @@ func TestReplaceWithTransfer_Property(t *testing.T) {
 		{"row's account", true, false},
 		{"other account", false, true},
 	}
+	// The zero status is the one a caller leaves out: withDefaults makes it
+	// uncleared.
+	specStatuses := []transaction.Status{"", transaction.StatusCleared}
 
 	h := newHarness(t)
 	open := types.NewDate(2000, time.January, 1)
@@ -200,67 +212,70 @@ func TestReplaceWithTransfer_Property(t *testing.T) {
 			for _, otherType := range otherTypes {
 				for _, side := range sides {
 					for _, closed := range closedSets {
-						n++
-						name := fmt.Sprintf("%s/%s/other=%s/%s/closed=%s", kind, status, otherType, side, closed.name)
-						t.Run(name, func(t *testing.T) {
-							defer h.bind(t)()
-							rowAcct := h.newAccount(fmt.Sprintf("Row %d", n), account.TypeInvestment, "0.00", open)
-							other := h.newAccount(fmt.Sprintf("Other %d", n), otherType, "1000.00", open)
-							third := h.newAccount(fmt.Sprintf("Third %d", n), account.TypeChecking, "1000.00", open)
-							rowID := h.makeReplaceRow(kind, rowAcct, third, status)
-							if closed.row {
-								h.closeAccount(rowAcct)
-							}
-							if closed.other {
-								h.closeAccount(other)
-							}
-
-							spec := Spec{Date: testDate(), Amount: types.MustNewMoney("55.00"), Memo: "now a transfer"}
-							switch side {
-							case rowOnFrom:
-								spec.FromAccountID, spec.ToAccountID = rowAcct.ID, other.ID
-							case rowOnTo:
-								spec.FromAccountID, spec.ToAccountID = other.ID, rowAcct.ID
-							case rowOnNeither:
-								spec.FromAccountID, spec.ToAccountID = other.ID, third.ID
-							}
-							before := h.dumpLedgers()
-							others := h.dumpLedgers(rowID)
-
-							res, err := h.svc.ReplaceWithTransfer(rowID, spec)
-
-							var wantReason string
-							switch {
-							case kind == replaceLeg:
-								wantReason = reasonReplaceLeg
-							case kind == replaceFee || kind == replaceInterest:
-								wantReason = reasonReplaceType
-							case status == investment.TransactionStatusReconciled:
-								wantReason = reasonReplaceReconciled
-							case side == rowOnNeither:
-								wantReason = reasonReplaceAccount
-							}
-							switch {
-							case wantReason != "":
-								refused, ok := errors.AsType[*NotReplaceableError](err)
-								if !ok || refused.RowID != rowID || refused.Reason != wantReason {
-									t.Fatalf("error = %T (%v), want *NotReplaceableError for %s: %q", err, err, rowID, wantReason)
+						for _, specStatus := range specStatuses {
+							n++
+							name := fmt.Sprintf("%s/%s/other=%s/%s/closed=%s/spec=%s",
+								kind, status, otherType, side, closed.name, cmp.Or(specStatus, "default"))
+							t.Run(name, func(t *testing.T) {
+								defer h.bind(t)()
+								rowAcct := h.newAccount(fmt.Sprintf("Row %d", n), account.TypeInvestment, "0.00", open)
+								other := h.newAccount(fmt.Sprintf("Other %d", n), otherType, "1000.00", open)
+								third := h.newAccount(fmt.Sprintf("Third %d", n), account.TypeChecking, "1000.00", open)
+								rowID := h.makeReplaceRow(kind, rowAcct, third, status)
+								if closed.row {
+									h.closeAccount(rowAcct)
 								}
-							case closed.row || closed.other:
-								if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
-									t.Fatalf("error = %T (%v), want *account.AccountClosedError", err, err)
+								if closed.other {
+									h.closeAccount(other)
 								}
-							default:
-								if err != nil {
-									t.Fatalf("ReplaceWithTransfer: %v", err)
+
+								spec := Spec{Date: testDate(), Amount: types.MustNewMoney("55.00"), Memo: "now a transfer", Status: specStatus}
+								switch side {
+								case rowOnFrom:
+									spec.FromAccountID, spec.ToAccountID = rowAcct.ID, other.ID
+								case rowOnTo:
+									spec.FromAccountID, spec.ToAccountID = other.ID, rowAcct.ID
+								case rowOnNeither:
+									spec.FromAccountID, spec.ToAccountID = other.ID, third.ID
 								}
-								checkReplaced(t, h, res, rowID, rowAcct.ID, spec, StatusToRegular(status), others)
-								return
-							}
-							if after := h.dumpLedgers(); after != before {
-								t.Errorf("a refused call wrote the ledgers:\nbefore %s\n after %s", before, after)
-							}
-						})
+								before := h.dumpLedgers()
+								others := h.dumpLedgers(rowID)
+
+								res, err := h.svc.ReplaceWithTransfer(rowID, spec)
+
+								var wantReason string
+								switch {
+								case kind == replaceLeg || kind == replaceHalfLinked:
+									wantReason = reasonReplaceLeg
+								case kind == replaceFee || kind == replaceInterest:
+									wantReason = reasonReplaceType
+								case status == investment.TransactionStatusReconciled:
+									wantReason = reasonReplaceReconciled
+								case side == rowOnNeither:
+									wantReason = reasonReplaceAccount
+								}
+								switch {
+								case wantReason != "":
+									refused, ok := errors.AsType[*NotReplaceableError](err)
+									if !ok || refused.RowID != rowID || refused.Reason != wantReason {
+										t.Fatalf("error = %T (%v), want *NotReplaceableError for %s: %q", err, err, rowID, wantReason)
+									}
+								case closed.row || closed.other:
+									if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
+										t.Fatalf("error = %T (%v), want *account.AccountClosedError", err, err)
+									}
+								default:
+									if err != nil {
+										t.Fatalf("ReplaceWithTransfer: %v", err)
+									}
+									checkReplaced(t, h, res, rowID, rowAcct.ID, spec, StatusToRegular(status), others)
+									return
+								}
+								if after := h.dumpLedgers(); after != before {
+									t.Errorf("a refused call wrote the ledgers:\nbefore %s\n after %s", before, after)
+								}
+							})
+						}
 					}
 				}
 			}
@@ -270,8 +285,9 @@ func TestReplaceWithTransfer_Property(t *testing.T) {
 
 // checkReplaced checks a ReplaceWithTransfer that succeeded: the row is gone,
 // the transfer is the spec, the leg in the row's account has rowStatus and the
-// other leg is uncleared, and every other row is as others (the ledgers before
-// the call, less the row) has it.
+// other leg has the spec's status (uncleared when the spec leaves it out), and
+// every other row is as others (the ledgers before the call, less the row) has
+// it.
 func checkReplaced(t *testing.T, h *harness, res *Result, rowID, rowAcctID types.ID, spec Spec, rowStatus transaction.Status, others string) {
 	t.Helper()
 	if _, err := h.invRepo.GetByID(rowID); err == nil {
@@ -285,7 +301,7 @@ func checkReplaced(t *testing.T, h *harness, res *Result, rowID, rowAcctID types
 		t.Errorf("transfer = %s on %s %q, want %s on %s %q", tr.Amount, tr.Date, tr.Memo, spec.Amount, spec.Date, spec.Memo)
 	}
 	for _, leg := range tr.Legs() {
-		want := transaction.StatusUncleared
+		want := cmp.Or(spec.Status, transaction.StatusUncleared)
 		if leg.AccountID == rowAcctID {
 			want = rowStatus
 		}

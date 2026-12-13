@@ -193,10 +193,14 @@ func (s *Service) ReplaceWithTransfer(rowID types.ID, spec Spec) (*Result, error
 // Deposit or Withdrawal, a reconciled row, then a transfer that leaves out the
 // row's account. A row that passes is pending or cleared, so its status is one
 // that a leg may be written with.
+//
+// A row with a transfer_id or a transfer_account_id is linked to another
+// account, as checkLinkableRow reads it: the delete would leave its partner
+// without its other half.
 func checkReplaceable(row *investment.Transaction, spec Spec) error {
 	var reason string
 	switch {
-	case row.TransferID.Valid:
+	case row.TransferID.Valid || row.TransferAccountID.Valid:
 		reason = reasonReplaceLeg
 	case row.Type != investment.TransactionTypeDeposit && row.Type != investment.TransactionTypeWithdrawal:
 		reason = reasonReplaceType
