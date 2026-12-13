@@ -164,7 +164,8 @@ type PostScheduledTransferCommand struct {
 // category is the one-off category applied to both posted legs (an invalid
 // categoryID leaves the posted transfer uncategorized). database runs each
 // Undo and Redo in one transaction; txnSvc removes the posted row in the
-// undo of an occurrence that is not a transfer.
+// undo of an occurrence that is not a transfer, and can be nil when every
+// occurrence is a transfer.
 func NewPostScheduledTransferCommand(
 	database *db.DB,
 	svc *scheduled.Service,

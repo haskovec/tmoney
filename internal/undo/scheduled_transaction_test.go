@@ -454,3 +454,96 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 		}
 	})
 }
+
+// TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed: the post
+// batch binds each ledger service only when it has one, and checks for it in
+// the occurrence that uses it. A transfer post goes through the transfer
+// service alone, so it undoes and redoes with no transaction service. A post
+// that is not a transfer needs the transaction service: without it, the undo
+// fails before it writes and leaves the posted row and the advanced schedule.
+func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing.T) {
+	t.Run("transfer post needs no transaction service", func(t *testing.T) {
+		env := createScheduledTestEnv(t)
+		checking := createScheduledTestAccount(t, env.accountRepo, "Checking")
+		savings := createScheduledTestAccount(t, env.accountRepo, "Savings")
+
+		st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly,
+			types.Today(), types.MustNewMoney("-200.00"))
+		st.SetTransfer(savings.ID)
+		if err := env.scheduledSvc.Create(st); err != nil {
+			t.Fatalf("Create(): %v", err)
+		}
+
+		cmd := undo.NewPostScheduledTransferCommand(
+			env.database, env.scheduledSvc, nil, env.transferSvc, st.ID, types.Today(),
+			types.MustNewMoney("200.00"), "one-off memo", false, types.NullableID{},
+		)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("Execute(): %v", err)
+		}
+		leg := cmd.CreatedTransaction()
+		if leg == nil {
+			t.Fatal("CreatedTransaction() = nil after a bank-to-bank transfer post")
+		}
+
+		for _, step := range []struct {
+			name   string
+			run    func() error
+			exists bool
+		}{
+			{"Undo", cmd.Undo, false},
+			{"Redo", cmd.Execute, true},
+			{"second Undo", cmd.Undo, false},
+		} {
+			if err := step.run(); err != nil {
+				t.Fatalf("%s with no transaction service: %v", step.name, err)
+			}
+			_, err := env.txnSvc.GetByID(leg.ID)
+			if exists := err == nil; exists != step.exists {
+				t.Errorf("after %s: posted leg exists = %v, want %v", step.name, exists, step.exists)
+			}
+		}
+	})
+
+	t.Run("post that is not a transfer refuses the undo", func(t *testing.T) {
+		env := createScheduledTestEnv(t)
+		checking := createScheduledTestAccount(t, env.accountRepo, "Checking")
+
+		st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly,
+			types.Today(), types.MustNewMoney("-45.00"))
+		if err := env.scheduledSvc.Create(st); err != nil {
+			t.Fatalf("Create(): %v", err)
+		}
+
+		cmd := undo.NewPostScheduledTransferCommand(
+			env.database, env.scheduledSvc, nil, env.transferSvc, st.ID, types.Today(),
+			types.MustNewMoney("45.00"), "", false, types.NullableID{},
+		)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("Execute(): %v", err)
+		}
+		posted := cmd.CreatedTransaction()
+		if posted == nil {
+			t.Fatal("CreatedTransaction() = nil after a post")
+		}
+		advanced, err := env.scheduledSvc.GetByID(st.ID)
+		if err != nil {
+			t.Fatalf("GetByID(): %v", err)
+		}
+
+		if err := cmd.Undo(); err == nil {
+			t.Fatal("Undo() with no transaction service = nil, want an error")
+		}
+		if _, err := env.txnSvc.GetByID(posted.ID); err != nil {
+			t.Errorf("posted row is gone after a refused undo: %v", err)
+		}
+		after, err := env.scheduledSvc.GetByID(st.ID)
+		if err != nil {
+			t.Fatalf("GetByID(): %v", err)
+		}
+		if !after.NextDate.Equal(advanced.NextDate) {
+			t.Errorf("next_date = %s after a refused undo, want the advanced %s",
+				after.NextDate, advanced.NextDate)
+		}
+	})
+}

@@ -32,12 +32,15 @@ import (
 // way writes nothing, and the command stays where it was on the stack, so the
 // user can try again.
 type postBatch struct {
-	db     *db.DB
+	db *db.DB
+	// txnSvc undoes the occurrences that are not transfers. A batch of
+	// transfers only can leave it nil.
 	txnSvc *transaction.Service
 	// transferSvc undoes transfer occurrences. A transfer post is a PAIR, and
 	// transaction.Service.Delete refuses a transfer leg outright — deleting one
 	// leg would orphan the counterpart, which for an investment-involving
-	// occurrence lives in the other ledger entirely.
+	// occurrence lives in the other ledger entirely. A batch with no transfer
+	// can leave it nil.
 	transferSvc  *transfer.Service
 	scheduledSvc *scheduled.Service
 	schedules    []postedSchedule
@@ -126,21 +129,24 @@ func (p *postBatch) undo() error {
 }
 
 // postServices is the batch's services, bound to one database transaction.
+// The ledger services are optional: each occurrence checks for the one it
+// needs, and a missing one fails the step before it writes, so the whole step
+// rolls back.
 type postServices struct {
-	txns      *transaction.Service
-	transfers *transfer.Service // nil when the batch has no transfer service
+	txns      *transaction.Service // nil when the batch has no transaction service
+	transfers *transfer.Service    // nil when the batch has no transfer service
 	schedules *scheduled.Service
 }
 
 // inTx runs fn with the batch's services bound to one new transaction.
 func (p *postBatch) inTx(fn func(b postServices) error) error {
-	if p.db == nil || p.txnSvc == nil || p.scheduledSvc == nil {
-		return errors.New("the undo of a post needs the database and the transaction and scheduled services")
+	if p.db == nil || p.scheduledSvc == nil {
+		return errors.New("the undo of a post needs the database and the scheduled service")
 	}
 	return p.db.WithTx(func(tx db.Queryer) error {
-		b := postServices{
-			txns:      p.txnSvc.InTx(tx),
-			schedules: p.scheduledSvc.InTx(tx),
+		b := postServices{schedules: p.scheduledSvc.InTx(tx)}
+		if p.txnSvc != nil {
+			b.txns = p.txnSvc.InTx(tx)
 		}
 		if p.transferSvc != nil {
 			b.transfers = p.transferSvc.InTx(tx)
@@ -198,6 +204,9 @@ func (b postServices) deleteOccurrence(post postedOccurrence) (postedOccurrence,
 		return post, nil
 	}
 
+	if b.txns == nil {
+		return post, errors.New("cannot undo a posted transaction: no transaction service")
+	}
 	txn, err := b.txns.GetByID(post.txnID)
 	if err != nil {
 		return post, fmt.Errorf("failed to read posted transaction: %w", err)
@@ -230,6 +239,9 @@ func (b postServices) recreateOccurrence(post postedOccurrence) error {
 		return nil
 	}
 
+	if b.txns == nil {
+		return errors.New("cannot redo a posted transaction: no transaction service")
+	}
 	// RecreateWithSplits also for a row with no splits: Create gives an
 	// uncategorized row its payee's default category, so a row that the post
 	// left uncategorized (the auto-post does) would come back changed.
