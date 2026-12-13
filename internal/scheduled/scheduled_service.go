@@ -145,6 +145,28 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 	return nil
 }
 
+// ensureNextNotBeforeOpening refuses a schedule whose next occurrence is
+// dated before the opening date of an account that a post of it writes to:
+// its own account, the other side of its transfer, and the target of each
+// transfer line (account.DateBeforeOpeningError). Each of those posts refuses
+// the date, so the occurrence can never post. AutoPost uses it to skip such a
+// schedule before it writes. Nil-tolerant like ensureNoClosedAccounts.
+func (s *Service) ensureNextNotBeforeOpening(st *Transaction) error {
+	if s.accountRepo == nil {
+		return nil
+	}
+	for _, id := range referencedAccountIDs(st) {
+		acct, err := s.accountRepo.GetByID(id)
+		if err != nil {
+			return fmt.Errorf("failed to load account for opening-date check: %w", err)
+		}
+		if err := acct.ValidateTransactionDate(st.NextDate); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensureOneCurrency refuses a schedule whose transfer, or one of whose transfer
 // lines, joins two accounts that keep different currencies, with a
 // *account.CurrencyMismatchError. Each post of it writes one amount in both

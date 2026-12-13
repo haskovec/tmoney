@@ -214,3 +214,76 @@ func TestAutoPost_SkipsSystemCategoryLineSchedule(t *testing.T) {
 		})
 	}
 }
+
+// TestAutoPost_SkipsOccurrenceBeforeOpening checks that AutoPost skips, with a
+// reason, a schedule whose next occurrence is dated before the opening date
+// of an account that it posts to, and does not stop the batch. A post of it
+// refuses that date: the leg of a transfer, and since HIGH-08 the
+// counterpart of a split's transfer line on either ledger. A refusal that is
+// not a skip aborted every other schedule's post too. The schedule is not
+// advanced and posts nothing.
+func TestAutoPost_SkipsOccurrenceBeforeOpening(t *testing.T) {
+	for _, shape := range []string{"bank split line", "investment split line", "transfer"} {
+		t.Run(shape, func(t *testing.T) {
+			e := newCurrencyEnv(t)
+			from := e.account(t, account.TypeChecking, "USD")
+			other := e.account(t, account.TypeSavings, "USD")
+			targetType := account.TypeSavings
+			if shape == "investment split line" {
+				targetType = account.TypeInvestment
+			}
+			late := account.NewAccount("Opens Later", targetType, "USD", types.ZeroMoney, curDate.AddDays(10))
+			if err := e.svc.Account.Create(late); err != nil {
+				t.Fatalf("setup: create account: %v", err)
+			}
+
+			early := e.lineSchedule(from, late)
+			if shape == "transfer" {
+				early = transferSchedule(from, late)
+			}
+			good := transferSchedule(from, other)
+			for _, st := range []*scheduled.Transaction{early, good} {
+				st.SetOccurrences(1)
+				st.SetAutoPost(true)
+				st.SetPostLeadDays(0)
+				if err := e.svc.Scheduled.Create(st); err != nil {
+					t.Fatalf("setup: schedule: %v", err)
+				}
+			}
+
+			summary, err := e.svc.Scheduled.AutoPost()
+			if err != nil {
+				t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)
+			}
+			var skipped, posted bool
+			for _, r := range summary.Results {
+				switch r.ScheduledTransactionID {
+				case early.ID:
+					skipped = r.Skipped && r.SkipReason == "occurrence before an account's opening date"
+				case good.ID:
+					posted = !r.Skipped && len(r.TransferIDs) == 1
+				}
+			}
+			if !skipped {
+				t.Errorf("the schedule was not skipped with its reason: %+v", summary.Results)
+			}
+			if !posted {
+				t.Errorf("the other schedule did not post: %+v", summary.Results)
+			}
+			rows, err := e.svc.Transaction.ListByAccount(from.ID)
+			if err != nil {
+				t.Fatalf("ListByAccount: %v", err)
+			}
+			if len(rows) != 1 {
+				t.Errorf("the funding account holds %d rows, want 1 (the other schedule's leg)", len(rows))
+			}
+			after, err := e.svc.Scheduled.GetByID(early.ID)
+			if err != nil {
+				t.Fatalf("GetByID: %v", err)
+			}
+			if after.NextDate.String() != early.NextDate.String() {
+				t.Errorf("the skipped schedule moved from %s to %s", early.NextDate, after.NextDate)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
@@ -106,7 +107,9 @@ func TestAutoPostCommand_UndoDeletesTransactionsAndRestoresSchedule(t *testing.T
 func TestAutoPostCommand_UndoMultipleOverdueOccurrences(t *testing.T) {
 	t.Run("undoes multiple overdue occurrences", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
-		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
+		// The account opens before the first occurrence: AutoPost skips an
+		// occurrence dated before the opening date of an account it posts to.
+		acct := createTestAccountOfType(t, env.accountRepo, "Checking", account.TypeChecking)
 
 		amount := types.MustNewMoney("-100.00")
 		// Start date 90 days ago to trigger multiple overdue posts

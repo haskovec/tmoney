@@ -117,6 +117,22 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 			}
 		}
 
+		// Skip, for the same reason, a schedule whose next occurrence is dated
+		// before the opening date of an account that it posts to. Each post of
+		// it refuses that date (a split line's counterpart since HIGH-08), and
+		// that refusal is not a skip. The check runs before any write: a skip
+		// returned from inside the post would commit the rows that it wrote
+		// before the refusal.
+		if !result.Skipped {
+			if cerr := s.ensureNextNotBeforeOpening(st); cerr != nil {
+				if _, ok := errors.AsType[*account.DateBeforeOpeningError](cerr); !ok {
+					return nil, cerr
+				}
+				result.Skipped = true
+				result.SkipReason = "occurrence before an account's opening date"
+			}
+		}
+
 		// Skip — again, don't error the batch — a transfer schedule carrying a
 		// category its pair cannot store. Posting it can only fail at the transfer
 		// owner, and that refusal is neither a closed-account nor a loan error, so
