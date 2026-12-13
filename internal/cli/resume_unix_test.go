@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -74,15 +76,18 @@ func resumeReports(t *testing.T, out string) []resumeReport {
 	}
 }
 
-// copyTestBinary copies the test binary out of its go-build folder, which
-// tmoney does not report (see tui.resumeExecutable), and returns the copy.
-func copyTestBinary(t *testing.T) string {
+// linkTestBinary puts the test binary in a new folder, out of its go-build
+// folder, which tmoney does not report (see tui.resumeExecutable), and
+// returns its path there.
+//
+// It makes a hard link, and copies the binary only when the folders are on
+// different file systems. On macOS, Gatekeeper scans each new executable
+// before its first launch, one file at a time. A copy is a new file, so in a
+// full `go test ./...` it waits behind the scans of every new test binary,
+// and the TUI did not draw within startTUIOnPTY's 30s. A hard link is the
+// binary that already runs, which Gatekeeper has already scanned.
+func linkTestBinary(t *testing.T) string {
 	t.Helper()
-	src, err := os.Open(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = src.Close() }()
 	// os.Executable resolves symlinks on Linux (/proc/self/exe), and gives
 	// the path that ran on macOS. A folder with no symlink gives the same
 	// path on both, so the report can be compared as text.
@@ -91,6 +96,18 @@ func copyTestBinary(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "tmoney")
+	err = os.Link(os.Args[0], bin)
+	if err == nil {
+		return bin
+	}
+	if !errors.Is(err, syscall.EXDEV) {
+		t.Fatal(err)
+	}
+	src, err := os.Open(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = src.Close() }()
 	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY, 0o755)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +138,7 @@ func TestTUI_ResumeReportsItsScreenAndClearsOnQuit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := copyTestBinary(t)
+	bin := linkTestBinary(t)
 	screen := "register/" + acct.ID.String()
 
 	tui := startTUIOnPTY(t, dbPath, ptyOptions{
