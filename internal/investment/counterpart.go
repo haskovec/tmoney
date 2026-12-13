@@ -11,7 +11,7 @@ import (
 // The investment side of a bank-to-investment transfer.
 //
 // internal/transaction owns the bank side and calls in through the
-// InvestmentCounterpartPort interface it declares itself; the five methods here
+// InvestmentCounterpartPort interface it declares itself; the six methods here
 // are what satisfy it.
 //
 // CounterpartService is the smallest possible extracted type, and deliberately
@@ -56,7 +56,9 @@ func (s *CounterpartService) InTx(tx db.Queryer) *CounterpartService {
 //
 // status is the row's status, and "" leaves a new row's status. rowID is the
 // ID of the new row; zero mints one. An undo that writes back a removed
-// counterpart passes its old status and ID, so the row comes back as itself.
+// counterpart passes its old status and ID, so the row comes back as itself,
+// and its date is not checked against the account's opening date (see
+// validateRestoredInvestmentTransaction).
 //
 // Every write runs on q, the caller's transaction, so the counterpart commits
 // with the split row that owns it. Reads go through the bound copy too: an
@@ -91,7 +93,11 @@ func (s *CounterpartService) CreateCounterpart(
 		txn.Status = parsed
 	}
 
-	if err := validateInvestmentTransaction(b.accountRepo, txn); err != nil {
+	validate := validateInvestmentTransaction
+	if !rowID.IsNil() {
+		validate = validateRestoredInvestmentTransaction
+	}
+	if err := validate(b.accountRepo, txn); err != nil {
 		return types.ID{}, err
 	}
 
@@ -160,6 +166,42 @@ func (s *CounterpartService) UpdateCounterpartAmount(q db.Queryer, rowID types.I
 	row.TotalAmount = newAmount
 	if err := b.repo.Update(row); err != nil {
 		return fmt.Errorf("failed to update investment-side counterpart amount: %w", err)
+	}
+	return nil
+}
+
+// UpdateCounterpartDate moves the investment-side counterpart row rowID to
+// date, on q: the parent of its transfer line moved to that date, or, with
+// restore, an undo writes back the row's own date. The account must be open
+// (account.AccountClosedError), and the date must pass the checks of a new
+// row, so it is not before the account's opening date
+// (account.DateBeforeOpeningError). A date that an undo writes back is not
+// checked against the opening date (validateRestoredInvestmentTransaction).
+//
+// The caller is responsible for checking that the row is not reconciled
+// (FindCounterpart). A no-op if the row is on that date already.
+func (s *CounterpartService) UpdateCounterpartDate(q db.Queryer, rowID types.ID, date types.Date, restore bool) error {
+	b := s.InTx(q)
+	row, err := b.repo.GetByID(rowID)
+	if err != nil {
+		return fmt.Errorf("failed to load investment-side counterpart: %w", err)
+	}
+	if row.Date.Equal(date) {
+		return nil
+	}
+	if err := requireOpenInvestmentAccount(b.accountRepo, row.AccountID); err != nil {
+		return err
+	}
+	row.Date = date
+	validate := validateInvestmentTransaction
+	if restore {
+		validate = validateRestoredInvestmentTransaction
+	}
+	if err := validate(b.accountRepo, row); err != nil {
+		return err
+	}
+	if err := b.repo.Update(row); err != nil {
+		return fmt.Errorf("failed to update investment-side counterpart date: %w", err)
 	}
 	return nil
 }

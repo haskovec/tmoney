@@ -174,7 +174,7 @@ func (s *Service) RestoreVoidedTransactionWithSplits(id types.ID, amount types.M
 			return err
 		}
 		if len(splits) > 0 {
-			return b.replaceSplits(id, splits, counterparts, false)
+			return b.replaceSplits(id, splits, counterparts, true)
 		}
 		return nil
 	})

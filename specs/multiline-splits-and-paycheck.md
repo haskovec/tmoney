@@ -194,9 +194,13 @@ The cascades below apply uniformly to bank-side and investment-side counterparts
 | Delete entire parent transaction | Cascade delete all paired sides (regular and investment alike) |
 | Void entire parent transaction | Same cascade as Delete: paired sides are removed before the parent is set to `**VOID**` and splits are dropped |
 | Delete or void paired side from target register | Refused with `SplitLineCounterpartError`, which names the parent: delete or void the parent, or remove the line from its splits |
-| Edit paired side amount in target register | Update parent's transfer-line amount; parent must remain balanced |
+| Edit paired side amount or account | Refused with `CounterpartChangeError`, which names the parent: edit the line in the parent's splits. The parent must stay balanced, and there is no plug (see Hard Validation), so the user picks the line that takes up the difference. The paired side's date, payee, memo, category and status are its own |
+| Edit parent date | Move every paired side to the new date, as a transfer edit moves both legs (a line that the edit adds gets its paired side on the new date). The undo gives each paired side back its own date |
+| Move parent to another account | Refused with `SplitAccountChangeError` when the parent has a transfer line: each paired side names the parent's account as its other side. Delete the parent and enter it again |
 
-A reconciled paired counterpart (on either table) blocks every cascade with `IsReconciledError`. The user must un-reconcile the counterpart before editing or deleting the parent.
+A reconciled paired counterpart (on either table) blocks every cascade with `IsReconciledError`. The user must un-reconcile the counterpart before editing or deleting the parent. A date move also refuses a paired side in a closed account, or one whose account opens after the new date.
+
+An edit of the parent row alone (`transaction.Service.Update`, which the cleared toggle uses) cannot give it a category (`HasSplitsError`) or an amount that its lines do not add up to.
 
 **Category cascades (categorized transfer lines).** When a transfer line also carries a category (see [`specs/transfer-categories.md`](transfer-categories.md)), the category mirrors alongside the amount cascades above: editing the split line's category mirrors it onto the bank-side counterpart; moving the target account carries the category onto the re-minted counterpart; and amount edits leave the category untouched on both sides. Investment-side counterparts can't store a category, so in that case the split line keeps it alone. `ReplaceSplits` — the path behind every TUI split edit — is **transfer-aware**: it diffs old-vs-new transfer lines (minting `transfer_id`s for added lines, deleting counterparts for removed ones, updating retained ones), so a categorized transfer line survives an edit round-trip intact.
 

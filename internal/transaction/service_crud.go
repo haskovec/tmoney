@@ -8,10 +8,10 @@ import (
 
 // Plain create, read, update and delete for a transaction row.
 //
-// CRUD is not a layer above splits here — it reaches into both. Update probes
-// splitRepo for transfer linkage and cascades an amount change into a parent
-// split; Delete cascades into the paired counterpart rows. That entanglement is
-// measured and accepted, not accidental.
+// CRUD is not a layer above splits here — it reaches into both. Update reads a
+// row's splits to keep a split parent whole, and moves the counterparts of its
+// transfer lines with its date; Delete cascades into the paired counterpart
+// rows. That entanglement is measured and accepted, not accidental.
 
 // Create validates and creates a new transaction.
 // If the transaction has a payee with a default category and no category is set,
@@ -39,52 +39,141 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 	return s.txnRepo.GetByID(id)
 }
 
-// Update validates and updates an existing transaction.
-// For transfers, use UpdateTransfer to update both sides.
-// Void and reconciled transactions cannot be edited.
+// Update validates and updates an existing transaction. It reads the row,
+// checks it and writes it in one database transaction, so the row that it
+// writes is the row that it checked, and a refusal writes nothing.
 //
-// If the transaction is the paired single-line counter-transaction of a
-// multi-line split (i.e. its transfer_id matches a split-item's transfer_id),
-// an amount change mirrors the new (negated) amount onto the parent's
-// transfer-line split-item. A reconciled parent transaction blocks the
-// reverse cascade with IsReconciledError.
+// Void and reconciled transactions cannot be edited, and an edit writes only
+// the cleared or uncleared status (EditStatusError). An edit keeps the row's
+// transfer link (TransferLinkChangeError). A leg of a whole transfer is
+// refused with IsTransferError: transfer.Service owns the pair.
+//
+// The counterpart of a split's transfer line keeps the amount and the account
+// that the line gives it (CounterpartChangeError, which names the parent):
+// edit the line in the parent's splits, where the user picks the line that
+// takes up the difference. Its date, payee, memo, category and status are its
+// own.
+//
+// A split parent keeps its splits whole. An edit cannot give it a category
+// (HasSplitsError) or an amount that its splits do not add up to, and a
+// parent with a transfer line cannot move to another account
+// (SplitAccountChangeError). A date edit moves the counterpart of each
+// transfer line to the new date, as a transfer edit moves both legs: a
+// reconciled counterpart, one in a closed account, or one whose account opens
+// after the new date refuses the edit (see redateLineCounterparts).
 func (s *Service) Update(transaction *Transaction) error {
-	if err := s.validateTransaction(transaction); err != nil {
-		return err
-	}
-
-	// Check existing transaction state
-	existing, err := s.txnRepo.GetByID(transaction.ID)
-	if err != nil {
-		return err
-	}
-
-	// Prevent editing void transactions
-	if existing.IsVoid() {
-		return &IsVoidError{ID: transaction.ID.String()}
-	}
-
-	// Prevent editing reconciled transactions
-	if existing.IsReconciled() {
-		return &IsReconciledError{ID: transaction.ID.String()}
-	}
-
-	// A whole-transaction transfer leg is not editable through here: this method
-	// writes ONE row, and a transfer's counterpart may live in
-	// investment_transactions. transfer.Service owns the pair — including
-	// status-only changes, which go through transfer.SetLegStatus (that is what
-	// the register's cleared toggle uses).
-	//
-	// The probe distinguishes the two kinds of transfer-linked row: a split
-	// line's counterpart is owned by the split lifecycle and still edits here,
-	// via the reverse cascade below.
-	if existing.IsTransfer() && existing.TransferID.Valid {
-		parentSplit, err := s.splitRepo.GetByTransferID(existing.TransferID.ID)
+	return s.runInTx(func(b *Service) error {
+		existing, splits, err := b.updateRow(transaction, rowEdit)
 		if err != nil {
 			return err
 		}
+		if transaction.Date.Equal(existing.Date) {
+			return nil
+		}
+		return b.redateLineCounterparts(splits, func(types.ID) (types.Date, bool) {
+			return transaction.Date, true
+		}, false)
+	})
+}
+
+// Revert writes back a row as it was before an edit (Update): the undo of the
+// edit. counterparts is the counterpart of each transfer line of the row as
+// TransferLineCounterparts read it before the edit (see LineCounterpart).
+//
+// It runs the checks of Update but those of a split parent's category and
+// amount: the edit did not change them, and a row saved before those checks
+// existed must come back as it was, or the undo stays on top of the undo
+// stack. The counterpart of each transfer line gets back its date from
+// counterparts, not the row's date: a date edit of the row moved it, and it
+// can have had a date of its own. For the same reason, no date that it writes
+// back, the row's or a counterpart's, is checked against its account's
+// opening date (see validateRestored).
+func (s *Service) Revert(transaction *Transaction, counterparts map[types.ID]LineCounterpart) error {
+	return s.runInTx(func(b *Service) error {
+		_, splits, err := b.updateRow(transaction, rowRestore)
+		if err != nil {
+			return err
+		}
+		return b.redateLineCounterparts(splits, keptDates(counterparts, transaction.Date), true)
+	})
+}
+
+// rowWrite names the write whose checks updateRow runs.
+type rowWrite int
+
+const (
+	// rowEdit is Update: every check.
+	rowEdit rowWrite = iota
+	// rowEditWithSplits is UpdateWithSplits. It does not check the category
+	// and the amount of a split parent against its current splits:
+	// updateWithSplits checks them against the new splits that it writes in
+	// the same transaction.
+	rowEditWithSplits
+	// rowRestore is Revert and RevertWithSplits, which write back a row as it
+	// was. It does not check the category and the amount of a split parent,
+	// or the row's date against its account's opening date (validateRestored).
+	rowRestore
+)
+
+// updateRow checks the row of Update and writes it, on a bound service. It
+// returns the row as it was and its splits. write names the checks that it
+// runs.
+func (s *Service) updateRow(transaction *Transaction, write rowWrite) (*Transaction, []*Split, error) {
+	validate := s.validateTransaction
+	if write == rowRestore {
+		validate = validateRestored
+	}
+	if err := validate(transaction); err != nil {
+		return nil, nil, err
+	}
+
+	existing, err := s.txnRepo.GetByID(transaction.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if existing.IsVoid() {
+		return nil, nil, &IsVoidError{ID: transaction.ID.String()}
+	}
+	if existing.IsReconciled() {
+		return nil, nil, &IsReconciledError{ID: transaction.ID.String()}
+	}
+
+	// An edit sets the cleared or the uncleared status only. A void must
+	// remove the splits and their counterparts, which VoidTransaction does,
+	// and only a reconciliation reconciles.
+	if transaction.Status != StatusCleared && transaction.Status != StatusUncleared {
+		return nil, nil, &EditStatusError{ID: transaction.ID.String(), Status: transaction.Status}
+	}
+
+	// The link is not this verb's to change: a new transfer_id makes a
+	// half-linked transfer, and a cleared one leaves the other side of the
+	// row's transfer, or the line of its split, with no row.
+	if !sameNullableID(transaction.TransferID, existing.TransferID) ||
+		!sameNullableID(transaction.TransferAccountID, existing.TransferAccountID) {
+		return nil, nil, &TransferLinkChangeError{ID: transaction.ID.String()}
+	}
+
+	// A transfer-linked row is a leg of a whole transfer or the counterpart
+	// of a split's transfer line. transfer.Service owns a whole transfer,
+	// because its other leg can be on investment_transactions. A counterpart
+	// edits here, but its amount and its account come from the parent's line.
+	moved := transaction.AccountID != existing.AccountID
+	if existing.IsTransfer() {
+		parentSplit, err := s.splitRepo.GetByTransferID(existing.TransferID.ID)
+		if err != nil {
+			return nil, nil, err
+		}
 		if parentSplit == nil {
-			return &IsTransferError{ID: transaction.ID.String()}
+			return nil, nil, &IsTransferError{ID: transaction.ID.String()}
+		}
+		change := &CounterpartChangeError{ID: transaction.ID.String(), ParentID: parentSplit.TransactionID.String()}
+		switch {
+		case !transaction.Amount.Equal(existing.Amount):
+			change.Field = "amount"
+			return nil, nil, change
+		case moved:
+			change.Field = "account"
+			return nil, nil, change
 		}
 	}
 
@@ -92,48 +181,74 @@ func (s *Service) Update(transaction *Transaction) error {
 	// which routes through here). Guard both the current account and, if the
 	// edit moves the transaction, the destination account.
 	if err := s.ensureAccountOpen(existing.AccountID); err != nil {
-		return err
+		return nil, nil, err
 	}
-	if transaction.AccountID != existing.AccountID {
+	if moved {
 		if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 
-	// Reverse cascade: if this transaction is the paired side of a multi-
-	// line split, mirror an amount change back onto the parent's split-item.
-	if existing.IsTransfer() && existing.TransferID.Valid {
-		parentSplit, err := s.splitRepo.GetByTransferID(existing.TransferID.ID)
-		if err != nil {
-			return err
-		}
-		if parentSplit != nil && !existing.Amount.Equal(transaction.Amount) {
-			if err := s.cascadeAmountToParentSplit(parentSplit, transaction.Amount.Neg()); err != nil {
-				return err
-			}
+	splits, err := s.splitRepo.ListByTransaction(existing.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list splits: %w", err)
+	}
+	if len(splits) > 0 {
+		if err := s.checkSplitParentEdit(existing, transaction, splits, moved, write == rowEdit); err != nil {
+			return nil, nil, err
 		}
 	}
 
-	return s.txnRepo.Update(transaction)
+	if err := s.txnRepo.Update(transaction); err != nil {
+		return nil, nil, err
+	}
+	return existing, splits, nil
 }
 
-// cascadeAmountToParentSplit mirrors an amount edit on the paired single-
-// line counter-transaction back onto the parent multi-line split-item. The
-// parent's split row is rewritten with the negated paired amount. A
-// reconciled parent transaction blocks the cascade with IsReconciledError.
-func (s *Service) cascadeAmountToParentSplit(parentSplit *Split, newSplitAmount types.Money) error {
-	parent, err := s.txnRepo.GetByID(parentSplit.TransactionID)
-	if err != nil {
-		return err
+// checkSplitParentEdit refuses an edit of existing, a row with splits, to
+// transaction that would break the split. The lines add up to the row's
+// amount and carry its categories, so a category on the row counts its amount
+// twice in a report, and a new amount that the lines do not add up to leaves
+// the row out of balance. A row that is out of balance, or that has a
+// category, since before these checks existed can still be edited, so long as
+// the edit does not change that field.
+//
+// Each counterpart of a transfer line names the row's account as its other
+// side, so a row with a transfer line does not move (moved). Without
+// checkSplits, the category and the amount are not checked (see updateRow).
+func (s *Service) checkSplitParentEdit(existing, transaction *Transaction, splits []*Split, moved, checkSplits bool) error {
+	if moved && hasTransferLine(splits) {
+		return &SplitAccountChangeError{ID: transaction.ID.String()}
 	}
-	if parent.IsReconciled() {
-		return &IsReconciledError{ID: parent.ID.String()}
+	if !checkSplits {
+		return nil
 	}
-	parentSplit.Amount = newSplitAmount
-	if err := s.splitRepo.Update(parentSplit); err != nil {
-		return fmt.Errorf("failed to mirror amount to parent split-item: %w", err)
+	if transaction.HasCategory() && !sameNullableID(transaction.CategoryID, existing.CategoryID) {
+		return &HasSplitsError{ID: transaction.ID.String()}
+	}
+	if !transaction.Amount.Equal(existing.Amount) {
+		return s.validateSplits(transaction, splits)
 	}
 	return nil
+}
+
+// hasTransferLine reports whether splits holds a transfer line.
+func hasTransferLine(splits []*Split) bool {
+	for _, split := range splits {
+		if split.TransferAccountID.Valid {
+			return true
+		}
+	}
+	return false
+}
+
+// sameNullableID reports whether a and b hold the same value: both unset, or
+// both set to the same ID.
+func sameNullableID(a, b types.NullableID) bool {
+	if a.Valid != b.Valid {
+		return false
+	}
+	return !a.Valid || a.ID == b.ID
 }
 
 // Delete removes a transaction, with its splits and the counterpart of each of

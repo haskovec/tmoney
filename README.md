@@ -125,7 +125,9 @@ tmoney -f personal.tdb account balance
 
 ### Transactions
 - Standard transactions with payee, category, and memo
-- Split transactions across multiple categories
+- Split transactions across multiple categories. A split line can also move
+  money to another account; its other side follows the split: a date edit of
+  the split moves it too, and its amount changes only in the split's lines
 - Linked transfers between accounts, including between two investment
   accounts (e.g., IRA-to-IRA cash rollovers). A single Transfer dialog
   in the TUI handles every combination — bank↔bank, bank↔investment,

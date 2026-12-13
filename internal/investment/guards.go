@@ -69,9 +69,8 @@ func requireOpenAccount(accountRepo *account.Repository, accountID types.ID) err
 // validateInvestmentTransaction validates an investment transaction and returns
 // any validation errors.
 func validateInvestmentTransaction(accountRepo *account.Repository, txn *Transaction) error {
-	errors := txn.Validate()
-	if errors.HasErrors() {
-		return &types.ServiceValidationError{Errors: errors}
+	if err := validateRestoredInvestmentTransaction(accountRepo, txn); err != nil {
+		return err
 	}
 	// Reject activity dated before the account opened (catches mistyped years
 	// such as "0018" for "2018"). Corporate-action Exchange rows carry the
@@ -85,6 +84,22 @@ func validateInvestmentTransaction(accountRepo *account.Repository, txn *Transac
 		if err := acct.ValidateTransactionDate(txn.Date); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateRestoredInvestmentTransaction is validateInvestmentTransaction for a
+// row that an undo writes back: it does not check the date against the
+// account's opening date. That check catches a mistyped year in a date that
+// the user enters. An undo enters no date: the row had it, and
+// account.Service.Update can have moved the opening date past it since. An
+// undo that refuses stays on top of the undo stack and stops every undo under
+// it. accountRepo is not read; it gives the function the signature of
+// validateInvestmentTransaction.
+func validateRestoredInvestmentTransaction(_ *account.Repository, txn *Transaction) error {
+	errors := txn.Validate()
+	if errors.HasErrors() {
+		return &types.ServiceValidationError{Errors: errors}
 	}
 	return nil
 }

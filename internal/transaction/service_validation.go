@@ -14,9 +14,8 @@ import (
 
 // validateTransaction validates a transaction and returns any validation errors.
 func (s *Service) validateTransaction(transaction *Transaction) error {
-	errors := transaction.Validate()
-	if errors.HasErrors() {
-		return &types.ServiceValidationError{Errors: errors}
+	if err := validateRestored(transaction); err != nil {
+		return err
 	}
 	// Reject activity dated before the account opened (catches mistyped years
 	// such as "0018" for "2018"). Voided rows retain their original date and
@@ -29,6 +28,20 @@ func (s *Service) validateTransaction(transaction *Transaction) error {
 		if err := acct.ValidateTransactionDate(transaction.Date); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateRestored is validateTransaction for a row that an undo writes back:
+// it does not check the date against the account's opening date. That check
+// catches a mistyped year in a date that the user enters. An undo enters no
+// date: the row had it, and account.Service.Update can have moved the opening
+// date past it since. An undo that refuses stays on top of the undo stack and
+// stops every undo under it.
+func validateRestored(transaction *Transaction) error {
+	errors := transaction.Validate()
+	if errors.HasErrors() {
+		return &types.ServiceValidationError{Errors: errors}
 	}
 	return nil
 }

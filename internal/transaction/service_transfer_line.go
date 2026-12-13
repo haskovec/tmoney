@@ -38,20 +38,38 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 }
 
 // LineCounterpart is the counterpart of a split's transfer line as it was
-// before a write removed it. TransferLineCounterparts reads it, and an undo
-// that writes the line back (RecreateWithSplits, RevertWithSplits,
+// before a write removed or changed it. TransferLineCounterparts reads it, and
+// an undo that writes the line back (RecreateWithSplits, RevertWithSplits,
 // RestoreVoidedTransactionWithSplits) gives it back, so that the counterpart
 // comes back as it was: under its own row ID, so that another command on the
 // undo or redo stack that names the row still finds it, and with the values
 // that a user can change on it (a bank counterpart's memo, payee, status,
-// date; an investment counterpart's status), or that stay when the parent's
-// date changes (its date). The zero value is no counterpart: the line gets a
+// date; an investment counterpart's status). Its date also comes back when
+// the line stays: a date edit of the parent moves every counterpart to the
+// new date, and the undo of the edit (Revert, RevertWithSplits) gives each
+// one back its own date. The zero value is no counterpart: the line gets a
 // new one.
 type LineCounterpart struct {
 	// Bank is the counterpart on the transactions table, every column of it.
 	Bank *Transaction
 	// Investment is the counterpart on investment_transactions.
 	Investment *InvestmentCounterpart
+}
+
+// date returns the date of the counterpart c, and ok=false for the zero value.
+// An investment counterpart with no date gets parentDate, as
+// createTransferLineCounterpart gives it.
+func (c LineCounterpart) date(parentDate types.Date) (types.Date, bool) {
+	switch {
+	case c.Bank != nil:
+		return c.Bank.Date, true
+	case c.Investment != nil && c.Investment.Date.IsZero():
+		return parentDate, true
+	case c.Investment != nil:
+		return c.Investment.Date, true
+	default:
+		return types.Date{}, false
+	}
 }
 
 // InvestmentCounterpart is what the transfer line does not give of an
@@ -306,6 +324,101 @@ func (s *Service) mirrorToPairedCounterpart(transferID types.ID, newAmount types
 		return &IsReconciledError{ID: rowID.String()}
 	}
 	return s.investmentCounterpart.UpdateCounterpartAmount(s.q(), rowID, newAmount)
+}
+
+// redateLineCounterparts moves the counterpart of each transfer line in splits
+// to the date that dateOf gives for the line's transfer_id. ok=false, or a
+// counterpart that is on that date already, leaves the counterpart as it is,
+// and so does a line with no counterpart.
+//
+// A counterpart that moves must be open to an edit: a reconciled or void one
+// refuses with IsReconciledError or IsVoidError, one in a closed account with
+// account.AccountClosedError, and a date before its account's opening date
+// with account.DateBeforeOpeningError. The caller's transaction then writes
+// nothing.
+//
+// restore is an undo that writes back each counterpart's own date: that date
+// is not checked against the account's opening date (see validateRestored).
+func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID types.ID) (types.Date, bool), restore bool) error {
+	for _, split := range splits {
+		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
+			continue
+		}
+		date, ok := dateOf(split.TransferID.ID)
+		if !ok {
+			continue
+		}
+		if err := s.redateLineCounterpart(split.TransferID.ID, date, restore); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keptDates gives redateLineCounterparts the date of each counterpart as an
+// undo kept it: counterparts holds them by transfer_id, and parentDate is the
+// date of the row that the undo writes back (see LineCounterpart.date). A line
+// with no kept counterpart is left as it is.
+func keptDates(counterparts map[types.ID]LineCounterpart, parentDate types.Date) func(types.ID) (types.Date, bool) {
+	return func(transferID types.ID) (types.Date, bool) {
+		return counterparts[transferID].date(parentDate)
+	}
+}
+
+// redateLineCounterpart moves the counterpart linked to transferID, in either
+// ledger, to date. See redateLineCounterparts.
+func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date, restore bool) error {
+	paired, err := s.findPairedByTransferID(transferID)
+	if err != nil {
+		return err
+	}
+	if paired != nil {
+		if paired.Date.Equal(date) {
+			return nil
+		}
+		if paired.IsVoid() {
+			return &IsVoidError{ID: paired.ID.String()}
+		}
+		if paired.IsReconciled() {
+			return &IsReconciledError{ID: paired.ID.String()}
+		}
+		if err := s.ensureAccountOpen(paired.AccountID); err != nil {
+			return err
+		}
+		paired.Date = date
+		validate := s.validateTransaction
+		if restore {
+			validate = validateRestored
+		}
+		if err := validate(paired); err != nil {
+			return err
+		}
+		if err := s.txnRepo.Update(paired); err != nil {
+			return fmt.Errorf("failed to move the counterpart of a transfer line: %w", err)
+		}
+		return nil
+	}
+	if s.investmentCounterpart == nil {
+		return nil
+	}
+	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
+	if err != nil || !found {
+		return err
+	}
+	current, _, _, err := s.investmentCounterpart.ReadCounterpart(s.q(), rowID)
+	if err != nil {
+		return err
+	}
+	if current.Equal(date) {
+		return nil
+	}
+	if reconciled {
+		return &IsReconciledError{ID: rowID.String()}
+	}
+	if err := s.investmentCounterpart.UpdateCounterpartDate(s.q(), rowID, date, restore); err != nil {
+		return fmt.Errorf("failed to move the investment-side counterpart of a transfer line: %w", err)
+	}
+	return nil
 }
 
 // ensureRetainedCounterpartMutable verifies a retained transfer line's

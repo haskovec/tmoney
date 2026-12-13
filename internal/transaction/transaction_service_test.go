@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -698,11 +699,12 @@ func TestTransactionService_DeleteParent_DeletesAllPairs(t *testing.T) {
 	}
 }
 
-// TestTransactionService_EditPairedSideAmount_UpdatesParentLine covers MS-009:
-// editing the paired side's amount reverse-cascades to the parent's transfer-
-// line split-item, which mirrors the new (negated) amount. The transfer_id
-// linking the pair is preserved.
-func TestTransactionService_EditPairedSideAmount_UpdatesParentLine(t *testing.T) {
+// TestUpdate_CounterpartAmount_Refused covers HIGH-07: an amount edit of the
+// counterpart of a split's transfer line used to go onto the parent's line
+// alone (MS-009), so the parent's splits no longer added up to its amount. It
+// is now refused with CounterpartChangeError, which names the parent, and
+// writes nothing. A memo edit of the counterpart, its own field, still saves.
+func TestUpdate_CounterpartAmount_Refused(t *testing.T) {
 	database := createTestDB(t)
 	txnRepo := NewRepository(database)
 	splitRepo := NewSplitRepository(database)
@@ -733,21 +735,6 @@ func TestTransactionService_EditPairedSideAmount_UpdatesParentLine(t *testing.T)
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
-	reloaded, err := svc.GetSplits(parent.ID)
-	if err != nil {
-		t.Fatalf("GetSplits() error = %v", err)
-	}
-	var xfer *Split
-	for _, s := range reloaded {
-		if s.TransferAccountID.Valid {
-			xfer = s
-		}
-	}
-	if xfer == nil {
-		t.Fatalf("transfer-line not found in reloaded splits")
-	}
-	originalTransferID := xfer.TransferID.ID
-
 	pairedList, err := svc.ListByAccount(savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) error = %v", err)
@@ -757,57 +744,43 @@ func TestTransactionService_EditPairedSideAmount_UpdatesParentLine(t *testing.T)
 	}
 	paired := pairedList[0]
 
-	// Edit the paired side's amount from +300 to +400. The reverse cascade
-	// must mirror -400 onto the parent's transfer-line split-item.
-	paired.Amount = types.MustNewMoney("400.00")
-	if err := svc.Update(paired); err != nil {
-		t.Fatalf("Update(paired) error = %v", err)
+	edit := *paired
+	edit.Amount = types.MustNewMoney("400.00")
+	err = svc.Update(&edit)
+	var change *CounterpartChangeError
+	if !errors.As(err, &change) {
+		t.Fatalf("Update(paired amount) error = %v, want *CounterpartChangeError", err)
+	}
+	if change.Field != "amount" || change.ParentID != parent.ID.String() {
+		t.Errorf("CounterpartChangeError = %+v, want field amount and parent %s", change, parent.ID)
 	}
 
-	// Paired side persisted with the new amount and unchanged transfer_id.
 	pairedAfter, err := svc.GetByID(paired.ID)
 	if err != nil {
-		t.Fatalf("GetByID(paired) after update: %v", err)
+		t.Fatalf("GetByID(paired): %v", err)
 	}
-	if !pairedAfter.Amount.Equal(types.MustNewMoney("400.00")) {
-		t.Errorf("paired.Amount after update = %s, want 400.00", pairedAfter.Amount.String())
+	if !pairedAfter.Amount.Equal(types.MustNewMoney("300.00")) {
+		t.Errorf("paired.Amount after refused edit = %s, want 300.00", pairedAfter.Amount)
 	}
-	if !pairedAfter.TransferID.Valid || pairedAfter.TransferID.ID != originalTransferID {
-		t.Errorf("paired.TransferID changed on amount edit: got %v want %v",
-			pairedAfter.TransferID, originalTransferID)
-	}
-
-	// Parent's transfer-line split mirrors the new amount as -400; the salary
-	// line is untouched.
 	after, err := svc.GetSplits(parent.ID)
 	if err != nil {
-		t.Fatalf("GetSplits() after update: %v", err)
+		t.Fatalf("GetSplits(): %v", err)
 	}
-	if len(after) != 2 {
-		t.Fatalf("expected 2 splits on parent after edit, got %d", len(after))
-	}
-	var afterXfer, afterSalary *Split
 	for _, s := range after {
-		if s.TransferAccountID.Valid {
-			afterXfer = s
-		} else {
-			afterSalary = s
+		if s.TransferAccountID.Valid && !s.Amount.Equal(types.MustNewMoney("-300.00")) {
+			t.Errorf("parent transfer line after refused edit = %s, want -300.00", s.Amount)
 		}
 	}
-	if afterXfer == nil || afterSalary == nil {
-		t.Fatalf("expected one transfer-line and one salary line, got %d splits", len(after))
+
+	memo := *paired
+	memo.SetMemo("from the paycheck")
+	if err := svc.Update(&memo); err != nil {
+		t.Fatalf("Update(paired memo) error = %v", err)
 	}
-	if !afterXfer.Amount.Equal(types.MustNewMoney("-400.00")) {
-		t.Errorf("parent transfer-line amount after paired-side edit = %s, want -400.00",
-			afterXfer.Amount.String())
-	}
-	if !afterXfer.TransferID.Valid || afterXfer.TransferID.ID != originalTransferID {
-		t.Errorf("parent transfer-line transfer_id changed: got %v want %v",
-			afterXfer.TransferID, originalTransferID)
-	}
-	if !afterSalary.Amount.Equal(types.MustNewMoney("1000.00")) {
-		t.Errorf("salary line should be untouched, got amount %s want 1000.00",
-			afterSalary.Amount.String())
+	if got, err := svc.GetByID(paired.ID); err != nil {
+		t.Fatalf("GetByID(paired): %v", err)
+	} else if got.Memo.String != "from the paycheck" {
+		t.Errorf("paired memo = %q, want %q", got.Memo.String, "from the paycheck")
 	}
 }
 

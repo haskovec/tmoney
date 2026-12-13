@@ -12,8 +12,9 @@ import (
 // orphan the other. transfer.Service owns the pair.
 //
 // A transfer LINE's counterpart inside a multi-line split is NOT this error: the
-// split lifecycle owns those, and Update keeps its reverse-cascade path.
-// VoidTransaction and Delete refuse one with SplitLineCounterpartError.
+// split lifecycle owns those. Update edits one, but not its amount or its
+// account (CounterpartChangeError); VoidTransaction and Delete refuse one with
+// SplitLineCounterpartError.
 type IsTransferError struct {
 	ID string
 }
@@ -46,6 +47,82 @@ func (e *SplitLineCounterpartError) Error() string {
 			"void or delete the parent transaction, or edit its splits",
 		e.ID, e.ParentID,
 	)
+}
+
+// CounterpartChangeError is returned when Update is asked to change the amount
+// or the account of the counterpart of a transfer line in a multi-line split
+// (e.g. the 401k deposit of a paycheck). The parent's line gives both: the
+// amount is the line's amount, negated, and the account is the line's target.
+//
+// An amount change used to go onto the parent's line, which left the parent's
+// splits short of its amount: no line takes up a difference by itself (see
+// "Hard Validation" in specs/multiline-splits-and-paycheck.md). An account
+// change left the line pointing at an account that holds no counterpart. Edit
+// the line in the parent's splits.
+type CounterpartChangeError struct {
+	ID       string
+	ParentID string
+	// Field is "amount" or "account".
+	Field string
+}
+
+func (e *CounterpartChangeError) Error() string {
+	return fmt.Sprintf(
+		"the %s of transaction %s comes from a transfer line in split transaction %s; edit the line in the parent's splits",
+		e.Field, e.ID, e.ParentID,
+	)
+}
+
+// SplitAccountChangeError is returned when Update is asked to move a split
+// transaction that has a transfer line to another account. The counterpart of
+// each line names the parent's account as its other side, and the new account
+// can keep another currency, or be the target of a line. Delete the
+// transaction and enter it again in the other account.
+type SplitAccountChangeError struct {
+	ID string
+}
+
+func (e *SplitAccountChangeError) Error() string {
+	return fmt.Sprintf(
+		"transaction %s has a transfer line in its splits and cannot move to another account; delete it and enter it again there",
+		e.ID,
+	)
+}
+
+// TransferLinkChangeError is returned when Update is asked to change the
+// transfer_id or the transfer_account_id of a row. Update writes one row, so a
+// change of its link makes a half-linked transfer, or leaves the other side of
+// a transfer, or a split's transfer line, with no row. transfer.Service makes,
+// links and removes transfers, and a split's lines change with its splits.
+type TransferLinkChangeError struct {
+	ID string
+}
+
+func (e *TransferLinkChangeError) Error() string {
+	return fmt.Sprintf(
+		"transaction %s: an edit cannot change its transfer link; edit the transfer, or the lines of the split transaction",
+		e.ID,
+	)
+}
+
+// EditStatusError is returned when Update is asked to write a status other
+// than cleared or uncleared. VoidTransaction voids a row: it zeroes the row and
+// removes its splits and their counterparts, and an edit to void did none of
+// that. A reconciliation reconciles a row.
+type EditStatusError struct {
+	ID     string
+	Status Status
+}
+
+func (e *EditStatusError) Error() string {
+	switch e.Status {
+	case StatusVoid:
+		return fmt.Sprintf("transaction %s cannot be set to void by an edit; void it", e.ID)
+	case StatusReconciled:
+		return fmt.Sprintf("transaction %s cannot be set to reconciled by an edit; a reconciliation sets that status", e.ID)
+	default:
+		return fmt.Sprintf("transaction %s: invalid status %q (want cleared or uncleared)", e.ID, e.Status)
+	}
 }
 
 // HasSplitsError is returned when a transaction with splits has a category set.
