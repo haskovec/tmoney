@@ -107,6 +107,18 @@ func (f *fakeInvCounterpart) UpdateCounterpartAmount(_ db.Queryer, rowID types.I
 	return nil
 }
 
+func (f *fakeInvCounterpart) UpdateCounterpartDate(_ db.Queryer, rowID types.ID, date types.Date) error {
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	r, ok := f.rows[rowID]
+	if !ok {
+		return fmt.Errorf("row %s not in fake", rowID.String())
+	}
+	r.date = date
+	return nil
+}
+
 // findRowByTransferID returns the fake row linked to the transfer_id,
 // or nil if none exists. Test helper.
 func (f *fakeInvCounterpart) findRowByTransferID(transferID types.ID) *fakeInvRow {

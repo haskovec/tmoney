@@ -148,8 +148,9 @@ func (g splitCommandGen) create() undo.Command {
 // edit returns an edit of the row id, as the split dialog sends it: each line
 // is kept (with or without its transfer_id, and with a new amount or not),
 // moved to another account, or removed, and new lines can be added. The
-// parent's date and memo can change too: a date change moves no counterpart.
-// An edit that leaves no line makes a plain categorized row.
+// parent's date and memo can change too: a date change moves the counterpart
+// of each line that the edit keeps, and its undo gives each one back its own
+// date. An edit that leaves no line makes a plain categorized row.
 func (g splitCommandGen) edit(id types.ID) undo.Command {
 	t := g.t
 	after, err := g.env.txnSvc.GetByID(id)

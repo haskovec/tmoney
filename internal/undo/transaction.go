@@ -78,8 +78,10 @@ func (c *CreateTransactionCommand) Description() string {
 // EditTransactionCommand edits a transaction and can undo it by restoring
 // the previous state.
 type EditTransactionCommand struct {
-	svc    *transaction.Service
-	before *transaction.Transaction // state before editing (captured on Execute)
+	svc *transaction.Service
+	// before is the row, its splits and their counterparts, read on Execute:
+	// Undo writes them back.
+	before *splitState
 	after  *transaction.Transaction // desired new state
 }
 
@@ -93,18 +95,25 @@ func NewEditTransactionCommand(svc *transaction.Service, after *transaction.Tran
 }
 
 func (c *EditTransactionCommand) Execute() error {
-	// Capture before state from the database
-	before, err := c.svc.GetByID(c.after.ID)
+	before, err := readSplitState(c.svc, c.after.ID)
 	if err != nil {
 		return err
 	}
+	if err := c.svc.Update(c.after); err != nil {
+		return err
+	}
 	c.before = before
-
-	return c.svc.Update(c.after)
+	return nil
 }
 
+// Undo writes the row back through Revert, not Update: a date edit of a split
+// moved the counterpart of each transfer line to the new date, and each
+// counterpart gets back its own date, which can be another than the parent's.
 func (c *EditTransactionCommand) Undo() error {
-	return c.svc.Update(c.before)
+	if c.before == nil {
+		return fmt.Errorf("EditTransactionCommand: cannot undo before Execute")
+	}
+	return c.svc.Revert(c.before.txn, c.before.counterparts)
 }
 
 func (c *EditTransactionCommand) Description() string {

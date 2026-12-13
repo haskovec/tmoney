@@ -236,12 +236,16 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 
 // UpdateWithSplits updates a transaction's parent fields and replaces its splits
 // as one atomic unit. It is the composed method the edit-with-splits undo command
-// uses (for both Execute and Undo) so the parent update and the split rewrite
-// commit together; the two bound calls join the single tx opened here. Update and
-// ReplaceSplits are each individually transactional, but wrapping them here makes
-// the pair atomic — a failure in the split rewrite rolls the parent update back.
+// uses so the parent update and the split rewrite commit together: a failure in
+// the split rewrite rolls the parent update back.
+//
+// The parent follows the rules of Update, but its category and its amount are
+// checked against the new splits: a row with splits has no category
+// (HasSplitsError). A date edit moves the counterpart of each transfer line
+// that the edit keeps to the new date, as Update does; a line that it adds
+// gets a counterpart on the new date.
 func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) error {
-	return s.updateWithSplits(transaction, splits, nil, true)
+	return s.updateWithSplits(transaction, splits, nil, false)
 }
 
 // RevertWithSplits writes back a transaction and its splits as they were
@@ -250,21 +254,43 @@ func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) er
 // counterparts, by transfer_id, as TransferLineCounterparts read it before the
 // change (see LineCounterpart).
 //
-// It runs every check of UpdateWithSplits but the currency check of the lines
-// it adds back, for the reason RecreateWithSplits gives: an edit that removed
-// a line saved between two currencies before that check existed must be
-// undone, or the undo stays on top of the undo stack.
+// It runs every check of UpdateWithSplits but two, for the reason
+// RecreateWithSplits gives: the currency check of the lines that it adds back,
+// and the category check of the parent. A state saved before a check existed
+// must come back, or the undo stays on top of the undo stack.
+//
+// A counterpart of a line that the change kept gets back its date from
+// counterparts, not the parent's date: a date edit of the parent moved it,
+// and it can have had a date of its own.
 func (s *Service) RevertWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
-	return s.updateWithSplits(transaction, splits, counterparts, false)
+	return s.updateWithSplits(transaction, splits, counterparts, true)
 }
 
-// updateWithSplits is UpdateWithSplits; counterparts and checkCurrency go to
-// replaceSplits.
-func (s *Service) updateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, checkCurrency bool) error {
+// updateWithSplits is UpdateWithSplits, and with revert RevertWithSplits.
+// counterparts goes to replaceSplits, and dates the kept lines' counterparts
+// of a revert.
+func (s *Service) updateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, revert bool) error {
+	if !revert && transaction.HasCategory() && len(splits) > 0 {
+		return &HasSplitsError{ID: transaction.ID.String()}
+	}
 	return s.runInTx(func(b *Service) error {
-		if err := b.Update(transaction); err != nil {
+		existing, _, err := b.updateRow(transaction, false)
+		if err != nil {
 			return err
 		}
-		return b.replaceSplits(transaction.ID, splits, counterparts, checkCurrency)
+		// replaceSplits gives each line in splits its transfer_id, so the
+		// counterparts below are those of the new set.
+		if err := b.replaceSplits(transaction.ID, splits, counterparts, !revert); err != nil {
+			return err
+		}
+		if revert {
+			return b.redateLineCounterparts(splits, keptDates(counterparts, transaction.Date))
+		}
+		if transaction.Date.Equal(existing.Date) {
+			return nil
+		}
+		return b.redateLineCounterparts(splits, func(types.ID) (types.Date, bool) {
+			return transaction.Date, true
+		})
 	})
 }

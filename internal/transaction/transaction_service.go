@@ -77,6 +77,12 @@ type InvestmentCounterpartPort interface {
 	// UpdateCounterpartAmount mirrors a transfer-line amount edit onto the
 	// investment row. newAmount is in the destination frame.
 	UpdateCounterpartAmount(q db.Queryer, rowID types.ID, newAmount types.Money) error
+
+	// UpdateCounterpartDate moves the investment row to date: the parent of
+	// its transfer line moved to that date, or an undo writes back the row's
+	// own date. It refuses a row in a closed account, or a date before the
+	// account's opening date. The caller refuses a reconciled row first.
+	UpdateCounterpartDate(q db.Queryer, rowID types.ID, date types.Date) error
 }
 
 // Service provides business logic for transaction operations.
