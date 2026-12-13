@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,12 +81,12 @@ func resumeReports(t *testing.T, out string) []resumeReport {
 // folder, which tmoney does not report (see tui.resumeExecutable), and
 // returns its path there.
 //
-// It makes a hard link, and copies the binary only when the folders are on
-// different file systems. On macOS, Gatekeeper scans each new executable
-// before its first launch, one file at a time. A copy is a new file, so in a
-// full `go test ./...` it waits behind the scans of every new test binary,
-// and the TUI did not draw within startTUIOnPTY's 30s. A hard link is the
-// binary that already runs, which Gatekeeper has already scanned.
+// It makes a hard link where it can (see linkOrCopy). On macOS, Gatekeeper
+// scans each new executable before its first launch, one file at a time. A
+// copy is a new file, so in a full `go test ./...` it waits behind the scans
+// of every new test binary, and the TUI did not draw within startTUIOnPTY's
+// 30s. A hard link is the binary that already runs, which Gatekeeper has
+// already scanned.
 func linkTestBinary(t *testing.T) string {
 	t.Helper()
 	// os.Executable resolves symlinks on Linux (/proc/self/exe), and gives
@@ -96,29 +97,107 @@ func linkTestBinary(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "tmoney")
-	err = os.Link(os.Args[0], bin)
-	if err == nil {
-		return bin
-	}
-	if !errors.Is(err, syscall.EXDEV) {
-		t.Fatal(err)
-	}
-	src, err := os.Open(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = src.Close() }()
-	dst, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(dst, src); err != nil {
-		t.Fatal(err)
-	}
-	if err := dst.Close(); err != nil {
+	if err := linkOrCopy(os.Link, os.Args[0], bin); err != nil {
 		t.Fatal(err)
 	}
 	return bin
+}
+
+// linkOrCopy makes dst a hard link to src with link. It copies src only when
+// the file systems cannot hard-link it: across file systems (EXDEV), or on a
+// file system with no hard links, as some FUSE, 9p and container mounts are
+// (EPERM, EOPNOTSUPP, ENOTSUP). It returns any other link error, so that a
+// fault does not hide behind a slower copy.
+func linkOrCopy(link func(oldname, newname string) error, src, dst string) error {
+	switch err := link(src, dst); {
+	case err == nil:
+		return nil
+	case errors.Is(err, syscall.EXDEV), errors.Is(err, syscall.EPERM),
+		errors.Is(err, syscall.EOPNOTSUPP), errors.Is(err, syscall.ENOTSUP):
+	default:
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// TestLinkOrCopy_CopiesOnlyWhereNoHardLink: linkOrCopy hard-links where it
+// can, copies where the file system cannot hard-link, and returns any other
+// link error without a copy.
+func TestLinkOrCopy_CopiesOnlyWhereNoHardLink(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "binary")
+	if err := os.WriteFile(src, []byte("test binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failWith := func(errno syscall.Errno) func(string, string) error {
+		return func(oldname, newname string) error {
+			return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: errno}
+		}
+	}
+
+	t.Run("hard link", func(t *testing.T) {
+		dst := filepath.Join(t.TempDir(), "tmoney")
+		if err := linkOrCopy(os.Link, src, dst); err != nil {
+			t.Fatalf("linkOrCopy: %v", err)
+		}
+		srcInfo, err := os.Stat(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dstInfo, err := os.Stat(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(srcInfo, dstInfo) {
+			t.Error("dst is not a hard link to src")
+		}
+	})
+
+	for _, errno := range []syscall.Errno{syscall.EXDEV, syscall.EPERM, syscall.EOPNOTSUPP, syscall.ENOTSUP} {
+		t.Run("copy on "+errno.Error(), func(t *testing.T) {
+			dst := filepath.Join(t.TempDir(), "tmoney")
+			if err := linkOrCopy(failWith(errno), src, dst); err != nil {
+				t.Fatalf("linkOrCopy: %v", err)
+			}
+			got, err := os.ReadFile(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != "test binary" {
+				t.Errorf("copy = %q, want %q", got, "test binary")
+			}
+			info, err := os.Stat(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm()&0o100 == 0 {
+				t.Errorf("copy mode = %v, want it executable", info.Mode())
+			}
+		})
+	}
+
+	t.Run("other link error fails", func(t *testing.T) {
+		dst := filepath.Join(t.TempDir(), "tmoney")
+		err := linkOrCopy(failWith(syscall.EACCES), src, dst)
+		if !errors.Is(err, syscall.EACCES) {
+			t.Fatalf("linkOrCopy = %v, want EACCES", err)
+		}
+		if _, err := os.Stat(dst); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("dst after a failed link: stat err = %v, want it not to exist", err)
+		}
+	})
 }
 
 // In a terminal that supports OSC 7577, a resume opens the screen that its
