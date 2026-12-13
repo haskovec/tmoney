@@ -237,3 +237,11 @@ type NotReplaceableError struct {
 func (e *NotReplaceableError) Error() string {
 	return fmt.Sprintf("investment transaction %s cannot become a transfer: %s", e.RowID.String(), e.Reason)
 }
+
+// The reasons a NotReplaceableError gives.
+const (
+	reasonReplaceLeg        = "it is already part of a transfer"
+	reasonReplaceType       = "only a deposit or a withdrawal can become a transfer"
+	reasonReplaceReconciled = "it is reconciled"
+	reasonReplaceAccount    = "the transfer must include the account the row is in"
+)
