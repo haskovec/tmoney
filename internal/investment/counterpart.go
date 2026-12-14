@@ -137,10 +137,20 @@ func (s *CounterpartService) ReadCounterpart(q db.Queryer, rowID types.ID) (type
 }
 
 // DeleteCounterpart removes the investment row identified by rowID, on q. The
-// caller is responsible for the regular-side parent or counterpart cleanup; no
-// cascade is performed here.
+// account must be open (account.AccountClosedError): a closed account is
+// frozen, and the delete changes its balance. The caller is responsible for
+// the regular-side parent or counterpart cleanup; no cascade is performed
+// here.
 func (s *CounterpartService) DeleteCounterpart(q db.Queryer, rowID types.ID) error {
-	if err := s.InTx(q).repo.Delete(rowID); err != nil {
+	b := s.InTx(q)
+	row, err := b.repo.GetByID(rowID)
+	if err != nil {
+		return fmt.Errorf("failed to load investment-side counterpart: %w", err)
+	}
+	if err := requireOpenInvestmentAccount(b.accountRepo, row.AccountID); err != nil {
+		return err
+	}
+	if err := b.repo.Delete(rowID); err != nil {
 		return fmt.Errorf("failed to delete investment-side counterpart: %w", err)
 	}
 	return nil
@@ -151,9 +161,10 @@ func (s *CounterpartService) DeleteCounterpart(q db.Queryer, rowID types.ID) err
 // the destination's frame of reference (positive = cash arriving, negative =
 // cash leaving) — i.e. the inverse of the parent split's amount.
 //
-// The caller is responsible for checking that the row is not reconciled before
-// invoking this (use FindCounterpart's reconciled return). A no-op if the new
-// amount already matches.
+// The account must be open (account.AccountClosedError), as for
+// UpdateCounterpartDate. The caller is responsible for checking that the row is
+// not reconciled before invoking this (use FindCounterpart's reconciled
+// return). A no-op if the new amount already matches.
 func (s *CounterpartService) UpdateCounterpartAmount(q db.Queryer, rowID types.ID, newAmount types.Money) error {
 	b := s.InTx(q)
 	row, err := b.repo.GetByID(rowID)
@@ -162,6 +173,9 @@ func (s *CounterpartService) UpdateCounterpartAmount(q db.Queryer, rowID types.I
 	}
 	if row.TotalAmount.Equal(newAmount) {
 		return nil
+	}
+	if err := requireOpenInvestmentAccount(b.accountRepo, row.AccountID); err != nil {
+		return err
 	}
 	row.TotalAmount = newAmount
 	if err := b.repo.Update(row); err != nil {

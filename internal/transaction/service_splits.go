@@ -23,6 +23,13 @@ import (
 // fresh TransferID, stores it on the split-item, and creates a paired
 // single-line transaction in the target account with the inverted amount
 // and matching transfer_id.
+//
+// A leg of a transfer gets no splits (IsTransferError): its other side moves
+// its whole amount, and the parent of a split is never itself a transfer (see
+// Delete). A transfer line follows the rules of a transfer: its target is
+// open, its counterpart is not dated before the target's opening date, the
+// target keeps the parent account's currency, and its category, if any, is
+// not a system category (SystemCategoryTransferError).
 func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) error {
 	return s.createWithSplits(transaction, splits, nil, false)
 }
@@ -39,37 +46,49 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 // line saved between two currencies before that check existed comes back as
 // it was, or the undo of its delete stays on top of the undo stack. Nor does
 // it check the row's date, or a counterpart's, against its account's opening
-// date (see validateRestored).
+// date (see validateRestored), or the category of a transfer line against the
+// transfer-category rule. Nor does it refuse a category on the row, or lines
+// that do not add up to the row's amount (see validateSplitLines): an edit
+// leaves such a state as it is, so a row can still hold it, and its delete
+// must come back (see checkSplitParentEdit).
 func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
 	return s.createWithSplits(transaction, splits, counterparts, true)
 }
 
 // createWithSplits is CreateWithSplits; counterparts gives the transfer-line
 // counterparts to write back, by transfer_id, and nil mints them all. restore
-// is RecreateWithSplits: it does not run ensureLineCurrencies, and it checks
-// the row with validateRestored.
+// is RecreateWithSplits: it does not run ensureLineCurrencies,
+// ensureTransferLineCategories or the category check of the row, and it
+// checks the row with validateRestored and the lines with validateSplitLines.
 func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	validate := s.validateTransaction
+	validate, checkSplits := s.validateTransaction, s.validateSplits
 	if restore {
-		validate = validateRestored
+		validate, checkSplits = validateRestored, s.validateSplitLines
 	}
 	if err := validate(transaction); err != nil {
 		return err
 	}
 
-	if err := s.validateSplits(transaction, splits); err != nil {
+	if err := checkSplits(transaction, splits); err != nil {
 		return err
 	}
 	if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
 		return err
 	}
 
-	if transaction.HasCategory() && len(splits) > 0 {
+	if !restore && transaction.HasCategory() && len(splits) > 0 {
 		return &HasSplitsError{ID: transaction.ID.String()}
+	}
+
+	if transaction.IsTransfer() && len(splits) > 0 {
+		return &IsTransferError{ID: transaction.ID.String()}
 	}
 
 	if !restore {
 		if err := s.ensureLineCurrencies(transaction.AccountID, splits); err != nil {
+			return err
+		}
+		if err := s.ensureTransferLineCategories(splits); err != nil {
 			return err
 		}
 	}
@@ -143,6 +162,15 @@ func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 //
 // A row with a category gets no splits (HasSplitsError): the lines carry the
 // categories, and a category on the row counts its amount twice in a report.
+// A leg of a transfer, or the counterpart of a split's transfer line, gets no
+// splits either (IsTransferError, SplitLineCounterpartError; see
+// CreateWithSplits).
+//
+// A counterpart that the replacement deletes or changes is a row of its target
+// account, so it must be open to that write: not reconciled, not in a closed
+// account, and, for a change, not void (see guardCounterpartWrite). A line
+// that the replacement adds, or a kept line whose category changes, follows
+// the rules of a new transfer line (see CreateWithSplits).
 func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 	return s.replaceSplits(transactionID, splits, nil, false)
 }
@@ -152,8 +180,9 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 // LineCounterpart); nil mints them all.
 //
 // restore is an undo that writes back the split set as it was (a void's or an
-// edit's). It does not run two checks, for the reason RecreateWithSplits
-// gives: the category check of the row, and ensureLineCurrencies on the added
+// edit's). It does not run four checks, for the reason RecreateWithSplits
+// gives: the category check of the row, the check that the lines add up to
+// its amount, and ensureLineCurrencies and ensureTransferLineCategories on the
 // lines.
 func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
 	// Get the transaction
@@ -176,12 +205,21 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 		return err
 	}
 
+	if txn.IsTransfer() && len(splits) > 0 {
+		return s.transferRowError(txn)
+	}
+
 	if !restore && txn.HasCategory() && len(splits) > 0 {
 		return &HasSplitsError{ID: txn.ID.String()}
 	}
 
-	// Validate splits sum to transaction amount
-	if err := s.validateSplits(txn, splits); err != nil {
+	// Validate splits sum to transaction amount (not on restore: see
+	// validateSplitLines)
+	checkSplits := s.validateSplits
+	if restore {
+		checkSplits = s.validateSplitLines
+	}
+	if err := checkSplits(txn, splits); err != nil {
 		return err
 	}
 
@@ -206,6 +244,17 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 		if err := s.ensureLineCurrencies(txn.AccountID, plan.addedSplits); err != nil {
 			return err
 		}
+		if err := s.ensureTransferLineCategories(plan.addedSplits); err != nil {
+			return err
+		}
+		for _, change := range plan.retainedChanged {
+			if !change.categoryChanged || !change.newCategory.Valid {
+				continue
+			}
+			if err := s.ensureTransferCategory(change.newCategory.ID); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Execute the whole plan — delete removed counterparts, re-sync retained
@@ -214,13 +263,13 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 	// the original splits and counterparts survive intact.
 	return s.runInTx(func(b *Service) error {
 		// Reconcile counterparts of removed and retained-changed transfer lines.
-		for _, transferID := range plan.removedTransferIDs {
-			if err := b.deletePairedCounterTransaction(transferID); err != nil {
+		for _, line := range plan.removedLines {
+			if err := b.deletePairedCounterTransaction(line.TransferID.ID, line.TransferAccountID.ID); err != nil {
 				return err
 			}
 		}
 		for _, change := range plan.retainedChanged {
-			if err := b.mirrorToPairedCounterpart(change.transferID, change.newAmount.Neg(), change.newCategory, change.amountChanged); err != nil {
+			if err := b.mirrorToPairedCounterpart(change); err != nil {
 				return err
 			}
 		}
@@ -271,9 +320,10 @@ func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) er
 // counterparts, by transfer_id, as TransferLineCounterparts read it before the
 // change (see LineCounterpart).
 //
-// It runs every check of UpdateWithSplits but three, for the reason
-// RecreateWithSplits gives: the currency check of the lines that it adds back,
-// the category check of the parent, and the check of a date that it writes
+// It runs every check of UpdateWithSplits but five, for the reason
+// RecreateWithSplits gives: the currency and the category checks of the lines
+// that it adds back, the category check of the parent, the check that the
+// lines add up to the parent's amount, and the check of a date that it writes
 // back against its account's opening date (see validateRestored). A state
 // saved before a check existed must come back, or the undo stays on top of
 // the undo stack.

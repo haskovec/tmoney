@@ -55,16 +55,30 @@ func (s *Service) validateSplit(split *Split) error {
 	return nil
 }
 
-// validateSplits validates that splits' signed sum equals the transaction
-// amount. Mixed-sign lines are allowed: each line carries its own sign
-// independent of the parent. Transfer-typed lines additionally must not
-// target the parent's own account.
+// validateSplits validates each line (validateSplitLines) and that splits'
+// signed sum equals the transaction amount. Mixed-sign lines are allowed:
+// each line carries its own sign independent of the parent.
 // See SplitCollection.ValidateAgainstTransaction.
 func (s *Service) validateSplits(transaction *Transaction, splits []*Split) error {
-	if len(splits) == 0 {
-		return nil
+	if err := s.validateSplitLines(transaction, splits); err != nil {
+		return err
 	}
 
+	collection := SplitCollection(splits)
+	errors := collection.ValidateAgainstTransaction(transaction.Amount)
+	if errors.HasErrors() {
+		return &types.ServiceValidationError{Errors: errors}
+	}
+
+	return nil
+}
+
+// validateSplitLines validates each line of splits on its own (Split.Validate),
+// and refuses a transfer line that targets the parent's own account. It does
+// not check that the lines add up to the parent's amount: an undo writes back
+// a row whose lines did not add up before that check covered every edit (see
+// checkSplitParentEdit), so it checks the lines with this alone.
+func (s *Service) validateSplitLines(transaction *Transaction, splits []*Split) error {
 	for _, split := range splits {
 		if err := s.validateSplit(split); err != nil {
 			return err
@@ -76,13 +90,6 @@ func (s *Service) validateSplits(transaction *Transaction, splits []*Split) erro
 			return &types.ServiceValidationError{Errors: errors}
 		}
 	}
-
-	collection := SplitCollection(splits)
-	errors := collection.ValidateAgainstTransaction(transaction.Amount)
-	if errors.HasErrors() {
-		return &types.ServiceValidationError{Errors: errors}
-	}
-
 	return nil
 }
 

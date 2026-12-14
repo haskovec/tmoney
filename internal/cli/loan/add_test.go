@@ -481,9 +481,12 @@ func TestLoanAdd_MidLifeOpeningDateIsToday(t *testing.T) {
 // the live balance and the loan balance moves toward zero by the principal.
 func TestLoanAdd_PostRecomputesSplits(t *testing.T) {
 	dbPath := setupLoanDB(t)
+	// The loan account opens today (a mid-life balance), and a payment is
+	// not dated before its account's opening date, so the first payment is
+	// after today. A fixed date passed today and the post was refused.
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Car Loan", "--current-balance", "32000", "--rate", "5.9",
-		"--payment", "617.16", "--next-payment-date", "2026-08-01",
+		"--payment", "617.16", "--next-payment-date", types.Today().AddDays(20).String(),
 		"--from-account", "Checking"); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}

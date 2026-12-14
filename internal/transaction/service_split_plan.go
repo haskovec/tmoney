@@ -15,19 +15,31 @@ import (
 // retainedTransferChange records a transfer line kept across a ReplaceSplits
 // whose amount or category changed, so its counterpart can be re-synced.
 // amountChanged distinguishes a category-only change (which never touches an
-// investment-side counterpart) from an amount change.
+// investment-side counterpart) from an amount change. categoryChanged tells
+// replaceSplits to check the new category against the transfer-category rule.
 type retainedTransferChange struct {
-	transferID    types.ID
-	newAmount     types.Money
-	newCategory   types.NullableID
-	amountChanged bool
+	transferID      types.ID
+	targetAcctID    types.ID
+	newAmount       types.Money
+	newCategory     types.NullableID
+	amountChanged   bool
+	categoryChanged bool
+}
+
+// write is what the change does to the line's counterpart.
+func (c retainedTransferChange) write() counterpartWrite {
+	if c.amountChanged {
+		return mirrorAmount
+	}
+	return mirrorCategory
 }
 
 // splitReplacementPlan captures the transfer-line diff computed by
 // planSplitReplacement for ReplaceSplits.
 type splitReplacementPlan struct {
-	// Counterparts to delete (old transfer lines with no match in the new set).
-	removedTransferIDs []types.ID
+	// Old transfer lines with no match in the new set: their counterparts are
+	// deleted.
+	removedLines []*Split
 	// Retained transfer lines whose amount or category changed (re-synced onto
 	// the counterpart).
 	retainedChanged []retainedTransferChange
@@ -114,10 +126,12 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 			categoryChanged := ns.CategoryID != m.split.CategoryID
 			if amountChanged || categoryChanged {
 				plan.retainedChanged = append(plan.retainedChanged, retainedTransferChange{
-					transferID:    m.split.TransferID.ID,
-					newAmount:     ns.Amount,
-					newCategory:   ns.NullableCategoryID(),
-					amountChanged: amountChanged,
+					transferID:      m.split.TransferID.ID,
+					targetAcctID:    m.split.TransferAccountID.ID,
+					newAmount:       ns.Amount,
+					newCategory:     ns.NullableCategoryID(),
+					amountChanged:   amountChanged,
+					categoryChanged: categoryChanged,
 				})
 			}
 			continue
@@ -134,7 +148,7 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 
 	for _, o := range olds {
 		if !o.consumed && o.split.TransferID.Valid {
-			plan.removedTransferIDs = append(plan.removedTransferIDs, o.split.TransferID.ID)
+			plan.removedLines = append(plan.removedLines, o.split)
 		}
 	}
 	return plan
@@ -143,17 +157,19 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 // preflightSplitReplacement verifies every counterpart mutation the plan
 // implies can succeed, so ReplaceSplits fails before it deletes any split row.
 // Counterparts that will be deleted or re-synced (amount or category change)
-// must not be reconciled; added transfer lines must target a routable account.
-// The currency of the added lines is checked by replaceSplits, which knows
-// whether the replacement is a new edit or an undo.
+// must be open to that write (guardCounterpartWrite: not reconciled, not in a
+// closed account, and, for a re-sync, not void); added transfer lines must
+// target a routable account. The currency and the category of the lines are
+// checked by replaceSplits, which knows whether the replacement is a new edit
+// or an undo.
 func (s *Service) preflightSplitReplacement(plan splitReplacementPlan) error {
-	for _, transferID := range plan.removedTransferIDs {
-		if err := s.ensureCounterpartNotReconciled(transferID); err != nil {
+	for _, line := range plan.removedLines {
+		if _, err := s.guardCounterpartWrite(line.TransferID.ID, line.TransferAccountID.ID, deleteCounterpart); err != nil {
 			return err
 		}
 	}
 	for _, change := range plan.retainedChanged {
-		if err := s.ensureRetainedCounterpartMutable(change.transferID, change.amountChanged); err != nil {
+		if _, err := s.guardCounterpartWrite(change.transferID, change.targetAcctID, change.write()); err != nil {
 			return err
 		}
 	}
