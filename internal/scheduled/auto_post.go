@@ -125,7 +125,7 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 		// returned from inside the post would commit the rows that it wrote
 		// before the refusal.
 		if !result.Skipped {
-			if cerr := s.ensureNextNotBeforeOpening(st); cerr != nil {
+			if cerr := s.ensureNextNotBeforeOpening(st, st.NextDate); cerr != nil {
 				if _, ok := errors.AsType[*account.DateBeforeOpeningError](cerr); !ok {
 					return nil, cerr
 				}

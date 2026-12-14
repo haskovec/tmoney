@@ -118,7 +118,7 @@ func TestScheduledTransactionCRUD(t *testing.T) {
 	defer cleanup()
 
 	accountRepo := account.NewRepository(database)
-	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 	if err := accountRepo.Create(account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestScheduledTransactionPostWithDate(t *testing.T) {
 	defer cleanup()
 
 	accountRepo := account.NewRepository(database)
-	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 	if err := accountRepo.Create(account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
@@ -374,7 +374,7 @@ func TestScheduledTransactionSkip(t *testing.T) {
 	accountRepo := account.NewRepository(database)
 	txnRepo := transaction.NewRepository(database)
 
-	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 	if err := accountRepo.Create(account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
@@ -455,7 +455,9 @@ func TestScheduledTransactionDueAndUpcoming(t *testing.T) {
 	defer cleanup()
 
 	accountRepo := account.NewRepository(database)
-	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	// The account opens before the past-due date: a schedule cannot have a
+	// next date before its account's opening date.
+	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2019, 1, 1))
 	if err := accountRepo.Create(account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
@@ -532,7 +534,7 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 	defer cleanup()
 
 	accountRepo := account.NewRepository(database)
-	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 	if err := accountRepo.Create(account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
@@ -654,7 +656,7 @@ func TestScheduledTransactionIsCompleted(t *testing.T) {
 	defer cleanup()
 
 	accountRepo := account.NewRepository(database)
-	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 	if err := accountRepo.Create(account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}

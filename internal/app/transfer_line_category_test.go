@@ -266,9 +266,15 @@ func TestAutoPost_SkipsOccurrenceBeforeOpening(t *testing.T) {
 				st.SetOccurrences(1)
 				st.SetAutoPost(true)
 				st.SetPostLeadDays(0)
-				if err := e.svc.Scheduled.Create(st); err != nil {
-					t.Fatalf("setup: schedule: %v", err)
-				}
+			}
+			// Create refuses the early schedule now. Recreate writes it as a
+			// file saved before that check, or before the account's opening
+			// date moved later, can hold it.
+			if err := e.svc.Scheduled.Recreate(early); err != nil {
+				t.Fatalf("setup: early schedule: %v", err)
+			}
+			if err := e.svc.Scheduled.Create(good); err != nil {
+				t.Fatalf("setup: schedule: %v", err)
 			}
 
 			summary, err := e.svc.Scheduled.AutoPost()

@@ -148,11 +148,15 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 // ensureNextNotBeforeOpening refuses a schedule whose next occurrence is
 // dated before the opening date of an account that a post of it writes to:
 // its own account, the other side of its transfer, and the target of each
-// transfer line (account.DateBeforeOpeningError). Each of those posts refuses
-// the date, so the occurrence can never post. AutoPost uses it to skip such a
-// schedule before it writes. Nil-tolerant like ensureNoClosedAccounts.
-func (s *Service) ensureNextNotBeforeOpening(st *Transaction) error {
-	if s.accountRepo == nil {
+// transfer line (account.DateBeforeOpeningError). A row cannot be dated before
+// its account's opening date, so the occurrence could never post. Create and
+// Update refuse such a schedule; AutoPost skips one saved before they did.
+//
+// next is the date of that occurrence as the write stores it: st.NextDate,
+// or for update updatedNextDate(st). A completed schedule has no next
+// occurrence, so it is not checked. Nil-tolerant like ensureNoClosedAccounts.
+func (s *Service) ensureNextNotBeforeOpening(st *Transaction, next types.Date) error {
+	if s.accountRepo == nil || st.IsCompleted() {
 		return nil
 	}
 	for _, id := range referencedAccountIDs(st) {
@@ -160,7 +164,7 @@ func (s *Service) ensureNextNotBeforeOpening(st *Transaction) error {
 		if err != nil {
 			return fmt.Errorf("failed to load account for opening-date check: %w", err)
 		}
-		if err := acct.ValidateTransactionDate(st.NextDate); err != nil {
+		if err := acct.ValidateTransactionDate(next); err != nil {
 			return err
 		}
 	}
@@ -202,24 +206,29 @@ func (s *Service) ensureOneCurrency(st *Transaction) error {
 
 // Create validates and creates a new scheduled transaction. If st carries
 // child Splits, the schedule is multi-line: child rows are persisted and
-// validation enforces the signed-sum / mutually-exclusive-shape rules.
+// validation enforces the signed-sum / mutually-exclusive-shape rules. A
+// schedule that could never post is refused: one that joins two currencies,
+// one whose transfer carries a system category, and one whose next
+// occurrence is before an account's opening date.
 func (s *Service) Create(st *Transaction) error {
 	return s.create(st, true)
 }
 
 // Recreate writes back a schedule that Delete removed: the undo of Delete. It
-// runs every check of Create but two: the currency check (ensureOneCurrency)
-// and the category check of its transfer or its transfer lines
-// (validateTransferCategories). A schedule saved before those checks
-// existed can still be deleted, and the undo of that delete must write it
+// runs every check of Create but three: the currency check
+// (ensureOneCurrency), the category check of its transfer or its transfer
+// lines (validateTransferCategories), and the check of its next date against
+// the opening dates of its accounts (ensureNextNotBeforeOpening). A schedule
+// saved before those checks existed, or whose account's opening date moved
+// later, can still be deleted, and the undo of that delete must write it
 // back, or the undo stays on top of the undo stack and stops every undo under
 // it.
 func (s *Service) Recreate(st *Transaction) error {
 	return s.create(st, false)
 }
 
-// create is Create; checkNew runs ensureOneCurrency and
-// validateTransferCategories.
+// create is Create; checkNew runs ensureOneCurrency,
+// validateTransferCategories and ensureNextNotBeforeOpening.
 func (s *Service) create(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
@@ -235,6 +244,9 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 			return err
 		}
 		if err := s.validateTransferCategories(st); err != nil {
+			return err
+		}
+		if err := s.ensureNextNotBeforeOpening(st, st.NextDate); err != nil {
 			return err
 		}
 	}
@@ -262,23 +274,24 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 
 // Update validates and updates an existing scheduled transaction. If st
 // carries Splits, the existing child rows are replaced (DELETE + INSERT) so
-// the persisted template matches st.Splits exactly.
+// the persisted template matches st.Splits exactly. It refuses what Create
+// refuses; a skip (Skip) does not run these checks, so a schedule whose next
+// date is before an account's opening date can be skipped past it.
 func (s *Service) Update(st *Transaction) error {
 	return s.update(st, true)
 }
 
 // Revert writes back a schedule as it was before a command changed it: the
 // undo of an edit, a skip or a post. It runs every check of Update but the
-// currency check and the category check of its transfer or its transfer
-// lines, for the reason Recreate gives: a schedule saved before those checks
-// existed can be skipped, or edited to fix it, and the undo must write back
-// what was there.
+// three that Recreate names, for the reason it gives: a schedule saved before
+// those checks existed can be skipped, or edited to fix it, and the undo must
+// write back what was there.
 func (s *Service) Revert(st *Transaction) error {
 	return s.update(st, false)
 }
 
-// update is Update; checkNew runs ensureOneCurrency and
-// validateTransferCategories.
+// update is Update; checkNew runs ensureOneCurrency,
+// validateTransferCategories and ensureNextNotBeforeOpening.
 func (s *Service) update(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
@@ -293,6 +306,9 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 		if err := s.validateTransferCategories(st); err != nil {
 			return err
 		}
+		if err := s.ensureNextNotBeforeOpening(st, updatedNextDate(st)); err != nil {
+			return err
+		}
 	}
 	// NextDate is the date of the next pending occurrence; it must never
 	// precede StartDate. When the user shifts StartDate forward past the
@@ -300,9 +316,7 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 	// due-detection see the new anchor. Backward StartDate shifts leave
 	// NextDate alone — an in-progress schedule shouldn't roll back to its
 	// origin just because the user corrected the recorded anchor.
-	if st.NextDate.Before(st.StartDate) {
-		st.NextDate = st.StartDate
-	}
+	st.NextDate = updatedNextDate(st)
 	// Replace children and the parent in one transaction so a failure mid-way
 	// can't leave the template with its old splits deleted but the new ones only
 	// half-inserted. Clear existing children first: the parent's DELETE+INSERT
@@ -323,6 +337,15 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 		}
 		return nil
 	})
+}
+
+// updatedNextDate is the NextDate that update writes for st: its NextDate,
+// moved up to its StartDate when that is later.
+func updatedNextDate(st *Transaction) types.Date {
+	if st.NextDate.Before(st.StartDate) {
+		return st.StartDate
+	}
+	return st.NextDate
 }
 
 // Delete removes a scheduled transaction.
