@@ -114,8 +114,8 @@ func (e *NotInvestmentError) Error() string {
 // LedgerChangeError is returned by Service.Update when a type change would
 // move an account between the regular ledger (transactions) and the
 // investment ledger (investment_transactions) while the ledger it is leaving
-// still holds rows for it. The rows would become invisible to every read
-// path, so the domain refuses. transfer.Service.ChangeAccountType is the
+// still holds rows for it (Repository.CountLedgerRows says which). The rows
+// would become invisible to every read path, so the domain refuses. transfer.Service.ChangeAccountType is the
 // door that moves cash-only rows first and then applies the type.
 type LedgerChangeError struct {
 	AccountID string
@@ -125,13 +125,16 @@ type LedgerChangeError struct {
 }
 
 func (e *LedgerChangeError) Error() string {
-	ledger := "regular"
 	if e.From.IsInvestmentType() {
-		ledger = "investment"
+		return fmt.Sprintf(
+			"cannot change account %s from %s to %s: it has %d row(s) or holding(s) in the investment ledger; move or delete them first",
+			e.AccountID, e.From, e.To, e.Rows,
+		)
 	}
 	return fmt.Sprintf(
-		"cannot change account %s from %s to %s: it has %d row(s) or holding(s) in the %s ledger; move or delete them first",
-		e.AccountID, e.From, e.To, e.Rows, ledger,
+		"cannot change account %s from %s to %s: it has %d row(s), schedule(s) or reconciliation(s) in progress in the regular ledger; "+
+			"move or delete the rows and schedules, and finish or cancel the reconciliation, first",
+		e.AccountID, e.From, e.To, e.Rows,
 	)
 }
 

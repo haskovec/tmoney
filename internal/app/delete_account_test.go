@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/security"
+	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -127,6 +129,55 @@ func TestDelete_RefusedWhileAnotherAccountNamesIt(t *testing.T) {
 	}
 
 	assertRefused(t, svc, to, "transfer references", 1)
+}
+
+// A split's transfer line names its target account, and transaction_splits
+// keeps no foreign key on that column (migration 026). When the line's
+// counterpart is gone, the line is the only row that names the target. The
+// delete must refuse, or the line names an account that does not exist.
+func TestDelete_RefusedWhileASplitLineNamesIt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		typ    account.Type
+		ledger string // the table that holds the line's counterpart
+	}{
+		{"bank target", account.TypeSavings, "transactions"},
+		{"investment target", account.TypeInvestment, "investment_transactions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, database := newDeleteEnv(t)
+			from := createAccount(t, svc, "Contoso Checking", account.TypeChecking)
+			to := createAccount(t, svc, "Contoso Reserve", tc.typ)
+			groceries := category.NewCategory("Groceries", category.TypeExpense)
+			if err := svc.Category.Create(groceries); err != nil {
+				t.Fatal(err)
+			}
+			parent := transaction.NewTransaction(from.ID, types.NewDate(2024, time.June, 1), types.MustNewMoney("-100.00"))
+			splits := []*transaction.Split{
+				transaction.NewSplit(parent.ID, groceries.ID, types.MustNewMoney("-60.00")),
+				{
+					BaseModel:         types.NewBaseModel(),
+					TransactionID:     parent.ID,
+					Amount:            types.MustNewMoney("-40.00"),
+					TransferAccountID: types.NullableID{ID: to.ID, Valid: true},
+				},
+			}
+			if err := svc.Transaction.CreateWithSplits(parent, splits); err != nil {
+				t.Fatal(err)
+			}
+			// A damaged file: the line's counterpart is gone.
+			if _, err := database.Conn().Exec(
+				`DELETE FROM `+tc.ledger+` WHERE CAST(account_id AS VARCHAR) = ?`, to.ID.String()); err != nil {
+				t.Fatal(err)
+			}
+
+			var dep *dberrors.HasDependentsError
+			if err := svc.Account.DeleteBlocker(to.ID); !errors.As(err, &dep) || dep.Dependents != "transfer references" {
+				t.Errorf("DeleteBlocker() = %v, want HasDependentsError(transfer references)", err)
+			}
+			assertRefused(t, svc, to, "transfer references", 1)
+		})
+	}
 }
 
 func TestDelete_ReconciliationSessions(t *testing.T) {
