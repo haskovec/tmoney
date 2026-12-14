@@ -148,7 +148,7 @@ func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*Ledg
 			return nil, err
 		}
 		if rows > 0 {
-			return nil, refuse("register rows and scheduled transactions cannot be moved into the investment ledger; delete or move them first", rows)
+			return nil, refuse("register rows, scheduled transactions and a reconciliation in progress cannot be moved into the investment ledger; delete or move the rows and finish or cancel the reconciliation first", rows)
 		}
 		return plan, nil
 	}

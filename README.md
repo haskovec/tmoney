@@ -712,7 +712,8 @@ that crosses that line is guarded: `account edit --type` (and the Edit Account
 dialog) plan the change, show how many rows would move, and apply only after
 confirmation. Investment → regular moves cash-only rows and keeps their
 transfer links; it is refused when any security row exists. Regular →
-investment is refused when the account has any rows or scheduled transactions.
+investment is refused when the account has any rows, scheduled transactions,
+or a reconciliation in progress (finish or cancel it first).
 The move cannot be undone. Both the CLI and the TUI write a manual backup
 first, and the TUI clears the undo history after the move commits.
 

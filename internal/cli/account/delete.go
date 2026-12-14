@@ -127,8 +127,8 @@ func deleteRefusal(name string, err error) error {
 		return fmt.Errorf("cannot delete account %q: it has %d %s — close it instead (tmoney account close)",
 			name, depErr.Count, depErr.Dependents)
 	case "transfer references":
-		return fmt.Errorf("cannot delete account %q: %d transfer row(s) in other accounts name it as their other side; "+
-			"delete those transfers first", name, depErr.Count)
+		return fmt.Errorf("cannot delete account %q: %d transfer row(s) or split line(s) in other accounts name it as their other side; "+
+			"delete those transfers or remove those split lines first", name, depErr.Count)
 	case "active reconciliation":
 		return fmt.Errorf("cannot delete account %q: it has a reconciliation in progress; "+
 			"finish it (tmoney reconcile finish) or cancel it in the TUI first", name)

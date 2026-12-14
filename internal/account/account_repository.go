@@ -391,7 +391,11 @@ func (r *Repository) DeleteCompletedSessions(id types.ID) error {
 //     are not counted here, so one buy reads as one transaction);
 //   - "investment holdings": lots or positions left with no rows;
 //   - "transfer references": rows in other accounts that name it as their
-//     transfer partner, such as the surviving leg of a half-deleted transfer;
+//     transfer partner, such as the surviving leg of a half-deleted transfer,
+//     and split transfer lines in other accounts that name it, such as a line
+//     whose counterpart is gone. transaction_splits keeps no foreign key on
+//     transfer_account_id (migration 026), so this check is all that stops a
+//     line from naming an account that does not exist;
 //   - "scheduled transactions": schedules that reference it in any role
 //     (mirrors scheduled.Service.ListReferencing), which would be orphaned;
 //   - "active reconciliation": an in-progress reconciliation session.
@@ -416,8 +420,14 @@ func (r *Repository) DeleteBlocker(id types.ID) (*dberrors.HasDependentsError, e
 			`SELECT (SELECT COUNT(*) FROM transactions
 			         WHERE CAST(transfer_account_id AS VARCHAR) = ? AND CAST(account_id AS VARCHAR) <> ?)
 			      + (SELECT COUNT(*) FROM investment_transactions
-			         WHERE CAST(transfer_account_id AS VARCHAR) = ? AND CAST(account_id AS VARCHAR) <> ?)`,
-			[]any{sid, sid, sid, sid}},
+			         WHERE CAST(transfer_account_id AS VARCHAR) = ? AND CAST(account_id AS VARCHAR) <> ?)
+			      + (SELECT COUNT(*) FROM transaction_splits s
+			         WHERE CAST(s.transfer_account_id AS VARCHAR) = ?
+			           AND NOT EXISTS (
+			               SELECT 1 FROM transactions t
+			               WHERE t.id = s.transaction_id AND CAST(t.account_id AS VARCHAR) = ?
+			           ))`,
+			[]any{sid, sid, sid, sid, sid, sid}},
 		{"scheduled transactions",
 			`SELECT COUNT(*) FROM scheduled_transactions st
 			 WHERE CAST(st.account_id AS VARCHAR) = ?
@@ -513,15 +523,23 @@ func (r *Repository) CheckCurrencyChange(before *Account, currency string) error
 // investment true it counts investment_transactions plus the account's
 // investment_positions and investment_lots, because holdings left behind
 // would vanish from portfolio_holdings once the type left the investment
-// ledger. Otherwise it counts transactions plus scheduled_transactions,
-// because a schedule posts into the regular ledger and would strand its next
-// post if the account left it.
+// ledger. Otherwise it counts transactions, scheduled_transactions and an
+// in-progress reconciliation session. A schedule posts into the regular
+// ledger and would strand its next post if the account left it. An
+// investment account cannot open the reconcile view (StartReconciliation
+// refuses it), so a session in progress could then never be finished or
+// cancelled, and it would block the account's delete (DeleteBlocker).
+// Completed sessions are not counted: they are history that blocks nothing,
+// and no user verb removes one, so counting them would hold the account in
+// its type for good.
 func (r *Repository) CountLedgerRows(accountID types.ID, investment bool) (int, error) {
 	id := accountID.String()
 	query := `
 		SELECT (SELECT COUNT(*) FROM transactions WHERE CAST(account_id AS VARCHAR) = ?)
-		     + (SELECT COUNT(*) FROM scheduled_transactions WHERE CAST(account_id AS VARCHAR) = ?)`
-	args := []any{id, id}
+		     + (SELECT COUNT(*) FROM scheduled_transactions WHERE CAST(account_id AS VARCHAR) = ?)
+		     + (SELECT COUNT(*) FROM reconciliation_sessions
+		        WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress')`
+	args := []any{id, id, id}
 	if investment {
 		query = `
 			SELECT (SELECT COUNT(*) FROM investment_transactions WHERE CAST(account_id AS VARCHAR) = ?)
