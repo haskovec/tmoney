@@ -120,3 +120,50 @@ func (env *loanWizardEnv) addFundingAccount(t *testing.T, name string, opening t
 		t.Fatalf("the From Account picker does not offer %s", name)
 	}
 }
+
+// TestLoanWizard_InvalidBalance_NoFalseFirstPaymentError covers a point from
+// the review. The loan account's opening date depends on the Current Balance
+// (a new loan opens on its Open Date only when the balance equals the original
+// principal; see loanOpeningDate). With no valid balance that date is not
+// known, so the wizard does not check the first payment against it: the
+// Current Balance error is the only one. The funding account's opening date
+// does not depend on the balance, so it is still checked.
+func TestLoanWizard_InvalidBalance_NoFalseFirstPaymentError(t *testing.T) {
+	today := types.Today()
+	lateOpening := today.AddDays(10)
+	tests := []struct {
+		name    string
+		from    string
+		next    types.Date
+		wantErr string // the Next Payment Date error
+	}{
+		{"new loan with an earlier Open Date", "Checking", today.AddDays(-30), ""},
+		{"funding account, day before it opens", "Late Checking", lateOpening.AddDays(-1),
+			"Must be on or after " + formatLoanDate(lateOpening) + ", when Late Checking opened"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newLoanWizardEnv(t)
+			env.addFundingAccount(t, "Late Checking", lateOpening)
+			env.set(loanFieldName, "Car Loan")
+			env.set(loanFieldAPR, "5.9")
+			env.set(loanFieldCurrentBalance, "") // not filled in yet
+			env.set(loanFieldOrigPrincipal, "32000")
+			env.set(loanFieldOpenDate, formatLoanDate(today.AddDays(-40)))
+			env.set(loanFieldTermMonths, "60")
+			env.set(loanFieldNextPaymentDate, formatLoanDate(tt.next))
+			env.selectOption(t, loanFieldFromAccount, tt.from)
+
+			if msg := env.submit(t); msg != nil {
+				t.Fatalf("submit msg = %T, want nil: the wizard stays open", msg)
+			}
+			fields := env.app.loan.dlg.Fields()
+			if fields[loanFieldCurrentBalance].Error == "" {
+				t.Error("Current Balance has no error")
+			}
+			if got := fields[loanFieldNextPaymentDate].Error; got != tt.wantErr {
+				t.Errorf("Next Payment Date error = %q, want %q", got, tt.wantErr)
+			}
+		})
+	}
+}

@@ -107,9 +107,11 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	// line, in the loan account. A row cannot be dated before its account's
 	// opening date, so a first payment before either could never post. The
 	// loan account opens today unless the loan is new (see loanOpeningDate).
+	// That date depends on the balance, so without a valid balance it is not
+	// known and is not checked: the balance error is the one to show.
 	openingDate := loanOpeningDate(fields, owed)
 	if dateOK {
-		if nextDate.Before(openingDate) {
+		if owed.IsPositive() && nextDate.Before(openingDate) {
 			setErr(loanFieldNextPaymentDate, "Must be on or after "+formatLoanDate(openingDate)+", when the loan account opens")
 		} else if funding := st.fundingAccount(fromIdx); funding != nil && nextDate.Before(funding.OpeningDate) {
 			setErr(loanFieldNextPaymentDate, "Must be on or after "+formatLoanDate(funding.OpeningDate)+", when "+funding.Name+" opened")
