@@ -61,12 +61,9 @@ func hiddenReadErrors(t *testing.T, src string) []string {
 	report := func(n ast.Node, format string, args ...any) {
 		found = append(found, fmt.Sprintf("%d: %s", fset.Position(n.Pos()).Line, fmt.Sprintf(format, args...)))
 	}
-	ast.Inspect(file, func(n ast.Node) bool {
+	inspectOutsideNotFound(file, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.IfStmt:
-			if isNotFoundCheck(x.Cond) {
-				return false // here "not found" is said only for a missing row
-			}
 			if isErrorCheck(x.Cond) {
 				for _, call := range notFoundMessages(x.Body) {
 					report(call, `says "not found" for any error; use cmdutil.LookupError`)
@@ -95,12 +92,47 @@ func isErrorCheck(cond ast.Expr) bool {
 	return ok && nilOK && nilID.Name == "nil" && strings.HasSuffix(strings.ToLower(id.Name), "err")
 }
 
-// isNotFoundCheck reports whether expr checks for a missing row or file: it
-// names dberrors.NotFoundError (errors.AsType[*dberrors.NotFoundError](err))
-// or fs.ErrNotExist (errors.Is(err, fs.ErrNotExist)).
-func isNotFoundCheck(expr ast.Expr) bool {
+// inspectOutsideNotFound walks root like ast.Inspect, but skips each branch
+// that runs only for a missing row or file. There, "not found" is correct.
+func inspectOutsideNotFound(root ast.Node, f func(ast.Node) bool) {
+	skip := map[ast.Node]bool{}
+	ast.Inspect(root, func(n ast.Node) bool {
+		if skip[n] {
+			return false
+		}
+		if x, ok := n.(*ast.IfStmt); ok {
+			if branch := notFoundBranch(x); branch != nil {
+				skip[branch] = true
+			}
+		}
+		return f(n)
+	})
+}
+
+// notFoundBranch returns the branch of x that runs only for a missing row or
+// file, or nil when x does not check for one. The check can be in the
+// condition, as in `if errors.Is(err, fs.ErrNotExist)`, or in the init
+// statement, as in `if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok`.
+// When the condition is negated (`!ok`), the else branch is the one for the
+// missing row, and it can be nil.
+func notFoundBranch(x *ast.IfStmt) ast.Node {
+	if !namesNotFound(x.Init) && !namesNotFound(x.Cond) {
+		return nil
+	}
+	if u, ok := x.Cond.(*ast.UnaryExpr); ok && u.Op == token.NOT {
+		return x.Else
+	}
+	return x.Body
+}
+
+// namesNotFound reports whether n names dberrors.NotFoundError or
+// fs.ErrNotExist. n can be nil (an if with no init statement).
+func namesNotFound(n ast.Node) bool {
+	if n == nil {
+		return false
+	}
 	found := false
-	ast.Inspect(expr, func(n ast.Node) bool {
+	ast.Inspect(n, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok && (id.Name == "NotFoundError" || id.Name == "ErrNotExist") {
 			found = true
 		}
@@ -110,15 +142,11 @@ func isNotFoundCheck(expr ast.Expr) bool {
 }
 
 // notFoundMessages returns each fmt.Errorf or errors.New call in body whose
-// message says "not found", outside an if that checks for a missing row or file.
+// message says "not found", outside a branch for a missing row or file.
 func notFoundMessages(body *ast.BlockStmt) []*ast.CallExpr {
 	var calls []*ast.CallExpr
-	ast.Inspect(body, func(n ast.Node) bool {
+	inspectOutsideNotFound(body, func(n ast.Node) bool {
 		switch x := n.(type) {
-		case *ast.IfStmt:
-			if isNotFoundCheck(x.Cond) {
-				return false
-			}
 		case *ast.CallExpr:
 			if isErrorConstructor(x) && len(x.Args) > 0 {
 				if lit, ok := x.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
@@ -177,8 +205,9 @@ func blankReadError(as *ast.AssignStmt) string {
 }
 
 // TestGuard_HiddenReadErrorsSelfTest proves that the finder sees each kind of
-// hidden error, and passes a check for a NotFoundError, a wrapped error and a
-// "not found" that is not in an error branch.
+// hidden error, and passes a check for a NotFoundError (in the condition or
+// in the init statement), a wrapped error and a "not found" that is not in an
+// error branch. A negated check (`!ok`) passes only its else branch.
 func TestGuard_HiddenReadErrorsSelfTest(t *testing.T) {
 	got := hiddenReadErrors(t, `package x
 
@@ -207,6 +236,17 @@ func bad4() {
 	payees, _ := svc.Payee.List()
 	use(payees)
 }
+func bad5() error {
+	acct, err := svc.Account.GetByName(name)
+	if err != nil {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+			return fmt.Errorf("account not found: %w", err)
+		} else {
+			return fmt.Errorf("account %q not found", name)
+		}
+	}
+	return nil
+}
 func good1() error {
 	acct, err := svc.Account.GetByName(name)
 	if err != nil {
@@ -218,15 +258,21 @@ func good2() error {
 	p, err := svc.Price.GetCurrentPrice(id, asOf)
 	if err != nil {
 		if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
-			return fmt.Errorf("no price found")
+			return fmt.Errorf("price not found")
 		}
 		return fmt.Errorf("failed to look up the price: %w", err)
 	}
 	return nil
 }
 func good3() error {
-	if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
-		return fmt.Errorf("category %q not found", name)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("no access to %s", path)
+		} else if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("file %s not found", path)
+		}
+		return fmt.Errorf("read %s: %w", path, err)
 	}
 	return nil
 }
@@ -257,6 +303,7 @@ func good5() {
 		`13: says "not found" for any error; use cmdutil.LookupError`,
 		`20: says "not found" for any error; use cmdutil.LookupError`,
 		"25: drops the error of svc.Payee.List with _; return it",
+		`32: says "not found" for any error; use cmdutil.LookupError`,
 		`6: says "not found" for any error; use cmdutil.LookupError`,
 	}
 	if !slices.Equal(got, want) {

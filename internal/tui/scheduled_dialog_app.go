@@ -232,7 +232,7 @@ func (a *App) schedDialogIncludeValueAdjustment() bool {
 // category is not in the new list (Value Adjustment on a non-asset
 // account), in which case the selection falls back to "(None)".
 func (a *App) refreshSchedCategoryOptionsForAccount() (dropped bool) {
-	if a.sched.dlg == nil || a.services.Category == nil {
+	if a.sched.dlg == nil {
 		return false
 	}
 	fields := a.sched.dlg.Fields()
@@ -252,14 +252,12 @@ func (a *App) refreshSchedCategoryOptionsForAccount() (dropped bool) {
 		selectedID = a.sched.categoryIDs[catField.SelectedIndex]
 	}
 
-	cats, err := a.services.Category.List()
-	if err != nil {
-		return false
-	}
-	options, ids := buildCategoryOptionsFor(cats, includeVA)
+	// The loader read the categories when the dialog opened, and a category
+	// made from the dialog is added to them, so the list is current. Do not
+	// read it again here.
+	options, ids := buildCategoryOptionsFor(a.sched.categories, includeVA)
 	a.sched.categoryOptions = options
 	a.sched.categoryIDs = ids
-	a.sched.categories = cats
 	catField.Options = options
 
 	newIdx := -1
