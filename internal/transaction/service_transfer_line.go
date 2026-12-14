@@ -174,12 +174,8 @@ func (s *Service) createTransferLineCounterpart(
 }
 
 // targetIsInvestment reports whether the given account is an investment-
-// type account (TypeInvestment or TypeHSAInvestment). Returns false (no error) if
-// accountRepo is not wired — only test fixtures hit that path.
+// type account (TypeInvestment or TypeHSAInvestment).
 func (s *Service) targetIsInvestment(acctID types.ID) (bool, error) {
-	if s.accountRepo == nil {
-		return false, nil
-	}
 	acct, err := s.accountRepo.GetByID(acctID)
 	if err != nil {
 		return false, fmt.Errorf("failed to load target account: %w", err)
@@ -203,12 +199,27 @@ func (s *Service) ensureTransferTargetRoutable(targetAcctID types.ID) (bool, err
 		return false, err
 	}
 	if isInv && s.investmentCounterpart == nil {
-		return false, fmt.Errorf(
-			"transfer-line split targets investment account %s but no investment-counterpart adapter is wired on transaction.Service",
-			targetAcctID.String(),
-		)
+		return false, &NoInvestmentCounterpartError{AccountID: targetAcctID.String()}
 	}
 	return isInv, nil
+}
+
+// investmentPort returns the investment-counterpart adapter, to look for the
+// counterpart of a transfer line to targetAcctID that is not on the
+// transactions table. With no adapter, it gives nil for a bank target (the
+// line has no counterpart there) and refuses an investment target with
+// NoInvestmentCounterpartError: the counterpart can be there, and a write
+// that skipped it would leave it behind (a delete of the parent), or lose it
+// (an undo that did not keep it), or leave it on its old date.
+func (s *Service) investmentPort(targetAcctID types.ID) (InvestmentCounterpartPort, error) {
+	if s.investmentCounterpart != nil {
+		return s.investmentCounterpart, nil
+	}
+	isInv, err := s.targetIsInvestment(targetAcctID)
+	if err != nil || !isInv {
+		return nil, err
+	}
+	return nil, &NoInvestmentCounterpartError{AccountID: targetAcctID.String()}
 }
 
 // ensureLineCurrencies refuses a transfer line among splits whose target
@@ -216,13 +227,7 @@ func (s *Service) ensureTransferTargetRoutable(targetAcctID types.ID) (bool, err
 // with a *account.CurrencyMismatchError. The line's counterpart gets the
 // line's amount, negated, so the two accounts must keep one currency: tmoney
 // has no exchange rates. The parent's account is the From side of the error.
-//
-// It returns nil when accountRepo is not wired, as targetIsInvestment does;
-// only test fixtures hit that path.
 func (s *Service) ensureLineCurrencies(parentAcctID types.ID, splits []*Split) error {
-	if s.accountRepo == nil {
-		return nil
-	}
 	var parent *account.Account
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid {
@@ -295,17 +300,21 @@ func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]LineCo
 			saved[transferID] = LineCounterpart{Bank: paired}
 			continue
 		}
-		if s.investmentCounterpart == nil {
+		port, err := s.investmentPort(split.TransferAccountID.ID)
+		if err != nil {
+			return nil, err
+		}
+		if port == nil {
 			continue
 		}
-		rowID, _, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
+		rowID, _, found, err := port.FindCounterpart(s.q(), transferID)
 		if err != nil {
 			return nil, err
 		}
 		if !found {
 			continue
 		}
-		date, memo, status, err := s.investmentCounterpart.ReadCounterpart(s.q(), rowID)
+		date, memo, status, err := port.ReadCounterpart(s.q(), rowID)
 		if err != nil {
 			return nil, err
 		}
@@ -391,10 +400,14 @@ func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write
 		}
 		return row, s.ensureAccountOpen(paired.AccountID)
 	}
-	if write == mirrorCategory || s.investmentCounterpart == nil {
+	if write == mirrorCategory {
 		return foundCounterpart{}, nil
 	}
-	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
+	port, err := s.investmentPort(targetAcctID)
+	if err != nil || port == nil {
+		return foundCounterpart{}, err
+	}
+	rowID, reconciled, found, err := port.FindCounterpart(s.q(), transferID)
 	if err != nil || !found {
 		return foundCounterpart{}, err
 	}
@@ -446,7 +459,7 @@ func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID
 		if !ok {
 			continue
 		}
-		if err := s.redateLineCounterpart(split.TransferID.ID, date, restore); err != nil {
+		if err := s.redateLineCounterpart(split.TransferID.ID, split.TransferAccountID.ID, date, restore); err != nil {
 			return err
 		}
 	}
@@ -464,8 +477,9 @@ func keptDates(counterparts map[types.ID]LineCounterpart, parentDate types.Date)
 }
 
 // redateLineCounterpart moves the counterpart linked to transferID, in either
-// ledger, to date. See redateLineCounterparts.
-func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date, restore bool) error {
+// ledger, to date. targetAcctID is the account of the line's target. See
+// redateLineCounterparts.
+func (s *Service) redateLineCounterpart(transferID, targetAcctID types.ID, date types.Date, restore bool) error {
 	paired, err := s.findPairedByTransferID(transferID)
 	if err != nil {
 		return err
@@ -496,14 +510,15 @@ func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date, re
 		}
 		return nil
 	}
-	if s.investmentCounterpart == nil {
-		return nil
+	port, err := s.investmentPort(targetAcctID)
+	if err != nil || port == nil {
+		return err
 	}
-	rowID, reconciled, found, err := s.investmentCounterpart.FindCounterpart(s.q(), transferID)
+	rowID, reconciled, found, err := port.FindCounterpart(s.q(), transferID)
 	if err != nil || !found {
 		return err
 	}
-	current, _, _, err := s.investmentCounterpart.ReadCounterpart(s.q(), rowID)
+	current, _, _, err := port.ReadCounterpart(s.q(), rowID)
 	if err != nil {
 		return err
 	}
@@ -513,7 +528,7 @@ func (s *Service) redateLineCounterpart(transferID types.ID, date types.Date, re
 	if reconciled {
 		return &IsReconciledError{ID: rowID.String()}
 	}
-	if err := s.investmentCounterpart.UpdateCounterpartDate(s.q(), rowID, date, restore); err != nil {
+	if err := port.UpdateCounterpartDate(s.q(), rowID, date, restore); err != nil {
 		return fmt.Errorf("failed to move the investment-side counterpart of a transfer line: %w", err)
 	}
 	return nil

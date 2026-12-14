@@ -24,9 +24,6 @@ import (
 // security_prices keeps is skipped, because CHECK (price > 0) refuses it, and a
 // trade at a fraction of a cent per share is still a valid trade.
 func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePerShare types.Money) error {
-	if s.priceRepo == nil {
-		return nil
-	}
 	if !storablePrice(pricePerShare) {
 		return nil
 	}
@@ -68,9 +65,6 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 // whole transaction, so the caller must fail too. An edit runs it after its
 // transaction and can ignore the error.
 func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
-	if s.priceRepo == nil {
-		return nil
-	}
 	existing, err := s.priceRepo.GetBySecurityAndDate(securityID, date)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound || (err == nil && existing == nil) {
 		return nil // nothing on this date

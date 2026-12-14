@@ -422,6 +422,38 @@ func TestChangeAccountType_RejectsMismatchedEdit(t *testing.T) {
 	}
 }
 
+// TestChangeAccountType_RejectsNilInputs pins that a nil plan or a nil edited
+// account is refused with InvalidEditError and moves nothing. A nil plan
+// panicked on plan.AccountID (HIGH-11); a nil edited account was already
+// refused.
+func TestChangeAccountType_RejectsNilInputs(t *testing.T) {
+	h := newHarness(t)
+	h.seedCashOnlyHSA()
+	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func() error{
+		"nil plan":           func() error { return h.svc.ChangeAccountType(nil, h.editedAs(h.hsa.ID, account.TypeHSA)) },
+		"nil edited account": func() error { return h.svc.ChangeAccountType(plan, nil) },
+		"both nil":           func() error { return h.svc.ChangeAccountType(nil, nil) },
+	}
+	for name, call := range cases {
+		t.Run(name, func(t *testing.T) {
+			var bad *InvalidEditError
+			if err := call(); !errors.As(err, &bad) {
+				t.Fatalf("error = %v, want InvalidEditError", err)
+			}
+			if h.accountType(h.hsa.ID) != account.TypeHSAInvestment {
+				t.Error("type changed on a refused edit")
+			}
+			if h.invCount(h.hsa.ID) != 7 || h.regCount(h.hsa.ID) != 0 {
+				t.Errorf("rows moved on a refused edit: inv %d reg %d", h.invCount(h.hsa.ID), h.regCount(h.hsa.ID))
+			}
+		})
+	}
+}
+
 // TestChangeAccountType_KeepsNetWorthWithOpeningBalance pins that a
 // non-zero opening balance counts the same way in both ledgers, so the move
 // does not change net worth.

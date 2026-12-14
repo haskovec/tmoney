@@ -8,6 +8,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // Status holds the reconciliation state for an account.
@@ -34,9 +35,7 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 	c.tx = tx
 	c.reconRepo = s.reconRepo.WithTx(tx)
 	c.txnRepo = s.txnRepo.WithTx(tx)
-	if s.accountRepo != nil {
-		c.accountRepo = s.accountRepo.WithTx(tx)
-	}
+	c.accountRepo = s.accountRepo.WithTx(tx)
 	return &c
 }
 
@@ -64,13 +63,20 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 	})
 }
 
-// NewService creates a new Service.
+// NewService creates a new Service. Every argument is required, and NewService
+// panics when one is nil (wiring.Require).
 func NewService(
 	reconRepo *Repository,
 	txnRepo *transaction.Repository,
 	accountRepo *account.Repository,
 	database *db.DB,
 ) *Service {
+	wiring.Require("reconciliation.NewService", map[string]any{
+		"reconRepo":   reconRepo,
+		"txnRepo":     txnRepo,
+		"accountRepo": accountRepo,
+		"database":    database,
+	})
 	return &Service{
 		reconRepo:   reconRepo,
 		txnRepo:     txnRepo,

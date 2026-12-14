@@ -95,7 +95,7 @@ func (s *Service) validateSplitLines(transaction *Transaction, splits []*Split) 
 
 // applyPayeeDefaultCategory sets the transaction category from the payee's default.
 func (s *Service) applyPayeeDefaultCategory(transaction *Transaction) error {
-	if s.payeeRepo == nil || !transaction.HasPayee() {
+	if !transaction.HasPayee() {
 		return nil
 	}
 
@@ -117,13 +117,8 @@ func (s *Service) applyPayeeDefaultCategory(transaction *Transaction) error {
 
 // ensureAccountOpen returns an AccountClosedError when the account is closed.
 // A closed account is frozen: no new transactions, edits, deletes, or status
-// toggles. It is nil-tolerant for test fixtures constructed without an
-// accountRepo (matching targetIsInvestment); the production wiring always
-// passes a real repository.
+// toggles.
 func (s *Service) ensureAccountOpen(id types.ID) error {
-	if s.accountRepo == nil {
-		return nil
-	}
 	acct, err := s.accountRepo.GetByID(id)
 	if err != nil {
 		return fmt.Errorf("failed to load account for closed check: %w", err)

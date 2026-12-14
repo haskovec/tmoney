@@ -216,7 +216,12 @@ func (e *InvalidEditError) Error() string { return "invalid account edit: " + e.
 //
 // Moved rows keep their id, date, amount, memo, status and transfer link.
 // They get no payee and no category; pending becomes uncleared.
+//
+// A nil plan or a nil edited account is refused with InvalidEditError.
 func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Account) error {
+	if plan == nil {
+		return &InvalidEditError{Reason: "no plan was given; make one with PlanAccountTypeChange"}
+	}
 	if edited == nil || edited.ID != plan.AccountID {
 		return &InvalidEditError{Reason: "the edited account is not the planned account"}
 	}

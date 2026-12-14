@@ -8,6 +8,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // This file holds the Service type: its dependencies and wiring, the join-if-bound
@@ -34,12 +35,12 @@ type Service struct {
 
 // NewService creates a new Service.
 //
-// txnSvc may be nil for legacy single-line use; posting a multi-line
-// scheduled transaction requires a non-nil txnSvc so the multi-line create
-// path (including paired transfer counterparts) can be delegated.
-//
-// accountRepo backs the closed-account freeze gate: a schedule may not be
-// created against, or posted into, a closed account.
+// Every argument is required, and NewService panics when one is nil
+// (wiring.Require). txnSvc posts a multi-line schedule (with the paired
+// counterparts of its transfer lines) and a post with edits. accountRepo backs
+// the guards of a save and a post: a schedule may not be created against, or
+// posted into, a closed account, before an account's opening date, or between
+// two currencies, and it backs the loan detection.
 func NewService(
 	repo *Repository,
 	txnRepo *transaction.Repository,
@@ -47,6 +48,13 @@ func NewService(
 	database *db.DB,
 	accountRepo *account.Repository,
 ) *Service {
+	wiring.Require("scheduled.NewService", map[string]any{
+		"repo":        repo,
+		"txnRepo":     txnRepo,
+		"txnSvc":      txnSvc,
+		"database":    database,
+		"accountRepo": accountRepo,
+	})
 	return &Service{
 		repo:        repo,
 		txnRepo:     txnRepo,
@@ -66,23 +74,13 @@ func (s *Service) SetTransferPort(p TransferPort) { s.transferPort = p }
 // posted rows and the schedule advance together; the transaction service's own
 // CreateTransfer/CreateWithSplits/Create join this tx via txnSvc.InTx(tx).
 // The original service is unchanged and remains safe for non-transactional use.
-//
-// Optional collaborators (txnRepo, txnSvc, accountRepo) are nil-guarded to match
-// test fixtures that construct a partial service; the production wiring always
-// sets them.
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
 	c.repo = s.repo.WithTx(tx)
-	if s.txnRepo != nil {
-		c.txnRepo = s.txnRepo.WithTx(tx)
-	}
-	if s.txnSvc != nil {
-		c.txnSvc = s.txnSvc.InTx(tx)
-	}
-	if s.accountRepo != nil {
-		c.accountRepo = s.accountRepo.WithTx(tx)
-	}
+	c.txnRepo = s.txnRepo.WithTx(tx)
+	c.txnSvc = s.txnSvc.InTx(tx)
+	c.accountRepo = s.accountRepo.WithTx(tx)
 	return &c
 }
 
@@ -127,12 +125,8 @@ func referencedAccountIDs(st *Transaction) []types.ID {
 }
 
 // ensureNoClosedAccounts rejects a schedule that references any closed account
-// (source, transfer destination, or transfer-line split target). Nil-tolerant
-// for fixtures constructed without an accountRepo; production always wires one.
+// (source, transfer destination, or transfer-line split target).
 func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
-	if s.accountRepo == nil {
-		return nil
-	}
 	for _, id := range referencedAccountIDs(st) {
 		acct, err := s.accountRepo.GetByID(id)
 		if err != nil {
@@ -154,9 +148,9 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 //
 // next is the date of that occurrence as the write stores it: st.NextDate,
 // or for update updatedNextDate(st). A completed schedule has no next
-// occurrence, so it is not checked. Nil-tolerant like ensureNoClosedAccounts.
+// occurrence, so it is not checked.
 func (s *Service) ensureNextNotBeforeOpening(st *Transaction, next types.Date) error {
-	if s.accountRepo == nil || st.IsCompleted() {
+	if st.IsCompleted() {
 		return nil
 	}
 	for _, id := range referencedAccountIDs(st) {
@@ -176,12 +170,8 @@ func (s *Service) ensureNextNotBeforeOpening(st *Transaction, next types.Date) e
 // *account.CurrencyMismatchError. Each post of it writes one amount in both
 // accounts, so the transfer owner and transaction.Service refuse the post; a
 // schedule that can never post is refused when it is saved. The schedule's
-// own account is the From side of the error. Nil-tolerant for fixtures
-// constructed without an accountRepo, like ensureNoClosedAccounts.
+// own account is the From side of the error.
 func (s *Service) ensureOneCurrency(st *Transaction) error {
-	if s.accountRepo == nil {
-		return nil
-	}
 	// referencedAccountIDs gives the schedule's own account first, then each
 	// account that a transfer or a transfer line of it goes to.
 	targets := referencedAccountIDs(st)[1:]
@@ -376,7 +366,7 @@ func (s *Service) HealNextDates() (int, error) {
 // Intended to run once on file open, alongside HealNextDates. Returns the count
 // of rows healed; a nil transfer port heals nothing.
 func (s *Service) HealTransferCategories() (int, error) {
-	if s.transferPort == nil || s.accountRepo == nil {
+	if s.transferPort == nil {
 		return 0, nil
 	}
 	all, err := s.repo.List()

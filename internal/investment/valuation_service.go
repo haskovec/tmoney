@@ -7,6 +7,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // GetAccountValuation returns the total valuation of an investment account.
@@ -69,7 +70,10 @@ type ValuationService struct {
 	holdingsRepo        *HoldingsRepository
 }
 
-// NewValuationService creates the investment read model.
+// NewValuationService creates the investment read model. Every argument is
+// required, and it panics when one is nil (wiring.Require): with no priceRepo
+// every holding was valued at its cost basis, and with no corporateActionRepo
+// the performance figures left out the splits.
 func NewValuationService(
 	repo *Repository,
 	accountRepo *account.Repository,
@@ -80,6 +84,16 @@ func NewValuationService(
 	corporateActionRepo *CorporateActionRepository,
 	database *db.DB,
 ) *ValuationService {
+	wiring.Require("investment.NewValuationService", map[string]any{
+		"repo":                repo,
+		"accountRepo":         accountRepo,
+		"positionRepo":        positionRepo,
+		"lotRepo":             lotRepo,
+		"transactionLotRepo":  transactionLotRepo,
+		"priceRepo":           priceRepo,
+		"corporateActionRepo": corporateActionRepo,
+		"database":            database,
+	})
 	return &ValuationService{
 		repo:                repo,
 		accountRepo:         accountRepo,

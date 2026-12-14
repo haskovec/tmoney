@@ -279,10 +279,6 @@ type priceQuote struct {
 // security had no price.
 func (s *ValuationService) latestPrice(securityID types.ID, asOf types.Date) (priceQuote, error) {
 	none := priceQuote{price: types.ZeroMoney}
-	if s.priceRepo == nil {
-		return none, nil
-	}
-
 	p, err := s.priceRepo.GetCurrentPrice(securityID, asOf)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
 		return none, nil

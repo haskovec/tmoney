@@ -193,9 +193,6 @@ func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Mon
 //
 // Returns the persisted parent transaction.
 func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, splits []*transaction.Split) (*transaction.Transaction, error) {
-	if s.txnSvc == nil {
-		return nil, fmt.Errorf("PostWithEdits requires a transaction service; scheduled.NewService was called with txnSvc=nil")
-	}
 	if txn == nil {
 		return nil, fmt.Errorf("PostWithEdits requires a non-nil parent transaction")
 	}
