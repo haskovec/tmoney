@@ -490,7 +490,7 @@ func TestService_GetHoldingsViewMatchesManual(t *testing.T) {
 		}
 
 		// Get holdings via manual path by temporarily disabling the view
-		env.svc.holdingsRepo = nil
+		env.valSvc.holdingsRepo = nil
 		manualHoldings, err := env.valSvc.GetHoldings(acct.ID, asOf, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetHoldings() (manual) error = %v", err)
@@ -578,7 +578,7 @@ func TestService_GetHoldingsViewMatchesManual(t *testing.T) {
 		}
 
 		// Get holdings via manual path
-		env.svc.holdingsRepo = nil
+		env.valSvc.holdingsRepo = nil
 		manualHoldings, err := env.valSvc.GetHoldings(acct.ID, asOf, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetHoldings() (manual) error = %v", err)
@@ -658,7 +658,7 @@ func TestService_GetHoldingsViewMatchesManual(t *testing.T) {
 			t.Fatalf("GetHoldings() (view) error = %v", err)
 		}
 
-		env.svc.holdingsRepo = nil
+		env.valSvc.holdingsRepo = nil
 		manualHoldings, err := env.valSvc.GetHoldings(acct.ID, asOf, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetHoldings() (manual) error = %v", err)
@@ -724,7 +724,7 @@ func TestService_GetHoldingsViewMatchesManual(t *testing.T) {
 		}
 
 		// Manual-based valuation
-		env.svc.holdingsRepo = nil
+		env.valSvc.holdingsRepo = nil
 		manualVal, err := env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() (manual) error = %v", err)

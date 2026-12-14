@@ -227,7 +227,7 @@ func (s *Service) feeLiquidationWithLots(txn *Transaction, accountID, securityID
 	for i, alloc := range lotAllocations {
 		lot, err := s.lotRepo.GetByID(alloc.LotID)
 		if err != nil {
-			return &LotNotFoundError{LotID: alloc.LotID.String()}
+			return lotLookupError(alloc.LotID, err)
 		}
 		if lot.AccountID != accountID {
 			return &LotWrongAccountError{

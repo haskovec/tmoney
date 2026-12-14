@@ -1,9 +1,11 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -42,6 +44,16 @@ type LotNotFoundError struct {
 
 func (e *LotNotFoundError) Error() string {
 	return fmt.Sprintf("lot %s not found", e.LotID)
+}
+
+// lotLookupError is the error for a lot allocation whose lot could not be
+// read. Only a lot that does not exist is a LotNotFoundError; any other error
+// is a failed read, and calling it a missing lot would hide the cause.
+func lotLookupError(lotID types.ID, err error) error {
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
+		return &LotNotFoundError{LotID: lotID.String()}
+	}
+	return fmt.Errorf("failed to read lot %s: %w", lotID, err)
 }
 
 // LotWrongAccountError is returned when a lot belongs to a different account.

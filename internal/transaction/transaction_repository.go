@@ -452,40 +452,6 @@ func (r *Repository) CountByPayee(payeeID types.ID) (int, error) {
 	return count, nil
 }
 
-// GetByBankReferenceID retrieves a transaction by its bank reference ID within an account.
-func (r *Repository) GetByBankReferenceID(accountID types.ID, bankRefID string) (*Transaction, error) {
-	query := `
-		SELECT id, account_id, date, amount, payee_id, category_id,
-			memo, check_number, status, transfer_id, transfer_account_id,
-			bank_reference_id, created_at, updated_at
-		FROM transactions
-		WHERE CAST(account_id AS VARCHAR) = ? AND bank_reference_id = ?
-	`
-
-	transaction := &Transaction{}
-	err := r.q().QueryRow(query, accountID.String(), bankRefID).Scan(
-		&transaction.ID,
-		&transaction.AccountID,
-		&transaction.Date,
-		&transaction.Amount,
-		&transaction.PayeeID,
-		&transaction.CategoryID,
-		&transaction.Memo,
-		&transaction.CheckNumber,
-		&transaction.Status,
-		&transaction.TransferID,
-		&transaction.TransferAccountID,
-		&transaction.BankReferenceID,
-		&transaction.CreatedAt,
-		&transaction.UpdatedAt,
-	)
-	if err != nil {
-		return nil, nil // Not found returns nil, nil (not an error)
-	}
-
-	return transaction, nil
-}
-
 // queryTransactions executes a query and returns a slice of transactions.
 func (r *Repository) queryTransactions(query string) ([]*Transaction, error) {
 	rows, err := r.q().Query(query)

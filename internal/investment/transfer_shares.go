@@ -134,7 +134,7 @@ func (s *Service) transferShares(
 		for i, alloc := range lotAllocations {
 			lot, err := s.lotRepo.GetByID(alloc.LotID)
 			if err != nil {
-				return nil, &LotNotFoundError{LotID: alloc.LotID.String()}
+				return nil, lotLookupError(alloc.LotID, err)
 			}
 			if lot.AccountID != sourceAccountID {
 				return nil, &LotWrongAccountError{
