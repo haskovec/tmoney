@@ -20,7 +20,7 @@ func NewCmd() *cobra.Command {
 			"interest/principal split recomputes from the live balance at post " +
 			"time), and for listing loans and projecting their amortization.",
 		Example: "  tmoney loan add --name Mortgage --current-balance 312450.22 --rate 6.5 \\\n" +
-			"    --payment 2401.86 --next-payment-date 2026-08-01 --from-account Checking\n" +
+			"    --payment 2401.86 --next-payment-date 2027-01-01 --from-account Checking\n" +
 			"  tmoney loan list\n" +
 			"  tmoney loan show Mortgage",
 		Args: cobra.NoArgs,

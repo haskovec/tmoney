@@ -146,6 +146,20 @@ func buildLoanFromAccountOptions(accounts []*account.Account) ([]string, []types
 	return options, ids
 }
 
+// fundingAccount returns the account at index idx of the From-account picker,
+// or nil when idx is out of range or the account is not loaded.
+func (st *loanWizardData) fundingAccount(idx int) *account.Account {
+	if idx < 0 || idx >= len(st.accountIDs) {
+		return nil
+	}
+	for _, acc := range st.accounts {
+		if acc != nil && acc.ID == st.accountIDs[idx] {
+			return acc
+		}
+	}
+	return nil
+}
+
 // buildLoanInterestOptions returns the interest-category picker's labels and IDs
 // plus the index to default to. It drops the leading "(None)" (interest
 // requires a real category) and guarantees the default Loan > Interest entry is

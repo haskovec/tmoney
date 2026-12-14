@@ -150,6 +150,14 @@ func (env *loanWizardEnv) submit(t *testing.T) any {
 	return cmd()
 }
 
+// loanFirstPayment is day of next month in the wizard's MM/DD/YYYY form: a
+// first payment date for a loan that is not new. Such a loan opens today, and
+// its first payment cannot come before that.
+func loanFirstPayment(day int) string {
+	t := types.Today().Time()
+	return types.NewDate(t.Year(), t.Month()+1, day).Time().Format("01/02/2006")
+}
+
 // findLoanSchedule returns the single loan-shaped schedule, failing if none.
 func (env *loanWizardEnv) findLoanSchedule(t *testing.T) *scheduled.Transaction {
 	t.Helper()
@@ -174,7 +182,7 @@ func TestLoanWizard_CreatesLoanAccountAndSchedule(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	env.set(loanFieldPayee, "Fabrikam Mortgage")
 	// Interest category left at the default (Loan > Interest, get-or-created).
@@ -277,7 +285,7 @@ func TestLoanWizard_WithAssetAccount(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "300000")
 	env.set(loanFieldAPR, "5")
 	env.set(loanFieldPayment, "1800")
-	env.set(loanFieldNextPaymentDate, "09/15/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(15))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	env.app.loan.dlg.Fields()[loanFieldTrackAsset].Checked = true
 	env.set(loanFieldAssetName, "123 Main St")
@@ -321,7 +329,7 @@ func TestLoanWizard_ZeroRateOmitsInterestLine(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "32000")
 	env.set(loanFieldAPR, "0")
 	env.set(loanFieldPayment, "533.34")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 
 	// Interest category field is hidden at 0% APR.
@@ -398,7 +406,7 @@ func TestLoanWizard_NegativeAmortizationBlocked(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "100") // < month-one interest
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 
 	msg := env.submit(t)
@@ -418,7 +426,7 @@ func TestLoanWizard_MidLifeOpeningDateIsToday(t *testing.T) {
 	env.set(loanFieldOrigPrincipal, "380000")
 	env.set(loanFieldOpenDate, "01/01/2020")
 	env.set(loanFieldTermMonths, "360")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	// clear the prefilled payment to a known editable value
 	env.app.loan.dlg.Fields()[loanFieldPayment].Value = "2401.86"
@@ -474,7 +482,7 @@ func TestLoanWizard_AtomicRollbackOnAssetCollision(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "300000")
 	env.set(loanFieldAPR, "5")
 	env.set(loanFieldPayment, "1800")
-	env.set(loanFieldNextPaymentDate, "09/15/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(15))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	env.app.loan.dlg.Fields()[loanFieldTrackAsset].Checked = true
 	env.set(loanFieldAssetName, "123 Main St")
@@ -561,7 +569,7 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 		t.Fatal("create failed")
@@ -920,7 +928,7 @@ func TestLoanWizard_CreateInterestCategoryFromInterestCombo(t *testing.T) {
 	env.set(loanFieldName, "Mortgage")
 	env.set(loanFieldCurrentBalance, "300000")
 	env.set(loanFieldPayment, "2000")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	if msg := env.submit(t); msg == nil {
 		t.Fatal("submit failed after inline interest-category creation")
@@ -957,7 +965,7 @@ func TestLoanWizard_EditPrefilledComboSurvivesTab(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 		t.Fatal("create failed")
@@ -1049,7 +1057,7 @@ func TestLoanWizard_DefaultPrincipalCategoryOnCreate(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 
 	// The principal combo defaults to the synthetic Loan > Principal row.
@@ -1083,7 +1091,7 @@ func TestLoanWizard_PrincipalCategoryClearable(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	env.selectOption(t, loanFieldPrincipalCategory, "(None)") // clear the default
 
@@ -1109,7 +1117,7 @@ func TestLoanWizard_EditRoundTripsPrincipalCategory(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 		t.Fatal("create failed")
@@ -1187,7 +1195,7 @@ func TestLoanWizard_CreatePrincipalCategoryFromPrincipalCombo(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "300000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2000")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 		t.Fatal("submit failed after inline principal-category creation")
@@ -1218,7 +1226,7 @@ func TestLoanWizard_EditPrefill_AnchorsCursor(t *testing.T) {
 	env.set(loanFieldCurrentBalance, "380000")
 	env.set(loanFieldAPR, "6.5")
 	env.set(loanFieldPayment, "2401.86")
-	env.set(loanFieldNextPaymentDate, "08/01/2026")
+	env.set(loanFieldNextPaymentDate, loanFirstPayment(1))
 	env.set(loanFieldInstitution, "Big Bank")
 	env.selectOption(t, loanFieldFromAccount, "Checking")
 	env.selectOption(t, loanEscrowCatIndex(0), "Housing > Property Tax")
