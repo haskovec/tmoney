@@ -49,7 +49,7 @@ func runAccountReopen(opts *accountReopenOptions, w io.Writer) error {
 
 	acct, err := svc.Account.GetByName(opts.name)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.name)
+		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
 	if err := svc.Account.Reopen(acct.ID); err != nil {

@@ -82,7 +82,7 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w io.Writer) err
 	if opts.account != "" {
 		acct, err := svc.Account.GetByName(opts.account)
 		if err != nil {
-			return fmt.Errorf("account %q not found", opts.account)
+			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		targets = []*account.Account{acct}
 	} else {

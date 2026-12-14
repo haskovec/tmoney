@@ -56,43 +56,40 @@ func runScheduledSkip(opts *scheduledSkipOptions, w io.Writer) error {
 
 	st, err := svc.Scheduled.GetByID(stID)
 	if err != nil {
-		return fmt.Errorf("scheduled transaction not found: %w", err)
+		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
 	oldNextDate := st.NextDate
+
+	acct, err := svc.Account.GetByID(st.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to read the schedule's account: %w", err)
+	}
+	payeeName := "-"
+	if st.HasPayee() {
+		py, err := svc.Payee.GetByID(st.PayeeID.ID)
+		if err != nil {
+			return fmt.Errorf("failed to read the schedule's payee: %w", err)
+		}
+		payeeName = py.Name
+	}
 
 	if err := svc.Scheduled.Skip(stID); err != nil {
 		return fmt.Errorf("failed to skip scheduled transaction: %w", err)
 	}
 
-	stUpdated, _ := svc.Scheduled.GetByID(stID)
-
-	acct, _ := svc.Account.GetByID(st.AccountID)
-	accountName := "Unknown"
-	if acct != nil {
-		accountName = acct.Name
-	}
-
-	payeeName := "-"
-	if st.HasPayee() {
-		py, err := svc.Payee.GetByID(st.PayeeID.ID)
-		if err == nil {
-			payeeName = py.Name
-		}
-	}
+	// Read back the schedule for its next date. The skip is already saved, so
+	// a failed read is shown in the summary and does not fail the command.
+	stUpdated, readErr := svc.Scheduled.GetByID(stID)
 
 	fmt.Fprintln(w, "Scheduled transaction skipped!")
-	fmt.Fprintf(w, "  Account:     %s\n", accountName)
+	fmt.Fprintf(w, "  Account:     %s\n", acct.Name)
 	if payeeName != "-" {
 		fmt.Fprintf(w, "  Payee:       %s\n", payeeName)
 	}
 	fmt.Fprintf(w, "  Frequency:   %s\n", st.Frequency.DisplayName())
 	fmt.Fprintf(w, "  Skipped:     %s\n", oldNextDate.String())
-	if stUpdated != nil && !stUpdated.IsCompleted() {
-		fmt.Fprintf(w, "  Next:        %s\n", stUpdated.NextDate.String())
-	} else {
-		fmt.Fprintln(w, "  Status:      Completed (no more occurrences)")
-	}
+	printScheduleNext(w, stUpdated, readErr)
 
 	cmdutil.AutoBackupAfterModification(database)
 	return nil

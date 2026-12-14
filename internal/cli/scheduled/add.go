@@ -115,7 +115,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 
 	acct, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.account)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	st := scheduleddom.NewTransaction(acct.ID, frequency, startDate)
@@ -126,7 +126,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 	if opts.transferTo != "" {
 		dest, err := svc.Account.GetByName(opts.transferTo)
 		if err != nil {
-			return fmt.Errorf("transfer destination account %q not found", opts.transferTo)
+			return cmdutil.LookupError(err, "transfer destination account %q", opts.transferTo)
 		}
 		if dest.ID == acct.ID {
 			return fmt.Errorf("cannot transfer to the same account (%s); pick a different --transfer-to", acct.Name)

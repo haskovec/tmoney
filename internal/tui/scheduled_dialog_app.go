@@ -39,6 +39,13 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 			}
 			data.payees = payees
 		}
+		if svc.Category != nil {
+			categories, err := svc.Category.List()
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.categories = categories
+		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file}
 	}
@@ -83,6 +90,13 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.payees = payees
+		}
+		if svc.Category != nil {
+			categories, err := svc.Category.List()
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.categories = categories
 		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file}
@@ -129,20 +143,6 @@ func movesOntoClosed(accounts []*account.Account, id, was types.ID) bool {
 	}
 	acct := accountByID(accounts, id)
 	return acct != nil && acct.IsClosed()
-}
-
-// categoriesOrNil lists every category, or nil when the service is absent or
-// the lookup fails. A combo that has to be built now treats a failed lookup as
-// an empty list rather than as an error worth an error page.
-func (a *App) categoriesOrNil() []*category.Category {
-	if a.services.Category == nil {
-		return nil
-	}
-	cats, err := a.services.Category.List()
-	if err != nil {
-		return nil
-	}
-	return cats
 }
 
 // closeScheduledDialog clears the scheduled dialog state.
@@ -232,7 +232,7 @@ func (a *App) schedDialogIncludeValueAdjustment() bool {
 // category is not in the new list (Value Adjustment on a non-asset
 // account), in which case the selection falls back to "(None)".
 func (a *App) refreshSchedCategoryOptionsForAccount() (dropped bool) {
-	if a.sched.dlg == nil || a.services.Category == nil {
+	if a.sched.dlg == nil {
 		return false
 	}
 	fields := a.sched.dlg.Fields()
@@ -252,14 +252,12 @@ func (a *App) refreshSchedCategoryOptionsForAccount() (dropped bool) {
 		selectedID = a.sched.categoryIDs[catField.SelectedIndex]
 	}
 
-	cats, err := a.services.Category.List()
-	if err != nil {
-		return false
-	}
-	options, ids := buildCategoryOptionsFor(cats, includeVA)
+	// The loader read the categories when the dialog opened, and a category
+	// made from the dialog is added to them, so the list is current. Do not
+	// read it again here.
+	options, ids := buildCategoryOptionsFor(a.sched.categories, includeVA)
 	a.sched.categoryOptions = options
 	a.sched.categoryIDs = ids
-	a.sched.categories = cats
 	catField.Options = options
 
 	newIdx := -1

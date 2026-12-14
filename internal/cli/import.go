@@ -107,7 +107,7 @@ func runImport(opts *importOptions, w io.Writer) error {
 	// Resolve the target account
 	account, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found: %w", opts.account, err)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 	if !account.Active {
 		return fmt.Errorf("account %q is closed; cannot import into a closed account", opts.account)

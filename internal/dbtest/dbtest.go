@@ -18,6 +18,8 @@
 //     keep the DB beside other files (an export target, an import source).
 //   - OpenElsewhere opens a database once in another process, as another
 //     tmoney would, for tests of the gate of a file (see child.go).
+//   - Closed    returns a queryer on which every call fails, for tests of
+//     how a read error is reported.
 package dbtest
 
 import (
@@ -97,6 +99,25 @@ func New(t *testing.T) *db.DB {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	return database
+}
+
+// ClosedMessage is the text of the error of each call on a Closed queryer.
+const ClosedMessage = "database is closed"
+
+// Closed returns a queryer on which every call fails with
+// "sql: database is closed" (ClosedMessage). Bind one repository or service
+// to it to make only that one's reads fail, as a real I/O error would.
+func Closed(t *testing.T) db.Queryer {
+	t.Helper()
+	database, err := db.Open(copyTemplate(t, "closed.tdb"))
+	if err != nil {
+		t.Fatalf("dbtest: open test db: %v", err)
+	}
+	conn := database.Conn()
+	if err := database.Close(); err != nil {
+		t.Fatalf("dbtest: close test db: %v", err)
+	}
+	return conn
 }
 
 // NewFile is like New but also returns the on-disk path and does NOT auto-close

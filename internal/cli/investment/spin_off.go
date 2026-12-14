@@ -104,7 +104,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 
 	parentSec, err := svc.Security.GetByTicker(opts.parent, "")
 	if err != nil {
-		return fmt.Errorf("parent security %q not found", opts.parent)
+		return cmdutil.LookupError(err, "parent security %q", opts.parent)
 	}
 	if parentSec.Hidden {
 		return fmt.Errorf("parent security %q is hidden; unhide it first to apply corporate actions", opts.parent)
@@ -112,7 +112,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 
 	childSec, err := svc.Security.GetByTicker(opts.child, "")
 	if err != nil {
-		return fmt.Errorf("spin-off security %q not found", opts.child)
+		return cmdutil.LookupError(err, "spin-off security %q", opts.child)
 	}
 	if childSec.Hidden {
 		return fmt.Errorf("spin-off security %q is hidden; unhide it first to apply corporate actions", opts.child)

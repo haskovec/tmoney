@@ -108,6 +108,7 @@ type scheduledDialogData struct {
 	scheduled  *scheduled.Transaction // non-nil when editing
 	accounts   []*account.Account
 	payees     []*payee.Payee
+	categories []*category.Category
 	isTransfer bool // true for the single-line transfer dialog
 }
 
@@ -275,14 +276,15 @@ func (s *schedSurface) syncCategorySign(apply bool) {
 // applyData builds whichever of the three scheduled forms data describes:
 // the transfer form, the regular edit form, or the regular new form.
 //
-// categories is the full category list. The transfer form offers every
+// data.categories is the full category list. The transfer form offers every
 // non-system category; the regular form additionally offers Value Adjustment
 // when the initially selected account is an asset.
 //
 // It reports whether the form built is the regular edit form, the only one
 // that can carry the "Edit as loan ->" button.
-func (s *schedSurface) applyData(data *scheduledDialogData, categories []*category.Category) bool {
+func (s *schedSurface) applyData(data *scheduledDialogData) bool {
 	s.data = data
+	categories := data.categories
 
 	// Single-line transfer schedules use a distinct dialog whose From/To
 	// pickers exclude investment accounts (regular<->regular only). The

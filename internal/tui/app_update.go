@@ -297,7 +297,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.afterTransferSave(msg)
 
 	case scheduledDialogDataMsg:
-		if a.sched.applyData(msg.data, a.categoriesOrNil()) {
+		if a.sched.applyData(msg.data) {
 			a.maybeAddEditAsLoanButton(msg.data.scheduled)
 		}
 		return a, nil

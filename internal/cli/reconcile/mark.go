@@ -62,7 +62,7 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer) error {
 
 	firstTxn, err := svc.Transaction.GetByID(txnIDs[0])
 	if err != nil {
-		return fmt.Errorf("transaction not found: %w", err)
+		return cmdutil.LookupError(err, "transaction %s", opts.ids[0])
 	}
 
 	session, err := svc.Reconciliation.GetActiveSession(firstTxn.AccountID)
@@ -80,14 +80,13 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer) error {
 
 	difference := session.StatementBalance.Sub(clearedTotal)
 
-	account, _ := svc.Account.GetByID(firstTxn.AccountID)
-	currency := "USD"
-	if account != nil {
-		currency = account.Currency
+	account, err := svc.Account.GetByID(firstTxn.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to read the transaction's account: %w", err)
 	}
 
 	fmt.Fprintf(w, "Marked %d transaction(s) for reconciliation\n", len(txnIDs))
-	fmt.Fprintf(w, "  Current difference: %s\n", cmdutil.FormatMoney(difference, currency))
+	fmt.Fprintf(w, "  Current difference: %s\n", cmdutil.FormatMoney(difference, account.Currency))
 
 	return nil
 }

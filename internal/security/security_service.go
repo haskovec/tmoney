@@ -120,19 +120,19 @@ func (s *Service) Resolve(ticker, isin, name string) (*Security, error) {
 	case ticker != "":
 		sec, err := s.repo.GetByTicker(ticker, "")
 		if err != nil {
-			return nil, fmt.Errorf("security with ticker %q not found", ticker)
+			return nil, resolveError(err, fmt.Sprintf("security with ticker %q", ticker))
 		}
 		return sec, nil
 	case isin != "":
 		sec, err := s.repo.GetByISIN(isin)
 		if err != nil {
-			return nil, fmt.Errorf("security with ISIN %q not found", isin)
+			return nil, resolveError(err, fmt.Sprintf("security with ISIN %q", isin))
 		}
 		return sec, nil
 	default:
 		matches, err := s.repo.FindByName(name)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to look up security with name %q: %w", name, err)
 		}
 		switch len(matches) {
 		case 0:
@@ -143,6 +143,17 @@ func (s *Service) Resolve(ticker, isin, name string) (*Security, error) {
 			return nil, fmt.Errorf("name %q is ambiguous: %d securities match; use --ticker or --isin instead", name, len(matches))
 		}
 	}
+}
+
+// resolveError returns the error of Resolve for a lookup of what that failed
+// with err. Only a missing row is "not found". Any other error is a failed
+// read, and it is wrapped, so that a locked or damaged file does not look
+// like a typo in the selector.
+func resolveError(err error, what string) error {
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
+		return fmt.Errorf("%s not found", what)
+	}
+	return fmt.Errorf("failed to look up %s: %w", what, err)
 }
 
 // Update validates and updates an existing security.

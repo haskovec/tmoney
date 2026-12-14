@@ -1,13 +1,12 @@
 package transfer
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/category"
-	"github.com/haskovec/tmoney/internal/dberrors"
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -61,11 +60,8 @@ func resolveTransferCategory(svc *app.Services, path string) (types.NullableID, 
 // that names the full path the user supplied.
 func lookupCategory(svc *app.Services, name string, parentID *types.ID, path string) (*category.Category, error) {
 	cat, err := svc.Category.GetByName(name, parentID)
-	if err == nil {
-		return cat, nil
+	if err != nil {
+		return nil, cmdutil.LookupError(err, "category %q", path)
 	}
-	if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
-		return nil, fmt.Errorf("category %q not found", path)
-	}
-	return nil, fmt.Errorf("failed to look up category %q: %w", path, err)
+	return cat, nil
 }

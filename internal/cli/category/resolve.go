@@ -1,10 +1,13 @@
 package category
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	categorydom "github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -38,7 +41,7 @@ func (r categoryResolver) resolve(ref string) (*categorydom.Category, error) {
 	if id, err := types.ParseID(ref); err == nil {
 		cat, err := r.svc.GetByID(id)
 		if err != nil {
-			return nil, fmt.Errorf("category %q not found", ref)
+			return nil, cmdutil.LookupError(err, "category %q", ref)
 		}
 		return cat, nil
 	}
@@ -52,18 +55,23 @@ func (r categoryResolver) resolve(ref string) (*categorydom.Category, error) {
 		}
 		parent, err := r.svc.GetByName(parentName, nil)
 		if err != nil {
-			return nil, fmt.Errorf("parent category %q not found", parentName)
+			return nil, cmdutil.LookupError(err, "parent category %q", parentName)
 		}
 		child, err := r.svc.GetByName(childName, &parent.ID)
 		if err != nil {
-			return nil, fmt.Errorf("category %q not found", ref)
+			return nil, cmdutil.LookupError(err, "category %q", ref)
 		}
 		return child, nil
 	}
 
-	// Exact top-level match wins outright.
-	if cat, err := r.svc.GetByName(ref, nil); err == nil {
+	// Exact top-level match wins outright. Only a missing row goes on to
+	// the scan below; a failed read stops here.
+	cat, err := r.svc.GetByName(ref, nil)
+	if err == nil {
 		return cat, nil
+	}
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
+		return nil, cmdutil.LookupError(err, "category %q", ref)
 	}
 
 	// Otherwise scan every category for a bare-name match, erroring on

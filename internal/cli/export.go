@@ -99,7 +99,7 @@ func runExport(opts *exportOptions, w io.Writer) error {
 	if opts.account != "" {
 		acct, err := svc.Account.GetByName(opts.account)
 		if err != nil {
-			return fmt.Errorf("account %q not found: %w", opts.account, err)
+			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		exportOpts.AccountID = &acct.ID
 	}

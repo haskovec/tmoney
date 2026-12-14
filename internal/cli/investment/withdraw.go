@@ -76,7 +76,7 @@ func runInvestmentWithdraw(opts *investmentWithdrawOptions, w io.Writer) error {
 
 	acct, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.account)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	_, err = svc.Investment.Withdrawal(acct.ID, date, amount, opts.memo)

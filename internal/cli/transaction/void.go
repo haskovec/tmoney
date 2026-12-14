@@ -54,15 +54,12 @@ func runTransactionVoid(opts *transactionVoidOptions, w io.Writer) error {
 
 	txn, err := svc.Transaction.GetByID(txnID)
 	if err != nil {
-		return fmt.Errorf("transaction not found: %w", err)
+		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
-	acct, _ := svc.Account.GetByID(txn.AccountID)
-	accountName := "Unknown"
-	currency := "USD"
-	if acct != nil {
-		accountName = acct.Name
-		currency = acct.Currency
+	acct, err := svc.Account.GetByID(txn.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to read the transaction's account: %w", err)
 	}
 
 	originalAmount := txn.Amount
@@ -88,9 +85,9 @@ func runTransactionVoid(opts *transactionVoidOptions, w io.Writer) error {
 	}
 
 	fmt.Fprintln(w, "Transaction voided successfully!")
-	fmt.Fprintf(w, "  Account:  %s\n", accountName)
+	fmt.Fprintf(w, "  Account:  %s\n", acct.Name)
 	fmt.Fprintf(w, "  Date:     %s\n", txn.Date.String())
-	fmt.Fprintf(w, "  Amount:   %s (was %s)\n", cmdutil.FormatMoney(types.ZeroMoney, currency), cmdutil.FormatMoney(originalAmount, currency))
+	fmt.Fprintf(w, "  Amount:   %s (was %s)\n", cmdutil.FormatMoney(types.ZeroMoney, acct.Currency), cmdutil.FormatMoney(originalAmount, acct.Currency))
 	fmt.Fprintf(w, "  Status:   Void\n")
 	if txn.IsTransfer() {
 		fmt.Fprintln(w, "  Note:     Transfer counterpart was also voided")

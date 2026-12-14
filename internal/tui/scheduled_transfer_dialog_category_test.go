@@ -103,10 +103,15 @@ func newSchedTransferCategoryEnv(t *testing.T) *schedTransferCategoryEnv {
 func TestApp_ScheduledTransferDialogDataMsg_BuildsCategoryCombo(t *testing.T) {
 	env := newSchedTransferCategoryEnv(t)
 
+	cats, err := env.app.services.Category.List()
+	if err != nil {
+		t.Fatalf("list categories: %v", err)
+	}
 	data := &scheduledDialogData{
 		mode:       scheduledDialogModeNew,
 		isTransfer: true,
 		accounts:   []*account.Account{env.from, env.to},
+		categories: cats,
 	}
 	model, _ := env.app.Update(scheduledDialogDataMsg{data: data})
 	updated := model.(*App)

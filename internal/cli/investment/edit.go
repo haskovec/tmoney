@@ -127,7 +127,7 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 
 	old, err := svc.InvestmentValuation.GetTransaction(txnID)
 	if err != nil {
-		return fmt.Errorf("investment transaction %s not found", opts.txnID)
+		return cmdutil.LookupError(err, "investment transaction %s", opts.txnID)
 	}
 
 	if err := guardEditable(old, opts); err != nil {

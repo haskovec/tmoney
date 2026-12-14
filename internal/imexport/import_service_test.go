@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -38,6 +39,7 @@ func (m *mockPayeeResolver) ResolvePayee(name string) (types.ID, types.NullableI
 type mockTransactionStore struct {
 	transactions []*transaction.Transaction
 	payeeNames   map[string]string // payeeID string -> name
+	payeeErr     error             // when set, GetPayeeName fails with it
 	bankRefs     map[string]string // txnID string -> bank ref
 }
 
@@ -45,11 +47,11 @@ func (m *mockTransactionStore) ListByAccount(_ types.ID) ([]*transaction.Transac
 	return m.transactions, nil
 }
 
-func (m *mockTransactionStore) GetPayeeName(payeeID types.ID) string {
-	if name, ok := m.payeeNames[payeeID.String()]; ok {
-		return name
+func (m *mockTransactionStore) GetPayeeName(payeeID types.ID) (string, error) {
+	if m.payeeErr != nil {
+		return "", m.payeeErr
 	}
-	return ""
+	return m.payeeNames[payeeID.String()], nil
 }
 
 func (m *mockTransactionStore) GetBankReferenceID(txn *transaction.Transaction) string {
@@ -251,6 +253,32 @@ func TestImportService_Preview_SkipDuplicates(t *testing.T) {
 
 	if result.Rows[0].Action != ImportActionSkip {
 		t.Errorf("row 0 action = %q, want %q", result.Rows[0].Action, ImportActionSkip)
+	}
+}
+
+// A failed payee read must stop the preview. An empty payee name lowers the
+// match score, so a duplicate could show as a new row and be imported twice.
+func TestImportService_Preview_PayeeReadErrorIsReturned(t *testing.T) {
+	accountID := types.NewID()
+	readErr := errors.New("database is locked")
+	store := &mockTransactionStore{
+		transactions: []*transaction.Transaction{
+			makeTxnWithPayee(accountID, "2024-01-15", "-50.00", types.NewID()),
+		},
+		payeeErr: readErr,
+	}
+	svc := NewImportService(&mockCategoryResolver{}, &mockPayeeResolver{}, store, &mockTransactionCreator{})
+
+	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
+	result, err := svc.Preview(
+		strings.NewReader(csv), FormatCSV, accountID,
+		ImportOptions{DuplicateHandling: DuplicateHandlingSkip},
+	)
+	if !errors.Is(err, readErr) {
+		t.Fatalf("Preview() error = %v, want it to wrap %v", err, readErr)
+	}
+	if result != nil {
+		t.Errorf("Preview() result = %+v, want nil", result)
 	}
 }
 

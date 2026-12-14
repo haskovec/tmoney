@@ -1,12 +1,14 @@
 package transaction
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	transactiondom "github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
@@ -106,7 +108,7 @@ func runTransactionEdit(opts *transactionEditOptions, w io.Writer) error {
 
 	txn, err := svc.Transaction.GetByID(txnID)
 	if err != nil {
-		return fmt.Errorf("transaction %s not found", opts.txnID)
+		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
 	if err := guardTransactionEditable(svc, txn, "edited"); err != nil {
@@ -247,9 +249,12 @@ func resolveCategoryByName(svc *app.Services, name string) (*category.Category, 
 	if err == nil {
 		return cat, nil
 	}
-	categories, listErr := svc.Category.List()
-	if listErr != nil {
-		return nil, fmt.Errorf("category %q not found", name)
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
+		return nil, cmdutil.LookupError(err, "category %q", name)
+	}
+	categories, err := svc.Category.List()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list categories: %w", err)
 	}
 	for _, c := range categories {
 		if c.Name == name {

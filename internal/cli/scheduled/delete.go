@@ -61,7 +61,7 @@ func runScheduledDelete(opts *scheduledDeleteOptions, w io.Writer) error {
 
 	st, err := svc.Scheduled.GetByID(id)
 	if err != nil {
-		return fmt.Errorf("scheduled transaction %s not found", opts.id)
+		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
 	if err := svc.Scheduled.Delete(id); err != nil {

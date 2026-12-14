@@ -122,7 +122,7 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 	// Get account by name
 	acct, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.account)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	// Handle payee (auto-create if needed)
@@ -259,7 +259,7 @@ func resolveSplits(opts *transactionAddOptions, svc *app.Services, acct *account
 			}
 			targetAcct, err := svc.Account.GetByName(target)
 			if err != nil {
-				return nil, types.ZeroMoney, fmt.Errorf("transfer target account %q not found", target)
+				return nil, types.ZeroMoney, cmdutil.LookupError(err, "transfer target account %q", target)
 			}
 			sp = transactiondom.NewSplitWithMemo(types.NilID, types.NilID, amount, memo)
 			sp.TransferAccountID = types.NullableID{ID: targetAcct.ID, Valid: true}

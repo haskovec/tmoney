@@ -562,6 +562,10 @@ func TestScheduledDialog_ClickSave_DropsValueAdjustmentForNonAsset(t *testing.T)
 	if _, err := catSvc.EnsureValueAdjustmentCategory(); err != nil {
 		t.Fatalf("EnsureValueAdjustmentCategory: %v", err)
 	}
+	cats, err := catSvc.List()
+	if err != nil {
+		t.Fatalf("list categories: %v", err)
+	}
 	house := &account.Account{ID: types.NewID(), Name: "House", Type: account.TypeAsset, Active: true}
 	checking := &account.Account{ID: types.NewID(), Name: "Checking", Type: account.TypeChecking, Active: true}
 
@@ -574,8 +578,9 @@ func TestScheduledDialog_ClickSave_DropsValueAdjustmentForNonAsset(t *testing.T)
 		services:    app.Services{Category: catSvc},
 	}
 	app.Update(scheduledDialogDataMsg{data: &scheduledDialogData{
-		mode:     scheduledDialogModeNew,
-		accounts: []*account.Account{house, checking},
+		mode:       scheduledDialogModeNew,
+		accounts:   []*account.Account{house, checking},
+		categories: cats,
 	}})
 	d := app.sched.dlg
 	if d == nil {

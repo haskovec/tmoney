@@ -149,8 +149,8 @@ func (s *priceViewState) scheduleListChartFetchIfActive(onScreen bool) tea.Cmd {
 
 // fetchChartHistory returns a tea.Cmd that synchronously calls the
 // price service for secID's full history and emits a
-// priceChartHistoryLoadedMsg. On error, it returns no message — the
-// chart simply stays in its current state until the next cursor move.
+// priceChartHistoryLoadedMsg. A failed read emits an errMsg, so that the
+// chart does not keep the history of the last security with no word.
 func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd {
 	file := d.file()
 	return func() tea.Msg {
@@ -160,7 +160,7 @@ func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd 
 		}
 		prices, err := priceSvc.GetPriceHistory(secID, nil, nil)
 		if err != nil {
-			return nil
+			return errMsg{err: err, fileOf: file}
 		}
 		return priceChartHistoryLoadedMsg{secID: secID, prices: prices, fileOf: file}
 	}
