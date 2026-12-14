@@ -96,7 +96,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w io.Writer) error {
 
 	sourceSec, err := svc.Security.GetByTicker(opts.source, "")
 	if err != nil {
-		return fmt.Errorf("source security %q not found", opts.source)
+		return cmdutil.LookupError(err, "source security %q", opts.source)
 	}
 	if sourceSec.Hidden {
 		return fmt.Errorf("source security %q is hidden; unhide it first to apply corporate actions", opts.source)
@@ -104,7 +104,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w io.Writer) error {
 
 	targetSec, err := svc.Security.GetByTicker(opts.target, "")
 	if err != nil {
-		return fmt.Errorf("target security %q not found", opts.target)
+		return cmdutil.LookupError(err, "target security %q", opts.target)
 	}
 	if targetSec.Hidden {
 		return fmt.Errorf("target security %q is hidden; unhide it first to apply corporate actions", opts.target)

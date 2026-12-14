@@ -74,7 +74,7 @@ func runSecurityEdit(opts *securityEditOptions, w io.Writer) error {
 
 	sec, err := svc.Security.GetByTicker(opts.lookup, "")
 	if err != nil {
-		return fmt.Errorf("security %q not found", opts.lookup)
+		return cmdutil.LookupError(err, "security %q", opts.lookup)
 	}
 
 	if opts.newTicker != "" {

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	scheduleddom "github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
@@ -66,7 +68,7 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 
 	st, err := svc.Scheduled.GetByID(stID)
 	if err != nil {
-		return fmt.Errorf("scheduled transaction not found: %w", err)
+		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
 	oldNextDate := st.NextDate
@@ -89,6 +91,26 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 		date = &d
 	}
 
+	acct, err := svc.Account.GetByID(st.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to read the schedule's account: %w", err)
+	}
+	payeeName := "-"
+	if st.HasPayee() {
+		py, err := svc.Payee.GetByID(st.PayeeID.ID)
+		if err != nil {
+			return fmt.Errorf("failed to read the schedule's payee: %w", err)
+		}
+		payeeName = py.Name
+	}
+	var dest *account.Account
+	if st.IsTransfer() {
+		dest, err = svc.Account.GetByID(st.TransferAccountID.ID)
+		if err != nil {
+			return fmt.Errorf("failed to read the transfer destination account: %w", err)
+		}
+	}
+
 	var txn *transaction.Transaction
 	if date != nil {
 		txn, err = svc.Scheduled.PostWithDate(stID, *date, amount)
@@ -99,23 +121,9 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 		return fmt.Errorf("failed to post scheduled transaction: %w", err)
 	}
 
-	stUpdated, _ := svc.Scheduled.GetByID(stID)
-
-	acct, _ := svc.Account.GetByID(st.AccountID)
-	currency := "USD"
-	accountName := "Unknown"
-	if acct != nil {
-		currency = acct.Currency
-		accountName = acct.Name
-	}
-
-	payeeName := "-"
-	if st.HasPayee() {
-		py, err := svc.Payee.GetByID(st.PayeeID.ID)
-		if err == nil {
-			payeeName = py.Name
-		}
-	}
+	// Read back the schedule for its next date. The post is already saved, so
+	// a failed read is shown in the summary and does not fail the command.
+	stUpdated, readErr := svc.Scheduled.GetByID(stID)
 
 	// A posted occurrence does not always produce a regular-ledger row. An
 	// investment-to-investment transfer writes BOTH its legs to
@@ -153,28 +161,35 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 	}
 
 	fmt.Fprintln(w, "Scheduled transaction posted successfully!")
-	fmt.Fprintf(w, "  Account:     %s\n", accountName)
+	fmt.Fprintf(w, "  Account:     %s\n", acct.Name)
 	if payeeName != "-" {
 		fmt.Fprintf(w, "  Payee:       %s\n", payeeName)
 	}
-	fmt.Fprintf(w, "  Amount:      %s\n", cmdutil.FormatMoney(postedAmount, currency))
+	fmt.Fprintf(w, "  Amount:      %s\n", cmdutil.FormatMoney(postedAmount, acct.Currency))
 	fmt.Fprintf(w, "  Date:        %s\n", postedDate.String())
 	// State the direction rather than leaving it to be inferred from a sign.
-	if st.IsTransfer() {
-		destName := "Unknown"
-		if dest, derr := svc.Account.GetByID(st.TransferAccountID.ID); derr == nil && dest != nil {
-			destName = dest.Name
-		}
-		fmt.Fprintf(w, "  Transfer to: %s\n", destName)
+	if dest != nil {
+		fmt.Fprintf(w, "  Transfer to: %s\n", dest.Name)
 	}
 	fmt.Fprintf(w, "  Frequency:   %s\n", st.Frequency.DisplayName())
 	fmt.Fprintf(w, "  Previous:    %s\n", oldNextDate.String())
-	if stUpdated != nil && !stUpdated.IsCompleted() {
-		fmt.Fprintf(w, "  Next:        %s\n", stUpdated.NextDate.String())
-	} else {
-		fmt.Fprintln(w, "  Status:      Completed (no more occurrences)")
-	}
+	printScheduleNext(w, stUpdated, readErr)
 
 	cmdutil.AutoBackupAfterModification(database)
 	return nil
+}
+
+// printScheduleNext prints the summary line for the state of a schedule after
+// a post or a skip: its next date, or that it is completed. st and err are the
+// result of the read after the write. The write is already saved, so a failed
+// read is shown on the line and does not fail the command.
+func printScheduleNext(w io.Writer, st *scheduleddom.Transaction, err error) {
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "  Next:        unknown (failed to read the schedule: %v)\n", err)
+	case st.IsCompleted():
+		fmt.Fprintln(w, "  Status:      Completed (no more occurrences)")
+	default:
+		fmt.Fprintf(w, "  Next:        %s\n", st.NextDate.String())
+	}
 }

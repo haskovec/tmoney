@@ -59,7 +59,7 @@ func runLoanShow(opts *loanShowOptions, w io.Writer) error {
 
 	acct, err := svc.Account.GetByName(opts.name)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.name)
+		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 	if acct.Type != accountdom.TypeLoan {
 		return fmt.Errorf("account %q is not a loan account (type %s)", opts.name, acct.Type)

@@ -87,11 +87,11 @@ func runTransferAdd(opts *transferAddOptions, w io.Writer) error {
 
 	fromAcct, err := svc.Account.GetByName(opts.fromAccount)
 	if err != nil {
-		return fmt.Errorf("source account %q not found", opts.fromAccount)
+		return cmdutil.LookupError(err, "source account %q", opts.fromAccount)
 	}
 	toAcct, err := svc.Account.GetByName(opts.toAccount)
 	if err != nil {
-		return fmt.Errorf("destination account %q not found", opts.toAccount)
+		return cmdutil.LookupError(err, "destination account %q", opts.toAccount)
 	}
 
 	// Reject an unstorable category before resolving the name, so the error

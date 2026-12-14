@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	scheduleddom "github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
@@ -110,7 +112,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 
 	st, err := svc.Scheduled.GetByID(id)
 	if err != nil {
-		return fmt.Errorf("scheduled transaction %s not found", opts.id)
+		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
 	if len(st.Splits) > 0 {
@@ -216,7 +218,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 	if opts.accountChanged {
 		acct, err := svc.Account.GetByName(opts.account)
 		if err != nil {
-			return fmt.Errorf("account %q not found", opts.account)
+			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		// A closed account is frozen: it takes no new transactions, so a
 		// schedule may not be moved onto it (Service.Update does not re-run the
@@ -252,9 +254,12 @@ func resolveScheduledCategory(svc *app.Services, name string) (*category.Categor
 	if err == nil {
 		return cat, nil
 	}
-	categories, listErr := svc.Category.List()
-	if listErr != nil {
-		return nil, fmt.Errorf("category %q not found", name)
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
+		return nil, cmdutil.LookupError(err, "category %q", name)
+	}
+	categories, err := svc.Category.List()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list categories: %w", err)
 	}
 	for _, c := range categories {
 		if c.Name == name {

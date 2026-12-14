@@ -62,7 +62,7 @@ func runAccountDelete(opts *accountDeleteOptions, w io.Writer) error {
 
 	acct, err := svc.Account.GetByName(opts.name)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.name)
+		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
 	// Scheduled templates that reference this account would be orphaned by a

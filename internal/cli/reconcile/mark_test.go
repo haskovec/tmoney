@@ -68,8 +68,8 @@ func TestReconcileMark_TransactionNotFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("cli.ExecuteWith(reconcile mark) with nonexistent ID should return error")
 	}
-	if !strings.Contains(err.Error(), "transaction not found") {
-		t.Errorf("expected error to mention transaction not found, got: %v", err)
+	if want := "transaction 00000000-0000-0000-0000-000000000000 not found"; err.Error() != want {
+		t.Errorf("error = %q, want %q", err, want)
 	}
 }
 

@@ -242,7 +242,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 	// Funding account must be an active, non-investment account.
 	fundingAcct, err := svc.Account.GetByName(opts.fromAccount)
 	if err != nil {
-		return fmt.Errorf("funding account %q not found", opts.fromAccount)
+		return cmdutil.LookupError(err, "funding account %q", opts.fromAccount)
 	}
 	if !fundingAcct.Active {
 		return fmt.Errorf("funding account %q is closed", fundingAcct.Name)

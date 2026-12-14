@@ -129,7 +129,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 
 	acct, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.account)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)

@@ -1,10 +1,12 @@
 package price
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
 )
@@ -62,7 +64,10 @@ func runPriceCurrent(opts *priceCurrentOptions, w io.Writer) error {
 	asOf := types.Today()
 	p, err := svc.Price.GetCurrentPrice(sec.ID, asOf)
 	if err != nil {
-		return fmt.Errorf("no price found for %s", cmdutil.SecurityRef(sec.Ticker, sec.Name))
+		if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
+			return fmt.Errorf("no price found for %s", cmdutil.SecurityRef(sec.Ticker, sec.Name))
+		}
+		return fmt.Errorf("failed to look up the price of %s: %w", cmdutil.SecurityRef(sec.Ticker, sec.Name), err)
 	}
 
 	fmt.Fprintf(w, "CURRENT PRICE: %s\n", cmdutil.SecurityRef(sec.Ticker, sec.Name))

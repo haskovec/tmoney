@@ -51,7 +51,7 @@ func runReconcileStatus(opts *reconcileStatusOptions, w io.Writer) error {
 
 	account, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.account)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	status, err := svc.Reconciliation.GetReconciliationStatus(account.ID)

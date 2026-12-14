@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
-	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -16,21 +16,6 @@ import (
 // lookup that treats every error as "not found" goes on as if the row were
 // absent: a holding is valued at its cost basis as if it had no price, or an
 // account's shares drop out of a total.
-
-// closedQueryer returns a queryer on which every call fails with
-// "sql: database is closed". Binding one repository to it makes only that
-// repository's reads fail, as a real I/O error would.
-func closedQueryer(t *testing.T) db.Queryer {
-	t.Helper()
-	broken := createTestDBFromTemplate(t)
-	conn := broken.Conn()
-	if err := broken.Close(); err != nil {
-		t.Fatalf("Close(): %v", err)
-	}
-	return conn
-}
-
-const closedDBMessage = "database is closed"
 
 // seedHolding opens an account, deposits cash, and buys 10 shares of a new
 // security at $100 on 2024-03-15, which also stores that day's price. It then
@@ -119,14 +104,14 @@ func TestValuation_PriceReadErrorIsReturned(t *testing.T) {
 			if path.noView {
 				env.valSvc.holdingsRepo = nil
 			}
-			env.valSvc.priceRepo = env.priceRepo.WithTx(closedQueryer(t))
+			env.valSvc.priceRepo = env.priceRepo.WithTx(dbtest.Closed(t))
 
 			_, err := path.read(env, acct.ID, secID, types.NewDate(2024, time.March, 20))
 			if err == nil {
 				t.Fatal("expected the failed price read to be returned, got no error")
 			}
-			if !strings.Contains(err.Error(), closedDBMessage) {
-				t.Errorf("error = %v, want the cause %q", err, closedDBMessage)
+			if !strings.Contains(err.Error(), dbtest.ClosedMessage) {
+				t.Errorf("error = %v, want the cause %q", err, dbtest.ClosedMessage)
 			}
 		})
 	}
@@ -164,14 +149,14 @@ func TestValuation_NoPriceIsNotAnError(t *testing.T) {
 func TestService_TotalSharesForSecurity_PositionReadErrorIsReturned(t *testing.T) {
 	env := createFullTestService(t)
 	_, secID := seedHolding(t, env, false)
-	env.svc.positionRepo = env.positionRepo.WithTx(closedQueryer(t))
+	env.svc.positionRepo = env.positionRepo.WithTx(dbtest.Closed(t))
 
 	total, err := env.svc.TotalSharesForSecurity(secID)
 	if err == nil {
 		t.Fatalf("expected the failed position read to be returned, got total %s and no error", total)
 	}
-	if !strings.Contains(err.Error(), closedDBMessage) {
-		t.Errorf("error = %v, want the cause %q", err, closedDBMessage)
+	if !strings.Contains(err.Error(), dbtest.ClosedMessage) {
+		t.Errorf("error = %v, want the cause %q", err, dbtest.ClosedMessage)
 	}
 }
 
@@ -221,7 +206,7 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 			// A bound service neither heals nor rebinds its repositories, so
 			// the lot lookup of the allocation is the first read that fails.
 			bound := env.svc.InTx(env.db.Conn())
-			bound.lotRepo = env.lotRepo.WithTx(closedQueryer(t))
+			bound.lotRepo = env.lotRepo.WithTx(dbtest.Closed(t))
 
 			err = c.run(bound, src.ID, dst.ID, secID, lots[0].ID)
 			if err == nil {
@@ -230,8 +215,8 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 			if _, ok := errors.AsType[*LotNotFoundError](err); ok {
 				t.Errorf("a failed read was reported as a missing lot: %v", err)
 			}
-			if !strings.Contains(err.Error(), closedDBMessage) {
-				t.Errorf("error = %v, want the cause %q", err, closedDBMessage)
+			if !strings.Contains(err.Error(), dbtest.ClosedMessage) {
+				t.Errorf("error = %v, want the cause %q", err, dbtest.ClosedMessage)
 			}
 		})
 	}

@@ -236,6 +236,13 @@ func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 			}
 			data.accounts = accounts
 		}
+		if svc.Category != nil {
+			categories, err := svc.Category.List()
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.categories = categories
+		}
 		return scheduledDialogDataMsg{data: data, fileOf: file}
 	}
 }

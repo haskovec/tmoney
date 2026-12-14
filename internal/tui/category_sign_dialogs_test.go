@@ -339,15 +339,16 @@ func newSignSchedApp(t *testing.T, f signFixture, existing *scheduled.Transactio
 	acct := &account.Account{ID: types.NewID(), Name: "Checking",
 		Type: account.TypeChecking, Active: true}
 	data := &scheduledDialogData{
-		mode:     scheduledDialogModeNew,
-		accounts: []*account.Account{acct},
+		mode:       scheduledDialogModeNew,
+		accounts:   []*account.Account{acct},
+		categories: f.cats,
 	}
 	if existing != nil {
 		existing.AccountID = acct.ID
 		data.mode = scheduledDialogModeEdit
 		data.scheduled = existing
 	}
-	a.sched.applyData(data, f.cats)
+	a.sched.applyData(data)
 	return a
 }
 

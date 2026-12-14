@@ -64,7 +64,7 @@ func runTransactionList(opts *transactionListOptions, w io.Writer) error {
 
 	acct, err := svc.Account.GetByName(opts.account)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.account)
+		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	var startDate, endDate types.Date
@@ -123,17 +123,26 @@ func runTransactionList(opts *transactionListOptions, w io.Writer) error {
 	payeeNames := make(map[types.ID]string)
 	categoryNames := make(map[types.ID]string)
 
-	payees, _ := svc.Payee.List()
+	payees, err := svc.Payee.List()
+	if err != nil {
+		return fmt.Errorf("failed to list payees: %w", err)
+	}
 	for _, p := range payees {
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, _ := svc.Category.List()
+	categories, err := svc.Category.List()
+	if err != nil {
+		return fmt.Errorf("failed to list categories: %w", err)
+	}
 	for _, c := range categories {
 		categoryNames[c.ID] = c.Name
 	}
 
-	splitCounts := buildSplitCounts(svc, transactions)
+	splitCounts, err := buildSplitCounts(svc, transactions)
+	if err != nil {
+		return err
+	}
 
 	printTransactionsTable(w, acct, transactions, payeeNames, categoryNames, splitCounts, opts.showIDs)
 

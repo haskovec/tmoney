@@ -71,7 +71,7 @@ func runScheduledList(opts *scheduledListOptions, w io.Writer) error {
 	if opts.account != "" {
 		acct, err := svc.Account.GetByName(opts.account)
 		if err != nil {
-			return fmt.Errorf("account %q not found", opts.account)
+			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 
 		var filtered []*scheduleddom.Transaction
@@ -88,17 +88,26 @@ func runScheduledList(opts *scheduledListOptions, w io.Writer) error {
 	accountNames := make(map[types.ID]string)
 	accountCurrencies := make(map[types.ID]string)
 
-	payees, _ := svc.Payee.List()
+	payees, err := svc.Payee.List()
+	if err != nil {
+		return fmt.Errorf("failed to list payees: %w", err)
+	}
 	for _, p := range payees {
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, _ := svc.Category.List()
+	categories, err := svc.Category.List()
+	if err != nil {
+		return fmt.Errorf("failed to list categories: %w", err)
+	}
 	for _, c := range categories {
 		categoryNames[c.ID] = c.Name
 	}
 
-	accounts, _ := svc.Account.List(false)
+	accounts, err := svc.Account.List(false)
+	if err != nil {
+		return fmt.Errorf("failed to list accounts: %w", err)
+	}
 	for _, a := range accounts {
 		accountNames[a.ID] = a.Name
 		accountCurrencies[a.ID] = a.Currency

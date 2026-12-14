@@ -39,6 +39,13 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 			}
 			data.payees = payees
 		}
+		if svc.Category != nil {
+			categories, err := svc.Category.List()
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.categories = categories
+		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file}
 	}
@@ -83,6 +90,13 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.payees = payees
+		}
+		if svc.Category != nil {
+			categories, err := svc.Category.List()
+			if err != nil {
+				return errMsg{err: err, fileOf: file}
+			}
+			data.categories = categories
 		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file}
@@ -129,20 +143,6 @@ func movesOntoClosed(accounts []*account.Account, id, was types.ID) bool {
 	}
 	acct := accountByID(accounts, id)
 	return acct != nil && acct.IsClosed()
-}
-
-// categoriesOrNil lists every category, or nil when the service is absent or
-// the lookup fails. A combo that has to be built now treats a failed lookup as
-// an empty list rather than as an error worth an error page.
-func (a *App) categoriesOrNil() []*category.Category {
-	if a.services.Category == nil {
-		return nil
-	}
-	cats, err := a.services.Category.List()
-	if err != nil {
-		return nil
-	}
-	return cats
 }
 
 // closeScheduledDialog clears the scheduled dialog state.

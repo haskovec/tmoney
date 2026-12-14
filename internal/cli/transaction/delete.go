@@ -61,7 +61,7 @@ func runTransactionDelete(opts *transactionDeleteOptions, w io.Writer) error {
 
 	txn, err := svc.Transaction.GetByID(txnID)
 	if err != nil {
-		return fmt.Errorf("transaction %s not found", opts.txnID)
+		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
 	if err := guardTransactionEditable(svc, txn, "deleted"); err != nil {

@@ -133,7 +133,9 @@ type PayeeResolver interface {
 // TransactionStore provides access to existing transactions for matching.
 type TransactionStore interface {
 	ListByAccount(accountID types.ID) ([]*transaction.Transaction, error)
-	GetPayeeName(payeeID types.ID) string
+	// GetPayeeName returns the name of a payee, or "" for the nil ID. A failed
+	// read is an error: an empty name could hide a duplicate from the matcher.
+	GetPayeeName(payeeID types.ID) (string, error)
 	GetBankReferenceID(txn *transaction.Transaction) string
 }
 
@@ -355,9 +357,13 @@ func (s *ImportService) buildExistingTransactions(accountID types.ID) ([]Existin
 
 	existing := make([]ExistingTransaction, len(txns))
 	for i, txn := range txns {
+		payeeName, err := s.transactionStore.GetPayeeName(txn.PayeeID.ID)
+		if err != nil {
+			return nil, err
+		}
 		existing[i] = ExistingTransaction{
 			Transaction:     txn,
-			PayeeName:       s.transactionStore.GetPayeeName(txn.PayeeID.ID),
+			PayeeName:       payeeName,
 			BankReferenceID: s.transactionStore.GetBankReferenceID(txn),
 		}
 	}

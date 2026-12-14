@@ -90,15 +90,15 @@ func (s *serviceTransactionStore) ListByAccount(accountID types.ID) ([]*transact
 	return s.transactions.ListByAccount(accountID)
 }
 
-func (s *serviceTransactionStore) GetPayeeName(payeeID types.ID) string {
+func (s *serviceTransactionStore) GetPayeeName(payeeID types.ID) (string, error) {
 	if payeeID.IsNil() {
-		return ""
+		return "", nil
 	}
 	p, err := s.payees.GetByID(payeeID)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("failed to read payee %s: %w", payeeID, err)
 	}
-	return p.Name
+	return p.Name, nil
 }
 
 func (s *serviceTransactionStore) GetBankReferenceID(txn *transaction.Transaction) string {

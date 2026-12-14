@@ -50,7 +50,7 @@ func runAccountShow(opts *accountShowOptions, w io.Writer) error {
 
 	acct, err := svc.Account.GetByName(opts.name)
 	if err != nil {
-		return fmt.Errorf("account %q not found", opts.name)
+		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
 	bal, err := svc.Account.GetBalance(acct.ID)
