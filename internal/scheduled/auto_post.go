@@ -103,17 +103,18 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 			}
 		}
 
-		// Skip, for the same reason, a schedule with a transfer line that
-		// carries a system category. CreateWithSplits refuses each post of it,
-		// and that refusal is not a skip. Create and Update refuse such a
-		// schedule, but one saved before they did still exists.
+		// Skip, for the same reason, a schedule whose transfer, or a transfer
+		// line of it, carries a system category. transfer.Service.Create and
+		// CreateWithSplits refuse each post of it, and that refusal is not a
+		// skip. Create and Update refuse such a schedule, but one saved before
+		// they did still exists.
 		if !result.Skipped {
-			if cerr := s.validateTransferLineCategories(st); cerr != nil {
+			if cerr := s.validateTransferCategories(st); cerr != nil {
 				if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](cerr); !ok {
 					return nil, cerr
 				}
 				result.Skipped = true
-				result.SkipReason = "transfer line with a system category"
+				result.SkipReason = "transfer with a system category"
 			}
 		}
 

@@ -58,6 +58,17 @@ func (s *Service) validateTransferLineCategories(st *Transaction) error {
 	return nil
 }
 
+// validateTransferCategories is validateTransferCategory and
+// validateTransferLineCategories: no transfer of st, whole or a line, carries
+// a system category. Create and Update run it; Recreate and Revert do not
+// (see Recreate), and AutoPost skips a schedule that it refuses.
+func (s *Service) validateTransferCategories(st *Transaction) error {
+	if err := s.validateTransferCategory(st); err != nil {
+		return err
+	}
+	return s.validateTransferLineCategories(st)
+}
+
 // checkTransferCategory refuses category id as the label of a transfer with a
 // *transaction.SystemCategoryTransferError when it is a system category, and
 // with a *dberrors.NotFoundError when it does not exist.

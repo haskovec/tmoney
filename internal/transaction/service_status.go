@@ -167,7 +167,7 @@ func (s *Service) RestoreVoidedTransaction(id types.ID, amount types.Money, memo
 // LineCounterpart). It is not checked for currency, for the reason
 // RecreateWithSplits gives: a line saved between two currencies before that
 // check existed comes back as it was, or the undo of the void stays on top of
-// the undo stack.
+// the undo stack. For the same reason the lines need not add up to amount.
 func (s *Service) RestoreVoidedTransactionWithSplits(id types.ID, amount types.Money, memo types.NullableString, status Status, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
 	return s.runInTx(func(b *Service) error {
 		if err := b.RestoreVoidedTransaction(id, amount, memo, status); err != nil {

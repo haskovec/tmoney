@@ -47,32 +47,36 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 // it was, or the undo of its delete stays on top of the undo stack. Nor does
 // it check the row's date, or a counterpart's, against its account's opening
 // date (see validateRestored), or the category of a transfer line against the
-// transfer-category rule.
+// transfer-category rule. Nor does it refuse a category on the row, or lines
+// that do not add up to the row's amount (see validateSplitLines): an edit
+// leaves such a state as it is, so a row can still hold it, and its delete
+// must come back (see checkSplitParentEdit).
 func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
 	return s.createWithSplits(transaction, splits, counterparts, true)
 }
 
 // createWithSplits is CreateWithSplits; counterparts gives the transfer-line
 // counterparts to write back, by transfer_id, and nil mints them all. restore
-// is RecreateWithSplits: it does not run ensureLineCurrencies or
-// ensureTransferLineCategories, and it checks the row with validateRestored.
+// is RecreateWithSplits: it does not run ensureLineCurrencies,
+// ensureTransferLineCategories or the category check of the row, and it
+// checks the row with validateRestored and the lines with validateSplitLines.
 func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	validate := s.validateTransaction
+	validate, checkSplits := s.validateTransaction, s.validateSplits
 	if restore {
-		validate = validateRestored
+		validate, checkSplits = validateRestored, s.validateSplitLines
 	}
 	if err := validate(transaction); err != nil {
 		return err
 	}
 
-	if err := s.validateSplits(transaction, splits); err != nil {
+	if err := checkSplits(transaction, splits); err != nil {
 		return err
 	}
 	if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
 		return err
 	}
 
-	if transaction.HasCategory() && len(splits) > 0 {
+	if !restore && transaction.HasCategory() && len(splits) > 0 {
 		return &HasSplitsError{ID: transaction.ID.String()}
 	}
 
@@ -176,9 +180,10 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 // LineCounterpart); nil mints them all.
 //
 // restore is an undo that writes back the split set as it was (a void's or an
-// edit's). It does not run three checks, for the reason RecreateWithSplits
-// gives: the category check of the row, and ensureLineCurrencies and
-// ensureTransferLineCategories on the lines.
+// edit's). It does not run four checks, for the reason RecreateWithSplits
+// gives: the category check of the row, the check that the lines add up to
+// its amount, and ensureLineCurrencies and ensureTransferLineCategories on the
+// lines.
 func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
 	// Get the transaction
 	txn, err := s.txnRepo.GetByID(transactionID)
@@ -208,8 +213,13 @@ func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counter
 		return &HasSplitsError{ID: txn.ID.String()}
 	}
 
-	// Validate splits sum to transaction amount
-	if err := s.validateSplits(txn, splits); err != nil {
+	// Validate splits sum to transaction amount (not on restore: see
+	// validateSplitLines)
+	checkSplits := s.validateSplits
+	if restore {
+		checkSplits = s.validateSplitLines
+	}
+	if err := checkSplits(txn, splits); err != nil {
 		return err
 	}
 
@@ -310,9 +320,10 @@ func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) er
 // counterparts, by transfer_id, as TransferLineCounterparts read it before the
 // change (see LineCounterpart).
 //
-// It runs every check of UpdateWithSplits but three, for the reason
-// RecreateWithSplits gives: the currency check of the lines that it adds back,
-// the category check of the parent, and the check of a date that it writes
+// It runs every check of UpdateWithSplits but five, for the reason
+// RecreateWithSplits gives: the currency and the category checks of the lines
+// that it adds back, the category check of the parent, the check that the
+// lines add up to the parent's amount, and the check of a date that it writes
 // back against its account's opening date (see validateRestored). A state
 // saved before a check existed must come back, or the undo stays on top of
 // the undo stack.

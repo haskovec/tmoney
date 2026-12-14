@@ -209,8 +209,8 @@ func (s *Service) Create(st *Transaction) error {
 
 // Recreate writes back a schedule that Delete removed: the undo of Delete. It
 // runs every check of Create but two: the currency check (ensureOneCurrency)
-// and the category check of its transfer lines
-// (validateTransferLineCategories). A schedule saved before those checks
+// and the category check of its transfer or its transfer lines
+// (validateTransferCategories). A schedule saved before those checks
 // existed can still be deleted, and the undo of that delete must write it
 // back, or the undo stays on top of the undo stack and stops every undo under
 // it.
@@ -219,15 +219,12 @@ func (s *Service) Recreate(st *Transaction) error {
 }
 
 // create is Create; checkNew runs ensureOneCurrency and
-// validateTransferLineCategories.
+// validateTransferCategories.
 func (s *Service) create(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
 	}
 	if err := s.validateScheduledSplits(st); err != nil {
-		return err
-	}
-	if err := s.validateTransferCategory(st); err != nil {
 		return err
 	}
 	if err := s.ensureNoClosedAccounts(st); err != nil {
@@ -237,7 +234,7 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 		if err := s.ensureOneCurrency(st); err != nil {
 			return err
 		}
-		if err := s.validateTransferLineCategories(st); err != nil {
+		if err := s.validateTransferCategories(st); err != nil {
 			return err
 		}
 	}
@@ -272,15 +269,16 @@ func (s *Service) Update(st *Transaction) error {
 
 // Revert writes back a schedule as it was before a command changed it: the
 // undo of an edit, a skip or a post. It runs every check of Update but the
-// currency check and the category check of its transfer lines, for the reason
-// Recreate gives: a schedule saved before those checks existed can be
-// skipped, or edited to fix it, and the undo must write back what was there.
+// currency check and the category check of its transfer or its transfer
+// lines, for the reason Recreate gives: a schedule saved before those checks
+// existed can be skipped, or edited to fix it, and the undo must write back
+// what was there.
 func (s *Service) Revert(st *Transaction) error {
 	return s.update(st, false)
 }
 
 // update is Update; checkNew runs ensureOneCurrency and
-// validateTransferLineCategories.
+// validateTransferCategories.
 func (s *Service) update(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
@@ -288,14 +286,11 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledSplits(st); err != nil {
 		return err
 	}
-	if err := s.validateTransferCategory(st); err != nil {
-		return err
-	}
 	if checkNew {
 		if err := s.ensureOneCurrency(st); err != nil {
 			return err
 		}
-		if err := s.validateTransferLineCategories(st); err != nil {
+		if err := s.validateTransferCategories(st); err != nil {
 			return err
 		}
 	}

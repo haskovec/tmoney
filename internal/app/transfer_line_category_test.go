@@ -79,19 +79,33 @@ func TestScheduledTransferLine_SystemCategoryRefused(t *testing.T) {
 	}
 }
 
-// legacySystemLineSchedule writes a schedule whose transfer line carries cat,
-// past the check of Create, as a file saved before HIGH-08 can hold it.
-func legacySystemLineSchedule(t *testing.T, e *currencyEnv, from, to *account.Account, cat *category.Category) *scheduled.Transaction {
+// legacyShapes are the two places where a schedule can carry the category of
+// a transfer: the parent of a one-line transfer schedule, and a transfer line
+// of a multi-line schedule.
+var legacyShapes = []string{"transfer", "split line"}
+
+// legacySystemCategorySchedule writes a schedule of shape whose transfer
+// carries cat, past the check of Create, as a file saved before that check
+// can hold it: a one-line transfer from before the service checked it, or a
+// transfer line from before HIGH-08.
+// Each of prepare runs on the schedule before Create.
+func legacySystemCategorySchedule(t *testing.T, e *currencyEnv, shape string, from, to *account.Account, cat *category.Category, prepare ...func(*scheduled.Transaction)) *scheduled.Transaction {
 	t.Helper()
 	st := e.lineSchedule(from, to)
+	query := `UPDATE scheduled_split_items SET category_id = CAST(? AS UUID)
+		 WHERE scheduled_transaction_id = CAST(? AS UUID) AND transfer_account_id IS NOT NULL`
+	if shape == "transfer" {
+		st = transferSchedule(from, to)
+		query = `UPDATE scheduled_transactions SET category_id = CAST(? AS UUID) WHERE id = CAST(? AS UUID)`
+	}
+	for _, p := range prepare {
+		p(st)
+	}
 	if err := e.svc.Scheduled.Create(st); err != nil {
 		t.Fatalf("setup: schedule: %v", err)
 	}
-	if _, err := e.db.Conn().Exec(
-		`UPDATE scheduled_split_items SET category_id = CAST(? AS UUID)
-		 WHERE scheduled_transaction_id = CAST(? AS UUID) AND transfer_account_id IS NOT NULL`,
-		cat.ID.String(), st.ID.String()); err != nil {
-		t.Fatalf("setup: give the transfer line a system category: %v", err)
+	if _, err := e.db.Conn().Exec(query, cat.ID.String(), st.ID.String()); err != nil {
+		t.Fatalf("setup: give the transfer a system category: %v", err)
 	}
 	stored, err := e.svc.Scheduled.GetByID(st.ID)
 	if err != nil {
@@ -100,12 +114,12 @@ func legacySystemLineSchedule(t *testing.T, e *currencyEnv, from, to *account.Ac
 	return stored
 }
 
-// TestLegacySystemCategoryLineSchedule_UndoWritesBack checks that the undo of
-// a delete, a skip and an edit of a schedule saved with a system category on
-// its transfer line writes it back as it was. Recreate and Revert do not check
-// the category, as they do not check the currency (HIGH-05): a refused undo
-// stays on top of the undo stack.
-func TestLegacySystemCategoryLineSchedule_UndoWritesBack(t *testing.T) {
+// TestLegacySystemCategorySchedule_UndoWritesBack checks that the undo of a
+// delete, a skip and an edit of a schedule saved with a system category on its
+// transfer writes it back as it was, for a one-line transfer and for a
+// transfer line. Recreate and Revert do not check the category, as they do not
+// check the currency (HIGH-05): a refused undo stays on top of the undo stack.
+func TestLegacySystemCategorySchedule_UndoWritesBack(t *testing.T) {
 	commands := []struct {
 		name string
 		make func(e *currencyEnv, st *scheduled.Transaction) undo.Command
@@ -116,8 +130,9 @@ func TestLegacySystemCategoryLineSchedule_UndoWritesBack(t *testing.T) {
 		{"skip", func(e *currencyEnv, st *scheduled.Transaction) undo.Command {
 			return undo.NewSkipScheduledTransactionCommand(e.svc.Scheduled, st.ID)
 		}},
-		{"edit that clears the line's category", func(e *currencyEnv, st *scheduled.Transaction) undo.Command {
+		{"edit that clears the category", func(e *currencyEnv, st *scheduled.Transaction) undo.Command {
 			after := *st
+			after.CategoryID = types.NullableID{}
 			after.Splits = st.Splits.Clone()
 			for _, sp := range after.Splits {
 				if sp.IsTransfer() {
@@ -129,89 +144,94 @@ func TestLegacySystemCategoryLineSchedule_UndoWritesBack(t *testing.T) {
 	}
 	e := newCurrencyEnv(t)
 	for _, cat := range systemCategories(t, e) {
-		for _, cmd := range commands {
-			t.Run(cat.Name+"/"+cmd.name, func(t *testing.T) {
-				from := e.account(t, account.TypeChecking, "USD")
-				to := e.account(t, account.TypeSavings, "USD")
-				st := legacySystemLineSchedule(t, e, from, to, cat)
-				saved := tablesStateNoTimes(t, e.db)
+		for _, shape := range legacyShapes {
+			for _, cmd := range commands {
+				t.Run(cat.Name+"/"+shape+"/"+cmd.name, func(t *testing.T) {
+					from := e.account(t, account.TypeChecking, "USD")
+					to := e.account(t, account.TypeSavings, "USD")
+					st := legacySystemCategorySchedule(t, e, shape, from, to, cat)
+					saved := tablesStateNoTimes(t, e.db)
 
-				m := undo.NewManager()
-				if err := m.Execute(cmd.make(e, st)); err != nil {
-					t.Fatalf("%s: %v", cmd.name, err)
-				}
-				if _, err := m.Undo(); err != nil {
-					t.Fatalf("undo of the %s: %v", cmd.name, err)
-				}
-				if after := tablesStateNoTimes(t, e.db); after != saved {
-					t.Errorf("the undo did not write the schedule back as it was:%s", stateDiff(saved, after))
-				}
-			})
+					m := undo.NewManager()
+					if err := m.Execute(cmd.make(e, st)); err != nil {
+						t.Fatalf("%s: %v", cmd.name, err)
+					}
+					if _, err := m.Undo(); err != nil {
+						t.Fatalf("undo of the %s: %v", cmd.name, err)
+					}
+					if after := tablesStateNoTimes(t, e.db); after != saved {
+						t.Errorf("the undo did not write the schedule back as it was:%s", stateDiff(saved, after))
+					}
+				})
+			}
 		}
 	}
 }
 
-// TestAutoPost_SkipsSystemCategoryLineSchedule checks that a schedule saved
-// with a system category on its transfer line is skipped with a reason, and
-// does not stop the batch: each post of it is refused by CreateWithSplits,
-// and a refusal that is not a skip aborted every other schedule's post too.
-// The schedule is not advanced and posts nothing.
-func TestAutoPost_SkipsSystemCategoryLineSchedule(t *testing.T) {
-	e := newCurrencyEnv(t)
-	for _, cat := range systemCategories(t, e) {
-		t.Run(cat.Name, func(t *testing.T) {
-			from := e.account(t, account.TypeChecking, "USD")
-			to := e.account(t, account.TypeSavings, "USD")
-			other := e.account(t, account.TypeSavings, "USD")
+// TestAutoPost_SkipsSystemCategorySchedule checks that a schedule saved with
+// a system category on its transfer, a one-line transfer or a transfer line,
+// is skipped with a reason, and does not stop the batch: each post of it is
+// refused (by transfer.Service.Create or by CreateWithSplits), and a refusal
+// that is not a skip aborted every other schedule's post too. The schedule is
+// not advanced and posts nothing. Each case has its own file: a schedule that
+// one case leaves due would be in the batch of the next.
+func TestAutoPost_SkipsSystemCategorySchedule(t *testing.T) {
+	autoPost := func(st *scheduled.Transaction) {
+		st.SetOccurrences(1)
+		st.SetAutoPost(true)
+		st.SetPostLeadDays(0)
+	}
+	for _, catIndex := range []int{0, 1} {
+		for _, shape := range legacyShapes {
+			e := newCurrencyEnv(t)
+			cat := systemCategories(t, e)[catIndex]
+			t.Run(cat.Name+"/"+shape, func(t *testing.T) {
+				from := e.account(t, account.TypeChecking, "USD")
+				to := e.account(t, account.TypeSavings, "USD")
+				other := e.account(t, account.TypeSavings, "USD")
 
-			legacy := legacySystemLineSchedule(t, e, from, to, cat)
-			good := transferSchedule(from, other)
-			for _, st := range []*scheduled.Transaction{legacy, good} {
-				st.SetOccurrences(1)
-				st.SetAutoPost(true)
-				st.SetPostLeadDays(0)
-			}
-			if err := e.svc.Scheduled.Revert(legacy); err != nil {
-				t.Fatalf("setup: make the legacy schedule auto-post: %v", err)
-			}
-			if err := e.svc.Scheduled.Create(good); err != nil {
-				t.Fatalf("setup: schedule: %v", err)
-			}
-
-			summary, err := e.svc.Scheduled.AutoPost()
-			if err != nil {
-				t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)
-			}
-			var skipped, posted bool
-			for _, r := range summary.Results {
-				switch r.ScheduledTransactionID {
-				case legacy.ID:
-					skipped = r.Skipped && r.SkipReason == "transfer line with a system category"
-				case good.ID:
-					posted = !r.Skipped && len(r.TransferIDs) == 1
+				legacy := legacySystemCategorySchedule(t, e, shape, from, to, cat, autoPost)
+				good := transferSchedule(from, other)
+				autoPost(good)
+				if err := e.svc.Scheduled.Create(good); err != nil {
+					t.Fatalf("setup: schedule: %v", err)
 				}
-			}
-			if !skipped {
-				t.Errorf("the schedule was not skipped with its reason: %+v", summary.Results)
-			}
-			if !posted {
-				t.Errorf("the other schedule did not post: %+v", summary.Results)
-			}
-			rows, err := e.svc.Transaction.ListByAccount(to.ID)
-			if err != nil {
-				t.Fatalf("ListByAccount: %v", err)
-			}
-			if len(rows) != 0 {
-				t.Errorf("the target account holds %d rows, want 0", len(rows))
-			}
-			after, err := e.svc.Scheduled.GetByID(legacy.ID)
-			if err != nil {
-				t.Fatalf("GetByID: %v", err)
-			}
-			if after.NextDate.String() != legacy.NextDate.String() {
-				t.Errorf("the skipped schedule moved from %s to %s", legacy.NextDate, after.NextDate)
-			}
-		})
+
+				summary, err := e.svc.Scheduled.AutoPost()
+				if err != nil {
+					t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)
+				}
+				var skipped, posted bool
+				for _, r := range summary.Results {
+					switch r.ScheduledTransactionID {
+					case legacy.ID:
+						skipped = r.Skipped && r.SkipReason == "transfer with a system category"
+					case good.ID:
+						posted = !r.Skipped && len(r.TransferIDs) == 1
+					}
+				}
+				if !skipped {
+					t.Errorf("the schedule was not skipped with its reason: %+v", summary.Results)
+				}
+				if !posted {
+					t.Errorf("the other schedule did not post: %+v", summary.Results)
+				}
+				rows, err := e.svc.Transaction.ListByAccount(to.ID)
+				if err != nil {
+					t.Fatalf("ListByAccount: %v", err)
+				}
+				if len(rows) != 0 {
+					t.Errorf("the target account holds %d rows, want 0", len(rows))
+				}
+				after, err := e.svc.Scheduled.GetByID(legacy.ID)
+				if err != nil {
+					t.Fatalf("GetByID: %v", err)
+				}
+				if after.NextDate.String() != legacy.NextDate.String() {
+					t.Errorf("the skipped schedule moved from %s to %s", legacy.NextDate, after.NextDate)
+				}
+			})
+		}
 	}
 }
 
