@@ -25,7 +25,6 @@ type Service struct {
 	transactionLotRepo  *TransactionLotRepository
 	priceRepo           *price.Repository
 	corporateActionRepo *CorporateActionRepository
-	holdingsRepo        *HoldingsRepository
 	db                  *db.DB
 	tx                  db.Queryer // nil outside a transaction
 }
@@ -49,7 +48,6 @@ func NewService(
 		transactionLotRepo:  transactionLotRepo,
 		priceRepo:           priceRepo,
 		corporateActionRepo: corporateActionRepo,
-		holdingsRepo:        NewHoldingsRepository(database),
 		db:                  database,
 	}
 }
@@ -58,9 +56,9 @@ func NewService(
 // rebound to the same transaction so all writes join one atomic unit. The
 // original service is unchanged and remains safe for non-transactional use.
 //
-// Optional repos (priceRepo, txnRepo, corporateActionRepo, holdingsRepo) are
-// nil-guarded to match test fixtures that construct a partial service; the
-// production wiring always sets them.
+// The optional repos (priceRepo, corporateActionRepo) are nil-guarded to match
+// test fixtures that construct a partial service; the production wiring always
+// sets them.
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
@@ -74,9 +72,6 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 	}
 	if s.corporateActionRepo != nil {
 		c.corporateActionRepo = s.corporateActionRepo.WithTx(tx)
-	}
-	if s.holdingsRepo != nil {
-		c.holdingsRepo = s.holdingsRepo.WithTx(tx)
 	}
 	return &c
 }

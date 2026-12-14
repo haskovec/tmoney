@@ -68,9 +68,12 @@ func (s *Service) TotalSharesForSecurity(securityID types.ID) (types.Quantity, e
 			}
 			continue
 		}
+		// No position row reads as a zero position, so any error here is a
+		// failed read. Skipping the account would understate the total, and a
+		// spin-off would then derive its share ratio from the wrong count.
 		pos, err := s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID)
 		if err != nil {
-			continue
+			return types.ZeroQuantity, fmt.Errorf("TotalSharesForSecurity: %w", err)
 		}
 		total = total.Add(pos.Shares)
 	}

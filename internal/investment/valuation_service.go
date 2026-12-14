@@ -266,15 +266,18 @@ func (s *ValuationService) GetLotDetail(accountID types.ID, securityID types.ID,
 		return nil, fmt.Errorf("failed to list lots: %w", err)
 	}
 
-	currentPrice, hasPricing := s.getCurrentPrice(securityID, asOf)
+	quote, err := s.latestPrice(securityID, asOf)
+	if err != nil {
+		return nil, err
+	}
 
 	details := make([]LotDetail, 0, len(lots))
 	for _, lot := range lots {
 		costBasis := lot.CostBasis()
 
 		var currentValue types.Money
-		if hasPricing {
-			currentValue = currentPrice.Mul(lot.Shares.Decimal())
+		if quote.ok {
+			currentValue = quote.price.Mul(lot.Shares.Decimal())
 		} else {
 			currentValue = costBasis
 		}

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -97,7 +98,10 @@ func (s *ValuationService) getHoldingsFromView(acct *account.Account, asOf types
 
 	holdings := make([]Holding, 0, len(viewHoldings))
 	for _, vh := range viewHoldings {
-		currentPrice, hasPricing := s.getCurrentPrice(vh.SecurityID, asOf)
+		quote, err := s.latestPrice(vh.SecurityID, asOf)
+		if err != nil {
+			return nil, err
+		}
 		costBasis := vh.TotalCostBasis
 
 		// Compute average cost per share
@@ -105,10 +109,8 @@ func (s *ValuationService) getHoldingsFromView(acct *account.Account, asOf types
 		avgCost := costBasis.Mul(reciprocal)
 
 		var marketValue types.Money
-		var priceDate types.Date
-		if hasPricing {
-			marketValue = currentPrice.Mul(vh.TotalShares.Decimal())
-			priceDate = s.getPriceDate(vh.SecurityID, asOf)
+		if quote.ok {
+			marketValue = quote.price.Mul(vh.TotalShares.Decimal())
 		} else {
 			marketValue = costBasis
 		}
@@ -119,13 +121,13 @@ func (s *ValuationService) getHoldingsFromView(acct *account.Account, asOf types
 			SecurityID:   vh.SecurityID,
 			Shares:       vh.TotalShares,
 			AvgCost:      avgCost,
-			CurrentPrice: currentPrice,
-			PriceDate:    priceDate,
+			CurrentPrice: quote.price,
+			PriceDate:    quote.date,
 			MarketValue:  marketValue,
 			CostBasis:    costBasis,
 			GainLoss:     gainLoss,
 			GainPct:      computeGainPct(marketValue, costBasis),
-			HasPricing:   hasPricing,
+			HasPricing:   quote.ok,
 		}
 		if err := s.enrichHoldingTotalReturn(&h, acct); err != nil {
 			return nil, err
@@ -145,14 +147,15 @@ func (s *ValuationService) getHoldingsFromPositions(acct *account.Account, asOf 
 
 	holdings := make([]Holding, 0, len(positions))
 	for _, pos := range positions {
-		currentPrice, hasPricing := s.getCurrentPrice(pos.SecurityID, asOf)
+		quote, err := s.latestPrice(pos.SecurityID, asOf)
+		if err != nil {
+			return nil, err
+		}
 		costBasis := pos.CostBasis()
 
 		var marketValue types.Money
-		var priceDate types.Date
-		if hasPricing {
-			marketValue = pos.MarketValue(currentPrice)
-			priceDate = s.getPriceDate(pos.SecurityID, asOf)
+		if quote.ok {
+			marketValue = pos.MarketValue(quote.price)
 		} else {
 			marketValue = costBasis
 		}
@@ -163,13 +166,13 @@ func (s *ValuationService) getHoldingsFromPositions(acct *account.Account, asOf 
 			SecurityID:   pos.SecurityID,
 			Shares:       pos.Shares,
 			AvgCost:      pos.AverageCostPerShare,
-			CurrentPrice: currentPrice,
-			PriceDate:    priceDate,
+			CurrentPrice: quote.price,
+			PriceDate:    quote.date,
 			MarketValue:  marketValue,
 			CostBasis:    costBasis,
 			GainLoss:     gainLoss,
 			GainPct:      computeGainPct(marketValue, costBasis),
-			HasPricing:   hasPricing,
+			HasPricing:   quote.ok,
 		}
 		if err := s.enrichHoldingTotalReturn(&h, acct); err != nil {
 			return nil, err
@@ -227,13 +230,14 @@ func (s *ValuationService) getHoldingsFromLots(acct *account.Account, asOf types
 		reciprocal := alpacadecimal.NewFromInt(1).Div(totalShares.Decimal())
 		avgCost := totalCostBasis.Mul(reciprocal)
 
-		currentPrice, hasPricing := s.getCurrentPrice(secID, asOf)
+		quote, err := s.latestPrice(secID, asOf)
+		if err != nil {
+			return nil, err
+		}
 
 		var marketValue types.Money
-		var priceDate types.Date
-		if hasPricing {
-			marketValue = currentPrice.Mul(totalShares.Decimal())
-			priceDate = s.getPriceDate(secID, asOf)
+		if quote.ok {
+			marketValue = quote.price.Mul(totalShares.Decimal())
 		} else {
 			marketValue = totalCostBasis
 		}
@@ -244,13 +248,13 @@ func (s *ValuationService) getHoldingsFromLots(acct *account.Account, asOf types
 			SecurityID:   secID,
 			Shares:       totalShares,
 			AvgCost:      avgCost,
-			CurrentPrice: currentPrice,
-			PriceDate:    priceDate,
+			CurrentPrice: quote.price,
+			PriceDate:    quote.date,
 			MarketValue:  marketValue,
 			CostBasis:    totalCostBasis,
 			GainLoss:     gainLoss,
 			GainPct:      computeGainPct(marketValue, totalCostBasis),
-			HasPricing:   hasPricing,
+			HasPricing:   quote.ok,
 		}
 		if err := s.enrichHoldingTotalReturn(&h, acct); err != nil {
 			return nil, err
@@ -261,36 +265,33 @@ func (s *ValuationService) getHoldingsFromLots(acct *account.Account, asOf types
 	return holdings, nil
 }
 
-// getCurrentPrice returns the most recent price for a security on or before the given date.
-// Returns the price and true if found, or ZeroMoney and false if not found.
-func (s *ValuationService) getCurrentPrice(securityID types.ID, asOf types.Date) (types.Money, bool) {
-	if s.priceRepo == nil {
-		return types.ZeroMoney, false
-	}
-
-	p, err := s.priceRepo.GetCurrentPrice(securityID, asOf)
-	if err != nil {
-		if _, ok := err.(*dberrors.NotFoundError); ok {
-			return types.ZeroMoney, false
-		}
-		return types.ZeroMoney, false
-	}
-
-	return p.Price, true
+// priceQuote is a security's most recent stored price on or before a date.
+// ok is false when the security has no price by then; price is then zero.
+type priceQuote struct {
+	price types.Money
+	date  types.Date
+	ok    bool
 }
 
-// getPriceDate returns the date of the most recent price for a security on or before asOf.
-func (s *ValuationService) getPriceDate(securityID types.ID, asOf types.Date) types.Date {
+// latestPrice returns the most recent price for a security on or before asOf.
+// Only "no price yet" gives a quote that is not ok. Every other error is
+// returned: a failed read must not value a holding at its cost basis as if the
+// security had no price.
+func (s *ValuationService) latestPrice(securityID types.ID, asOf types.Date) (priceQuote, error) {
+	none := priceQuote{price: types.ZeroMoney}
 	if s.priceRepo == nil {
-		return types.Date{}
+		return none, nil
 	}
 
 	p, err := s.priceRepo.GetCurrentPrice(securityID, asOf)
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
+		return none, nil
+	}
 	if err != nil {
-		return types.Date{}
+		return none, fmt.Errorf("failed to get the price of security %s: %w", securityID, err)
 	}
 
-	return p.Date
+	return priceQuote{price: p.Price, date: p.Date, ok: true}, nil
 }
 
 // enrichHoldingTotalReturn populates the total-return breakdown on a holding:
