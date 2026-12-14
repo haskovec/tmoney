@@ -27,7 +27,7 @@ func TestLoanList_ShowsLoanSummary(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "2401.86", "--next-payment-date", "2026-08-01",
+		"--payment", "2401.86", "--next-payment-date", firstPayment(),
 		"--from-account", "Checking"); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestLoanList_ShowsLoanSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loan list: %v", err)
 	}
-	for _, want := range []string{"Mortgage", "312450.22", "6.5%", "2401.86", "2026-08-01"} {
+	for _, want := range []string{"Mortgage", "312450.22", "6.5%", "2401.86", firstPayment()} {
 		if !strings.Contains(out, want) {
 			t.Errorf("loan list missing %q; got:\n%s", want, out)
 		}

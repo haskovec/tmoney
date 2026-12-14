@@ -31,6 +31,14 @@ func setupLoanDB(t *testing.T) string {
 	return dbPath
 }
 
+// firstPayment is a first payment date for a loan that is not new: the 1st of
+// next month (the tests check a day-of-month of 1). Such a loan opens today,
+// and its first payment cannot come before that.
+func firstPayment() string {
+	t := types.Today().Time()
+	return types.NewDate(t.Year(), t.Month()+1, 1).String()
+}
+
 // runLoan drives the CLI by argv and returns combined stdout plus the error.
 func runLoan(t *testing.T, args ...string) (string, error) {
 	t.Helper()
@@ -41,7 +49,7 @@ func runLoan(t *testing.T, args ...string) (string, error) {
 
 func TestLoanAdd_MissingFile(t *testing.T) {
 	_, err := runLoan(t, "loan", "add", "--name", "M", "--rate", "6.5",
-		"--from-account", "Checking", "--next-payment-date", "2026-08-01", "--payment", "100")
+		"--from-account", "Checking", "--next-payment-date", firstPayment(), "--payment", "100")
 	if err == nil {
 		t.Fatal("loan add without --file should error")
 	}
@@ -54,7 +62,7 @@ func TestLoanAdd_MissingRequiredFlags(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	// Missing --rate.
 	_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M",
-		"--from-account", "Checking", "--next-payment-date", "2026-08-01", "--payment", "100")
+		"--from-account", "Checking", "--next-payment-date", firstPayment(), "--payment", "100")
 	if err == nil || !strings.Contains(err.Error(), "rate") {
 		t.Errorf("expected required-flag error mentioning rate, got: %v", err)
 	}
@@ -64,7 +72,7 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	out, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "2401.86", "--next-payment-date", "2026-08-01",
+		"--payment", "2401.86", "--next-payment-date", firstPayment(),
 		"--from-account", "Checking", "--institution", "Fabrikam Home Loans",
 		"--escrow", "Housing:Property Tax=650", "--escrow", "Housing:Home Insurance=120",
 		"--payee", "Fabrikam Mortgage", "--asset-name", "123 Main St", "--asset-value", "450000")
@@ -195,7 +203,7 @@ func TestLoanAdd_DefaultPrincipalCategory(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "2401.86", "--next-payment-date", "2026-08-01",
+		"--payment", "2401.86", "--next-payment-date", firstPayment(),
 		"--from-account", "Checking"); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}
@@ -227,7 +235,7 @@ func TestLoanAdd_ExplicitPrincipalCategory(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "2401.86", "--next-payment-date", "2026-08-01",
+		"--payment", "2401.86", "--next-payment-date", firstPayment(),
 		"--from-account", "Checking", "--principal-category", "Housing:Principal"); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}
@@ -262,7 +270,7 @@ func TestLoanAdd_EmptyPrincipalCategoryUnlabeled(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "2401.86", "--next-payment-date", "2026-08-01",
+		"--payment", "2401.86", "--next-payment-date", firstPayment(),
 		"--from-account", "Checking", "--principal-category", ""); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}
@@ -322,7 +330,7 @@ func TestLoanAdd_ZeroRateOmitsInterestLine(t *testing.T) {
 	// 0% loan, principal 1200 over 12 months → 100/mo, no interest line.
 	out, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "0% Promo", "--principal", "1200", "--rate", "0",
-		"--term-months", "12", "--next-payment-date", "2026-08-01", "--from-account", "Checking")
+		"--term-months", "12", "--next-payment-date", firstPayment(), "--from-account", "Checking")
 	if err != nil {
 		t.Fatalf("loan add: %v (out: %s)", err, out)
 	}
@@ -359,7 +367,7 @@ func TestLoanAdd_NegativeAmortizationRejected(t *testing.T) {
 	// Payment 100 << first month's interest on 312450 @ 6.5%.
 	out, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Bad", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "100", "--next-payment-date", "2026-08-01", "--from-account", "Checking")
+		"--payment", "100", "--next-payment-date", firstPayment(), "--from-account", "Checking")
 	if err == nil {
 		t.Fatalf("expected negative-amortization error, got success: %s", out)
 	}
@@ -376,7 +384,7 @@ func TestLoanAdd_NegativeAmortizationRejected(t *testing.T) {
 func TestLoanAdd_MissingBalance(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M", "--rate", "6.5",
-		"--payment", "100", "--next-payment-date", "2026-08-01", "--from-account", "Checking")
+		"--payment", "100", "--next-payment-date", firstPayment(), "--from-account", "Checking")
 	if err == nil || !strings.Contains(err.Error(), "balance") {
 		t.Errorf("expected missing-balance error, got: %v", err)
 	}
@@ -387,7 +395,7 @@ func TestLoanAdd_MissingPaymentInputs(t *testing.T) {
 	// Balance given but neither --payment nor (--principal + --term-months).
 	_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M",
 		"--current-balance", "10000", "--rate", "6.5",
-		"--next-payment-date", "2026-08-01", "--from-account", "Checking")
+		"--next-payment-date", firstPayment(), "--from-account", "Checking")
 	if err == nil || !strings.Contains(err.Error(), "payment") {
 		t.Errorf("expected missing-payment error, got: %v", err)
 	}
@@ -398,7 +406,7 @@ func TestLoanAdd_FundingAccountErrors(t *testing.T) {
 		dbPath := setupLoanDB(t)
 		_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M",
 			"--current-balance", "10000", "--rate", "6.5", "--payment", "200",
-			"--next-payment-date", "2026-08-01", "--from-account", "Nope")
+			"--next-payment-date", firstPayment(), "--from-account", "Nope")
 		if err == nil || !strings.Contains(err.Error(), "not found") {
 			t.Errorf("expected not-found error, got: %v", err)
 		}
@@ -415,7 +423,7 @@ func TestLoanAdd_FundingAccountErrors(t *testing.T) {
 		database.Close()
 		_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M",
 			"--current-balance", "10000", "--rate", "6.5", "--payment", "200",
-			"--next-payment-date", "2026-08-01", "--from-account", "Brokerage")
+			"--next-payment-date", firstPayment(), "--from-account", "Brokerage")
 		if err == nil || !strings.Contains(err.Error(), "investment") {
 			t.Errorf("expected investment-account error, got: %v", err)
 		}
@@ -438,7 +446,7 @@ func TestLoanAdd_FundingAccountErrors(t *testing.T) {
 		}
 		_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M",
 			"--current-balance", "10000", "--rate", "6.5", "--payment", "200",
-			"--next-payment-date", "2026-08-01", "--from-account", "Empty")
+			"--next-payment-date", firstPayment(), "--from-account", "Empty")
 		if err == nil || !strings.Contains(err.Error(), "closed") {
 			t.Errorf("expected closed-account error, got: %v", err)
 		}
@@ -450,7 +458,7 @@ func TestLoanAdd_DuplicateNameRejected(t *testing.T) {
 	// "Checking" already exists.
 	_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "Checking",
 		"--current-balance", "10000", "--rate", "6.5", "--payment", "200",
-		"--next-payment-date", "2026-08-01", "--from-account", "Checking")
+		"--next-payment-date", firstPayment(), "--from-account", "Checking")
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("expected already-exists error, got: %v", err)
 	}
@@ -462,7 +470,7 @@ func TestLoanAdd_MidLifeOpeningDateIsToday(t *testing.T) {
 	_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "Mortgage",
 		"--current-balance", "300000", "--principal", "380000", "--rate", "6.5",
 		"--payment", "2401.86", "--open-date", "2020-01-01",
-		"--next-payment-date", "2026-08-01", "--from-account", "Checking")
+		"--next-payment-date", firstPayment(), "--from-account", "Checking")
 	if err != nil {
 		t.Fatalf("loan add: %v", err)
 	}

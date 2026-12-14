@@ -1638,7 +1638,7 @@ per-account card adds a `TR` line below `Total`.
 # Mid-life loan: give what you owe today and the P&I payment.
 tmoney -f personal.tdb loan add --name "Mortgage" \
   --current-balance 312450.22 --rate 6.5 --payment 2401.86 \
-  --next-payment-date 2026-08-01 --from-account "Checking" \
+  --next-payment-date 2027-01-01 --from-account "Checking" \
   --escrow "Housing:Property Tax=650" --escrow "Housing:Home Insurance=120" \
   --principal-category "Housing:Principal" \
   --payee "Fabrikam Mortgage" --asset-name "123 Main St" --asset-value 450000
@@ -1677,6 +1677,12 @@ and `--escrow "Category=Amount"` take `Parent` or `Parent:Subcategory` paths
 and **create the category if it doesn't exist** (there is no `category add`
 on the CLI). The funding account (`--from-account`) must be an active,
 non-investment account.
+
+The first payment (`--next-payment-date`) cannot be dated before the loan
+account's opening date, or a post of it is refused: a mid-life loan opens
+today, and a new loan opens on `--open-date` (used only when `--principal`
+equals the balance). It cannot be dated before the funding account's opening
+date either. The TUI loan wizard has the same rule.
 
 `loan list` shows every loan's balance owed (the liability rendered as a
 positive magnitude), APR, P&I payment, next date, payoff date, and interest

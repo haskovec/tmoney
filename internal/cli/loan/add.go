@@ -64,7 +64,7 @@ func newLoanAddCmd() *cobra.Command {
 			"labeled Loan:Principal by default (--principal-category to override, " +
 			"--principal-category=\"\" to leave it unlabeled).",
 		Example: "  tmoney loan add --name Mortgage --current-balance 312450.22 --rate 6.5 \\\n" +
-			"    --payment 2401.86 --next-payment-date 2026-08-01 --from-account Checking \\\n" +
+			"    --payment 2401.86 --next-payment-date 2027-01-01 --from-account Checking \\\n" +
 			"    --escrow \"Housing:Property Tax=650\" --escrow \"Housing:Home Insurance=120\" \\\n" +
 			"    --payee \"Fabrikam Mortgage\" --asset-name \"123 Main St\" --asset-value 450000\n" +
 			"  tmoney loan add --name \"Car Loan\" --principal 32000 --rate 5.9 \\\n" +
@@ -84,7 +84,7 @@ func newLoanAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.payment, "payment", "", "Monthly P&I payment, escrow-exclusive (required unless --principal and --term-months are given)")
 	cmd.Flags().IntVar(&opts.termMonths, "term-months", 0, "Loan term in months; with --principal, computes the payment")
 	cmd.Flags().StringVar(&opts.openDate, "open-date", "", "Origination date YYYY-MM-DD; recorded only for a new loan at origination")
-	cmd.Flags().StringVar(&opts.nextPaymentDate, "next-payment-date", "", "First unposted payment date YYYY-MM-DD (required)")
+	cmd.Flags().StringVar(&opts.nextPaymentDate, "next-payment-date", "", "First unposted payment date YYYY-MM-DD (required); not before the loan account's opening date (today, or --open-date for a new loan) or the funding account's")
 	cmd.Flags().StringVar(&opts.fromAccount, "from-account", "", "Funding account name; active, non-investment (required)")
 	cmd.Flags().StringVar(&opts.payee, "payee", "", "Payee / servicer name (auto-created if it doesn't exist)")
 	cmd.Flags().StringVar(&opts.interestCategory, "interest-category", "", "Interest category path (default Loan:Interest); created if it doesn't exist")
@@ -203,6 +203,27 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 		}
 	}
 
+	// Opening date: use --open-date only for a new loan at origination (balance
+	// equals the original principal); otherwise today (mid-life snapshot).
+	origination := haveOpenDate && havePrincipal && principal.Equal(owed)
+	openingDate := types.Today()
+	if origination {
+		openingDate = openDate
+	}
+
+	// The first payment's principal line writes a row in the loan account, and
+	// a row cannot be dated before its account's opening date, so a first
+	// payment before it could never post. Checked before opening the DB, as the
+	// guard below.
+	if nextDate.Before(openingDate) {
+		hint := ""
+		if !origination {
+			hint = "; a loan that is not new opens today (--open-date applies only when --principal equals the balance)"
+		}
+		return fmt.Errorf("--next-payment-date %s is before the loan account's opening date %s, so that payment could never post%s",
+			nextDate, openingDate, hint)
+	}
+
 	// Negative-amortization guard — validated before opening the DB so a bad
 	// payment fails fast without the auto-post side effect of OpenServices.
 	if _, _, _, sErr := loandom.SplitPayment(owed, apr, payment); sErr != nil {
@@ -228,6 +249,12 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 	}
 	if fundingAcct.Type.IsInvestmentType() {
 		return fmt.Errorf("funding account %q is an investment account; loan payments must be funded from a bank account", fundingAcct.Name)
+	}
+	// Each payment is a row in the funding account, so for the reason above it
+	// cannot come before that account's opening date either.
+	if nextDate.Before(fundingAcct.OpeningDate) {
+		return fmt.Errorf("--next-payment-date %s is before funding account %q's opening date %s, so that payment could never post",
+			nextDate, fundingAcct.Name, fundingAcct.OpeningDate)
 	}
 	if _, err := svc.Account.GetByName(opts.name); err == nil {
 		return fmt.Errorf("account %q already exists", opts.name)
@@ -285,13 +312,6 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 			return fmt.Errorf("failed to resolve payee: %w", pErr)
 		}
 		payeeID = py.ID
-	}
-
-	// Opening date: use --open-date only for a new loan at origination (balance
-	// equals the original principal); otherwise today (mid-life snapshot).
-	openingDate := types.Today()
-	if haveOpenDate && havePrincipal && principal.Equal(owed) {
-		openingDate = openDate
 	}
 
 	loanAcct := accountdom.NewAccount(opts.name, accountdom.TypeLoan, currency, owed.Neg(), openingDate)

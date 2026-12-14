@@ -32,7 +32,7 @@ func TestLoanShow_DetailsAndProjection(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
-		"--payment", "2401.86", "--next-payment-date", "2026-08-01",
+		"--payment", "2401.86", "--next-payment-date", firstPayment(),
 		"--from-account", "Checking",
 		"--escrow", "Housing:Property Tax=650"); err != nil {
 		t.Fatalf("loan add: %v", err)
@@ -64,7 +64,7 @@ func TestLoanShow_AllShowsEveryRow(t *testing.T) {
 	// Short loan: 1200 @ 0% / 12mo → exactly 12 rows.
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,
 		"--name", "Promo", "--principal", "1200", "--rate", "0", "--term-months", "12",
-		"--next-payment-date", "2026-08-01", "--from-account", "Checking"); err != nil {
+		"--next-payment-date", firstPayment(), "--from-account", "Checking"); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}
 

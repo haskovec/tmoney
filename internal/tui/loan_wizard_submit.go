@@ -92,7 +92,8 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	}
 
 	nextDate, err := parseDateInput(fields[loanFieldNextPaymentDate].Value)
-	if err != nil {
+	dateOK := err == nil
+	if !dateOK {
 		setErr(loanFieldNextPaymentDate, "Invalid date (MM/DD/YYYY)")
 	}
 
@@ -100,6 +101,21 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	if fromIdx < 0 || fromIdx >= len(st.accountIDs) {
 		d.SetErrorMsg("Pick a funding account (no eligible accounts found)")
 		hasErr = true
+	}
+
+	// A payment writes a row in the funding account and, for its principal
+	// line, in the loan account. A row cannot be dated before its account's
+	// opening date, so a first payment before either could never post. The
+	// loan account opens today unless the loan is new (see loanOpeningDate).
+	// That date depends on the balance, so without a valid balance it is not
+	// known and is not checked: the balance error is the one to show.
+	openingDate := loanOpeningDate(fields, owed)
+	if dateOK {
+		if owed.IsPositive() && nextDate.Before(openingDate) {
+			setErr(loanFieldNextPaymentDate, "Must be on or after "+formatLoanDate(openingDate)+", when the loan account opens")
+		} else if funding := st.fundingAccount(fromIdx); funding != nil && nextDate.Before(funding.OpeningDate) {
+			setErr(loanFieldNextPaymentDate, "Must be on or after "+formatLoanDate(funding.OpeningDate)+", when "+funding.Name+" opened")
+		}
 	}
 
 	// Negative-amortization guard: the P&I payment must exceed the first
@@ -150,14 +166,9 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	// origination inputs.
 	fromID := st.accountIDs[fromIdx]
 	currency := "USD"
-	for _, acc := range st.accounts {
-		if acc != nil && acc.ID == fromID {
-			currency = acc.Currency
-			break
-		}
+	if funding := st.fundingAccount(fromIdx); funding != nil {
+		currency = funding.Currency
 	}
-
-	openingDate := loanOpeningDate(fields, owed)
 
 	institution := strings.TrimSpace(fields[loanFieldInstitution].Value)
 	payeeName := strings.TrimSpace(fields[loanFieldPayee].Value)
@@ -464,6 +475,11 @@ func loanOpeningDate(fields []*dialog.Field, owed types.Money) types.Date {
 		return types.Today()
 	}
 	return openDate
+}
+
+// formatLoanDate gives d in the wizard's MM/DD/YYYY form.
+func formatLoanDate(d types.Date) string {
+	return d.Time().Format("01/02/2006")
 }
 
 // afterLoanWizardSave toasts the creation and reloads every view the new loan
