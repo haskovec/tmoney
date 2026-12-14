@@ -878,6 +878,8 @@ tmoney scheduled skip <id>
 
 Frequencies: `daily`, `weekly`, `fortnightly`, `semimonthly`, `monthly`, `quarterly`, `yearly`. `--day` accepts `1-31` or `-1` for the last day of month. Use `--occurrences <n>` or `--end-date <YYYY-MM-DD>` for fixed-duration schedules; omit both for indefinite. `--lead-days` accepts `0`, `3`, or `7` and requires `--auto-post`.
 
+A schedule's next date cannot be before the opening date of an account that a post of it writes to: its own account, the other side of its transfer, or the target of a transfer line. A row cannot be dated before its account's opening date, so such an occurrence could never post. `scheduled add`, `scheduled edit`, and the TUI schedule dialogs and wizards refuse it. A schedule saved with such a date before this check can still be skipped past it (`scheduled skip`), and auto-post skips it with a reason.
+
 ### Reconciliation
 
 ```bash

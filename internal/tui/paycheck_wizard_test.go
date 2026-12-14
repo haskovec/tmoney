@@ -725,11 +725,11 @@ func TestPaycheckWizard_Save_CreatesMultiLineSchedule(t *testing.T) {
 	payeeSvc := payee.NewService(payeeRepo, database)
 	categorySvc := category.NewService(categoryRepo, database)
 
-	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, paycheckFixtureOpened)
 	if err := accountRepo.Create(checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
-	retire := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
+	retire := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, paycheckFixtureOpened)
 	if err := accountRepo.Create(retire); err != nil {
 		t.Fatalf("create 401k: %v", err)
 	}
@@ -1829,6 +1829,11 @@ type paycheckEditEnv struct {
 	payees          []*payee.Payee
 }
 
+// paycheckFixtureOpened is the opening date of the paycheck fixtures'
+// accounts. The tests schedule paydays on fixed dates in 2026, and a schedule
+// cannot have a next date before an account's opening date.
+var paycheckFixtureOpened = types.NewDate(2020, time.January, 1)
+
 func newPaycheckEditEnv(t *testing.T) *paycheckEditEnv {
 	t.Helper()
 	database := dbtest.New(t)
@@ -1849,11 +1854,11 @@ func newPaycheckEditEnv(t *testing.T) *paycheckEditEnv {
 	payeeSvc := payee.NewService(payeeRepo, database)
 	categorySvc := category.NewService(categoryRepo, database)
 
-	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, paycheckFixtureOpened)
 	if err := accountRepo.Create(checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
-	retire := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
+	retire := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, paycheckFixtureOpened)
 	if err := accountRepo.Create(retire); err != nil {
 		t.Fatalf("create 401k: %v", err)
 	}

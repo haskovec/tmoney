@@ -60,9 +60,12 @@ func createScheduledTestEnv(t *testing.T) *scheduledTestEnv {
 	}
 }
 
+// createScheduledTestAccount creates a checking account that opens in 2000,
+// as createTestAccount does: the tests schedule it on fixed past dates, and a
+// schedule cannot have a next date before its account's opening date.
 func createScheduledTestAccount(t *testing.T, repo *account.Repository, name string) *account.Account {
 	t.Helper()
-	acct := account.NewAccount(name, account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	acct := account.NewAccount(name, account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
 	if err := repo.Create(acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
