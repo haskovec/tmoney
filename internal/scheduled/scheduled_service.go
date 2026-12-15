@@ -408,7 +408,7 @@ func (s *Service) HealTransferCategories() (int, error) {
 // HealTransferCategories removes the cause on file open; this guards the window
 // in which `account edit --type investment` creates a fresh one mid-session.
 func (s *Service) transferCategoryUnsupported(st *Transaction) bool {
-	if !st.IsTransfer() || !st.HasCategory() || s.transferPort == nil || s.accountRepo == nil {
+	if !st.IsTransfer() || !st.HasCategory() || s.transferPort == nil {
 		return false
 	}
 	from, err := s.accountRepo.GetByID(st.AccountID)

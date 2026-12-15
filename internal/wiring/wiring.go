@@ -19,8 +19,9 @@ import (
 
 // Require panics when a dependency in deps is nil. deps maps each parameter
 // name of the constructor ctor to the value it was given. A typed nil pointer,
-// map, slice, func, chan or interface counts as nil. The message names ctor
-// and every nil dependency, in name order, so that it is the same on each run.
+// map, slice, func or chan counts as nil, also when an interface holds it. The
+// message names ctor and every nil dependency, in name order, so that it is the
+// same on each run.
 func Require(ctor string, deps map[string]any) {
 	var missing []string
 	for name, v := range deps {
@@ -40,7 +41,7 @@ func isNil(v any) bool {
 		return true
 	}
 	switch rv := reflect.ValueOf(v); rv.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
 		return rv.IsNil()
 	default:
 		return false

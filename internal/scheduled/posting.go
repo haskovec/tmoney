@@ -95,9 +95,6 @@ func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Mone
 	if len(st.Splits) > 0 && amount != nil {
 		return none, fmt.Errorf("amount override is not supported on multi-line scheduled transactions; use the preview dialog to edit per-instance amounts")
 	}
-	if st.IsTransfer() && s.txnRepo == nil {
-		return none, fmt.Errorf("posting a transfer schedule requires a transaction repository; scheduled.NewService was called with txnRepo=nil")
-	}
 
 	occurrenceDate := st.NextDate
 	if date != nil {

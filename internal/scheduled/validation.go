@@ -29,10 +29,9 @@ func (s *Service) validateScheduledTransaction(st *Transaction) error {
 // transaction.Service.validateTransferCategory — a raw lookup against the
 // categories table via the service's db handle, delegating the rule itself to
 // the shared transaction.ValidateTransferCategory guard so there is a single
-// source of truth. Nil-tolerant for fixtures constructed without a db handle;
-// production always wires one.
+// source of truth.
 func (s *Service) validateTransferCategory(st *Transaction) error {
-	if !st.IsTransfer() || !st.HasCategory() || s.db == nil {
+	if !st.IsTransfer() || !st.HasCategory() {
 		return nil
 	}
 	return s.checkTransferCategory(st.CategoryID.ID)
@@ -41,12 +40,8 @@ func (s *Service) validateTransferCategory(st *Transaction) error {
 // validateTransferLineCategories checks that no transfer line of a multi-line
 // schedule carries a system category (Transfer, Value Adjustment). A post of
 // the schedule goes through transaction.Service.CreateWithSplits, which
-// refuses such a line, so the schedule could never post. Nil-tolerant like
-// validateTransferCategory.
+// refuses such a line, so the schedule could never post.
 func (s *Service) validateTransferLineCategories(st *Transaction) error {
-	if s.db == nil {
-		return nil
-	}
 	for _, split := range st.Splits {
 		if !split.TransferAccountID.Valid || !split.CategoryID.Valid {
 			continue

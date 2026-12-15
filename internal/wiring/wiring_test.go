@@ -10,11 +10,28 @@ import (
 
 type repo struct{}
 
+func (*repo) String() string { return "repo" }
+
+// nilForms are the nil values that a constructor can give Require: the nil
+// literal; a nil interface value (boxed into any, it is the same as the nil
+// literal); a typed nil pointer; a non-nil interface that holds a typed nil
+// pointer (a nil concrete repository passed as an interface parameter); and a
+// nil map, slice, func and chan.
+var nilForms = []func() any{
+	func() any { return nil },
+	func() any { var iface fmt.Stringer; return iface },
+	func() any { return (*repo)(nil) },
+	func() any { var iface fmt.Stringer = (*repo)(nil); return iface },
+	func() any { return map[string]int(nil) },
+	func() any { return []int(nil) },
+	func() any { return (func())(nil) },
+	func() any { return (chan int)(nil) },
+}
+
 // TestRequire_Property gives Require a random set of named dependencies, each
-// set or nil in one of the forms a constructor can get it (an untyped nil, a
-// typed nil pointer, a nil interface holding a typed nil pointer), and checks
-// that it panics exactly when one is nil, with a message that names the
-// constructor and every nil dependency in name order.
+// set or nil in one of nilForms, and checks that it panics exactly when one is
+// nil, with a message that names the constructor and every nil dependency in
+// name order.
 func TestRequire_Property(t *testing.T) {
 	f := func(set []bool, form []uint8) bool {
 		if len(set) > 8 {
@@ -29,19 +46,11 @@ func TestRequire_Property(t *testing.T) {
 				continue
 			}
 			want = append(want, name)
-			var f uint8
+			var f int
 			if i < len(form) {
-				f = form[i] % 3
+				f = int(form[i]) % len(nilForms)
 			}
-			switch f {
-			case 0:
-				deps[name] = nil
-			case 1:
-				deps[name] = (*repo)(nil)
-			default:
-				var iface fmt.Stringer
-				deps[name] = iface
-			}
+			deps[name] = nilForms[f]()
 		}
 		slices.Sort(want)
 
@@ -56,6 +65,17 @@ func TestRequire_Property(t *testing.T) {
 	}
 	if err := quick.Check(f, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRequire_EachNilForm checks that Require refuses each of nilForms when it
+// is the only dependency, so that no form depends on what quick.Check draws.
+func TestRequire_EachNilForm(t *testing.T) {
+	for i, form := range nilForms {
+		msg, panicked := requirePanic("pkg.NewService", map[string]any{"dep": form()})
+		if !panicked || msg != "pkg.NewService: nil dep; every dependency is required" {
+			t.Errorf("form %d (%T): panicked=%v msg=%q", i, form(), panicked, msg)
+		}
 	}
 }
 
