@@ -203,52 +203,9 @@ func (s *Service) feeLiquidation(
 
 // feeLiquidationWithLots handles fee liquidation for lot-tracking accounts.
 func (s *Service) feeLiquidationWithLots(txn *Transaction, accountID, securityID types.ID, shares types.Quantity, lotAllocations []SellLotAllocation) error {
-	if len(lotAllocations) == 0 {
-		return fmt.Errorf("lot allocations required for lot-tracking account")
-	}
-	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txn.Type, securityID, txn.Date); err != nil {
+	lots, err := s.allocatedLots(txn.Type, accountID, securityID, txn.Date, shares, lotAllocations)
+	if err != nil {
 		return err
-	}
-
-	// Validate total shares across allocations equals fee liquidation shares
-	totalAllocated := types.ZeroQuantity
-	for _, alloc := range lotAllocations {
-		totalAllocated = totalAllocated.Add(alloc.Shares)
-	}
-	if totalAllocated.Cmp(shares) != 0 {
-		return &LotAllocationMismatchError{
-			Expected: shares,
-			Actual:   totalAllocated,
-		}
-	}
-
-	// Validate each lot allocation before making any changes
-	lots := make([]*Lot, len(lotAllocations))
-	for i, alloc := range lotAllocations {
-		lot, err := s.lotRepo.GetByID(alloc.LotID)
-		if err != nil {
-			return lotLookupError(alloc.LotID, err)
-		}
-		if lot.AccountID != accountID {
-			return &LotWrongAccountError{
-				LotID:     alloc.LotID.String(),
-				AccountID: accountID.String(),
-			}
-		}
-		if lot.SecurityID != securityID {
-			return fmt.Errorf("lot %s is for a different security", alloc.LotID)
-		}
-		if lot.Closed {
-			return fmt.Errorf("lot %s is closed", alloc.LotID)
-		}
-		if lot.Shares.Cmp(alloc.Shares) < 0 {
-			return &LotInsufficientSharesError{
-				LotID:     alloc.LotID.String(),
-				Available: lot.Shares,
-				Requested: alloc.Shares,
-			}
-		}
-		lots[i] = lot
 	}
 
 	// All validations passed — persist the transaction
