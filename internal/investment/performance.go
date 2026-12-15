@@ -360,27 +360,23 @@ func (w *ledgerWalker) position(secID types.ID) (*Position, error) {
 	pos := NewPosition(types.ID{}, secID)
 	w.positions[secID] = &pos
 
-	if w.svc.corporateActionRepo != nil {
-		splits, err := splitEventsFor(w.svc.corporateActionRepo, secID)
-		if err != nil {
-			return nil, err
-		}
-		w.splits[secID] = splits
-		if err := w.loadActions(secID); err != nil {
-			return nil, err
-		}
+	splits, err := splitEventsFor(w.svc.corporateActionRepo, secID)
+	if err != nil {
+		return nil, err
 	}
-	if w.svc.priceRepo != nil {
-		hist, err := w.svc.priceRepo.GetPriceHistory(secID, nil, &w.asOf)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load price history for performance: %w", err)
-		}
-		// GetPriceHistory returns newest-first; the lookup wants ascending.
-		for i, j := 0, len(hist)-1; i < j; i, j = i+1, j-1 {
-			hist[i], hist[j] = hist[j], hist[i]
-		}
-		w.prices[secID] = hist
+	w.splits[secID] = splits
+	if err := w.loadActions(secID); err != nil {
+		return nil, err
 	}
+	hist, err := w.svc.priceRepo.GetPriceHistory(secID, nil, &w.asOf)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load price history for performance: %w", err)
+	}
+	// GetPriceHistory returns newest-first; the lookup wants ascending.
+	for i, j := 0, len(hist)-1; i < j; i, j = i+1, j-1 {
+		hist[i], hist[j] = hist[j], hist[i]
+	}
+	w.prices[secID] = hist
 	return &pos, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // This file holds the Service type itself: its dependencies, its constructor, and
@@ -101,6 +102,14 @@ type Service struct {
 }
 
 // NewService creates a new Service.
+//
+// Every argument but investmentCounterpart is required, and NewService panics
+// when one is nil (wiring.Require): the write paths read the account for the
+// closed-account, opening-date and currency guards and the payee for its
+// default category. investmentCounterpart may be nil in a service that never
+// meets an investment account; a write or a read of a transfer line whose
+// counterpart is in an investment account then refuses with
+// NoInvestmentCounterpartError.
 func NewService(
 	txnRepo *Repository,
 	splitRepo *SplitRepository,
@@ -109,6 +118,13 @@ func NewService(
 	investmentCounterpart InvestmentCounterpartPort,
 	database *db.DB,
 ) *Service {
+	wiring.Require("transaction.NewService", map[string]any{
+		"txnRepo":     txnRepo,
+		"splitRepo":   splitRepo,
+		"payeeRepo":   payeeRepo,
+		"accountRepo": accountRepo,
+		"database":    database,
+	})
 	return &Service{
 		txnRepo:               txnRepo,
 		splitRepo:             splitRepo,
@@ -128,12 +144,8 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 	c.tx = tx
 	c.txnRepo = s.txnRepo.WithTx(tx)
 	c.splitRepo = s.splitRepo.WithTx(tx)
-	if s.payeeRepo != nil {
-		c.payeeRepo = s.payeeRepo.WithTx(tx)
-	}
-	if s.accountRepo != nil {
-		c.accountRepo = s.accountRepo.WithTx(tx)
-	}
+	c.payeeRepo = s.payeeRepo.WithTx(tx)
+	c.accountRepo = s.accountRepo.WithTx(tx)
 	return &c
 }
 

@@ -47,12 +47,8 @@ func isMonthlyLoanCadence(st *Transaction) bool {
 }
 
 // loanAccountLookup returns an AccountLookup backed by the service's account
-// repository (nil when no repo is wired, as in some fixtures — detection then
-// treats every schedule as non-loan). GetByID resolves closed accounts too.
+// repository. GetByID resolves closed accounts too.
 func (s *Service) loanAccountLookup() AccountLookup {
-	if s.accountRepo == nil {
-		return nil
-	}
 	return s.accountRepo.GetByID
 }
 
@@ -66,8 +62,7 @@ func (s *Service) isLoanShaped(st *Transaction) bool {
 // strictly loan-shaped schedule, resolving the principal transfer target through
 // the service's account repository. TUI/CLI callers (the post-time preview, the
 // amortization view, and the Edit-as-loan affordance) use it to gate loan
-// behavior without hand-building an AccountLookup. Nil-safe: a service with no
-// account repository treats every schedule as non-loan.
+// behavior without hand-building an AccountLookup.
 func (s *Service) IsLoanShaped(st *Transaction) bool {
 	return s.isLoanShaped(st)
 }
@@ -76,8 +71,7 @@ func (s *Service) IsLoanShaped(st *Transaction) bool {
 // loan-adoptable — the loose shape the Edit-as-loan affordance also offers so a
 // hand-built or accidentally-demoted loan schedule can be (re)promoted by saving
 // through the wizard. Resolves the transfer target through the service's account
-// repository. Nil-safe: a service with no account repository treats every
-// schedule as non-adoptable.
+// repository.
 func (s *Service) IsLoanAdoptable(st *Transaction) bool {
 	return IsLoanAdoptable(st, s.loanAccountLookup())
 }

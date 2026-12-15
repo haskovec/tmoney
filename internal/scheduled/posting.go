@@ -95,9 +95,6 @@ func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Mone
 	if len(st.Splits) > 0 && amount != nil {
 		return none, fmt.Errorf("amount override is not supported on multi-line scheduled transactions; use the preview dialog to edit per-instance amounts")
 	}
-	if st.IsTransfer() && s.txnRepo == nil {
-		return none, fmt.Errorf("posting a transfer schedule requires a transaction repository; scheduled.NewService was called with txnRepo=nil")
-	}
 
 	occurrenceDate := st.NextDate
 	if date != nil {
@@ -193,9 +190,6 @@ func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Mon
 //
 // Returns the persisted parent transaction.
 func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, splits []*transaction.Split) (*transaction.Transaction, error) {
-	if s.txnSvc == nil {
-		return nil, fmt.Errorf("PostWithEdits requires a transaction service; scheduled.NewService was called with txnSvc=nil")
-	}
 	if txn == nil {
 		return nil, fmt.Errorf("PostWithEdits requires a non-nil parent transaction")
 	}

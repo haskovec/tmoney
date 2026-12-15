@@ -5,6 +5,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // This file holds the Service type: its repositories, its constructor, the
@@ -29,7 +30,10 @@ type Service struct {
 	tx                  db.Queryer // nil outside a transaction
 }
 
-// NewService creates a new Service.
+// NewService creates a new Service. Every argument is required, and NewService
+// panics when one is nil (wiring.Require): a trade writes its auto price
+// through priceRepo, and the guards of a lot sale, a reversal and a replay
+// read the corporate actions through corporateActionRepo.
 func NewService(
 	repo *Repository,
 	accountRepo *account.Repository,
@@ -40,6 +44,16 @@ func NewService(
 	corporateActionRepo *CorporateActionRepository,
 	database *db.DB,
 ) *Service {
+	wiring.Require("investment.NewService", map[string]any{
+		"repo":                repo,
+		"accountRepo":         accountRepo,
+		"positionRepo":        positionRepo,
+		"lotRepo":             lotRepo,
+		"transactionLotRepo":  transactionLotRepo,
+		"priceRepo":           priceRepo,
+		"corporateActionRepo": corporateActionRepo,
+		"database":            database,
+	})
 	return &Service{
 		repo:                repo,
 		accountRepo:         accountRepo,
@@ -55,10 +69,6 @@ func NewService(
 // InTx returns a copy of the service bound to tx, with every repository field
 // rebound to the same transaction so all writes join one atomic unit. The
 // original service is unchanged and remains safe for non-transactional use.
-//
-// The optional repos (priceRepo, corporateActionRepo) are nil-guarded to match
-// test fixtures that construct a partial service; the production wiring always
-// sets them.
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
@@ -67,12 +77,8 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 	c.positionRepo = s.positionRepo.WithTx(tx)
 	c.lotRepo = s.lotRepo.WithTx(tx)
 	c.transactionLotRepo = s.transactionLotRepo.WithTx(tx)
-	if s.priceRepo != nil {
-		c.priceRepo = s.priceRepo.WithTx(tx)
-	}
-	if s.corporateActionRepo != nil {
-		c.corporateActionRepo = s.corporateActionRepo.WithTx(tx)
-	}
+	c.priceRepo = s.priceRepo.WithTx(tx)
+	c.corporateActionRepo = s.corporateActionRepo.WithTx(tx)
 	return &c
 }
 

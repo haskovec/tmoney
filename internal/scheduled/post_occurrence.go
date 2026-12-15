@@ -121,7 +121,7 @@ func (b *Service) postOccurrenceTransfer(st *Transaction, date types.Date, amoun
 	out := postedOccurrence{transferID: transferID}
 	// An investment-to-investment occurrence has no regular-ledger leg to report;
 	// its transfer_id above is how undo reaches it.
-	if !regularLegID.IsNil() && b.txnRepo != nil {
+	if !regularLegID.IsNil() {
 		posted, gerr := b.txnRepo.GetByID(regularLegID)
 		if gerr != nil {
 			return postedOccurrence{}, fmt.Errorf("failed to read the posted transfer leg: %w", gerr)
@@ -141,10 +141,6 @@ func (b *Service) postOccurrenceTransfer(st *Transaction, date types.Date, amoun
 // the loan's live balance here, and the typed errors that can produce are the
 // difference between a skip and a hard failure.
 func (b *Service) postOccurrenceMultiLine(st *Transaction, date types.Date) (postedOccurrence, error) {
-	if b.txnSvc == nil {
-		return postedOccurrence{}, fmt.Errorf("multi-line scheduled posting requires a transaction service; scheduled.NewService was called with txnSvc=nil")
-	}
-
 	built, err := b.buildMultiLineTransaction(st, date)
 	if err != nil {
 		return postedOccurrence{}, err

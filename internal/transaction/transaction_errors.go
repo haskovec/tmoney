@@ -52,6 +52,22 @@ func (e *SplitLineCounterpartError) Error() string {
 	)
 }
 
+// NoInvestmentCounterpartError is returned when a transfer line's counterpart
+// is, or would be, in the investment account AccountID, and the service was
+// built with no investment-counterpart adapter (see NewService). Without the
+// adapter the service cannot find, write or delete that row, so it refuses
+// rather than leave the counterpart behind.
+type NoInvestmentCounterpartError struct {
+	AccountID string
+}
+
+func (e *NoInvestmentCounterpartError) Error() string {
+	return fmt.Sprintf(
+		"a transfer line's counterpart is in investment account %s, but transaction.Service has no investment-counterpart adapter",
+		e.AccountID,
+	)
+}
+
 // CounterpartChangeError is returned when Update is asked to change the amount
 // or the account of the counterpart of a transfer line in a multi-line split
 // (e.g. the 401k deposit of a paycheck). The parent's line gives both: the
