@@ -110,53 +110,13 @@ func (s *Service) transferShares(
 
 	if srcAcct.TrackLots {
 		// Lot-tracking source: validate lot allocations before any persistence
-		if len(lotAllocations) == 0 {
-			return nil, fmt.Errorf("lot allocations required for lot-tracking account")
-		}
-		if err := refuseLotSaleBeforeAction(s.corporateActionRepo, TransactionTypeTransferShares, securityID, date); err != nil {
+		srcLots, err = s.allocatedLots(TransactionTypeTransferShares, sourceAccountID, securityID, date, shares, lotAllocations)
+		if err != nil {
 			return nil, err
 		}
-
-		totalAllocated := types.ZeroQuantity
-		for _, alloc := range lotAllocations {
-			totalAllocated = totalAllocated.Add(alloc.Shares)
-		}
-		if totalAllocated.Cmp(shares) != 0 {
-			return nil, &LotAllocationMismatchError{
-				Expected: shares,
-				Actual:   totalAllocated,
-			}
-		}
-
-		// Pre-validate all lots
-		srcLots = make([]*Lot, len(lotAllocations))
 		totalCostBasis = types.ZeroMoney
-		for i, alloc := range lotAllocations {
-			lot, err := s.lotRepo.GetByID(alloc.LotID)
-			if err != nil {
-				return nil, lotLookupError(alloc.LotID, err)
-			}
-			if lot.AccountID != sourceAccountID {
-				return nil, &LotWrongAccountError{
-					LotID:     alloc.LotID.String(),
-					AccountID: sourceAccountID.String(),
-				}
-			}
-			if lot.SecurityID != securityID {
-				return nil, fmt.Errorf("lot %s is for a different security", alloc.LotID)
-			}
-			if lot.Closed {
-				return nil, fmt.Errorf("lot %s is closed", alloc.LotID)
-			}
-			if lot.Shares.Cmp(alloc.Shares) < 0 {
-				return nil, &LotInsufficientSharesError{
-					LotID:     alloc.LotID.String(),
-					Available: lot.Shares,
-					Requested: alloc.Shares,
-				}
-			}
-			srcLots[i] = lot
-			totalCostBasis = totalCostBasis.Add(lot.CostPerShare.Mul(alloc.Shares.Decimal()))
+		for i, lot := range srcLots {
+			totalCostBasis = totalCostBasis.Add(lot.CostPerShare.Mul(lotAllocations[i].Shares.Decimal()))
 		}
 	} else {
 		// Non-lot-tracking source: it has no lots to allocate from, so an

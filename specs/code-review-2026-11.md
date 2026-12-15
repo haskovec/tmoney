@@ -132,7 +132,7 @@
 
 ### Investments & Prices
 
-- [ ] **HIGH-12: Duplicate `LotID` entries in `lotAllocations` bypass share validation and corrupt lot balances**
+- [x] **HIGH-12: Duplicate `LotID` entries in `lotAllocations` bypass share validation and corrupt lot balances** *(fixed on `fix/duplicate-lot-allocations`: sell, fee liquidation and share transfer now share one check, `allocatedLots`, which refuses a lot named twice with `DuplicateLotAllocationError` and an allocation of zero or fewer shares before anything is written. No migration: the TUI and CLI send one allocation for each lot, so no stored row has two junctions on one lot. `TestLotAllocation_DuplicateLotRefused` runs the `[{L1, 8}, {L1, 8}]` case on each path; the property test `TestLotAllocation_Property` sends random allocations and checks each lot against a model and against its junction rows)*
   - **Files:** `internal/investment/trades.go:237-285`, `internal/investment/trades_income.go:231-280`, `internal/investment/transfer_shares.go:96-196`
   - **Issue:** Validates each allocation against a fresh `GetByID` copy and writes them sequentially, allowing selling 16 shares from a 10-share lot via `[{L1, 8}, {L1, 8}]`.
 

@@ -282,52 +282,9 @@ func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) er
 
 // sellWithLots handles sell for lot-tracking accounts.
 func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID, shares types.Quantity, lotAllocations []SellLotAllocation) error {
-	if len(lotAllocations) == 0 {
-		return fmt.Errorf("lot allocations required for lot-tracking account")
-	}
-	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txn.Type, securityID, txn.Date); err != nil {
+	lots, err := s.allocatedLots(txn.Type, accountID, securityID, txn.Date, shares, lotAllocations)
+	if err != nil {
 		return err
-	}
-
-	// Validate total shares across allocations equals sell shares
-	totalAllocated := types.ZeroQuantity
-	for _, alloc := range lotAllocations {
-		totalAllocated = totalAllocated.Add(alloc.Shares)
-	}
-	if totalAllocated.Cmp(shares) != 0 {
-		return &LotAllocationMismatchError{
-			Expected: shares,
-			Actual:   totalAllocated,
-		}
-	}
-
-	// Validate each lot allocation before making any changes
-	lots := make([]*Lot, len(lotAllocations))
-	for i, alloc := range lotAllocations {
-		lot, err := s.lotRepo.GetByID(alloc.LotID)
-		if err != nil {
-			return lotLookupError(alloc.LotID, err)
-		}
-		if lot.AccountID != accountID {
-			return &LotWrongAccountError{
-				LotID:     alloc.LotID.String(),
-				AccountID: accountID.String(),
-			}
-		}
-		if lot.SecurityID != securityID {
-			return fmt.Errorf("lot %s is for a different security", alloc.LotID)
-		}
-		if lot.Closed {
-			return fmt.Errorf("lot %s is closed", alloc.LotID)
-		}
-		if lot.Shares.Cmp(alloc.Shares) < 0 {
-			return &LotInsufficientSharesError{
-				LotID:     alloc.LotID.String(),
-				Available: lot.Shares,
-				Requested: alloc.Shares,
-			}
-		}
-		lots[i] = lot
 	}
 
 	// All validations passed — persist the transaction
@@ -352,6 +309,71 @@ func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID,
 	}
 
 	return nil
+}
+
+// allocatedLots checks the lot allocations of a row that takes shares out of a
+// lot-tracking account (a sell, a fee liquidation or a share transfer) and
+// returns the lot of each allocation, in allocation order. Each allocation
+// must be for a positive number of shares, name a lot that no other
+// allocation names, and fit in that lot's open shares; together they must
+// total shares. A lot named twice was checked once for each allocation
+// against all its shares, so two allocations could take more shares than the
+// lot held (HIGH-12).
+func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations []SellLotAllocation) ([]*Lot, error) {
+	if len(lotAllocations) == 0 {
+		return nil, fmt.Errorf("lot allocations required for lot-tracking account")
+	}
+	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txnType, securityID, date); err != nil {
+		return nil, err
+	}
+
+	totalAllocated := types.ZeroQuantity
+	named := make(map[types.ID]bool, len(lotAllocations))
+	for _, alloc := range lotAllocations {
+		if !alloc.Shares.IsPositive() {
+			return nil, fmt.Errorf("lot %s allocation must be positive, got %s", alloc.LotID, alloc.Shares)
+		}
+		if named[alloc.LotID] {
+			return nil, &DuplicateLotAllocationError{LotID: alloc.LotID.String()}
+		}
+		named[alloc.LotID] = true
+		totalAllocated = totalAllocated.Add(alloc.Shares)
+	}
+	if totalAllocated.Cmp(shares) != 0 {
+		return nil, &LotAllocationMismatchError{
+			Expected: shares,
+			Actual:   totalAllocated,
+		}
+	}
+
+	lots := make([]*Lot, len(lotAllocations))
+	for i, alloc := range lotAllocations {
+		lot, err := s.lotRepo.GetByID(alloc.LotID)
+		if err != nil {
+			return nil, lotLookupError(alloc.LotID, err)
+		}
+		if lot.AccountID != accountID {
+			return nil, &LotWrongAccountError{
+				LotID:     alloc.LotID.String(),
+				AccountID: accountID.String(),
+			}
+		}
+		if lot.SecurityID != securityID {
+			return nil, fmt.Errorf("lot %s is for a different security", alloc.LotID)
+		}
+		if lot.Closed {
+			return nil, fmt.Errorf("lot %s is closed", alloc.LotID)
+		}
+		if lot.Shares.Cmp(alloc.Shares) < 0 {
+			return nil, &LotInsufficientSharesError{
+				LotID:     alloc.LotID.String(),
+				Available: lot.Shares,
+				Requested: alloc.Shares,
+			}
+		}
+		lots[i] = lot
+	}
+	return lots, nil
 }
 
 // fifoLotAllocations consumes `shares` across the given open lots oldest-first

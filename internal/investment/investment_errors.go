@@ -37,6 +37,16 @@ func (e *LotAllocationMismatchError) Error() string {
 		e.Actual.String(), e.Expected.String())
 }
 
+// DuplicateLotAllocationError is returned when two lot allocations of one sell,
+// fee liquidation or share transfer name the same lot.
+type DuplicateLotAllocationError struct {
+	LotID string
+}
+
+func (e *DuplicateLotAllocationError) Error() string {
+	return fmt.Sprintf("lot %s is allocated more than once", e.LotID)
+}
+
 // LotNotFoundError is returned when a specified lot does not exist.
 type LotNotFoundError struct {
 	LotID string
