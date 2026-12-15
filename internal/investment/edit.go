@@ -15,10 +15,10 @@ import (
 // the old row and re-create it from the new values, then reconcile the auto-price
 // afterwards. Re-creating through the ordinary create path is what keeps an
 // edited transaction indistinguishable from one entered correctly the first time.
-// The re-created row keeps the old row's place among the rows of its date when
-// the date is unchanged (editPlace). An average-cost position is replayed from
-// the ledger, not reversed in steps, so an edit that a later sell cannot
-// support is refused and the original is left intact.
+// The re-created row keeps the old row's place among the rows of its kind on
+// its date when the date is unchanged (editPlace). An average-cost position is
+// replayed from the ledger, not reversed in steps, so an edit that a later
+// sell cannot support is refused and the original is left intact.
 //
 // The methods move to EditService in the next step of this file's history; the
 // reverse helpers they call stay on Service, in reverse.go, because delete needs
@@ -446,11 +446,12 @@ func (s *EditService) UpdateTransferShares(
 }
 
 // editPlace is the CreatedAt of the row an edit writes, which orders it among
-// the rows of its date when a position is replayed. An edit that keeps the
-// date keeps the old row's place: new rows would otherwise go after the rows
-// that followed it, and a same-day sell could then come before the shares it
-// sold. An edit that moves the row goes after the rows already on its new
-// date.
+// the rows of its kind on its date (sortLedger). An edit that keeps the date
+// keeps the old row's place, so the register and a lot backfill keep the
+// order the rows were entered in. An edit that moves the row goes after the
+// rows of its kind already on its new date. The ledger order puts additions
+// before removals, so neither place can put a buy after a same-day sell
+// (HIGH-14).
 func editPlace(old *Transaction, date types.Date) types.Timestamp {
 	if date.Time().Equal(old.Date.Time()) {
 		return old.CreatedAt

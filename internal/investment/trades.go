@@ -30,10 +30,10 @@ func (s *Service) Buy(
 	return s.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, types.Now())
 }
 
-// buy is Buy with the row's place in the ledger: its CreatedAt, which orders
-// it among rows of the same date when a position is replayed. A new buy goes
-// after the rows already on its date; an edit that keeps the date keeps the
-// buy's place.
+// buy is Buy with the row's CreatedAt, which orders it among the additions of
+// its date in the ledger order (sortLedger). A new buy goes after the
+// additions already on its date and before every removal on it; an edit that
+// keeps the date keeps the buy's place.
 func (s *Service) buy(
 	accountID types.ID,
 	securityID types.ID,
@@ -239,7 +239,8 @@ func (s *Service) addToPosition(acct *account.Account, txn *Transaction, price t
 func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) error {
 	securityID := txn.SecurityID.ID
 	shares := txn.Shares.Quantity
-	held, replayed, err := s.replayedPosition(acct, securityID, &replayCutoff{Date: txn.Date, CreatedAt: txn.CreatedAt})
+	place := placeOf(txn)
+	held, replayed, err := s.replayedPosition(acct, securityID, &place)
 	if err != nil {
 		return fmt.Errorf("failed to replay position: %w", err)
 	}

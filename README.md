@@ -1200,7 +1200,11 @@ must hold the shares on the sell date, not only today. A back-dated sell is
 refused if a later sell or fee liquidation would then be short of
 shares. A back-dated buy, reinvest, sell or fee liquidation changes the
 average cost that the later rows use, and tmoney recalculates the
-position from the ledger to include this.
+position from the ledger to include this. On one date, the rows that add
+shares (buys, reinvests, shares received) come before the rows that
+remove shares (sells, fee liquidations, shares sent), in whatever order
+you entered them. Thus a sell uses the average cost after all the buys
+of its date.
 
 ```bash
 # List the investment register (newest first)
@@ -1236,8 +1240,10 @@ tmoney -f personal.tdb investment edit --txn-id <uuid> --status cleared
 security are not editable.
 It routes through the same update paths as the TUI's edit dialogs, so
 positions and lots are reversed and re-applied — the re-created row gets
-a new UUID. An edit that keeps the date keeps the row's place among the
-rows of that day. On an account that does not track lots, an edit or a
+a new UUID. On one date, a row that adds shares always comes before a row
+that removes shares, so an edit can move a buy to the date of the sell
+that needs it. An edit that keeps the date keeps the row's place among
+the rows of its kind on that day. On an account that does not track lots, an edit or a
 delete (in the TUI) of a buy, reinvest, sell or fee liquidation
 recalculates the position from the ledger. Thus a sell that sold the
 whole position comes back at its average cost. An edit or a delete that

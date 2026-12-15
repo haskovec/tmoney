@@ -2,7 +2,6 @@ package investment
 
 import (
 	"math"
-	"sort"
 	"testing"
 	"time"
 
@@ -10,20 +9,8 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// sortTxnsForReplay sorts transactions by date ascending, then created_at
-// ascending — the same canonical chronological order used by replayPosition
-// and the TR-008 service wrapper.
-func sortTxnsForReplay(txns []*Transaction) {
-	sort.SliceStable(txns, func(i, j int) bool {
-		if txns[i].Date.Time().Equal(txns[j].Date.Time()) {
-			return txns[i].CreatedAt.Time().Before(txns[j].CreatedAt.Time())
-		}
-		return txns[i].Date.Time().Before(txns[j].Date.Time())
-	})
-}
-
 // loadAndSortTxnsForSecurity returns this (account, security)'s investment
-// transactions in canonical chronological order for replayRealizedGain.
+// transactions in ledger order (sortLedger) for replayRealizedGain.
 func loadAndSortTxnsForSecurity(t *testing.T, env *testServiceEnv, accountID, securityID types.ID) []*Transaction {
 	t.Helper()
 	secFilter := securityID
@@ -31,7 +18,7 @@ func loadAndSortTxnsForSecurity(t *testing.T, env *testServiceEnv, accountID, se
 	if err != nil {
 		t.Fatalf("ListByAccount(secFilter) error = %v", err)
 	}
-	sortTxnsForReplay(txns)
+	sortLedger(txns)
 	return txns
 }
 
@@ -838,56 +825,65 @@ func TestReplayRealizedGain_LossThenGain(t *testing.T) {
 	}
 }
 
+// TestReplayRealizedGain_SameDateOrdering enters the same four rows of one
+// date in two orders. The ledger order puts the date's buys before its sells
+// (HIGH-14), so the realized gain does not depend on the order of entry.
 func TestReplayRealizedGain_SameDateOrdering(t *testing.T) {
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
-	sec := createSec(t, env.secRepo, "AAPL")
 	earlier := types.NewDate(2024, time.March, 1)
 	same := types.NewDate(2024, time.March, 15)
 
 	if _, err := env.svc.Deposit(acct.ID, earlier, types.MustNewMoney("50000"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
-	// All four share the SAME date, but distinct CreatedAt timestamps from
-	// monotonic insertion order. Sorting by (Date asc, CreatedAt asc) must
-	// preserve insertion order so the realized gain is deterministic.
-	buy1 := types.MustNewMoney("1000")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, same, types.MustNewQuantity("10"),
-		&buy1, nil, types.ZeroMoney, ""); err != nil {
-		t.Fatalf("Buy(1) error = %v", err)
+	buy := func(secID types.ID, shares, total string) func() error {
+		return func() error {
+			amt := types.MustNewMoney(total)
+			_, err := env.svc.Buy(acct.ID, secID, same, types.MustNewQuantity(shares), &amt, nil, types.ZeroMoney, "")
+			return err
+		}
 	}
-	sell1 := types.MustNewMoney("750")
-	if _, err := env.svc.Sell(acct.ID, sec.ID, same, types.MustNewQuantity("5"),
-		&sell1, nil, types.ZeroMoney, "", nil); err != nil {
-		t.Fatalf("Sell(1) error = %v", err)
-	}
-	buy2 := types.MustNewMoney("1000")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, same, types.MustNewQuantity("5"),
-		&buy2, nil, types.ZeroMoney, ""); err != nil {
-		t.Fatalf("Buy(2) error = %v", err)
-	}
-	sell2 := types.MustNewMoney("1000")
-	if _, err := env.svc.Sell(acct.ID, sec.ID, same, types.MustNewQuantity("5"),
-		&sell2, nil, types.ZeroMoney, "", nil); err != nil {
-		t.Fatalf("Sell(2) error = %v", err)
+	sell := func(secID types.ID, shares, total string) func() error {
+		return func() error {
+			amt := types.MustNewMoney(total)
+			_, err := env.svc.Sell(acct.ID, secID, same, types.MustNewQuantity(shares), &amt, nil, types.ZeroMoney, "", nil)
+			return err
+		}
 	}
 
-	txns := loadAndSortTxnsForSecurity(t, env, acct.ID, sec.ID)
-	got, err := env.valSvc.replayRealizedGain(acct.ID, sec.ID, txns, nil)
-	if err != nil {
-		t.Fatalf("replayRealizedGain() error = %v", err)
+	// interleaved: buy 10 @ 100, sell 5 @ 150, buy 5 @ 200, sell 5 @ 200.
+	// grouped: the same rows, the buys entered first.
+	interleaved := createSec(t, env.secRepo, "AAPL")
+	grouped := createSec(t, env.secRepo, "MSFT")
+	entries := map[types.ID][]func() error{
+		interleaved.ID: {buy(interleaved.ID, "10", "1000"), sell(interleaved.ID, "5", "750"), buy(interleaved.ID, "5", "1000"), sell(interleaved.ID, "5", "1000")},
+		grouped.ID:     {buy(grouped.ID, "10", "1000"), buy(grouped.ID, "5", "1000"), sell(grouped.ID, "5", "750"), sell(grouped.ID, "5", "1000")},
 	}
-	// Buy 10 @ 100 → avg 100, 10 sh.
-	// Sell 5 @ 150 → realized (150−100)×5 = 250; 5 sh @ 100.
-	// Buy 5 @ 200 → avg (5×100 + 5×200)/10 = 150; 10 sh.
-	// Sell 5 @ 200 → realized (200−150)×5 = 250.
-	// Total = 500.
-	//
-	// Reordered (e.g. both buys before both sells) the result is 250 + 166.67
-	// = 416.67 — a different number. Asserting 500 confirms CreatedAt-order
-	// determinism.
-	if got.String() != "500" {
-		t.Errorf("Expected realized gain '500' (same-date insertion order), got %q", got.String())
+	gains := make(map[types.ID]types.Money)
+	for secID, rows := range entries {
+		for i, enter := range rows {
+			if err := enter(); err != nil {
+				t.Fatalf("row %d of security %s: error = %v", i, secID, err)
+			}
+		}
+		gain, err := env.valSvc.realizedGainNonLot(acct.ID, secID)
+		if err != nil {
+			t.Fatalf("realizedGainNonLot(%s) error = %v", secID, err)
+		}
+		gains[secID] = gain
+	}
+
+	// The buys give 15 shares @ 2000/15 = 133.33. The sells realize
+	// (150 − 133.33) × 5 + (200 − 133.33) × 5 = 416.67. Entered in their
+	// order, the interleaved rows gave 500: the first sell saw only the
+	// first buy.
+	if !gains[interleaved.ID].Equal(gains[grouped.ID]) {
+		t.Errorf("realized gain = %s (interleaved entry), %s (buys entered first); want the same",
+			gains[interleaved.ID], gains[grouped.ID])
+	}
+	if got := gains[interleaved.ID].Decimal().StringFixed(2); got != "416.67" {
+		t.Errorf("realized gain = %s, want 416.67", got)
 	}
 }
 

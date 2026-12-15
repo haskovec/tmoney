@@ -116,12 +116,7 @@ func (s *Service) PlanLotBackfill(accountID types.ID, method LotMethod) (*Backfi
 	plan := &BackfillPlan{AccountID: accountID, Method: method}
 	for _, secID := range secIDs {
 		list := bySecurity[secID]
-		sort.SliceStable(list, func(i, j int) bool {
-			if list[i].Date.Time().Equal(list[j].Date.Time()) {
-				return list[i].CreatedAt.Time().Before(list[j].CreatedAt.Time())
-			}
-			return list[i].Date.Time().Before(list[j].Date.Time())
-		})
+		sortLedger(list)
 		lots, junctions, shortfalls := replayLotsForSecurity(accountID, secID, list, method)
 		plan.Lots = append(plan.Lots, lots...)
 		plan.Junctions = append(plan.Junctions, junctions...)

@@ -2,7 +2,6 @@ package investment
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -393,12 +392,7 @@ func assertPositionMatchesReplay(t *testing.T, env *testServiceEnv, accountID, s
 			ledger = append(ledger, txn)
 		}
 	}
-	slices.SortStableFunc(ledger, func(a, b *Transaction) int {
-		if c := a.Date.Time().Compare(b.Date.Time()); c != 0 {
-			return c
-		}
-		return a.CreatedAt.Time().Compare(b.CreatedAt.Time())
-	})
+	sortLedger(ledger)
 	want, err := env.svc.replayPosition(accountID, securityID, ledger, nil)
 	if err != nil {
 		t.Fatalf("replayPosition() error = %v", err)
@@ -681,10 +675,11 @@ func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 	}
 }
 
-// TestUpdateTransferShares_SameDayKeepsItsPlace: an edit that keeps the date
-// keeps the transfer's place among that day's rows, so a buy recorded after
-// it on the same day neither joins its basis nor moves before it.
-func TestUpdateTransferShares_SameDayKeepsItsPlace(t *testing.T) {
+// TestUpdateTransferShares_SameDayBuyComesFirst: a buy of the transfer's date
+// comes before the transfer in the ledger order, also when it was written
+// after the transfer (HIGH-14). An edit that keeps the date gives the shares
+// the average that includes the buy.
+func TestUpdateTransferShares_SameDayBuyComesFirst(t *testing.T) {
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
 	dst := createInvAccount(t, env.accountRepo, "Other Brokerage")
@@ -711,16 +706,16 @@ func TestUpdateTransferShares_SameDayKeepsItsPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdateTransferShares() error = %v", err)
 	}
-	if got := edited.DestinationTransaction.TotalAmount.String(); got != "900" {
-		t.Errorf("edited destination leg total = %s, want 900 (12 @ 75, before the same-day buy)", got)
+	// 40 @ 75 and the same-day 10 @ 100 is 50 @ 80; 12 leave at 80.
+	if got := edited.DestinationTransaction.TotalAmount.String(); got != "960" {
+		t.Errorf("edited destination leg total = %s, want 960 (12 @ 80, after the same-day buy)", got)
 	}
-	// 40 @ 75, 12 out, then 10 @ 100: 38 @ 81.5789.
 	pos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 	}
-	if pos.Shares.String() != "38" || pos.AverageCostPerShare.String() != "81.5789" {
-		t.Errorf("source position = %s @ %s, want 38 @ 81.5789", pos.Shares, pos.AverageCostPerShare)
+	if pos.Shares.String() != "38" || pos.AverageCostPerShare.String() != "80" {
+		t.Errorf("source position = %s @ %s, want 38 @ 80", pos.Shares, pos.AverageCostPerShare)
 	}
 	assertPositionMatchesReplay(t, env, src.ID, sec.ID)
 	assertPositionMatchesReplay(t, env, dst.ID, sec.ID)

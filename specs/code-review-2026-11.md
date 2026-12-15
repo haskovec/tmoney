@@ -140,7 +140,7 @@
   - **Files:** `internal/investment/backfill.go:213-220, 337-360`
   - **Issue:** Mid-operation failure leaves partial lots committed while `TrackLots` stays `false` (blocking retry), or destroys all tax lots before `RebuildPositions` fails.
 
-- [ ] **HIGH-14: Same-day replay ordering breaks after `UpdateBuy` (`CreatedAt` changes)**
+- [x] **HIGH-14: Same-day replay ordering breaks after `UpdateBuy` (`CreatedAt` changes)** *(fixed on `fix/same-day-replay-order`: one ledger order, `sortLedger` in `ledger_order.go`, puts rows by date, then the rows that add shares before the rows that remove shares (sell, fee liquidation, sending leg of a share transfer), then `CreatedAt`. The position replay, the realized-gain replay, the lot backfill, the performance walk and the cutoff of a new removal all use it. An edit that moves a buy, a reinvest or a share-transfer-in to the date of a removal that needs it is no longer refused, and the order of entry on one date no longer changes the average cost, the realized gain or the lot backfill. The realized gain of interleaved same-day buys and sells changes: a sell now sees all the buys of its date (`TestReplayRealizedGain_SameDateOrdering` gives 416.67, not 500). `TestAverageCostLedger_Property` now gives rows shared dates and moves edits onto the dates of other rows; it failed 3 of 24 seeds with the old order. This also makes the HIGH-46 gap reachable with a buy written after a transfer on the same date)*
   - **Files:** `internal/investment/rebuild.go:82-88, 262-267`, `internal/investment/backfill.go:118-123`, `internal/investment/total_return.go:281-286`, `internal/investment/performance.go:159-166`
   - **Issue:** `UpdateBuy` deletes and inserts a new row with fresh `CreatedAt`. Same-day sorts use `CreatedAt ASC` only, so a same-day sell now replays *before* the edited buy and fails with insufficient shares. Order share-additions before share-removals on the same date.
   - **Share-transfer part fixed in PR #151:** `UpdateTransferShares` keeps the original `CreatedAt` when the date is unchanged, so an edited transfer keeps its place among that day's rows.
@@ -260,6 +260,11 @@
 
 - [ ] **HIGH-45: Tilde (`~/...`) paths broken in `launchTUI`, `tmoney db backup/restore`, and TUI import dialogs**
   - **Files:** `internal/cli/tui.go:56-71,84`, `internal/cli/db/backup.go:50,56`, `internal/cli/db/restore.go:52,60`, `internal/tui/price_import_dialog.go:80`, `internal/tui/import_dialog.go:424`
+
+- [ ] **HIGH-46: A share transfer keeps its stored basis when a back-dated buy changes the average cost before it** *(found while fixing HIGH-14)*
+  - **Files:** `internal/investment/transfer_shares.go:126-156`, `internal/investment/trades.go:206-230`, `internal/investment/rebuild.go:308-314`
+  - **Issue:** A share transfer from an account that does not track lots stores its cost basis on both legs when it is written: the replayed average at its place × shares. A buy or reinvest written later, with a date before the transfer, changes that average, and the replay of the source account then removes the shares at the new average. Nothing updates the legs or the destination, so the two accounts no longer hold the basis that was paid. Probe: 40 @ 75 on Jan 2, 15 sent on Jun 3, then 10 @ 100 back-dated to Mar 1 gives source 35 @ 80 and destination 15 @ 75: $3,925 of basis for $4,000 paid. Since HIGH-14, a buy on the transfer's own date written after it has the same effect. An edit of the transfer that keeps its date writes the correct basis again.
+  - **Fix direction:** when a replay changes the average at a sending leg, write the new basis to both legs and update the destination: replay an average-cost destination (and its own sending legs, in a chain), or change the cost of the lot the transfer opened, and of its junctions, in a lot-tracked one. A destination that a replay cannot rebuild (merger or spin-off) needs a rule of its own.
 
 ---
 
