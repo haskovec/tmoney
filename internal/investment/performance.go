@@ -57,7 +57,7 @@ func (s *ValuationService) computeAccountPerformance(accountID types.ID, asOf ty
 	if len(txns) == 0 {
 		return perf, nil
 	}
-	sortTransactionsAscending(txns)
+	sortLedger(txns)
 
 	// Checkpoints are the dates the chain is valued on: the first ledger
 	// date and every date with a net external flow. Both maps are keyed by
@@ -152,17 +152,6 @@ func ptrPct(rate float64) *float64 {
 // daysBetween returns the whole days from a to b (negative when b is earlier).
 func daysBetween(a, b types.Date) float64 {
 	return b.Time().Sub(a.Time()).Hours() / 24
-}
-
-// sortTransactionsAscending orders a ledger oldest-first (date, then
-// created_at) — the canonical replay order used by replayPosition.
-func sortTransactionsAscending(txns []*Transaction) {
-	sort.SliceStable(txns, func(i, j int) bool {
-		if txns[i].Date.Equal(txns[j].Date) {
-			return txns[i].CreatedAt.Time().Before(txns[j].CreatedAt.Time())
-		}
-		return txns[i].Date.Before(txns[j].Date)
-	})
 }
 
 // cashFlow is one dated amount from the investor's point of view: money paid

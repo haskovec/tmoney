@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
@@ -72,7 +71,7 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
 
-	// Group txns by security_id, oldest first.
+	// Group txns by security_id, in ledger order.
 	bySecurity := make(map[types.ID][]*Transaction)
 	for _, t := range txns {
 		if !t.SecurityID.Valid {
@@ -81,12 +80,7 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 		bySecurity[t.SecurityID.ID] = append(bySecurity[t.SecurityID.ID], t)
 	}
 	for _, list := range bySecurity {
-		sort.SliceStable(list, func(i, j int) bool {
-			if list[i].Date.Time().Equal(list[j].Date.Time()) {
-				return list[i].CreatedAt.Time().Before(list[j].CreatedAt.Time())
-			}
-			return list[i].Date.Time().Before(list[j].Date.Time())
-		})
+		sortLedger(list)
 	}
 
 	// Recompute positions for non-lot-tracking accounts. Lot-tracking accounts
@@ -342,28 +336,13 @@ func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]spli
 	return splits, true, nil
 }
 
-// replayCutoff is a place in an account's ledger, in the order replayPosition
-// uses: a row comes before it when its date is earlier, or the same with an
-// earlier CreatedAt.
-type replayCutoff struct {
-	Date      types.Date
-	CreatedAt types.Timestamp
-}
-
-func (c replayCutoff) before(t *Transaction) bool {
-	if !t.Date.Time().Equal(c.Date.Time()) {
-		return t.Date.Time().Before(c.Date.Time())
-	}
-	return t.CreatedAt.Time().Before(c.CreatedAt.Time())
-}
-
-// replayedPosition replays the account's ledger for one security, oldest
-// first, and returns the position it gives. With a cutoff, only the rows
+// replayedPosition replays the account's ledger for one security in ledger
+// order and returns the position it gives. With a cutoff, only the rows
 // before it count, and only the splits a row on the cutoff's date sees first:
 // that is the position a new row placed there leaves from.
 //
 // ok is false when replayGate is: the caller then keeps the stored position.
-func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, cutoff *replayCutoff) (*Position, bool, error) {
+func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, cutoff *ledgerPlace) (*Position, bool, error) {
 	splits, ok, err := s.replayGate(acct, securityID)
 	if err != nil || !ok {
 		return nil, false, err
@@ -384,12 +363,7 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, c
 		}
 		splits = splits[:due]
 	}
-	sort.SliceStable(txns, func(i, j int) bool {
-		if txns[i].Date.Time().Equal(txns[j].Date.Time()) {
-			return txns[i].CreatedAt.Time().Before(txns[j].CreatedAt.Time())
-		}
-		return txns[i].Date.Time().Before(txns[j].Date.Time())
-	})
+	sortLedger(txns)
 	pos, err := s.replayPosition(acct.ID, securityID, txns, splits)
 	if err != nil {
 		return nil, false, err
@@ -398,7 +372,7 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, c
 }
 
 // replayPosition reconstructs an aggregate (account, security) position from
-// transactions, ordered oldest-first. Used by RebuildPositions.
+// transactions in ledger order (sortLedger). Used by RebuildPositions.
 func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transaction, splits []splitEvent) (*Position, error) {
 	pos := NewPosition(accountID, securityID)
 	si := 0

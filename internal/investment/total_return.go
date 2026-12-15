@@ -289,20 +289,15 @@ func (s *ValuationService) realizedGain(accountID, securityID types.ID, trackLot
 
 // realizedGainNonLot is the service entry point for realized gain on a
 // non-lot-tracking (account, security) pair. It loads every transaction
-// for the pair, sorts them by (date asc, created_at asc) — the canonical
-// order replayPosition expects — and delegates to replayRealizedGain.
+// for the pair, puts them in ledger order (sortLedger), the order
+// replayPosition uses, and delegates to replayRealizedGain.
 func (s *ValuationService) realizedGainNonLot(accountID, securityID types.ID) (types.Money, error) {
 	secFilter := securityID
 	txns, err := s.repo.ListByAccount(accountID, TransactionFilter{SecurityID: &secFilter})
 	if err != nil {
 		return types.ZeroMoney, fmt.Errorf("failed to list transactions for realized gain: %w", err)
 	}
-	sort.SliceStable(txns, func(i, j int) bool {
-		if txns[i].Date.Time().Equal(txns[j].Date.Time()) {
-			return txns[i].CreatedAt.Time().Before(txns[j].CreatedAt.Time())
-		}
-		return txns[i].Date.Time().Before(txns[j].Date.Time())
-	})
+	sortLedger(txns)
 	splits, err := splitEventsFor(s.corporateActionRepo, securityID)
 	if err != nil {
 		return types.ZeroMoney, err

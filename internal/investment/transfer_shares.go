@@ -43,10 +43,11 @@ func (s *Service) TransferShares(
 	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, types.Now())
 }
 
-// transferShares is TransferShares with the legs' place in the ledger: their
-// CreatedAt, which orders them among rows of the same date when a position is
-// replayed. A new transfer goes after the rows already on its date; an edit
-// that keeps the date keeps the transfer's place.
+// transferShares is TransferShares with the legs' CreatedAt, which orders each
+// leg among the rows of its kind on its date in the ledger order (sortLedger).
+// The sending leg goes after the additions of its date. A new transfer goes
+// after the rows of its kind already on its date; an edit that keeps the date
+// keeps the transfer's place.
 func (s *Service) transferShares(
 	sourceAccountID, destAccountID types.ID,
 	securityID types.ID,
@@ -128,7 +129,7 @@ func (s *Service) transferShares(
 		// The shares leave at the average cost at the transfer's place in the
 		// ledger, which is what a replay gives them: a later buy must not move
 		// a back-dated transfer's basis.
-		srcPos, ok, err := s.replayedPosition(srcAcct, securityID, &replayCutoff{Date: date, CreatedAt: placedAt})
+		srcPos, ok, err := s.replayedPosition(srcAcct, securityID, &ledgerPlace{Date: date, Removes: true, CreatedAt: placedAt})
 		if err != nil {
 			return nil, fmt.Errorf("failed to replay source position: %w", err)
 		}

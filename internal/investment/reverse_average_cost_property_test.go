@@ -20,8 +20,10 @@ import (
 // and the stored position must be the model's. If it does not, the change
 // must be refused, and the ledger and the position must not change.
 //
-// The rows have different dates, so the model orders them by date alone. A
-// failure names its seed; run it again with -run 'TestAverageCostLedger_Property/seed=N$'.
+// Rows can share a date, and an edit can move a row to the date of another.
+// The model puts rows in the ledger order: by date, and on one date the rows
+// that add shares before the rows that remove them (HIGH-14). A failure names
+// its seed; run it again with -run 'TestAverageCostLedger_Property/seed=N$'.
 func TestAverageCostLedger_Property(t *testing.T) {
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Property Brokerage")
@@ -37,7 +39,6 @@ func TestAverageCostLedger_Property(t *testing.T) {
 				acct: acct.ID,
 				sec:  createSec(t, env.secRepo, fmt.Sprintf("PROP%03d", seed)).ID,
 				rng:  rand.New(rand.NewPCG(seed, 0x6c65646765)),
-				used: make(map[int]bool),
 			}
 			m.run()
 		})
@@ -64,13 +65,30 @@ func (r modelRow) String() string {
 	return fmt.Sprintf("%s %s %s @ %s", r.date, r.typ, r.shares, r.price.StringFixed(2))
 }
 
-// replayModelLedger replays rows oldest first and returns the shares and the
-// average cost they leave. ok is false when a row removes more shares than
-// are held at it.
-func replayModelLedger(rows []modelRow) (shares, avg alpacadecimal.Decimal, ok bool) {
-	sorted := slices.SortedFunc(slices.Values(rows), func(a, b modelRow) int {
-		return a.date.Time().Compare(b.date.Time())
+// modelOrder sorts rows in the ledger order. The model does not keep the
+// order the rows were written in: on one date, the additions give the same
+// average in any order, and the removals need only their total.
+func modelOrder(rows []modelRow) []modelRow {
+	return slices.SortedStableFunc(slices.Values(rows), func(a, b modelRow) int {
+		if c := a.date.Time().Compare(b.date.Time()); c != 0 {
+			return c
+		}
+		switch {
+		case a.adds() == b.adds():
+			return 0
+		case a.adds():
+			return -1
+		default:
+			return 1
+		}
 	})
+}
+
+// replayModelLedger replays rows in the ledger order and returns the shares
+// and the average cost they leave. ok is false when a row removes more shares
+// than are held at it.
+func replayModelLedger(rows []modelRow) (shares, avg alpacadecimal.Decimal, ok bool) {
+	sorted := modelOrder(rows)
 	shares, cost := alpacadecimal.Zero, alpacadecimal.Zero
 	for _, r := range sorted {
 		if r.adds() {
@@ -98,7 +116,7 @@ type ledgerModel struct {
 	acct, sec types.ID
 	rng       *rand.Rand
 	rows      []modelRow   // the rows the service holds
-	used      map[int]bool // day offsets in use, so every row has its own date
+	days      []types.Date // the dates given so far, which a later row can share
 }
 
 func (m *ledgerModel) run() {
@@ -131,12 +149,13 @@ func (m *ledgerModel) run() {
 }
 
 // plan returns n rows in date order in which no row removes more shares than
-// are held at it. They are entered in another order, so some of them can be
-// refused when they are entered.
+// are held at it. The ledger order can only move a date's additions before
+// its removals, which keeps that true. They are entered in another order, so
+// some of them can be refused when they are entered.
 func (m *ledgerModel) plan(n int) []modelRow {
 	days := make([]types.Date, n)
 	for i := range days {
-		days[i] = m.newDay()
+		days[i] = m.day()
 	}
 	slices.SortFunc(days, func(a, b types.Date) int { return a.Time().Compare(b.Time()) })
 	rows := make([]modelRow, 0, n)
@@ -166,20 +185,20 @@ func (m *ledgerModel) edit(old modelRow) modelRow {
 		r.price = m.price()
 	}
 	if m.rng.IntN(2) == 0 {
-		r.date = m.newDay()
+		r.date = m.day()
 	}
 	return r
 }
 
-// newDay returns a date in 2023 or 2024 that no other row has used.
-func (m *ledgerModel) newDay() types.Date {
-	for {
-		offset := m.rng.IntN(700)
-		if !m.used[offset] {
-			m.used[offset] = true
-			return types.NewDate(2023, time.January, 1).AddDays(offset)
-		}
+// day returns a date in 2023 or 2024. One time in three it is a date already
+// given, so rows share dates and edits move rows to the dates of others.
+func (m *ledgerModel) day() types.Date {
+	if len(m.days) > 0 && m.rng.IntN(3) == 0 {
+		return m.days[m.rng.IntN(len(m.days))]
 	}
+	d := types.NewDate(2023, time.January, 1).AddDays(m.rng.IntN(700))
+	m.days = append(m.days, d)
+	return d
 }
 
 // sharesUpTo returns between 0.01 and max shares, in hundredths.
@@ -283,11 +302,8 @@ func (m *ledgerModel) check(what string) {
 func compareIDs(a, b types.ID) int { return strings.Compare(a.String(), b.String()) }
 
 func dumpModelLedger(rows []modelRow) string {
-	sorted := slices.SortedFunc(slices.Values(rows), func(a, b modelRow) int {
-		return a.date.Time().Compare(b.date.Time())
-	})
 	var b strings.Builder
-	for _, r := range sorted {
+	for _, r := range modelOrder(rows) {
 		fmt.Fprintf(&b, "  %s\n", r)
 	}
 	return b.String()

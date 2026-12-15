@@ -134,8 +134,9 @@ realized_gain += (txn.price_per_share − avg_cost_at_disposition) × txn.shares
 ```
 
 A new helper `replayRealizedGain(accountID, secID, txns)` performs the
-walk; it shares the same chronological ordering as `replayPosition` (date
-asc, then `created_at` asc to break ties).
+walk; it shares the ledger order of `replayPosition` (`sortLedger`: date
+asc, then the rows that add shares before the rows that remove shares,
+then `created_at` asc; see HIGH-14 in `specs/code-review-2026-11.md`).
 
 **Transfers, splits, mergers, spin-offs** do not produce realized gain in
 TMoney. `transfer_shares` moves cost basis with the shares (no taxable
