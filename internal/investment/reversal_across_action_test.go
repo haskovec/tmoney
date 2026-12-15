@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -44,7 +45,7 @@ func investmentTables(t *testing.T, env *testCAServiceEnv) string {
 		"security_prices",
 	} {
 		fmt.Fprintf(&b, "%s:\n", table)
-		for _, row := range dumpTable(t, env, table) {
+		for _, row := range dumpTable(t, env.db, table) {
 			fmt.Fprintf(&b, "  %s\n", row)
 		}
 	}
@@ -52,9 +53,9 @@ func investmentTables(t *testing.T, env *testCAServiceEnv) string {
 }
 
 // dumpTable returns each row of table as "column=value" pairs, sorted.
-func dumpTable(t *testing.T, env *testCAServiceEnv, table string) []string {
+func dumpTable(t *testing.T, database *db.DB, table string) []string {
 	t.Helper()
-	rows, err := env.db.Conn().Query("SELECT * FROM " + table)
+	rows, err := database.Conn().Query("SELECT * FROM " + table)
 	if err != nil {
 		t.Fatalf("query %s: %v", table, err)
 	}

@@ -223,8 +223,8 @@ func TestApplyLotBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlanLotBackfill: %v", err)
 	}
-	if err := env.svc.ApplyLotBackfill(plan); err != nil {
-		t.Fatalf("ApplyLotBackfill: %v", err)
+	if err := env.svc.applyLotBackfill(plan); err != nil {
+		t.Fatalf("applyLotBackfill: %v", err)
 	}
 
 	lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
