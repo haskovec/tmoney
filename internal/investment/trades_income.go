@@ -75,21 +75,24 @@ func (s *Service) reinvestDividend(
 		return nil, err
 	}
 
-	// Persist the row and the lot/position atomically.
+	// Persist the row and the lot/position atomically, and move the basis of a
+	// later share transfer with the average (keepSentBases).
 	if err := s.runInTx(func(b *Service) error {
-		if err := b.repo.Create(txn); err != nil {
-			return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
-		}
-
-		// Update position or create lot based on account tracking mode
-		if acct.TrackLots {
-			lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
-			if err := b.lotRepo.Create(&lot); err != nil {
-				return fmt.Errorf("failed to create lot: %w", err)
+		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+			if err := b.repo.Create(txn); err != nil {
+				return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
 			}
-			return nil
-		}
-		return b.addToPosition(acct, txn, computed.PricePerShare)
+
+			// Update position or create lot based on account tracking mode
+			if acct.TrackLots {
+				lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
+				if err := b.lotRepo.Create(&lot); err != nil {
+					return fmt.Errorf("failed to create lot: %w", err)
+				}
+				return nil
+			}
+			return b.addToPosition(acct, txn, computed.PricePerShare)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -185,12 +188,15 @@ func (s *Service) feeLiquidation(
 		}
 	}
 
-	// Persist the row and the lot/position changes atomically.
+	// Persist the row and the lot/position changes atomically, and move the
+	// basis of a later share transfer with the average (keepSentBases).
 	if err := s.runInTx(func(b *Service) error {
-		if acct.TrackLots {
-			return b.feeLiquidationWithLots(txn, accountID, securityID, shares, lotAllocations)
-		}
-		return b.removeFromPosition(acct, txn)
+		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+			if acct.TrackLots {
+				return b.feeLiquidationWithLots(txn, accountID, securityID, shares, lotAllocations)
+			}
+			return b.removeFromPosition(acct, txn)
+		})
 	}); err != nil {
 		return nil, err
 	}

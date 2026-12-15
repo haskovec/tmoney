@@ -91,23 +91,27 @@ func (s *Service) buy(
 
 	// Persist the row, the lot/position, and the auto-price atomically: a buy
 	// either fully lands or not at all (no orphan transaction on a lot failure).
+	// A back-dated buy moves the average that a later share transfer sent
+	// shares at: keepSentBases moves the transfer's basis with it.
 	if err := s.runInTx(func(b *Service) error {
-		if err := b.repo.Create(txn); err != nil {
-			return fmt.Errorf("failed to create buy transaction: %w", err)
-		}
-
-		// Update position or create lot based on account tracking mode
-		if acct.TrackLots {
-			lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
-			if err := b.lotRepo.Create(&lot); err != nil {
-				return fmt.Errorf("failed to create lot: %w", err)
+		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+			if err := b.repo.Create(txn); err != nil {
+				return fmt.Errorf("failed to create buy transaction: %w", err)
 			}
-		} else if err := b.addToPosition(acct, txn, computed.PricePerShare); err != nil {
-			return err
-		}
 
-		// Auto-create price record from transaction
-		return b.autoCreatePrice(securityID, date, computed.PricePerShare)
+			// Update position or create lot based on account tracking mode
+			if acct.TrackLots {
+				lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
+				if err := b.lotRepo.Create(&lot); err != nil {
+					return fmt.Errorf("failed to create lot: %w", err)
+				}
+			} else if err := b.addToPosition(acct, txn, computed.PricePerShare); err != nil {
+				return err
+			}
+
+			// Auto-create price record from transaction
+			return b.autoCreatePrice(securityID, date, computed.PricePerShare)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -188,17 +192,21 @@ func (s *Service) sell(
 	}
 
 	// Persist the row, the lot/position changes, and the auto-price atomically.
+	// A sell that empties the position before a later buy moves the average
+	// that a share transfer after both sent shares at (keepSentBases).
 	if err := s.runInTx(func(b *Service) error {
-		if acct.TrackLots {
-			if err := b.sellWithLots(txn, accountID, securityID, shares, lotAllocations); err != nil {
+		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+			if acct.TrackLots {
+				if err := b.sellWithLots(txn, accountID, securityID, shares, lotAllocations); err != nil {
+					return err
+				}
+			} else if err := b.removeFromPosition(acct, txn); err != nil {
 				return err
 			}
-		} else if err := b.removeFromPosition(acct, txn); err != nil {
-			return err
-		}
 
-		// Auto-create price record from transaction
-		return b.autoCreatePrice(securityID, date, computed.PricePerShare)
+			// Auto-create price record from transaction
+			return b.autoCreatePrice(securityID, date, computed.PricePerShare)
+		})
 	}); err != nil {
 		return nil, err
 	}

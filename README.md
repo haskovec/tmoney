@@ -1373,8 +1373,18 @@ source account to the destination account. Date defaults to today.
 For lot-tracked source accounts, pass `--lot <id>` to allocate against
 a specific open lot; `--lot` is refused when the source does not track
 lots. Such a source moves the shares at its average cost on the transfer
-date, so a back-dated transfer is not repriced by later buys. It keeps no
-per-lot purchase dates, so a lot-tracked destination receives one lot at
+date, so a back-dated transfer is not repriced by later buys. A change
+that moves that average does reprice it: a buy, reinvest, sell or share
+transfer dated on or before the transfer, or an edit or a delete of one.
+The new cost basis goes on to the destination: an account that does not
+track lots recalculates its position (and the transfers it made after),
+and in a lot-tracked account the lot the transfer opened, and each sale
+and transfer from that lot, take the new cost. The change is refused when
+the destination account is closed, or when a split, spin-off or merger
+changed the lot the shares opened. A transfer whose basis was not the
+source's average before the change (one made while the source tracked
+lots, for example) keeps its basis. A source that does not track lots
+keeps no per-lot purchase dates, so a lot-tracked destination receives one lot at
 that average cost, dated the transfer — the same lot `enable-lots` builds
 from that inbound row. A transfer whose cost basis is $0 (at 4 decimal
 places) is refused: the ledger records a share transfer's direction by the

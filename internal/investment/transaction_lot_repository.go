@@ -180,6 +180,53 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 	return results, nil
 }
 
+// ListByLot returns every junction that took shares from the lot, oldest
+// first.
+func (r *TransactionLotRepository) ListByLot(lotID types.ID) ([]*TransactionLot, error) {
+	rows, err := r.q().Query(`
+		SELECT `+transactionLotColumns+`
+		FROM investment_transaction_lots
+		WHERE lot_id = CAST(? AS UUID)
+		ORDER BY created_at ASC`, lotID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list junctions of lot %s: %w", lotID, err)
+	}
+	defer rows.Close()
+
+	results := make([]*TransactionLot, 0)
+	for rows.Next() {
+		tl, err := scanTransactionLot(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan junction of lot %s: %w", lotID, err)
+		}
+		results = append(results, tl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating junctions of lot %s: %w", lotID, err)
+	}
+	return results, nil
+}
+
+// UpdateCostPerShare updates only the cost_per_share of a junction. A lot
+// whose cost moves because the share transfer that opened it got a new basis
+// gives each junction on it the same move (HIGH-46).
+func (r *TransactionLotRepository) UpdateCostPerShare(id types.ID, cost types.Money) error {
+	res, err := r.q().Exec(`
+		UPDATE investment_transaction_lots SET cost_per_share = ?
+		WHERE id = CAST(? AS UUID)`, cost.String(), id.String())
+	if err != nil {
+		return fmt.Errorf("failed to update junction cost: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("junction %s not found", id)
+	}
+	return nil
+}
+
 // LastTakenAt returns when the newest junction on the lot was written. ok is
 // false when the lot has no junction. A closed lot closed when its newest
 // junction took its last shares: only an open lot gets a new junction, and a
