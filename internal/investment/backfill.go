@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -63,7 +64,7 @@ type BackfillShortfall struct {
 
 // BackfillPlan is the set of lots and junction records a lot backfill would
 // create for an account, plus any shortfalls. It is computed without writing
-// anything; pass it to ApplyLotBackfill to persist.
+// anything; EnableLots writes it.
 type BackfillPlan struct {
 	AccountID  types.ID
 	Method     LotMethod
@@ -129,18 +130,20 @@ func (s *Service) PlanLotBackfill(accountID types.ID, method LotMethod) (*Backfi
 	return plan, nil
 }
 
-// ApplyLotBackfill persists the lots and junction records of a plan. It does not
-// flip the account's TrackLots flag — the caller (enable-lots) does that after a
-// successful apply.
-func (s *Service) ApplyLotBackfill(plan *BackfillPlan) error {
+// applyLotBackfill persists the lots and junction records of a plan. It does not
+// flip the account's TrackLots flag: EnableLots does that, in the same
+// transaction. It is not exported, because lots with no flag are the state
+// that HIGH-13 left behind: the account still shows average cost, and
+// EnableLots refuses an account that already has lots.
+func (s *Service) applyLotBackfill(plan *BackfillPlan) error {
 	for _, lot := range plan.Lots {
 		if err := s.lotRepo.Create(lot); err != nil {
-			return fmt.Errorf("ApplyLotBackfill: create lot %s: %w", lot.ID, err)
+			return fmt.Errorf("applyLotBackfill: create lot %s: %w", lot.ID, err)
 		}
 	}
 	for i := range plan.Junctions {
 		if err := s.transactionLotRepo.Create(&plan.Junctions[i]); err != nil {
-			return fmt.Errorf("ApplyLotBackfill: create junction: %w", err)
+			return fmt.Errorf("applyLotBackfill: create junction: %w", err)
 		}
 	}
 	return nil
@@ -177,7 +180,30 @@ func (e *BackfillBlockedError) Error() string {
 // It returns a *BackfillBlockedError when the account holds a security with a
 // recorded corporate action, and a plain error when the account is not an
 // investment/HSA account or already has lots.
+//
+// The checks, the plan and the writes run in one transaction (HIGH-13), so a
+// failure part way writes nothing: before, the lots stayed with the flag off,
+// and a retry was refused because the account already had lots. The checks
+// read in that transaction, so no write can come between them and the writes.
 func (s *Service) EnableLots(accountID types.ID, method LotMethod, confirm bool) (*EnableLotsResult, error) {
+	var res *EnableLotsResult
+	err := s.runInTx(func(b *Service) error {
+		var err error
+		res, err = b.enableLots(accountID, method, confirm)
+		return err
+	})
+	if _, blocked := errors.AsType[*BackfillBlockedError](err); blocked {
+		return res, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// enableLots is the body of EnableLots, on the service bound to its
+// transaction.
+func (s *Service) enableLots(accountID types.ID, method LotMethod, confirm bool) (*EnableLotsResult, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -210,7 +236,7 @@ func (s *Service) EnableLots(accountID types.ID, method LotMethod, confirm bool)
 		return res, nil
 	}
 
-	if err := s.ApplyLotBackfill(plan); err != nil {
+	if err := s.applyLotBackfill(plan); err != nil {
 		return nil, err
 	}
 	acct.TrackLots = true
@@ -272,7 +298,30 @@ func (e *DisableLotsBlockedError) Error() string {
 // exist only as lots, and the ledger cannot reconstruct their average cost, so
 // deleting the lots would destroy the holding. It also returns a plain error
 // when the account is not an investment/HSA account or is not lot-tracked.
+//
+// The checks and the writes run in one transaction (HIGH-13), so a failure
+// part way writes nothing: before, a rebuild that failed (a ledger that does
+// not replay, see HIGH-14) left the account with no lots, no flag and its
+// old positions, and the lot cost basis was gone for good.
 func (s *Service) DisableLots(accountID types.ID, confirm bool) (*DisableLotsResult, error) {
+	var res *DisableLotsResult
+	err := s.runInTx(func(b *Service) error {
+		var err error
+		res, err = b.disableLots(accountID, confirm)
+		return err
+	})
+	if _, blocked := errors.AsType[*DisableLotsBlockedError](err); blocked {
+		return res, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// disableLots is the body of DisableLots, on the service bound to its
+// transaction.
+func (s *Service) disableLots(accountID types.ID, confirm bool) (*DisableLotsResult, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -328,12 +377,11 @@ func (s *Service) DisableLots(accountID types.ID, confirm bool) (*DisableLotsRes
 		return res, nil
 	}
 
-	// Apply, flag-first. EnableLots proves a parent-row UPDATE works with child
-	// lots still present (it sets TrackLots after creating lots), so flipping
-	// first is safe — and it closes the window in which the flag would say
-	// "lot-tracked" while the lots are already gone (which read/write paths key
-	// off of). Then delete junctions (the subquery needs the lots to still
-	// exist), delete lots, and recompute average-cost positions from the ledger.
+	// Apply: clear the flag, delete the junction rows (the subquery needs the
+	// lots to still exist), delete the lots, and recompute average-cost
+	// positions from the ledger. All of it is in the caller's transaction, so
+	// no reader sees a step without the others. RebuildPositions joins it
+	// (runInTx), and reads the cleared flag, so it rebuilds no lots.
 	acct.TrackLots = false
 	if err := s.accountRepo.Update(acct); err != nil {
 		return nil, fmt.Errorf("DisableLots: clear track_lots: %w", err)
