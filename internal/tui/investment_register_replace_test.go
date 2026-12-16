@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -175,7 +174,7 @@ func TestEditFee_ToTransferCash_Refused(t *testing.T) {
 
 // A reconciled Deposit or Withdrawal cannot become a transfer:
 // transfer.Service.ReplaceWithTransfer refuses it. The register says so before
-// it opens the dialog, and the row stays as it was.
+// it asks for the new type, and the row stays as it was.
 func TestEditReconciledRow_ToTransferCash_Refused(t *testing.T) {
 	for _, rowType := range []investment.TransactionType{investment.TransactionTypeDeposit, investment.TransactionTypeWithdrawal} {
 		t.Run(rowType.String(), func(t *testing.T) {
@@ -196,18 +195,11 @@ func TestEditReconciledRow_ToTransferCash_Refused(t *testing.T) {
 				if err := investment.NewRepository(database).UpdateStatus(r.ID, investment.TransactionStatusReconciled); err != nil {
 					t.Fatal(err)
 				}
+				r.Reconcile()
 				return r
 			})
 
-			dispatchType(t, a, investment.TransactionTypeTransferCash)
-
-			if a.transfer.dlg != nil {
-				t.Error("no transfer dialog should open for a reconciled row")
-			}
-			notes := a.statusbar.Notifications()
-			if len(notes) == 0 || !strings.Contains(notes[len(notes)-1].Text, "reconciled") {
-				t.Errorf("notifications = %+v, want one that names the reconciled row", notes)
-			}
+			wantLocked(t, a, row, "reconciled")
 			got, err := svc.InvestmentValuation.GetTransaction(row.ID)
 			if err != nil {
 				t.Fatalf("the row is gone: %v", err)

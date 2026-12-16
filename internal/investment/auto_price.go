@@ -3,6 +3,7 @@ package investment
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/price"
@@ -45,6 +46,16 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 	return nil
 }
 
+// cleanupAutoPriceOf reconciles the price that txn can have created, after a
+// delete removed txn or an edit replaced it. Only a buy or a sell creates one
+// (CreatesAutoPrice), so a change of any other row leaves the prices alone.
+func (s *Service) cleanupAutoPriceOf(txn *Transaction) error {
+	if !txn.SecurityID.Valid || !txn.Type.CreatesAutoPrice() {
+		return nil
+	}
+	return s.cleanupAutoPrice(txn.SecurityID.ID, txn.Date)
+}
+
 // cleanupAutoPrice reconciles the auto-created (source=transaction) price row
 // at (securityID, date) after a price-generating transaction has been moved
 // off that date or deleted. Auto prices are keyed per (security, date) and are
@@ -60,10 +71,11 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 //     price, so the stored daily price always reflects a transaction that
 //     actually exists on that date.
 //
-// Manual, import, and API prices are never touched. It returns every repo
-// error: inside a transaction (a delete), a failed statement discards the
-// whole transaction, so the caller must fail too. An edit runs it after its
-// transaction and can ignore the error.
+// Manual, import, and API prices are never touched, and neither is the price
+// that a spin-off wrote for its new security: no row in the ledger can write
+// that one again. It runs inside the caller's transaction and returns every
+// repo error: a failed statement discards the whole transaction, so the caller
+// must fail too.
 func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	existing, err := s.priceRepo.GetBySecurityAndDate(securityID, date)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound || (err == nil && existing == nil) {
@@ -74,6 +86,10 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	}
 	if existing.Source != price.SourceTransaction {
 		return nil // never disturb a manual / import / api price
+	}
+	fromSpinOff, err := s.spinOffPriced(securityID, date)
+	if err != nil || fromSpinOff {
+		return err
 	}
 
 	// Collect the price-generating transactions still on this date, in creation
@@ -106,4 +122,18 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 		}
 	}
 	return nil
+}
+
+// spinOffPriced reports whether a spin-off dated date created the security.
+// SpinOff writes the price of that day over any other, with the same source as
+// a trade's price.
+func (s *Service) spinOffPriced(securityID types.ID, date types.Date) (bool, error) {
+	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
+	if err != nil {
+		return false, fmt.Errorf("failed to list the corporate actions of the security: %w", err)
+	}
+	return slices.ContainsFunc(actions, func(ca *CorporateAction) bool {
+		return ca.ActionType == ActionTypeSpinOff && ca.TargetSecurityID.Valid &&
+			ca.TargetSecurityID.ID == securityID && ca.ActionDate.Equal(date)
+	}), nil
 }

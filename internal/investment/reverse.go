@@ -340,22 +340,38 @@ func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
 	return nil
 }
 
-// loadAndReverseForEdit fetches the existing transaction, reverses its
-// position/lot effects, and deletes the record. On any failure it leaves the
-// original state intact and returns the error. An average-cost position that a
-// replay can rebuild is not reversed: the edit's create step replays it with
-// the new row, and the edit replays the old row's position if the row moved.
-func (s *Service) loadAndReverseForEdit(oldID types.ID) (*Transaction, error) {
+// loadEditable returns the row that an edit of one row replaces. It refuses a
+// row that such an edit cannot replace: a row of a closed account (it is
+// frozen), a leg of a transfer, an exchange row of a corporate action, and a
+// reconciled row. It writes nothing.
+func (s *Service) loadEditable(oldID types.ID) (*Transaction, error) {
 	old, err := s.repo.GetByID(oldID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load transaction for edit: %w", err)
 	}
-	// Refuse to edit a transaction on a closed account BEFORE the destructive
-	// reverse/delete runs (a closed account is frozen).
 	if err := s.ensureAccountOpen(old.AccountID); err != nil {
 		return nil, err
 	}
 	if err := refuseTransferLeg(old); err != nil {
+		return nil, err
+	}
+	if old.Type == TransactionTypeExchange {
+		return nil, &IsExchangeRowError{ID: old.ID.String()}
+	}
+	if err := refuseReconciled(old); err != nil {
+		return nil, err
+	}
+	return old, nil
+}
+
+// loadAndReverseForEdit loads the row that an edit replaces (loadEditable),
+// reverses its position/lot effects, and deletes the record. On any failure it
+// leaves the original state intact and returns the error. An average-cost
+// position that a replay can rebuild is not reversed: the edit replays it
+// after it wrote the new row.
+func (s *Service) loadAndReverseForEdit(oldID types.ID) (*Transaction, error) {
+	old, err := s.loadEditable(oldID)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.reverseTxnEffects(old); err != nil {
@@ -367,19 +383,13 @@ func (s *Service) loadAndReverseForEdit(oldID types.ID) (*Transaction, error) {
 	return old, nil
 }
 
-// guardEditByOldID blocks an edit when the transaction being replaced lives on
-// a closed account or is a transfer leg, before any destructive delete runs.
-// Used by the cash-type edit methods that delete-then-recreate without going
-// through loadAndReverseForEdit.
-func (s *Service) guardEditByOldID(oldID types.ID) error {
-	old, err := s.repo.GetByID(oldID)
-	if err != nil {
-		return fmt.Errorf("failed to load transaction for closed check: %w", err)
+// refuseReconciled blocks a change or a delete of a reconciled row: a
+// reconciliation matched it to a statement.
+func refuseReconciled(t *Transaction) error {
+	if t.IsReconciled() {
+		return &ReconciledRowError{ID: t.ID.String()}
 	}
-	if err := s.ensureAccountOpen(old.AccountID); err != nil {
-		return err
-	}
-	return refuseTransferLeg(old)
+	return nil
 }
 
 // refuseTransferLeg blocks a single-row edit of a transfer leg. The edit

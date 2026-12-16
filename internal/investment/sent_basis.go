@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -86,7 +87,8 @@ func transferBasis(cps types.Money, shares types.Quantity) types.Money {
 // replayedSentLegs replays the account's ledger for the security and returns
 // its sending legs in ledger order. It returns none for an account that
 // tracks lots, whose legs carry the cost of their lots, and for a position
-// that no replay rebuilds.
+// that no replay rebuilds. When the replay fails at a row, it returns the legs
+// before that row with the error.
 func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, error) {
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
@@ -109,7 +111,7 @@ func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, e
 	if _, err := s.replayPositionWatching(accountID, securityID, txns, splits, func(t *Transaction, avg types.Money) {
 		legs = append(legs, sentLeg{txn: t, cps: types.NewMoneyFromDecimal(avg.Decimal().Round(4))})
 	}); err != nil {
-		return nil, err
+		return legs, err
 	}
 	return legs, nil
 }
@@ -136,7 +138,11 @@ func (s *Service) keepSentBases(pairs [][2]types.ID, change func() error) error 
 		moves:   make(map[types.ID]int),
 	}
 	for _, p := range pairs {
-		if err := run.note(p); err != nil {
+		// A ledger that is short of shares does not stop the change here: the
+		// change can be what repairs it, as a delete of the sell that took too
+		// many. The replays after the change refuse a ledger still short.
+		err := run.note(p)
+		if _, short := errors.AsType[*LedgerShortOfSharesError](err); err != nil && !short {
 			return err
 		}
 	}
@@ -184,11 +190,12 @@ type sentBasisPair struct {
 // carries the basis a replay gives it. The first sight of a leg decides: a
 // leg that did not carry the replay's average then is never moved, also when
 // a later move makes the two agree by chance.
+//
+// A replay that fails gives an error. When the ledger is short of shares
+// (LedgerShortOfSharesError), note still records the legs before the row that
+// is short.
 func (r *sentBasisRun) note(key [2]types.ID) error {
 	legs, err := r.s.replayedSentLegs(key[0], key[1])
-	if err != nil {
-		return fmt.Errorf("failed to replay the share transfers of account %s: %w", key[0], err)
-	}
 	for _, l := range legs {
 		if r.seen[l.txn.ID] {
 			continue
@@ -200,6 +207,9 @@ func (r *sentBasisRun) note(key [2]types.ID) error {
 	}
 	if r.pair(key) == nil {
 		r.pairs = append(r.pairs, &sentBasisPair{key: key, stale: true})
+	}
+	if err != nil {
+		return fmt.Errorf("failed to replay the share transfers of account %s: %w", key[0], err)
 	}
 	return nil
 }

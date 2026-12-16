@@ -300,6 +300,10 @@ func (a *App) startInvestmentRegisterFilter() {
 func (a *App) editInvestmentTransaction() (tea.Model, tea.Cmd) {
 	txn := a.investmentRegister.selectedTransaction()
 	if txn != nil {
+		if notice, refused := lockedRowRefusal("edit", txn); refused {
+			a.statusbar.AddNotification(notice, widget.NotificationAlert)
+			return a, nil
+		}
 		if notice, refused := a.investmentRegister.shareTransferEditRefusal(a.investmentRegisterDeps(), txn); refused {
 			a.statusbar.AddNotification(notice, widget.NotificationAlert)
 			return a, nil
@@ -316,6 +320,10 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 	if txn != nil {
 		if p, ok := a.investmentRegister.data.splitLineParent(txn); ok {
 			a.statusbar.AddNotification(splitLineRefusal("delete", p), widget.NotificationAlert)
+			return a, nil
+		}
+		if notice, refused := lockedRowRefusal("delete", txn); refused {
+			a.statusbar.AddNotification(notice, widget.NotificationAlert)
 			return a, nil
 		}
 		txnID := txn.ID
@@ -395,6 +403,10 @@ func preselectSecurityCombo(d *dialog.Dialog, secIDs []types.ID, secID types.ID)
 func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 	txn := a.investmentRegister.selectedTransaction()
 	if txn == nil {
+		return a, nil
+	}
+	if txn.IsReconciled() {
+		a.statusbar.AddNotification("Cannot change the status of a reconciled transaction", widget.NotificationAlert)
 		return a, nil
 	}
 
@@ -477,6 +489,20 @@ type investmentTransactionDeletedMsg struct{ fileOf }
 
 // investmentTransactionClearedMsg is sent when an investment transaction's status has been toggled.
 type investmentTransactionClearedMsg struct{ fileOf }
+
+// lockedRowRefusal returns the notice for a row that no edit or delete can
+// change: a reconciled row, and a row that a corporate action made. The
+// services refuse both too; checking first keeps the user from a dialog that
+// can only fail on save. verb is "edit" or "delete".
+func lockedRowRefusal(verb string, txn *investment.Transaction) (string, bool) {
+	switch {
+	case txn.IsReconciled():
+		return fmt.Sprintf("Cannot %s a reconciled transaction", verb), true
+	case txn.Type == investment.TransactionTypeExchange:
+		return fmt.Sprintf("A corporate action made this row. Reverse the corporate action to %s it.", verb), true
+	}
+	return "", false
+}
 
 // shareTransferEditRefusal returns the notice for a share-transfer row that
 // this register cannot edit. The edit dialog always sends from the register's

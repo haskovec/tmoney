@@ -196,13 +196,6 @@ func (a *App) dispatchInvestmentTypeSelection(idx int) (tea.Model, tea.Cmd) {
 		case isCashTransferLeg(editTxn):
 			return a, a.transfer.openForEdit(a.transferDeps(), editTxn.ID)
 		case editTxn.Type == investment.TransactionTypeDeposit || editTxn.Type == investment.TransactionTypeWithdrawal:
-			// transfer.Service.ReplaceWithTransfer refuses a reconciled row.
-			// Refuse it here too, before the user fills in a dialog that
-			// can only fail on save.
-			if editTxn.IsReconciled() {
-				a.statusbar.AddNotification("A reconciled row cannot change to a transfer.", widget.NotificationAlert)
-				return a, nil
-			}
 			return a, a.transfer.openToReplace(a.transferDeps(), editTxn)
 		default:
 			a.statusbar.AddNotification("Only a Deposit or a Withdrawal can change to a transfer.", widget.NotificationAlert)

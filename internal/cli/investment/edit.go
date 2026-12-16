@@ -158,19 +158,11 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 	}
 
 	finalStatus := newTxn.Status
-	switch {
-	case opts.statusChanged:
+	if opts.statusChanged {
 		if err := svc.Investment.SetClearedStatus(newTxn.ID, newStatus == investmentdom.TransactionStatusCleared); err != nil {
 			return fmt.Errorf("failed to update transaction status: %w", err)
 		}
 		finalStatus = newStatus
-	case fieldEdit && old.Status == investmentdom.TransactionStatusCleared:
-		// The update recreates the row (new ID, default pending); carry a
-		// cleared status over so the edit doesn't silently unclear the entry.
-		if err := svc.Investment.SetClearedStatus(newTxn.ID, true); err != nil {
-			return fmt.Errorf("transaction updated but restoring cleared status failed: %w", err)
-		}
-		finalStatus = investmentdom.TransactionStatusCleared
 	}
 
 	acct, err := svc.Account.GetByID(old.AccountID)

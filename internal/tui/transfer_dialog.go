@@ -509,6 +509,12 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 		if t.Movement == transfer.MovementShares {
 			return errMsg{err: fmt.Errorf("this is a share transfer; edit it with the Transfer Shares dialog"), fileOf: file}
 		}
+		// The save would refuse the pair, for example because the other
+		// account's side is reconciled. Say so before the user fills in a
+		// dialog. The register checks only the row that it shows.
+		if err := transfer.CheckEditable(t); err != nil {
+			return errMsg{err: err, fileOf: file}
+		}
 
 		data.existing = t
 		data.editLegID = legRowID

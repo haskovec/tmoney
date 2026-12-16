@@ -148,7 +148,7 @@
 
 - [ ] **HIGH-15: Stale `investment_positions` rows on lot-tracking accounts break `security.Service.Hide`, `SharesBySecurity`, and `Split.adjustPositions`**
   - **Files:** `internal/investment/rebuild.go:90-121`, `internal/security/security_service.go:206-214`, `internal/investment/queries.go:101-181`, `internal/investment/corporate_action_split.go:143-151`
-  - **Issue:** `RebuildPositions` populates `investment_positions` even when `TrackLots == true`, but lot sells/transfers/mergers never clear it — leaving phantom shares once all lots are closed.
+  - **Issue:** `RebuildPositions` populates `investment_positions` even when `TrackLots == true`, but lot sells/transfers/mergers, and edits and deletes of lot rows, never clear it — leaving phantom shares once all lots are closed.
 
 - [ ] **HIGH-16: Non-lot `Split` miscalculates a 2nd split and back-dated splits after a sell**
   - **Files:** `internal/investment/corporate_action_split.go:148-173`, `internal/investment/queries.go:202-227`
@@ -157,7 +157,7 @@
 - [ ] **HIGH-17: `reverseSpinOff` inflates untouched lot-tracked positions and deletes non-transaction prices; `Merger`/`SpinOff` lack `source != target` & date-scoping**
   - **Files:** `internal/investment/corporate_action_reversal.go:125-205`, `internal/investment/corporate_action_merger.go:25-28, 132-169`, `internal/investment/corporate_action_spinoff.go:21-28, 84-131`
 
-- [ ] **HIGH-18: Cash `Update*` methods do not verify old transaction type (and edit methods reset `Status` to `pending`)**
+- [x] **HIGH-18: Cash `Update*` methods do not verify old transaction type (and edit methods reset `Status` to `pending`)** *(fixed on `fix/investment-edit-keeps-status`: the nine edits of one row share one body, `EditService.replaceRow`. It reverses the old row by the old row's own type, so the TUI's type selector can turn a buy into a dividend or a deposit and the shares, the lot and the seeded price go with the buy; a change that a later sell cannot support is refused. An exchange row (`IsExchangeRowError`) and a reconciled row (`ReconciledRowError`) are refused, also in `UpdateTransferShares`; a delete and a status change refuse a reconciled row too. The TUI refuses these rows before a dialog opens, and a cash transfer whose other side is reconciled or in a closed account (`transfer.CheckEditable`). An edited row keeps its status and, with the date, its `CreatedAt`; a row moved to another account starts pending there; each leg of a share transfer keeps its own status. The old (account, security) pair heals before the edit too. The price cleanup runs in the edit's transaction, only for a buy or a sell, and never takes the price that a spin-off wrote for its new security: an edit or a delete of a trade on the spin-off date deleted it. The same PR fixes a defect of HIGH-46: the replay before a change refused the delete or the edit that repairs a ledger short of shares. `TestEdit_Property` edits rows to random types)*
   - **Files:** `internal/investment/edit.go:65-404`
   - **Issue:** Passing a `buy`/`sell`/`exchange` ID to `UpdateDividend`/`UpdateDeposit`/etc. deletes the row without reversing lots/positions. Also `healInOwnTx` only heals the *new* `(accountID, securityID)` when account/security changes, and every `Update*` resets cleared status to `pending`.
 
@@ -265,6 +265,10 @@
   - **Files:** `internal/investment/transfer_shares.go:126-156`, `internal/investment/trades.go:206-230`, `internal/investment/rebuild.go:308-314`
   - **Issue:** A share transfer from an account that does not track lots stores its cost basis on both legs when it is written: the replayed average at its place × shares. A buy or reinvest written later, with a date before the transfer, changes that average, and the replay of the source account then removes the shares at the new average. Nothing updates the legs or the destination, so the two accounts no longer hold the basis that was paid. Probe: 40 @ 75 on Jan 2, 15 sent on Jun 3, then 10 @ 100 back-dated to Mar 1 gives source 35 @ 80 and destination 15 @ 75: $3,925 of basis for $4,000 paid. Since HIGH-14, a buy on the transfer's own date written after it has the same effect. An edit of the transfer that keeps its date writes the correct basis again.
   - **Fix direction:** when a replay changes the average at a sending leg, write the new basis to both legs and update the destination: replay an average-cost destination (and its own sending legs, in a chain), or change the cost of the lot the transfer opened, and of its junctions, in a lot-tracked one. A destination that a replay cannot rebuild (merger or spin-off) needs a rule of its own.
+
+- [ ] **HIGH-47: The price from a trade ignores the splits dated after the trade** *(found while fixing HIGH-18)*
+  - **Files:** `internal/investment/auto_price.go` (`autoCreatePrice`, `cleanupAutoPrice`), `internal/investment/corporate_action_split.go` (`adjustPrices`)
+  - **Issue:** `Split` divides each stored price on or before its date by the ratio, but a trade dated before the split writes its own price per share with no adjustment. After a 2:1 split, the stored price of a buy at $100 is $50; an edit of the memo of that buy puts it back to $100, and a new buy dated before the split also stores $100. The value of the holding on that date, and the price chart, are then wrong by the ratio. Verified by probe. The fix must multiply the trade price by the ratio of each split dated on or after the trade that ran before the write, and the re-point to a surviving trade needs the same.
 
 ---
 

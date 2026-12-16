@@ -141,6 +141,30 @@ func (e *IsShareTransferLegError) Error() string {
 	)
 }
 
+// IsExchangeRowError is returned when an edit or a delete is given an exchange
+// row. A merger or a spin-off wrote it together with the lots and positions it
+// changed, so only the reversal of that corporate action can remove it.
+type IsExchangeRowError struct {
+	ID string
+}
+
+func (e *IsExchangeRowError) Error() string {
+	return fmt.Sprintf(
+		"investment transaction %s is a corporate-action exchange transaction, which cannot be edited or deleted directly; reverse the corporate action from the Corporate Action History view instead",
+		e.ID,
+	)
+}
+
+// ReconciledRowError is returned when an edit, a delete or a status change is
+// given a reconciled row.
+type ReconciledRowError struct {
+	ID string
+}
+
+func (e *ReconciledRowError) Error() string {
+	return fmt.Sprintf("investment transaction %s is reconciled and cannot be changed or deleted", e.ID)
+}
+
 // ShareTransferDestinationLegError is returned when a share-transfer edit is
 // started from the receiving leg. The edit rewrites the pair from its source
 // side; started from the destination it would move the shares back the other

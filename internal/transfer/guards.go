@@ -252,16 +252,18 @@ func checkOpen(accts ...*account.Account) error {
 	return nil
 }
 
+// CheckEditable returns the error that Update would give for t as it is, or
+// nil. A caller that shows a form first asks it, so the user does not fill in
+// a form that can only fail on save. Update makes the same checks again, in
+// its transaction.
+func CheckEditable(t *Transfer) error { return checkMutable(t) }
+
 // checkMutable reports whether an existing transfer may be edited, voided or
 // deleted. The checks run in a fixed order: split line, share transfer, a
 // reconciled leg, a closed account on either side, then a void leg.
 //
-// Every rule but the last is enforced for bank↔bank today and for nothing else:
-// transaction.Service.checkTransferEditable covers the regular pair, while
-// internal/investment has no reconciled guard at all (grep IsReconciled in
-// investment_service.go returns one hit, inside FindTransferCashCounterpart), so
-// the TUI can currently edit and delete reconciled investment transfers with no
-// complaint.
+// internal/investment owns the rows that are not cash-transfer legs. Its
+// writes have their own checks (investment.ReconciledRowError).
 //
 // Both legs are inspected, so a HALF-reconciled pair is refused — which is the
 // case that matters, since reconciliation reconciles one leg at a time and never
