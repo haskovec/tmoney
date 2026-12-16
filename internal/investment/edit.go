@@ -85,15 +85,17 @@ func (s *EditService) UpdateBuy(
 	}
 	var old, newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
-		var err error
-		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-			return err
-		}
-		newTxn, err = b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, editPlace(old, date))
-		if err != nil {
-			return err
-		}
-		return b.resyncMovedFrom(old, accountID, securityID)
+		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
+			var err error
+			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
+				return err
+			}
+			newTxn, err = b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, editPlace(old, date))
+			if err != nil {
+				return err
+			}
+			return b.resyncMovedFrom(old, accountID, securityID)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -125,15 +127,17 @@ func (s *EditService) UpdateSell(
 	}
 	var old, newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
-		var err error
-		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-			return err
-		}
-		newTxn, err = b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
-		if err != nil {
-			return err
-		}
-		return b.resyncMovedFrom(old, accountID, securityID)
+		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
+			var err error
+			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
+				return err
+			}
+			newTxn, err = b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
+			if err != nil {
+				return err
+			}
+			return b.resyncMovedFrom(old, accountID, securityID)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -170,15 +174,17 @@ func (s *EditService) UpdateFeeLiquidation(
 	}
 	var old, newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
-		var err error
-		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-			return err
-		}
-		newTxn, err = b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
-		if err != nil {
-			return err
-		}
-		return b.resyncMovedFrom(old, accountID, securityID)
+		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
+			var err error
+			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
+				return err
+			}
+			newTxn, err = b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
+			if err != nil {
+				return err
+			}
+			return b.resyncMovedFrom(old, accountID, securityID)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -205,15 +211,17 @@ func (s *EditService) UpdateReinvestDividend(
 	}
 	var old, newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
-		var err error
-		if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-			return err
-		}
-		newTxn, err = b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, editPlace(old, date))
-		if err != nil {
-			return err
-		}
-		return b.resyncMovedFrom(old, accountID, securityID)
+		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
+			var err error
+			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
+				return err
+			}
+			newTxn, err = b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, editPlace(old, date))
+			if err != nil {
+				return err
+			}
+			return b.resyncMovedFrom(old, accountID, securityID)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -416,29 +424,36 @@ func (s *EditService) UpdateTransferShares(
 	// transaction — the edit fully lands or the original pair is left intact.
 	var result *ShareTransferResult
 	if err := s.core.runInTx(func(b *Service) error {
-		if err := b.reverseTxnEffects(srcOld); err != nil {
-			return err
-		}
-		if err := b.reverseTxnEffects(dstOld); err != nil {
-			return err
-		}
-		if err := b.repo.Delete(dstOld.ID); err != nil {
-			return fmt.Errorf("failed to delete destination transfer for edit: %w", err)
-		}
-		if err := b.repo.Delete(oldSourceTxnID); err != nil {
-			return fmt.Errorf("failed to delete source transfer for edit: %w", err)
-		}
-		var terr error
-		result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt)
-		if terr != nil {
-			return terr
-		}
-		// TransferShares replays the new pairs; an edit that moves the
-		// transfer to another account or security leaves the old pairs too.
-		return b.resyncAverageCostPositions(
-			[2]types.ID{srcOld.AccountID, oldSecurityID},
-			[2]types.ID{dstOld.AccountID, oldSecurityID},
-		)
+		return b.keepSentBases([][2]types.ID{
+			{srcOld.AccountID, oldSecurityID},
+			{dstOld.AccountID, oldSecurityID},
+			{sourceAccountID, securityID},
+			{destAccountID, securityID},
+		}, func() error {
+			if err := b.reverseTxnEffects(srcOld); err != nil {
+				return err
+			}
+			if err := b.reverseTxnEffects(dstOld); err != nil {
+				return err
+			}
+			if err := b.repo.Delete(dstOld.ID); err != nil {
+				return fmt.Errorf("failed to delete destination transfer for edit: %w", err)
+			}
+			if err := b.repo.Delete(oldSourceTxnID); err != nil {
+				return fmt.Errorf("failed to delete source transfer for edit: %w", err)
+			}
+			var terr error
+			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt)
+			if terr != nil {
+				return terr
+			}
+			// TransferShares replays the new pairs; an edit that moves the
+			// transfer to another account or security leaves the old pairs too.
+			return b.resyncAverageCostPositions(
+				[2]types.ID{srcOld.AccountID, oldSecurityID},
+				[2]types.ID{dstOld.AccountID, oldSecurityID},
+			)
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -457,6 +472,18 @@ func editPlace(old *Transaction, date types.Date) types.Timestamp {
 		return old.CreatedAt
 	}
 	return types.Now()
+}
+
+// editPairs returns the (account, security) pairs whose share rows an edit of
+// the row oldID changes: the row's own pair and the one it is edited to. A
+// row that cannot be read gives only the new pair; loadAndReverseForEdit then
+// refuses the edit.
+func (s *Service) editPairs(oldID, accountID, securityID types.ID) [][2]types.ID {
+	pairs := [][2]types.ID{{accountID, securityID}}
+	if old, err := s.repo.GetByID(oldID); err == nil && old.SecurityID.Valid {
+		pairs = append(pairs, [2]types.ID{old.AccountID, old.SecurityID.ID})
+	}
+	return pairs
 }
 
 // resyncMovedFrom replays the old row's average-cost position when an edit

@@ -28,6 +28,11 @@ type Service struct {
 	corporateActionRepo *CorporateActionRepository
 	db                  *db.DB
 	tx                  db.Queryer // nil outside a transaction
+
+	// keepingSentBases is true on a bound service while keepSentBases runs a
+	// change, so that a change it calls does not snapshot the bases again
+	// half way through.
+	keepingSentBases bool
 }
 
 // NewService creates a new Service. Every argument is required, and NewService
@@ -72,6 +77,7 @@ func NewService(
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
+	c.keepingSentBases = false
 	c.repo = s.repo.WithTx(tx)
 	c.accountRepo = s.accountRepo.WithTx(tx)
 	c.positionRepo = s.positionRepo.WithTx(tx)

@@ -75,71 +75,104 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 	// no-op. The reversal, the counterpart cascade, the row delete and the
 	// replay commit atomically.
 	return s.runInTx(func(b *Service) error {
-		if err := b.reverseTxnEffects(txn); err != nil {
-			return fmt.Errorf("failed to reverse transaction effects before delete: %w", err)
+		pairs, err := b.deletePairs(txn)
+		if err != nil {
+			return err
 		}
-		// The (account, security) pairs whose shares this delete changes.
-		var pairs [][2]types.ID
-		if txn.Type.RequiresShares() && txn.SecurityID.Valid {
-			pairs = append(pairs, [2]types.ID{txn.AccountID, txn.SecurityID.ID})
-		}
+		return b.keepSentBases(pairs, func() error { return b.deleteInTx(id, txn) })
+	})
+}
 
-		if txn.TransferID.Valid {
-			switch txn.Type {
-			case TransactionTypeTransferShares:
-				// The counterpart lives in the other investment account. Find it
-				// by transfer_id rather than by listing the account the row
-				// names: a row whose transfer_account_id is missing or wrong
-				// would otherwise delete alone and strand the other leg's shares.
-				// A leg with no counterpart still deletes, so a broken pair can
-				// be cleaned up.
-				others, lerr := b.repo.ListByTransferID(txn.TransferID.ID)
-				if lerr != nil {
-					return fmt.Errorf("failed to list share-transfer legs: %w", lerr)
-				}
-				for _, o := range others {
-					if o.ID != txn.ID {
-						// The freeze check above read the account this row
-						// names, which is the pointer this lookup no longer
-						// trusts. Check the leg's own account; an error rolls
-						// back the reversal of this leg with the rest.
-						if err := b.ensureAccountOpen(o.AccountID); err != nil {
-							return err
-						}
-						// Reverse the counterpart's share effect (restore source
-						// lots / remove the dest lot) before its row + junctions are
-						// cascaded away.
-						if err := b.reverseTxnEffects(o); err != nil {
-							return fmt.Errorf("failed to reverse paired share-transfer effects: %w", err)
-						}
-						if err := b.repo.Delete(o.ID); err != nil {
-							return fmt.Errorf("failed to delete paired share-transfer row: %w", err)
-						}
-						if o.SecurityID.Valid {
-							pairs = append(pairs, [2]types.ID{o.AccountID, o.SecurityID.ID})
-						}
+// deletePairs returns the (account, security) pairs whose share rows a delete
+// of txn changes: its own, and for a share transfer the pair of each other
+// leg. A delete moves the averages after the row, and with them the basis of
+// later share transfers (keepSentBases).
+func (s *Service) deletePairs(txn *Transaction) ([][2]types.ID, error) {
+	if !txn.Type.RequiresShares() || !txn.SecurityID.Valid {
+		return nil, nil
+	}
+	pairs := [][2]types.ID{{txn.AccountID, txn.SecurityID.ID}}
+	if txn.TransferID.Valid && txn.Type == TransactionTypeTransferShares {
+		legs, err := s.repo.ListByTransferID(txn.TransferID.ID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list share-transfer legs: %w", err)
+		}
+		for _, o := range legs {
+			if o.SecurityID.Valid {
+				pairs = append(pairs, [2]types.ID{o.AccountID, o.SecurityID.ID})
+			}
+		}
+	}
+	return pairs, nil
+}
+
+// deleteInTx is the body of DeleteTransaction on the service bound to its
+// transaction.
+func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
+	if err := s.reverseTxnEffects(txn); err != nil {
+		return fmt.Errorf("failed to reverse transaction effects before delete: %w", err)
+	}
+	// The (account, security) pairs whose shares this delete changes.
+	var pairs [][2]types.ID
+	if txn.Type.RequiresShares() && txn.SecurityID.Valid {
+		pairs = append(pairs, [2]types.ID{txn.AccountID, txn.SecurityID.ID})
+	}
+
+	if txn.TransferID.Valid {
+		switch txn.Type {
+		case TransactionTypeTransferShares:
+			// The counterpart lives in the other investment account. Find it
+			// by transfer_id rather than by listing the account the row
+			// names: a row whose transfer_account_id is missing or wrong
+			// would otherwise delete alone and strand the other leg's shares.
+			// A leg with no counterpart still deletes, so a broken pair can
+			// be cleaned up.
+			others, lerr := s.repo.ListByTransferID(txn.TransferID.ID)
+			if lerr != nil {
+				return fmt.Errorf("failed to list share-transfer legs: %w", lerr)
+			}
+			for _, o := range others {
+				if o.ID != txn.ID {
+					// The freeze check above read the account this row
+					// names, which is the pointer this lookup no longer
+					// trusts. Check the leg's own account; an error rolls
+					// back the reversal of this leg with the rest.
+					if err := s.ensureAccountOpen(o.AccountID); err != nil {
+						return err
+					}
+					// Reverse the counterpart's share effect (restore source
+					// lots / remove the dest lot) before its row + junctions are
+					// cascaded away.
+					if err := s.reverseTxnEffects(o); err != nil {
+						return fmt.Errorf("failed to reverse paired share-transfer effects: %w", err)
+					}
+					if err := s.repo.Delete(o.ID); err != nil {
+						return fmt.Errorf("failed to delete paired share-transfer row: %w", err)
+					}
+					if o.SecurityID.Valid {
+						pairs = append(pairs, [2]types.ID{o.AccountID, o.SecurityID.ID})
 					}
 				}
 			}
 		}
+	}
 
-		if err := b.repo.Delete(id); err != nil {
-			return fmt.Errorf("failed to delete investment transaction: %w", err)
+	if err := s.repo.Delete(id); err != nil {
+		return fmt.Errorf("failed to delete investment transaction: %w", err)
+	}
+	// The reversal above left each average-cost position that a replay can
+	// rebuild alone: replay them without the deleted rows. A later row
+	// that needed the deleted shares refuses the delete.
+	if err := s.resyncAverageCostPositions(pairs...); err != nil {
+		return fmt.Errorf("failed to replay positions after delete: %w", err)
+	}
+	// Reconcile the auto-price this transaction may have seeded: drop it if
+	// the delete orphaned it, or re-point it to a surviving same-day
+	// transaction.
+	if txn.SecurityID.Valid && txn.Type.CreatesAutoPrice() {
+		if err := s.cleanupAutoPrice(txn.SecurityID.ID, txn.Date); err != nil {
+			return err
 		}
-		// The reversal above left each average-cost position that a replay can
-		// rebuild alone: replay them without the deleted rows. A later row
-		// that needed the deleted shares refuses the delete.
-		if err := b.resyncAverageCostPositions(pairs...); err != nil {
-			return fmt.Errorf("failed to replay positions after delete: %w", err)
-		}
-		// Reconcile the auto-price this transaction may have seeded: drop it if
-		// the delete orphaned it, or re-point it to a surviving same-day
-		// transaction.
-		if txn.SecurityID.Valid && txn.Type.CreatesAutoPrice() {
-			if err := b.cleanupAutoPrice(txn.SecurityID.ID, txn.Date); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }

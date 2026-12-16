@@ -176,6 +176,27 @@ func (r *LotRepository) UpdateSharesAndClosed(id types.ID, shares types.Quantity
 	return nil
 }
 
+// UpdateCostPerShare updates only the cost_per_share of a lot. The lot that a
+// share transfer opened gets the new cost when the transfer's basis moves
+// (HIGH-46).
+func (r *LotRepository) UpdateCostPerShare(id types.ID, cost types.Money) error {
+	res, err := r.q().Exec(
+		`UPDATE investment_lots SET cost_per_share = ?, updated_at = ? WHERE id = CAST(? AS UUID)`,
+		cost.String(), types.Now().Time(), id.String(),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update lot cost: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if n == 0 {
+		return &dberrors.NotFoundError{Entity: "lot", ID: id.String()}
+	}
+	return nil
+}
+
 // GetBySourceTransaction retrieves the lot (if any) created by the given source transaction.
 // Returns NotFoundError when no lot references the transaction. Use it only for
 // a transaction that creates one lot; a share transfer's destination leg can

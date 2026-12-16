@@ -196,106 +196,111 @@ func (s *Service) transferShares(
 	}
 
 	// Persist both transactions and the lot/position changes on each side
-	// atomically — either the whole transfer lands or none of it does.
+	// atomically — either the whole transfer lands or none of it does. A
+	// back-dated transfer moves the averages after it on both sides, and with
+	// them the basis of later share transfers from either account
+	// (keepSentBases).
 	if err := s.runInTx(func(b *Service) error {
-		if err := b.repo.Create(srcTxn); err != nil {
-			return fmt.Errorf("failed to create source transfer transaction: %w", err)
-		}
-
-		if err := b.repo.Create(dstTxn); err != nil {
-			return fmt.Errorf("failed to create destination transfer transaction: %w", err)
-		}
-
-		// Update source side
-		if srcAcct.TrackLots {
-			// Reduce source lots and create junction records
-			for i, alloc := range lotAllocations {
-				lot := srcLots[i]
-				if err := lot.Reduce(alloc.Shares); err != nil {
-					return fmt.Errorf("failed to reduce lot: %w", err)
-				}
-				if err := b.lotRepo.Update(lot); err != nil {
-					return fmt.Errorf("failed to update lot: %w", err)
-				}
-
-				tl := NewTransactionLot(srcTxn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
-				if err := b.transactionLotRepo.Create(&tl); err != nil {
-					return fmt.Errorf("failed to create transaction lot: %w", err)
-				}
-			}
-		} else if !srcReplayed {
-			// Non-lot-tracking source no replay can rebuild: reduce the stored
-			// position in steps.
-			srcPos, err := b.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
-			if err != nil {
-				return fmt.Errorf("failed to get source position: %w", err)
+		return b.keepSentBases([][2]types.ID{{sourceAccountID, securityID}, {destAccountID, securityID}}, func() error {
+			if err := b.repo.Create(srcTxn); err != nil {
+				return fmt.Errorf("failed to create source transfer transaction: %w", err)
 			}
 
-			if err := srcPos.RemoveShares(shares); err != nil {
-				return fmt.Errorf("failed to reduce source position: %w", err)
+			if err := b.repo.Create(dstTxn); err != nil {
+				return fmt.Errorf("failed to create destination transfer transaction: %w", err)
 			}
 
-			if srcPos.Shares.IsZero() {
-				if err := b.positionRepo.Delete(sourceAccountID, securityID); err != nil {
-					return fmt.Errorf("failed to delete zero source position: %w", err)
+			// Update source side
+			if srcAcct.TrackLots {
+				// Reduce source lots and create junction records
+				for i, alloc := range lotAllocations {
+					lot := srcLots[i]
+					if err := lot.Reduce(alloc.Shares); err != nil {
+						return fmt.Errorf("failed to reduce lot: %w", err)
+					}
+					if err := b.lotRepo.Update(lot); err != nil {
+						return fmt.Errorf("failed to update lot: %w", err)
+					}
+
+					tl := NewTransactionLot(srcTxn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
+					if err := b.transactionLotRepo.Create(&tl); err != nil {
+						return fmt.Errorf("failed to create transaction lot: %w", err)
+					}
 				}
-			} else {
-				if err := b.positionRepo.CreateOrUpdate(srcPos); err != nil {
-					return fmt.Errorf("failed to save source position: %w", err)
+			} else if !srcReplayed {
+				// Non-lot-tracking source no replay can rebuild: reduce the stored
+				// position in steps.
+				srcPos, err := b.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
+				if err != nil {
+					return fmt.Errorf("failed to get source position: %w", err)
+				}
+
+				if err := srcPos.RemoveShares(shares); err != nil {
+					return fmt.Errorf("failed to reduce source position: %w", err)
+				}
+
+				if srcPos.Shares.IsZero() {
+					if err := b.positionRepo.Delete(sourceAccountID, securityID); err != nil {
+						return fmt.Errorf("failed to delete zero source position: %w", err)
+					}
+				} else {
+					if err := b.positionRepo.CreateOrUpdate(srcPos); err != nil {
+						return fmt.Errorf("failed to save source position: %w", err)
+					}
 				}
 			}
-		}
 
-		// Update destination side
-		switch {
-		case dstAcct.TrackLots && srcAcct.TrackLots:
-			// Create new lots in destination preserving original purchase_date and cost_per_share
-			for i, alloc := range lotAllocations {
-				srcLot := srcLots[i]
-				newLot := NewLot(destAccountID, securityID, alloc.Shares, srcLot.CostPerShare, srcLot.PurchaseDate, dstTxn.ID)
+			// Update destination side
+			switch {
+			case dstAcct.TrackLots && srcAcct.TrackLots:
+				// Create new lots in destination preserving original purchase_date and cost_per_share
+				for i, alloc := range lotAllocations {
+					srcLot := srcLots[i]
+					newLot := NewLot(destAccountID, securityID, alloc.Shares, srcLot.CostPerShare, srcLot.PurchaseDate, dstTxn.ID)
+					if err := b.lotRepo.Create(&newLot); err != nil {
+						return fmt.Errorf("failed to create destination lot: %w", err)
+					}
+				}
+			case dstAcct.TrackLots:
+				// A non-lot source keeps no per-lot purchase dates, so open one lot
+				// at its average cost, dated the transfer: the same lot an
+				// enable-lots backfill builds from this transfer-in row.
+				newLot := NewLot(destAccountID, securityID, shares, costPerShare, date, dstTxn.ID)
 				if err := b.lotRepo.Create(&newLot); err != nil {
 					return fmt.Errorf("failed to create destination lot: %w", err)
 				}
-			}
-		case dstAcct.TrackLots:
-			// A non-lot source keeps no per-lot purchase dates, so open one lot
-			// at its average cost, dated the transfer: the same lot an
-			// enable-lots backfill builds from this transfer-in row.
-			newLot := NewLot(destAccountID, securityID, shares, costPerShare, date, dstTxn.ID)
-			if err := b.lotRepo.Create(&newLot); err != nil {
-				return fmt.Errorf("failed to create destination lot: %w", err)
-			}
-		case !dstReplayed:
-			// Non-lot-tracking destination no replay can rebuild: update the
-			// stored position in steps.
-			dstPos, err := b.positionRepo.GetByAccountAndSecurity(destAccountID, securityID)
-			if err != nil {
-				return fmt.Errorf("failed to get destination position: %w", err)
+			case !dstReplayed:
+				// Non-lot-tracking destination no replay can rebuild: update the
+				// stored position in steps.
+				dstPos, err := b.positionRepo.GetByAccountAndSecurity(destAccountID, securityID)
+				if err != nil {
+					return fmt.Errorf("failed to get destination position: %w", err)
+				}
+
+				if srcAcct.TrackLots {
+					// Cost per share is the weighted average from lot allocations
+					reciprocal := alpacadecimal.NewFromInt(1).Div(shares.Decimal())
+					costPerShare = totalCostBasis.Mul(reciprocal)
+				}
+
+				if err := dstPos.AddShares(shares, costPerShare); err != nil {
+					return fmt.Errorf("failed to update destination position: %w", err)
+				}
+
+				if err := b.positionRepo.CreateOrUpdate(dstPos); err != nil {
+					return fmt.Errorf("failed to save destination position: %w", err)
+				}
 			}
 
-			if srcAcct.TrackLots {
-				// Cost per share is the weighted average from lot allocations
-				reciprocal := alpacadecimal.NewFromInt(1).Div(shares.Decimal())
-				costPerShare = totalCostBasis.Mul(reciprocal)
-			}
-
-			if err := dstPos.AddShares(shares, costPerShare); err != nil {
-				return fmt.Errorf("failed to update destination position: %w", err)
-			}
-
-			if err := b.positionRepo.CreateOrUpdate(dstPos); err != nil {
-				return fmt.Errorf("failed to save destination position: %w", err)
-			}
-		}
-
-		// An average-cost position depends on the order of the rows, and a
-		// back-dated transfer lands before later ones: replay each average-cost
-		// side. Steps on the stored position would also work in the wrong
-		// share units across a split dated after the transfer.
-		return b.resyncAverageCostPositions(
-			[2]types.ID{sourceAccountID, securityID},
-			[2]types.ID{destAccountID, securityID},
-		)
+			// An average-cost position depends on the order of the rows, and a
+			// back-dated transfer lands before later ones: replay each average-cost
+			// side. Steps on the stored position would also work in the wrong
+			// share units across a split dated after the transfer.
+			return b.resyncAverageCostPositions(
+				[2]types.ID{sourceAccountID, securityID},
+				[2]types.ID{destAccountID, securityID},
+			)
+		})
 	}); err != nil {
 		return nil, err
 	}

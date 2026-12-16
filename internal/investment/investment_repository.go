@@ -348,6 +348,28 @@ func (r *Repository) UpdateStatus(id types.ID, status TransactionStatus) error {
 	return nil
 }
 
+// UpdateTotalAmount updates only the total_amount column of an investment
+// transaction. A share transfer whose cost basis moves gets its new basis on
+// both legs this way (HIGH-46): like UpdateStatus, the write set is one
+// unindexed column, and junction rows can reference the row.
+func (r *Repository) UpdateTotalAmount(id types.ID, amount types.Money) error {
+	result, err := r.q().Exec(`
+		UPDATE investment_transactions SET total_amount = ?, updated_at = ?
+		WHERE id = CAST(? AS UUID)
+	`, amount.String(), types.Now().Time(), id.String())
+	if err != nil {
+		return fmt.Errorf("failed to update investment transaction total: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return &dberrors.NotFoundError{Entity: "investment_transaction", ID: id.String()}
+	}
+	return nil
+}
+
 // Delete removes an investment transaction from the database.
 // Must manually delete from investment_transaction_lots first (DuckDB does not support ON DELETE CASCADE).
 func (r *Repository) Delete(id types.ID) error {

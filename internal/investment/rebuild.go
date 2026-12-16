@@ -374,6 +374,13 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, c
 // replayPosition reconstructs an aggregate (account, security) position from
 // transactions in ledger order (sortLedger). Used by RebuildPositions.
 func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transaction, splits []splitEvent) (*Position, error) {
+	return s.replayPositionWatching(accountID, securityID, txns, splits, nil)
+}
+
+// replayPositionWatching is replayPosition that also calls sent, when it is
+// not nil, with each sending leg of a share transfer and the average cost per
+// share the leg takes the shares out at.
+func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []*Transaction, splits []splitEvent, sent func(t *Transaction, avg types.Money)) (*Position, error) {
 	pos := NewPosition(accountID, securityID)
 	si := 0
 	for _, t := range txns {
@@ -404,6 +411,9 @@ func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transac
 				// outgoing transfer (shares leaving)
 				if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
 					return nil, shortOfShares(t, pos.Shares)
+				}
+				if sent != nil {
+					sent(t, pos.AverageCostPerShare)
 				}
 				if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 					return nil, fmt.Errorf("replayPosition TransferShares %s: %w", t.ID, err)
