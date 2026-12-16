@@ -25,8 +25,7 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 		return nil, fmt.Errorf("invalid split parameters: %s", errs.Error())
 	}
 
-	ratio := alpacadecimal.NewFromFloat(params.Ratio())
-	inverseRatio := alpacadecimal.NewFromFloat(1.0 / params.Ratio())
+	ratio, inverseRatio := params.multipliers()
 
 	// Create audit record
 	actionType := ActionTypeSplit
@@ -254,8 +253,7 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 		return nil, fmt.Errorf("cannot split lot %s: security has no recorded split; a per-lot split is only durable alongside one — record it with `investment split` first, or enter the lot already split-adjusted", lotID)
 	}
 
-	ratio := alpacadecimal.NewFromFloat(params.Ratio())
-	inverseRatio := alpacadecimal.NewFromFloat(1.0 / params.Ratio())
+	ratio, inverseRatio := params.multipliers()
 	lot.Shares = lot.Shares.Mul(ratio)
 	lot.OriginalShares = lot.OriginalShares.Mul(ratio)
 	lot.CostPerShare = lot.CostPerShare.Mul(inverseRatio)

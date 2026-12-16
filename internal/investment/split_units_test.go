@@ -1,0 +1,531 @@
+package investment
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"github.com/haskovec/tmoney/internal/dberrors"
+	"github.com/haskovec/tmoney/internal/price"
+	"github.com/haskovec/tmoney/internal/types"
+)
+
+// HIGH-47: a split divides the stored prices and the lots once, when it runs.
+// A trade written after it for a date before it stored its price undivided,
+// and an edit of such a row opened its lot again without the split.
+
+func runSplit(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date, n, d int) {
+	t.Helper()
+	if _, err := env.caSvc.Split(sec, date, SplitParams{Numerator: n, Denominator: d}); err != nil {
+		t.Fatalf("Split(%d:%d on %s) error = %v", n, d, date, err)
+	}
+}
+
+// storedPrice returns the stored price on a date, or "none".
+func storedPrice(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date) string {
+	t.Helper()
+	p, err := env.priceRepo.GetBySecurityAndDate(sec, date)
+	if _, missing := errors.AsType[*dberrors.NotFoundError](err); missing {
+		return "none"
+	}
+	if err != nil {
+		t.Fatalf("GetBySecurityAndDate() error = %v", err)
+	}
+	return p.Price.Decimal().StringFixed(4)
+}
+
+func assertStoredPrice(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date, want string) {
+	t.Helper()
+	if got := storedPrice(t, env, sec, date); got != want {
+		t.Errorf("stored price on %s = %s, want %s", date, got, want)
+	}
+}
+
+// lotOf describes the one lot that a row opened.
+func lotOf(t *testing.T, env *testCAServiceEnv, row *Transaction) string {
+	t.Helper()
+	lots, err := env.lotRepo.ListBySourceTransaction(row.ID)
+	if err != nil {
+		t.Fatalf("ListBySourceTransaction() error = %v", err)
+	}
+	if len(lots) != 1 {
+		return fmt.Sprintf("%d lots", len(lots))
+	}
+	l := lots[0]
+	return fmt.Sprintf("%s of %s @ %s", l.Shares, l.OriginalShares, l.CostPerShare.Decimal().StringFixed(4))
+}
+
+func assertLotOf(t *testing.T, env *testCAServiceEnv, row *Transaction, want string) {
+	t.Helper()
+	if got := lotOf(t, env, row); got != want {
+		t.Errorf("lot = %s, want %s", got, want)
+	}
+}
+
+func enterBuy(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares, price string) *Transaction {
+	t.Helper()
+	p := bm(price)
+	txn, err := env.invSvc.Buy(acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "")
+	if err != nil {
+		t.Fatalf("Buy(%s @ %s on %s) error = %v", shares, price, date, err)
+	}
+	return txn
+}
+
+func editBuy(t *testing.T, env *testCAServiceEnv, old *Transaction, acct, sec types.ID, date types.Date, shares, price string) *Transaction {
+	t.Helper()
+	p := bm(price)
+	txn, err := env.editSvc.UpdateBuy(old.ID, acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "edited")
+	if err != nil {
+		t.Fatalf("UpdateBuy(%s @ %s on %s) error = %v", shares, price, date, err)
+	}
+	return txn
+}
+
+// A trade written after a split stores its price in the units of today when
+// it is dated on or before the split.
+func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
+	split := day(time.June, 3)
+	for _, tc := range []struct {
+		name     string
+		n, d     int
+		date     types.Date
+		price    string
+		want     string
+		wantSell string // a sell the day after date, at the same price
+	}{
+		{"before 2:1", 2, 1, day(time.March, 1), "100", "50.0000", "50.0000"},
+		{"on the day before", 2, 1, day(time.June, 2), "100", "50.0000", "50.0000"},
+		{"on the split date", 2, 1, split, "100", "50.0000", "100.0000"},
+		{"after", 2, 1, day(time.June, 4), "50", "50.0000", "50.0000"},
+		{"reverse 1:10", 1, 10, day(time.March, 1), "1.25", "12.5000", "12.5000"},
+		{"3:1 rounds", 3, 1, day(time.March, 1), "100", "33.3333", "33.3333"},
+		{"rounds to $0 before the split, as the column does", 1, 10, day(time.March, 1), "0.00004", "none", "none"},
+		{"rounds to $0 after the split", 10, 1, day(time.March, 1), "0.0004", "none", "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := createCATestEnv(t)
+			acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
+			sec := createSec(t, env.secRepo, "ACME").ID
+			enterBuy(t, env, acct, sec, day(time.January, 2), "1000", "10")
+			runSplit(t, env, sec, split, tc.n, tc.d)
+
+			p := bm(tc.price)
+			if p.Decimal().Round(4).Sign() > 0 { // a buy below that is refused
+				enterBuy(t, env, acct, sec, tc.date, "1", tc.price)
+				assertStoredPrice(t, env, sec, tc.date, tc.want)
+			}
+			next := types.Date(tc.date.Time().AddDate(0, 0, 1))
+			if _, err := env.invSvc.Sell(acct, sec, next, bq("1"), nil, &p, types.ZeroMoney, "", nil); err != nil {
+				t.Fatalf("Sell() error = %v", err)
+			}
+			assertStoredPrice(t, env, sec, next, tc.wantSell)
+		})
+	}
+}
+
+// Each split counts from its own date, and a split that ran later but is dated
+// before the trade does not count.
+func TestAutoPrice_SeveralSplits(t *testing.T) {
+	env := createCATestEnv(t)
+	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
+	sec := createSec(t, env.secRepo, "ACME").ID
+	runSplit(t, env, sec, day(time.September, 2), 3, 1)
+	runSplit(t, env, sec, day(time.March, 1), 2, 1) // back-dated
+	for _, tc := range []struct {
+		date types.Date
+		want string
+	}{
+		{day(time.January, 2), "20.0000"}, // 120 / 3 / 2
+		{day(time.June, 3), "40.0000"},    // 120 / 3
+		{day(time.October, 1), "120.0000"},
+	} {
+		enterBuy(t, env, acct, sec, tc.date, "1", "120")
+		assertStoredPrice(t, env, sec, tc.date, tc.want)
+	}
+}
+
+// An edit that leaves the price alone, and a delete of one of two trades on a
+// date, keep the stored price in the units of today.
+func TestAutoPrice_EditAndDeleteAfterASplit(t *testing.T) {
+	env := createCATestEnv(t)
+	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
+	sec := createSec(t, env.secRepo, "ACME").ID
+	d := day(time.March, 1)
+	first := enterBuy(t, env, acct, sec, d, "10", "100")
+	second := enterBuy(t, env, acct, sec, d, "10", "110")
+	runSplit(t, env, sec, day(time.June, 3), 2, 1)
+	assertStoredPrice(t, env, sec, d, "50.0000")
+
+	first = editBuy(t, env, first, acct, sec, d, "10", "100")
+	assertStoredPrice(t, env, sec, d, "50.0000")
+	first = editBuy(t, env, first, acct, sec, d, "10", "104")
+	assertStoredPrice(t, env, sec, d, "52.0000")
+	if err := env.invSvc.DeleteTransaction(first.ID); err != nil {
+		t.Fatalf("DeleteTransaction() error = %v", err)
+	}
+	assertStoredPrice(t, env, sec, d, "55.0000")
+	if err := env.invSvc.DeleteTransaction(second.ID); err != nil {
+		t.Fatalf("DeleteTransaction() error = %v", err)
+	}
+	assertStoredPrice(t, env, sec, d, "none")
+}
+
+// A price that a person entered is not a trade's, and stays.
+func TestAutoPrice_ManualPriceBeforeASplitStays(t *testing.T) {
+	env := createCATestEnv(t)
+	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
+	sec := createSec(t, env.secRepo, "ACME").ID
+	d := day(time.March, 1)
+	runSplit(t, env, sec, day(time.June, 3), 2, 1)
+	if err := env.priceRepo.Create(price.NewPrice(sec, d, bm("51"), price.SourceManual)); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	txn := enterBuy(t, env, acct, sec, d, "10", "100")
+	assertStoredPrice(t, env, sec, d, "51.0000")
+	editBuy(t, env, txn, acct, sec, d, "10", "104")
+	assertStoredPrice(t, env, sec, d, "51.0000")
+}
+
+// A spin-off entered after a split of its new security stores that security's
+// price in the units of today.
+func TestSpinOff_PriceBeforeASplitOfTheNewSecurity(t *testing.T) {
+	env := createCATestEnv(t)
+	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
+	parent := createSec(t, env.secRepo, "ACME").ID
+	child := createSec(t, env.secRepo, "ACMC").ID
+	enterBuy(t, env, acct, parent, day(time.January, 2), "10", "100")
+	runSplit(t, env, child, day(time.September, 2), 4, 1)
+	runSplit(t, env, parent, day(time.October, 1), 5, 1) // not the child's
+	spin := day(time.June, 3)
+	if _, err := env.caSvc.SpinOff(parent, child, spin, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("20")); err != nil {
+		t.Fatalf("SpinOff() error = %v", err)
+	}
+	assertStoredPrice(t, env, child, spin, "5.0000")
+}
+
+// An edit of a row that opened a lot before a split keeps the split on the
+// lot. The memo edit used to turn 20 shares at $50 back into 10 at $100.
+func TestEdit_LotKeepsTheSplits(t *testing.T) {
+	d, split := day(time.March, 1), day(time.June, 3)
+	t.Run("buy", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		txn := enterBuy(t, env, acct, sec, d, "10", "100")
+		runSplit(t, env, sec, split, 2, 1)
+		txn = editBuy(t, env, txn, acct, sec, d, "10", "100")
+		assertLotOf(t, env, txn, "20 of 20 @ 50.0000")
+		txn = editBuy(t, env, txn, acct, sec, d, "12", "90")
+		assertLotOf(t, env, txn, "24 of 24 @ 45.0000")
+		assertStoredPrice(t, env, sec, d, "45.0000")
+		// The split date is before the split, and the day after is not.
+		txn = editBuy(t, env, txn, acct, sec, split, "12", "90")
+		assertLotOf(t, env, txn, "24 of 24 @ 45.0000")
+		txn = editBuy(t, env, txn, acct, sec, day(time.June, 4), "24", "45")
+		assertLotOf(t, env, txn, "24 of 24 @ 45.0000")
+		txn = editBuy(t, env, txn, acct, sec, d, "12", "90")
+		assertLotOf(t, env, txn, "24 of 24 @ 45.0000")
+		// Another security has no split.
+		other := createSec(t, env.secRepo, "UMBR").ID
+		txn = editBuy(t, env, txn, acct, other, d, "12", "90")
+		assertLotOf(t, env, txn, "12 of 12 @ 90.0000")
+		txn = editBuy(t, env, txn, acct, sec, d, "12", "90")
+		assertLotOf(t, env, txn, "24 of 24 @ 45.0000")
+		assertStoredPrice(t, env, other, d, "none")
+	})
+	t.Run("reinvest", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		p := bm("100")
+		txn, err := env.invSvc.ReinvestDividend(acct, sec, d, bq("1.5"), nil, &p, "")
+		if err != nil {
+			t.Fatalf("ReinvestDividend() error = %v", err)
+		}
+		runSplit(t, env, sec, split, 2, 1)
+		if txn, err = env.editSvc.UpdateReinvestDividend(txn.ID, acct, sec, d, bq("1.5"), nil, &p, "edited"); err != nil {
+			t.Fatalf("UpdateReinvestDividend() error = %v", err)
+		}
+		assertLotOf(t, env, txn, "3 of 3 @ 50.0000")
+	})
+	t.Run("dividend to buy", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		txn, err := env.invSvc.Dividend(acct, sec, d, bm("1000"), "")
+		if err != nil {
+			t.Fatalf("Dividend() error = %v", err)
+		}
+		runSplit(t, env, sec, split, 2, 1)
+		txn = editBuy(t, env, txn, acct, sec, d, "10", "100")
+		assertLotOf(t, env, txn, "20 of 20 @ 50.0000")
+	})
+	t.Run("account that does not track lots", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		plain := createInvAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
+		txn := enterBuy(t, env, plain, sec, d, "10", "100")
+		runSplit(t, env, sec, split, 2, 1)
+		txn = editBuy(t, env, txn, plain, sec, d, "10", "100")
+		assertLotOf(t, env, txn, "0 lots")
+		pos, err := env.positionRepo.GetByAccountAndSecurity(plain, sec)
+		if err != nil {
+			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		}
+		if !pos.Shares.Equal(bq("20")) || !pos.AverageCostPerShare.Equal(bm("50")) {
+			t.Errorf("position = %s @ %s, want 20 @ 50", pos.Shares, pos.AverageCostPerShare)
+		}
+		// Moved to an account that tracks lots, it opens one in today's units.
+		txn = editBuy(t, env, txn, acct, sec, d, "10", "100")
+		assertLotOf(t, env, txn, "20 of 20 @ 50.0000")
+	})
+	t.Run("transfer from an average-cost account", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		plain := createInvAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
+		enterBuy(t, env, plain, sec, day(time.January, 2), "10", "100")
+		res, err := env.invSvc.TransferShares(plain, acct, sec, d, bq("3"), "", nil)
+		if err != nil {
+			t.Fatalf("TransferShares() error = %v", err)
+		}
+		runSplit(t, env, sec, split, 2, 1)
+		for _, shares := range []string{"3", "4"} {
+			if res, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, plain, acct, d, sec, bq(shares), "edited", nil); err != nil {
+				t.Fatalf("UpdateTransferShares() error = %v", err)
+			}
+			want := map[string]string{"3": "6 of 6 @ 50.0000", "4": "8 of 8 @ 50.0000"}[shares]
+			assertLotOf(t, env, res.DestinationTransaction, want)
+		}
+	})
+	t.Run("transfer between accounts that track lots", func(t *testing.T) {
+		env, acct, sec := basisEnv(t)
+		dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
+		lot := basisBuy(t, env, acct, sec, d, bq("10"), bm("100"))
+		runSplit(t, env, sec, split, 2, 1)
+		// The lot it opens keeps the purchase date from before the split, but
+		// its shares are already in today's units.
+		alloc := []SellLotAllocation{{LotID: lot.ID, Shares: bq("6")}}
+		later := day(time.July, 1)
+		res, err := env.invSvc.TransferShares(acct, dest, sec, later, bq("6"), "", alloc)
+		if err != nil {
+			t.Fatalf("TransferShares() error = %v", err)
+		}
+		if res, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, acct, dest, later, sec, bq("6"), "edited", alloc); err != nil {
+			t.Fatalf("UpdateTransferShares() error = %v", err)
+		}
+		assertLotOf(t, env, res.DestinationTransaction, "6 of 6 @ 50.0000")
+	})
+}
+
+// The splits go on in the order they ran, not in the order of their dates, and
+// each one starts from the rounded values that the columns keep.
+func TestEdit_SplitsInTheOrderTheyRan(t *testing.T) {
+	d, june, september := day(time.March, 1), day(time.June, 3), day(time.September, 2)
+	for _, tc := range []struct {
+		name           string
+		first, second  [2]int // dated in September and then, back-dated, in June
+		lot, after     string // of 10 at $100, and of 20 at $200
+		price, rePrice string
+	}{
+		// 100 / 3 = 33.3333, × 3 = 99.9999. 200 / 3 = 66.6667, × 3 = 200.0001.
+		{"3:1 then 1:3", [2]int{3, 1}, [2]int{1, 3}, "10 of 10 @ 99.9999", "20 of 20 @ 200.0001", "99.9999", "200.0001"},
+		// 10 / 3 = 3.33333333, × 3 = 9.99999999. 20 / 3 = 6.66666667, × 3 = 20.00000001.
+		{"1:3 then 3:1", [2]int{1, 3}, [2]int{3, 1}, "9.99999999 of 9.99999999 @ 100.0000", "20.00000001 of 20.00000001 @ 200.0000", "100.0000", "200.0000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, acct, sec := basisEnv(t)
+			txn := enterBuy(t, env, acct, sec, d, "10", "100")
+			runSplit(t, env, sec, september, tc.first[0], tc.first[1])
+			runSplit(t, env, sec, june, tc.second[0], tc.second[1])
+			assertLotOf(t, env, txn, tc.lot)
+			assertStoredPrice(t, env, sec, d, tc.price)
+			txn = editBuy(t, env, txn, acct, sec, d, "10", "100")
+			assertLotOf(t, env, txn, tc.lot)
+			assertStoredPrice(t, env, sec, d, tc.price)
+			txn = editBuy(t, env, txn, acct, sec, d, "20", "200")
+			assertLotOf(t, env, txn, tc.after)
+			assertStoredPrice(t, env, sec, d, tc.rePrice)
+		})
+	}
+}
+
+// A lot that a split did not reach, or that split-lot scaled, keeps its ratio
+// to the row: an edit of the memo does not change the shares that are held.
+func TestEdit_LotKeepsItsRatio(t *testing.T) {
+	d := day(time.March, 1)
+	for _, tc := range []struct {
+		name                     string
+		setup                    func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction
+		memo, changed, newCostly string
+		moved                    string
+	}{
+		{
+			name: "back-dated buy that nobody repaired",
+			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
+				runSplit(t, env, sec, day(time.June, 3), 2, 1)
+				return enterBuy(t, env, acct, sec, d, "10", "100")
+			},
+			memo: "10 of 10 @ 100.0000", changed: "12 of 12 @ 100.0000", newCostly: "12 of 12 @ 130.0000",
+			moved: "12 of 12 @ 130.0000",
+		},
+		{
+			name: "caught up by the command",
+			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
+				runSplit(t, env, sec, day(time.June, 3), 2, 1)
+				txn := enterBuy(t, env, acct, sec, d, "10", "100")
+				if n, err := env.caSvc.CatchUpSplitsForTransaction(txn.ID); err != nil || n != 1 {
+					t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 1", n, err)
+				}
+				return txn
+			},
+			memo: "20 of 20 @ 50.0000", changed: "24 of 24 @ 50.0000", newCostly: "24 of 24 @ 65.0000",
+			moved: "12 of 12 @ 130.0000",
+		},
+		{
+			name: "entered between two splits",
+			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
+				runSplit(t, env, sec, day(time.June, 3), 2, 1)
+				txn := enterBuy(t, env, acct, sec, d, "10", "100")
+				runSplit(t, env, sec, day(time.September, 2), 3, 1)
+				return txn
+			},
+			memo: "30 of 30 @ 33.3333", changed: "36 of 36 @ 33.3333", newCostly: "36 of 36 @ 43.3333",
+			// Moved past both splits, it is in today's units as entered.
+			moved: "12 of 12 @ 130.0000",
+		},
+		{
+			// The two splits after the buy cancel out, but the cost was
+			// rounded between them. It stays until the price changes.
+			name: "cost rounded by two splits",
+			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
+				runSplit(t, env, sec, day(time.June, 3), 2, 1)
+				txn := enterBuy(t, env, acct, sec, d, "10", "100")
+				runSplit(t, env, sec, day(time.September, 2), 3, 1)
+				runSplit(t, env, sec, day(time.September, 3), 1, 3)
+				return txn
+			},
+			memo: "10 of 10 @ 99.9999", changed: "12 of 12 @ 99.9999", newCostly: "12 of 12 @ 130.0000",
+			moved: "12 of 12 @ 130.0000",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, acct, sec := basisEnv(t)
+			txn := tc.setup(t, env, acct, sec)
+			assertLotOf(t, env, txn, tc.memo)
+			txn = editBuy(t, env, txn, acct, sec, d, "10", "100")
+			assertLotOf(t, env, txn, tc.memo)
+			txn = editBuy(t, env, txn, acct, sec, d, "12", "100")
+			assertLotOf(t, env, txn, tc.changed)
+			txn = editBuy(t, env, txn, acct, sec, d, "12", "130")
+			assertLotOf(t, env, txn, tc.newCostly)
+			txn = editBuy(t, env, txn, acct, sec, day(time.October, 1), "12", "130")
+			assertLotOf(t, env, txn, tc.moved)
+		})
+	}
+}
+
+// Whenever a split runs, before a trade is written, between its write and its
+// edit, or after both, the stored prices and the lots are the ones that the
+// splits make of a ledger that had the final rows from the start.
+func TestSplitUnits_Property(t *testing.T) {
+	env := createCATestEnv(t)
+	lots := createLotTrackingAccount(t, env.accountRepo, "Property Brokerage").ID
+	plain := createInvAccount(t, env.accountRepo, "Property IRA").ID
+	cases := uint64(16)
+	if testing.Short() {
+		cases = 6
+	}
+	for seed := range cases {
+		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) { runSplitUnits(t, env, lots, plain, seed) })
+	}
+}
+
+func runSplitUnits(t *testing.T, env *testCAServiceEnv, lotsAcct, plainAcct types.ID, seed uint64) {
+	rng := rand.New(rand.NewPCG(seed, 0x68696768343700))
+	sec := createSec(t, env.secRepo, fmt.Sprintf("SPU%03d", seed)).ID
+	twin := createSec(t, env.secRepo, fmt.Sprintf("SPT%03d", seed)).ID
+
+	type split struct {
+		date types.Date
+		n, d int
+	}
+	ratios := [][2]int{{2, 1}, {3, 1}, {3, 2}, {7, 4}, {1, 3}, {1, 10}, {10, 1}}
+	splits := make([]split, 1+rng.IntN(3))
+	for i := range splits {
+		r := ratios[rng.IntN(len(ratios))]
+		splits[i] = split{types.Date(day(time.January, 5).Time().AddDate(0, 0, rng.IntN(30))), r[0], r[1]}
+	}
+
+	type values struct {
+		date          types.Date
+		shares, price string
+	}
+	type trade struct {
+		acct            types.ID
+		first, final    values // as entered, and after the edit
+		enterAt, editAt int    // how many splits ran before each
+		row, twinRow    *Transaction
+		reachedBySplits bool // its lot has each split that applies to it
+		changesNothing  bool
+	}
+	// Each row has its own dates, so that each has its own price.
+	days := rng.Perm(40)
+	draw := func() values {
+		d := types.Date(day(time.January, 2).Time().AddDate(0, 0, days[0]))
+		days = days[1:]
+		return values{d, fmt.Sprintf("%d.%04d", 1+rng.IntN(500), rng.IntN(10000)), fmt.Sprintf("%d.%04d", 1+rng.IntN(400), rng.IntN(10000))}
+	}
+	trades := make([]*trade, 5)
+	for i := range trades {
+		tr := &trade{acct: []types.ID{lotsAcct, plainAcct}[rng.IntN(2)], first: draw()}
+		if tr.final = tr.first; rng.IntN(2) == 0 {
+			tr.final = draw()
+		} else {
+			tr.changesNothing = true
+		}
+		tr.enterAt = rng.IntN(len(splits) + 1)
+		tr.editAt = tr.enterAt + rng.IntN(len(splits)-tr.enterAt+1)
+		trades[i] = tr
+	}
+
+	for _, tr := range trades {
+		tr.twinRow = enterBuy(t, env, tr.acct, twin, tr.final.date, tr.final.shares, tr.final.price)
+	}
+	for ran := 0; ran <= len(splits); ran++ {
+		for _, tr := range trades {
+			if tr.enterAt == ran {
+				tr.row = enterBuy(t, env, tr.acct, sec, tr.first.date, tr.first.shares, tr.first.price)
+				// A buy after a split that applies to it stays as entered.
+				tr.reachedBySplits = true
+				for _, sp := range splits[:ran] {
+					tr.reachedBySplits = tr.reachedBySplits && sp.date.Before(tr.first.date)
+				}
+			}
+			if tr.editAt == ran {
+				before := lotOf(t, env, tr.row)
+				tr.row = editBuy(t, env, tr.row, tr.acct, sec, tr.final.date, tr.final.shares, tr.final.price)
+				if after := lotOf(t, env, tr.row); tr.changesNothing && after != before {
+					t.Errorf("an edit of the memo changed the lot from %s to %s", before, after)
+				}
+			}
+		}
+		if ran < len(splits) {
+			runSplit(t, env, sec, splits[ran].date, splits[ran].n, splits[ran].d)
+			runSplit(t, env, twin, splits[ran].date, splits[ran].n, splits[ran].d)
+		}
+	}
+
+	for i, tr := range trades {
+		if got, want := storedPrice(t, env, sec, tr.final.date), storedPrice(t, env, twin, tr.final.date); got != want {
+			t.Errorf("trade %d: stored price on %s = %s, want %s", i, tr.final.date, got, want)
+		}
+		if !tr.reachedBySplits {
+			continue
+		}
+		if got, want := lotOf(t, env, tr.row), lotOf(t, env, tr.twinRow); got != want {
+			t.Errorf("trade %d: lot = %s, want %s", i, got, want)
+		}
+	}
+	if t.Failed() {
+		t.Logf("splits: %+v", splits)
+		for i, tr := range trades {
+			t.Logf("trade %d: lots %v entered after %d splits %+v, edited after %d splits %+v",
+				i, tr.acct == lotsAcct, tr.enterAt, tr.first, tr.editAt, tr.final)
+		}
+	}
+}

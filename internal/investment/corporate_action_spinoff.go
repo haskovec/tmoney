@@ -65,8 +65,13 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 			return fmt.Errorf("failed to process positions for spin-off: %w", err)
 		}
 
-		// Create price record for spin-off security
-		newPrice := price.NewPrice(spinOffSecurityID, spinOffDate, spinOffPrice, price.SourceTransaction)
+		// Create price record for spin-off security, in the units of today: a
+		// split of it dated after this spin-off can already have run.
+		storedPrice, err := priceAcrossSplits(b.caRepo, spinOffSecurityID, spinOffDate, spinOffPrice)
+		if err != nil {
+			return err
+		}
+		newPrice := price.NewPrice(spinOffSecurityID, spinOffDate, storedPrice, price.SourceTransaction)
 		if err := b.priceRepo.CreateOrUpdate(newPrice); err != nil {
 			return fmt.Errorf("failed to create spin-off price record: %w", err)
 		}

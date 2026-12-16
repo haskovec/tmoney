@@ -68,8 +68,7 @@ func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 
 	// Original Split called adjust* with (ratio, inverseRatio). To undo,
 	// swap them: shares *= inverseRatio, cost *= ratio, prices *= ratio.
-	origRatio := alpacadecimal.NewFromFloat(params.Ratio())
-	origInverse := alpacadecimal.NewFromFloat(1.0 / params.Ratio())
+	origRatio, origInverse := params.multipliers()
 
 	if err := s.adjustLots(ca.SecurityID, ca.ActionDate, origInverse, origRatio); err != nil {
 		return fmt.Errorf("failed to reverse lots: %w", err)

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -228,9 +227,8 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 		if err != nil {
 			return false, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 		}
-		ratio := params.Ratio()
-		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot,
-			alpacadecimal.NewFromFloat(ratio), alpacadecimal.NewFromFloat(1.0/ratio)); err != nil {
+		shareMul, costMul := params.multipliers()
+		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, shareMul, costMul); err != nil {
 			return false, err
 		}
 		id := lot.ID
