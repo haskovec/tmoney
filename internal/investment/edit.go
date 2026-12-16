@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -13,22 +14,15 @@ import (
 // Every method here is the same shape: heal the stored position/lot state in its
 // own committed transaction, then — inside ONE transaction — reverse and delete
 // the old row and re-create it from the new values, then reconcile the auto-price
-// afterwards. Re-creating through the ordinary create path is what keeps an
-// edited transaction indistinguishable from one entered correctly the first time.
-// The re-created row keeps the old row's place among the rows of its kind on
-// its date when the date is unchanged (editPlace). An average-cost position is
-// replayed from the ledger, not reversed in steps, so an edit that a later
-// sell cannot support is refused and the original is left intact.
-//
-// The methods move to EditService in the next step of this file's history; the
-// reverse helpers they call stay on Service, in reverse.go, because delete needs
-// them as well.
+// afterwards. replaceRow has that shape for the nine edits of one row;
+// UpdateTransferShares has it for a pair. Re-creating through the ordinary
+// create path is what keeps an edited transaction indistinguishable from one
+// entered correctly the first time. The re-created row keeps the old row's
+// status (carryStatus), and its place among the rows of its kind on its date
+// when the date is unchanged (editPlace). An average-cost position is replayed
+// from the ledger, not reversed in steps, so an edit that a later sell cannot
+// support is refused and the original is left intact.
 
-// UpdateBuy edits an existing buy transaction by reversing its
-// position/lot effect, deleting the old record, and creating a new one
-// with the supplied parameters. The reverse, delete, and re-create run in one
-// transaction, so the edit either fully lands or the original is left intact —
-// there is no partial "reversed but not reapplied" state to compensate for.
 // EditService owns the ten edit entry points. It is the third and last type
 // extracted out of investment.Service, and the only one that must share a
 // transaction with the core rather than merely joining a caller's.
@@ -36,7 +30,7 @@ import (
 // It holds the core service and nothing else, which is mechanism 1 from design
 // section 2.1: A holds B and rebinds it. That mechanism needs an ACYCLIC A -> B,
 // and here it is acyclic by measurement — every Update* re-creates by calling a
-// create method on the bound core (b.Buy, b.Sell, b.Dividend, ...), and nothing
+// create method on the bound core (b.buy, b.sell, b.cashOp, ...), and nothing
 // in the create path calls an Update*. A cycle could not be expressed this way:
 // two types holding each other is a construction-order cycle whose InTx would
 // recurse.
@@ -67,34 +61,58 @@ func (s *EditService) InTx(tx db.Queryer) *EditService {
 	return &c
 }
 
-func (s *EditService) UpdateBuy(
-	oldID types.ID,
-	accountID, securityID types.ID,
+// replaceRow is the body of each edit of one row. In one transaction it
+// reverses what the old row did to the shares, deletes it, and writes the new
+// row with create, so the edit either fully lands or the original is left
+// intact. create gets the new row's place on its date (editPlace).
+//
+// The old row can be of any type that an edit can change: the TUI's type
+// selector turns a buy that was entered by mistake into a dividend. The cash
+// edits used to delete the old row without its reversal, which left a buy's
+// shares and lot with no row behind them (HIGH-18). So every edit comes
+// through here, and the reversal goes by the old row's own type.
+//
+// securityID is the security whose shares the new row moves, and NilID for a
+// row that moves none.
+func (s *EditService) replaceRow(
+	oldID, accountID, securityID types.ID,
 	date types.Date,
-	shares types.Quantity,
-	totalAmount *types.Money,
-	pricePerShare *types.Money,
-	commission types.Money,
-	memo string,
+	create func(b *Service, placedAt types.Timestamp) (*Transaction, error),
 ) (*Transaction, error) {
-	// Heal stored position/lot state for the target (account, security) in its
-	// own committed tx before the edit tx, mirroring what Buy does when called
-	// standalone. The bound Buy inside the tx skips its own re-heal.
-	if err := s.core.healInOwnTx(accountID, securityID); err != nil {
+	// The heals below commit on their own, so the checks of the row and of the
+	// account run before them: an edit that these refuse writes nothing.
+	old, err := s.core.loadEditable(oldID)
+	if err != nil {
 		return nil, err
 	}
-	var old, newTxn *Transaction
+	if err := s.core.requireInvestmentAccount(accountID); err != nil {
+		return nil, err
+	}
+	var pairs [][2]types.ID
+	if securityID != types.NilID {
+		pairs = append(pairs, [2]types.ID{accountID, securityID})
+	}
+	if old.movesShares() {
+		pairs = append(pairs, [2]types.ID{old.AccountID, old.SecurityID.ID})
+	}
+	if err := s.core.healForEdit(pairs); err != nil {
+		return nil, err
+	}
+
+	var newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
-		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
+		return b.keepSentBases(pairs, func() error {
 			var err error
 			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 				return err
 			}
-			newTxn, err = b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, editPlace(old, date))
-			if err != nil {
+			if newTxn, err = create(b, editPlace(old, date)); err != nil {
 				return err
 			}
-			return b.resyncMovedFrom(old, accountID, securityID)
+			if err := b.carryStatus(old, newTxn); err != nil {
+				return err
+			}
+			return b.resyncEditedFrom(old, newTxn)
 		})
 	}); err != nil {
 		return nil, err
@@ -108,9 +126,23 @@ func (s *EditService) UpdateBuy(
 	return newTxn, nil
 }
 
-// UpdateSell edits an existing sell transaction. The reverse, delete, and
-// re-create run in one transaction — the edit fully lands or the original is
-// left intact.
+// UpdateBuy replaces the row oldID with a buy (replaceRow).
+func (s *EditService) UpdateBuy(
+	oldID types.ID,
+	accountID, securityID types.ID,
+	date types.Date,
+	shares types.Quantity,
+	totalAmount *types.Money,
+	pricePerShare *types.Money,
+	commission types.Money,
+	memo string,
+) (*Transaction, error) {
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+		return b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, placedAt)
+	})
+}
+
+// UpdateSell replaces the row oldID with a sell (replaceRow).
 func (s *EditService) UpdateSell(
 	oldID types.ID,
 	accountID, securityID types.ID,
@@ -122,41 +154,14 @@ func (s *EditService) UpdateSell(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	if err := s.core.healInOwnTx(accountID, securityID); err != nil {
-		return nil, err
-	}
-	var old, newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
-			var err error
-			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-				return err
-			}
-			newTxn, err = b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
-			if err != nil {
-				return err
-			}
-			return b.resyncMovedFrom(old, accountID, securityID)
-		})
-	}); err != nil {
-		return nil, err
-	}
-	if old.SecurityID.Valid {
-		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
-	}
-	return newTxn, nil
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+		return b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, placedAt)
+	})
 }
 
-// UpdateFeeLiquidation edits an existing fee-via-liquidation transaction by
-// reversing its share/lot effect, deleting the old record, and re-creating it
-// with the supplied parameters. fee_liquidation has no net cash effect (the
-// whole total_amount is the fee), so only share counts/lots are reversed —
-// reverseTxnEffects routes fee_liquidation through the same share-removal arm as
-// sell, so this mirrors UpdateSell exactly. The reverse, delete, and re-create
-// run in one transaction — the edit fully lands or the original is left intact.
-//
-// FeeLiquidation computes its FIFO lot allocation from the post-reverse lot
-// state: called on the bound service below, its lookups see the uncommitted
+// UpdateFeeLiquidation replaces the row oldID with a fee liquidation
+// (replaceRow). feeLiquidation computes its FIFO lot allocation from the
+// post-reverse lot state: on the bound service its lookups see the uncommitted
 // reverse, so growing the share count past the pre-reverse remaining works.
 func (s *EditService) UpdateFeeLiquidation(
 	oldID types.ID,
@@ -169,34 +174,13 @@ func (s *EditService) UpdateFeeLiquidation(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	if err := s.core.healInOwnTx(accountID, securityID); err != nil {
-		return nil, err
-	}
-	var old, newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
-			var err error
-			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-				return err
-			}
-			newTxn, err = b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, editPlace(old, date))
-			if err != nil {
-				return err
-			}
-			return b.resyncMovedFrom(old, accountID, securityID)
-		})
-	}); err != nil {
-		return nil, err
-	}
-	if old.SecurityID.Valid {
-		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
-	}
-	return newTxn, nil
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+		return b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, placedAt)
+	})
 }
 
-// UpdateReinvestDividend edits an existing reinvest-dividend transaction. The
-// reverse, delete, and re-create run in one transaction — the edit fully lands
-// or the original is left intact.
+// UpdateReinvestDividend replaces the row oldID with a reinvested dividend
+// (replaceRow).
 func (s *EditService) UpdateReinvestDividend(
 	oldID types.ID,
 	accountID, securityID types.ID,
@@ -206,34 +190,12 @@ func (s *EditService) UpdateReinvestDividend(
 	pricePerShare *types.Money,
 	memo string,
 ) (*Transaction, error) {
-	if err := s.core.healInOwnTx(accountID, securityID); err != nil {
-		return nil, err
-	}
-	var old, newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		return b.keepSentBases(b.editPairs(oldID, accountID, securityID), func() error {
-			var err error
-			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
-				return err
-			}
-			newTxn, err = b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, editPlace(old, date))
-			if err != nil {
-				return err
-			}
-			return b.resyncMovedFrom(old, accountID, securityID)
-		})
-	}); err != nil {
-		return nil, err
-	}
-	if old.SecurityID.Valid {
-		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
-	}
-	return newTxn, nil
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+		return b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, placedAt)
+	})
 }
 
-// UpdateDividend edits an existing cash dividend transaction. Dividends have no
-// position/lot effect, so the flow is delete-old + create-new; both writes run
-// in one transaction so a create failure leaves the original row intact.
+// UpdateDividend replaces the row oldID with a cash dividend (replaceRow).
 func (s *EditService) UpdateDividend(
 	oldID types.ID,
 	accountID, securityID types.ID,
@@ -241,101 +203,34 @@ func (s *EditService) UpdateDividend(
 	amount types.Money,
 	memo string,
 ) (*Transaction, error) {
-	if err := s.core.guardEditByOldID(oldID); err != nil {
-		return nil, err
-	}
-	var newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		if err := b.repo.Delete(oldID); err != nil {
-			return fmt.Errorf("failed to delete transaction for edit: %w", err)
-		}
-		var err error
-		newTxn, err = b.Dividend(accountID, securityID, date, amount, memo)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return newTxn, nil
+	return s.updateCash(TransactionTypeDividend, oldID, accountID, types.NullableID{ID: securityID, Valid: true}, date, amount, memo)
 }
 
-// UpdateDeposit edits an existing deposit transaction. Delete-old + create-new
-// commit in one transaction.
+// UpdateDeposit replaces the row oldID with a deposit (replaceRow).
 func (s *EditService) UpdateDeposit(oldID types.ID, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	if err := s.core.guardEditByOldID(oldID); err != nil {
-		return nil, err
-	}
-	var newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		if err := b.repo.Delete(oldID); err != nil {
-			return fmt.Errorf("failed to delete transaction for edit: %w", err)
-		}
-		var err error
-		newTxn, err = b.Deposit(accountID, date, amount, memo)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return newTxn, nil
+	return s.updateCash(TransactionTypeDeposit, oldID, accountID, types.NullableID{}, date, amount, memo)
 }
 
-// UpdateWithdrawal edits an existing withdrawal transaction. Delete-old +
-// create-new commit in one transaction.
+// UpdateWithdrawal replaces the row oldID with a withdrawal (replaceRow).
 func (s *EditService) UpdateWithdrawal(oldID types.ID, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	if err := s.core.guardEditByOldID(oldID); err != nil {
-		return nil, err
-	}
-	var newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		if err := b.repo.Delete(oldID); err != nil {
-			return fmt.Errorf("failed to delete transaction for edit: %w", err)
-		}
-		var err error
-		newTxn, err = b.Withdrawal(accountID, date, amount, memo)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return newTxn, nil
+	return s.updateCash(TransactionTypeWithdrawal, oldID, accountID, types.NullableID{}, date, amount, memo)
 }
 
-// UpdateFee edits an existing fee transaction. Delete-old + create-new commit in
-// one transaction.
+// UpdateFee replaces the row oldID with a fee (replaceRow).
 func (s *EditService) UpdateFee(oldID types.ID, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	if err := s.core.guardEditByOldID(oldID); err != nil {
-		return nil, err
-	}
-	var newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		if err := b.repo.Delete(oldID); err != nil {
-			return fmt.Errorf("failed to delete transaction for edit: %w", err)
-		}
-		var err error
-		newTxn, err = b.Fee(accountID, date, amount, memo)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return newTxn, nil
+	return s.updateCash(TransactionTypeFee, oldID, accountID, types.NullableID{}, date, amount, memo)
 }
 
-// UpdateInterest edits an existing interest transaction. Delete-old + create-new
-// commit in one transaction.
+// UpdateInterest replaces the row oldID with an interest row (replaceRow).
 func (s *EditService) UpdateInterest(oldID types.ID, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	if err := s.core.guardEditByOldID(oldID); err != nil {
-		return nil, err
-	}
-	var newTxn *Transaction
-	if err := s.core.runInTx(func(b *Service) error {
-		if err := b.repo.Delete(oldID); err != nil {
-			return fmt.Errorf("failed to delete transaction for edit: %w", err)
-		}
-		var err error
-		newTxn, err = b.Interest(accountID, date, amount, memo)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return newTxn, nil
+	return s.updateCash(TransactionTypeInterest, oldID, accountID, types.NullableID{}, date, amount, memo)
+}
+
+// updateCash replaces the row oldID with a cash-only row of the given type.
+func (s *EditService) updateCash(txnType TransactionType, oldID, accountID types.ID, securityID types.NullableID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
+	return s.replaceRow(oldID, accountID, types.NilID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+		return b.cashOp(txnType, accountID, securityID, date, amount, memo, placedAt)
+	})
 }
 
 // UpdateTransferShares edits an existing share transfer between two
@@ -367,6 +262,11 @@ func (s *EditService) UpdateTransferShares(
 	dstOld, err := s.core.shareTransferCounterpart(srcOld)
 	if err != nil {
 		return nil, err
+	}
+	for _, leg := range []*Transaction{srcOld, dstOld} {
+		if err := refuseReconciled(leg); err != nil {
+			return nil, err
+		}
 	}
 
 	// A closed account is frozen — refuse before any destructive reverse/delete.
@@ -402,20 +302,14 @@ func (s *EditService) UpdateTransferShares(
 	// OLD accounts; the bound TransferShares inside the tx skips its re-heal,
 	// so the NEW accounts are repaired here too.
 	oldSecurityID := srcOld.SecurityID.ID
-	healed := make(map[[2]types.ID]bool)
-	for _, pair := range [][2]types.ID{
+	pairs := [][2]types.ID{
 		{srcOld.AccountID, oldSecurityID},
 		{dstOld.AccountID, oldSecurityID},
 		{sourceAccountID, securityID},
 		{destAccountID, securityID},
-	} {
-		if healed[pair] {
-			continue
-		}
-		healed[pair] = true
-		if err := s.core.healInOwnTx(pair[0], pair[1]); err != nil {
-			return nil, err
-		}
+	}
+	if err := s.core.healForEdit(pairs); err != nil {
+		return nil, err
 	}
 
 	placedAt := editPlace(srcOld, date)
@@ -424,12 +318,7 @@ func (s *EditService) UpdateTransferShares(
 	// transaction — the edit fully lands or the original pair is left intact.
 	var result *ShareTransferResult
 	if err := s.core.runInTx(func(b *Service) error {
-		return b.keepSentBases([][2]types.ID{
-			{srcOld.AccountID, oldSecurityID},
-			{dstOld.AccountID, oldSecurityID},
-			{sourceAccountID, securityID},
-			{destAccountID, securityID},
-		}, func() error {
+		return b.keepSentBases(pairs, func() error {
 			if err := b.reverseTxnEffects(srcOld); err != nil {
 				return err
 			}
@@ -446,6 +335,13 @@ func (s *EditService) UpdateTransferShares(
 			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt)
 			if terr != nil {
 				return terr
+			}
+			// Each side clears on its own, so each leg keeps its own status.
+			if err := b.carryStatus(srcOld, result.SourceTransaction); err != nil {
+				return err
+			}
+			if err := b.carryStatus(dstOld, result.DestinationTransaction); err != nil {
+				return err
 			}
 			// TransferShares replays the new pairs; an edit that moves the
 			// transfer to another account or security leaves the old pairs too.
@@ -474,23 +370,56 @@ func editPlace(old *Transaction, date types.Date) types.Timestamp {
 	return types.Now()
 }
 
-// editPairs returns the (account, security) pairs whose share rows an edit of
-// the row oldID changes: the row's own pair and the one it is edited to. A
-// row that cannot be read gives only the new pair; loadAndReverseForEdit then
-// refuses the edit.
-func (s *Service) editPairs(oldID, accountID, securityID types.ID) [][2]types.ID {
-	pairs := [][2]types.ID{{accountID, securityID}}
-	if old, err := s.repo.GetByID(oldID); err == nil && old.SecurityID.Valid {
-		pairs = append(pairs, [2]types.ID{old.AccountID, old.SecurityID.ID})
+// carryStatus gives row, which an edit wrote in place of old, the status that
+// old had. A cleared row is one that the account's statement shows, and an
+// edit of its memo does not change that. An account clears its rows against
+// its own statement, so a row that the edit moved to another account starts
+// pending there.
+func (s *Service) carryStatus(old, row *Transaction) error {
+	if row.AccountID != old.AccountID || row.Status == old.Status {
+		return nil
 	}
-	return pairs
+	if err := s.repo.UpdateStatus(row.ID, old.Status); err != nil {
+		return fmt.Errorf("failed to keep the status of the edited row: %w", err)
+	}
+	row.Status = old.Status
+	return nil
 }
 
-// resyncMovedFrom replays the old row's average-cost position when an edit
-// moved the row to another account or security. The create step replays the
-// new one.
-func (s *Service) resyncMovedFrom(old *Transaction, accountID, securityID types.ID) error {
-	if !old.SecurityID.Valid || (old.AccountID == accountID && old.SecurityID.ID == securityID) {
+// healForEdit heals each (account, security) pair that an edit touches, old
+// and new, before the edit's transaction opens. The reversal reads the old
+// pair's lots, and the create methods skip their own heal on a bound service.
+//
+// A ledger that is short of shares cannot heal. The edit can be what repairs
+// it, so that does not stop the edit. An account that does not track lots
+// replays the ledger after the edit's writes, which refuses an edit that leaves
+// it short; in one that does, each removal is checked against its lots.
+func (s *Service) healForEdit(pairs [][2]types.ID) error {
+	healed := make(map[[2]types.ID]bool, len(pairs))
+	for _, p := range pairs {
+		if healed[p] {
+			continue
+		}
+		healed[p] = true
+		err := s.healInOwnTx(p[0], p[1])
+		if _, short := errors.AsType[*LedgerShortOfSharesError](err); short {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resyncEditedFrom replays the old row's average-cost position after an edit
+// that took its shares away: the row moved to another account or security, or
+// its new type moves no shares. The create step replays the new row's pair.
+func (s *Service) resyncEditedFrom(old, row *Transaction) error {
+	if !old.movesShares() {
+		return nil
+	}
+	if row.movesShares() && row.AccountID == old.AccountID && row.SecurityID.ID == old.SecurityID.ID {
 		return nil
 	}
 	return s.resyncAverageCostPositions([2]types.ID{old.AccountID, old.SecurityID.ID})

@@ -166,6 +166,13 @@ func (a *App) dispatchInvestmentTypeSelection(idx int) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	// The edit service refuses an exchange row too, but only after the user
+	// fills in a dialog.
+	if editTxn != nil && editTxn.Type == investment.TransactionTypeExchange {
+		a.statusbar.AddNotification("A corporate action made this row. Reverse the corporate action to change it.", widget.NotificationAlert)
+		return a, nil
+	}
+
 	switch selectedType {
 	case investment.TransactionTypeBuy:
 		return a, a.loadBuyDialogData()

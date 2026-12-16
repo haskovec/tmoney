@@ -148,7 +148,7 @@
 
 - [ ] **HIGH-15: Stale `investment_positions` rows on lot-tracking accounts break `security.Service.Hide`, `SharesBySecurity`, and `Split.adjustPositions`**
   - **Files:** `internal/investment/rebuild.go:90-121`, `internal/security/security_service.go:206-214`, `internal/investment/queries.go:101-181`, `internal/investment/corporate_action_split.go:143-151`
-  - **Issue:** `RebuildPositions` populates `investment_positions` even when `TrackLots == true`, but lot sells/transfers/mergers never clear it — leaving phantom shares once all lots are closed.
+  - **Issue:** `RebuildPositions` populates `investment_positions` even when `TrackLots == true`, but lot sells/transfers/mergers, and edits and deletes of lot rows, never clear it — leaving phantom shares once all lots are closed.
 
 - [ ] **HIGH-16: Non-lot `Split` miscalculates a 2nd split and back-dated splits after a sell**
   - **Files:** `internal/investment/corporate_action_split.go:148-173`, `internal/investment/queries.go:202-227`
@@ -157,7 +157,7 @@
 - [ ] **HIGH-17: `reverseSpinOff` inflates untouched lot-tracked positions and deletes non-transaction prices; `Merger`/`SpinOff` lack `source != target` & date-scoping**
   - **Files:** `internal/investment/corporate_action_reversal.go:125-205`, `internal/investment/corporate_action_merger.go:25-28, 132-169`, `internal/investment/corporate_action_spinoff.go:21-28, 84-131`
 
-- [ ] **HIGH-18: Cash `Update*` methods do not verify old transaction type (and edit methods reset `Status` to `pending`)**
+- [x] **HIGH-18: Cash `Update*` methods do not verify old transaction type (and edit methods reset `Status` to `pending`)** *(fixed on `fix/investment-edit-keeps-status`: the nine edits of one row share one body, `EditService.replaceRow`. It reverses the old row by the old row's own type, so the TUI's type selector can turn a buy into a dividend or a deposit and the shares, the lot and the seeded price go with the buy; a change that a later sell cannot support is refused. An exchange row (`IsExchangeRowError`) and a reconciled row (`ReconciledRowError`) are refused, also in `UpdateTransferShares`. An edited row keeps its status and, with the date, its `CreatedAt`; a row moved to another account starts pending there; each leg of a share transfer keeps its own status. The old (account, security) pair heals before the edit too. The same PR fixes a defect of HIGH-46: the replay before a change refused the delete or the edit that repairs a ledger short of shares. `TestEdit_Property` edits rows to random types)*
   - **Files:** `internal/investment/edit.go:65-404`
   - **Issue:** Passing a `buy`/`sell`/`exchange` ID to `UpdateDividend`/`UpdateDeposit`/etc. deletes the row without reversing lots/positions. Also `healInOwnTx` only heals the *new* `(accountID, securityID)` when account/security changes, and every `Update*` resets cleared status to `pending`.
 

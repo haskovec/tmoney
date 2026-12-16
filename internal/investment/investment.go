@@ -401,6 +401,12 @@ func (t *Transaction) IsShareTransferDestination() bool {
 	return t.Type == TransactionTypeTransferShares && t.TotalAmount.IsPositive()
 }
 
+// movesShares reports whether the row adds shares of its security to its
+// account or removes them.
+func (t *Transaction) movesShares() bool {
+	return t.Type.RequiresShares() && t.SecurityID.Valid
+}
+
 // ClearTransfer removes the transfer link from this transaction.
 func (t *Transaction) ClearTransfer() {
 	t.TransferID = types.NullableID{Valid: false}

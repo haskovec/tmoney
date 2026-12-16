@@ -1251,12 +1251,20 @@ a later sell or fee liquidation needs (it would be short of shares) is
 refused, and nothing changes. A security with a merger or spin-off
 cannot be recalculated from the ledger, so its stored position is
 changed instead. An edit or a delete that would bring back shares with
-no cost basis, or leave negative shares or cost, is refused. Cleared status carries over by default; `--status
+no cost basis, or leave negative shares or cost, is refused. An edit keeps the row's cleared
+status, in the TUI too; only a row that moves to another account starts
+pending there. `--status
 cleared|pending` sets it explicitly via a narrow status-only update (a
 status-only edit keeps the UUID), and `--status reconciled` is rejected.
 Reconciled transactions and transfer legs are refused (use `tmoney
 reconcile` / `transfer edit`). For lot-tracked accounts, pass
 `--lot <id>` when editing a sell or fee-liquidation.
+
+In the TUI, the type selector of an edit can also change the row's type, for
+example a buy that should be a dividend. The edit takes back the shares of
+the old row (or gives them back, for a sell), and is refused when a later
+sell needs them. A transfer leg and a row that a corporate action made keep
+their type. Share-transfer edits keep the status of each side.
 
 ```bash
 # Record a cash dividend (cash credited to the account, share count unchanged)

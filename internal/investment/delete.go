@@ -35,7 +35,7 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 	// action's lots/positions from cost basis. Refuse and point at the proper
 	// reversal path. (CA reversal deletes these via the raw repository, not here.)
 	if txn.Type == TransactionTypeExchange {
-		return fmt.Errorf("cannot delete a corporate-action exchange transaction directly; reverse the corporate action from the Corporate Action History view instead")
+		return &IsExchangeRowError{ID: id.String()}
 	}
 
 	// A closed account is frozen — refuse the delete BEFORE any destructive

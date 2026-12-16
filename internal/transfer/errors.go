@@ -115,10 +115,7 @@ func (e *CategoryNotSupportedError) Error() string {
 }
 
 // ReconciledLegError is returned when an edit or delete would touch a
-// reconciled leg. Today the domain enforces this for bank↔bank only
-// (transaction.Service.checkTransferEditable); internal/investment has no
-// reconciled guard at all, so the TUI can silently edit and delete reconciled
-// investment transfers.
+// reconciled leg, in either ledger.
 type ReconciledLegError struct {
 	TransferID types.ID
 	RowID      types.ID
