@@ -2,8 +2,6 @@ package investment
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
@@ -34,6 +32,9 @@ import (
 //     junction that took shares from it. A share transfer that sent shares of
 //     that lot on moves too, and the move goes on from there.
 //
+// The legs move one at a time, the first in the ledger order first, and each
+// move is complete before the next one starts (sentBasisRun).
+//
 // A leg whose basis was not the replay's before the write is left as it is. A
 // transfer made while the account tracked lots carries the cost of its lots,
 // and a transfer written before this fix can carry a stale average. The write
@@ -43,10 +44,11 @@ import (
 // write rolls back with it: the receiving account is closed, the lot the
 // shares opened had a corporate action, or the moves go round in a circle.
 
-// maxSentBasisMoves limits the legs that one write moves. Shares sent back
-// and forth on one date make each basis depend on the other, so the moves
-// would not end.
-const maxSentBasisMoves = 256
+// maxLegMoves limits how many times one write moves the same leg. A leg moves
+// once when every leg it depends on is dated before it. Shares sent back and
+// forth on one date make each basis depend on the other: each round moves the
+// legs by less, but the moves can take too many rounds to settle.
+const maxLegMoves = 100
 
 // SentBasisMoveError is returned when a change moves the average cost at which
 // an account sent shares in a share transfer, and the new basis cannot be
@@ -112,36 +114,6 @@ func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, e
 	return legs, nil
 }
 
-// carriedLeg is a sending leg that carried the basis a replay gave it, and
-// the average cost per share it carried.
-type carriedLeg struct {
-	pair [2]types.ID
-	cps  types.Money
-}
-
-// carriedLegs returns, by ID, the sending legs of the (account, security)
-// pairs whose stored basis is the one a replay gives them.
-func (s *Service) carriedLegs(pairs ...[2]types.ID) (map[types.ID]carriedLeg, error) {
-	carried := make(map[types.ID]carriedLeg)
-	seen := make(map[[2]types.ID]bool, len(pairs))
-	for _, p := range pairs {
-		if seen[p] {
-			continue
-		}
-		seen[p] = true
-		legs, err := s.replayedSentLegs(p[0], p[1])
-		if err != nil {
-			return nil, fmt.Errorf("failed to replay the share transfers of account %s: %w", p[0], err)
-		}
-		for _, l := range legs {
-			if l.txn.TotalAmount.Neg().Equal(l.basis()) {
-				carried[l.txn.ID] = carriedLeg{pair: p, cps: l.cps}
-			}
-		}
-	}
-	return carried, nil
-}
-
 // keepSentBases runs change, a write to the share rows of the (account,
 // security) pairs, on a bound service, and then moves the basis of each
 // sending leg that carried the replay's average before the write to the
@@ -157,75 +129,160 @@ func (s *Service) keepSentBases(pairs [][2]types.ID, change func() error) error 
 	s.keepingSentBases = true
 	defer func() { s.keepingSentBases = false }()
 
-	carried, err := s.carriedLegs(pairs...)
-	if err != nil {
-		return err
+	run := &sentBasisRun{
+		s:       s,
+		carried: make(map[types.ID]types.Money),
+		seen:    make(map[types.ID]bool),
+		moves:   make(map[types.ID]int),
+	}
+	for _, p := range pairs {
+		if err := run.note(p); err != nil {
+			return err
+		}
 	}
 	if err := change(); err != nil {
 		return err
 	}
-	run := &sentBasisRun{s: s}
-	return run.moveCarried(carried)
-}
-
-// sentBasisRun is one keepSentBases pass. It counts the legs it moves.
-type sentBasisRun struct {
-	s     *Service
-	moves int
-}
-
-// count refuses the move when the run has moved more legs than any ledger
-// without a circle needs.
-func (r *sentBasisRun) count(refuse func(string) error) error {
-	r.moves++
-	if r.moves > maxSentBasisMoves {
-		return refuse("the share transfers move it back and forth without end")
-	}
-	return nil
-}
-
-// moveCarried replays each pair of the carried legs and moves every carried
-// leg whose average is not the one it carried. A move can come back to the
-// pair through other accounts, so the pair is replayed again after each one.
-func (r *sentBasisRun) moveCarried(carried map[types.ID]carriedLeg) error {
-	var pairs [][2]types.ID
-	for _, c := range carried {
-		if !slices.Contains(pairs, c.pair) {
-			pairs = append(pairs, c.pair)
-		}
-	}
-	slices.SortFunc(pairs, func(a, b [2]types.ID) int {
-		if c := strings.Compare(a[0].String(), b[0].String()); c != 0 {
-			return c
-		}
-		return strings.Compare(a[1].String(), b[1].String())
-	})
+	// A transfer that change wrote carries the average it was written at, and
+	// it can move too when shares come back to its account on its own date.
 	for _, p := range pairs {
-		for {
-			legs, err := r.s.replayedSentLegs(p[0], p[1])
-			if err != nil {
-				return fmt.Errorf("failed to replay the share transfers of account %s: %w", p[0], err)
-			}
-			i := slices.IndexFunc(legs, func(l sentLeg) bool {
-				c, ok := carried[l.txn.ID]
-				return ok && !c.cps.Equal(l.cps)
-			})
-			if i < 0 {
-				break
-			}
-			l := legs[i]
-			if err := r.moveLeg(l, carried[l.txn.ID].cps); err != nil {
-				return err
-			}
-			carried[l.txn.ID] = carriedLeg{pair: p, cps: l.cps}
+		if err := run.note(p); err != nil {
+			return err
+		}
+	}
+	return run.settle()
+}
+
+// sentBasisRun is one keepSentBases pass. All the moves share its state, so a
+// leg that the change reaches from two sides moves by each difference once:
+// the lot a leg opened moves by a delta, and a delta counted twice is wrong.
+type sentBasisRun struct {
+	s *Service
+	// carried is the average cost per share that each leg carries now, for
+	// the legs that carried the replay's average when note saw them first.
+	carried map[types.ID]types.Money
+	seen    map[types.ID]bool // the legs that note saw
+	pairs   []*sentBasisPair  // the pairs that note read, in that order
+	moves   map[types.ID]int  // how many times each leg moved
+}
+
+// sentBasisPair is an (account, security) pair of a sentBasisRun. The account
+// of a pair that received shares does not track lots.
+type sentBasisPair struct {
+	key [2]types.ID
+	// next is the first leg, in ledger order, whose average is not the one it
+	// carries, and nil when there is none. stale means that the rows of the
+	// pair changed after next was read.
+	next  *sentLeg
+	stale bool
+	// received means that a moved leg sent shares to the pair, so its stored
+	// position is out of date.
+	received bool
+}
+
+// note reads the pair's sending legs and records the average of each one that
+// carries the basis a replay gives it. The first sight of a leg decides: a
+// leg that did not carry the replay's average then is never moved, also when
+// a later move makes the two agree by chance.
+func (r *sentBasisRun) note(key [2]types.ID) error {
+	legs, err := r.s.replayedSentLegs(key[0], key[1])
+	if err != nil {
+		return fmt.Errorf("failed to replay the share transfers of account %s: %w", key[0], err)
+	}
+	for _, l := range legs {
+		if r.seen[l.txn.ID] {
+			continue
+		}
+		r.seen[l.txn.ID] = true
+		if l.txn.TotalAmount.Neg().Equal(l.basis()) {
+			r.carried[l.txn.ID] = l.cps
+		}
+	}
+	if r.pair(key) == nil {
+		r.pairs = append(r.pairs, &sentBasisPair{key: key, stale: true})
+	}
+	return nil
+}
+
+// pair returns the noted pair, and nil when note has not read it.
+func (r *sentBasisRun) pair(key [2]types.ID) *sentBasisPair {
+	for _, p := range r.pairs {
+		if p.key == key {
+			return p
 		}
 	}
 	return nil
 }
 
-// moveLeg gives the sending leg l the basis its replayed average gives, where
-// it carried oldCPS, and moves the account that received the shares with it.
-func (r *sentBasisRun) moveLeg(l sentLeg, oldCPS types.Money) error {
+// settle moves the first leg, in the ledger order over all the pairs, whose
+// average is not the one it carries, until there is none. It then stores the
+// position of each account without lots that received moved shares.
+func (r *sentBasisRun) settle() error {
+	for {
+		var first *sentBasisPair
+		for _, p := range r.pairs {
+			if p.stale {
+				if err := r.readNext(p); err != nil {
+					return err
+				}
+			}
+			if p.next != nil && (first == nil || placeOf(p.next.txn).compare(placeOf(first.next.txn)) < 0) {
+				first = p
+			}
+		}
+		if first == nil {
+			return r.storePositions()
+		}
+		l := *first.next
+		first.stale = true
+		if err := r.moveLeg(l); err != nil {
+			return err
+		}
+	}
+}
+
+// readNext replays the pair and sets its next leg to move.
+func (r *sentBasisRun) readNext(p *sentBasisPair) error {
+	legs, err := r.s.replayedSentLegs(p.key[0], p.key[1])
+	if err != nil {
+		return fmt.Errorf("failed to replay the share transfers of account %s: %w", p.key[0], err)
+	}
+	p.next, p.stale = nil, false
+	for _, l := range legs {
+		if cps, ok := r.carried[l.txn.ID]; ok && !cps.Equal(l.cps) {
+			p.next = &l
+			break
+		}
+	}
+	return nil
+}
+
+// storePositions replays the position of each pair that received moved shares.
+func (r *sentBasisRun) storePositions() error {
+	for _, p := range r.pairs {
+		if !p.received {
+			continue
+		}
+		acct, err := r.s.getInvestmentAccount(p.key[0])
+		if err != nil {
+			return err
+		}
+		ok, err := r.s.replayToPosition(acct, p.key[1])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			// The legs moved only because a replay rebuilds the sending
+			// account, and a merger or a spin-off blocks both accounts.
+			return fmt.Errorf("cannot replay the position of account %q after the cost basis of the shares sent to it moved", acct.Name)
+		}
+	}
+	return nil
+}
+
+// moveLeg gives the sending leg l the basis its replayed average gives, and
+// moves the account that received the shares with it.
+func (r *sentBasisRun) moveLeg(l sentLeg) error {
 	s := r.s
 	dst, err := s.shareTransferCounterpart(l.txn)
 	if err != nil {
@@ -238,10 +295,13 @@ func (r *sentBasisRun) moveLeg(l sentLeg, oldCPS types.Money) error {
 	refuse := func(reason string) error {
 		return &SentBasisMoveError{Date: l.txn.Date, Shares: l.txn.Shares.Quantity, AccountName: dstAcct.Name, Reason: reason}
 	}
-	if err := r.count(refuse); err != nil {
-		return err
+	r.moves[l.txn.ID]++
+	if r.moves[l.txn.ID] > maxLegMoves {
+		return refuse("share transfers on that date send the shares back and forth, and the basis does not settle")
 	}
-	return r.moveTransfer(l.txn, dst, dstAcct, l.basis(), l.cps.Sub(oldCPS), nil, types.ZeroQuantity, refuse)
+	delta := l.cps.Sub(r.carried[l.txn.ID])
+	r.carried[l.txn.ID] = l.cps
+	return r.moveTransfer(l.txn, dst, dstAcct, l.basis(), delta, nil, types.ZeroQuantity, refuse)
 }
 
 // moveTransfer writes basis on both legs of a share transfer and moves the
@@ -250,7 +310,6 @@ func (r *sentBasisRun) moveLeg(l sentLeg, oldCPS types.Money) error {
 // move and lotShares the shares it sent of that lot; for one from an account
 // that does not, lotOf is nil.
 func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Account, basis, delta types.Money, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) error {
-	s := r.s
 	if dstAcct.IsClosed() {
 		return refuse("that account is closed")
 	}
@@ -258,23 +317,24 @@ func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Acco
 		// The sign of a leg's basis is the only record of its direction.
 		return refuse("the new basis is $0 at 4 places")
 	}
-	securityID := src.SecurityID.ID
-	pair := [2]types.ID{dstAcct.ID, securityID}
-
 	if !dstAcct.TrackLots {
-		carried, err := s.carriedLegs(pair)
-		if err != nil {
-			return err
+		// Its own sending legs can move now. Note the averages they carry
+		// before the first write to the pair; settle reads it again after.
+		key := [2]types.ID{dstAcct.ID, src.SecurityID.ID}
+		p := r.pair(key)
+		if p == nil {
+			if err := r.note(key); err != nil {
+				return err
+			}
+			p = r.pair(key)
 		}
-		if err := r.writeLegs(src, dst, basis); err != nil {
-			return err
-		}
-		if _, err := s.replayToPosition(dstAcct, securityID); err != nil {
-			return err
-		}
-		return r.moveCarried(carried)
+		p.stale, p.received = true, true
+		return r.writeLegs(src, dst, basis)
 	}
 
+	// The lots hold the cost of an account that tracks them. Its stored
+	// position is a cache that its next heal replays, and nothing reads a cost
+	// from it.
 	lot, err := r.openedLot(dst, lotOf, lotShares, refuse)
 	if err != nil {
 		return err
@@ -282,13 +342,7 @@ func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Acco
 	if err := r.writeLegs(src, dst, basis); err != nil {
 		return err
 	}
-	if err := r.moveLot(lot, delta, dstAcct, refuse); err != nil {
-		return err
-	}
-	// A lot-tracking account keeps a position too, which a replay builds from
-	// the basis of the receiving leg.
-	_, err = s.replayToPosition(dstAcct, securityID)
-	return err
+	return r.moveLot(lot, delta, dstAcct, refuse)
 }
 
 // openedLot returns the lot that the receiving leg dst opened with the shares
@@ -396,10 +450,9 @@ func (r *sentBasisRun) moveOnward(src *Transaction, j *TransactionLot, lot *Lot,
 	refuse := func(reason string) error {
 		return &SentBasisMoveError{Date: src.Date, Shares: j.Shares, AccountName: dstAcct.Name, Reason: reason}
 	}
-	if err := r.count(refuse); err != nil {
-		return err
-	}
-	moved := delta.Mul(j.Shares.Decimal())
-	basis := types.NewMoneyFromDecimal(src.TotalAmount.Neg().Add(moved).Decimal().Round(4))
+	// The difference of the two rounded costs, not delta × shares: the lot can
+	// move more than once, and a rounding each time would add up.
+	moved := transferBasis(lot.CostPerShare.Add(delta), j.Shares).Sub(transferBasis(lot.CostPerShare, j.Shares))
+	basis := src.TotalAmount.Neg().Add(moved)
 	return r.moveTransfer(src, dst, dstAcct, basis, delta, lot, j.Shares, refuse)
 }

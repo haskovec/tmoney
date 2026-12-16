@@ -1380,8 +1380,9 @@ The new cost basis goes on to the destination: an account that does not
 track lots recalculates its position (and the transfers it made after),
 and in a lot-tracked account the lot the transfer opened, and each sale
 and transfer from that lot, take the new cost. The change is refused when
-the destination account is closed, or when a split, spin-off or merger
-changed the lot the shares opened. A transfer whose basis was not the
+the destination account is closed, when a split, spin-off or merger
+changed the lot the shares opened, or when transfers on one date send the
+same shares back and forth and the basis does not settle. A transfer whose basis was not the
 source's average before the change (one made while the source tracked
 lots, for example) keeps its basis. A source that does not track lots
 keeps no per-lot purchase dates, so a lot-tracked destination receives one lot at
