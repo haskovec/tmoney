@@ -63,6 +63,9 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 	if txn.TransferID.Valid && txn.Type == TransactionTypeTransferCash {
 		return &IsCashTransferLegError{ID: id.String(), TransferID: txn.TransferID.ID.String()}
 	}
+	if err := refuseReconciled(txn); err != nil {
+		return err
+	}
 
 	// Reverse this transaction's effect on positions and lots BEFORE deleting
 	// any rows: Repository.Delete cascades the junction rows that
@@ -140,6 +143,9 @@ func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 					if err := s.ensureAccountOpen(o.AccountID); err != nil {
 						return err
 					}
+					if err := refuseReconciled(o); err != nil {
+						return err
+					}
 					// Reverse the counterpart's share effect (restore source
 					// lots / remove the dest lot) before its row + junctions are
 					// cascaded away.
@@ -166,13 +172,5 @@ func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 	if err := s.resyncAverageCostPositions(pairs...); err != nil {
 		return fmt.Errorf("failed to replay positions after delete: %w", err)
 	}
-	// Reconcile the auto-price this transaction may have seeded: drop it if
-	// the delete orphaned it, or re-point it to a surviving same-day
-	// transaction.
-	if txn.SecurityID.Valid && txn.Type.CreatesAutoPrice() {
-		if err := s.cleanupAutoPrice(txn.SecurityID.ID, txn.Date); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.cleanupAutoPriceOf(txn)
 }

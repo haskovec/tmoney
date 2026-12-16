@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -85,6 +86,7 @@ func TestIsCashTransferLeg(t *testing.T) {
 type invRegTransferEnv struct {
 	app        *App
 	svc        *app.Services
+	db         *db.DB // for a stored state that no service writes
 	brokerage  *account.Account
 	other      *account.Account
 	transferID types.ID
@@ -148,7 +150,7 @@ func newInvRegTransferEnv(t *testing.T, otherType account.Type) *invRegTransferE
 	}
 
 	return &invRegTransferEnv{
-		app: a, svc: svc, brokerage: brokerage, other: other,
+		app: a, svc: svc, db: database, brokerage: brokerage, other: other,
 		transferID: res.TransferID, invLegID: res.From.RowID, regLegID: res.To.RowID,
 	}
 }

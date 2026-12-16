@@ -333,6 +333,82 @@ func TestUpdateTransferShares_RefusesAReconciledLeg(t *testing.T) {
 	f.wantLegs(t, res, "50")
 }
 
+// A delete and a status change refuse a reconciled row, as an edit does, and
+// write nothing.
+func TestReconciledRow_IsLocked(t *testing.T) {
+	for _, trackLots := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lots=%v", trackLots), func(t *testing.T) {
+			f := newBasisFixture(t, "RCLK")
+			a := createInvAccount(t, f.env.accountRepo, "Account")
+			if trackLots {
+				a = createLotTrackingAccount(t, f.env.accountRepo, "Lot account")
+			}
+			buy := f.buy(t, a, basisDay(time.January, 2), "10", "10.00")
+			deposit, err := f.env.svc.Deposit(a.ID, basisDay(time.January, 3), types.MustNewMoney("60"), "")
+			if err != nil {
+				t.Fatalf("Deposit() error = %v", err)
+			}
+			for _, txn := range []*Transaction{buy, deposit} {
+				if err := f.env.invRepo.UpdateStatus(txn.ID, TransactionStatusReconciled); err != nil {
+					t.Fatalf("UpdateStatus() error = %v", err)
+				}
+				err := f.env.svc.DeleteTransaction(txn.ID)
+				if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
+					t.Errorf("DeleteTransaction(%s) error = %v, want a ReconciledRowError", txn.Type, err)
+				}
+				for _, cleared := range []bool{true, false} {
+					err := f.env.svc.SetClearedStatus(txn.ID, cleared)
+					if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
+						t.Errorf("SetClearedStatus(%s, %v) error = %v, want a ReconciledRowError", txn.Type, cleared, err)
+					}
+				}
+				stored, err := f.env.invRepo.GetByID(txn.ID)
+				if err != nil {
+					t.Fatalf("the %s is gone: %v", txn.Type, err)
+				}
+				if !stored.IsReconciled() {
+					t.Errorf("status of the %s = %s, want reconciled", txn.Type, stored.Status)
+				}
+			}
+			total, err := f.env.svc.TotalSharesForSecurity(f.sec)
+			if err != nil || total.String() != "10" {
+				t.Errorf("TotalSharesForSecurity() = %s, %v; want 10", total, err)
+			}
+		})
+	}
+}
+
+// A delete of one leg of a share transfer deletes the other leg too, so a
+// reconciled leg on either side refuses it.
+func TestDeleteShareTransfer_RefusesAReconciledLeg(t *testing.T) {
+	f := newBasisFixture(t, "RCST")
+	a := createInvAccount(t, f.env.accountRepo, "From")
+	b := createLotTrackingAccount(t, f.env.accountRepo, "To")
+	f.buy(t, a, basisDay(time.January, 2), "20", "10.00")
+	res := f.transfer(t, a, b, basisDay(time.June, 3), "5")
+	legs := []*Transaction{res.SourceTransaction, res.DestinationTransaction}
+	for _, reconciled := range legs {
+		if err := f.env.invRepo.UpdateStatus(reconciled.ID, TransactionStatusReconciled); err != nil {
+			t.Fatalf("UpdateStatus() error = %v", err)
+		}
+		for _, leg := range legs {
+			err := f.env.svc.DeleteTransaction(leg.ID)
+			if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
+				t.Errorf("DeleteTransaction() error = %v, want a ReconciledRowError", err)
+			}
+		}
+		if err := f.env.invRepo.UpdateStatus(reconciled.ID, TransactionStatusPending); err != nil {
+			t.Fatalf("UpdateStatus() error = %v", err)
+		}
+	}
+	f.wantLegs(t, res, "50")
+	f.wantPosition(t, a, "15", "10")
+	lots, err := f.env.lotRepo.ListByAccountAndSecurity(b.ID, f.sec, false)
+	if err != nil || len(lots) != 1 || lots[0].Shares.String() != "5" {
+		t.Errorf("lots of the receiving account = %+v, %v; want one of 5 shares", lots, err)
+	}
+}
+
 // shortLedger writes a sell of more shares than the account holds, as an older
 // version could, after a share transfer.
 func shortLedger(t *testing.T, ticker string) (f basisFixture, a, b *account.Account, buy, bad *Transaction, sent *ShareTransferResult) {

@@ -383,8 +383,8 @@ func (s *Service) loadAndReverseForEdit(oldID types.ID) (*Transaction, error) {
 	return old, nil
 }
 
-// refuseReconciled blocks an edit of a reconciled row: a reconciliation
-// matched it to a statement.
+// refuseReconciled blocks a change or a delete of a reconciled row: a
+// reconciliation matched it to a statement.
 func refuseReconciled(t *Transaction) error {
 	if t.IsReconciled() {
 		return &ReconciledRowError{ID: t.ID.String()}

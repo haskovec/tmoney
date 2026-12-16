@@ -13,8 +13,8 @@ import (
 //
 // Every method here is the same shape: heal the stored position/lot state in its
 // own committed transaction, then — inside ONE transaction — reverse and delete
-// the old row and re-create it from the new values, then reconcile the auto-price
-// afterwards. replaceRow has that shape for the nine edits of one row;
+// the old row, re-create it from the new values and reconcile the auto-price of
+// the old row. replaceRow has that shape for the nine edits of one row;
 // UpdateTransferShares has it for a pair. Re-creating through the ordinary
 // create path is what keeps an edited transaction indistinguishable from one
 // entered correctly the first time. The re-created row keeps the old row's
@@ -101,7 +101,7 @@ func (s *EditService) replaceRow(
 
 	var newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
-		return b.keepSentBases(pairs, func() error {
+		if err := b.keepSentBases(pairs, func() error {
 			var err error
 			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 				return err
@@ -113,15 +113,12 @@ func (s *EditService) replaceRow(
 				return err
 			}
 			return b.resyncEditedFrom(old, newTxn)
-		})
+		}); err != nil {
+			return err
+		}
+		return b.cleanupAutoPriceOf(old)
 	}); err != nil {
 		return nil, err
-	}
-	// Reconcile the auto-price at the old (security, date): drop it if this edit
-	// orphaned it, or re-point it to a surviving same-day transaction. Best-effort
-	// cosmetic cleanup, deliberately outside the edit tx.
-	if old.SecurityID.Valid {
-		_ = s.core.cleanupAutoPrice(old.SecurityID.ID, old.Date)
 	}
 	return newTxn, nil
 }

@@ -166,13 +166,6 @@ func (a *App) dispatchInvestmentTypeSelection(idx int) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	// The edit service refuses an exchange row too, but only after the user
-	// fills in a dialog.
-	if editTxn != nil && editTxn.Type == investment.TransactionTypeExchange {
-		a.statusbar.AddNotification("A corporate action made this row. Reverse the corporate action to change it.", widget.NotificationAlert)
-		return a, nil
-	}
-
 	switch selectedType {
 	case investment.TransactionTypeBuy:
 		return a, a.loadBuyDialogData()
@@ -203,13 +196,6 @@ func (a *App) dispatchInvestmentTypeSelection(idx int) (tea.Model, tea.Cmd) {
 		case isCashTransferLeg(editTxn):
 			return a, a.transfer.openForEdit(a.transferDeps(), editTxn.ID)
 		case editTxn.Type == investment.TransactionTypeDeposit || editTxn.Type == investment.TransactionTypeWithdrawal:
-			// transfer.Service.ReplaceWithTransfer refuses a reconciled row.
-			// Refuse it here too, before the user fills in a dialog that
-			// can only fail on save.
-			if editTxn.IsReconciled() {
-				a.statusbar.AddNotification("A reconciled row cannot change to a transfer.", widget.NotificationAlert)
-				return a, nil
-			}
 			return a, a.transfer.openToReplace(a.transferDeps(), editTxn)
 		default:
 			a.statusbar.AddNotification("Only a Deposit or a Withdrawal can change to a transfer.", widget.NotificationAlert)

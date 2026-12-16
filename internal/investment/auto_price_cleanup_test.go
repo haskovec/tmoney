@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"github.com/haskovec/tmoney/internal/db"
 	"testing"
 	"time"
 
@@ -260,4 +261,147 @@ func TestAutoPriceCleanup_DeleteBuy(t *testing.T) {
 			t.Errorf("price = %s, want %s (re-pointed to surviving buy)", got.Price.String(), p2.String())
 		}
 	})
+}
+
+// A spin-off writes the price of its new security with the source of a trade's
+// price, and nothing in the ledger can write it again. An edit or a delete of
+// another row on that date took it, so the new shares had no price.
+func TestAutoPriceCleanup_SpinOffPriceStays(t *testing.T) {
+	spinDate := types.NewDate(2024, time.July, 31)
+	buyDate := types.NewDate(2024, time.January, 2)
+	tradePrice, spinPrice := types.MustNewMoney("6.00"), types.MustNewMoney("5.00")
+	two, ten := types.MustNewQuantity("2"), types.MustNewQuantity("10")
+	parentPrice := types.MustNewMoney("100.00")
+
+	for _, typ := range []TransactionType{
+		TransactionTypeBuy, TransactionTypeSell, TransactionTypeReinvestDividend, TransactionTypeFeeLiquidation, TransactionTypeDividend,
+	} {
+		for _, verb := range []string{"edit", "delete"} {
+			t.Run(string(typ)+"/"+verb, func(t *testing.T) {
+				env := createCATestEnv(t)
+				holder := createInvAccount(t, env.accountRepo, "Holder")
+				other := createInvAccount(t, env.accountRepo, "Other")
+				parent := createSec(t, env.secRepo, "PRNT")
+				child := createSec(t, env.secRepo, "CHLD")
+				if _, err := env.invSvc.Buy(holder.ID, parent.ID, buyDate, ten, nil, &parentPrice, types.ZeroMoney, ""); err != nil {
+					t.Fatalf("Buy() error = %v", err)
+				}
+				if _, err := env.caSvc.SpinOff(parent.ID, child.ID, spinDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, spinPrice); err != nil {
+					t.Fatalf("SpinOff() error = %v", err)
+				}
+				// Shares for the sell and the fee liquidation.
+				if _, err := env.invSvc.ReinvestDividend(other.ID, child.ID, spinDate, ten, nil, &tradePrice, ""); err != nil {
+					t.Fatalf("ReinvestDividend() error = %v", err)
+				}
+
+				var row *Transaction
+				var err error
+				switch typ {
+				case TransactionTypeBuy:
+					row, err = env.invSvc.Buy(other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "")
+				case TransactionTypeSell:
+					row, err = env.invSvc.Sell(other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "", nil)
+				case TransactionTypeReinvestDividend:
+					row, err = env.invSvc.ReinvestDividend(other.ID, child.ID, spinDate, two, nil, &tradePrice, "")
+				case TransactionTypeFeeLiquidation:
+					row, err = env.invSvc.FeeLiquidation(other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "", nil)
+				case TransactionTypeDividend:
+					row, err = env.invSvc.Dividend(other.ID, child.ID, spinDate, tradePrice, "")
+				}
+				if err != nil {
+					t.Fatalf("create the %s: %v", typ, err)
+				}
+
+				if verb == "delete" {
+					err = env.invSvc.DeleteTransaction(row.ID)
+				} else {
+					_, err = env.editSvc.UpdateDividend(row.ID, other.ID, child.ID, spinDate, tradePrice, "edited")
+				}
+				if err != nil {
+					t.Fatalf("%s of the %s: %v", verb, typ, err)
+				}
+				got, err := env.priceRepo.GetBySecurityAndDate(child.ID, spinDate)
+				if err != nil {
+					t.Fatalf("the price from the spin-off is gone: %v", err)
+				}
+				if !got.Price.Equal(spinPrice) {
+					t.Errorf("price = %s, want the spin-off's %s", got.Price, spinPrice)
+				}
+			})
+		}
+	}
+}
+
+// Only a buy or a sell creates a price, so an edit or a delete of another row
+// does not take one. `price cleanup` is what removes the price that an older
+// version wrote for a reinvested dividend.
+func TestAutoPriceCleanup_RowThatCreatesNoPriceLeavesIt(t *testing.T) {
+	date := types.NewDate(2024, time.March, 4)
+	amount, quote := types.MustNewMoney("6.00"), types.MustNewMoney("12.00")
+	for _, verb := range []string{"edit", "delete"} {
+		for _, typ := range []TransactionType{TransactionTypeDividend, TransactionTypeReinvestDividend} {
+			t.Run(string(typ)+"/"+verb, func(t *testing.T) {
+				env := createFullTestService(t)
+				acct := createInvAccount(t, env.accountRepo, "Brokerage")
+				sec := createSec(t, env.secRepo, "VTI")
+				row, err := addRow(env, acct.ID, sec.ID, rowValues{typ: typ, date: date, shares: "1", price: "6.00"})
+				if err != nil {
+					t.Fatalf("create the %s: %v", typ, err)
+				}
+				if err := env.priceRepo.Create(price.NewPrice(sec.ID, date, quote, price.SourceTransaction)); err != nil {
+					t.Fatalf("Create() price error = %v", err)
+				}
+				if verb == "delete" {
+					err = env.svc.DeleteTransaction(row.ID)
+				} else {
+					_, err = env.editSvc.UpdateDividend(row.ID, acct.ID, sec.ID, date, amount, "edited")
+				}
+				if err != nil {
+					t.Fatalf("%s of the %s: %v", verb, typ, err)
+				}
+				got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+				if err != nil {
+					t.Fatalf("the price is gone: %v", err)
+				}
+				if !got.Price.Equal(quote) {
+					t.Errorf("price = %s, want %s", got.Price, quote)
+				}
+			})
+		}
+	}
+}
+
+// The price cleanup is part of the edit's transaction. A bound edit used to
+// drop its error, and DuckDB then discards everything the caller wrote.
+func TestAutoPriceCleanup_FaultRefusesTheEdit(t *testing.T) {
+	env := createFullTestService(t)
+	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
+	sec := createSec(t, env.secRepo, "VTI")
+	date, moved := types.NewDate(2024, time.March, 4), types.NewDate(2024, time.March, 5)
+	one, p := types.MustNewQuantity("1"), types.MustNewMoney("135.05")
+	buy, err := env.svc.Buy(acct.ID, sec.ID, date, one, nil, &p, types.ZeroMoney, "")
+	if err != nil {
+		t.Fatalf("Buy() error = %v", err)
+	}
+
+	err = env.db.WithTx(func(tx db.Queryer) error {
+		fw := &failingQueryer{inner: tx, failSubstr: "DELETE FROM security_prices"}
+		_, e := env.editSvc.InTx(fw).UpdateBuy(buy.ID, acct.ID, sec.ID, moved, one, nil, &p, types.ZeroMoney, "")
+		if e == nil {
+			t.Error("UpdateBuy() error = nil, want the failed price cleanup")
+		}
+		return e
+	})
+	if err == nil {
+		t.Fatal("WithTx() error = nil, want the failed price cleanup")
+	}
+	if _, err := env.invRepo.GetByID(buy.ID); err != nil {
+		t.Errorf("the original buy is gone: %v", err)
+	}
+	if _, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date); err != nil {
+		t.Errorf("the price of the original buy is gone: %v", err)
+	}
+	if _, err := env.priceRepo.GetBySecurityAndDate(sec.ID, moved); !isNotFound(err) {
+		t.Errorf("price on the new date: error = %v, want none", err)
+	}
 }

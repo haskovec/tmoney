@@ -155,13 +155,14 @@ func (e *IsExchangeRowError) Error() string {
 	)
 }
 
-// ReconciledRowError is returned when an edit is given a reconciled row.
+// ReconciledRowError is returned when an edit, a delete or a status change is
+// given a reconciled row.
 type ReconciledRowError struct {
 	ID string
 }
 
 func (e *ReconciledRowError) Error() string {
-	return fmt.Sprintf("investment transaction %s is reconciled and cannot be edited; unreconcile it first", e.ID)
+	return fmt.Sprintf("investment transaction %s is reconciled and cannot be changed or deleted", e.ID)
 }
 
 // ShareTransferDestinationLegError is returned when a share-transfer edit is
