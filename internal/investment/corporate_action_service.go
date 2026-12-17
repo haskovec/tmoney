@@ -92,11 +92,10 @@ func (s *CorporateActionService) ListAll() ([]*CorporateAction, error) {
 }
 
 // accountUsesLotsFor reports whether the account holds (or held) the security
-// via lots — i.e. it is lot-tracked for that security, so its lots were already
-// processed by the lot path. Share-creating corporate actions (merger, spin-off)
-// must skip such accounts in their position path to avoid double-counting,
-// since for a lot-tracked account the position is a redundant aggregate of the
-// lots.
+// via lots, so its lots were already processed by the lot path. Share-creating
+// corporate actions (merger, spin-off) skip such an account in their position
+// path, or they would create the shares twice. An account that tracks lots has no position (HIGH-15), but an
+// enable-lots that failed part way before HIGH-13 left an account with both.
 func (s *CorporateActionService) accountUsesLotsFor(accountID, securityID types.ID) (bool, error) {
 	lots, err := s.lotRepo.ListByAccountAndSecurity(accountID, securityID, true)
 	if err != nil {

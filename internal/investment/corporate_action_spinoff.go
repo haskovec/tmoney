@@ -277,9 +277,7 @@ func (s *CorporateActionService) spinOffProcessPositions(parentSecurityID, spinO
 	}
 
 	for _, pos := range positions {
-		// Skip lot-tracked accounts: their holdings ARE the lots, already
-		// processed by spinOffProcessLots. Processing the redundant aggregate
-		// position too would double-create the spin-off shares.
+		// spinOffProcessLots did the accounts that hold the security in lots.
 		if usesLots, err := s.accountUsesLotsFor(pos.AccountID, parentSecurityID); err != nil {
 			return err
 		} else if usesLots {

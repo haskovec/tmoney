@@ -21,14 +21,13 @@ type RebuildResult struct {
 	HasCorporateActions bool // true → at least one security was skipped for the above reason
 }
 
-// RebuildPositions recomputes investment_positions and the shares/closed
-// fields of investment_lots for the given account from transaction history
-// and junction records.
+// RebuildPositions recomputes what the account holds: investment_positions from
+// the transaction history, or, for an account that tracks lots, the
+// shares/closed fields of investment_lots from the junction records. An account
+// that tracks lots has no positions, and the rebuild deletes any that it finds.
 //
-// The function is a no-op (returns HasCorporateActions=true) when corporate
-// actions exist in the database, since splits/mergers/spin-offs mutate
-// positions/lots outside the transaction ledger and a naive replay would
-// produce incorrect cost bases.
+// A security that a corporate action changed outside the ledger is skipped
+// (HasCorporateActions=true); see rebuildPositionsInTx.
 func (s *Service) RebuildPositions(accountID types.ID) (*RebuildResult, error) {
 	// One account's rebuild is all-or-nothing: the persist loop, orphan-position
 	// deletes, and lot updates commit together. runInTx opens its own tx when the
@@ -83,10 +82,8 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 		sortLedger(list)
 	}
 
-	// Recompute positions for non-lot-tracking accounts. Lot-tracking accounts
-	// also get aggregate positions (used by some reporting paths) — but those
-	// are derived from lots, not transactions; the lot rebuild below handles
-	// them. To keep things consistent we replay for both account types.
+	// Recompute the positions of an account that does not track lots. For one
+	// that does, only count the securities that the lot rebuild below skips.
 	result := &RebuildResult{AccountID: accountID, AccountName: acct.Name}
 	for secID, list := range bySecurity {
 		var splits []splitEvent
@@ -106,6 +103,9 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 				return nil, fmt.Errorf("RebuildPositions: %w", err)
 			}
 		}
+		if acct.TrackLots {
+			continue
+		}
 		pos, err := s.replayPosition(accountID, secID, list, splits)
 		if err != nil {
 			return nil, fmt.Errorf("RebuildPositions: %w", err)
@@ -117,15 +117,17 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 	}
 	result.HasCorporateActions = result.SkippedSecurities > 0
 
-	// Delete any stale position rows that no longer have any transactions.
-	// Corporate-action securities are never treated as orphans — their stored
-	// positions were set by the action, not the ledger.
-	if err := s.deleteOrphanPositions(accountID, bySecurity, involved); err != nil {
-		return nil, fmt.Errorf("RebuildPositions: %w", err)
-	}
-
 	if !acct.TrackLots {
+		// Delete any stale position rows that no longer have any transactions.
+		// Corporate-action securities are never treated as orphans — their
+		// stored positions were set by the action, not the ledger.
+		if err := s.deleteOrphanPositions(accountID, bySecurity, involved); err != nil {
+			return nil, fmt.Errorf("RebuildPositions: %w", err)
+		}
 		return result, nil
+	}
+	if err := s.positionRepo.DeleteByAccount(accountID); err != nil {
+		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
 
 	// Rebuild lot shares/closed from junctions.
@@ -203,9 +205,10 @@ func (s *Service) HealAllAccounts() (int, error) {
 	return healed, errors.Join(failed...)
 }
 
-// syncPositionAndLots recomputes the position for (accountID, securityID)
-// and any lots in the account whose shares disagree with their junction
-// totals. The function is a silent no-op only when the given security itself
+// syncPositionAndLots recomputes the position for (accountID, securityID), or,
+// in an account that tracks lots, the lots of the security whose shares
+// disagree with their junction totals. The function is a silent no-op only
+// when the given security itself
 // participates in a corporate action (splits/mergers/spin-offs mutate
 // positions and lots outside the ledger, so a naive replay would corrupt that
 // security's cost basis). Securities not touched by any corporate action heal
@@ -221,25 +224,26 @@ func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
 	// For a security whose only actions are splits we heal a non-lot account by
 	// replaying the ledger split-aware; mergers/spin-offs (cross-security, cost-
 	// basis reallocation) and lot-tracked split healing stay gated for now.
-	// replayedPosition applies that gate.
+	// replayGate is that gate.
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 
-	// Recompute the aggregate position for this (account, security).
-	ok, err := s.replayToPosition(acct, securityID)
+	if !acct.TrackLots {
+		if _, err := s.replayToPosition(acct, securityID); err != nil {
+			return fmt.Errorf("syncPositionAndLots: %w", err)
+		}
+		return nil
+	}
+
+	// The lots are the only record of what the account holds. Bring them in
+	// line with the junction records.
+	_, ok, err := s.replayGate(acct, securityID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 	if !ok {
-		return nil
-	}
-
-	// For lot-tracking accounts, also bring this security's lots in line with
-	// the junction records. (A lot-tracking account with a split returned early
-	// above, so `splits` is empty whenever we reach here for a lot account.)
-	if !acct.TrackLots {
 		return nil
 	}
 	lots, err := s.lotRepo.ListByAccountAndSecurity(accountID, securityID, true)

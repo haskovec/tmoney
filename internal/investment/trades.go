@@ -1,9 +1,11 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -324,8 +326,8 @@ func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID,
 // lot-tracking account (a sell, a fee liquidation or a share transfer) and
 // returns the lot of each allocation, in allocation order. Each allocation
 // must be for a positive number of shares, name a lot that no other
-// allocation names, and fit in that lot's open shares; together they must
-// total shares. A lot named twice was checked once for each allocation
+// allocation names and that was open on date, and fit in that lot's open
+// shares; together they must total shares. A lot named twice was checked once for each allocation
 // against all its shares, so two allocations could take more shares than the
 // lot held (HIGH-12).
 func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations []SellLotAllocation) ([]*Lot, error) {
@@ -373,6 +375,13 @@ func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID t
 		if lot.Closed {
 			return nil, fmt.Errorf("lot %s is closed", alloc.LotID)
 		}
+		opened, err := s.lotOpenedOn(lot)
+		if err != nil {
+			return nil, err
+		}
+		if date.Before(opened) {
+			return nil, &LotOpenedLaterError{LotID: alloc.LotID.String(), TxnType: txnType, Date: date, Opened: opened}
+		}
 		if lot.Shares.Cmp(alloc.Shares) < 0 {
 			return nil, &LotInsufficientSharesError{
 				LotID:     alloc.LotID.String(),
@@ -383,6 +392,20 @@ func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID t
 		lots[i] = lot
 	}
 	return lots, nil
+}
+
+// lotOpenedOn returns the date of the row that opened the lot. It can be after
+// the lot's purchase date: a lot that a transfer opened keeps the purchase date
+// it had in the other account.
+func (s *Service) lotOpenedOn(lot *Lot) (types.Date, error) {
+	source, err := s.repo.GetByID(lot.SourceTransactionID)
+	if _, missing := errors.AsType[*dberrors.NotFoundError](err); missing {
+		return lot.PurchaseDate, nil
+	}
+	if err != nil {
+		return types.Date{}, fmt.Errorf("failed to read the row that opened lot %s: %w", lot.ID, err)
+	}
+	return source.Date, nil
 }
 
 // fifoLotAllocations consumes `shares` across the given open lots oldest-first

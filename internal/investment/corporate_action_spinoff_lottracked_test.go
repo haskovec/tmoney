@@ -7,10 +7,10 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// Regression: a lot-tracked account that also carries an aggregate position row
-// for the parent (as enable-lots or the position heal can leave) must not have
-// the spin-off applied twice — once via the lots and once via the redundant
-// position. The position path must skip lot-tracked accounts.
+// Regression: an account with lots and a position row for the parent must not
+// have the spin-off applied twice, once for each. Since HIGH-15 an account that
+// tracks lots has no position row, but an enable-lots that failed part way
+// before HIGH-13 left both.
 func TestSpinOff_LotTrackedAccount_DoesNotDoubleCountPosition(t *testing.T) {
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Northwind IRA")
@@ -23,7 +23,7 @@ func TestSpinOff_LotTrackedAccount_DoesNotDoubleCountPosition(t *testing.T) {
 	if _, err := env.invSvc.Buy(acct.ID, parent.ID, types.NewDate(2024, time.January, 2), types.MustNewQuantity("10"), nil, &price100, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy: %v", err)
 	}
-	// Simulate the leftover aggregate position on a lot-tracked account.
+	// Simulate the leftover position.
 	stale := NewPositionWithShares(acct.ID, parent.ID, types.MustNewQuantity("10"), types.MustNewMoney("100"))
 	if err := env.positionRepo.CreateOrUpdate(&stale); err != nil {
 		t.Fatalf("seed stale position: %v", err)

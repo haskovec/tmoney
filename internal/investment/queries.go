@@ -112,10 +112,8 @@ func (s *Service) SharesBySecurity(securityID types.ID) ([]AccountShares, error)
 		return nil, fmt.Errorf("failed to load positions: %w", err)
 	}
 	for _, pos := range positions {
-		// A lot-tracking account also carries an aggregate position row (a
-		// derived cache); its shares already came from the lots above, so adding
-		// the row too would double-count. Use the position only for non-lot
-		// accounts.
+		// The shares of an account with lots came from the lots above. It has
+		// a position too only when an enable-lots failed part way before HIGH-13.
 		if lotAccounts[pos.AccountID] {
 			continue
 		}
@@ -172,7 +170,7 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 	}
 	for _, pos := range positions {
 		if lotAccounts[pos.AccountID] {
-			continue // lot-tracking account, handled via lots above
+			continue // handled via lots above
 		}
 		held, err := netSharesHeldAsOf(s.repo, pos.AccountID, securityID, asOf)
 		if err != nil {

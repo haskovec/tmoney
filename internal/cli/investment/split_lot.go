@@ -30,8 +30,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 			"SINGLE lot, identified by its lot ID. This is a repair for a lot " +
 			"that was entered after a security-wide split had already been " +
 			"applied, so the global split never scaled it. It scales the lot's " +
-			"shares, original shares, and per-share cost by the ratio and " +
-			"recomputes the account's position from its lots. It records no " +
+			"shares, original shares, and per-share cost by the ratio. It records no " +
 			"corporate-action history and leaves every other lot untouched. The " +
 			"lot must not have been sold against. Find lot IDs with " +
 			"`investment portfolio --account NAME --show-lots`.",

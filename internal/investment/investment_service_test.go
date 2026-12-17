@@ -4249,10 +4249,9 @@ func TestService_SharesBySecurity(t *testing.T) {
 		}
 	})
 
-	t.Run("does not double-count a lot-tracking account that also has a position row", func(t *testing.T) {
-		// In production heal maintains an aggregate position row alongside the
-		// lots for lot-tracking accounts. SharesBySecurity must report the lot
-		// sum once, not lots + position.
+	t.Run("does not double-count an account with lots and a position row", func(t *testing.T) {
+		// An enable-lots that failed part way before HIGH-13 left both.
+		// SharesBySecurity must report the lot sum once, not lots + position.
 		env := createFullTestService(t)
 		lotAcct := createLotTrackingAccount(t, env.accountRepo, "IRA Lots")
 		sec := createSec(t, env.secRepo, "AAPL")
@@ -4263,7 +4262,7 @@ func TestService_SharesBySecurity(t *testing.T) {
 		if _, err := env.svc.Buy(lotAcct.ID, sec.ID, date, types.MustNewQuantity("10"), &buy, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		// Simulate the heal-maintained aggregate position row.
+		// Simulate the leftover position row.
 		pos := NewPositionWithShares(lotAcct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("150"))
 		if err := env.positionRepo.CreateOrUpdate(&pos); err != nil {
 			t.Fatalf("CreateOrUpdate(position) error = %v", err)

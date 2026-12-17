@@ -2236,8 +2236,7 @@ func errorsAs(err error, target any) bool {
 
 // The merger preview lists what Merger changes, by Merger's own rules: every
 // open lot, by account, and every position whose account has never held the
-// security in lots. A lot-tracked account that sold out keeps a position row,
-// because lot sells do not update it, and Merger skips that account. So the
+// security in lots. Merger skips a lot-tracked account that sold out, so the
 // preview must skip it too.
 func TestCorporateActionService_MergerHoldings(t *testing.T) {
 	env := createCATestEnv(t)
@@ -2266,9 +2265,6 @@ func TestCorporateActionService_MergerHoldings(t *testing.T) {
 	if _, err := env.invSvc.Sell(soldOut.ID, source.ID, date, types.MustNewQuantity("4"), &sellTotal, nil, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("4")}}); err != nil {
 		t.Fatalf("Sell() error = %v", err)
-	}
-	if pos, err := env.positionRepo.GetByAccountAndSecurity(soldOut.ID, source.ID); err != nil || pos.Shares.IsZero() {
-		t.Fatalf("precondition: the sold-out lot account keeps a position row with shares (got %v, %v)", pos, err)
 	}
 
 	got, err := env.caSvc.MergerHoldings(source.ID)

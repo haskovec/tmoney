@@ -1195,7 +1195,8 @@ the cash credited is the shares times the price, less the commission, so
 `--price-per-share`, the commission must be less than the shares times
 the price. Commission defaults to `0`; date defaults to today. For
 lot-tracked accounts, pass `--lot <id>` to allocate the sell against a
-specific open lot. On an account that does not track lots, the account
+specific open lot. A sell, fee liquidation or share transfer cannot take
+shares from a lot that was opened after its date. On an account that does not track lots, the account
 must hold the shares on the sell date, not only today. A back-dated sell is
 refused if a later sell or fee liquidation would then be short of
 shares. A back-dated buy, reinvest, sell or fee liquidation changes the
@@ -1335,7 +1336,7 @@ is derived). A commission comes out of the proceeds, so the fee total is
 the shares times the price, less the commission, and the fees paid are
 the fee total plus the commission. Commission defaults to `0`; date
 defaults to today. On a lot-tracked account the shares are drawn FIFO
-(oldest lot first) by default; pass `--lot <id>` to allocate against a
+(oldest lot first) from the lots open on the date by default; pass `--lot <id>` to allocate against a
 specific open lot instead. In the TUI, choose **Fee via Liquidation**
 from the investment register's `n` transaction-type selector.
 
@@ -1434,9 +1435,8 @@ its lot ID (find IDs with `investment portfolio --account NAME
 --show-lots`). It is a **repair** for a lot entered *after* a
 security-wide `investment split` had already run — so the global split
 never scaled it. It scales that lot's shares, original shares, and
-per-share cost by the ratio and recomputes the account's position from
-its lots, recording **no** corporate-action history and leaving every
-other lot untouched. The lot must not have been sold against, and the
+per-share cost by the ratio, recording **no** corporate-action history
+and leaving every other lot untouched. The lot must not have been sold against, and the
 security must already have a recorded split (the per-lot scale is only
 durable alongside one). For the common case — a back-dated buy you
 forgot to enter — prefer `investment buy --catch-up-splits`, which adds
@@ -1496,9 +1496,10 @@ tmoney -f personal.tdb investment rebuild-positions --account Brokerage
 ```
 
 `investment rebuild-positions` recomputes the stored
-`investment_positions` rows (and, for lot-tracking accounts, each lot's
+`investment_positions` rows (or, for lot-tracking accounts, each lot's
 `shares` / `closed` fields) from the transaction ledger and lot
-junction records. **You normally don't need to run this** — the app
+junction records. A lot-tracking account has no position rows: its lots
+are the record of what it holds. **You normally don't need to run this** — the app
 automatically heals desynced positions when it opens a database and
 again whenever you save a buy, sell, reinvest, fee-liquidation, or
 share transfer. The command is provided as an explicit

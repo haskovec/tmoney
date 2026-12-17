@@ -56,12 +56,12 @@ func TestCorporateActionService_SplitLot(t *testing.T) {
 		t.Errorf("cost/share = %s, want 45 (90/2)", updated.CostPerShare.String())
 	}
 
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := env.invSvc.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		t.Fatalf("TotalSharesForSecurity() error = %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("40")) {
-		t.Errorf("position shares = %s, want 40 (20 + 20)", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("40")) {
+		t.Errorf("shares held = %s, want 40 (20 + 20)", held)
 	}
 }
 
@@ -183,12 +183,12 @@ func TestCorporateActionService_CatchUpSplitsForLot(t *testing.T) {
 		t.Errorf("lot B cost/share after catch-up = %s, want 45 (90/2)", lotB.CostPerShare.String())
 	}
 
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := env.invSvc.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		t.Fatalf("TotalSharesForSecurity() error = %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("40")) {
-		t.Errorf("position shares = %s, want 40 (20 + 20)", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("40")) {
+		t.Errorf("shares held = %s, want 40 (20 + 20)", held)
 	}
 }
 

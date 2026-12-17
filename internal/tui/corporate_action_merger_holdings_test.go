@@ -11,9 +11,8 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// The merger preview lists the accounts the merger will change. A lot-tracked
-// account that sold out keeps a position row with shares, and the merger skips
-// that account, so the preview must not list it.
+// The merger preview lists the accounts the merger will change. The merger skips
+// a lot-tracked account that sold out, so the preview must not list it.
 func TestLoadMergerConfirmData_SkipsSoldOutLotAccount(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a := NewApp(dbtest.New(t), nil)
