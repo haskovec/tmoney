@@ -505,6 +505,17 @@ func TestFeeLiquidation_AutoAllocatesLotsOpenOnTheDate(t *testing.T) {
 	if short, ok := errors.AsType[*InsufficientSharesError](err); !ok || !short.Available.Equal(bq("6")) {
 		t.Errorf("error = %v, want an InsufficientSharesError with 6 available", err)
 	}
+	// Take those six, and the next one skips the closed lot.
+	for _, tc := range []struct {
+		date   types.Date
+		shares string
+	}{{day(time.April, 1), "6"}, {day(time.May, 1), "3"}} {
+		if _, err := env.invSvc.FeeLiquidation(acct, sec, tc.date, bq(tc.shares), nil, &p, types.ZeroMoney, "", nil); err != nil {
+			t.Fatalf("FeeLiquidation(%s on %s) error = %v", tc.shares, tc.date, err)
+		}
+	}
+	assertLotOf(t, env, own, "0 of 10 @ 100.0000")
+	assertLotOf(t, env, later, "7 of 10 @ 120.0000")
 	// On June 3 the transferred lot is the oldest.
 	if _, err := env.invSvc.FeeLiquidation(acct, sec, day(time.June, 3), bq("4"), nil, &p, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("FeeLiquidation() error = %v", err)
@@ -625,5 +636,22 @@ func TestRebuildPositions_LotAccountCountsWhatItSkips(t *testing.T) {
 		if err != nil || lot.Shares.String() != want {
 			t.Errorf("lot shares = %v, %v; want %s", lot, err, want)
 		}
+	}
+}
+
+// A write first repairs the lots of its security from the junction records, as
+// it repairs the position of an account that does not track lots.
+func TestSell_AutoHealsDesyncedLot(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	lot := basisBuy(t, env, acct, sec, day(time.March, 1), bq("10"), bm("100"))
+	basisSell(t, env, acct, sec, day(time.March, 4), lot.ID, bq("4"), bm("110"))
+	if err := env.lotRepo.UpdateSharesAndClosed(lot.ID, types.ZeroQuantity, true); err != nil {
+		t.Fatalf("UpdateSharesAndClosed() error = %v", err)
+	}
+	// Six of the ten shares are left, and the damaged lot had none.
+	basisSell(t, env, acct, sec, day(time.March, 5), lot.ID, bq("6"), bm("110"))
+	got, err := env.lotRepo.GetByID(lot.ID)
+	if err != nil || !got.Shares.IsZero() || !got.Closed {
+		t.Errorf("lot = %+v, %v; want it sold out and closed", got, err)
 	}
 }
