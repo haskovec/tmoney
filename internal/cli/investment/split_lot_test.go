@@ -128,7 +128,7 @@ func TestInvestmentSplitLot_MissingRatio(t *testing.T) {
 	err := cli.ExecuteWith([]string{
 		"investment", "split-lot",
 		"--file", "/fake.tdb",
-		"--lot", "019e9fea-463f-75bc-9044-cd6f10bb53f0",
+		"--lot", "0195b8f0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
 	}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "required flag") || !strings.Contains(err.Error(), "ratio") {
 		t.Errorf("expected required-flag error mentioning ratio, got: %v", err)

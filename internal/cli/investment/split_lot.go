@@ -35,7 +35,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 			"corporate-action history and leaves every other lot untouched. The " +
 			"lot must not have been sold against. Find lot IDs with " +
 			"`investment portfolio --account NAME --show-lots`.",
-		Example:      "  tmoney investment split-lot --lot 019e9fea-463f-75bc-9044-cd6f10bb53f0 --ratio 2:1",
+		Example:      "  tmoney investment split-lot --lot 0195b8f0-1c2d-7e3f-8a4b-5c6d7e8f9a0b --ratio 2:1",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
