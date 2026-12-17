@@ -206,6 +206,95 @@ func TestSpinOff_PriceBeforeASplitOfTheNewSecurity(t *testing.T) {
 	assertStoredPrice(t, env, child, spin, "5.0000")
 }
 
+// A price that rounds to $0 after a split is not stored, and refuses neither
+// the spin-off that writes it nor the split that divides it.
+func TestSplit_PriceThatRoundsToZero(t *testing.T) {
+	t.Run("spin-off", func(t *testing.T) {
+		for _, p := range []string{"0.0004", "0.00001"} {
+			env := createCATestEnv(t)
+			acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
+			parent := createSec(t, env.secRepo, "ACME").ID
+			child := createSec(t, env.secRepo, "ACMC").ID
+			enterBuy(t, env, acct, parent, day(time.January, 2), "10.5", "100")
+			runSplit(t, env, child, day(time.September, 2), 10, 1)
+			spin := day(time.June, 3)
+			if _, err := env.caSvc.SpinOff(parent, child, spin, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm(p)); err != nil {
+				t.Fatalf("SpinOff() at %s error = %v", p, err)
+			}
+			assertStoredPrice(t, env, child, spin, "none")
+			pos, err := env.positionRepo.GetByAccountAndSecurity(acct, child)
+			if err != nil || !pos.Shares.Equal(bq("10")) {
+				t.Errorf("position of the new security at %s = %v, %v; want 10 shares", p, pos, err)
+			}
+		}
+	})
+	t.Run("split", func(t *testing.T) {
+		env := createCATestEnv(t)
+		sec := createSec(t, env.secRepo, "ACME").ID
+		dust, kept, after := day(time.March, 1), day(time.March, 2), day(time.July, 1)
+		for d, p := range map[types.Date]string{dust: "0.0004", kept: "0.0005", after: "0.0004"} {
+			if err := env.priceRepo.Create(price.NewPrice(sec, d, bm(p), price.SourceManual)); err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+		}
+		runSplit(t, env, sec, day(time.June, 3), 10, 1)
+		assertStoredPrice(t, env, sec, dust, "none")
+		assertStoredPrice(t, env, sec, kept, "0.0001")
+		assertStoredPrice(t, env, sec, after, "0.0004")
+	})
+}
+
+// An edit that would leave an open lot of no shares is refused: such a lot
+// stops the next split of the security.
+func TestEdit_LotSharesThatRoundToZero(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	d := day(time.March, 1)
+	txn := enterBuy(t, env, acct, sec, d, "1", "100")
+	runSplit(t, env, sec, day(time.June, 3), 1, 10)
+	before := investmentTables(t, env)
+	p := bm("100")
+	_, err := env.editSvc.UpdateBuy(txn.ID, acct, sec, d, bq("0.00000004"), nil, &p, types.ZeroMoney, "")
+	assertRefusedUnchanged[*UnstorableLotSharesError](t, env, "an edit to a lot of no shares", err, before)
+	txn = editBuy(t, env, txn, acct, sec, d, "0.00000005", "100")
+	assertLotOf(t, env, txn, "0.00000001 of 0.00000001 @ 1000.0000")
+	runSplit(t, env, sec, day(time.July, 1), 2, 1)
+}
+
+// --catch-up-splits gives a late buy the splits in the order they ran, so its
+// lot is the one of a buy that was there before them.
+func TestCatchUpSplits_InTheOrderTheyRan(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	d := day(time.March, 1)
+	early := enterBuy(t, env, acct, sec, d, "10", "100")
+	runSplit(t, env, sec, day(time.September, 2), 3, 1)
+	runSplit(t, env, sec, day(time.June, 3), 1, 3) // back-dated
+	late := enterBuy(t, env, acct, sec, d, "10", "100")
+	if n, err := env.caSvc.CatchUpSplitsForTransaction(late.ID); err != nil || n != 2 {
+		t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 2", n, err)
+	}
+	assertLotOf(t, env, early, "10 of 10 @ 99.9999")
+	assertLotOf(t, env, late, "10 of 10 @ 99.9999")
+}
+
+// Two splits that ran at one moment go in the order of their IDs, as in the
+// migrations.
+func TestSplitsRun_OneMoment(t *testing.T) {
+	env := createCATestEnv(t)
+	sec := createSec(t, env.secRepo, "ACME").ID
+	runSplit(t, env, sec, day(time.September, 2), 3, 1)
+	runSplit(t, env, sec, day(time.June, 3), 1, 3)
+	if _, err := env.db.Conn().Exec(`UPDATE corporate_actions SET created_at = TIMESTAMP '2024-12-01 09:00:00'`); err != nil {
+		t.Fatalf("UPDATE error = %v", err)
+	}
+	splits, err := splitsRun(env.caRepo, sec)
+	if err != nil {
+		t.Fatalf("splitsRun() error = %v", err)
+	}
+	if len(splits) != 2 || !splits[0].Date.Equal(day(time.September, 2)) {
+		t.Errorf("splits = %v, want the one dated in September first", splits)
+	}
+}
+
 // An edit of a row that opened a lot before a split keeps the split on the
 // lot. The memo edit used to turn 20 shares at $50 back into 10 at $100.
 func TestEdit_LotKeepsTheSplits(t *testing.T) {
@@ -490,10 +579,17 @@ func runSplitUnits(t *testing.T, env *testCAServiceEnv, lotsAcct, plainAcct type
 		for _, tr := range trades {
 			if tr.enterAt == ran {
 				tr.row = enterBuy(t, env, tr.acct, sec, tr.first.date, tr.first.shares, tr.first.price)
-				// A buy after a split that applies to it stays as entered.
+				// A buy after a split that applies to it stays as entered,
+				// unless the command catches it up.
 				tr.reachedBySplits = true
 				for _, sp := range splits[:ran] {
 					tr.reachedBySplits = tr.reachedBySplits && sp.date.Before(tr.first.date)
+				}
+				if tr.acct == lotsAcct && !tr.reachedBySplits && rng.IntN(2) == 0 {
+					if _, err := env.caSvc.CatchUpSplitsForTransaction(tr.row.ID); err != nil {
+						t.Fatalf("CatchUpSplitsForTransaction() error = %v", err)
+					}
+					tr.reachedBySplits = true
 				}
 			}
 			if tr.editAt == ran {

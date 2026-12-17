@@ -2,7 +2,7 @@ package investment
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -192,6 +192,9 @@ func (s *CorporateActionService) adjustPositions(securityID types.ID, splitDate 
 }
 
 // adjustPrices adjusts all prices on or before the split date by dividing by the ratio.
+// A price that rounds to $0 at the 4 places that security_prices keeps is
+// deleted: the table refuses it, which refused the whole split, and a trade
+// written after the split stores no such price either (autoCreatePrice).
 func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate types.Date, inverseRatio alpacadecimal.Decimal) error {
 	prices, err := s.priceRepo.GetPriceHistory(securityID, nil, &splitDate)
 	if err != nil {
@@ -200,6 +203,12 @@ func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate typ
 
 	for _, p := range prices {
 		adjustedPrice := p.Price.Mul(inverseRatio)
+		if !storablePrice(adjustedPrice) {
+			if err := s.priceRepo.Delete(p.ID); err != nil {
+				return fmt.Errorf("failed to delete the price for date %s: %w", p.Date.String(), err)
+			}
+			continue
+		}
 		updated := price.NewPrice(p.SecurityID, p.Date, adjustedPrice, p.Source)
 		if err := s.priceRepo.CreateOrUpdate(updated); err != nil {
 			return fmt.Errorf("failed to update price for date %s: %w", p.Date.String(), err)
@@ -272,7 +281,7 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 
 // CatchUpSplitsForLot applies every split / reverse-split corporate action for
 // the lot's security whose effective date is on or after the lot's purchase
-// date, in chronological order, to that single lot. It is the engine behind
+// date, in the order they ran, to that single lot. It is the engine behind
 // `investment buy --catch-up-splits`: a buy that is back-dated before an
 // existing split creates a raw (un-scaled) lot, and this brings it into line
 // with the splits that have already run — exactly as if the buy had been
@@ -292,10 +301,9 @@ func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error
 		return 0, fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 
-	// Chronological order so successive splits compose correctly.
-	sort.SliceStable(actions, func(i, j int) bool {
-		return actions[i].ActionDate.Time().Before(actions[j].ActionDate.Time())
-	})
+	// In the order they ran, as they scaled the lots that were there: each one
+	// starts from rounded values, so another order can differ in the last place.
+	slices.SortFunc(actions, byRun)
 
 	applied := 0
 	for _, ca := range actions {

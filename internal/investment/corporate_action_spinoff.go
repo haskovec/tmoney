@@ -71,9 +71,13 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 		if err != nil {
 			return err
 		}
-		newPrice := price.NewPrice(spinOffSecurityID, spinOffDate, storedPrice, price.SourceTransaction)
-		if err := b.priceRepo.CreateOrUpdate(newPrice); err != nil {
-			return fmt.Errorf("failed to create spin-off price record: %w", err)
+		// As for a trade (autoCreatePrice), a price that rounds to $0 is not
+		// stored: security_prices refuses it, and the spin-off with it.
+		if storablePrice(storedPrice) {
+			newPrice := price.NewPrice(spinOffSecurityID, spinOffDate, storedPrice, price.SourceTransaction)
+			if err := b.priceRepo.CreateOrUpdate(newPrice); err != nil {
+				return fmt.Errorf("failed to create spin-off price record: %w", err)
+			}
 		}
 
 		if err := b.caRepo.Create(ca); err != nil {

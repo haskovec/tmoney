@@ -1,8 +1,10 @@
 package investment
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
@@ -36,16 +38,20 @@ type ranSplit struct {
 	ShareMul, CostMul alpacadecimal.Decimal
 }
 
-// splitsRun returns the recorded splits of the security in the order they ran,
-// which is not always the order of their dates.
+// byRun orders corporate actions as they ran, which is not always the order of
+// their dates. The ID, which grows with time, decides between two with one
+// CreatedAt, as in migrations 041 and 044.
+func byRun(a, b *CorporateAction) int {
+	return cmp.Or(a.CreatedAt.Time().Compare(b.CreatedAt.Time()), strings.Compare(a.ID.String(), b.ID.String()))
+}
+
+// splitsRun returns the recorded splits of the security in the order they ran.
 func splitsRun(caRepo *CorporateActionRepository, securityID types.ID) ([]ranSplit, error) {
 	actions, err := caRepo.ListBySecurity(securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the splits of the security: %w", err)
 	}
-	slices.SortStableFunc(actions, func(a, b *CorporateAction) int {
-		return a.CreatedAt.Time().Compare(b.CreatedAt.Time())
-	})
+	slices.SortFunc(actions, byRun)
 	var splits []ranSplit
 	for _, ca := range actions {
 		if !isSplitAction(ca.ActionType) {
@@ -159,6 +165,11 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 		}
 	}
 
+	// An open lot of no shares would stop the next split, a FIFO sale and a
+	// merger of the security.
+	if !shares.IsPositive() {
+		return &UnstorableLotSharesError{Shares: lot.Shares, Date: row.Date}
+	}
 	if shares.Equal(lot.Shares) && cost.Equal(lot.CostPerShare) {
 		return nil
 	}

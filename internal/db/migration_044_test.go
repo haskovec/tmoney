@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -47,8 +48,8 @@ func TestMigration044(t *testing.T) {
 	exec(`INSERT INTO corporate_actions (action_type, security_id, target_security_id, action_date, parameters)
 	      VALUES ('spin_off', '` + parent + `', '` + child + `', '2024-03-01', '{"share_ratio":1,"parent_allocation_pct":80}')`)
 
-	// A trade is an account, a type, a price and the shares of the lot it
-	// opened for the 10 that it bought ("" for none).
+	// A trade is an account, a type, a price and the lot it opened for the 10
+	// shares that it bought: original shares and cost ("" for none).
 	type trade struct{ acct, typ, price, lot string }
 	rows := []struct {
 		name, sec, date string
@@ -68,10 +69,15 @@ func TestMigration044(t *testing.T) {
 		{"api", acme, "2024-03-07", []trade{{plain, "buy", "100", ""}}, "api", "100", "100.0000"},
 		{"a dividend explains no price", acme, "2024-03-08", []trade{{plain, "reinvest_dividend", "100", ""}}, "", "100", "100.0000"},
 		{"no trade gives it", acme, "2024-03-09", []trade{{plain, "buy", "100", ""}}, "", "77", "77.0000"},
-		{"buy with a scaled lot", acme, "2024-03-10", []trade{{lots, "buy", "100", "60"}}, "", "100", "16.6667"},
-		{"buy with an unscaled lot", acme, "2024-03-11", []trade{{lots, "buy", "100", "10"}}, "", "100", "100.0000"},
+		{"buy with a scaled lot", acme, "2024-03-10", []trade{{lots, "buy", "100", "60 16.6667"}}, "", "100", "16.6667"},
+		{"buy with an unscaled lot", acme, "2024-03-11", []trade{{lots, "buy", "100", "10 100"}}, "", "100", "100.0000"},
 		{"unscaled lot, but another trade gives it too", acme, "2024-03-12",
-			[]trade{{lots, "buy", "100", "10"}, {plain, "buy", "100", ""}}, "", "100", "16.6667"},
+			[]trade{{lots, "buy", "100", "10 100"}, {plain, "buy", "100", ""}}, "", "100", "16.6667"},
+		{"scaled lot that kept its original shares", acme, "2024-03-17", []trade{{lots, "buy", "100", "10 16.6667"}}, "", "100", "16.6667"},
+		{"scaled lot that a spin-off made cheaper", acme, "2024-03-19", []trade{{lots, "buy", "100", "60 13.3333"}}, "", "100", "16.6667"},
+		{"unscaled lot that a spin-off made cheaper", acme, "2024-03-18", []trade{{lots, "buy", "100", "10 80"}}, "", "100", "100.0000"},
+		{"lot with splits that cancel out", umbr, "2024-03-02", []trade{{lots, "buy", "100", "10 99.9999"}}, "", "300", "99.9999"},
+		{"lot that missed the splits that cancel out", umbr, "2024-03-03", []trade{{lots, "buy", "100", "10 100"}}, "", "300", "300.0000"},
 		{"the first of two trades gives the new price", acme, "2024-03-13",
 			[]trade{{plain, "buy", "100", ""}, {plain, "buy", "120", ""}}, "", "120", "16.6667"},
 		// 50 without the first split is 100 with both: 16.6667.
@@ -98,9 +104,10 @@ func TestMigration044(t *testing.T) {
 			              TIMESTAMP '2024-12-01 09:00:00' + INTERVAL (?) MINUTE)`,
 				id, tr.acct, r.date, tr.typ, r.sec, tr.price, tr.price, n)
 			if tr.lot != "" {
+				shares, cost, _ := strings.Cut(tr.lot, " ")
 				exec(`INSERT INTO investment_lots (account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id)
-				      VALUES (?, ?, CAST(? AS DECIMAL(19, 8)), CAST(? AS DECIMAL(19, 8)), 1, CAST(? AS DATE), ?)`,
-					tr.acct, r.sec, tr.lot, tr.lot, r.date, id)
+				      VALUES (?, ?, CAST(? AS DECIMAL(19, 8)), CAST(? AS DECIMAL(19, 8)), CAST(? AS DECIMAL(19, 4)), CAST(? AS DATE), ?)`,
+					tr.acct, r.sec, shares, shares, cost, r.date, id)
 			}
 		}
 		source := r.source

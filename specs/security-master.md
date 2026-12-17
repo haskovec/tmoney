@@ -542,7 +542,7 @@ Adjusts share count and cost basis across all lots (or positions) for a security
 **Effect:**
 - For each lot (or position) held on or before the split date: `shares = shares × ratio`, `cost_per_share = cost_per_share / ratio`
 - `original_shares` on lots is scaled by the same ratio (`original_shares = original_shares × ratio`), in lock-step with `shares`. This keeps the `remaining = original_shares − consumed` invariant intact across a split and prevents the buy/reinvest edit guard (`shares != original_shares` ⇒ "already sold against") from mis-firing on a freshly split lot. Reversing the split (deleting the action) applies the inverse ratio and restores `original_shares` exactly.
-- A price adjustment is applied: all prices on or before the split date are divided by the ratio
+- A price adjustment is applied: all prices on or before the split date are divided by the ratio. A price that rounds to $0 at 4 places is deleted
 - A record of the split is stored for audit purposes
 
 #### Per-lot split repair

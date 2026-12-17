@@ -23,7 +23,11 @@
 --     behind it.
 --   * A price that only a buy with an unscaled lot explains. Nothing tells if
 --     that buy was entered in the units of its date, or already in the units
---     of after the split. An edit of the buy writes its price again.
+--     of after the split. An edit of the buy writes its price again. A lot is
+--     unscaled when it opened with the shares of its buy, and its cost is not
+--     the buy's price with every split. The shares alone do not tell: two
+--     splits can cancel out, and an old version scaled a lot's cost but not
+--     its original_shares.
 --
 -- Each division rounds half away from zero to the 4 places that the column
 -- keeps, as the service does. It is done with HUGEINT values scaled to whole
@@ -57,11 +61,12 @@ SELECT
     t.id AS trade_id,
     t.created_at,
     CAST(t.price_per_share * 10000 AS HUGEINT) AS units,
-    EXISTS (
-        SELECT 1
+    -- The cost of the lot that opened with the shares of the buy, or NULL.
+    (
+        SELECT max(CAST(l.cost_per_share * 10000 AS HUGEINT))
         FROM investment_lots l
         WHERE l.source_transaction_id = t.id AND l.original_shares = t.shares
-    ) AS unscaled_lot
+    ) AS lot_cost
 FROM security_prices p
 JOIN investment_transactions t ON t.security_id = p.security_id AND t.date = p.date
 WHERE p.id IN (SELECT price_id FROM high47_split)
@@ -83,7 +88,15 @@ WITH RECURSIVE step AS (
     FROM step s
     JOIN high47_split sp ON sp.price_id = s.price_id AND sp.n = s.n + 1
 )
-SELECT s.price_id, s.trade_id, t.created_at, t.unscaled_lot, s.missed, s.units
+SELECT
+    s.price_id,
+    s.trade_id,
+    t.created_at,
+    s.missed,
+    s.units,
+    t.lot_cost IS NOT NULL
+        AND t.lot_cost <> max(s.units) FILTER (WHERE s.missed = 0) OVER (PARTITION BY s.price_id, s.trade_id)
+        AS unscaled_lot
 FROM step s
 JOIN high47_trade t ON t.price_id = s.price_id AND t.trade_id = s.trade_id
 WHERE s.n = (SELECT max(total) FROM high47_split sp WHERE sp.price_id = s.price_id);

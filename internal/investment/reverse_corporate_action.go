@@ -219,9 +219,7 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 		}
 		missed = append(missed, ca)
 	}
-	slices.SortStableFunc(missed, func(a, b *CorporateAction) int {
-		return a.CreatedAt.Time().Compare(b.CreatedAt.Time())
-	})
+	slices.SortFunc(missed, byRun)
 	for _, ca := range missed {
 		params, err := ParseSplitParams(ca.Parameters)
 		if err != nil {
