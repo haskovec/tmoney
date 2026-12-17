@@ -37,7 +37,7 @@ var errSentinelOrdinary = errors.New("ordinary failure")
 const (
 	desyncTable = "desync_probe" // carries the secondary index that goes stale
 	healTable   = "heal_probe"   // no index; used to prove the session recovered
-	desyncID    = "019ddc35-aba0-7c7b-a889-1c625f77d891"
+	desyncID    = "0195b8f0-0000-7000-8000-000000000001"
 	desyncOldND = "2026-09-07" // the key that goes missing from the index
 	desyncNewND = "2026-10-07"
 )

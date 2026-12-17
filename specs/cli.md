@@ -660,8 +660,8 @@ Buy shares of a security in an investment account. Supply either `--amount` (tot
 tmoney investment buy --account Brokerage --ticker AAPL --shares 10 --amount 1500
 tmoney investment buy --account Brokerage --ticker AAPL --shares 10 --price-per-share 150
 # Repair a buy entered after a split was already recorded (enter raw pre-split shares):
-tmoney investment buy --account Brokerage --ticker AAPL --shares 25 --amount 2247.49 \
-  --commission 9.99 --date 2007-08-14 --catch-up-splits
+tmoney investment buy --account Brokerage --ticker AAPL --shares 20 --amount 6010 \
+  --commission 10 --date 2020-03-02 --catch-up-splits
 ```
 
 ### `investment deposit`
@@ -1021,7 +1021,7 @@ Apply a split ratio to a **single** lot, identified by its lot ID — a repair f
 **Required flags:** `--lot`, `--ratio`
 
 ```bash
-tmoney investment split-lot --lot 019e9fea-463f-75bc-9044-cd6f10bb53f0 --ratio 2:1
+tmoney investment split-lot --lot 0195b8f0-1c2d-7e3f-8a4b-5c6d7e8f9a0b --ratio 2:1
 ```
 
 ### `investment transfer`

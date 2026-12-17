@@ -1426,7 +1426,7 @@ lots are adjusted by the ratio. Date defaults to today.
 # Repair a single lot that an existing split missed (e.g. a buy entered
 # after the split was already applied)
 tmoney -f personal.tdb investment split-lot \
-  --lot 019e9fea-463f-75bc-9044-cd6f10bb53f0 --ratio 2:1
+  --lot 0195b8f0-1c2d-7e3f-8a4b-5c6d7e8f9a0b --ratio 2:1
 ```
 
 `investment split-lot` applies a split ratio to one lot, identified by
