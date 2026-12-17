@@ -571,13 +571,12 @@ func TestInvestmentEdit_LotTrackedSellRepointsLots(t *testing.T) {
 		t.Errorf("expected sell shares 5, got %s", after.Shares.Quantity)
 	}
 
-	svc, database := clitest.OpenSvcDB(t, dbPath)
-	acct, _ := svc.Account.GetByName("Brokerage")
-	pos, err := investmentdom.NewPositionRepository(database).GetByAccountAndSecurity(acct.ID, after.SecurityID.ID)
+	svc := clitest.OpenSvc(t, dbPath)
+	held, err := svc.Investment.TotalSharesForSecurity(after.SecurityID.ID)
 	if err != nil {
-		t.Fatalf("get position: %v", err)
+		t.Fatalf("TotalSharesForSecurity: %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("5")) {
-		t.Errorf("expected position 5 shares after 10 buy − 5 sell, got %s", pos.Shares)
+	if !held.Equal(types.MustNewQuantity("5")) {
+		t.Errorf("expected 5 shares held after 10 buy − 5 sell, got %s", held)
 	}
 }

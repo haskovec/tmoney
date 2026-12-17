@@ -394,9 +394,11 @@ func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID t
 	return lots, nil
 }
 
-// lotOpenedOn returns the date of the row that opened the lot. It can be after
-// the lot's purchase date: a lot that a transfer opened keeps the purchase date
-// it had in the other account.
+// lotOpenedOn returns the first date on which the account can give up shares of
+// the lot: the date of the row that opened it, or its purchase date when that
+// is later. The row's date is later for a lot that a transfer opened, which
+// keeps the purchase date it had in the other account. LotRepository.ListOpenOn
+// has the same rule.
 func (s *Service) lotOpenedOn(lot *Lot) (types.Date, error) {
 	source, err := s.repo.GetByID(lot.SourceTransactionID)
 	if _, missing := errors.AsType[*dberrors.NotFoundError](err); missing {
@@ -404,6 +406,9 @@ func (s *Service) lotOpenedOn(lot *Lot) (types.Date, error) {
 	}
 	if err != nil {
 		return types.Date{}, fmt.Errorf("failed to read the row that opened lot %s: %w", lot.ID, err)
+	}
+	if source.Date.Before(lot.PurchaseDate) {
+		return lot.PurchaseDate, nil
 	}
 	return source.Date, nil
 }

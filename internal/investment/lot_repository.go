@@ -100,9 +100,8 @@ func (r *LotRepository) ListByAccountAndSecurity(accountID, securityID types.ID,
 }
 
 // ListOpenOn retrieves the open lots of a security that a row dated date can
-// take shares from: the ones that a row dated on or before it opened. The
-// purchase date alone does not tell. A lot that a transfer opened keeps the
-// purchase date it had in the other account.
+// take shares from: the ones bought, and opened by a row dated, on or before
+// it. Service.lotOpenedOn has the same rule for one lot.
 func (r *LotRepository) ListOpenOn(accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
 	return r.queryLots(`
 		SELECT `+lotColumns+`

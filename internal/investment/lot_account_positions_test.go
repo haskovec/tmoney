@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -533,26 +534,96 @@ func TestRebuildPositions_RemovesThePositionOfALotAccount(t *testing.T) {
 	}
 }
 
-// A lot whose opening row is gone, as an old version could leave it, was opened
-// on its purchase date.
-func TestLotRemoval_LotWithNoOpeningRow(t *testing.T) {
+// The automatic selection (ListOpenOn) and the check of a named lot
+// (lotOpenedOn) have one rule: the later of the purchase date and the date of
+// the row that opened the lot. The row of a transfer is later. The row of a
+// spin-off that was dated before the parent's buy is earlier (HIGH-17), and an
+// old version could leave a lot with no row.
+func TestLotRemoval_OneRuleForTheDate(t *testing.T) {
 	env, acct, sec := basisEnv(t)
-	bought := day(time.March, 1)
-	lot := NewLot(acct, sec, bq("10"), bm("100"), bought, types.NewID())
-	if err := env.lotRepo.Create(&lot); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	bought := day(time.March, 5)
 	for _, tc := range []struct {
-		date types.Date
-		want int
-	}{{bought.AddDays(-1), 0}, {bought, 1}} {
-		lots, err := env.valSvc.ListOpenLotsOn(acct, sec, tc.date)
-		if err != nil || len(lots) != tc.want {
-			t.Errorf("ListOpenLotsOn(%s) = %d lots, %v; want %d", tc.date, len(lots), err, tc.want)
+		name   string
+		source types.Date // zero for no row
+		first  types.Date // the first date that can use the lot
+	}{
+		{"row on the purchase date", bought, bought},
+		{"row later", day(time.March, 8), day(time.March, 8)},
+		{"row earlier", day(time.March, 2), bought},
+		{"no row", types.ZeroDate, bought},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := types.NewID()
+			if !tc.source.IsZero() {
+				row := NewTransactionWithSecurity(acct, tc.source, TransactionTypeExchange, bm("1000"), sec, bq("10"))
+				if err := env.invRepo.Create(row); err != nil {
+					t.Fatalf("Create(row) error = %v", err)
+				}
+				source = row.ID
+			}
+			lot := NewLot(acct, sec, bq("10"), bm("100"), bought, source)
+			if err := env.lotRepo.Create(&lot); err != nil {
+				t.Fatalf("Create(lot) error = %v", err)
+			}
+			for d := day(time.March, 1); !d.After(day(time.March, 10)); d = d.AddDays(1) {
+				want := !d.Before(tc.first)
+				lots, err := env.valSvc.ListOpenLotsOn(acct, sec, d)
+				if err != nil {
+					t.Fatalf("ListOpenLotsOn() error = %v", err)
+				}
+				if got := slices.ContainsFunc(lots, func(l *Lot) bool { return l.ID == lot.ID }); got != want {
+					t.Errorf("ListOpenLotsOn(%s) has the lot = %v, want %v", d, got, want)
+				}
+				_, err = env.invSvc.allocatedLots(TransactionTypeSell, acct, sec, d, bq("1"), []SellLotAllocation{{LotID: lot.ID, Shares: bq("1")}})
+				if _, later := errors.AsType[*LotOpenedLaterError](err); later == want || (want && err != nil) {
+					t.Errorf("allocatedLots(%s) error = %v, want the lot usable = %v", d, err, want)
+				}
+			}
+		})
+	}
+}
+
+// The catch-up gives a lot all of its splits or none. The second split here
+// rounds the lot to 0 shares, and the lot kept the first one.
+func TestCatchUpSplits_AllOrNone(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	runSplit(t, env, sec, day(time.June, 3), 1, 2)
+	runSplit(t, env, sec, day(time.September, 2), 1, 10)
+	txn := enterBuy(t, env, acct, sec, day(time.March, 1), "0.00000005", "1000000")
+	n, err := env.caSvc.CatchUpSplitsForTransaction(txn.ID)
+	if _, ok := errors.AsType[*UnstorableLotSharesError](err); !ok || n != 0 {
+		t.Errorf("CatchUpSplitsForTransaction() = %d, %v; want 0 and an UnstorableLotSharesError", n, err)
+	}
+	assertLotOf(t, env, txn, "0.00000005 of 0.00000005 @ 1000000.0000")
+}
+
+// The rebuild of an account that tracks lots repairs the lots of a security
+// with no corporate action, and reports the others as skipped, once each.
+func TestRebuildPositions_LotAccountCountsWhatItSkips(t *testing.T) {
+	env, acct, sec := basisEnv(t)
+	clean := createSec(t, env.secRepo, "UMBR").ID
+	damaged := make(map[types.ID]*Lot)
+	for _, id := range []types.ID{sec, clean} {
+		basisBuy(t, env, acct, id, day(time.March, 1), bq("10"), bm("100"))
+		damaged[id] = basisBuy(t, env, acct, id, day(time.March, 4), bq("10"), bm("100"))
+	}
+	runSplit(t, env, sec, day(time.February, 1), 2, 1) // before the lots: they do not change
+	for _, lot := range damaged {
+		if err := env.lotRepo.UpdateSharesAndClosed(lot.ID, bq("3"), false); err != nil {
+			t.Fatalf("UpdateSharesAndClosed() error = %v", err)
 		}
-		_, err = env.invSvc.allocatedLots(TransactionTypeSell, acct, sec, tc.date, bq("1"), []SellLotAllocation{{LotID: lot.ID, Shares: bq("1")}})
-		if _, later := errors.AsType[*LotOpenedLaterError](err); later != (tc.want == 0) {
-			t.Errorf("allocatedLots(%s) error = %v", tc.date, err)
+	}
+	res, err := env.invSvc.RebuildPositions(acct)
+	if err != nil {
+		t.Fatalf("RebuildPositions() error = %v", err)
+	}
+	if res.LotsRecomputed != 1 || res.PositionsRecomputed != 0 || res.SkippedSecurities != 1 || !res.HasCorporateActions {
+		t.Errorf("RebuildPositions() = %+v, want 1 lot recomputed and 1 security skipped", res)
+	}
+	for id, want := range map[types.ID]string{clean: "10", sec: "3"} {
+		lot, err := env.lotRepo.GetByID(damaged[id].ID)
+		if err != nil || lot.Shares.String() != want {
+			t.Errorf("lot shares = %v, %v; want %s", lot, err, want)
 		}
 	}
 }

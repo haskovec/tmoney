@@ -219,7 +219,7 @@ type UnstorableLotSharesError struct {
 }
 
 func (e *UnstorableLotSharesError) Error() string {
-	return fmt.Sprintf("cannot save %s shares dated %s: after the splits of the security since then, this is 0 shares at the 8 decimal places that tmoney keeps; nothing was changed",
+	return fmt.Sprintf("cannot apply the split ratio to the lot of %s shares dated %s: the result is 0 shares at the 8 decimal places that tmoney keeps; the lot was not changed",
 		e.Shares, e.Date)
 }
 

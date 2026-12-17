@@ -266,8 +266,23 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 //
 // It is a no-op when the lot's security has no split actions on or after the
 // purchase date. Lots that have been sold against are rejected by SplitLot.
-// Returns the number of splits applied.
+// The splits apply in one transaction, so when one of them is refused, the lot
+// gets none. Returns the number of splits applied.
 func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error) {
+	applied := 0
+	if err := s.runInTx(func(b *CorporateActionService) error {
+		var err error
+		applied, err = b.catchUpSplitsForLot(lotID)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	return applied, nil
+}
+
+// catchUpSplitsForLot is the body of CatchUpSplitsForLot, on the service bound
+// to its transaction.
+func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error) {
 	lot, err := s.lotRepo.GetByID(lotID)
 	if err != nil {
 		return 0, err
@@ -294,10 +309,10 @@ func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error
 		}
 		params, err := ParseSplitParams(ca.Parameters)
 		if err != nil {
-			return applied, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
+			return 0, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 		}
 		if _, err := s.SplitLot(lotID, *params); err != nil {
-			return applied, err
+			return 0, err
 		}
 		applied++
 	}
