@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -186,6 +187,12 @@ func (sp SplitParams) Ratio() float64 {
 		return 0
 	}
 	return float64(sp.Numerator) / float64(sp.Denominator)
+}
+
+// multipliers returns what a split of this ratio multiplies share counts by,
+// and what it multiplies costs and prices per share by.
+func (sp SplitParams) multipliers() (shareMul, costMul alpacadecimal.Decimal) {
+	return alpacadecimal.NewFromFloat(sp.Ratio()), alpacadecimal.NewFromFloat(1.0 / sp.Ratio())
 }
 
 // RatioString returns the split ratio as "N:D" string.

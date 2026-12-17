@@ -1253,7 +1253,9 @@ cannot be recalculated from the ledger, so its stored position is
 changed instead. An edit or a delete that would bring back shares with
 no cost basis, or leave negative shares or cost, is refused. An edit keeps the row's cleared
 status, in the TUI too; only a row that moves to another account starts
-pending there. `--status
+pending there. An edit of a row dated on or before a split keeps the split
+on its lot: enter the shares and the price of the row's date, and the lot
+stays in the units of today. `--status
 cleared|pending` sets it explicitly via a narrow status-only update (a
 status-only edit keeps the UUID), and `--status reconciled` is rejected.
 Reconciled transactions and transfer legs are refused (use `tmoney

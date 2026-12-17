@@ -155,6 +155,8 @@ Only `buy` and `sell` auto-create prices — they are real executions at the mar
 
 Auto-created prices use `source = 'transaction'`. If a price already exists for that security+date from a manual or import source, the transaction-derived price does **not** overwrite it (manual/import data is considered more authoritative).
 
+Stored prices are in the share units of today: a split divides every price dated on or before it when it runs. So a trade, or a spin-off's price, written after a split but dated on or before it is divided by that split when it is written (`priceAcrossSplits`), in the order the splits ran and rounded to 4 places after each one. An edit or a delete of a trade writes the price of the date by the same rule. Migration 044 corrects the prices stored before this rule.
+
 ### Price Operations
 
 #### Add Price
@@ -540,7 +542,7 @@ Adjusts share count and cost basis across all lots (or positions) for a security
 **Effect:**
 - For each lot (or position) held on or before the split date: `shares = shares × ratio`, `cost_per_share = cost_per_share / ratio`
 - `original_shares` on lots is scaled by the same ratio (`original_shares = original_shares × ratio`), in lock-step with `shares`. This keeps the `remaining = original_shares − consumed` invariant intact across a split and prevents the buy/reinvest edit guard (`shares != original_shares` ⇒ "already sold against") from mis-firing on a freshly split lot. Reversing the split (deleting the action) applies the inverse ratio and restores `original_shares` exactly.
-- A price adjustment is applied: all prices on or before the split date are divided by the ratio
+- A price adjustment is applied: all prices on or before the split date are divided by the ratio. A price that rounds to $0 at 4 places is deleted
 - A record of the split is stored for audit purposes
 
 #### Per-lot split repair
@@ -560,6 +562,14 @@ re-running the global split or recording a new corporate action:
   real pre-split shares/price, then apply every split dated on or after
   the buy to the new lot, exactly as if the buy had preceded those
   splits. No-op on a non-lot account or when no later split exists.
+
+An **edit** of a row that opened a lot (a buy, a reinvest, a transfer from
+an average-cost account) opens the lot again, and gives it every split dated
+on or after the row (`carrySplits`). An edit that moves the row across a
+split, or to another security, gets the splits of its new place. A lot that a
+split never reached, or that `split-lot` scaled, keeps its ratio to the row
+while the same splits apply to it, so an edit of the memo never changes the
+shares that are held.
 
 ### Merger / Acquisition (Exchange)
 

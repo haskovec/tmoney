@@ -21,11 +21,16 @@ import (
 //
 // It runs inside the trade's transaction. DuckDB discards the whole
 // transaction when one statement fails, so this step cannot be best-effort: it
-// returns every error. A price that rounds to $0 at the 4 places that
-// security_prices keeps is skipped, because CHECK (price > 0) refuses it, and a
-// trade at a fraction of a cent per share is still a valid trade.
+// returns every error. The price gets the splits dated on or after the trade
+// that already ran (priceAcrossSplits). One that rounds to $0 at the 4 places
+// that security_prices keeps is skipped, because CHECK (price > 0) refuses it,
+// and a trade at a fraction of a cent per share is still a valid trade.
 func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePerShare types.Money) error {
-	if !storablePrice(pricePerShare) {
+	stored, err := priceAcrossSplits(s.corporateActionRepo, securityID, date, pricePerShare)
+	if err != nil {
+		return err
+	}
+	if !storablePrice(stored) {
 		return nil
 	}
 
@@ -39,7 +44,7 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 		return fmt.Errorf("failed to read the price on %s: %w", date, err)
 	}
 
-	p := price.NewPrice(securityID, date, pricePerShare, price.SourceTransaction)
+	p := price.NewPrice(securityID, date, stored, price.SourceTransaction)
 	if err := s.priceRepo.Create(p); err != nil {
 		return fmt.Errorf("failed to save the price from the trade: %w", err)
 	}
@@ -69,7 +74,9 @@ func (s *Service) cleanupAutoPriceOf(txn *Transaction) error {
 //   - If one or more remain — e.g. two same-day lots and only one was edited or
 //     deleted — the row is kept and re-pointed to a surviving transaction's
 //     price, so the stored daily price always reflects a transaction that
-//     actually exists on that date.
+//     actually exists on that date. A split dated on or after the date divided
+//     the stored price, so it divides the transaction's price too
+//     (splitsOver).
 //
 // Manual, import, and API prices are never touched, and neither is the price
 // that a spin-off wrote for its new security: no row in the ledger can write
@@ -98,10 +105,18 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	if err != nil {
 		return fmt.Errorf("failed to list the transactions on %s: %w", date, err)
 	}
-	var survivors []*Transaction
+	splits, err := splitsRun(s.corporateActionRepo, securityID)
+	if err != nil {
+		return err
+	}
+	over := splitsOver(splits, date)
+	var survivors []types.Money // their prices, as security_prices stores them
 	for _, t := range txns {
-		if t.Date.Equal(date) && t.Type.CreatesAutoPrice() && t.PricePerShare.Valid && storablePrice(t.PricePerShare.Money) {
-			survivors = append(survivors, t)
+		if !t.Date.Equal(date) || !t.Type.CreatesAutoPrice() || !t.PricePerShare.Valid {
+			continue
+		}
+		if stored := scaleCost(t.PricePerShare.Money, over); storablePrice(stored) {
+			survivors = append(survivors, stored)
 		}
 	}
 
@@ -114,7 +129,7 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 
 	// Re-point to the earliest surviving transaction's price (preserving the
 	// original first-write-wins seeding). Skip the write if already correct.
-	want := survivors[0].PricePerShare.Money
+	want := survivors[0]
 	if !existing.Price.Equal(want) {
 		existing.Price = want
 		if err := s.priceRepo.CreateOrUpdate(existing); err != nil {

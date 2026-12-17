@@ -102,11 +102,18 @@ func (s *EditService) replaceRow(
 	var newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
 		if err := b.keepSentBases(pairs, func() error {
-			var err error
+			// The reversal deletes the old row's lot, so read it first.
+			oldLot, err := b.lotOpenedBy(old)
+			if err != nil {
+				return err
+			}
 			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 				return err
 			}
 			if newTxn, err = create(b, editPlace(old, date)); err != nil {
+				return err
+			}
+			if err := b.carrySplits(old, oldLot, newTxn); err != nil {
 				return err
 			}
 			if err := b.carryStatus(old, newTxn); err != nil {
@@ -316,6 +323,10 @@ func (s *EditService) UpdateTransferShares(
 	var result *ShareTransferResult
 	if err := s.core.runInTx(func(b *Service) error {
 		return b.keepSentBases(pairs, func() error {
+			oldLot, err := b.lotOpenedBy(dstOld)
+			if err != nil {
+				return err
+			}
 			if err := b.reverseTxnEffects(srcOld); err != nil {
 				return err
 			}
@@ -332,6 +343,9 @@ func (s *EditService) UpdateTransferShares(
 			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt)
 			if terr != nil {
 				return terr
+			}
+			if err := b.carrySplits(dstOld, oldLot, result.DestinationTransaction); err != nil {
+				return err
 			}
 			// Each side clears on its own, so each leg keeps its own status.
 			if err := b.carryStatus(srcOld, result.SourceTransaction); err != nil {
