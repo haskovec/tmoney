@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,7 +93,12 @@ func TestMigration044(t *testing.T) {
 		{"splits in the order they ran", umbr, "2024-03-01", []trade{{plain, "buy", "100", ""}}, "", "300", "99.9999"},
 		{"the price of a spin-off", child, "2024-03-01", []trade{{plain, "buy", "20", ""}}, "", "20", "20.0000"},
 		{"a trade of the new security on another date", child, "2024-03-04", []trade{{plain, "buy", "20", ""}}, "", "20", "10.0000"},
-		{"would round to $0", penny, "2024-03-01", []trade{{plain, "buy", "0.0004", ""}}, "", "0.0004", "0.0004"},
+		{"rounds to $0", penny, "2024-03-01", []trade{{plain, "buy", "0.0004", ""}}, "", "0.0004", "none"},
+		{"the first trade rounds to $0", penny, "2024-03-02",
+			[]trade{{plain, "buy", "0.0004", ""}, {plain, "buy", "5", ""}}, "", "0.0004", "0.5000"},
+		{"manual price that would round to $0", penny, "2024-03-03", []trade{{plain, "buy", "0.0004", ""}}, "manual", "0.0004", "0.0004"},
+		{"unscaled lot that would round to $0", penny, "2024-03-04", []trade{{lots, "buy", "0.0004", "10 0.0004"}}, "", "0.0004", "0.0004"},
+		{"no trade gives the price, and they round to $0", penny, "2024-03-05", []trade{{plain, "buy", "0.0004", ""}}, "", "0.0003", "0.0003"},
 	}
 	n := 0
 	for _, r := range rows {
@@ -122,11 +129,11 @@ func TestMigration044(t *testing.T) {
 	for _, run := range []string{"first run", "second run"} {
 		applyVersion(t, database, 44)
 		for _, r := range rows {
-			var got string
+			got := "none"
 			if err := database.Conn().QueryRow(
 				`SELECT CAST(price AS VARCHAR) FROM security_prices
 				 WHERE CAST(security_id AS VARCHAR) = ? AND date = CAST(? AS DATE)`, r.sec, r.date,
-			).Scan(&got); err != nil {
+			).Scan(&got); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("%s: %v", r.name, err)
 			}
 			if got != r.want {

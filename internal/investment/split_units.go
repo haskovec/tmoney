@@ -153,13 +153,13 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 	if oldLot != nil && oldLot.OriginalShares.IsPositive() && old.SecurityID == row.SecurityID &&
 		len(over) == len(splitsOver(splits, old.Date)) {
 		oldShares, oldCost := old.Shares.Quantity, openingCost(old)
-		if !scaleShares(oldShares, over).Equal(oldLot.OriginalShares) || !scaleCost(oldCost, over).Equal(oldLot.CostPerShare) {
+		if !scaleShares(oldShares, over).Equal(oldLot.OriginalShares) || !oldCost.across(over).has(oldLot.CostPerShare) {
 			// The ratio is num/den. Multiply before the division, so shares
 			// that the edit did not change come back exactly.
 			num, den := oldLot.OriginalShares.Decimal(), oldShares.Decimal()
 			shares = types.NewQuantityFromDecimal(lot.Shares.Decimal().Mul(num).Div(den).Round(8))
 			cost = oldLot.CostPerShare
-			if !lot.CostPerShare.Equal(oldCost) {
+			if !oldCost.has(lot.CostPerShare) {
 				cost = types.NewMoneyFromDecimal(lot.CostPerShare.Decimal().Mul(den).Div(num).Round(4))
 			}
 		}
@@ -180,11 +180,32 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 	return nil
 }
 
-// openingCost is the cost per share that the row opened its lot with, at the 4
-// places that a lot keeps. A transfer leg has no price: its total is its cost.
-func openingCost(row *Transaction) types.Money {
+// costRange is the costs per share, at the 4 places that a lot keeps, that a
+// row can have opened its lot with.
+type costRange struct{ low, high types.Money }
+
+func (r costRange) has(cost types.Money) bool {
+	return cost.Cmp(r.low) >= 0 && cost.Cmp(r.high) <= 0
+}
+
+// across returns the range after the splits. A split keeps the order of two
+// costs, so the ends stay the ends.
+func (r costRange) across(splits []ranSplit) costRange {
+	return costRange{scaleCost(r.low, splits), scaleCost(r.high, splits)}
+}
+
+// openingCost returns the costs that the row can have opened its lot with. A
+// row with a price has one. A transfer leg has only its total, which is the
+// cost × the shares at 4 places. That gives one cost back for a share or more,
+// but not for less: 0.0002 shares at $33.3333 and at $33.60 both total $0.0067.
+func openingCost(row *Transaction) costRange {
 	if row.PricePerShare.Valid {
-		return types.NewMoneyFromDecimal(row.PricePerShare.Money.Decimal().Round(4))
+		cost := types.NewMoneyFromDecimal(row.PricePerShare.Money.Decimal().Round(4))
+		return costRange{cost, cost}
 	}
-	return types.NewMoneyFromDecimal(row.TotalAmount.Decimal().Div(row.Shares.Quantity.Decimal()).Round(4))
+	total, shares, half := row.TotalAmount.Decimal(), row.Shares.Quantity.Decimal(), alpacadecimal.New(5, -5)
+	return costRange{
+		low:  types.NewMoneyFromDecimal(total.Sub(half).Div(shares).RoundCeil(4)),
+		high: types.NewMoneyFromDecimal(total.Add(half).Div(shares).RoundFloor(4)),
+	}
 }

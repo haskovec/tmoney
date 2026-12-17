@@ -491,6 +491,18 @@ func TestEdit_LotKeepsItsRatio(t *testing.T) {
 			memo: "10 of 10 @ 99.9999", changed: "12 of 12 @ 99.9999", newCostly: "12 of 12 @ 130.0000",
 			moved: "12 of 12 @ 130.0000",
 		},
+		{
+			// The shares are the same with the splits and without them: only
+			// the cost, $99.9999 with them, shows that they missed the lot.
+			name: "back-dated past two splits that cancel out",
+			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
+				runSplit(t, env, sec, day(time.June, 3), 3, 1)
+				runSplit(t, env, sec, day(time.September, 2), 1, 3)
+				return enterBuy(t, env, acct, sec, d, "10", "100")
+			},
+			memo: "10 of 10 @ 100.0000", changed: "12 of 12 @ 100.0000", newCostly: "12 of 12 @ 130.0000",
+			moved: "12 of 12 @ 130.0000",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, acct, sec := basisEnv(t)
@@ -504,6 +516,76 @@ func TestEdit_LotKeepsItsRatio(t *testing.T) {
 			assertLotOf(t, env, txn, tc.newCostly)
 			txn = editBuy(t, env, txn, acct, sec, day(time.October, 1), "12", "130")
 			assertLotOf(t, env, txn, tc.moved)
+		})
+	}
+}
+
+// A transfer leg keeps its total and not its cost per share. The total of less
+// than one share does not give the cost back, so an edit compared the lot with
+// another cost and gave it the ratio of two rounded share counts.
+func TestEdit_TransferOfLessThanAShare(t *testing.T) {
+	d, moved := day(time.March, 1), day(time.April, 15)
+	june, july := day(time.June, 3), day(time.July, 1)
+	for _, tc := range []struct {
+		name, shares, cost, april string   // of the buys on January 2 and April 1
+		splits                    [][2]int // on June 3 and July 1
+		late                      bool     // the transfer is written after them
+		lot                       string
+		moved                     string // 2 shares on April 15, at another average
+		more                      string // 2 shares on the same date
+	}{
+		// 0.0002 × 33.3333 = 0.0067, and 0.0067 / 0.0002 = 33.50.
+		{"total above", "0.0002", "33.3333", "100", [][2]int{{1, 3}}, false,
+			"0.00006667 of 0.00006667 @ 99.9999", "0.66666667 of 0.66666667 @ 200.0001", "0.66666667 of 0.66666667 @ 99.9999"},
+		{"total below", "0.0002", "33.6", "100", [][2]int{{1, 3}}, false,
+			"0.00006667 of 0.00006667 @ 100.8000", "0.66666667 of 0.66666667 @ 200.4000", "0.66666667 of 0.66666667 @ 100.8000"},
+		// 0.25 × 100.0001 = 25.0000. 100.0001 / 3 = 33.3334, × 3 = 100.0002.
+		{"splits that cancel out", "0.25", "100.0001", "99.9999", [][2]int{{3, 1}, {1, 3}}, false,
+			"0.25 of 0.25 @ 100.0002", "2 of 2 @ 99.9999", "2 of 2 @ 100.0002"},
+		// No split reached it, so it stays as entered until its cost changes.
+		{"written after the split", "0.25", "100.0001", "200.0001", [][2]int{{2, 1}}, true,
+			"0.25 of 0.25 @ 100.0001", "2 of 2 @ 150.0001", "2 of 2 @ 100.0001"},
+		// 0.7 × 33.3333 = 23.3333, and 0.7 × 33.3332 = 23.3332: the total shows
+		// a change of $0.0001 per share.
+		{"a cost just below", "0.7", "33.3333", "33.3331", [][2]int{{2, 1}}, true,
+			"0.7 of 0.7 @ 33.3333", "2 of 2 @ 33.3332", "2 of 2 @ 33.3333"},
+		{"a cost just above", "1", "100.0001", "100.0003", [][2]int{{2, 1}}, true,
+			"1 of 1 @ 100.0001", "2 of 2 @ 100.0002", "2 of 2 @ 100.0001"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, acct, sec := basisEnv(t)
+			plain := createInvAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
+			enterBuy(t, env, plain, sec, day(time.January, 2), "10", tc.cost)
+			enterBuy(t, env, plain, sec, day(time.April, 1), "10", tc.april)
+			var res *ShareTransferResult
+			send := func() {
+				var err error
+				if res, err = env.invSvc.TransferShares(plain, acct, sec, d, bq(tc.shares), "", nil); err != nil {
+					t.Fatalf("TransferShares() error = %v", err)
+				}
+			}
+			edit := func(date types.Date, shares, want string) {
+				t.Helper()
+				var err error
+				if res, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, plain, acct, date, sec, bq(shares), "edited", nil); err != nil {
+					t.Fatalf("UpdateTransferShares() error = %v", err)
+				}
+				assertLotOf(t, env, res.DestinationTransaction, want)
+			}
+			if !tc.late {
+				send()
+			}
+			for i, s := range tc.splits {
+				runSplit(t, env, sec, []types.Date{june, july}[i], s[0], s[1])
+			}
+			if tc.late {
+				send()
+			}
+			assertLotOf(t, env, res.DestinationTransaction, tc.lot)
+			edit(d, tc.shares, tc.lot)
+			edit(moved, "2", tc.moved)
+			edit(d, tc.shares, tc.lot)
+			edit(d, "2", tc.more)
 		})
 	}
 }

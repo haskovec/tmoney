@@ -14,7 +14,10 @@
 -- ones dated on or after it, in the order they ran (created_at). The ones it
 -- can have missed are always the first ones: each split that ran after the
 -- write divided it. The price becomes that of the first trade on the date
--- (the earliest created_at) with every split, the one the service writes.
+-- (the earliest created_at) with every split, the one the service writes. A
+-- trade that rounds to $0 does not count, because the table refuses that price.
+-- When no other trade is on the date, the price is deleted, as the service and
+-- a split do.
 --
 -- Three kinds of price stay as they are:
 --
@@ -101,31 +104,27 @@ FROM step s
 JOIN high47_trade t ON t.price_id = s.price_id AND t.trade_id = s.trade_id
 WHERE s.n = (SELECT max(total) FROM high47_split sp WHERE sp.price_id = s.price_id);
 
-UPDATE security_prices
-SET price = CAST(CAST(r.units AS DECIMAL(38, 0)) * CAST(0.0001 AS DECIMAL(5, 4)) AS DECIMAL(19, 4))
-FROM (
-    SELECT price_id, arg_min(units, (created_at, trade_id)) AS units
-    FROM high47_value
-    WHERE missed = 0 AND units > 0
-    GROUP BY price_id
-) AS r
-WHERE security_prices.id = r.price_id
-  AND EXISTS (
-      SELECT 1
-      FROM high47_value v
-      WHERE v.price_id = r.price_id
-        AND v.missed > 0
-        AND NOT v.unscaled_lot
-        AND v.units = CAST(security_prices.price * 10000 AS HUGEINT)
-  )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM high47_value v
-      WHERE v.price_id = r.price_id
-        AND v.missed = 0
-        AND v.units = CAST(security_prices.price * 10000 AS HUGEINT)
-  );
+-- The wrong prices, and the price that each becomes. It is NULL when every
+-- trade on the date rounds to $0 with its splits.
+CREATE TEMPORARY TABLE high47_fix AS
+SELECT
+    v.price_id,
+    arg_min(v.units, (v.created_at, v.trade_id)) FILTER (WHERE v.missed = 0 AND v.units > 0) AS units
+FROM high47_value v
+JOIN (SELECT id, CAST(price * 10000 AS HUGEINT) AS units FROM security_prices) AS p ON p.id = v.price_id
+GROUP BY v.price_id
+HAVING bool_or(v.missed > 0 AND NOT v.unscaled_lot AND v.units = p.units)
+   AND NOT bool_or(v.missed = 0 AND v.units = p.units);
 
+UPDATE security_prices
+SET price = CAST(CAST(f.units AS DECIMAL(38, 0)) * CAST(0.0001 AS DECIMAL(5, 4)) AS DECIMAL(19, 4))
+FROM high47_fix f
+WHERE security_prices.id = f.price_id AND f.units IS NOT NULL;
+
+DELETE FROM security_prices
+WHERE id IN (SELECT price_id FROM high47_fix WHERE units IS NULL);
+
+DROP TABLE high47_fix;
 DROP TABLE high47_value;
 DROP TABLE high47_trade;
 DROP TABLE high47_split;
