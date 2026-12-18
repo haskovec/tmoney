@@ -64,6 +64,25 @@ func transferInRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 	return err
 }
 
+// transferOutRow sends 1 share from acct to the other account of its kind
+// (Lots One to Lots Two, Average One to Average Two). From lots it names the
+// lot that sellRow names.
+func transferOutRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
+	var allocs []SellLotAllocation
+	if dsAccounts[acct].trackLots {
+		lots, err := e.env.lotRepo.ListOpenOn(e.accounts[acct].ID, sec, date)
+		if err == nil && len(lots) == 0 {
+			lots, err = e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, sec, true)
+		}
+		if err != nil || len(lots) == 0 {
+			return fmt.Errorf("no lot to send from: %v", err)
+		}
+		allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("1")}}
+	}
+	_, err := e.env.invSvc.TransferShares(e.accounts[acct].ID, e.accounts[acct+1].ID, sec, date, bq("1"), "", allocs)
+	return err
+}
+
 // newRowEnv is newMergerEnv with 4 more shares of the parent in Average Two,
 // to send in a share transfer.
 func newRowEnv(t *testing.T) mergerEnv {
@@ -80,8 +99,9 @@ func assertRowRefused[E error](t *testing.T, e mergerEnv, what string, err error
 }
 
 // A row of the parent dated on or before a recorded spin-off is refused and
-// writes nothing, in either kind of account. A sale from lots keeps the error
-// of CRIT-08. A row dated after the spin-off is accepted.
+// writes nothing, in either kind of account. A sale or a share transfer out
+// of lots keeps the error of CRIT-08. A row dated after the spin-off is
+// accepted.
 func TestRowBeforeRecordedSpinOff_Refused(t *testing.T) {
 	cases := []rowCase{
 		{"a buy, lots", 0, buyRow},
@@ -91,6 +111,7 @@ func TestRowBeforeRecordedSpinOff_Refused(t *testing.T) {
 		{"a sale, average cost", 2, sellRow},
 		{"a transfer in, lots", 0, transferInRow},
 		{"a transfer in, average cost", 2, transferInRow},
+		{"a transfer out, average cost", 2, transferOutRow},
 	}
 	for _, date := range []types.Date{day(time.February, 1), dsDate} {
 		for _, tc := range cases {
@@ -114,6 +135,7 @@ func TestRowBeforeRecordedSpinOff_Refused(t *testing.T) {
 			}
 			before := investmentTables(t, e.env)
 			assertRowRefused[*LotSaleBeforeCorporateActionError](t, e, "a sale from lots", sellRow(e, e.parent, 0, date), before)
+			assertRowRefused[*LotSaleBeforeCorporateActionError](t, e, "a transfer out of lots", transferOutRow(e, e.parent, 0, date), before)
 		})
 	}
 
@@ -123,7 +145,7 @@ func TestRowBeforeRecordedSpinOff_Refused(t *testing.T) {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 		april := day(time.April, 1)
-		for _, tc := range append(cases, rowCase{"a sale, lots", 0, sellRow}) {
+		for _, tc := range append(cases, rowCase{"a sale, lots", 0, sellRow}, rowCase{"a transfer out, lots", 0, transferOutRow}) {
 			if err := tc.write(e, e.parent, tc.acct, april); err != nil {
 				t.Errorf("%s after the spin-off: error = %v, want it accepted", tc.name, err)
 			}
@@ -155,7 +177,8 @@ func TestBuyBeforeRecordedSpinOff_KeepsNothingWrong(t *testing.T) {
 // A row of the source of a recorded merger is refused whatever its date: on
 // or before the merger it would need the merger, and after it the source has
 // no shares. A buy of the source after the merger used to open a position of
-// the security that the merger hid.
+// the security that the merger hid. A share transfer is refused with the same
+// error before it reads the lots and the position that the merger closed.
 func TestRowOfMergedSource_Refused(t *testing.T) {
 	cases := []rowCase{
 		{"a buy, lots", 0, buyRow},
@@ -163,6 +186,8 @@ func TestRowOfMergedSource_Refused(t *testing.T) {
 		{"a reinvest, average cost", 2, reinvestRow},
 		{"a sale, lots", 0, sellRow},
 		{"a sale, average cost", 2, sellRow},
+		{"a transfer out, lots", 0, transferOutRow},
+		{"a transfer out, average cost", 2, transferOutRow},
 	}
 	for _, date := range []types.Date{day(time.February, 1), dsDate, day(time.April, 1)} {
 		for _, tc := range cases {
@@ -327,6 +352,82 @@ func TestEditToBeforeRecordedSpinOff_Refused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An edit that keeps its row's date keeps the row's CreatedAt (editPlace).
+// When the row was entered before the action was recorded, the edit's new row
+// is still a new row: the action ran before it and did not change it, so only
+// the date decides. A buy of another security, entered on April 1 before the
+// action was recorded, edited into a row of the parent or of the new security
+// on April 1, is accepted, and an edit into a row of a merged source says
+// that the source has no shares after the merger.
+func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
+	april := day(time.April, 1)
+	p := bm("90")
+	// otherBuy is a buy of another security on April 1, in acct.
+	otherBuy := func(t *testing.T, e mergerEnv, acct int) *Transaction {
+		t.Helper()
+		other := createSec(t, e.env.secRepo, "OTHR").ID
+		buy, err := e.env.invSvc.Buy(e.accounts[acct].ID, other, april, bq("5"), nil, &p, types.ZeroMoney, "")
+		if err != nil {
+			t.Fatalf("Buy(OTHR) error = %v", err)
+		}
+		return buy
+	}
+	spinOff := func(t *testing.T, e mergerEnv) {
+		t.Helper()
+		if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}); err != nil {
+			t.Fatalf("SpinOff() error = %v", err)
+		}
+	}
+
+	for _, acct := range []int{0, 2} {
+		t.Run("into a buy of the parent, "+dsAccounts[acct].name, func(t *testing.T) {
+			e := newMergerEnv(t)
+			buy := otherBuy(t, e, acct)
+			spinOff(t, e)
+			if _, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[acct].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, ""); err != nil {
+				t.Fatalf("UpdateBuy() error = %v, want it accepted", err)
+			}
+			if acct == 2 {
+				// 10 @ 80 after the spin-off, and 5 @ 90.
+				pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[acct].ID, e.parent)
+				if err != nil || !pos.Shares.Equal(bq("15")) || !pos.AverageCostPerShare.Decimal().Round(4).Equal(bm("83.3333").Decimal()) {
+					t.Errorf("position = %v, %v; want 15 @ 83.3333", pos, err)
+				}
+			}
+		})
+	}
+
+	t.Run("into a buy of the new security, Average One", func(t *testing.T) {
+		e := newMergerEnv(t)
+		buy := otherBuy(t, e, 2)
+		spinOff(t, e)
+		if _, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[2].ID, e.child, april, bq("5"), nil, &p, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("UpdateBuy() error = %v, want it accepted", err)
+		}
+		// 10 @ 20 from the spin-off, and 5 @ 90.
+		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.child)
+		if err != nil || !pos.Shares.Equal(bq("15")) || !pos.AverageCostPerShare.Decimal().Round(4).Equal(bm("43.3333").Decimal()) {
+			t.Errorf("position = %v, %v; want 15 @ 43.3333", pos, err)
+		}
+	})
+
+	t.Run("into a buy of a merged source", func(t *testing.T) {
+		e := newMergerEnv(t)
+		// In an account that tracks lots: healForEdit rebuilds an average-cost
+		// position of the other security in its own transaction, as a new row.
+		buy := otherBuy(t, e, 0)
+		if err := e.merge(); err != nil {
+			t.Fatalf("Merger() error = %v", err)
+		}
+		before := investmentTables(t, e.env)
+		_, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[0].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, "")
+		assertRowRefused[*RowBlockedByCorporateActionError](t, e, "an edit into a buy of the merged source", err, before)
+		if err != nil && !strings.Contains(err.Error(), "has no shares after that date") {
+			t.Errorf("error = %q, want it to say that the source has no shares after the merger", err)
+		}
+	})
 }
 
 // A row entered after a spin-off, as the last row of its account and

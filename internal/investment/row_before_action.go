@@ -3,6 +3,8 @@ package investment
 import (
 	"fmt"
 	"strings"
+
+	"github.com/haskovec/tmoney/internal/types"
 )
 
 // A new row dated before a corporate action that has already run (HIGH-50).
@@ -22,8 +24,8 @@ import (
 // edit of a row that such an action applies to is refused
 // (reverse_corporate_action.go). These are the same rules, for a new row:
 //
-//   - A row of a security dated on or before a spin-off or a merger of it
-//     (appliesToRow). A sale from lots before a spin-off is refused by
+//   - A row of a security dated on or before a spin-off or a merger of it.
+//     A sale from lots before a spin-off is refused by
 //     refuseLotSaleBeforeAction, with its own error.
 //   - A row of the source of a merger dated after the merger: the merger
 //     exchanged every share of the source, so it has none after its date.
@@ -34,6 +36,11 @@ import (
 //     is changed in steps, and it already has the split, or the shares, that
 //     came after the row (as refuseStepBeforeAction refuses to undo such a
 //     row).
+//
+// Only the date decides (onOrAfter), not appliesToRow: the action ran before
+// the row was written, so it did not change the row. An edit that keeps its
+// row's date keeps the old row's CreatedAt (editPlace), which can be before
+// the action was recorded.
 
 // refuseRowBlockedByAction refuses a new row that moves shares when a
 // corporate action that is already recorded cannot be given to it. It reads
@@ -42,7 +49,14 @@ func (s *Service) refuseRowBlockedByAction(txn *Transaction) error {
 	if !txn.movesShares() || txn.Type == TransactionTypeExchange {
 		return nil // only Merger and SpinOff write an exchange row
 	}
-	securityID := txn.SecurityID.ID
+	return s.refuseRowBlocked(txn.Type, txn.AccountID, txn.SecurityID.ID, txn.Date, txn.removesShares())
+}
+
+// refuseRowBlocked is refuseRowBlockedByAction for a row of txnType that
+// adds shares of securityID to accountID on date or, when removes is true,
+// takes them out. A share transfer calls it before it reads the lots and the
+// position that its source leg takes shares from.
+func (s *Service) refuseRowBlocked(txnType TransactionType, accountID, securityID types.ID, date types.Date, removes bool) error {
 	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
@@ -50,7 +64,7 @@ func (s *Service) refuseRowBlockedByAction(txn *Transaction) error {
 	if len(actions) == 0 {
 		return nil
 	}
-	acct, err := s.getInvestmentAccount(txn.AccountID)
+	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return err
 	}
@@ -61,19 +75,19 @@ func (s *Service) refuseRowBlockedByAction(txn *Transaction) error {
 			continue // the security is this action's target, not its subject
 		}
 		switch {
-		case ca.ActionType == ActionTypeMerger && !appliesToRow(ca, txn):
-			return rowBlocked(txn, ca,
+		case ca.ActionType == ActionTypeMerger && !onOrAfter(ca, date):
+			return rowBlocked(txnType, date, ca,
 				"exchanged every share of this security for its target, so the security has no shares after that date",
 				"enter the row for the target security")
 		case ca.ActionType == ActionTypeMerger:
-			return rowBlocked(txn, ca,
+			return rowBlocked(txnType, date, ca,
 				"exchanged the shares held on its date and has already run, so tmoney cannot give it to this row",
 				"tmoney cannot reverse a merger")
-		case ca.ActionType == ActionTypeSpinOff && appliesToRow(ca, txn):
-			if acct.TrackLots && txn.removesShares() {
+		case ca.ActionType == ActionTypeSpinOff && onOrAfter(ca, date):
+			if acct.TrackLots && removes {
 				continue // refuseLotSaleBeforeAction refuses it
 			}
-			return rowBlocked(txn, ca,
+			return rowBlocked(txnType, date, ca,
 				"applies to the shares held on its date and has already run, so tmoney cannot give it to this row",
 				laterActionRemedy(ca))
 		}
@@ -88,22 +102,22 @@ func (s *Service) refuseRowBlockedByAction(txn *Transaction) error {
 	}
 	for _, ca := range actions {
 		if isSplitAction(ca.ActionType) {
-			if ca.SecurityID == securityID && onOrAfter(ca, txn.Date) {
-				return rowBlocked(txn, ca,
+			if ca.SecurityID == securityID && onOrAfter(ca, date) {
+				return rowBlocked(txnType, date, ca,
 					"has already changed this position, which tmoney changes in steps because the security has a merger or spin-off",
 					laterActionRemedy(ca))
 			}
 			continue
 		}
-		if ca.SecurityID == securityID || !appliesToRow(ca, txn) {
+		if ca.SecurityID == securityID || !onOrAfter(ca, date) {
 			continue
 		}
-		gave, err := s.gaveSharesTo(ca, actions, txn.AccountID)
+		gave, err := s.gaveSharesTo(ca, actions, accountID)
 		if err != nil {
 			return err
 		}
 		if gave {
-			return rowBlocked(txn, ca,
+			return rowBlocked(txnType, date, ca,
 				"gave this account shares of this security after the row, and tmoney changes this position in steps because of it",
 				laterActionRemedy(ca))
 		}
@@ -122,10 +136,10 @@ func laterActionRemedy(ca *CorporateAction) string {
 		ca.ActionDate, action, action)
 }
 
-func rowBlocked(txn *Transaction, ca *CorporateAction, reason, remedy string) *RowBlockedByCorporateActionError {
+func rowBlocked(txnType TransactionType, date types.Date, ca *CorporateAction, reason, remedy string) *RowBlockedByCorporateActionError {
 	return &RowBlockedByCorporateActionError{
-		TxnType:    txn.Type,
-		Date:       txn.Date,
+		TxnType:    txnType,
+		Date:       date,
 		ActionType: ca.ActionType,
 		ActionDate: ca.ActionDate,
 		Reason:     reason,

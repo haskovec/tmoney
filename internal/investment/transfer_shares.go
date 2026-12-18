@@ -96,6 +96,14 @@ func (s *Service) transferShares(
 		return nil, err
 	}
 
+	// A sending leg that a recorded merger or spin-off cannot be given to is
+	// refused before its lots and position are read: those of a merged source
+	// are closed, and their error would not say why (HIGH-50).
+	// validateTransaction checks each leg again before anything is written.
+	if err := s.refuseRowBlocked(TransactionTypeTransferShares, sourceAccountID, securityID, date, true); err != nil {
+		return nil, err
+	}
+
 	// The heals commit on their own, so they run after the account checks: a
 	// refused transfer writes nothing.
 	if err := s.healInOwnTx(sourceAccountID, securityID); err != nil {
