@@ -7,6 +7,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/cli"
 	"github.com/haskovec/tmoney/internal/cli/clitest"
+	"github.com/haskovec/tmoney/internal/types"
 )
 
 func TestInvestmentSpinOff_MissingFile(t *testing.T) {
@@ -250,6 +251,9 @@ func TestInvestmentSpinOff_Basic(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_WithDate(t *testing.T) {
+	// The fixture buys today, and the action applies to the shares held on
+	// its date (HIGH-17), so the date is after the buy.
+	date := types.Today().AddDays(1).String()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 
 	stdout := &bytes.Buffer{}
@@ -261,13 +265,13 @@ func TestInvestmentSpinOff_WithDate(t *testing.T) {
 		"--share-ratio", "0.5",
 		"--parent-allocation", "80",
 		"--spin-off-price", "25",
-		"--date", "2025-03-15",
+		"--date", date,
 	}, stdout, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("cli.ExecuteWith(investment spin-off with date) returned error: %v", err)
 	}
 
-	if !strings.Contains(stdout.String(), "2025-03-15") {
+	if !strings.Contains(stdout.String(), date) {
 		t.Error("output should contain the specified date")
 	}
 }

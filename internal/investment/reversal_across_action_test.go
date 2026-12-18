@@ -346,16 +346,15 @@ func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
 // dated before the sale that closed it. The lot cannot get it when it opens
 // again, so the delete is refused. Before the fix the lot opened at its full
 // cost, and the shares that it gave back got no shares of the new security.
+// SpinOff now refuses such a date (HIGH-17), but a file can hold a spin-off
+// recorded before that.
 func TestDeleteLotSale_ClosedLotMissedSpinOff_Refused(t *testing.T) {
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMC").ID
 	lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
 	basisBuy(t, env, acct, parent, day(time.January, 15), bq("6"), bm("70"))
 	sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("10"), bm("75"))
-	if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
-		SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
-		t.Fatalf("SpinOff() error = %v", err)
-	}
+	legacySpinOff(t, env, parent, child, day(time.March, 1), SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5"))
 	assertRefusedUnchanged[*LotRowBeforeCorporateActionError](t, env, "delete",
 		env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
 }
@@ -631,20 +630,27 @@ func TestDeleteLotSale_ClosedLotMissedSplits_RoundLikeAnOpenLot(t *testing.T) {
 	}
 }
 
-// A spin-off or a merger changes each lot that is open when it runs, whatever
-// its date. One dated before a row but recorded after it applied to the row's
-// lot: it lowered its cost and gave shares of the new security for the
-// shares the lot held then, or it closed the lot. So a delete of the row is
-// refused as for an action dated after it. Before the fix, a delete of a
-// sale gave its shares back at the cost that the spin-off lowered, with no
-// shares of the new security, and a delete of a buy kept the new security's
-// lot that came from it.
+// Before HIGH-17, a spin-off or a merger changed each lot that was open when
+// it ran, whatever its date. One dated before a row but recorded after it
+// applied to the row's lot: it lowered its cost and gave shares of the new
+// security for the shares the lot held then, or it closed the lot. So a
+// delete of the row is refused as for an action dated after it. Before the
+// fix, a delete of a sale gave its shares back at the cost that the spin-off
+// lowered, with no shares of the new security, and a delete of a buy kept the
+// new security's lot that came from it. Merger and SpinOff now refuse such a
+// date, or leave a lot opened after it alone, but a file can hold an action
+// recorded before that (legacySpinOff, legacyMerger).
 func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
+	spinOffParams := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
+	legacy := func(t *testing.T, env *testCAServiceEnv, parent types.ID) {
+		t.Helper()
+		child := createSec(t, env.secRepo, "ACMC").ID
+		legacySpinOff(t, env, parent, child, day(time.March, 1), spinOffParams, bm("5"))
+	}
 	spinOff := func(t *testing.T, env *testCAServiceEnv, parent types.ID) {
 		t.Helper()
 		child := createSec(t, env.secRepo, "ACMC").ID
-		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
-			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
+		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1), spinOffParams, bm("5")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 	}
@@ -654,14 +660,14 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		env, acct, parent := basisEnv(t)
 		lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
 		sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("4"), bm("75"))
-		spinOff(t, env, parent)
+		legacy(t, env, parent)
 		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
 	})
 
 	t.Run("a buy, then a spin-off dated before it", func(t *testing.T) {
 		env, acct, parent := basisEnv(t)
 		lot := basisBuy(t, env, acct, parent, day(time.April, 1), bq("10"), bm("60"))
-		spinOff(t, env, parent)
+		legacy(t, env, parent)
 		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(lot.SourceTransactionID), investmentTables(t, env))
 	})
 
@@ -670,9 +676,7 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		target := createSec(t, env.secRepo, "ACMT").ID
 		lot := basisBuy(t, env, acct, sec, day(time.March, 15), bq("10"), bm("100"))
 		sell := basisSell(t, env, acct, sec, day(time.April, 1), lot.ID, bq("4"), bm("150"))
-		if _, err := env.caSvc.Merger(sec, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
-			t.Fatalf("Merger() error = %v", err)
-		}
+		legacyMerger(t, env, sec, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("2")})
 		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
 	})
 
@@ -703,7 +707,7 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
-		spinOff(t, env, parent)
+		legacy(t, env, parent)
 		assertRefusedUnchanged[*UnreplayableReversalError](t, env, "delete",
 			env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
 	})

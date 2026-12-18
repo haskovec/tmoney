@@ -370,9 +370,9 @@ func TestReconciledRow_IsLocked(t *testing.T) {
 					t.Errorf("status of the %s = %s, want reconciled", txn.Type, stored.Status)
 				}
 			}
-			total, err := f.env.svc.TotalSharesForSecurity(f.sec)
+			total, err := totalShares(f.env.svc, f.sec)
 			if err != nil || total.String() != "10" {
-				t.Errorf("TotalSharesForSecurity() = %s, %v; want 10", total, err)
+				t.Errorf("totalShares() = %s, %v; want 10", total, err)
 			}
 		})
 	}

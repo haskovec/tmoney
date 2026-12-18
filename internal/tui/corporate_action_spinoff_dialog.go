@@ -275,7 +275,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 	}
 
 	// Resulting Shares (index 3). The engine's share ratio is derived at
-	// execution time from the parent's current total shares
+	// execution time from the parent shares held on the spin-off date
 	// (ratio = resulting_shares / parent_shares).
 	resultingStr := strings.TrimSpace(fields[3].Value)
 	var resultingShares float64
@@ -342,14 +342,20 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("investment services not available")}
 		}
 
-		// Derive the engine's share ratio from the parent's current total shares.
-		total, terr := svc.Investment.TotalSharesForSecurity(parentSecurityID)
+		// Derive the engine's share ratio from the parent shares held on the
+		// spin-off date: the shares that the spin-off applies to (HIGH-17).
+		// Shares bought after the date get no shares of the new security.
+		held, terr := svc.Investment.SharesBySecurityAsOf(parentSecurityID, spinOffDate)
 		if terr != nil {
 			return errMsg{err: fmt.Errorf("failed to read parent holding: %w", terr)}
 		}
+		total := types.ZeroQuantity
+		for _, h := range held {
+			total = total.Add(h.Shares)
+		}
 		totalF, _ := strconv.ParseFloat(total.String(), 64)
 		if totalF <= 0 {
-			return errMsg{err: fmt.Errorf("parent security has no shares to spin off from")}
+			return errMsg{err: fmt.Errorf("parent security has no shares on %s to spin off from", spinOffDate)}
 		}
 
 		params := investment.SpinOffParams{

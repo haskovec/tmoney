@@ -32,10 +32,13 @@ import (
 //     (refuseStepBeforeAction). The lots that such an action gives a target
 //     are new lots, so a lot-tracked target is not refused.
 //
-// A split applies to the shares held on its date. A spin-off and a merger
-// apply to each lot and position there when they run, whatever their date, so
-// one also applies to a row that was recorded before it ran, even if the row
-// is dated after it (appliesToRow).
+// A split applies to the shares held on its date, and so do a spin-off and a
+// merger recorded since HIGH-17. One recorded before that changed each lot
+// and position there when it ran, whatever its date, so it also applies to a
+// row that was recorded before it ran, even if the row is dated after it. The
+// data does not tell the two apart, so every spin-off and merger is taken to
+// apply to such a row (appliesToRow). That refuses more than a new one needs,
+// but never too little.
 
 // actionsOn returns the corporate actions whose subject is the security, in
 // the order that ListBySecurity gives: by action date. A spin-off's new
@@ -56,10 +59,10 @@ func onOrAfter(ca *CorporateAction, date types.Date) bool {
 
 // appliesToRow reports whether a spin-off or a merger applies to the shares
 // of the row. It does when it is dated on or after the row, and also when it
-// ran after the row was recorded: unlike a split, a spin-off and a merger
-// change each lot and position that is there when they run, whatever its
-// date, so one dated before the row but recorded after it changed what the
-// row left (it lowered the cost of the lot and gave shares of the new
+// ran after the row was recorded: before HIGH-17, a spin-off and a merger
+// changed each lot and position that was there when they ran, whatever its
+// date, so one dated before the row but recorded after it can have changed
+// what the row left (it lowered the cost of the lot and gave shares of the new
 // security for it, or closed it).
 func appliesToRow(ca *CorporateAction, txn *Transaction) bool {
 	return onOrAfter(ca, txn.Date) || ca.CreatedAt.Time().After(txn.CreatedAt.Time())

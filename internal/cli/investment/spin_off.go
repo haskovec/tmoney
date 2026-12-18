@@ -35,7 +35,9 @@ func newInvestmentSpinOffCmd() *cobra.Command {
 		Long: "Apply a corporate spin-off: a parent security distributes a " +
 			"new child security to existing holders at the supplied share " +
 			"ratio, with the parent's cost basis split between the two by " +
-			"the parent-allocation percentage.",
+			"the parent-allocation percentage. The spin-off applies to the " +
+			"shares held on its date; shares bought later keep their cost " +
+			"and get no child shares.",
 		Example: "  tmoney investment spin-off --parent AAPL --spinoff GOOG \\\n" +
 			"    --share-ratio 0.5 --parent-allocation 80 --spin-off-price 25",
 		Args:         cobra.NoArgs,

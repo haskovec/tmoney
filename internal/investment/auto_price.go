@@ -140,8 +140,8 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 }
 
 // spinOffPriced reports whether a spin-off dated date created the security.
-// SpinOff writes the price of that day over any other, with the same source as
-// a trade's price.
+// SpinOff writes the price of that day over a price from a trade, with the
+// same source as a trade's price (writeSpinOffPrice).
 func (s *Service) spinOffPriced(securityID types.ID, date types.Date) (bool, error) {
 	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
 	if err != nil {

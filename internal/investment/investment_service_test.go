@@ -3056,9 +3056,9 @@ func TestService_DeleteTransaction_LotTracked_SellRestoresLotShares(t *testing.T
 		t.Error("lot should be reopened (closed=false) after its only sell was deleted")
 	}
 
-	total, err := env.svc.TotalSharesForSecurity(sec.ID)
+	total, err := totalShares(env.svc, sec.ID)
 	if err != nil {
-		t.Fatalf("TotalSharesForSecurity() error = %v", err)
+		t.Fatalf("totalShares() error = %v", err)
 	}
 	if total.String() != "20" {
 		t.Errorf("total shares after sell-delete = %q, want %q", total.String(), "20")
@@ -3125,9 +3125,9 @@ func TestService_DeleteTransaction_LotTracked_BuyRemovesOrphanLot(t *testing.T) 
 	if _, err := env.lotRepo.GetBySourceTransaction(buy.ID); err == nil {
 		t.Error("lot opened by the deleted buy should have been removed (orphan lot left behind)")
 	}
-	total, err := env.svc.TotalSharesForSecurity(sec.ID)
+	total, err := totalShares(env.svc, sec.ID)
 	if err != nil {
-		t.Fatalf("TotalSharesForSecurity() error = %v", err)
+		t.Fatalf("totalShares() error = %v", err)
 	}
 	if !total.IsZero() {
 		t.Errorf("total shares after buy-delete = %q, want 0 (orphan lot still counted)", total.String())
@@ -4328,4 +4328,16 @@ func TestService_SharesBySecurity(t *testing.T) {
 			t.Errorf("expected empty slice, got %d entries", len(results))
 		}
 	})
+}
+
+// totalShares sums the shares that each account holds in the security now, as
+// SharesBySecurity gives them: the open lots of an account that tracks lots,
+// and the stored position of one that does not.
+func totalShares(svc *Service, securityID types.ID) (types.Quantity, error) {
+	held, err := svc.SharesBySecurity(securityID)
+	total := types.ZeroQuantity
+	for _, h := range held {
+		total = total.Add(h.Shares)
+	}
+	return total, err
 }

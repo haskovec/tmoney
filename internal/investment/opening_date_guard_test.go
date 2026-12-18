@@ -29,9 +29,9 @@ func TestService_Buy_RejectsDateBeforeAccountOpening(t *testing.T) {
 	}
 
 	// A rejected buy must not leave any holding behind.
-	total, terr := env.svc.TotalSharesForSecurity(sec.ID)
+	total, terr := totalShares(env.svc, sec.ID)
 	if terr != nil {
-		t.Fatalf("TotalSharesForSecurity() error = %v", terr)
+		t.Fatalf("totalShares() error = %v", terr)
 	}
 	if !total.IsZero() {
 		t.Errorf("expected no shares after a rejected buy, got %s", total.String())

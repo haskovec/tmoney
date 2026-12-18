@@ -256,8 +256,9 @@ func (s *CorporateActionService) scaleUnreplayablePositions(securityID types.ID,
 			return err
 		}
 		if !pos.Shares.IsPositive() {
-			// No row removed the shares, so a merger exchanged them for its
-			// target and wrote no row for this security (HIGH-17).
+			// No row removed the shares, so a merger dated after the split
+			// exchanged them for its target, and wrote no row for this
+			// security. sharesHeldOn counts that merger only after its date.
 			continue
 		}
 		cost := pos.CostBasis()

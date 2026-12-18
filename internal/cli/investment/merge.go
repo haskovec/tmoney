@@ -32,7 +32,9 @@ func newInvestmentMergeCmd() *cobra.Command {
 		Long: "Apply a merger/acquisition: every share of the source " +
 			"security is exchanged for `--exchange-ratio` shares of the " +
 			"target security, optionally with cash consideration via " +
-			"`--cash-per-share`.",
+			"`--cash-per-share`. The merger applies to the shares held on " +
+			"its date; a merger dated before a transaction that adds or " +
+			"removes shares of the source is refused.",
 		Example: "  tmoney investment merge --source AAPL --target GOOG --exchange-ratio 0.5\n" +
 			"  tmoney investment merge --source AAPL --target GOOG --exchange-ratio 0.5 --cash-per-share 10.50",
 		Args:         cobra.NoArgs,

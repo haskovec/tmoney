@@ -6,6 +6,7 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/dberrors"
+	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -217,15 +218,20 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		}
 	}
 
-	// Delete the seeded child price record on the spin date. A failed delete
-	// discards the whole transaction (DuckDB), so its error is returned.
+	// Delete the seeded child price record on the spin date. Only a price with
+	// the source of a trade can be the spin-off's: the spin-off does not write
+	// over a manual, an import or an API price (writeSpinOffPrice), and a
+	// price that one of those wrote over it later is not the spin-off's
+	// either. Guard B leaves no trade of the child that could have seeded it
+	// instead. A failed delete discards the whole transaction (DuckDB), so its
+	// error is returned.
 	existing, perr := s.priceRepo.GetBySecurityAndDate(childID, spinDate)
 	_, notFound := errors.AsType[*dberrors.NotFoundError](perr)
 	switch {
 	case notFound:
 	case perr != nil:
 		return fmt.Errorf("failed to read the spin-off price: %w", perr)
-	case existing != nil:
+	case existing != nil && existing.Source == price.SourceTransaction:
 		if err := s.priceRepo.Delete(existing.ID); err != nil {
 			return fmt.Errorf("failed to delete the spin-off price: %w", err)
 		}
