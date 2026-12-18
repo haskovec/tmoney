@@ -1398,7 +1398,8 @@ source's average before the change (one made while the source tracked
 lots, for example) keeps its basis. A source that does not track lots
 keeps no per-lot purchase dates, so a lot-tracked destination receives one lot at
 that average cost, dated the transfer — the same lot `enable-lots` builds
-from that inbound row. A transfer whose cost basis is $0 (at 4 decimal
+from that inbound row. A transfer dated before a recorded split gives that
+lot the split, as the source's average gets it. A transfer whose cost basis is $0 (at 4 decimal
 places) is refused: the ledger records a share transfer's direction by the
 sign of its basis.
 
@@ -1420,8 +1421,18 @@ tmoney -f personal.tdb investment split --ticker AAPL --ratio 1:10 \
 `investment split` requires `--ticker` and `--ratio`. The ratio is
 written as `N:D` — `4:1` means four new shares for every one held
 (forward split); `1:10` means one new share for every ten held
-(reverse split). All open positions and (for lot-tracked accounts)
-lots are adjusted by the ratio. Date defaults to today.
+(reverse split). The split changes the shares held on its date: the lots
+open on that date and, in an account that does not track lots, the
+position, which tmoney rebuilds from the ledger with every recorded split.
+A row dated after a split is in the units after it. So a split dated
+before a later sale (a back-dated split) is allowed in an account that does
+not track lots: the sale took the shares at the average after the split,
+and a later share transfer takes its cost basis from that average too. The
+split is refused, and nothing changes, when a later row would then be short
+of shares, when a later sale took shares from a lot that the split changes,
+or when the security also has a merger or spin-off and the account removed
+shares after the split date: delete that row, record the split, then enter
+the row again. Date defaults to today.
 
 ```bash
 # Repair a single lot that an existing split missed (e.g. a buy entered
