@@ -46,7 +46,13 @@ import (
 //     a row of the target dated after the date that removed shares. The
 //     action adds the shares to the stored position, after that row, but on
 //     its date they came before it and changed the average cost that the row
-//     removed shares at.
+//     removed shares at. When a spin-off also sells a fraction of a share
+//     from that position for cash, a row that added shares refuses it too:
+//     the sale would take the fraction at the average cost after the row.
+//
+// A row that a later merger or spin-off wrote (an exchange row or a
+// cash-in-lieu sale) cannot be deleted and entered again, so such a refusal
+// names that action and tells the user to reverse it (rowBlockError).
 
 // actionLabel is the name of an action type in the text of an error.
 func actionLabel(t ActionType) string {
@@ -102,27 +108,51 @@ func (s *CorporateActionService) refuseActionBeforeLaterAction(actionType Action
 			if !blocks {
 				continue
 			}
-			remedy := fmt.Sprintf("reverse the %s, record the %s, then record the %s again",
-				actionLabel(ca.ActionType), actionLabel(actionType), actionLabel(ca.ActionType))
-			if ca.ActionType == ActionTypeMerger {
-				remedy = "tmoney cannot reverse a merger, so date the " + actionLabel(actionType) + " after it"
-			}
-			return &ActionBeforeLaterEventError{
-				ActionType: actionType,
-				ActionDate: date,
-				Event:      actionLabel(ca.ActionType) + " of " + s.ticker(side.id),
-				EventDate:  ca.ActionDate,
-				Reason:     side.reason,
-				Remedy:     remedy,
-			}
+			return s.laterActionError(actionType, date, ca, side.reason)
 		}
 	}
 	return nil
 }
 
-// rowBlockError is the refusal of a merger or a spin-off dated before a row of
-// a security.
-func (s *CorporateActionService) rowBlockError(actionType ActionType, date types.Date, securityID types.ID, txnType TransactionType, txnDate types.Date, reason string) *ActionBeforeLaterEventError {
+// laterActionError is the refusal of a merger or a spin-off dated before the
+// corporate action later. The remedy names later by its type and the ticker of
+// its subject, because it can be of the same type as the action refused.
+func (s *CorporateActionService) laterActionError(actionType ActionType, date types.Date, later *CorporateAction, reason string) *ActionBeforeLaterEventError {
+	event := actionLabel(later.ActionType) + " of " + s.ticker(later.SecurityID)
+	remedy := fmt.Sprintf("reverse the %s, record the %s, then record the %s again", event, actionLabel(actionType), event)
+	if later.ActionType == ActionTypeMerger {
+		remedy = "tmoney cannot reverse a merger, so date the " + actionLabel(actionType) + " after it"
+	}
+	return &ActionBeforeLaterEventError{
+		ActionType: actionType,
+		ActionDate: date,
+		Event:      event,
+		EventDate:  later.ActionDate,
+		Reason:     reason,
+		Remedy:     remedy,
+	}
+}
+
+// rowBlockError is the refusal of a merger or a spin-off dated before row t of
+// a security. A row that a later merger or spin-off wrote, an exchange row or
+// a cash-in-lieu sale, cannot be deleted and entered again: tmoney refuses to
+// delete an exchange row (IsExchangeRowError), and a delete of the sale leaves
+// the action without it. For such a row, the refusal names the action that
+// wrote it, as for a later action of the security (laterActionError).
+func (s *CorporateActionService) rowBlockError(actionType ActionType, date types.Date, t *Transaction, reason string) error {
+	later, err := s.actionThatWrote(t)
+	if err != nil {
+		return err
+	}
+	if later != nil {
+		return s.laterActionError(actionType, date, later, reason)
+	}
+	return s.userRowError(actionType, date, t.SecurityID.ID, t.Type, t.Date, reason)
+}
+
+// userRowError is the refusal of a merger or a spin-off dated before a row of
+// a security that the user entered.
+func (s *CorporateActionService) userRowError(actionType ActionType, date types.Date, securityID types.ID, txnType TransactionType, txnDate types.Date, reason string) *ActionBeforeLaterEventError {
 	row := strings.ToLower(txnType.DisplayName())
 	return &ActionBeforeLaterEventError{
 		ActionType: actionType,
@@ -132,6 +162,29 @@ func (s *CorporateActionService) rowBlockError(actionType ActionType, date types
 		Reason:     reason,
 		Remedy:     fmt.Sprintf("delete the %s, record the %s, then enter the %s again", row, actionLabel(actionType), row),
 	}
+}
+
+// actionThatWrote returns the merger or the spin-off that wrote row t, or nil
+// when no action wrote it. A merger writes exchange rows of its target on its
+// date, and a spin-off writes exchange rows and cash-in-lieu sales of its new
+// security on its date (isSpinOffRow).
+func (s *CorporateActionService) actionThatWrote(t *Transaction) (*CorporateAction, error) {
+	if !t.SecurityID.Valid || !isSpinOffRow(t, t.Date) {
+		return nil, nil // neither an exchange row nor a cash-in-lieu sale
+	}
+	actions, err := s.caRepo.ListBySecurity(t.SecurityID.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list corporate actions: %w", err)
+	}
+	for _, ca := range actions {
+		if !ca.TargetSecurityID.Valid || ca.TargetSecurityID.ID != t.SecurityID.ID || !ca.ActionDate.Equal(t.Date) {
+			continue
+		}
+		if ca.ActionType == ActionTypeSpinOff || t.Type == TransactionTypeExchange {
+			return ca, nil
+		}
+	}
+	return nil, nil
 }
 
 // firstRowAfter returns the first row, in the ledger order, of rows dated after
@@ -154,20 +207,23 @@ func (s *CorporateActionService) refuseMergerBeforeLaterRow(sourceID types.ID, d
 		return fmt.Errorf("failed to list the rows of the source: %w", err)
 	}
 	if t := firstRowAfter(rows, date, (*Transaction).movesShares); t != nil {
-		return s.rowBlockError(ActionTypeMerger, date, sourceID, t.Type, t.Date,
+		return s.rowBlockError(ActionTypeMerger, date, t,
 			"changed the shares of the source, which the merger exchanges for the target on its date")
 	}
 	return nil
 }
 
 // refuseSpinOffBeforeLotRow refuses a spin-off dated before a row that took
-// shares from a lot that was open on the spin-off date.
+// shares from a lot that was open on the spin-off date. No action wrote that
+// row: a cash-in-lieu sale takes shares from the lots that its spin-off
+// opened, which a row on the spin-off date opened, and a merger closes the
+// lots of its source without a row of them.
 func (s *CorporateActionService) refuseSpinOffBeforeLotRow(parentID types.ID, date types.Date) error {
 	txnType, txnDate, ok, err := s.transactionLotRepo.FirstTakenAfter(parentID, date)
 	if err != nil || !ok {
 		return err
 	}
-	return s.rowBlockError(ActionTypeSpinOff, date, parentID, txnType, txnDate,
+	return s.userRowError(ActionTypeSpinOff, date, parentID, txnType, txnDate,
 		"took shares from a lot at its cost before the spin-off, which lowers that cost")
 }
 
@@ -180,7 +236,7 @@ func (s *CorporateActionService) refuseRowAfterInAccount(actionType ActionType, 
 		return fmt.Errorf("failed to list the rows of the account: %w", err)
 	}
 	if t := firstRowAfter(rows, date, match); t != nil {
-		return s.rowBlockError(actionType, date, securityID, t.Type, t.Date, reason)
+		return s.rowBlockError(actionType, date, t, reason)
 	}
 	return nil
 }

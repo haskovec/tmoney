@@ -28,21 +28,31 @@ import (
 var dsDate = day(time.March, 1)
 
 // dsOp is one row of a random ledger: a buy, or a sell from one lot (by the
-// order the account's buys opened its lots) or, in an account that does not
-// track lots, from the position.
+// order the account's buys of the security opened its lots) or, in an account
+// that does not track lots, from the position. kid is a row of the spin-off
+// security, not of the parent.
 type dsOp struct {
 	acct   int
 	date   types.Date
+	kid    bool
 	buy    bool
 	shares int
 	price  int
 	lot    int
 }
 
-// dsLedger is a random ledger of the parent in two accounts that track lots
-// and two that do not.
+// dsLedger is a random ledger of the parent and the spin-off security in two
+// accounts that track lots and two that do not.
 type dsLedger struct {
 	ops []dsOp
+}
+
+// dsParams is a spin-off of the property test. den is the denominator of its
+// share ratio: an account that holds n shares of the parent sells a fraction
+// of a share for cash when den does not divide n.
+type dsParams struct {
+	SpinOffParams
+	den int
 }
 
 var dsAccounts = []struct {
@@ -53,58 +63,79 @@ var dsAccounts = []struct {
 }
 
 func newDSLedger(r *rand.Rand) dsLedger {
-	dates := []types.Date{day(time.January, 10), day(time.February, 1), dsDate, day(time.April, 1), day(time.May, 1)}
 	var l dsLedger
 	for a := range dsAccounts {
-		n := r.IntN(5)
-		picked := make([]types.Date, n)
-		for i := range picked {
-			picked[i] = dates[r.IntN(len(dates))]
-		}
-		slices.SortFunc(picked, func(x, y types.Date) int { return x.Time().Compare(y.Time()) })
-		var lots []int // shares left in each lot, by the order they opened
-		held := 0
-		for _, d := range picked {
-			if held == 0 || r.IntN(10) < 6 {
-				op := dsOp{acct: a, date: d, buy: true, shares: 1 + r.IntN(20), price: 50 + r.IntN(101)}
-				lots = append(lots, op.shares)
-				held += op.shares
-				l.ops = append(l.ops, op)
-				continue
-			}
-			op := dsOp{acct: a, date: d}
-			if dsAccounts[a].trackLots {
-				var open []int
-				for i, left := range lots {
-					if left > 0 {
-						open = append(open, i)
-					}
-				}
-				op.lot = open[r.IntN(len(open))]
-				op.shares = 1 + r.IntN(lots[op.lot])
-				lots[op.lot] -= op.shares
-			} else {
-				op.shares = 1 + r.IntN(held)
-			}
-			held -= op.shares
-			l.ops = append(l.ops, op)
-		}
+		l.ops = append(l.ops, dsRows(r, a, false, r.IntN(5))...)
+		l.ops = append(l.ops, dsRows(r, a, true, r.IntN(3))...)
 	}
 	slices.SortStableFunc(l.ops, func(x, y dsOp) int { return x.date.Time().Compare(y.date.Time()) })
 	return l
 }
 
-// refusal says why a spin-off dated dsDate, recorded after every row, is
+// dsRows returns n random rows of one security in account a, in date order.
+func dsRows(r *rand.Rand, a int, kid bool, n int) []dsOp {
+	dates := []types.Date{day(time.January, 10), day(time.February, 1), dsDate, day(time.April, 1), day(time.May, 1)}
+	picked := make([]types.Date, n)
+	for i := range picked {
+		picked[i] = dates[r.IntN(len(dates))]
+	}
+	slices.SortFunc(picked, func(x, y types.Date) int { return x.Time().Compare(y.Time()) })
+	var ops []dsOp
+	var lots []int // shares left in each lot, by the order they opened
+	held := 0
+	for _, d := range picked {
+		if held == 0 || r.IntN(10) < 6 {
+			op := dsOp{acct: a, date: d, kid: kid, buy: true, shares: 1 + r.IntN(20), price: 50 + r.IntN(101)}
+			lots = append(lots, op.shares)
+			held += op.shares
+			ops = append(ops, op)
+			continue
+		}
+		op := dsOp{acct: a, date: d, kid: kid}
+		if dsAccounts[a].trackLots {
+			var open []int
+			for i, left := range lots {
+				if left > 0 {
+					open = append(open, i)
+				}
+			}
+			op.lot = open[r.IntN(len(open))]
+			op.shares = 1 + r.IntN(lots[op.lot])
+			lots[op.lot] -= op.shares
+		} else {
+			op.shares = 1 + r.IntN(held)
+		}
+		held -= op.shares
+		ops = append(ops, op)
+	}
+	return ops
+}
+
+// The kinds of refusal of the model.
+const (
+	dsLotSaleAfter      = "a sale after the date from a lot open on the date"
+	dsParentRowAfter    = "a row after the date in a position held on the date"
+	dsKidRemovalAfter   = "a removal of the spin-off security after the date from a position that gets its shares"
+	dsKidRowAfterSaleOf = "a row of the spin-off security after the date in a position that sells a fraction of a share"
+)
+
+// refusal says why a spin-off p dated dsDate, recorded after every row, is
 // refused, or "" when it is not.
-func (l dsLedger) refusal() string {
+func (l dsLedger) refusal(p dsParams) string {
 	for a, acct := range dsAccounts {
 		held, after := 0, false
+		kidAdded, kidRemoved := false, false // rows of the spin-off security after the date
 		var lotDates []types.Date
 		for _, op := range l.ops {
 			if op.acct != a {
 				continue
 			}
 			isAfter := op.date.Time().After(dsDate.Time())
+			if op.kid {
+				kidAdded = kidAdded || (isAfter && op.buy)
+				kidRemoved = kidRemoved || (isAfter && !op.buy)
+				continue
+			}
 			after = after || isAfter
 			if op.buy {
 				lotDates = append(lotDates, op.date)
@@ -114,14 +145,22 @@ func (l dsLedger) refusal() string {
 				continue
 			}
 			if acct.trackLots && isAfter && !lotDates[op.lot].Time().After(dsDate.Time()) {
-				return acct.name + ": a sale after the date from a lot open on the date"
+				return dsLotSaleAfter
 			}
 			if !isAfter {
 				held -= op.shares
 			}
 		}
-		if !acct.trackLots && held > 0 && after {
-			return acct.name + ": a row after the date in a position held on the date"
+		if acct.trackLots || held == 0 {
+			continue
+		}
+		switch {
+		case after:
+			return dsParentRowAfter
+		case kidRemoved:
+			return dsKidRemovalAfter
+		case kidAdded && held%p.den != 0:
+			return dsKidRowAfterSaleOf
 		}
 	}
 	return ""
@@ -133,7 +172,8 @@ type dsEnv struct {
 	parent   types.ID
 	child    types.ID
 	accounts []*account.Account
-	lots     [][]types.ID // the lots that each account's buys opened, in order
+	lots     [][]types.ID // the lots that each account's buys of the parent opened, in order
+	kidLots  [][]types.ID // the same for the spin-off security
 }
 
 func newDSEnv(t *testing.T) *dsEnv {
@@ -150,16 +190,21 @@ func newDSEnv(t *testing.T) *dsEnv {
 		e.accounts = append(e.accounts, acct)
 	}
 	e.lots = make([][]types.ID, len(dsAccounts))
+	e.kidLots = make([][]types.ID, len(dsAccounts))
 	return e
 }
 
 func (e *dsEnv) apply(t *testing.T, op dsOp) {
 	t.Helper()
 	acct := e.accounts[op.acct]
+	sec, lots := e.parent, e.lots
+	if op.kid {
+		sec, lots = e.child, e.kidLots
+	}
 	shares := bq(fmt.Sprint(op.shares))
 	if op.buy {
 		p := types.NewMoneyFromInt(int64(op.price))
-		txn, err := e.env.invSvc.Buy(acct.ID, e.parent, op.date, shares, nil, &p, types.ZeroMoney, "")
+		txn, err := e.env.invSvc.Buy(acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy(%s, %d on %s) error = %v", acct.Name, op.shares, op.date, err)
 		}
@@ -168,16 +213,16 @@ func (e *dsEnv) apply(t *testing.T, op dsOp) {
 			if err != nil {
 				t.Fatalf("GetBySourceTransaction() error = %v", err)
 			}
-			e.lots[op.acct] = append(e.lots[op.acct], lot.ID)
+			lots[op.acct] = append(lots[op.acct], lot.ID)
 		}
 		return
 	}
 	p := bm("120")
 	var allocs []SellLotAllocation
 	if acct.TrackLots {
-		allocs = []SellLotAllocation{{LotID: e.lots[op.acct][op.lot], Shares: shares}}
+		allocs = []SellLotAllocation{{LotID: lots[op.acct][op.lot], Shares: shares}}
 	}
-	if _, err := e.env.invSvc.Sell(acct.ID, e.parent, op.date, shares, nil, &p, types.ZeroMoney, "", allocs); err != nil {
+	if _, err := e.env.invSvc.Sell(acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "", allocs); err != nil {
 		t.Fatalf("Sell(%s, %d on %s) error = %v", acct.Name, op.shares, op.date, err)
 	}
 }
@@ -232,13 +277,14 @@ func (e *dsEnv) state(t *testing.T) string {
 // lots, positions and rows that the same spin-off leaves when it is recorded
 // on its date, before the rows dated after it are entered.
 func TestSpinOff_DateScope_Property(t *testing.T) {
-	params := []SpinOffParams{
-		{ShareRatio: 1, ParentAllocationPct: 80},
-		{ShareRatio: 0.5, ParentAllocationPct: 92.5},
-		{ShareRatio: 1.0 / 3, ParentAllocationPct: 75},
+	params := []dsParams{
+		{SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, 1},
+		{SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 92.5}, 2},
+		{SpinOffParams{ShareRatio: 1.0 / 3, ParentAllocationPct: 75}, 3},
 	}
-	refusedRuns, acceptedAfter := 0, 0
-	for seed := range uint64(30) {
+	refusedBy := map[string]int{}
+	acceptedAfter := 0
+	for seed := range uint64(40) {
 		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
 			r := rand.New(rand.NewPCG(seed, 17))
 			ledger := newDSLedger(r)
@@ -249,9 +295,9 @@ func TestSpinOff_DateScope_Property(t *testing.T) {
 				late.apply(t, op)
 			}
 			before := investmentTables(t, late.env)
-			err := late.spinOff(p)
-			if why := ledger.refusal(); why != "" {
-				refusedRuns++
+			err := late.spinOff(p.SpinOffParams)
+			if why := ledger.refusal(p); why != "" {
+				refusedBy[why]++
 				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, late.env, why, err, before)
 				return
 			}
@@ -263,7 +309,7 @@ func TestSpinOff_DateScope_Property(t *testing.T) {
 			spun := false
 			for _, op := range ledger.ops {
 				if !spun && op.date.Time().After(dsDate.Time()) {
-					if err := onTime.spinOff(p); err != nil {
+					if err := onTime.spinOff(p.SpinOffParams); err != nil {
 						t.Fatalf("SpinOff() on its date error = %v", err)
 					}
 					spun = true
@@ -272,7 +318,7 @@ func TestSpinOff_DateScope_Property(t *testing.T) {
 				onTime.apply(t, op)
 			}
 			if !spun {
-				if err := onTime.spinOff(p); err != nil {
+				if err := onTime.spinOff(p.SpinOffParams); err != nil {
 					t.Fatalf("SpinOff() on its date error = %v", err)
 				}
 			}
@@ -281,10 +327,15 @@ func TestSpinOff_DateScope_Property(t *testing.T) {
 			}
 		})
 	}
-	// The seeds must reach both outcomes, and accepted ledgers with rows after
-	// the date, or the property says little.
-	if refusedRuns == 0 || acceptedAfter == 0 {
-		t.Errorf("refused %d ledgers and accepted %d with rows after the date; want some of each", refusedRuns, acceptedAfter)
+	// The seeds must reach each kind of refusal, and accepted ledgers with rows
+	// after the date, or the property says little.
+	for _, why := range []string{dsLotSaleAfter, dsParentRowAfter, dsKidRemovalAfter, dsKidRowAfterSaleOf} {
+		if refusedBy[why] == 0 {
+			t.Errorf("no ledger refused for %q; refused: %v", why, refusedBy)
+		}
+	}
+	if acceptedAfter == 0 {
+		t.Errorf("accepted no ledger with rows after the date")
 	}
 }
 
@@ -525,6 +576,187 @@ func TestCorporateAction_TargetRemovalAfter(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A spin-off that sells a fraction of a share for cash from the position of an
+// account that does not track lots is refused when the account added shares
+// of the new security after the spin-off date. The spin-off adds its shares to
+// the stored position, after that row, so it sold the fraction at the average
+// cost after the row, not at the cost on its date. The review of PR #198 found
+// it: 10 shares bought on April 1 at $100, and a spin-off dated March 1 of 2.5
+// shares at $80, left 12 shares at $96.0000, not 12 at $96.6667. Without a
+// fraction, the spin-off only adds shares, which gives the same position in
+// either order, and an account that tracks lots sells the fraction from the
+// lots the spin-off opens, so both are accepted.
+func TestSpinOff_FractionFromAPositionWithALaterRow(t *testing.T) {
+	laterBuy := func(t *testing.T, e mergerEnv, acct int) {
+		t.Helper()
+		p := bm("100")
+		if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.child, day(time.April, 1), bq("10"), nil, &p, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy(spin-off security) error = %v", err)
+		}
+	}
+	for _, ratio := range []float64{0.25, 0.05} {
+		t.Run(fmt.Sprintf("ratio %v, a fraction to sell", ratio), func(t *testing.T) {
+			e := newMergerEnv(t)
+			laterBuy(t, e, 2)
+			before := investmentTables(t, e.env)
+			err := e.spinOff(SpinOffParams{ShareRatio: ratio, ParentAllocationPct: 80})
+			assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "a buy after the date", err, before)
+			if err != nil && !strings.Contains(err.Error(), "the buy of KIDS on "+day(time.April, 1).String()) {
+				t.Errorf("error = %v, want it to name the buy of KIDS on April 1", err)
+			}
+		})
+	}
+
+	t.Run("no fraction to sell", func(t *testing.T) {
+		e := newMergerEnv(t)
+		laterBuy(t, e, 2)
+		if err := e.spinOff(SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}); err != nil {
+			t.Fatalf("SpinOff() error = %v", err)
+		}
+		// 10 bought at $100, and 5 from the spin-off at $200 of basis / 5.
+		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.child)
+		if err != nil || !pos.Shares.Equal(bq("15")) || !pos.AverageCostPerShare.Equal(bm("80")) {
+			t.Errorf("position of the spin-off security = %v, %v; want 15 @ 80", pos, err)
+		}
+	})
+
+	t.Run("an account that tracks lots", func(t *testing.T) {
+		e := newMergerEnv(t)
+		laterBuy(t, e, 0)
+		if err := e.spinOff(SpinOffParams{ShareRatio: 0.25, ParentAllocationPct: 80}); err != nil {
+			t.Fatalf("SpinOff() error = %v", err)
+		}
+		lots, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[0].ID, e.child, false)
+		if err != nil {
+			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
+		}
+		want := []struct {
+			bought       types.Date
+			shares, cost string
+		}{
+			{day(time.January, 10), "2", "80"}, // 2.5 at $80, less the fraction
+			{day(time.April, 1), "10", "100"},
+		}
+		if len(lots) != len(want) {
+			t.Fatalf("lots of the spin-off security = %d, want %d", len(lots), len(want))
+		}
+		for i, w := range want {
+			l := lots[i]
+			if !l.PurchaseDate.Equal(w.bought) || !l.Shares.Equal(bq(w.shares)) || !l.CostPerShare.Equal(bm(w.cost)) {
+				t.Errorf("lot %d = bought %s, %s @ %s; want bought %s, %s @ %s",
+					i, l.PurchaseDate, l.Shares, l.CostPerShare, w.bought, w.shares, w.cost)
+			}
+		}
+	})
+}
+
+// A merger or a spin-off dated before a row that a later merger or spin-off
+// wrote (an exchange row, or a cash-in-lieu sale) is refused with the name of
+// that action, and the remedy to reverse it. It used to tell the user to
+// delete the exchange row and enter it again, which tmoney refuses
+// (IsExchangeRowError), or to delete the cash-in-lieu sale, which leaves the
+// action without its sale.
+func TestCorporateAction_BlockedByARowOfALaterAction(t *testing.T) {
+	april := day(time.April, 1)
+	type later struct {
+		name   string
+		into   func(e mergerEnv) types.ID                      // the security that gets the row
+		record func(t *testing.T, e mergerEnv, other types.ID) // dated April 1
+		event  string
+		remedy string // with %s for the action refused
+	}
+	source := func(e mergerEnv) types.ID { return e.parent }
+	target := func(e mergerEnv) types.ID { return e.target }
+	laters := []later{
+		{"a spin-off into the source", source, func(t *testing.T, e mergerEnv, other types.ID) {
+			if _, err := e.env.caSvc.SpinOff(other, e.parent, april, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
+				t.Fatalf("SpinOff(OTHR into PARN) error = %v", err)
+			}
+		}, "the spin-off of OTHR on " + april.String(), "reverse the spin-off of OTHR, record the %s, then record the spin-off of OTHR again"},
+		{"a merger into the source", source, func(t *testing.T, e mergerEnv, other types.ID) {
+			if _, err := e.env.caSvc.Merger(other, e.parent, april, MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+				t.Fatalf("Merger(OTHR into PARN) error = %v", err)
+			}
+		}, "the merger of OTHR on " + april.String(), "tmoney cannot reverse a merger, so date the %s after it"},
+		{"a cash-in-lieu sale of the target", target, func(t *testing.T, e mergerEnv, other types.ID) {
+			if _, err := e.env.caSvc.SpinOff(other, e.target, april, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 90}, bm("5")); err != nil {
+				t.Fatalf("SpinOff(OTHR into KIDS) error = %v", err)
+			}
+		}, "the spin-off of OTHR on " + april.String(), "reverse the spin-off of OTHR, record the %s, then record the spin-off of OTHR again"},
+	}
+	actions := map[string]func(e mergerEnv) error{
+		"merger":   func(e mergerEnv) error { return e.merge() },
+		"spin-off": func(e mergerEnv) error { return e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}) },
+	}
+	for name, action := range actions {
+		for _, lt := range laters {
+			t.Run(name+" before "+lt.name, func(t *testing.T) {
+				e := newMergerEnv(t)
+				// An earlier spin-off into the same security, in another
+				// account: the error names the action on the date of the row.
+				earlier := createSec(t, e.env.secRepo, "EARL").ID
+				p := bm("50")
+				if _, err := e.env.invSvc.Buy(e.accounts[3].ID, earlier, day(time.January, 10), bq("4"), nil, &p, types.ZeroMoney, ""); err != nil {
+					t.Fatalf("Buy(EARL) error = %v", err)
+				}
+				if _, err := e.env.caSvc.SpinOff(earlier, lt.into(e), day(time.February, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
+					t.Fatalf("SpinOff(EARL) error = %v", err)
+				}
+				// 3 shares in the account that does not track lots: a spin-off
+				// at 0.5 sells a fraction of a share for cash.
+				other := createSec(t, e.env.secRepo, "OTHR").ID
+				if _, err := e.env.invSvc.Buy(e.accounts[2].ID, other, day(time.January, 10), bq("3"), nil, &p, types.ZeroMoney, ""); err != nil {
+					t.Fatalf("Buy(OTHR) error = %v", err)
+				}
+				lt.record(t, e, other)
+				before := investmentTables(t, e.env)
+				err := action(e)
+				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, lt.name, err, before)
+				if err == nil {
+					return
+				}
+				msg := err.Error()
+				if remedy := fmt.Sprintf(lt.remedy, name); !strings.Contains(msg, lt.event) || !strings.Contains(msg, remedy) {
+					t.Errorf("error = %q, want it to name %q and say %q", msg, lt.event, remedy)
+				}
+				if strings.Contains(msg, "exchange of") || strings.Contains(msg, "delete the") {
+					t.Errorf("error = %q, want no step to delete a row that the action wrote", msg)
+				}
+			})
+		}
+	}
+
+	// The remedy works: with the later spin-off reversed, the merger is
+	// accepted, and the later spin-off then too. (A spin-off into a security
+	// that has rows of its own cannot be reversed, so this uses the spin-off
+	// into the target, which has no rows before the merger.)
+	t.Run("the remedy", func(t *testing.T) {
+		e := newMergerEnv(t)
+		other := createSec(t, e.env.secRepo, "OTHR").ID
+		p := bm("50")
+		if _, err := e.env.invSvc.Buy(e.accounts[2].ID, other, day(time.January, 10), bq("3"), nil, &p, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy(OTHR) error = %v", err)
+		}
+		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 90}
+		ca, err := e.env.caSvc.SpinOff(other, e.target, april, params, bm("5"))
+		if err != nil {
+			t.Fatalf("SpinOff(OTHR into KIDS) error = %v", err)
+		}
+		if _, refused := errors.AsType[*ActionBeforeLaterEventError](e.merge()); !refused {
+			t.Fatalf("Merger() before the spin-off's cash-in-lieu sale was not refused")
+		}
+		if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+			t.Fatalf("DeleteAction() error = %v", err)
+		}
+		if err := e.merge(); err != nil {
+			t.Fatalf("Merger(PARN into KIDS) error = %v", err)
+		}
+		if _, err := e.env.caSvc.SpinOff(other, e.target, april, params, bm("5")); err != nil {
+			t.Fatalf("SpinOff(OTHR into KIDS) again error = %v", err)
+		}
+	})
 }
 
 // A spin-off writes its price over a price from a trade, but not over a

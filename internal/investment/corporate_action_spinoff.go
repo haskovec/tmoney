@@ -42,7 +42,8 @@ import (
 // the date that changed a position held on the date, a corporate action of
 // the parent after the date or of the new security on or after it, and a row
 // of the new security after the date that removed shares from a position
-// that gets its shares.
+// that gets its shares, or that added shares to one that it sells a fraction
+// of a share from.
 //
 // The price that it gives the new security on the date takes the place of a
 // price from a trade, but not of a manual, an import or an API price.
@@ -72,7 +73,7 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 	// and the audit row — commits atomically. Every refusal comes before the
 	// first write.
 	if err := s.runInTx(func(b *CorporateActionService) error {
-		positions, err := b.refuseSpinOffDate(parentSecurityID, spinOffSecurityID, spinOffDate)
+		positions, err := b.refuseSpinOffDate(parentSecurityID, spinOffSecurityID, spinOffDate, params)
 		if err != nil {
 			return err
 		}
@@ -168,22 +169,28 @@ func planSpinOff(holdings []spinOffHolding, parentAllocPct, ratio alpacadecimal.
 // refuseSpinOffDate refuses a spin-off dated before what tmoney cannot give it
 // (corporate_action_datescope.go), and returns the positions that it changes
 // (spinOffPositions). It writes nothing.
-func (s *CorporateActionService) refuseSpinOffDate(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date) ([]*Position, error) {
+func (s *CorporateActionService) refuseSpinOffDate(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams) ([]*Position, error) {
 	if err := s.refuseActionBeforeLaterAction(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID, spinOffDate); err != nil {
 		return nil, err
 	}
 	if err := s.refuseSpinOffBeforeLotRow(parentSecurityID, spinOffDate); err != nil {
 		return nil, err
 	}
-	return s.spinOffPositions(parentSecurityID, spinOffSecurityID, spinOffDate)
+	return s.spinOffPositions(parentSecurityID, spinOffSecurityID, spinOffDate, params)
+}
+
+// ratios returns the part of its cost per share that the parent keeps, as a
+// fraction, and the shares of the new security for each share of the parent.
+func (sp SpinOffParams) ratios() (parentAllocPct, shareRatio alpacadecimal.Decimal) {
+	return alpacadecimal.NewFromFloat(sp.ParentAllocationPct).Div(alpacadecimal.NewFromInt(100)),
+		alpacadecimal.NewFromFloat(sp.ShareRatio)
 }
 
 // applySpinOff writes the spin-off ca of the parent lots and positions given:
 // what SpinOff writes once refuseSpinOffDate accepts the date.
 func (s *CorporateActionService) applySpinOff(ca *CorporateAction, params SpinOffParams, spinOffPrice types.Money, lots []*Lot, positions []*Position) error {
 	spinOffSecurityID, spinOffDate := ca.TargetSecurityID.ID, ca.ActionDate
-	parentAllocPct := alpacadecimal.NewFromFloat(params.ParentAllocationPct).Div(alpacadecimal.NewFromInt(100))
-	shareRatio := alpacadecimal.NewFromFloat(params.ShareRatio)
+	parentAllocPct, shareRatio := params.ratios()
 
 	// Process lot-tracking accounts
 	if err := s.spinOffProcessLots(lots, spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
@@ -238,9 +245,12 @@ func (s *CorporateActionService) writeSpinOffPrice(spinOffSecurityID types.ID, s
 // its first shares after the date is left alone. It refuses an account whose
 // position is not the one it held on the date, because it has a row of the
 // parent dated after the date that added or removed shares, and an account
-// that removed shares of the spin-off security after the date. It writes
-// nothing.
-func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date) ([]*Position, error) {
+// that removed shares of the spin-off security after the date. When the
+// spin-off sells a fraction of a share from the account's position of the
+// spin-off security, it also refuses a row of that security after the date
+// that added shares. It writes nothing.
+func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams) ([]*Position, error) {
+	parentAllocPct, shareRatio := params.ratios()
 	accounts, err := s.tradingAccounts(parentSecurityID)
 	if err != nil {
 		return nil, err
@@ -273,6 +283,18 @@ func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecur
 		}
 		if !pos.Shares.IsPositive() {
 			return nil, fmt.Errorf("the position of account %s holds no shares of the parent, but its ledger held %s shares on %s", id, held, spinOffDate)
+		}
+		// spinOffProcessPositions adds the shares to the stored position of
+		// the spin-off security, after the rows dated after the date, and
+		// then sells the fraction at the average cost of that position. Adding
+		// gives the same position in either order, but a row after the date
+		// that added shares changed the average cost of the sale.
+		plan := planSpinOff([]spinOffHolding{{Shares: pos.Shares, CostPerShare: pos.AverageCostPerShare}}, parentAllocPct, shareRatio)
+		if plan.Fraction.IsPositive() {
+			if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, id, spinOffSecurityID, (*Transaction).movesShares,
+				"changed the average cost at which the spin-off sells a fraction of a share for cash on its date"); err != nil {
+				return nil, err
+			}
 		}
 		positions = append(positions, pos)
 	}

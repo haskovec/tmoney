@@ -1491,10 +1491,17 @@ cannot give the action, and names what blocks it, so nothing changes:
 - a corporate action of the source dated after the date, or of the
   target dated on or after it;
 - in an average-cost account that gets target shares, a sale or other
-  removal of the target dated after the date.
+  removal of the target dated after the date, and, when a spin-off sells
+  a fraction of a new share for cash in that account, a transaction of
+  the new security dated after the date that adds shares (the sale would
+  use the average cost after that transaction).
 
-Delete the transaction, record the action, then enter the transaction
-again. A spin-off gives the new security its price on the date in place
+To fix a refusal by a transaction, delete the transaction, record the
+action, then enter the transaction again. When the transaction is an
+exchange or a cash-in-lieu sale that a later merger or spin-off wrote,
+or the blocker is a corporate action, reverse that action, record the
+new action, then record the first action again. tmoney cannot reverse a
+merger, so date the new action after it. A spin-off gives the new security its price on the date in place
 of a price from a trade, but keeps a manual, imported or downloaded
 price, and its reversal keeps such a price too.
 
