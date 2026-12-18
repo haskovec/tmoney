@@ -73,15 +73,16 @@ func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 	if err := s.adjustLots(ca.SecurityID, ca.ActionDate, origInverse, origRatio); err != nil {
 		return fmt.Errorf("failed to reverse lots: %w", err)
 	}
-	if err := s.adjustPositions(ca.SecurityID, ca.ActionDate, origRatio, true); err != nil {
-		return fmt.Errorf("failed to reverse positions: %w", err)
-	}
 	if err := s.adjustPrices(ca.SecurityID, ca.ActionDate, origRatio); err != nil {
 		return fmt.Errorf("failed to reverse prices: %w", err)
 	}
-
-	if err := s.caRepo.Delete(ca.ID); err != nil {
-		return fmt.Errorf("failed to delete corporate action: %w", err)
+	if err := s.splitPositions(ca.SecurityID, ca.ActionDate, origInverse, func() error {
+		if err := s.caRepo.Delete(ca.ID); err != nil {
+			return fmt.Errorf("failed to delete corporate action: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("failed to reverse positions: %w", err)
 	}
 	return nil
 }

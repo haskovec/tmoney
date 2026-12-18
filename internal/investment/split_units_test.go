@@ -543,6 +543,8 @@ func TestEdit_TransferOfLessThanAShare(t *testing.T) {
 		{"splits that cancel out", "0.25", "100.0001", "99.9999", [][2]int{{3, 1}, {1, 3}}, false,
 			"0.25 of 0.25 @ 100.0002", "2 of 2 @ 99.9999", "2 of 2 @ 100.0002"},
 		// No split reached it, so it stays as entered until its cost changes.
+		// Since HIGH-49 a new transfer gets the splits after it, so a lot that
+		// no split reached is one that a transfer wrote before that fix.
 		{"written after the split", "0.25", "100.0001", "200.0001", [][2]int{{2, 1}}, true,
 			"0.25 of 0.25 @ 100.0001", "2 of 2 @ 150.0001", "2 of 2 @ 100.0001"},
 		// 0.7 × 33.3333 = 23.3333, and 0.7 × 33.3332 = 23.3332: the total shows
@@ -580,6 +582,16 @@ func TestEdit_TransferOfLessThanAShare(t *testing.T) {
 			}
 			if tc.late {
 				send()
+				// Write the lot as a transfer left it before HIGH-49: the
+				// shares as entered, at the average of the one buy before d.
+				lot, err := env.lotRepo.GetBySourceTransaction(res.DestinationTransaction.ID)
+				if err != nil {
+					t.Fatalf("GetBySourceTransaction() error = %v", err)
+				}
+				lot.Shares, lot.OriginalShares, lot.CostPerShare = bq(tc.shares), bq(tc.shares), bm(tc.cost)
+				if err := env.lotRepo.Update(lot); err != nil {
+					t.Fatalf("Update(lot) error = %v", err)
+				}
 			}
 			assertLotOf(t, env, res.DestinationTransaction, tc.lot)
 			edit(d, tc.shares, tc.lot)

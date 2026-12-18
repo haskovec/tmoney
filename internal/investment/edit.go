@@ -340,12 +340,9 @@ func (s *EditService) UpdateTransferShares(
 				return fmt.Errorf("failed to delete source transfer for edit: %w", err)
 			}
 			var terr error
-			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt)
+			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt, dstOld, oldLot)
 			if terr != nil {
 				return terr
-			}
-			if err := b.carrySplits(dstOld, oldLot, result.DestinationTransaction); err != nil {
-				return err
 			}
 			// Each side clears on its own, so each leg keeps its own status.
 			if err := b.carryStatus(srcOld, result.SourceTransaction); err != nil {

@@ -40,14 +40,16 @@ func (s *Service) TransferShares(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*ShareTransferResult, error) {
-	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, types.Now())
+	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, types.Now(), nil, nil)
 }
 
 // transferShares is TransferShares with the legs' CreatedAt, which orders each
 // leg among the rows of its kind on its date in the ledger order (sortLedger).
 // The sending leg goes after the additions of its date. A new transfer goes
 // after the rows of its kind already on its date; an edit that keeps the date
-// keeps the transfer's place.
+// keeps the transfer's place. An edit passes the receiving leg that it
+// replaces and the lot that leg opened (replaced, replacedLot), so the new lot
+// keeps their units (carrySplits); a new transfer passes nil for both.
 func (s *Service) transferShares(
 	sourceAccountID, destAccountID types.ID,
 	securityID types.ID,
@@ -56,6 +58,8 @@ func (s *Service) transferShares(
 	memo string,
 	lotAllocations []SellLotAllocation,
 	placedAt types.Timestamp,
+	replaced *Transaction,
+	replacedLot *Lot,
 ) (*ShareTransferResult, error) {
 	if !shares.IsPositive() {
 		return nil, fmt.Errorf("shares must be positive, got %s", shares)
@@ -289,6 +293,20 @@ func (s *Service) transferShares(
 
 				if err := b.positionRepo.CreateOrUpdate(dstPos); err != nil {
 					return fmt.Errorf("failed to save destination position: %w", err)
+				}
+			}
+
+			// The replay of a source that does not track lots takes the shares
+			// out in the units of the transfer's date, so the lot that the
+			// transfer opened gets each split dated on or after it. An edit
+			// keeps the units of the lot it replaces. A source that no replay
+			// rebuilds (a merger or spin-off) took the shares out of its stored
+			// position, which is in the units of today, so the lot is in those
+			// units already. A lot source cannot send shares on or before a
+			// split (refuseLotSaleBeforeAction), so its lots get none.
+			if srcAcct.TrackLots || srcReplayed {
+				if err := b.carrySplits(replaced, replacedLot, dstTxn); err != nil {
+					return err
 				}
 			}
 

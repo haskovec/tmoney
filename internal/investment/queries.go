@@ -144,40 +144,43 @@ func (s *Service) SharesBySecurity(securityID types.ID) ([]AccountShares, error)
 
 // SharesBySecurityAsOf returns, per account, the shares of a security that were
 // held on or before asOf — i.e. the shares a split dated asOf would actually
-// adjust. Lot-tracking accounts contribute open lots purchased on/before asOf;
-// non-lot accounts contribute their net ledger position as of asOf. Accounts
-// holding nothing as of that date are omitted. Used by the stock-split preview
-// so it reflects the date-scoped engine rather than naively scaling everything.
+// adjust — in the units of today. Lot-tracking accounts contribute the open
+// lots that a split dated asOf changes (ListOpenOnBySecurity); non-lot
+// accounts contribute sharesHeldOn. A split dated asOf adds shares × (ratio −
+// 1) to each account. Accounts holding nothing as of that date are omitted.
+// Used by the stock-split preview so it reflects the date-scoped engine
+// rather than naively scaling everything.
 func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]AccountShares, error) {
 	totals := make(map[types.ID]types.Quantity)
-	lotAccounts := make(map[types.ID]bool)
 
-	lots, err := s.lotRepo.GetOpenLotsBySecurity(securityID)
+	lots, err := s.lotRepo.ListOpenOnBySecurity(securityID, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load lots: %w", err)
 	}
 	for _, lot := range lots {
-		lotAccounts[lot.AccountID] = true
-		if lot.PurchaseDate.Time().After(asOf.Time()) {
-			continue // acquired after the date — not affected by a split then
-		}
 		totals[lot.AccountID] = totals[lot.AccountID].Add(lot.Shares)
 	}
 
-	positions, err := s.positionRepo.GetPositionsBySecurity(securityID)
+	// Each account with a row of the security, also one that holds none now:
+	// a split dated before its last sale gives it shares again (Split).
+	accounts, err := accountsWithRows(s.repo, securityID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load positions: %w", err)
+		return nil, err
 	}
-	for _, pos := range positions {
-		if lotAccounts[pos.AccountID] {
+	for _, id := range accounts {
+		acct, err := s.accountRepo.GetByID(id)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load account %s: %w", id.String(), err)
+		}
+		if acct.TrackLots {
 			continue // handled via lots above
 		}
-		held, err := netSharesHeldAsOf(s.repo, pos.AccountID, securityID, asOf)
+		held, err := sharesHeldOn(s.repo, s.corporateActionRepo, id, securityID, asOf)
 		if err != nil {
 			return nil, err
 		}
-		if !held.IsZero() && !held.IsNegative() {
-			totals[pos.AccountID] = held
+		if held.IsPositive() {
+			totals[id] = held
 		}
 	}
 
@@ -198,31 +201,59 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 	return results, nil
 }
 
-// netSharesHeldAsOf replays an account's ledger for a security and returns the
-// net share count held on or before asOf.
-func netSharesHeldAsOf(repo *Repository, accountID, securityID types.ID, asOf types.Date) (types.Quantity, error) {
-	filter := TransactionFilter{SecurityID: &securityID, ToDate: &asOf}
-	txns, err := repo.ListByAccount(accountID, filter)
+// accountsWithRows returns the accounts that have a row of the security, in
+// the order of their first row.
+func accountsWithRows(repo *Repository, securityID types.ID) ([]types.ID, error) {
+	txns, err := repo.ListBySecurity(securityID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the rows of security %s: %w", securityID, err)
+	}
+	seen := make(map[types.ID]bool)
+	var accounts []types.ID
+	for _, t := range txns {
+		if !seen[t.AccountID] {
+			seen[t.AccountID] = true
+			accounts = append(accounts, t.AccountID)
+		}
+	}
+	return accounts, nil
+}
+
+// sharesHeldOn returns the shares that an account held in a security on a
+// date, in the units of today: its rows dated on or before the date, in the
+// ledger order, with every recorded split applied as a replay applies it
+// (applyDueSplits). A split dated after the date applies too, so these are the
+// shares that one more split dated on the date multiplies. The receipt of a
+// merger or a spin-off (an exchange row) adds shares.
+func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID, securityID types.ID, on types.Date) (types.Quantity, error) {
+	splits, err := splitEventsFor(caRepo, securityID)
 	if err != nil {
 		return types.ZeroQuantity, err
 	}
-	net := types.ZeroQuantity
+	txns, err := repo.ListByAccount(accountID, TransactionFilter{SecurityID: &securityID, ToDate: &on})
+	if err != nil {
+		return types.ZeroQuantity, err
+	}
+	sortLedger(txns)
+	held := types.ZeroQuantity
+	si := 0
 	for _, t := range txns {
+		for ; si < len(splits) && splits[si].Date.Time().Before(t.Date.Time()); si++ {
+			held = held.Mul(splits[si].Ratio)
+		}
 		if !t.Shares.Valid {
 			continue
 		}
-		switch t.Type {
-		case TransactionTypeBuy, TransactionTypeReinvestDividend:
-			net = net.Add(t.Shares.Quantity)
-		case TransactionTypeSell, TransactionTypeFeeLiquidation:
-			net = net.Sub(t.Shares.Quantity)
-		case TransactionTypeTransferShares:
-			if t.TotalAmount.IsNegative() {
-				net = net.Sub(t.Shares.Quantity)
-			} else {
-				net = net.Add(t.Shares.Quantity)
-			}
+		switch {
+		case t.removesShares():
+			held = held.Sub(t.Shares.Quantity)
+		case t.Type == TransactionTypeBuy, t.Type == TransactionTypeReinvestDividend,
+			t.Type == TransactionTypeExchange, t.IsShareTransferDestination():
+			held = held.Add(t.Shares.Quantity)
 		}
 	}
-	return net, nil
+	for ; si < len(splits); si++ {
+		held = held.Mul(splits[si].Ratio)
+	}
+	return held, nil
 }

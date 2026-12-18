@@ -20,8 +20,10 @@ import (
 //
 //   - The price that a trade, or a spin-off, gives the price history
 //     (priceAcrossSplits).
-//   - The lot that an edit opens again in place of the old row's lot
-//     (carrySplits).
+//   - The lot that an edit opens again in place of the old row's lot, and the
+//     lot that a new share transfer from an account that does not track lots
+//     opens: the replay of the source took the shares out in the units of the
+//     transfer's date (carrySplits).
 //
 // Both use the steps of Split, in the order the splits ran, and round after
 // each one as the columns do. The result is then what the splits would have
@@ -125,7 +127,8 @@ func (s *Service) lotOpenedBy(row *Transaction) (*Lot, error) {
 // security put the old row's lot in. An edit writes row in place of old and
 // opens its lot with the row's own shares and cost, so without this the edit
 // of a memo turned 20 shares at $50 back into 10 shares at $100. oldLot is the
-// lot that old opened, as it was before the edit, or nil.
+// lot that old opened, as it was before the edit, or nil. A new share transfer
+// passes nil for both.
 //
 // The lot gets each split dated on or after the row, as if the row had been
 // entered that way before they ran. There is one exception. The splits did not

@@ -210,9 +210,10 @@ func (e *UnstorableCostBasisError) Error() string {
 		e.Shares, e.PricePerShare)
 }
 
-// UnstorableLotSharesError is returned when a split, or an edit of a row dated
-// before one, would leave an open lot with no shares: they round to 0 at the 8
-// decimal places that tmoney keeps. Nothing is written.
+// UnstorableLotSharesError is returned when a split, or an edit or a share
+// transfer of a row dated before one, would leave an open lot with no shares:
+// they round to 0 at the 8 decimal places that tmoney keeps. Nothing is
+// written.
 type UnstorableLotSharesError struct {
 	Shares types.Quantity
 	Date   types.Date
@@ -282,6 +283,28 @@ type LotOpenedLaterError struct {
 func (e *LotOpenedLaterError) Error() string {
 	return fmt.Sprintf("cannot take shares from lot %s for a %s dated %s: the lot was opened on %s; use a later date or another lot",
 		e.LotID, e.TxnType, e.Date, e.Opened)
+}
+
+// SplitBeforeLaterRowError is returned when a split would be dated before a
+// row that took shares of the security, and tmoney cannot give that row the
+// split. A row dated after a split is in the units after it. In an account
+// that tracks lots, the row took shares from a lot that the split changes:
+// the split would scale the shares the row took as if they were in the units
+// before it, and the row's cost per share is the lot's cost before it. In an
+// account that does not track lots, a merger or spin-off of the security
+// stops tmoney from rebuilding the position from the ledger, so it cannot find
+// the cost that the row removed after the split. It is the opposite of
+// LotSaleBeforeCorporateActionError. Nothing is written.
+type SplitBeforeLaterRowError struct {
+	SplitDate types.Date
+	TxnType   TransactionType
+	Date      types.Date
+	Reason    string
+}
+
+func (e *SplitBeforeLaterRowError) Error() string {
+	return fmt.Sprintf("cannot record a split dated %s: the %s on %s %s; delete the %s, record the split, then enter the %s again",
+		e.SplitDate, e.TxnType, e.Date, e.Reason, e.TxnType, e.TxnType)
 }
 
 // LotSaleBeforeCorporateActionError is returned when a sell, fee liquidation

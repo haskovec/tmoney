@@ -1,6 +1,8 @@
 package investment
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -239,6 +241,32 @@ func (r *TransactionLotRepository) LastTakenAt(lotID types.ID) (at types.Timesta
 		return types.ZeroTimestamp, false, fmt.Errorf("failed to read the newest junction of lot %s: %w", lotID, err)
 	}
 	return last.Timestamp, last.Valid, nil
+}
+
+// FirstTakenAfter returns the first row dated after date that took shares
+// from a lot of the security that was open on date: bought, and opened by a
+// row dated, on or before it, also when the lot is closed now. A split dated
+// date cannot change such a lot (SplitBeforeLaterRowError). ok is false when
+// there is no such row.
+func (r *TransactionLotRepository) FirstTakenAfter(securityID types.ID, date types.Date) (txnType TransactionType, txnDate types.Date, ok bool, err error) {
+	err = r.q().QueryRow(`
+		SELECT t.transaction_type, t.date
+		FROM investment_transaction_lots j
+		JOIN investment_lots l ON l.id = j.lot_id
+		JOIN investment_transactions t ON t.id = j.transaction_id
+		WHERE l.security_id = CAST(? AS UUID)
+		  AND l.purchase_date <= ?
+		  AND l.source_transaction_id NOT IN (SELECT id FROM investment_transactions WHERE date > ?)
+		  AND t.date > ?
+		ORDER BY t.date ASC, t.created_at ASC
+		LIMIT 1`, securityID.String(), date.Time(), date.Time(), date.Time()).Scan(&txnType, &txnDate)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", types.Date{}, false, nil
+	}
+	if err != nil {
+		return "", types.Date{}, false, fmt.Errorf("failed to find a row after %s on the lots of security %s: %w", date, securityID, err)
+	}
+	return txnType, txnDate, true, nil
 }
 
 // ScaleLotShares multiplies the lot_shares of every junction on the lot by mul.

@@ -114,6 +114,24 @@ func (r *LotRepository) ListOpenOn(accountID, securityID types.ID, date types.Da
 	`, accountID.String(), securityID.String(), date.Time(), date.Time())
 }
 
+// ListOpenOnBySecurity retrieves the open lots of a security, in every
+// account, that a split dated date changes: the ones bought, and opened by a
+// row dated, on or before it, as ListOpenOn finds them for one account. A lot
+// that a later row opened (a share transfer from another lot, or the receipt
+// of a merger or spin-off) has the purchase date of the shares it came from,
+// but its shares are in the units of its own date.
+func (r *LotRepository) ListOpenOnBySecurity(securityID types.ID, date types.Date) ([]*Lot, error) {
+	return r.queryLots(`
+		SELECT `+lotColumns+`
+		FROM investment_lots
+		WHERE security_id = CAST(? AS UUID)
+		  AND closed = false
+		  AND purchase_date <= ?
+		  AND source_transaction_id NOT IN (SELECT id FROM investment_transactions WHERE date > ?)
+		ORDER BY purchase_date ASC
+	`, securityID.String(), date.Time(), date.Time())
+}
+
 func (r *LotRepository) queryLots(query string, args ...any) ([]*Lot, error) {
 	rows, err := r.q().Query(query, args...)
 	if err != nil {

@@ -30,8 +30,13 @@ func newInvestmentSplitCmd() *cobra.Command {
 		Use:   "split",
 		Short: "Apply a stock split or reverse split to a security",
 		Long: "Apply a stock split (e.g. 4:1) or reverse split (e.g. 1:10) " +
-			"to a security. All open positions and (if lot tracking is " +
-			"enabled) lots are adjusted by the supplied ratio.",
+			"to a security. It changes the shares held on its date: the lots " +
+			"open then and, in an account that does not track lots, the " +
+			"position, rebuilt from the ledger with every recorded split. A " +
+			"row dated after the split is in the units after it. A split " +
+			"dated before a later sale is refused when the sale took shares " +
+			"from a lot that the split changes, or when a later row would be " +
+			"short of shares.",
 		Example: "  tmoney investment split --ticker AAPL --ratio 4:1\n" +
 			"  tmoney investment split --ticker AAPL --ratio 1:10 --date 2025-01-15",
 		Args:         cobra.NoArgs,

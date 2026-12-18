@@ -622,7 +622,7 @@ func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
 // replay applies the split after the transfer on both sides.
 func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 	env := createFullTestService(t)
-	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.db)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.accountRepo, env.db)
 	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
 	dst := createInvAccount(t, env.accountRepo, "Other Brokerage")
 	sec := createSec(t, env.secRepo, "RSPL")
@@ -672,6 +672,67 @@ func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 	}
 	if !dstPos.Shares.IsZero() {
 		t.Errorf("destination shares after delete = %s, want 0", dstPos.Shares)
+	}
+}
+
+// TestService_TransferShares_ToLotsBeforeLaterSplit: the replay of the source
+// takes the shares of a back-dated transfer out in the units of its date, so
+// the lot that the transfer opens gets the later 1:10 split. It opened 50
+// shares at $10, and the source lost 5 shares at $100. An edit of the memo
+// keeps the lot, and a delete gives the source its shares back.
+func TestService_TransferShares_ToLotsBeforeLaterSplit(t *testing.T) {
+	env := createFullTestService(t)
+	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.accountRepo, env.db)
+	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
+	dst := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
+	sec := createSec(t, env.secRepo, "RSPT")
+	buyDate := types.NewDate(2024, time.January, 2)
+	cost := types.MustNewMoney("1000.00") // 100 @ $10
+	if _, err := env.svc.Buy(src.ID, sec.ID, buyDate, types.MustNewQuantity("100"), &cost, nil, types.ZeroMoney, ""); err != nil {
+		t.Fatalf("Buy() error = %v", err)
+	}
+	if _, err := caSvc.Split(sec.ID, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 1, Denominator: 10}); err != nil {
+		t.Fatalf("Split() error = %v", err)
+	}
+
+	date := types.NewDate(2024, time.February, 1)
+	result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("50"), "", nil)
+	if err != nil {
+		t.Fatalf("TransferShares() error = %v", err)
+	}
+	wantLot := func(when string) {
+		t.Helper()
+		lots, err := env.lotRepo.ListByAccountAndSecurity(dst.ID, sec.ID, true)
+		if err != nil || len(lots) != 1 {
+			t.Fatalf("%s: ListByAccountAndSecurity() = %v, %v; want one lot", when, lots, err)
+		}
+		if l := lots[0]; l.Shares.String() != "5" || l.OriginalShares.String() != "5" || l.CostPerShare.String() != "100" {
+			t.Errorf("%s: lot = %s of %s @ %s, want 5 of 5 @ 100 (50 @ 10 before the 1:10 split)", when, l.Shares, l.OriginalShares, l.CostPerShare)
+		}
+	}
+	wantLot("after the transfer")
+	srcPos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+	if err != nil {
+		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
+	}
+	if srcPos.Shares.String() != "5" {
+		t.Errorf("source shares = %s, want 5", srcPos.Shares)
+	}
+
+	edited, err := env.editSvc.UpdateTransferShares(result.SourceTransaction.ID, src.ID, dst.ID, date, sec.ID, types.MustNewQuantity("50"), "memo", nil)
+	if err != nil {
+		t.Fatalf("UpdateTransferShares() error = %v", err)
+	}
+	wantLot("after an edit of the memo")
+
+	if err := env.svc.DeleteTransaction(edited.SourceTransaction.ID); err != nil {
+		t.Fatalf("DeleteTransaction() error = %v", err)
+	}
+	if srcPos, err = env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID); err != nil {
+		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
+	}
+	if srcPos.Shares.String() != "10" || srcPos.AverageCostPerShare.String() != "100" {
+		t.Errorf("source position after delete = %s @ %s, want 10 @ 100", srcPos.Shares, srcPos.AverageCostPerShare)
 	}
 }
 
