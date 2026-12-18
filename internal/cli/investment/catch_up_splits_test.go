@@ -66,9 +66,9 @@ func TestInvestmentBuy_CatchUpSplits_LotTracked(t *testing.T) {
 			t.Errorf("lot %s shares (%s) != original_shares (%s)", l.ID, l.Shares.String(), l.OriginalShares.String())
 		}
 	}
-	held, err := svc.Investment.TotalSharesForSecurity(sec.ID)
+	held, err := totalShares(svc.Investment, sec.ID)
 	if err != nil {
-		t.Fatalf("TotalSharesForSecurity: %v", err)
+		t.Fatalf("totalShares: %v", err)
 	}
 	if !held.Equal(types.MustNewQuantity("40")) {
 		t.Errorf("shares held = %s, want 40", held)
@@ -90,4 +90,16 @@ func TestInvestmentBuy_CatchUpSplits_NonLotNoop(t *testing.T) {
 	if !strings.Contains(stdout.String(), "none applied") {
 		t.Errorf("output should report no catch-up on a non-lot account; got:\n%s", stdout.String())
 	}
+}
+
+// totalShares sums the shares that each account holds in the security now, as
+// SharesBySecurity gives them: the open lots of an account that tracks lots,
+// and the stored position of one that does not.
+func totalShares(svc *investmentdom.Service, securityID types.ID) (types.Quantity, error) {
+	held, err := svc.SharesBySecurity(securityID)
+	total := types.ZeroQuantity
+	for _, h := range held {
+		total = total.Add(h.Shares)
+	}
+	return total, err
 }

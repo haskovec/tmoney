@@ -22,9 +22,21 @@ import (
 // All open lots and non-zero positions for the source security are exchanged.
 // The source security is hidden after all positions are exchanged.
 // A corporate action audit record is created.
+//
+// The merger applies to the shares held on its date (HIGH-17). It refuses a
+// source that is the target (SameSecurityError), and a date that tmoney
+// cannot give it (ActionBeforeLaterEventError, corporate_action_datescope.go):
+// a row of the source after the date that adds or removes shares, a corporate
+// action of the source after the date or of the target on or after it, and a
+// row of the target after the date that removed shares from a position that
+// gets target shares. With no row of the source after the date, every open
+// lot and position is the holding on the date.
 func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, params MergerParams) (*CorporateAction, error) {
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid merger parameters: %s", errs.Error())
+	}
+	if err := s.checkActionSecurities(ActionTypeMerger, sourceSecurityID, targetSecurityID); err != nil {
+		return nil, err
 	}
 
 	exchangeRatio := params.ExchangeRatio.Decimal()
@@ -40,32 +52,67 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 
 	// The entire merger — exchanged lots/positions, minted exchange and cash
 	// consideration rows, source-security hide, and the audit row — commits
-	// atomically.
+	// atomically. Every refusal comes before the first write.
 	if err := s.runInTx(func(b *CorporateActionService) error {
-		// Process lot-tracking accounts
-		if err := b.mergerProcessLots(sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
-			return fmt.Errorf("failed to process lots for merger: %w", err)
+		if err := b.refuseMergerDate(sourceSecurityID, targetSecurityID, mergerDate); err != nil {
+			return err
 		}
-
-		// Process non-lot-tracking accounts (positions)
-		if err := b.mergerProcessPositions(sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
-			return fmt.Errorf("failed to process positions for merger: %w", err)
-		}
-
-		// Hide source security
-		if err := b.mergerHideSource(sourceSecurityID); err != nil {
-			return fmt.Errorf("failed to hide source security: %w", err)
-		}
-
-		if err := b.caRepo.Create(ca); err != nil {
-			return fmt.Errorf("failed to create corporate action record: %w", err)
-		}
-		return nil
+		return b.applyMerger(ca, exchangeRatio, params)
 	}); err != nil {
 		return nil, err
 	}
 
 	return ca, nil
+}
+
+// refuseMergerDate refuses a merger dated before what tmoney cannot give it
+// (corporate_action_datescope.go). It writes nothing.
+func (s *CorporateActionService) refuseMergerDate(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date) error {
+	if err := s.refuseActionBeforeLaterAction(ActionTypeMerger, sourceSecurityID, targetSecurityID, mergerDate); err != nil {
+		return err
+	}
+	if err := s.refuseMergerBeforeLaterRow(sourceSecurityID, mergerDate); err != nil {
+		return err
+	}
+	holdings, err := s.MergerHoldings(sourceSecurityID)
+	if err != nil {
+		return err
+	}
+	for _, h := range holdings {
+		if h.TrackLots {
+			continue // the target's shares go into new lots
+		}
+		if err := s.refuseTargetRemovalAfter(ActionTypeMerger, mergerDate, h.AccountID, targetSecurityID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyMerger writes the merger ca of every open lot and position of its
+// source: what Merger writes once refuseMergerDate accepts the date.
+func (s *CorporateActionService) applyMerger(ca *CorporateAction, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
+	sourceSecurityID, targetSecurityID, mergerDate := ca.SecurityID, ca.TargetSecurityID.ID, ca.ActionDate
+
+	// Process lot-tracking accounts
+	if err := s.mergerProcessLots(sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
+		return fmt.Errorf("failed to process lots for merger: %w", err)
+	}
+
+	// Process non-lot-tracking accounts (positions)
+	if err := s.mergerProcessPositions(sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
+		return fmt.Errorf("failed to process positions for merger: %w", err)
+	}
+
+	// Hide source security
+	if err := s.mergerHideSource(sourceSecurityID); err != nil {
+		return fmt.Errorf("failed to hide source security: %w", err)
+	}
+
+	if err := s.caRepo.Create(ca); err != nil {
+		return fmt.Errorf("failed to create corporate action record: %w", err)
+	}
+	return nil
 }
 
 // MergerHolding is one account's holding that a merger of its security

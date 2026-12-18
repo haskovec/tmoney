@@ -572,9 +572,9 @@ func TestInvestmentEdit_LotTrackedSellRepointsLots(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	held, err := svc.Investment.TotalSharesForSecurity(after.SecurityID.ID)
+	held, err := totalShares(svc.Investment, after.SecurityID.ID)
 	if err != nil {
-		t.Fatalf("TotalSharesForSecurity: %v", err)
+		t.Fatalf("totalShares: %v", err)
 	}
 	if !held.Equal(types.MustNewQuantity("5")) {
 		t.Errorf("expected 5 shares held after 10 buy − 5 sell, got %s", held)

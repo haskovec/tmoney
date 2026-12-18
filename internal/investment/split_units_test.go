@@ -189,34 +189,19 @@ func TestAutoPrice_ManualPriceBeforeASplitStays(t *testing.T) {
 	assertStoredPrice(t, env, sec, d, "51.0000")
 }
 
-// A spin-off entered after a split of its new security stores that security's
-// price in the units of today.
-func TestSpinOff_PriceBeforeASplitOfTheNewSecurity(t *testing.T) {
-	env := createCATestEnv(t)
-	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
-	parent := createSec(t, env.secRepo, "ACME").ID
-	child := createSec(t, env.secRepo, "ACMC").ID
-	enterBuy(t, env, acct, parent, day(time.January, 2), "10", "100")
-	runSplit(t, env, child, day(time.September, 2), 4, 1)
-	runSplit(t, env, parent, day(time.October, 1), 5, 1) // not the child's
-	spin := day(time.June, 3)
-	if _, err := env.caSvc.SpinOff(parent, child, spin, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("20")); err != nil {
-		t.Fatalf("SpinOff() error = %v", err)
-	}
-	assertStoredPrice(t, env, child, spin, "5.0000")
-}
-
-// A price that rounds to $0 after a split is not stored, and refuses neither
-// the spin-off that writes it nor the split that divides it.
+// A price that rounds to $0, at the 4 places that security_prices keeps or
+// after a split, is not stored, and refuses neither the spin-off that writes
+// it nor the split that divides it. A spin-off is refused when its new
+// security has a split dated after it (HIGH-17), so its price rounds to $0
+// only at 4 places.
 func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 	t.Run("spin-off", func(t *testing.T) {
-		for _, p := range []string{"0.0004", "0.00001"} {
+		for _, p := range []string{"0.00004", "0.00001"} {
 			env := createCATestEnv(t)
 			acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
 			parent := createSec(t, env.secRepo, "ACME").ID
 			child := createSec(t, env.secRepo, "ACMC").ID
 			enterBuy(t, env, acct, parent, day(time.January, 2), "10.5", "100")
-			runSplit(t, env, child, day(time.September, 2), 10, 1)
 			spin := day(time.June, 3)
 			if _, err := env.caSvc.SpinOff(parent, child, spin, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm(p)); err != nil {
 				t.Fatalf("SpinOff() at %s error = %v", p, err)

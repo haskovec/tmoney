@@ -67,9 +67,9 @@ func TestEditBuy_ToDeposit_TakesTheSharesBack(t *testing.T) {
 	if row.Status != investment.TransactionStatusCleared {
 		t.Errorf("status after the edit = %s, want cleared", row.Status)
 	}
-	total, err := env.svc.Investment.TotalSharesForSecurity(sec.ID)
+	total, err := totalShares(env.svc.Investment, sec.ID)
 	if err != nil {
-		t.Fatalf("TotalSharesForSecurity: %v", err)
+		t.Fatalf("totalShares: %v", err)
 	}
 	if !total.IsZero() {
 		t.Errorf("the account still holds %s shares with no buy", total)
@@ -213,4 +213,16 @@ func TestEditTransfer_RefusedBeforeTheDialog(t *testing.T) {
 			}
 		})
 	}
+}
+
+// totalShares sums the shares that each account holds in the security now, as
+// SharesBySecurity gives them: the open lots of an account that tracks lots,
+// and the stored position of one that does not.
+func totalShares(svc *investment.Service, securityID types.ID) (types.Quantity, error) {
+	held, err := svc.SharesBySecurity(securityID)
+	total := types.ZeroQuantity
+	for _, h := range held {
+		total = total.Add(h.Shares)
+	}
+	return total, err
 }

@@ -419,9 +419,9 @@ Dividend, …) that also includes **Spin-Off…**. Choosing it launches the
 spin-off dialog with the **parent** pre-filled to the security on the selected
 register row — a convenience door onto the same engine as the Securities-view
 `o` shortcut, which remains available. The dialog takes the **resulting share
-count** from your statement (the engine's share ratio is derived from your
-parent holding) and offers a **Lookup** button that fetches the spin-off
-security's price for the date.
+count** from your statement (the engine's share ratio is derived from the
+parent shares you held on the spin-off date) and offers a **Lookup** button
+that fetches the spin-off security's price for the date.
 
 In an investment account, `/` opens a **security filter** for drilling into one
 holding — handy for auditing a position or hunting down a data-entry error.
@@ -1476,6 +1476,35 @@ addition to the exchanged shares. All open positions in the source
 security (and, for lot-tracked accounts, the underlying lots) are
 converted to the target. Date defaults to today.
 
+A merger and a spin-off apply to the shares held on their date: a
+transaction on that date comes before the action. The source and the
+target must be two different securities. tmoney refuses a date that it
+cannot give the action, and names what blocks it, so nothing changes:
+
+- a merger dated before a transaction of the source that adds or
+  removes shares (a buy, sell, reinvest or share transfer);
+- a spin-off dated before a transaction that took shares from a lot
+  that was open on the spin-off date, or before any transaction that
+  added or removed shares in an average-cost account that held shares
+  on that date (lots bought later, and accounts that got their first
+  shares later, are left as they are);
+- a corporate action of the source dated after the date, or of the
+  target dated on or after it;
+- in an average-cost account that gets target shares, a sale or other
+  removal of the target dated after the date, and, when a spin-off sells
+  a fraction of a new share for cash in that account, a transaction of
+  the new security dated after the date that adds shares (the sale would
+  use the average cost after that transaction).
+
+To fix a refusal by a transaction, delete the transaction, record the
+action, then enter the transaction again. When the transaction is an
+exchange or a cash-in-lieu sale that a later merger or spin-off wrote,
+or the blocker is a corporate action, reverse that action, record the
+new action, then record the first action again. tmoney cannot reverse a
+merger, so date the new action after it. A spin-off gives the new security its price on the date in place
+of a price from a trade, but keeps a manual, imported or downloaded
+price, and its reversal keeps such a price too.
+
 ```bash
 # Apply a corporate spin-off (parent distributes a new child security)
 tmoney -f personal.tdb investment spin-off --parent AAPL --spinoff GOOG \
@@ -1493,9 +1522,9 @@ share of the parent security distributes `--share-ratio` shares of the
 child (spin-off) security; `--parent-allocation` is the percentage
 (0–100) of the parent's cost basis retained by the parent, with the
 remainder shifted to the child. `--spin-off-price` is the per-share
-price of the child used to record the action. All open positions in
-the parent (and, for lot-tracked accounts, the underlying lots) are
-adjusted accordingly. Each account keeps the whole child shares; the
+price of the child used to record the action. The positions in the
+parent held on the date (and, for lot-tracked accounts, the lots open
+on the date) are adjusted accordingly. Each account keeps the whole child shares; the
 fraction of a share over them is recorded as a **cash-in-lieu sale** at
 `--spin-off-price`, which realizes the fraction's part of the cost basis.
 Date defaults to today.

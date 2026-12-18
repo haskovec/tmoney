@@ -146,17 +146,29 @@ func TestValuation_NoPriceIsNotAnError(t *testing.T) {
 	}
 }
 
-func TestService_TotalSharesForSecurity_PositionReadErrorIsReturned(t *testing.T) {
-	env := createFullTestService(t)
-	_, secID := seedHolding(t, env, false)
-	env.svc.positionRepo = env.positionRepo.WithTx(dbtest.Closed(t))
+// The TUI spin-off dialog divides by the shares that SharesBySecurityAsOf
+// gives to get the share ratio, so a failed read must stop it, not count the
+// account as holding nothing.
+func TestService_SharesBySecurityAsOf_ReadErrorIsReturned(t *testing.T) {
+	for _, repo := range []string{"rows", "corporate actions"} {
+		t.Run(repo, func(t *testing.T) {
+			env := createFullTestService(t)
+			_, secID := seedHolding(t, env, false)
+			switch repo {
+			case "rows":
+				env.svc.repo = env.invRepo.WithTx(dbtest.Closed(t))
+			case "corporate actions":
+				env.svc.corporateActionRepo = env.caRepo.WithTx(dbtest.Closed(t))
+			}
 
-	total, err := env.svc.TotalSharesForSecurity(secID)
-	if err == nil {
-		t.Fatalf("expected the failed position read to be returned, got total %s and no error", total)
-	}
-	if !strings.Contains(err.Error(), dbtest.ClosedMessage) {
-		t.Errorf("error = %v, want the cause %q", err, dbtest.ClosedMessage)
+			held, err := env.svc.SharesBySecurityAsOf(secID, types.NewDate(2024, time.December, 31))
+			if err == nil {
+				t.Fatalf("expected the failed read to be returned, got %+v and no error", held)
+			}
+			if !strings.Contains(err.Error(), dbtest.ClosedMessage) {
+				t.Errorf("error = %v, want the cause %q", err, dbtest.ClosedMessage)
+			}
+		})
 	}
 }
 

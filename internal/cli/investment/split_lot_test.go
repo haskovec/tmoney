@@ -103,9 +103,9 @@ func TestInvestmentSplitLot_Forward(t *testing.T) {
 			t.Errorf("lot %s shares != original_shares (%s vs %s)", l.ID, l.Shares.String(), l.OriginalShares.String())
 		}
 	}
-	held, err := svc.Investment.TotalSharesForSecurity(sec.ID)
+	held, err := totalShares(svc.Investment, sec.ID)
 	if err != nil {
-		t.Fatalf("TotalSharesForSecurity: %v", err)
+		t.Fatalf("totalShares: %v", err)
 	}
 	if !held.Equal(types.MustNewQuantity("40")) {
 		t.Errorf("shares held = %s, want 40 (20 + 20)", held)

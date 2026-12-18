@@ -18,8 +18,9 @@ import (
 // it runs. So what a later write derives from such a row must get the split at
 // the write. Two writes do:
 //
-//   - The price that a trade, or a spin-off, gives the price history
-//     (priceAcrossSplits).
+//   - The price that a trade gives the price history (priceAcrossSplits). A
+//     spin-off is refused when its new security has a split dated on or
+//     after it (HIGH-17), so its price needs none.
 //   - The lot that an edit opens again in place of the old row's lot, and the
 //     lot that a new share transfer from an account that does not track lots
 //     opens: the replay of the source took the shares out in the units of the

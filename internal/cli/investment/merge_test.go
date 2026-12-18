@@ -7,6 +7,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/cli"
 	"github.com/haskovec/tmoney/internal/cli/clitest"
+	"github.com/haskovec/tmoney/internal/types"
 )
 
 func TestInvestmentMerge_MissingFile(t *testing.T) {
@@ -202,6 +203,9 @@ func TestInvestmentMerge_WithCashPerShare(t *testing.T) {
 }
 
 func TestInvestmentMerge_WithDate(t *testing.T) {
+	// The fixture buys today, and the action applies to the shares held on
+	// its date (HIGH-17), so the date is after the buy.
+	date := types.Today().AddDays(1).String()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 
 	stdout := &bytes.Buffer{}
@@ -211,13 +215,13 @@ func TestInvestmentMerge_WithDate(t *testing.T) {
 		"--source", "AAPL",
 		"--target", "GOOG",
 		"--exchange-ratio", "0.5",
-		"--date", "2025-06-01",
+		"--date", date,
 	}, stdout, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("cli.ExecuteWith(investment merge with date) returned error: %v", err)
 	}
 
-	if !strings.Contains(stdout.String(), "2025-06-01") {
+	if !strings.Contains(stdout.String(), date) {
 		t.Error("output should contain the specified date")
 	}
 }
@@ -266,5 +270,56 @@ func TestInvestmentCmd_HelpListsMerge(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "merge") {
 		t.Errorf("expected `investment --help` to list `merge`; got:\n%s", stdout.String())
+	}
+}
+
+// HIGH-17: a merger of a security into itself set an average-cost position to
+// zero shares, and turned a lot into a lot of ratio times the shares, before
+// it hid the security. It is refused, and the holding stays as it was.
+func TestInvestmentMerge_IntoItself_Refused(t *testing.T) {
+	for _, trackLots := range []bool{false, true} {
+		dbPath := clitest.CreateCorporateActionTestDB(t, trackLots, false)
+
+		err := cli.ExecuteWith([]string{
+			"investment", "merge",
+			"--file", dbPath,
+			"--source", "AAPL",
+			"--target", "AAPL",
+			"--exchange-ratio", "2",
+		}, &bytes.Buffer{}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "the same security") {
+			t.Fatalf("track lots %t: error = %v, want a refusal that names the same security", trackLots, err)
+		}
+
+		svc := clitest.OpenSvc(t, dbPath)
+		sec, err := svc.Security.GetByTicker("AAPL", "")
+		if err != nil {
+			t.Fatalf("GetByTicker() error = %v", err)
+		}
+		if sec.Hidden {
+			t.Errorf("track lots %t: the refused merger hid the security", trackLots)
+		}
+		held, err := totalShares(svc.Investment, sec.ID)
+		if err != nil || held.String() != "100" {
+			t.Errorf("track lots %t: shares after the refusal = %s, %v; want 100", trackLots, held, err)
+		}
+	}
+}
+
+// HIGH-17: a merger applies to the shares held on its date, so a merger dated
+// before a buy of the source is refused. The fixture buys today.
+func TestInvestmentMerge_BeforeABuyOfTheSource_Refused(t *testing.T) {
+	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
+
+	err := cli.ExecuteWith([]string{
+		"investment", "merge",
+		"--file", dbPath,
+		"--source", "AAPL",
+		"--target", "GOOG",
+		"--exchange-ratio", "0.5",
+		"--date", "2025-06-01",
+	}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "cannot record a merger dated 2025-06-01: the buy of AAPL") {
+		t.Fatalf("error = %v, want a refusal that names the buy", err)
 	}
 }

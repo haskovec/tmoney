@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -42,42 +43,6 @@ func cashBalanceOf(repo *Repository, acct *account.Account) (types.Money, error)
 	}
 
 	return balance, nil
-}
-
-// TotalSharesForSecurity sums the current shares held for a security across all
-// investment/HSA accounts — open lots for lot-tracked accounts, the aggregate
-// position otherwise. Used to derive a spin-off's share ratio from a statement's
-// resulting-share count (ratio = resulting_shares / total_shares).
-func (s *Service) TotalSharesForSecurity(securityID types.ID) (types.Quantity, error) {
-	accounts, err := s.accountRepo.List(false)
-	if err != nil {
-		return types.ZeroQuantity, fmt.Errorf("TotalSharesForSecurity: %w", err)
-	}
-	total := types.ZeroQuantity
-	for _, acct := range accounts {
-		if !acct.Type.IsInvestmentType() {
-			continue
-		}
-		if acct.TrackLots {
-			lots, err := s.lotRepo.ListByAccountAndSecurity(acct.ID, securityID, false)
-			if err != nil {
-				return types.ZeroQuantity, fmt.Errorf("TotalSharesForSecurity: %w", err)
-			}
-			for _, l := range lots {
-				total = total.Add(l.Shares)
-			}
-			continue
-		}
-		// No position row reads as a zero position, so any error here is a
-		// failed read. Skipping the account would understate the total, and a
-		// spin-off would then derive its share ratio from the wrong count.
-		pos, err := s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID)
-		if err != nil {
-			return types.ZeroQuantity, fmt.Errorf("TotalSharesForSecurity: %w", err)
-		}
-		total = total.Add(pos.Shares)
-	}
-	return total, nil
 }
 
 // AccountShares is a per-account share total for a security, used by
@@ -225,8 +190,14 @@ func accountsWithRows(repo *Repository, securityID types.ID) ([]types.ID, error)
 // (applyDueSplits). A split dated after the date applies too, so these are the
 // shares that one more split dated on the date multiplies. The receipt of a
 // merger or a spin-off (an exchange row) adds shares.
+//
+// A merger of the security dated on or before the date exchanged every share
+// held on its date for its target, and wrote no row of the security, so the
+// shares held after its date are only those of the rows after it. They were
+// counted as still held (HIGH-17), so the split preview listed an account
+// whose shares a merger had exchanged.
 func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID, securityID types.ID, on types.Date) (types.Quantity, error) {
-	splits, err := splitEventsFor(caRepo, securityID)
+	events, err := holdingEventsFor(caRepo, securityID)
 	if err != nil {
 		return types.ZeroQuantity, err
 	}
@@ -236,10 +207,11 @@ func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID
 	}
 	sortLedger(txns)
 	held := types.ZeroQuantity
-	si := 0
+	ei := 0
 	for _, t := range txns {
-		for ; si < len(splits) && splits[si].Date.Time().Before(t.Date.Time()); si++ {
-			held = held.Mul(splits[si].Ratio)
+		// A row on an action's date comes before the action.
+		for ; ei < len(events) && events[ei].Date.Time().Before(t.Date.Time()); ei++ {
+			held = events[ei].apply(held)
 		}
 		if !t.Shares.Valid {
 			continue
@@ -252,8 +224,52 @@ func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID
 			held = held.Add(t.Shares.Quantity)
 		}
 	}
-	for ; si < len(splits); si++ {
-		held = held.Mul(splits[si].Ratio)
+	for ; ei < len(events); ei++ {
+		if events[ei].MergesAway && events[ei].Date.Time().After(on.Time()) {
+			continue // the shares were still held on the date
+		}
+		held = events[ei].apply(held)
 	}
 	return held, nil
+}
+
+// holdingEvent is a recorded corporate action that changes the shares held in
+// a security with no row of it: a split multiplies them by its Ratio, and a
+// merger of the security (MergesAway) exchanges them all for its target.
+type holdingEvent struct {
+	Date       types.Date
+	Ratio      alpacadecimal.Decimal
+	MergesAway bool
+}
+
+func (e holdingEvent) apply(held types.Quantity) types.Quantity {
+	if e.MergesAway {
+		return types.ZeroQuantity
+	}
+	return held.Mul(e.Ratio)
+}
+
+// holdingEventsFor returns the splits of the security and the mergers that
+// exchanged it, by date. Two on one date keep the order that ListBySecurity
+// gives them, which is the order they ran in.
+func holdingEventsFor(caRepo *CorporateActionRepository, securityID types.ID) ([]holdingEvent, error) {
+	actions, err := caRepo.ListBySecurity(securityID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the corporate actions of the security: %w", err)
+	}
+	var events []holdingEvent
+	for _, ca := range actions {
+		switch {
+		case isSplitAction(ca.ActionType):
+			params, err := ParseSplitParams(ca.Parameters)
+			if err != nil {
+				return nil, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
+			}
+			// The ratio that splitEventsFor gives a replay.
+			events = append(events, holdingEvent{Date: ca.ActionDate, Ratio: alpacadecimal.NewFromFloat(params.Ratio())})
+		case ca.ActionType == ActionTypeMerger && ca.SecurityID == securityID:
+			events = append(events, holdingEvent{Date: ca.ActionDate, MergesAway: true})
+		}
+	}
+	return events, nil
 }

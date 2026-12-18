@@ -307,6 +307,43 @@ func (e *SplitBeforeLaterRowError) Error() string {
 		e.SplitDate, e.TxnType, e.Date, e.Reason, e.TxnType, e.TxnType)
 }
 
+// SameSecurityError is returned when a merger or a spin-off names one
+// security on both of its sides. A merger of a security into itself set an
+// average-cost position to zero shares, and turned each lot into a lot of
+// ratio times the shares, before it hid the security. Nothing is written.
+type SameSecurityError struct {
+	ActionType ActionType
+}
+
+func (e *SameSecurityError) Error() string {
+	sides := "the source and the target"
+	if e.ActionType == ActionTypeSpinOff {
+		sides = "the parent and the spin-off security"
+	}
+	return fmt.Sprintf("cannot record a %s: %s are the same security; choose two different securities",
+		strings.ToLower(e.ActionType.DisplayName()), sides)
+}
+
+// ActionBeforeLaterEventError is returned when a merger or a spin-off would
+// be dated before a row or a corporate action that tmoney cannot give it to.
+// A merger and a spin-off apply to the shares held on their date (HIGH-17).
+// Event names the row or the action, such as "sell of ABC" or "stock split of
+// ABC", and Reason says why the action cannot be given to it. Nothing is
+// written.
+type ActionBeforeLaterEventError struct {
+	ActionType ActionType
+	ActionDate types.Date
+	Event      string
+	EventDate  types.Date
+	Reason     string
+	Remedy     string
+}
+
+func (e *ActionBeforeLaterEventError) Error() string {
+	return fmt.Sprintf("cannot record a %s dated %s: the %s on %s %s; %s",
+		strings.ToLower(e.ActionType.DisplayName()), e.ActionDate, e.Event, e.EventDate, e.Reason, e.Remedy)
+}
+
 // LotSaleBeforeCorporateActionError is returned when a sell, fee liquidation
 // or share transfer would take shares from lots on or before the date of a
 // split or spin-off of the security that has already run. That action changed
