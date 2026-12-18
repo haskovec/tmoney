@@ -81,9 +81,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 			}
 		}
 
-		// The holdings the merger will change, by the merger's own rules. A
-		// lot-tracked account that sold out keeps a position row, and the
-		// merger skips it, so this does not read the repositories.
+		// The holdings the merger will change, by the merger's own rules.
 		if svc.CorporateAction != nil {
 			holdings, err := svc.CorporateAction.MergerHoldings(sourceID)
 			if err != nil {

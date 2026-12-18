@@ -210,16 +210,16 @@ func (e *UnstorableCostBasisError) Error() string {
 		e.Shares, e.PricePerShare)
 }
 
-// UnstorableLotSharesError is returned when an edit writes a row whose lot
-// would have no shares left after the splits dated on or after the row: they
-// round to 0 at the 8 decimal places that tmoney keeps. Nothing is written.
+// UnstorableLotSharesError is returned when a split, or an edit of a row dated
+// before one, would leave an open lot with no shares: they round to 0 at the 8
+// decimal places that tmoney keeps. Nothing is written.
 type UnstorableLotSharesError struct {
 	Shares types.Quantity
 	Date   types.Date
 }
 
 func (e *UnstorableLotSharesError) Error() string {
-	return fmt.Sprintf("cannot save %s shares dated %s: after the splits of the security since then, this is 0 shares at the 8 decimal places that tmoney keeps; nothing was changed",
+	return fmt.Sprintf("cannot apply the split ratio to the lot of %s shares dated %s: the result is 0 shares at the 8 decimal places that tmoney keeps; the lot was not changed",
 		e.Shares, e.Date)
 }
 
@@ -267,6 +267,21 @@ type UnreplayableReversalError struct {
 func (e *UnreplayableReversalError) Error() string {
 	return fmt.Sprintf("cannot undo the %s %s: %s; a merger or spin-off of this security stops tmoney from rebuilding the position from the ledger",
 		e.Type, e.TxnID, e.Reason)
+}
+
+// LotOpenedLaterError is returned when a sell, fee liquidation or share
+// transfer would take shares from a lot that a later row opened. The account
+// did not hold those shares on the row's date. Nothing is written.
+type LotOpenedLaterError struct {
+	LotID   string
+	TxnType TransactionType
+	Date    types.Date
+	Opened  types.Date
+}
+
+func (e *LotOpenedLaterError) Error() string {
+	return fmt.Sprintf("cannot take shares from lot %s for a %s dated %s: the lot was opened on %s; use a later date or another lot",
+		e.LotID, e.TxnType, e.Date, e.Opened)
 }
 
 // LotSaleBeforeCorporateActionError is returned when a sell, fee liquidation

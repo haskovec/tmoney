@@ -169,8 +169,9 @@ func (e *BackfillBlockedError) Error() string {
 // EnableLots enables lot tracking on an existing investment/HSA account and
 // backfills its lots from transaction history. With confirm=false it returns
 // the computed plan and writes nothing (a preview). With confirm=true and no
-// blockers it persists the lots/junctions and flips the account's TrackLots
-// flag on (so the portfolio_holdings view begins summing lots).
+// blockers it persists the lots/junctions, flips the account's TrackLots flag
+// on (so the portfolio_holdings view begins summing lots), and deletes the
+// account's positions, which the lots replace.
 //
 // It returns a *BackfillBlockedError when the account holds a security with a
 // recorded corporate action, and a plain error when the account is not an
@@ -237,6 +238,9 @@ func (s *Service) enableLots(accountID types.ID, method LotMethod, confirm bool)
 	acct.TrackLots = true
 	if err := s.accountRepo.Update(acct); err != nil {
 		return nil, fmt.Errorf("EnableLots: set track_lots: %w", err)
+	}
+	if err := s.positionRepo.DeleteByAccount(accountID); err != nil {
+		return nil, fmt.Errorf("EnableLots: %w", err)
 	}
 	res.Applied = true
 	return res, nil

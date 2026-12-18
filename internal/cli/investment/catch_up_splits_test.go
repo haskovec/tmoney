@@ -52,7 +52,6 @@ func TestInvestmentBuy_CatchUpSplits_LotTracked(t *testing.T) {
 	defer database.Close()
 	svc := app.NewServices(database)
 	sec, _ := svc.Security.GetByTicker("AAPL", "")
-	acct, _ := svc.Account.GetByName("Brokerage")
 
 	// Both lots are now 20 shares (10 → 20 each); position is 40.
 	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
@@ -67,12 +66,12 @@ func TestInvestmentBuy_CatchUpSplits_LotTracked(t *testing.T) {
 			t.Errorf("lot %s shares (%s) != original_shares (%s)", l.ID, l.Shares.String(), l.OriginalShares.String())
 		}
 	}
-	pos, err := investmentdom.NewPositionRepository(database).GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := svc.Investment.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity: %v", err)
+		t.Fatalf("TotalSharesForSecurity: %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("40")) {
-		t.Errorf("position shares = %s, want 40", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("40")) {
+		t.Errorf("shares held = %s, want 40", held)
 	}
 }
 

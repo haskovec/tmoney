@@ -96,8 +96,25 @@ func (r *LotRepository) ListByAccountAndSecurity(accountID, securityID types.ID,
 	if !includeClosed {
 		query += " AND closed = false"
 	}
-	query += " ORDER BY purchase_date ASC"
+	return r.queryLots(query+" ORDER BY purchase_date ASC", args...)
+}
 
+// ListOpenOn retrieves the open lots of a security that a row dated date can
+// take shares from: the ones bought, and opened by a row dated, on or before
+// it. Service.lotOpenedOn has the same rule for one lot.
+func (r *LotRepository) ListOpenOn(accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
+	return r.queryLots(`
+		SELECT `+lotColumns+`
+		FROM investment_lots
+		WHERE CAST(account_id AS VARCHAR) = ? AND CAST(security_id AS VARCHAR) = ?
+		  AND closed = false
+		  AND purchase_date <= ?
+		  AND source_transaction_id NOT IN (SELECT id FROM investment_transactions WHERE date > ?)
+		ORDER BY purchase_date ASC
+	`, accountID.String(), securityID.String(), date.Time(), date.Time())
+}
+
+func (r *LotRepository) queryLots(query string, args ...any) ([]*Lot, error) {
 	rows, err := r.q().Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list lots: %w", err)

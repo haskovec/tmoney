@@ -936,7 +936,7 @@ tmoney investment portfolio --account Brokerage --show-lots
 
 `Use: investment rebuild-positions` · `Args: NoArgs`
 
-Recompute the stored `investment_positions` rows (and, for lot-tracking accounts, each lot's `shares` / `closed` fields) from the transaction ledger and lot junction records. Use this to recover from a desynced state after an aborted edit. Corporate actions are handled **per-security**, not all-or-nothing: a security touched only by stock splits is replayed normally (the split's dated ratio is interleaved into the replay), so a clean holding heals even on a database that contains corporate-action history. Only securities with a **merger or spin-off** (cross-security transforms a per-security replay can't reconstruct) are skipped, as are lot-tracked securities with a split (left to their lots so per-lot repairs survive). See [`transactions.md`](transactions.md#investment-transactions).
+Recompute the stored `investment_positions` rows (or, for lot-tracking accounts, each lot's `shares` / `closed` fields) from the transaction ledger and lot junction records. A lot-tracking account has no position rows; the command deletes any that it finds. Use this to recover from a desynced state after an aborted edit. Corporate actions are handled **per-security**, not all-or-nothing: a security touched only by stock splits is replayed normally (the split's dated ratio is interleaved into the replay), so a clean holding heals even on a database that contains corporate-action history. Only securities with a **merger or spin-off** (cross-security transforms a per-security replay can't reconstruct) are skipped, as are lot-tracked securities with a split (left to their lots so per-lot repairs survive). See [`transactions.md`](transactions.md#investment-transactions).
 
 **Required flags:** none
 
@@ -969,7 +969,7 @@ tmoney investment reinvest --account Brokerage --ticker AAPL \
 
 `Use: investment sell` · `Args: NoArgs`
 
-Sell shares of a security in an investment account. Supply either `--amount` (the proceeds after the commission, shares × price − commission) or `--price-per-share`, or both. For lot-tracked accounts, pass `--lot` to allocate against a specific open lot.
+Sell shares of a security in an investment account. Supply either `--amount` (the proceeds after the commission, shares × price − commission) or `--price-per-share`, or both. For lot-tracked accounts, pass `--lot` to allocate against a specific open lot. The lot must have been opened on or before the date of the sell (`LotOpenedLaterError`); the same rule applies to a fee liquidation and a share transfer.
 
 **Required flags:** `--account`, `--ticker`, `--shares`
 
@@ -1016,7 +1016,7 @@ tmoney investment split --ticker AAPL --ratio 1:10 --date 2025-01-15
 
 `Use: investment split-lot` · `Args: NoArgs`
 
-Apply a split ratio to a **single** lot, identified by its lot ID — a repair for a lot entered after a security-wide `investment split` had already run (so the global split never scaled it). Scales that lot's `shares`, `original_shares`, and `cost_per_share`, recomputes the account's position from its lots, and records no corporate action. The lot must not have been sold against, and the security must already have a recorded split. Find lot IDs with `investment portfolio --account NAME --show-lots`. For the common back-dated-buy case, prefer `investment buy --catch-up-splits`.
+Apply a split ratio to a **single** lot, identified by its lot ID — a repair for a lot entered after a security-wide `investment split` had already run (so the global split never scaled it). Scales that lot's `shares`, `original_shares`, and `cost_per_share`, and records no corporate action. The lot must not have been sold against, and the security must already have a recorded split. Find lot IDs with `investment portfolio --account NAME --show-lots`. For the common back-dated-buy case, prefer `investment buy --catch-up-splits`.
 
 **Required flags:** `--lot`, `--ratio`
 

@@ -259,9 +259,15 @@ func (s *ValuationService) ListTransactions(accountID types.ID, filter Transacti
 
 // ListOpenLots returns the account's open lots of a security, as stored. It
 // is a read with no rule of its own: the sell and share-transfer dialogs show
-// these lots, and a new sell allocates across them.
+// these lots.
 func (s *ValuationService) ListOpenLots(accountID, securityID types.ID) ([]*Lot, error) {
 	return s.lotRepo.ListByAccountAndSecurity(accountID, securityID, false)
+}
+
+// ListOpenLotsOn returns the open lots of a security that a row dated date can
+// take shares from, oldest purchase first. A new sell allocates across them.
+func (s *ValuationService) ListOpenLotsOn(accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
+	return s.lotRepo.ListOpenOn(accountID, securityID, date)
 }
 
 // GetLotDetail returns lot-level detail for a specific security in a lot-tracking account.

@@ -356,14 +356,14 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 	}
 
 	// Lot-tracked NEW sell with no per-lot fields shown: auto-allocate FIFO
-	// across the security's open lots, oldest first. The dialog only renders
+	// across the security's lots that were open on the date, oldest first. The dialog only renders
 	// per-lot allocation fields when editing an existing sell; for a new sell
 	// we default to FIFO (matching the lot-backfill default) so the sale isn't
 	// blocked with "lot allocations required".
 	if !hasErrors && numLots == 0 && a.services.InvestmentValuation != nil &&
 		a.investmentRegister.data != nil && a.investmentRegister.data.account != nil &&
 		a.investmentRegister.data.account.TrackLots {
-		openLots, lerr := a.services.InvestmentValuation.ListOpenLots(a.investmentRegister.data.account.ID, securityID)
+		openLots, lerr := a.services.InvestmentValuation.ListOpenLotsOn(a.investmentRegister.data.account.ID, securityID, date)
 		if lerr != nil {
 			fields[2].Error = "Could not load lots for allocation"
 			hasErrors = true

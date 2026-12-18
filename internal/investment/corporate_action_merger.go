@@ -81,8 +81,7 @@ type MergerHolding struct {
 // MergerHoldings returns what Merger would change for the source security, by
 // the rules Merger applies: every open lot, grouped by account in the order
 // the lots come, then every position whose account has never held the
-// security in lots. A preview reads this rather than the repositories: a
-// lot-tracked account that sold out keeps a position row, and Merger skips it.
+// security in lots.
 func (s *CorporateActionService) MergerHoldings(sourceSecurityID types.ID) ([]MergerHolding, error) {
 	lots, err := s.lotRepo.GetOpenLotsBySecurity(sourceSecurityID)
 	if err != nil {
@@ -194,9 +193,7 @@ func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, target
 	}
 
 	for _, pos := range positions {
-		// Skip lot-tracked accounts: their holdings ARE the lots, already
-		// processed by mergerProcessLots. Processing the redundant aggregate
-		// position too would double-create the merged shares.
+		// mergerProcessLots did the accounts that hold the security in lots.
 		if usesLots, err := s.accountUsesLotsFor(pos.AccountID, sourceSecurityID); err != nil {
 			return err
 		} else if usesLots {

@@ -553,11 +553,10 @@ that existed when it ran). Two operations repair such a lot without
 re-running the global split or recording a new corporate action:
 
 - **`investment split-lot --lot <id> --ratio N:D`** — scale one lot's
-  `shares`, `original_shares`, and `cost_per_share` by the ratio and
-  recompute the account's position from its lots. Refuses if the lot has
-  been sold against, or if the security has no recorded split (a per-lot
-  scale is only durable for a security whose split makes position heal
-  skip it — see [Transactions](transactions.md#investment-transactions)).
+  `shares`, `original_shares`, and `cost_per_share` by the ratio. Refuses
+  if the lot has been sold against, or if the security has no recorded
+  split (an edit of the row that opened the lot keeps the lot's ratio only
+  for a security with a split).
 - **`investment buy --catch-up-splits`** — record a back-dated buy at its
   real pre-split shares/price, then apply every split dated on or after
   the buy to the new lot, exactly as if the buy had preceded those
@@ -922,7 +921,11 @@ CREATE INDEX idx_lots_closed ON investment_lots(closed);
 
 ### investment_positions
 
-For non-lot-tracking accounts:
+For non-lot-tracking accounts only. An account that tracks lots has no row
+here: its lots are the one record of what it holds. `investment enable-lots`
+deletes the account's rows, and `investment disable-lots` writes them again
+from the ledger. Migration 045 deleted the rows that older versions stored for
+lot-tracking accounts.
 
 ```sql
 CREATE TABLE investment_positions (

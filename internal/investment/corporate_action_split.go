@@ -97,11 +97,24 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 		if lot.PurchaseDate.Time().After(splitDate.Time()) {
 			continue // acquired after the split — already split-adjusted
 		}
+		if err := checkScaledShares(lot, shareMul); err != nil {
+			return err
+		}
 		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, shareMul, costMul); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// checkScaledShares refuses a split that would leave an open lot with 0 shares
+// at the 8 places that the column keeps. A FIFO sale and a merger fail on such
+// a lot (LOW-10).
+func checkScaledShares(lot *Lot, shareMul alpacadecimal.Decimal) error {
+	if lot.Shares.Decimal().Mul(shareMul).Round(8).IsPositive() {
+		return nil
+	}
+	return &UnstorableLotSharesError{Shares: lot.Shares, Date: lot.PurchaseDate}
 }
 
 // scaleLot applies one split to one lot: shares, original_shares and the
@@ -122,50 +135,19 @@ func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotReposito
 	return nil
 }
 
-// adjustPositions brings each account's stored position in line with the split,
-// scoped to shares held as of the split date. For lot-tracking accounts the
-// position is recomputed from the (already date-adjusted) open lots, so it
-// stays consistent with them. For non-lot accounts the share count held as of
-// the split date is split; shares acquired afterward are left unchanged, and
-// total cost basis is preserved (a split never changes total invested). When
-// reverse is true the adjustment is inverted (used to undo a split).
+// adjustPositions brings each stored position in line with the split, scoped to
+// shares held as of the split date: that share count is split, and shares
+// acquired afterward are left unchanged. Total cost basis is preserved (a split
+// never changes total invested). When reverse is true the adjustment is
+// inverted (used to undo a split). An account that tracks lots has no
+// position: adjustLots did all of its part.
 func (s *CorporateActionService) adjustPositions(securityID types.ID, splitDate types.Date, ratio alpacadecimal.Decimal, reverse bool) error {
-	lots, err := s.lotRepo.GetOpenLotsBySecurity(securityID)
-	if err != nil {
-		return err
-	}
-
-	// Lot-tracking accounts: rebuild the aggregate position from the (already
-	// date-adjusted) open lots so it stays consistent with them. This upserts
-	// the row even when one didn't exist yet (a lot-tracking account holds its
-	// shares in lots; the aggregate position is a derived cache).
-	lotsByAccount := make(map[types.ID][]*Lot)
-	for _, l := range lots {
-		lotsByAccount[l.AccountID] = append(lotsByAccount[l.AccountID], l)
-	}
-	for accountID, accountLots := range lotsByAccount {
-		rebuilt := NewPosition(accountID, securityID)
-		for _, l := range accountLots {
-			if err := rebuilt.AddShares(l.Shares, l.CostPerShare); err != nil {
-				return fmt.Errorf("failed to rebuild position for account %s: %w", accountID.String(), err)
-			}
-		}
-		if err := s.positionRepo.CreateOrUpdate(&rebuilt); err != nil {
-			return fmt.Errorf("failed to update position for account %s: %w", accountID.String(), err)
-		}
-	}
-
-	// Non-lot accounts: split only the shares held as of the split date; shares
-	// acquired afterward stay put. Total cost basis is preserved.
 	positions, err := s.positionRepo.GetPositionsBySecurity(securityID)
 	if err != nil {
 		return err
 	}
 	one := alpacadecimal.NewFromInt(1)
 	for _, pos := range positions {
-		if _, ok := lotsByAccount[pos.AccountID]; ok {
-			continue // lot-tracking account, already rebuilt above
-		}
 		asOf, err := s.sharesHeldAsOf(pos.AccountID, securityID, splitDate)
 		if err != nil {
 			return err
@@ -228,8 +210,7 @@ func (s *CorporateActionService) sharesHeldAsOf(accountID, securityID types.ID, 
 // for a lot entered AFTER a global split had already run (so the global action
 // never scaled it): it brings just that lot into the post-split state the global
 // action would have produced. Shares, original_shares, and the per-share cost
-// are scaled by the ratio, then the (account, security) aggregate position is
-// recomputed from the account's open lots.
+// are scaled by the ratio.
 //
 // Unlike Split, SplitLot creates NO corporate-action audit record — the global
 // action (if any) remains the record of the event; this only patches a lot that
@@ -249,11 +230,10 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 		return nil, fmt.Errorf("cannot split lot %s: it has been sold against or is closed; split-lot only supports un-consumed lots", lotID)
 	}
 
-	// A per-lot scale is only durable when the security has a recorded split:
-	// position heal recomputes a split security's lots/position by skipping it
-	// (gated), so the manual scale survives. With no split action the heal would
-	// replay the ledger and revert the lot's position. Refuse rather than leave a
-	// scale that silently un-does itself on the next app launch.
+	// A per-lot scale only lasts when the security has a recorded split: an edit
+	// of the row that opened the lot opens it again, and keeps its ratio to the
+	// row only then (carrySplits). Refuse rather than leave a scale that an edit
+	// of a memo takes off.
 	hasSplit, err := s.securityHasSplitAction(lot.SecurityID)
 	if err != nil {
 		return nil, err
@@ -263,18 +243,15 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 	}
 
 	ratio, inverseRatio := params.multipliers()
+	if err := checkScaledShares(lot, ratio); err != nil {
+		return nil, err
+	}
 	lot.Shares = lot.Shares.Mul(ratio)
 	lot.OriginalShares = lot.OriginalShares.Mul(ratio)
 	lot.CostPerShare = lot.CostPerShare.Mul(inverseRatio)
 
-	// The lot scale plus the derived-position recompute commit atomically.
-	if err := s.runInTx(func(b *CorporateActionService) error {
-		if err := b.lotRepo.Update(lot); err != nil {
-			return fmt.Errorf("failed to update lot %s: %w", lotID, err)
-		}
-		return b.rebuildPositionFromLots(lot.AccountID, lot.SecurityID)
-	}); err != nil {
-		return nil, err
+	if err := s.lotRepo.Update(lot); err != nil {
+		return nil, fmt.Errorf("failed to update lot %s: %w", lotID, err)
 	}
 	return lot, nil
 }
@@ -289,8 +266,23 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 //
 // It is a no-op when the lot's security has no split actions on or after the
 // purchase date. Lots that have been sold against are rejected by SplitLot.
-// Returns the number of splits applied.
+// The splits apply in one transaction, so when one of them is refused, the lot
+// gets none. Returns the number of splits applied.
 func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error) {
+	applied := 0
+	if err := s.runInTx(func(b *CorporateActionService) error {
+		var err error
+		applied, err = b.catchUpSplitsForLot(lotID)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	return applied, nil
+}
+
+// catchUpSplitsForLot is the body of CatchUpSplitsForLot, on the service bound
+// to its transaction.
+func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error) {
 	lot, err := s.lotRepo.GetByID(lotID)
 	if err != nil {
 		return 0, err
@@ -317,10 +309,10 @@ func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error
 		}
 		params, err := ParseSplitParams(ca.Parameters)
 		if err != nil {
-			return applied, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
+			return 0, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 		}
 		if _, err := s.SplitLot(lotID, *params); err != nil {
-			return applied, err
+			return 0, err
 		}
 		applied++
 	}
@@ -347,22 +339,4 @@ func (s *CorporateActionService) CatchUpSplitsForTransaction(txnID types.ID) (in
 // split corporate action on record.
 func (s *CorporateActionService) securityHasSplitAction(securityID types.ID) (bool, error) {
 	return securityHasAction(s.caRepo, securityID, isSplitAction)
-}
-
-// rebuildPositionFromLots recomputes the aggregate (account, security) position
-// from the account's open lots. Used by the per-lot repair paths, which mutate
-// a lot directly while the normal position heal is gated off for securities
-// that participate in a corporate action.
-func (s *CorporateActionService) rebuildPositionFromLots(accountID, securityID types.ID) error {
-	lots, err := s.lotRepo.ListByAccountAndSecurity(accountID, securityID, false)
-	if err != nil {
-		return err
-	}
-	pos := NewPosition(accountID, securityID)
-	for _, l := range lots {
-		if err := pos.AddShares(l.Shares, l.CostPerShare); err != nil {
-			return fmt.Errorf("rebuild position for account %s: %w", accountID, err)
-		}
-	}
-	return s.positionRepo.CreateOrUpdate(&pos)
 }

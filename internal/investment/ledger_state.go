@@ -13,9 +13,7 @@ import (
 // cash comes from cashBalanceOf, the same figure GetAccountValuation reports
 // as CashBalance. Holdings follow the rule of the portfolio_holdings view that
 // valuation reads: open lots for a lot-tracked account, positions otherwise.
-// A lot-tracked account's aggregate position is not kept current by lot sells,
-// so reading it there would refuse to close a sold-out account. Prices play no
-// part: shares with no price, or a zero price, are still held.
+// Prices play no part: shares with no price, or a zero price, are still held.
 func (s *ValuationService) LedgerState(accountID types.ID) (types.Money, bool, error) {
 	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
 	if err != nil {

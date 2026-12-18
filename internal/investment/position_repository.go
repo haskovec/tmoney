@@ -9,7 +9,10 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// PositionRepository provides database operations for investment positions.
+// PositionRepository provides database operations for investment positions: the
+// shares and the average cost of an account that does not track lots. An
+// account that tracks lots has no position, because its lots are the record of
+// what it holds.
 type PositionRepository struct {
 	db *db.DB
 	tx db.Queryer // nil outside a transaction
@@ -161,6 +164,17 @@ func (r *PositionRepository) GetPositionsBySecurity(securityID types.ID) ([]*Pos
 		return nil, fmt.Errorf("error iterating positions: %w", err)
 	}
 	return positions, nil
+}
+
+// DeleteByAccount removes every position of an account. It does not error when
+// the account has none.
+func (r *PositionRepository) DeleteByAccount(accountID types.ID) error {
+	if _, err := r.q().Exec(
+		`DELETE FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ?`, accountID.String(),
+	); err != nil {
+		return fmt.Errorf("failed to delete the positions of the account: %w", err)
+	}
+	return nil
 }
 
 // Delete removes a position for a given account and security.

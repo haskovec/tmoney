@@ -83,7 +83,7 @@ func TestInvestmentSplitLot_Forward(t *testing.T) {
 		t.Errorf("output should show 20 shares @ 45; got:\n%s", out)
 	}
 
-	// Verify the missed lot and the aggregate position, durable across a reopen.
+	// Verify the missed lot and the shares held, durable across a reopen.
 	database, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -91,7 +91,6 @@ func TestInvestmentSplitLot_Forward(t *testing.T) {
 	defer database.Close()
 	svc := app.NewServices(database)
 	sec, _ := svc.Security.GetByTicker("AAPL", "")
-	acct, _ := svc.Account.GetByName("Brokerage")
 	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
 	if len(lots) != 2 {
 		t.Fatalf("expected 2 lots, got %d", len(lots))
@@ -104,12 +103,12 @@ func TestInvestmentSplitLot_Forward(t *testing.T) {
 			t.Errorf("lot %s shares != original_shares (%s vs %s)", l.ID, l.Shares.String(), l.OriginalShares.String())
 		}
 	}
-	pos, err := investmentdom.NewPositionRepository(database).GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := svc.Investment.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity: %v", err)
+		t.Fatalf("TotalSharesForSecurity: %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("40")) {
-		t.Errorf("position shares = %s, want 40 (20 + 20)", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("40")) {
+		t.Errorf("shares held = %s, want 40 (20 + 20)", held)
 	}
 }
 

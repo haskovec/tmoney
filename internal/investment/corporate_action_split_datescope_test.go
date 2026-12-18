@@ -41,12 +41,12 @@ func TestCorporateActionService_Split_SkipsLotsPurchasedAfterSplitDate(t *testin
 	if !lots[0].Shares.Equal(types.MustNewQuantity("10")) {
 		t.Errorf("lot shares = %s, want 10 (split predates the purchase; lot must be untouched)", lots[0].Shares.String())
 	}
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := env.invSvc.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		t.Fatalf("TotalSharesForSecurity() error = %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("10")) {
-		t.Errorf("position shares = %s, want 10", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("10")) {
+		t.Errorf("shares held = %s, want 10", held)
 	}
 }
 
@@ -87,12 +87,12 @@ func TestCorporateActionService_Split_OnlyAdjustsLotsOnOrBeforeSplitDate(t *test
 	if !postLot.CostPerShare.Equal(types.MustNewMoney("125")) {
 		t.Errorf("post-split lot cost/share = %s, want 125 (untouched)", postLot.CostPerShare.String())
 	}
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := env.invSvc.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		t.Fatalf("TotalSharesForSecurity() error = %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("45")) {
-		t.Errorf("position shares = %s, want 45 (40 + 5)", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("45")) {
+		t.Errorf("shares held = %s, want 45 (40 + 5)", held)
 	}
 }
 
@@ -139,12 +139,12 @@ func TestCorporateActionService_Split_DateScoped_ReverseRoundTrips(t *testing.T)
 	if !lots[0].CostPerShare.Equal(types.MustNewMoney("100")) {
 		t.Errorf("lot cost/share after reverse = %s, want 100", lots[0].CostPerShare.String())
 	}
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	held, err := env.invSvc.TotalSharesForSecurity(sec.ID)
 	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		t.Fatalf("TotalSharesForSecurity() error = %v", err)
 	}
-	if !pos.Shares.Equal(types.MustNewQuantity("10")) {
-		t.Errorf("position shares after reverse = %s, want 10", pos.Shares.String())
+	if !held.Equal(types.MustNewQuantity("10")) {
+		t.Errorf("shares held after reverse = %s, want 10", held)
 	}
 }
 

@@ -16,7 +16,7 @@ type investmentRebuildPositionsOptions struct {
 }
 
 // newInvestmentRebuildPositionsCmd registers `tmoney investment rebuild-positions`.
-// Recomputes investment_positions (and lot shares/closed for lot-tracking
+// Recomputes investment_positions (or lot shares/closed for lot-tracking
 // accounts) from the transaction ledger + junction records. Use this to
 // recover from desynced state caused by aborted edits or older code that
 // failed to reverse position updates correctly.
@@ -25,7 +25,7 @@ func newInvestmentRebuildPositionsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rebuild-positions",
 		Short: "Recompute positions and lot shares from the transaction ledger",
-		Long: "Recompute investment_positions (and lot shares/closed for " +
+		Long: "Recompute investment_positions (or lot shares/closed for " +
 			"lot-tracking accounts) from the transaction ledger + lot " +
 			"junction records. Use this to recover from desynced state. " +
 			"If --account is omitted, every investment account is rebuilt. " +
