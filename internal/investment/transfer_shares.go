@@ -299,9 +299,15 @@ func (s *Service) transferShares(
 			// The replay of a source that does not track lots takes the shares
 			// out in the units of the transfer's date, so the lot that the
 			// transfer opened gets each split dated on or after it. An edit
-			// keeps the units of the lot it replaces.
-			if err := b.carrySplits(replaced, replacedLot, dstTxn); err != nil {
-				return err
+			// keeps the units of the lot it replaces. A source that no replay
+			// rebuilds (a merger or spin-off) took the shares out of its stored
+			// position, which is in the units of today, so the lot is in those
+			// units already. A lot source cannot send shares on or before a
+			// split (refuseLotSaleBeforeAction), so its lots get none.
+			if srcAcct.TrackLots || srcReplayed {
+				if err := b.carrySplits(replaced, replacedLot, dstTxn); err != nil {
+					return err
+				}
 			}
 
 			// An average-cost position depends on the order of the rows, and a

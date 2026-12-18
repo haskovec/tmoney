@@ -1430,8 +1430,8 @@ not track lots: the sale took the shares at the average after the split,
 and a later share transfer takes its cost basis from that average too. The
 split is refused, and nothing changes, when a later row would then be short
 of shares, when a later sale took shares from a lot that the split changes,
-or when the security also has a merger or spin-off and the account removed
-shares after the split date: delete that row, record the split, then enter
+or when the security also has a merger or spin-off and an account that
+held shares on the split date removed shares after it: delete that row, record the split, then enter
 the row again. Date defaults to today.
 
 ```bash

@@ -1001,7 +1001,7 @@ tmoney investment spin-off --parent AAPL --spinoff GOOG \
 
 `Use: investment split` · `Args: NoArgs`
 
-Apply a stock split (`4:1` forward) or reverse split (`1:10`) to a security. It changes the shares held on its date: the lots open on that date and, in an account that does not track lots, the position, which tmoney rebuilds from the ledger with every recorded split. A row dated after a split is in the units after it, so a back-dated split moves the average that a later sale or share transfer took the shares at, and the basis of that transfer. It is refused, and nothing changes, when a later row would be short of shares, when a later sale took shares from a lot that the split changes, or when the security also has a merger or spin-off and the account removed shares after the split date (`SplitBeforeLaterRowError`).
+Apply a stock split (`4:1` forward) or reverse split (`1:10`) to a security. It changes the shares held on its date: the lots open on that date and, in an account that does not track lots, the position, which tmoney rebuilds from the ledger with every recorded split. A row dated after a split is in the units after it, so a back-dated split moves the average that a later sale or share transfer took the shares at, and the basis of that transfer. It is refused, and nothing changes, when a later row would be short of shares, when a later sale took shares from a lot that the split changes, or when the security also has a merger or spin-off and an account that held shares on the split date removed shares after it (`SplitBeforeLaterRowError`).
 
 **Required flags:** `--ticker`, `--ratio`
 

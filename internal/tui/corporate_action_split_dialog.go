@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -78,21 +79,24 @@ func buildStockSplitDialog(securityOptions []string, securityIDs []types.ID, sha
 
 // renderSplitDialogMessage produces the dialog body message: a convention
 // explainer plus a per-account "before → after" preview when the
-// currently-entered ratio parses successfully.
-func renderSplitDialogMessage(secIDs []types.ID, sharesMap map[types.ID][]investment.AccountShares, secIdx int, ratioStr string, affected map[types.ID]types.Quantity) string {
+// currently-entered ratio parses successfully. affected is what
+// SharesBySecurityAsOf gives for the split date: the shares that the split
+// multiplies, in the units of today.
+func renderSplitDialogMessage(secIDs []types.ID, sharesMap map[types.ID][]investment.AccountShares, secIdx int, ratioStr string, affected []investment.AccountShares) string {
 	lines := []string{splitConventionExplainer}
 
 	if secIdx < 0 || secIdx >= len(secIDs) {
 		return strings.Join(lines, "\n")
 	}
 	shares := sharesMap[secIDs[secIdx]]
-	if len(shares) == 0 {
-		lines = append(lines, "", "No current positions in this security.")
-		return strings.Join(lines, "\n")
-	}
 
 	params, perr := investment.ParseSplitRatio(strings.TrimSpace(ratioStr))
 	validRatio := perr == nil && params != nil && !params.Validate().HasErrors()
+
+	if len(shares) == 0 && (!validRatio || len(affected) == 0) {
+		lines = append(lines, "", "No current positions in this security.")
+		return strings.Join(lines, "\n")
+	}
 
 	if !validRatio {
 		lines = append(lines, "", "Current positions:")
@@ -102,20 +106,28 @@ func renderSplitDialogMessage(secIDs []types.ID, sharesMap map[types.ID][]invest
 		return strings.Join(lines, "\n")
 	}
 
+	// An account that sold all its shares after the split date holds none now,
+	// but the split multiplies the shares it held then, so it holds some again.
+	held := make(map[types.ID]types.Quantity, len(affected))
+	rows := slices.Clone(shares)
+	for _, as := range affected {
+		held[as.AccountID] = as.Shares
+		if !slices.ContainsFunc(shares, func(cur investment.AccountShares) bool { return cur.AccountID == as.AccountID }) {
+			rows = append(rows, investment.AccountShares{AccountID: as.AccountID, AccountName: as.AccountName, Shares: types.ZeroQuantity})
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b investment.AccountShares) int { return strings.Compare(a.AccountName, b.AccountName) })
+
 	ratio := alpacadecimal.NewFromInt(int64(params.Numerator)).
 		Div(alpacadecimal.NewFromInt(int64(params.Denominator)))
 	one := alpacadecimal.NewFromInt(1)
 	lines = append(lines, "", "After split:")
-	for _, as := range shares {
+	for _, as := range rows {
 		// Only the shares held as of the split date are adjusted; shares acquired
 		// afterward keep their post-split quantity. projected = current +
-		// affected × (ratio − 1). With no affected entry (nothing held as of the
-		// date) the holding is unchanged.
-		aff, ok := affected[as.AccountID]
-		if !ok {
-			aff = types.ZeroQuantity
-		}
-		projected := as.Shares.Add(aff.Mul(ratio.Sub(one)))
+		// held × (ratio − 1). With nothing held as of the date the holding is
+		// unchanged.
+		projected := as.Shares.Add(held[as.AccountID].Mul(ratio.Sub(one)))
 		lines = append(lines, fmt.Sprintf("  %s: %s → %s shares", as.AccountName, as.Shares.String(), projected.String()))
 	}
 	return strings.Join(lines, "\n")
@@ -138,13 +150,11 @@ func (a *App) refreshStockSplitDialogMessage() {
 	// Compute the shares each account actually held as of the entered split
 	// date — the only shares the split will adjust — so the projection reflects
 	// the date-scoped engine instead of naively scaling every holding.
-	affected := map[types.ID]types.Quantity{}
+	var affected []investment.AccountShares
 	if a.services.Investment != nil && secIdx >= 0 && secIdx < len(a.stockSplit.securityIDs) {
 		if d, err := parseDateInput(dateStr); err == nil {
 			if asOf, err := a.services.Investment.SharesBySecurityAsOf(a.stockSplit.securityIDs[secIdx], d); err == nil {
-				for _, as := range asOf {
-					affected[as.AccountID] = as.Shares
-				}
+				affected = asOf
 			}
 		}
 	}

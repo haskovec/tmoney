@@ -639,3 +639,90 @@ func (m *splitModel) checkOpenedLots(what string, rows []*Transaction, splits []
 		}
 	}
 }
+
+// A source that no replay rebuilds takes the shares of a transfer out of its
+// stored position, which is in the units of today, so the lot that the
+// transfer opens is in those units too: it does not get the splits after the
+// transfer again (review of PR #197).
+func TestTransferShares_ToLots_SourceThatNoReplayRebuilds(t *testing.T) {
+	f := newSplitFixture(t, "NRS")
+	child := createSec(t, f.env.secRepo, "NRC").ID
+	src := f.account(t, "Average", false)
+	dst := f.account(t, "Lots", true)
+	f.buy(t, src, splitDay(1, 2), "10", "100")
+	if _, err := f.env.caSvc.SpinOff(f.sec, child, splitDay(2, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
+		t.Fatalf("SpinOff() error = %v", err)
+	}
+	f.split(t, splitDay(3, 1), 2, 1) // 20 @ 40
+
+	res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
+	if err != nil {
+		t.Fatalf("TransferShares() error = %v", err)
+	}
+	pos, err := f.env.positionRepo.GetByAccountAndSecurity(src.ID, f.sec)
+	if err != nil {
+		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+	}
+	if !pos.Shares.Equal(types.MustNewQuantity("15")) || !pos.AverageCostPerShare.Equal(types.MustNewMoney("40")) {
+		t.Errorf("source = %s @ %s, want 15 @ 40", pos.Shares, pos.AverageCostPerShare)
+	}
+	lot, err := f.env.lotRepo.GetBySourceTransaction(res.DestinationTransaction.ID)
+	if err != nil {
+		t.Fatalf("GetBySourceTransaction() error = %v", err)
+	}
+	if !lot.Shares.Equal(types.MustNewQuantity("5")) || !lot.CostPerShare.Equal(types.MustNewMoney("40")) {
+		t.Errorf("destination lot = %s @ %s, want 5 @ 40: the 20 shares of the source are now 15 + 5", lot.Shares, lot.CostPerShare)
+	}
+}
+
+// A security with a spin-off has no replay. An account that held shares on
+// the split date and sold them all after it has no stored position, but the
+// split changes it, so the sale refuses the split. An account that held none
+// on the date does not (review of PR #197).
+func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T) {
+	f := newSplitFixture(t, "SSO")
+	child := createSec(t, f.env.secRepo, "SSC").ID
+	holder := f.account(t, "Holder", false)
+	later := f.account(t, "Later", false)
+	f.buy(t, holder, splitDay(1, 2), "10", "100")
+	if _, err := f.env.caSvc.SpinOff(f.sec, child, splitDay(2, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
+		t.Fatalf("SpinOff() error = %v", err)
+	}
+	f.buy(t, later, splitDay(5, 2), "10", "50")
+	f.sell(t, later, splitDay(5, 15), "2")
+
+	// The holder's shares and Later's sale are on either side of the date:
+	// Later held nothing on April 1, so its sale is no reason to refuse.
+	f.split(t, splitDay(4, 1), 2, 1)
+	f.wantPosition(t, holder, "20", "40")
+	f.wantPosition(t, later, "8", "50")
+
+	f.sell(t, holder, splitDay(6, 1), "20")
+	before := f.snapshot(t)
+	_, err := f.env.caSvc.Split(f.sec, splitDay(5, 20), SplitParams{Numerator: 1, Denominator: 10})
+	if refused, ok := errors.AsType[*SplitBeforeLaterRowError](err); !ok || refused.Date.String() != splitDay(6, 1).String() {
+		t.Fatalf("Split() error = %v, want a *SplitBeforeLaterRowError for the sell on %s", err, splitDay(6, 1))
+	}
+	if after := f.snapshot(t); after != before {
+		t.Errorf("a refused split wrote:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// The preview lists an account that sold all its shares after the split date:
+// the split gives it shares again, as the replay does.
+func TestSharesBySecurityAsOf_AccountSoldOutAfterTheDate(t *testing.T) {
+	f := newSplitFixture(t, "PSO")
+	a := f.account(t, "Brokerage", false)
+	f.buy(t, a, splitDay(1, 2), "10", "100")
+	f.sell(t, a, splitDay(3, 1), "10")
+	got, err := f.env.invSvc.SharesBySecurityAsOf(f.sec, splitDay(2, 1))
+	if err != nil {
+		t.Fatalf("SharesBySecurityAsOf() error = %v", err)
+	}
+	if len(got) != 1 || got[0].AccountID != a.ID || !got[0].Shares.Equal(types.MustNewQuantity("10")) {
+		t.Fatalf("SharesBySecurityAsOf() = %v, want 10 shares in %s", got, a.Name)
+	}
+	// The preview projects 0 + 10 × (2 − 1) = 10, and the split gives that.
+	f.split(t, splitDay(2, 1), 2, 1)
+	f.wantPosition(t, a, "10", "50")
+}

@@ -161,24 +161,26 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 		totals[lot.AccountID] = totals[lot.AccountID].Add(lot.Shares)
 	}
 
-	positions, err := s.positionRepo.GetPositionsBySecurity(securityID)
+	// Each account with a row of the security, also one that holds none now:
+	// a split dated before its last sale gives it shares again (Split).
+	accounts, err := accountsWithRows(s.repo, securityID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load positions: %w", err)
+		return nil, err
 	}
-	for _, pos := range positions {
-		acct, err := s.accountRepo.GetByID(pos.AccountID)
+	for _, id := range accounts {
+		acct, err := s.accountRepo.GetByID(id)
 		if err != nil {
-			return nil, fmt.Errorf("failed to load account %s: %w", pos.AccountID.String(), err)
+			return nil, fmt.Errorf("failed to load account %s: %w", id.String(), err)
 		}
 		if acct.TrackLots {
 			continue // handled via lots above
 		}
-		held, err := sharesHeldOn(s.repo, s.corporateActionRepo, pos.AccountID, securityID, asOf)
+		held, err := sharesHeldOn(s.repo, s.corporateActionRepo, id, securityID, asOf)
 		if err != nil {
 			return nil, err
 		}
 		if held.IsPositive() {
-			totals[pos.AccountID] = held
+			totals[id] = held
 		}
 	}
 
@@ -197,6 +199,24 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 		return results[i].AccountName < results[j].AccountName
 	})
 	return results, nil
+}
+
+// accountsWithRows returns the accounts that have a row of the security, in
+// the order of their first row.
+func accountsWithRows(repo *Repository, securityID types.ID) ([]types.ID, error) {
+	txns, err := repo.ListBySecurity(securityID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the rows of security %s: %w", securityID, err)
+	}
+	seen := make(map[types.ID]bool)
+	var accounts []types.ID
+	for _, t := range txns {
+		if !seen[t.AccountID] {
+			seen[t.AccountID] = true
+			accounts = append(accounts, t.AccountID)
+		}
+	}
+	return accounts, nil
 }
 
 // sharesHeldOn returns the shares that an account held in a security on a

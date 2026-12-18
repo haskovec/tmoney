@@ -224,33 +224,51 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 // the units of the splits recorded before this one: those shares are
 // multiplied by shareMul. The total cost stays: a split does not change what
 // was paid. That is exact only when no row after the date removed shares, at
-// an average that the split changes, so such a row refuses the split.
+// an average that the split changes, so such a row refuses the split. Each
+// account with a row of the security is checked, also one whose position a
+// later sale emptied: it has no stored position, but the split changes it.
 func (s *CorporateActionService) scaleUnreplayablePositions(securityID types.ID, splitDate types.Date, shareMul alpacadecimal.Decimal) error {
-	positions, err := s.positionRepo.GetPositionsBySecurity(securityID)
+	accounts, err := s.tradingAccounts(securityID)
 	if err != nil {
 		return err
 	}
 	one := alpacadecimal.NewFromInt(1)
-	for _, pos := range positions {
-		if err := s.refuseRemovalAfter(pos.AccountID, securityID, splitDate); err != nil {
-			return err
+	for _, id := range accounts {
+		acct, err := s.accountRepo.GetByID(id)
+		if err != nil {
+			return fmt.Errorf("failed to load account %s: %w", id, err)
 		}
-		held, err := sharesHeldOn(s.invRepo, s.caRepo, pos.AccountID, securityID, splitDate)
+		if acct.TrackLots {
+			continue // adjustLots did its part
+		}
+		held, err := sharesHeldOn(s.invRepo, s.caRepo, id, securityID, splitDate)
 		if err != nil {
 			return err
 		}
 		if !held.IsPositive() {
 			continue // held nothing at the split date — nothing to adjust
 		}
+		if err := s.refuseRemovalAfter(id, securityID, splitDate); err != nil {
+			return err
+		}
+		pos, err := s.positionRepo.GetByAccountAndSecurity(id, securityID)
+		if err != nil {
+			return err
+		}
+		if !pos.Shares.IsPositive() {
+			// No row removed the shares, so a merger exchanged them for its
+			// target and wrote no row for this security (HIGH-17).
+			continue
+		}
 		cost := pos.CostBasis()
 		pos.Shares = pos.Shares.Add(held.Mul(shareMul.Sub(one)))
 		if !pos.Shares.IsPositive() {
-			return fmt.Errorf("the split leaves account %s with %s shares: its position does not hold the %s shares that its ledger held on %s",
-				pos.AccountID, pos.Shares, held, splitDate)
+			return fmt.Errorf("the split leaves account %q with %s shares: its position does not hold the %s shares that its ledger held on %s",
+				acct.Name, pos.Shares, held, splitDate)
 		}
 		pos.AverageCostPerShare = cost.Mul(one.Div(pos.Shares.Decimal()))
 		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
-			return fmt.Errorf("failed to update position for account %s: %w", pos.AccountID.String(), err)
+			return fmt.Errorf("failed to update position for account %q: %w", acct.Name, err)
 		}
 	}
 	return nil
@@ -280,19 +298,7 @@ func (s *CorporateActionService) refuseRemovalAfter(accountID, securityID types.
 // tradingAccounts returns the accounts that have a row of the security, in
 // the order of their first row.
 func (s *CorporateActionService) tradingAccounts(securityID types.ID) ([]types.ID, error) {
-	txns, err := s.invRepo.ListBySecurity(securityID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the rows of security %s: %w", securityID, err)
-	}
-	seen := make(map[types.ID]bool)
-	var accounts []types.ID
-	for _, t := range txns {
-		if !seen[t.AccountID] {
-			seen[t.AccountID] = true
-			accounts = append(accounts, t.AccountID)
-		}
-	}
-	return accounts, nil
+	return accountsWithRows(s.invRepo, securityID)
 }
 
 // adjustPrices adjusts all prices on or before the split date by dividing by the ratio.

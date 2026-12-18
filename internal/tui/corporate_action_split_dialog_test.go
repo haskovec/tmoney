@@ -629,10 +629,7 @@ func TestRenderSplitDialogMessage(t *testing.T) {
 	}
 	sharesMap := map[types.ID][]investment.AccountShares{secID: shares}
 	// allAffected: every current share was held as of the split date → full split.
-	allAffected := map[types.ID]types.Quantity{
-		brokAcct: types.MustNewQuantity("5"),
-		iraAcct:  types.MustNewQuantity("10"),
-	}
+	allAffected := shares
 
 	t.Run("explainer always present", func(t *testing.T) {
 		got := renderSplitDialogMessage(secIDs, sharesMap, 0, "", nil)
@@ -670,7 +667,7 @@ func TestRenderSplitDialogMessage(t *testing.T) {
 	t.Run("shares acquired after the split date are not projected", func(t *testing.T) {
 		// The reported VTI case: holdings exist, but none were held as of the
 		// split date, so the split must show no change.
-		got := renderSplitDialogMessage(secIDs, sharesMap, 0, "2:1", map[types.ID]types.Quantity{})
+		got := renderSplitDialogMessage(secIDs, sharesMap, 0, "2:1", nil)
 		if !strings.Contains(got, "Brokerage: 5 → 5 shares") {
 			t.Errorf("expected no change when nothing was held as of the split date: %q", got)
 		}
@@ -684,6 +681,29 @@ func TestRenderSplitDialogMessage(t *testing.T) {
 		got := renderSplitDialogMessage(secIDs, sharesMap, 0, "1:2", allAffected)
 		if !strings.Contains(got, "Brokerage: 5 → 2.5 shares") {
 			t.Errorf("expected 5 → 2.5 to surface the reversed ratio: %q", got)
+		}
+	})
+
+	t.Run("an account that sold out after the split date is projected", func(t *testing.T) {
+		// Buy 10, then sell 10 after the date of a 2:1 split: the sale took
+		// 10 of 20 shares, so 10 are left.
+		soldOut := types.NewID()
+		affected := []investment.AccountShares{
+			{AccountID: brokAcct, AccountName: "Brokerage", Shares: types.MustNewQuantity("5")},
+			{AccountID: soldOut, AccountName: "Closed Out", Shares: types.MustNewQuantity("10")},
+		}
+		got := renderSplitDialogMessage(secIDs, sharesMap, 0, "2:1", affected)
+		for _, want := range []string{"Brokerage: 5 → 10 shares", "Closed Out: 0 → 10 shares", "IRA: 10 → 10 shares"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q: %q", want, got)
+			}
+		}
+		if strings.Index(got, "Closed Out") > strings.Index(got, "IRA") {
+			t.Errorf("accounts are not in name order: %q", got)
+		}
+		only := renderSplitDialogMessage(secIDs, map[types.ID][]investment.AccountShares{}, 0, "2:1", affected[1:])
+		if !strings.Contains(only, "Closed Out: 0 → 10 shares") {
+			t.Errorf("an account with no current shares is not projected: %q", only)
 		}
 	})
 
