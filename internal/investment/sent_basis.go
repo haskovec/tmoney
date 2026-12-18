@@ -97,7 +97,7 @@ func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, e
 	if acct.TrackLots {
 		return nil, nil
 	}
-	splits, ok, err := s.replayGate(acct, securityID)
+	events, ok, err := s.replayGate(acct, securityID)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, e
 	}
 	sortLedger(txns)
 	var legs []sentLeg
-	if _, err := s.replayPositionWatching(accountID, securityID, txns, splits, func(t *Transaction, avg types.Money) {
+	if _, err := s.replayPositionWatching(accountID, securityID, txns, events, func(t *Transaction, avg types.Money) {
 		legs = append(legs, sentLeg{txn: t, cps: types.NewMoneyFromDecimal(avg.Decimal().Round(4))})
 	}); err != nil {
 		return legs, err
@@ -283,7 +283,9 @@ func (r *sentBasisRun) storePositions() error {
 		}
 		if !ok {
 			// The legs moved only because a replay rebuilds the sending
-			// account, and a merger or a spin-off blocks both accounts.
+			// account. The receiving account's ledger does not agree with a
+			// merger or a spin-off of the security (replayGate), so its
+			// stored position cannot take the new basis.
 			return fmt.Errorf("cannot replay the position of account %q after the cost basis of the shares sent to it moved", acct.Name)
 		}
 	}

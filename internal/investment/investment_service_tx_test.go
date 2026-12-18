@@ -283,7 +283,8 @@ func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
 // rebuild — during persistRebuiltPosition, which upserts as DELETE-then-INSERT.
 // The fault hits the INSERT after the DELETE already ran, so without the
 // per-account tx the position would be lost. With the wrap it rolls back and the
-// account's position is unchanged.
+// account's position is unchanged. The stored position is made wrong first:
+// the rebuild does not write a position that already holds the replay.
 func TestService_RebuildPositions_FaultLeavesPositionsUnchanged(t *testing.T) {
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -295,8 +296,17 @@ func TestService_RebuildPositions_FaultLeavesPositionsUnchanged(t *testing.T) {
 	if _, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
+	stored, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	if err != nil {
+		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+	}
+	shares = types.MustNewQuantity("7")
+	stored.Shares = shares
+	if err := env.positionRepo.CreateOrUpdate(stored); err != nil {
+		t.Fatalf("CreateOrUpdate() error = %v", err)
+	}
 
-	err := env.db.WithTx(func(tx db.Queryer) error {
+	err = env.db.WithTx(func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failSubstr: "INSERT INTO investment_positions"}
 		_, e := env.svc.InTx(fw).RebuildPositions(acct.ID)
 		return e

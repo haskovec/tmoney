@@ -73,8 +73,8 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 	// reverseTxnEffects' contract). This mirrors the reverse-then-apply the
 	// Update* methods use — it restores a deleted sell's consumed lots and
 	// removes the orphan lot a deleted buy/reinvest opened. An average-cost
-	// position is replayed after the delete instead (or, for a security with
-	// a merger or spin-off, reversed in steps). Cash-only types reverse to a
+	// position is replayed after the delete instead (or, when no replay
+	// rebuilds it, reversed in steps). Cash-only types reverse to a
 	// no-op. The reversal, the counterpart cascade, the row delete and the
 	// replay commit atomically.
 	return s.runInTx(func(b *Service) error {

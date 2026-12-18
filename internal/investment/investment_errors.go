@@ -256,9 +256,11 @@ func (e *LedgerShortOfSharesError) Error() string {
 
 // UnreplayableReversalError is returned when a buy, reinvest, sell, fee
 // liquidation or share transfer in an account that does not track lots cannot
-// be undone exactly. The security has a merger or spin-off, so tmoney cannot
-// replay the position from the ledger, and the stored position does not hold
-// what the reversal needs. Nothing is written.
+// be undone exactly. The rows of the account do not agree with a merger or
+// spin-off of the security (one recorded before HIGH-17 changed shares not
+// held on its date), so tmoney cannot replay the position from the ledger, and
+// the stored position does not hold what the reversal needs. Nothing is
+// written.
 type UnreplayableReversalError struct {
 	TxnID  string
 	Type   TransactionType
@@ -266,7 +268,7 @@ type UnreplayableReversalError struct {
 }
 
 func (e *UnreplayableReversalError) Error() string {
-	return fmt.Sprintf("cannot undo the %s %s: %s; a merger or spin-off of this security stops tmoney from rebuilding the position from the ledger",
+	return fmt.Sprintf("cannot undo the %s %s: %s; the rows of this account do not agree with a merger or spin-off of this security, so tmoney cannot rebuild the position from the ledger",
 		e.Type, e.TxnID, e.Reason)
 }
 
@@ -275,10 +277,11 @@ func (e *UnreplayableReversalError) Error() string {
 // is already recorded (HIGH-50). A spin-off or a merger applies to the shares
 // held on its date, but it has already run, so tmoney cannot give it to a row
 // dated on or before it, and a merger leaves no shares of its source after
-// its date. In an account that does not track lots, the position of a
-// security with a merger or spin-off is changed in steps, so a row dated on
-// or before a split of it, or before the shares that a merger or spin-off
-// gave the account, cannot be placed before them. Nothing is written.
+// its date. In an account that does not track lots, a position whose rows do
+// not agree with a merger or spin-off of its security is changed in steps, so
+// a row dated on or before a split of it, or before the shares that a merger
+// or spin-off gave the account, cannot be placed before them. Nothing is
+// written.
 type RowBlockedByCorporateActionError struct {
 	TxnType    TransactionType
 	Date       types.Date
@@ -314,9 +317,10 @@ func (e *LotOpenedLaterError) Error() string {
 // that tracks lots, the row took shares from a lot that the split changes:
 // the split would scale the shares the row took as if they were in the units
 // before it, and the row's cost per share is the lot's cost before it. In an
-// account that does not track lots, a merger or spin-off of the security
-// stops tmoney from rebuilding the position from the ledger, so it cannot find
-// the cost that the row removed after the split. It is the opposite of
+// account that does not track lots, the rows do not agree with a merger or
+// spin-off of the security, which stops tmoney from rebuilding the position
+// from the ledger, so it cannot find the cost that the row removed after the
+// split. It is the opposite of
 // LotSaleBeforeCorporateActionError. Nothing is written.
 type SplitBeforeLaterRowError struct {
 	SplitDate types.Date
@@ -384,15 +388,16 @@ func (e *LotSaleBeforeCorporateActionError) Error() string {
 		e.TxnType, e.Date, strings.ToLower(e.ActionType.DisplayName()), e.ActionDate, e.ActionDate)
 }
 
-// LotRowBeforeCorporateActionError is returned when a delete or an edit would
-// undo a buy, reinvest, sell, fee liquidation or share transfer of an account
-// that tracks lots, and a spin-off or a merger of the security applies to the
-// shares of the row. A spin-off lowered the cost of the lots and gave the
-// account shares of the new security; a merger closed the lots and opened
-// lots of the target. Undoing the row alone would keep those results, so the
-// shares would come back without them, or the shares of the new security
-// would stay after the shares they came from were gone. Nothing is written.
-type LotRowBeforeCorporateActionError struct {
+// RowBeforeCorporateActionError is returned when a delete or an edit would
+// undo a buy, reinvest, sell, fee liquidation or share transfer, and a
+// spin-off or a merger of the security applies to the shares of the row: in
+// an account that tracks lots, or in an average-cost position that a replay
+// rebuilds. A spin-off lowered the cost of the shares and gave the account
+// shares of the new security; a merger exchanged the shares for the target.
+// Undoing the row alone would keep those results, so the shares would come
+// back without them, or the shares of the new security would stay after the
+// shares they came from were gone. Nothing is written.
+type RowBeforeCorporateActionError struct {
 	TxnID      string
 	TxnType    TransactionType
 	Date       types.Date
@@ -400,7 +405,7 @@ type LotRowBeforeCorporateActionError struct {
 	ActionDate types.Date
 }
 
-func (e *LotRowBeforeCorporateActionError) Error() string {
+func (e *RowBeforeCorporateActionError) Error() string {
 	action := strings.ToLower(e.ActionType.DisplayName())
 	remedy := "reverse the " + action + " first"
 	if e.ActionType == ActionTypeMerger {

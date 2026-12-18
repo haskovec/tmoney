@@ -22,7 +22,8 @@ import (
 // written: DeleteTransaction after the delete, and an edit's create step after
 // the new row is in. Steps on the stored position are exact only when no later
 // row removed shares, and across a split dated after the row they would work
-// in the wrong share units.
+// in the wrong share units. A row dated on or before a spin-off or a merger of
+// its security is still refused (refuseRowBeforeReplayedAction).
 //
 // A row that a split, a spin-off or a merger of its security ran after needs
 // more than the reversal of the row: see reverse_corporate_action.go.
@@ -102,7 +103,7 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 		return fmt.Errorf("reverseShareAddition: %w", err)
 	}
 	if replayed {
-		return nil
+		return s.refuseRowBeforeReplayedAction(txn)
 	}
 	if err := s.refuseStepBeforeAction(txn); err != nil {
 		return err
@@ -112,7 +113,7 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 
 // removeAddedShares takes the shares that a buy, reinvest or transfer in added
 // back out of a stored average-cost position, with the cost they added. It is
-// for a security that no replay can rebuild. It refuses when later rows
+// for a position that no replay can rebuild. It refuses when later rows
 // removed some of those shares and the shares or the cost left would be
 // negative.
 func (s *Service) removeAddedShares(txn *Transaction, addedCost types.Money) error {
@@ -219,7 +220,7 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
 	}
 	if replayed {
-		return nil
+		return s.refuseRowBeforeReplayedAction(txn)
 	}
 	if err := s.refuseStepBeforeAction(txn); err != nil {
 		return err
@@ -267,7 +268,7 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}
 	if replayed {
-		return nil
+		return s.refuseRowBeforeReplayedAction(txn)
 	}
 	if !acct.TrackLots {
 		if err := s.refuseStepBeforeAction(txn); err != nil {
@@ -318,8 +319,8 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 }
 
 // restoreTransferredOutShares undoes the source leg of a share transfer on an
-// account that does not track lots and that no replay can rebuild (a merger or
-// spin-off), by adding back the cost basis the leg carries (its negated
+// account that does not track lots and that no replay can rebuild, by adding
+// back the cost basis the leg carries (its negated
 // total). reverseShareRemoval keeps the current average, which is zero when
 // the transfer emptied the position and its row was deleted.
 func (s *Service) restoreTransferredOutShares(txn *Transaction) error {

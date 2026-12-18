@@ -1,6 +1,8 @@
 package investment
 
 import (
+	"fmt"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
@@ -90,6 +92,31 @@ func (s *CorporateActionService) ledger() *Service {
 		db:                  s.db,
 		tx:                  s.tx,
 	}
+}
+
+// replayActionPositions replays the average-cost position of each account
+// in each security once a merger or a spin-off, or its reversal, has written
+// its rows and its audit row: the result that the heal gives (replayGate). The
+// steps that the action wrote can round the average cost on another path. An
+// account that tracks lots, and a position that no replay rebuilds, keep what
+// the action wrote.
+func (s *CorporateActionService) replayActionPositions(accountIDs []types.ID, securityIDs ...types.ID) error {
+	led := s.ledger()
+	for _, id := range accountIDs {
+		acct, err := led.getInvestmentAccount(id)
+		if err != nil {
+			return err
+		}
+		if acct.TrackLots {
+			continue
+		}
+		for _, securityID := range securityIDs {
+			if _, err := led.replayToPosition(acct, securityID); err != nil {
+				return fmt.Errorf("failed to replay the position of account %q: %w", acct.Name, err)
+			}
+		}
+	}
+	return nil
 }
 
 // runInTx begins a new transaction if the service is unbound, or joins the

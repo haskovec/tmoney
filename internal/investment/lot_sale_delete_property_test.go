@@ -87,7 +87,7 @@ func (r *ledgerRun) apply(t *testing.T, env *testCAServiceEnv, acct, dest types.
 // a share transfer:
 //
 //   - When a spin-off comes after the sale, the delete is refused with a
-//     LotRowBeforeCorporateActionError and writes nothing.
+//     RowBeforeCorporateActionError and writes nothing.
 //   - Else the lots, the junctions and the realized gain are those of a twin:
 //     the same ledger, entered on a second security without the sale. Each
 //     lot, closed or not, holds the shares, original shares and cost that
@@ -231,7 +231,7 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 
 	if refused {
 		before := investmentTables(t, env)
-		assertRefusedUnchanged[*LotRowBeforeCorporateActionError](t, env, "delete", env.invSvc.DeleteTransaction(del), before)
+		assertRefusedUnchanged[*RowBeforeCorporateActionError](t, env, "delete", env.invSvc.DeleteTransaction(del), before)
 		return
 	}
 

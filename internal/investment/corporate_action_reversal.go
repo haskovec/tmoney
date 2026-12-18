@@ -241,7 +241,11 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	if err := s.caRepo.Delete(ca.ID); err != nil {
 		return fmt.Errorf("failed to delete corporate action: %w", err)
 	}
-	return nil
+	accounts := make([]types.ID, 0, len(touched))
+	for id := range touched {
+		accounts = append(accounts, id)
+	}
+	return s.replayActionPositions(accounts, parentID, childID)
 }
 
 // isSpinOffRow reports whether a transaction in the spun-off security is one

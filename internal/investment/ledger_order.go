@@ -75,3 +75,14 @@ func (t *Transaction) removesShares() bool {
 	}
 	return t.IsShareTransferSource()
 }
+
+// addsShares reports whether the row puts shares into its account: a buy, a
+// reinvest, an exchange row of a merger or a spin-off, or the receiving leg of
+// a share transfer.
+func (t *Transaction) addsShares() bool {
+	switch t.Type {
+	case TransactionTypeBuy, TransactionTypeReinvestDividend, TransactionTypeExchange:
+		return true
+	}
+	return t.IsShareTransferDestination()
+}

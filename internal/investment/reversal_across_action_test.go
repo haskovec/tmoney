@@ -268,7 +268,7 @@ func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
 		}
 	}
 	price := bm("75")
-	refused := assertRefusedUnchanged[*LotRowBeforeCorporateActionError]
+	refused := assertRefusedUnchanged[*RowBeforeCorporateActionError]
 
 	t.Run("a sale from a lot that is still open", func(t *testing.T) {
 		s := build(t)
@@ -355,7 +355,7 @@ func TestDeleteLotSale_ClosedLotMissedSpinOff_Refused(t *testing.T) {
 	basisBuy(t, env, acct, parent, day(time.January, 15), bq("6"), bm("70"))
 	sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("10"), bm("75"))
 	legacySpinOff(t, env, parent, child, day(time.March, 1), SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5"))
-	assertRefusedUnchanged[*LotRowBeforeCorporateActionError](t, env, "delete",
+	assertRefusedUnchanged[*RowBeforeCorporateActionError](t, env, "delete",
 		env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
 }
 
@@ -373,7 +373,7 @@ func TestReverseLotSale_BeforeMerger_Refused(t *testing.T) {
 		t.Fatalf("Merger() error = %v", err)
 	}
 	before := investmentTables(t, env)
-	refused := assertRefusedUnchanged[*LotRowBeforeCorporateActionError]
+	refused := assertRefusedUnchanged[*RowBeforeCorporateActionError]
 	refused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), before)
 	_, err := env.editSvc.UpdateSell(sell.ID, acct, sec, day(time.February, 1), bq("3"), nil, &price, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lot.ID, Shares: bq("3")}})
@@ -381,13 +381,16 @@ func TestReverseLotSale_BeforeMerger_Refused(t *testing.T) {
 }
 
 // A position that does not track lots, in a security with a spin-off, is
-// changed in steps. A step works in the units and at the cost of its row, so
-// a row dated on or before a split, a spin-off or a merger of the security is
-// refused. Before the fix, a delete of a buy made before a spin-off took its
-// full cost out of a position whose cost the spin-off had lowered (10 @ 68,
-// not 10 @ 80), and a delete of a sale made before a split gave back its
-// shares in pre-split units.
-func TestReverseAverageCostRow_BeforeCorporateAction_Refused(t *testing.T) {
+// replayed from the ledger (HIGH-51). A row dated on or before the spin-off
+// is refused: the spin-off gave shares of the new security for the shares
+// held with it. Before CRIT-17, a delete of a buy made before a spin-off took
+// its full cost out of a position whose cost the spin-off had lowered (10 @
+// 68, not 10 @ 80). A row dated before a later split, and after the
+// spin-off, is undone by the replay, which gives it the split; the steps
+// refused it, because they would have given back its shares in pre-split
+// units (TestReverse_PositionThatDisagreesWithASpinOff keeps that for a
+// position that no replay rebuilds).
+func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "Average Brokerage")
 	dest := createInvAccount(t, env.accountRepo, "Average IRA")
@@ -433,27 +436,49 @@ func TestReverseAverageCostRow_BeforeCorporateAction_Refused(t *testing.T) {
 	}
 	afterSplit := sell(day(time.June, 1), "2")
 
-	refused := assertRefusedUnchanged[*UnreplayableReversalError]
+	refused := assertRefusedUnchanged[*RowBeforeCorporateActionError]
 	before := investmentTables(t, env)
 	refused(t, env, "delete of a buy before the spin-off", env.invSvc.DeleteTransaction(second.ID), before)
 	refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), before)
 	refused(t, env, "delete of a share transfer before the spin-off", env.invSvc.DeleteTransaction(transfer.SourceTransaction.ID), before)
-	refused(t, env, "delete of a buy before the split", env.invSvc.DeleteTransaction(late.ID), before)
-	refused(t, env, "delete of a sale before the split", env.invSvc.DeleteTransaction(lateSell.ID), before)
 
-	// A row after every action is still changed in steps.
-	if err := env.invSvc.DeleteTransaction(afterSplit.ID); err != nil {
-		t.Fatalf("DeleteTransaction(after the split) error = %v", err)
+	// 15 @ 106.6667 before the spin-off, which keeps 80% of the cost: 10 @
+	// 85.3334 after the sale and the transfer, and 20 @ 42.6667 after the
+	// split.
+	wantPos := func(what, shares, avg string) {
+		t.Helper()
+		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, parent)
+		if err != nil {
+			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		}
+		if !pos.Shares.Equal(bq(shares)) || !pos.AverageCostPerShare.Equal(bm(avg)) {
+			t.Errorf("%s: position = %s @ %s, want %s @ %s", what, pos.Shares, pos.AverageCostPerShare, shares, avg)
+		}
+	}
+	for _, step := range []struct {
+		what   string
+		row    *Transaction
+		shares string
+	}{
+		{"delete of a buy before the split", late, "16"},
+		{"delete of a sale before the split", lateSell, "18"},
+		{"delete of a sale after the split", afterSplit, "20"},
+	} {
+		if err := env.invSvc.DeleteTransaction(step.row.ID); err != nil {
+			t.Fatalf("%s: error = %v", step.what, err)
+		}
+		wantPos(step.what, step.shares, "42.6667")
 	}
 }
 
 // A merger adds shares to its target, and a spin-off to its new security, at
-// the cost that it moved. In an account that does not track lots, the
-// position of such a security is changed in steps, so a row dated on or
-// before the action is refused there too. Before the fix, a delete of a sale
-// of the target made before the merger gave its 4 shares back at the average
-// that the merger's shares lowered: 20 @ 68.75, not 20 @ 75.
-func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
+// the cost that it moved, with an exchange row on its date. In an account that
+// does not track lots, the position of such a security is replayed from the
+// ledger (HIGH-51), so a row of it dated before the action can be undone: the
+// replay places the action's shares after it. Steps gave a deleted sale of
+// the target made before the merger its 4 shares back at the average that the
+// merger's shares lowered: 20 @ 68.75, not 20 @ 75, so CRIT-17 refused it.
+func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 	setup := func(t *testing.T) (*testCAServiceEnv, types.ID) {
 		t.Helper()
 		env := createCATestEnv(t)
@@ -479,7 +504,16 @@ func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
 		}
 		return txn
 	}
-	refused := assertRefusedUnchanged[*UnreplayableReversalError]
+	wantPos := func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, shares, avg string) {
+		t.Helper()
+		pos, err := env.positionRepo.GetByAccountAndSecurity(acct, sec)
+		if err != nil {
+			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+		}
+		if !pos.Shares.Equal(bq(shares)) || !pos.AverageCostPerShare.Equal(bm(avg)) {
+			t.Errorf("position = %s @ %s, want %s @ %s", pos.Shares, pos.AverageCostPerShare, shares, avg)
+		}
+	}
 
 	t.Run("the target of a merger", func(t *testing.T) {
 		env, acct := setup(t)
@@ -493,10 +527,15 @@ func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
 		}
 		late := sell(t, env, acct, target, day(time.April, 1), "1")
 
-		refused(t, env, "delete of a sale before the merger", env.invSvc.DeleteTransaction(early.ID), investmentTables(t, env))
+		// 10 @ 100 and the merger's 10 @ 50, less the April sale.
+		if err := env.invSvc.DeleteTransaction(early.ID); err != nil {
+			t.Fatalf("DeleteTransaction(before the merger) error = %v", err)
+		}
+		wantPos(t, env, acct, target, "19", "75")
 		if err := env.invSvc.DeleteTransaction(late.ID); err != nil {
 			t.Fatalf("DeleteTransaction(after the merger) error = %v", err)
 		}
+		wantPos(t, env, acct, target, "20", "75")
 	})
 
 	t.Run("the new security of a spin-off", func(t *testing.T) {
@@ -511,7 +550,11 @@ func TestReverseAverageCostRow_BeforeActionOnTarget_Refused(t *testing.T) {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), investmentTables(t, env))
+		// 10 @ 30 and the spin-off's 5 @ 40.
+		if err := env.invSvc.DeleteTransaction(early.ID); err != nil {
+			t.Fatalf("DeleteTransaction(before the spin-off) error = %v", err)
+		}
+		wantPos(t, env, acct, child, "15", "33.3333")
 	})
 
 	// A merger or a spin-off changes only the accounts that held its
@@ -654,7 +697,7 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 	}
-	lotRefused := assertRefusedUnchanged[*LotRowBeforeCorporateActionError]
+	lotRefused := assertRefusedUnchanged[*RowBeforeCorporateActionError]
 
 	t.Run("a sale from a lot still open, then a spin-off dated before it", func(t *testing.T) {
 		env, acct, parent := basisEnv(t)

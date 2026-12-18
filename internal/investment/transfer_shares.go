@@ -147,7 +147,7 @@ func (s *Service) transferShares(
 		}
 		srcReplayed = ok
 		if !ok {
-			// A merger or spin-off: the stored position is all there is.
+			// No replay rebuilds it: the stored position is all there is.
 			srcPos, err = s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
 			if err != nil {
 				return nil, fmt.Errorf("failed to get source position: %w", err)
@@ -309,9 +309,8 @@ func (s *Service) transferShares(
 			// transfer opened gets each split dated on or after it. An edit
 			// keeps the units of the lot it replaces. A lot source cannot send
 			// shares on or before a split (refuseLotSaleBeforeAction), and an
-			// average-cost source that no replay rebuilds (a merger or
-			// spin-off) cannot either (refuseRowBlockedByAction), so their lots
-			// get none.
+			// average-cost source that no replay rebuilds cannot either
+			// (refuseRowBlockedByAction), so their lots get none.
 			if err := b.carrySplits(replaced, replacedLot, dstTxn); err != nil {
 				return err
 			}

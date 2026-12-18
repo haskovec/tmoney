@@ -219,7 +219,8 @@ func (s *Service) sell(
 // addToPosition applies a new buy or reinvest, whose row is written, to an
 // account that does not track lots. A position that a replay can rebuild is
 // replayed with the new row, because a back-dated row changes the average
-// that later sells take out. A security with a merger or spin-off keeps its
+// that later sells take out. A position that no replay rebuilds (its rows do
+// not agree with a merger or spin-off of the security, replayGate) keeps its
 // stored position, and the shares are added to it.
 func (s *Service) addToPosition(acct *account.Account, txn *Transaction, price types.Money) error {
 	securityID := txn.SecurityID.ID
@@ -244,7 +245,7 @@ func (s *Service) addToPosition(acct *account.Account, txn *Transaction, price t
 // account that does not track lots. The account must hold the shares at the
 // row's place in the ledger, not only today. A position that a replay can
 // rebuild is then replayed, which refuses the row if a later row that removes
-// shares no longer has them. A security with a merger or spin-off keeps its
+// shares no longer has them. A position that no replay rebuilds keeps its
 // stored position, and the shares are taken from it.
 func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) error {
 	securityID := txn.SecurityID.ID
@@ -255,7 +256,7 @@ func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) er
 		return fmt.Errorf("failed to replay position: %w", err)
 	}
 	if !replayed {
-		// A merger or spin-off: the stored position is all there is.
+		// No replay rebuilds it: the stored position is all there is.
 		if held, err = s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID); err != nil {
 			return fmt.Errorf("failed to get position: %w", err)
 		}

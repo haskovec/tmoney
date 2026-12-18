@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
@@ -175,33 +176,22 @@ func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotReposito
 // ratio), around write: the create, or the delete, of the split's audit row.
 // An account that tracks lots has no position: adjustLots did all of its part.
 //
-// When a replay can rebuild the positions (the security has no merger or
-// spin-off), write goes first, and each position is the replay of its ledger
+// A position that a replay can rebuild (replayGate) is replayed after write,
 // with the splits that are recorded then: the result that the heal gives. A
 // row after the split date is in the units after it, so a sell there removes
-// the shares at the average after the split (HIGH-16).
+// the shares at the average after the split (HIGH-16). Whether a replay can
+// rebuild a position does not depend on its splits, so it is the same before
+// and after write.
 //
-// When no replay can rebuild them, the shares held on the date scale before
-// write (scaleUnreplayablePositions).
+// A position that no replay can rebuild has the shares held on the date
+// scaled before write (scaleUnreplayablePosition).
 func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate types.Date, shareMul alpacadecimal.Decimal, write func() error) error {
-	hasNonSplit, err := securityHasNonSplitActionIn(s.caRepo, securityID)
-	if err != nil {
-		return err
-	}
-	if hasNonSplit {
-		if err := s.scaleUnreplayablePositions(securityID, splitDate, shareMul); err != nil {
-			return fmt.Errorf("failed to adjust positions: %w", err)
-		}
-		return write()
-	}
-	if err := write(); err != nil {
-		return err
-	}
 	led := s.ledger()
 	accounts, err := s.tradingAccounts(securityID)
 	if err != nil {
 		return err
 	}
+	var replayed []*account.Account
 	for _, id := range accounts {
 		acct, err := led.getInvestmentAccount(id)
 		if err != nil {
@@ -210,6 +200,22 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 		if acct.TrackLots {
 			continue
 		}
+		ok, err := led.replaysAverageCost(acct, securityID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			replayed = append(replayed, acct)
+			continue
+		}
+		if err := s.scaleUnreplayablePosition(acct, securityID, splitDate, shareMul); err != nil {
+			return fmt.Errorf("failed to adjust positions: %w", err)
+		}
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	for _, acct := range replayed {
 		if _, err := led.replayToPosition(acct, securityID); err != nil {
 			return fmt.Errorf("failed to adjust the position of account %q: %w", acct.Name, err)
 		}
@@ -217,65 +223,54 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 	return nil
 }
 
-// scaleUnreplayablePositions applies a split, or its reversal, to the stored
-// positions of a security that no replay rebuilds: a merger or spin-off
-// changed its shares or cost outside the ledger. It runs before the audit row
-// is created or deleted, so sharesHeldOn gives the shares held on the date in
-// the units of the splits recorded before this one: those shares are
-// multiplied by shareMul. The total cost stays: a split does not change what
-// was paid. That is exact only when no row after the date removed shares, at
-// an average that the split changes, so such a row refuses the split. Each
-// account with a row of the security is checked, also one whose position a
-// later sale emptied: it has no stored position, but the split changes it.
-func (s *CorporateActionService) scaleUnreplayablePositions(securityID types.ID, splitDate types.Date, shareMul alpacadecimal.Decimal) error {
-	accounts, err := s.tradingAccounts(securityID)
+// scaleUnreplayablePosition applies a split, or its reversal, to the stored
+// position of an account that does not track lots, in a security whose
+// position no replay rebuilds: its ledger does not agree with a merger or a
+// spin-off that changed its shares or cost outside the ledger. It runs before
+// the audit row is created or deleted, so sharesHeldOn gives the shares held
+// on the date in the units of the splits recorded before this one: those
+// shares are multiplied by shareMul. The total cost stays: a split does not
+// change what was paid. That is exact only when no row after the date removed
+// shares, at an average that the split changes, so such a row refuses the
+// split. An account with a row of the security is checked also when a later
+// sale emptied its position: it has no stored position, but the split changes
+// it.
+func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account, securityID types.ID, splitDate types.Date, shareMul alpacadecimal.Decimal) error {
+	one := alpacadecimal.NewFromInt(1)
+	held, err := sharesHeldOn(s.invRepo, s.caRepo, acct.ID, securityID, splitDate)
 	if err != nil {
 		return err
 	}
-	one := alpacadecimal.NewFromInt(1)
-	for _, id := range accounts {
-		acct, err := s.accountRepo.GetByID(id)
-		if err != nil {
-			return fmt.Errorf("failed to load account %s: %w", id, err)
-		}
-		if acct.TrackLots {
-			continue // adjustLots did its part
-		}
-		held, err := sharesHeldOn(s.invRepo, s.caRepo, id, securityID, splitDate)
-		if err != nil {
-			return err
-		}
-		if !held.IsPositive() {
-			continue // held nothing at the split date — nothing to adjust
-		}
-		if err := s.refuseRemovalAfter(id, securityID, splitDate); err != nil {
-			return err
-		}
-		pos, err := s.positionRepo.GetByAccountAndSecurity(id, securityID)
-		if err != nil {
-			return err
-		}
-		if !pos.Shares.IsPositive() {
-			// No row removed the shares, so a merger dated after the split
-			// exchanged them for its target, and wrote no row for this
-			// security. sharesHeldOn counts that merger only after its date.
-			continue
-		}
-		cost := pos.CostBasis()
-		pos.Shares = pos.Shares.Add(held.Mul(shareMul.Sub(one)))
-		if !pos.Shares.IsPositive() {
-			return fmt.Errorf("the split leaves account %q with %s shares: its position does not hold the %s shares that its ledger held on %s",
-				acct.Name, pos.Shares, held, splitDate)
-		}
-		pos.AverageCostPerShare = cost.Mul(one.Div(pos.Shares.Decimal()))
-		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
-			return fmt.Errorf("failed to update position for account %q: %w", acct.Name, err)
-		}
+	if !held.IsPositive() {
+		return nil // held nothing at the split date — nothing to adjust
+	}
+	if err := s.refuseRemovalAfter(acct.ID, securityID, splitDate); err != nil {
+		return err
+	}
+	pos, err := s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID)
+	if err != nil {
+		return err
+	}
+	if !pos.Shares.IsPositive() {
+		// No row removed the shares, so a merger dated after the split
+		// exchanged them for its target, and wrote no row for this
+		// security. sharesHeldOn counts that merger only after its date.
+		return nil
+	}
+	cost := pos.CostBasis()
+	pos.Shares = pos.Shares.Add(held.Mul(shareMul.Sub(one)))
+	if !pos.Shares.IsPositive() {
+		return fmt.Errorf("the split leaves account %q with %s shares: its position does not hold the %s shares that its ledger held on %s",
+			acct.Name, pos.Shares, held, splitDate)
+	}
+	pos.AverageCostPerShare = cost.Mul(one.Div(pos.Shares.Decimal()))
+	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+		return fmt.Errorf("failed to update position for account %q: %w", acct.Name, err)
 	}
 	return nil
 }
 
-// refuseRemovalAfter refuses a split of a security that no replay rebuilds
+// refuseRemovalAfter refuses a split of a position that no replay rebuilds
 // when the account has a row dated after the split that removed shares.
 func (s *CorporateActionService) refuseRemovalAfter(accountID, securityID types.ID, splitDate types.Date) error {
 	txns, err := s.invRepo.ListByAccount(accountID, TransactionFilter{SecurityID: &securityID})
@@ -290,7 +285,7 @@ func (s *CorporateActionService) refuseRemovalAfter(accountID, securityID types.
 			SplitDate: splitDate,
 			TxnType:   t.Type,
 			Date:      t.Date,
-			Reason:    "removed shares, and a merger or spin-off of this security stops tmoney from rebuilding the position from the ledger",
+			Reason:    "removed shares, and tmoney changes this position in steps because its rows do not agree with a merger or spin-off of this security",
 		}
 	}
 	return nil

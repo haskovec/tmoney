@@ -368,10 +368,13 @@ func TestShareRemoval_AverageCost_BackDated(t *testing.T) {
 	})
 }
 
-// TestReverse_AverageCost_Unreplayable covers a security with a merger, which
-// a replay cannot rebuild, so its stored position is changed in steps. A
-// reversal that the stored position cannot support is refused.
-func TestReverse_AverageCost_Unreplayable(t *testing.T) {
+// TestReverse_AverageCost_TargetOfAMerger covers the target of a merger in
+// another account. Its position used to be changed in steps, so a reversal
+// that the stored position could not support was refused. It is now replayed
+// from the ledger (HIGH-51): a sell that emptied the position gives its
+// shares back at their cost, and a delete that leaves a later sell short is
+// refused by the replay.
+func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 	// setup gives NEW a merger history: another account's OLD shares became
 	// NEW shares on 2024-06-01.
 	setup := func(t *testing.T) avgFixture {
@@ -390,10 +393,10 @@ func TestReverse_AverageCost_Unreplayable(t *testing.T) {
 		}
 		return f
 	}
-	wantUnreplayable := func(t *testing.T, err error) {
+	wantShort := func(t *testing.T, err error) {
 		t.Helper()
-		if _, ok := errors.AsType[*UnreplayableReversalError](err); !ok {
-			t.Fatalf("error = %v (%T), want an UnreplayableReversalError", err, err)
+		if _, ok := errors.AsType[*LedgerShortOfSharesError](err); !ok {
+			t.Fatalf("error = %v (%T), want a LedgerShortOfSharesError", err, err)
 		}
 	}
 	storedPosition := func(t *testing.T, f avgFixture, shares, avg string) {
@@ -407,14 +410,15 @@ func TestReverse_AverageCost_Unreplayable(t *testing.T) {
 		}
 	}
 
-	t.Run("deleting a sell that emptied the position is refused", func(t *testing.T) {
+	t.Run("deleting a sell that emptied the position gives back its shares", func(t *testing.T) {
 		f := setup(t)
 		f.buy(t, avgDay(time.August, 1), "10", "10.00")
 		sold := f.sell(t, avgDay(time.September, 3), "10")
 
-		wantUnreplayable(t, f.env.svc.DeleteTransaction(sold.ID))
-		f.wantRow(t, sold.ID)
-		storedPosition(t, f, "0", "0")
+		if err := f.env.svc.DeleteTransaction(sold.ID); err != nil {
+			t.Fatalf("DeleteTransaction() error = %v", err)
+		}
+		storedPosition(t, f, "10", "10")
 	})
 
 	t.Run("deleting a buy that a later sell used is refused", func(t *testing.T) {
@@ -423,7 +427,7 @@ func TestReverse_AverageCost_Unreplayable(t *testing.T) {
 		second := f.buy(t, avgDay(time.August, 15), "10", "20.00")
 		f.sell(t, avgDay(time.September, 3), "15")
 
-		wantUnreplayable(t, f.env.svc.DeleteTransaction(second.ID))
+		wantShort(t, f.env.svc.DeleteTransaction(second.ID))
 		f.wantRow(t, second.ID)
 		storedPosition(t, f, "5", "15")
 	})

@@ -29,10 +29,13 @@ func newInvestmentRebuildPositionsCmd() *cobra.Command {
 			"lot-tracking accounts) from the transaction ledger + lot " +
 			"junction records. Use this to recover from desynced state. " +
 			"If --account is omitted, every investment account is rebuilt. " +
-			"Securities that participate in a corporate action (split, merger, " +
-			"spin-off) are skipped per-security, since their cost basis cannot " +
-			"be reconstructed by a naive ledger replay; every other security is " +
-			"still rebuilt.",
+			"In an account that tracks lots, a security with a corporate action " +
+			"(split, merger, spin-off) is skipped. In an account that does not " +
+			"track lots, the replay applies splits, mergers and spin-offs on " +
+			"their dates; a security is skipped only when its rows do not agree " +
+			"with a merger or spin-off of it (one recorded by an older version " +
+			"changed shares that were not held on its date). Every other " +
+			"security is still rebuilt.",
 		Example: "  tmoney -f personal.tdb investment rebuild-positions\n" +
 			"  tmoney -f personal.tdb investment rebuild-positions --account Brokerage",
 		Args:         cobra.NoArgs,

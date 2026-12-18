@@ -306,10 +306,12 @@ func TestSplit_SkipsALotOpenedAfterTheSplitDate(t *testing.T) {
 	}
 }
 
-// A spin-off moved part of the parent's basis outside the ledger, so no replay
-// rebuilds the parent's position. The split scales the shares held on its
-// date, with the splits before it, and keeps the cost; a sell after its date
-// refuses it.
+// A replay rebuilds the position of a security with a spin-off (HIGH-51), so
+// a split of it works as for any other security: the shares held on its date
+// scale, and a split dated before a later sell is accepted, and the sell
+// takes the shares at the average after the split. It used to be refused.
+// tmoney still refuses it for a position that no replay rebuilds
+// (TestSplit_PositionThatDisagreesWithASpinOff).
 func TestSplit_NonLot_SecurityWithASpinOff(t *testing.T) {
 	f := newSplitFixture(t, "SPN")
 	child := createSec(t, f.env.secRepo, "SPC").ID
@@ -324,17 +326,11 @@ func TestSplit_NonLot_SecurityWithASpinOff(t *testing.T) {
 	f.wantPosition(t, a, "40", "20")
 
 	f.sell(t, a, splitDay(6, 1), "4")
-	before := f.snapshot(t)
-	_, err := f.env.caSvc.Split(f.sec, splitDay(5, 1), SplitParams{Numerator: 2, Denominator: 1})
-	if refused, ok := errors.AsType[*SplitBeforeLaterRowError](err); !ok || refused.Date.String() != splitDay(6, 1).String() {
-		t.Fatalf("Split() before the sell error = %v, want a *SplitBeforeLaterRowError for the sell on %s", err, splitDay(6, 1))
-	}
-	if after := f.snapshot(t); after != before {
-		t.Errorf("a refused split wrote:\nbefore:\n%s\nafter:\n%s", before, after)
-	}
+	f.split(t, splitDay(5, 1), 2, 1) // 80 @ 10, then the sell of 4
+	f.wantPosition(t, a, "76", "10")
 
 	f.split(t, splitDay(7, 1), 2, 1)
-	f.wantPosition(t, a, "72", "10")
+	f.wantPosition(t, a, "152", "5")
 }
 
 func TestSharesBySecurityAsOf_CountsTheRecordedSplits(t *testing.T) {
@@ -640,14 +636,13 @@ func (m *splitModel) checkOpenedLots(what string, rows []*Transaction, splits []
 	}
 }
 
-// A source that no replay rebuilds keeps its position in the units of today,
-// so it cannot send shares dated on or before a split: the transfer's row is
-// in the units of its date, and the stored position has the split. Such a
-// transfer is refused and writes nothing (HIGH-50). It used to take 5 shares
-// of today out of the source, where the row said 5 shares of before the
-// split, and undoing it was refused (refuseStepBeforeAction). A transfer after
-// the split is accepted, and its lot gets no split.
-func TestTransferShares_ToLots_SourceThatNoReplayRebuilds(t *testing.T) {
+// A source with a spin-off is replayed (HIGH-51), so it sends shares dated
+// before a split in the units of their date, as any other source does: 5
+// shares sent on February 15 leave at the average after the spin-off, $80,
+// and their lot gets the split of March 1 (carrySplits): 10 @ 40. HIGH-50
+// refused such a transfer, because the stored position was in the units of
+// today. A transfer after the split is accepted, and its lot gets no split.
+func TestTransferShares_ToLots_SourceWithASpinOff(t *testing.T) {
 	f := newSplitFixture(t, "NRS")
 	child := createSec(t, f.env.secRepo, "NRC").ID
 	src := f.account(t, "Average", false)
@@ -658,35 +653,36 @@ func TestTransferShares_ToLots_SourceThatNoReplayRebuilds(t *testing.T) {
 	}
 	f.split(t, splitDay(3, 1), 2, 1) // 20 @ 40
 
-	_, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
-	if _, refused := errors.AsType[*RowBlockedByCorporateActionError](err); !refused {
-		t.Fatalf("TransferShares() before the split: error = %v, want *RowBlockedByCorporateActionError", err)
+	wantLot := func(res *ShareTransferResult, shares, cost string) {
+		t.Helper()
+		lot, err := f.env.lotRepo.GetBySourceTransaction(res.DestinationTransaction.ID)
+		if err != nil {
+			t.Fatalf("GetBySourceTransaction() error = %v", err)
+		}
+		if !lot.Shares.Equal(types.MustNewQuantity(shares)) || !lot.CostPerShare.Equal(types.MustNewMoney(cost)) {
+			t.Errorf("destination lot = %s @ %s, want %s @ %s", lot.Shares, lot.CostPerShare, shares, cost)
+		}
 	}
+	res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
+	if err != nil {
+		t.Fatalf("TransferShares() before the split: error = %v", err)
+	}
+	wantLot(res, "10", "40")
+	f.wantPosition(t, src, "10", "40")
 
-	res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(3, 15), types.MustNewQuantity("5"), "", nil)
+	res, err = f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(3, 15), types.MustNewQuantity("5"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() after the split: error = %v", err)
 	}
-	pos, err := f.env.positionRepo.GetByAccountAndSecurity(src.ID, f.sec)
-	if err != nil {
-		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
-	}
-	if !pos.Shares.Equal(types.MustNewQuantity("15")) || !pos.AverageCostPerShare.Equal(types.MustNewMoney("40")) {
-		t.Errorf("source = %s @ %s, want 15 @ 40", pos.Shares, pos.AverageCostPerShare)
-	}
-	lot, err := f.env.lotRepo.GetBySourceTransaction(res.DestinationTransaction.ID)
-	if err != nil {
-		t.Fatalf("GetBySourceTransaction() error = %v", err)
-	}
-	if !lot.Shares.Equal(types.MustNewQuantity("5")) || !lot.CostPerShare.Equal(types.MustNewMoney("40")) {
-		t.Errorf("destination lot = %s @ %s, want 5 @ 40: the 20 shares of the source are now 15 + 5", lot.Shares, lot.CostPerShare)
-	}
+	wantLot(res, "5", "40")
+	f.wantPosition(t, src, "5", "40")
 }
 
-// A security with a spin-off has no replay. An account that held shares on
-// the split date and sold them all after it has no stored position, but the
-// split changes it, so the sale refuses the split. An account that held none
-// on the date does not (review of PR #197).
+// An account that held shares of a security with a spin-off on the split
+// date and sold them all after it has no stored position, but the split
+// changes it: a 1:10 split leaves 2 shares for the sale of 20, so the replay
+// refuses the split. An account that held none on the date does not (review
+// of PR #197).
 func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T) {
 	f := newSplitFixture(t, "SSO")
 	child := createSec(t, f.env.secRepo, "SSC").ID
@@ -708,8 +704,8 @@ func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T
 	f.sell(t, holder, splitDay(6, 1), "20")
 	before := f.snapshot(t)
 	_, err := f.env.caSvc.Split(f.sec, splitDay(5, 20), SplitParams{Numerator: 1, Denominator: 10})
-	if refused, ok := errors.AsType[*SplitBeforeLaterRowError](err); !ok || refused.Date.String() != splitDay(6, 1).String() {
-		t.Fatalf("Split() error = %v, want a *SplitBeforeLaterRowError for the sell on %s", err, splitDay(6, 1))
+	if short, ok := errors.AsType[*LedgerShortOfSharesError](err); !ok || short.Date.String() != splitDay(6, 1).String() {
+		t.Fatalf("Split() error = %v, want a *LedgerShortOfSharesError for the sell on %s", err, splitDay(6, 1))
 	}
 	if after := f.snapshot(t); after != before {
 		t.Errorf("a refused split wrote:\nbefore:\n%s\nafter:\n%s", before, after)

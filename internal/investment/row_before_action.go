@@ -30,12 +30,13 @@ import (
 //   - A row of the source of a merger dated after the merger: the merger
 //     exchanged every share of the source, so it has none after its date.
 //   - In an account that does not track lots, when no replay can rebuild the
-//     position (the security has a merger or spin-off): a row dated on or
-//     before a split of the security, and a row dated on or before a merger
-//     or spin-off that gave the account shares of the security. The position
-//     is changed in steps, and it already has the split, or the shares, that
-//     came after the row (as refuseStepBeforeAction refuses to undo such a
-//     row).
+//     position (its rows do not agree with a merger or spin-off of the
+//     security, replay_actions.go): a row dated on or before a split of the
+//     security, and a row dated on or before a merger or spin-off that gave
+//     the account shares of the security. The position is changed in steps,
+//     and it already has the split, or the shares, that came after the row
+//     (as refuseStepBeforeAction refuses to undo such a row). A position that
+//     a replay rebuilds gets the split, and the shares, in the ledger order.
 //
 // Only the date decides (onOrAfter), not appliesToRow: the action ran before
 // the row was written, so it did not change the row. An edit that keeps its
@@ -104,7 +105,7 @@ func (s *Service) refuseRowBlocked(txnType TransactionType, accountID, securityI
 		if isSplitAction(ca.ActionType) {
 			if ca.SecurityID == securityID && onOrAfter(ca, date) {
 				return rowBlocked(txnType, date, ca,
-					"has already changed this position, which tmoney changes in steps because the security has a merger or spin-off",
+					"has already changed this position, which tmoney changes in steps because its rows do not agree with a merger or spin-off of this security",
 					laterActionRemedy(ca))
 			}
 			continue

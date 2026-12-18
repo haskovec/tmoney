@@ -219,8 +219,7 @@ func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID
 		switch {
 		case t.removesShares():
 			held = held.Sub(t.Shares.Quantity)
-		case t.Type == TransactionTypeBuy, t.Type == TransactionTypeReinvestDividend,
-			t.Type == TransactionTypeExchange, t.IsShareTransferDestination():
+		case t.addsShares():
 			held = held.Add(t.Shares.Quantity)
 		}
 	}

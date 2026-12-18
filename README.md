@@ -1163,8 +1163,9 @@ had been entered before those splits. Use it when you enter a purchase
 that predates a split you've already recorded — enter the raw historical
 shares and let the flag scale the lot. It is a no-op on a non-lot
 account (those replay splits automatically) or when no later split
-exists. A non-lot account cannot replay a security that has a merger or
-spin-off, so there a buy dated on or before a recorded split is refused.
+exists. A non-lot account cannot replay a security whose transactions do
+not agree with a merger or spin-off of it (see below), so there a buy dated
+on or before a recorded split is refused.
 
 > **Cash balances may go negative.** Buys, fees, withdrawals, and cash
 > transfers never block on the running cash balance. This is by design:
@@ -1250,10 +1251,11 @@ delete (in the TUI) of a buy, reinvest, sell or fee liquidation
 recalculates the position from the ledger. Thus a sell that sold the
 whole position comes back at its average cost. An edit or a delete that
 a later sell or fee liquidation needs (it would be short of shares) is
-refused, and nothing changes. A security with a merger or spin-off
-cannot be recalculated from the ledger, so its stored position is
-changed instead. An edit or a delete that would bring back shares with
-no cost basis, or leave negative shares or cost, is refused. An edit keeps the row's cleared
+refused, and nothing changes. A security whose transactions do not agree
+with a merger or spin-off of it (see below) cannot be recalculated from the
+ledger, so its stored position is changed instead. An edit or a delete that
+would bring back shares with no cost basis, or leave negative shares or
+cost, is refused. An edit keeps the row's cleared
 status, in the TUI too; only a row that moves to another account starts
 pending there. An edit of a row dated on or before a split keeps the split
 on its lot: enter the shares and the price of the row's date, and the lot
@@ -1431,9 +1433,10 @@ not track lots: the sale took the shares at the average after the split,
 and a later share transfer takes its cost basis from that average too. The
 split is refused, and nothing changes, when a later row would then be short
 of shares, when a later sale took shares from a lot that the split changes,
-or when the security also has a merger or spin-off and an account that
-held shares on the split date removed shares after it: delete that row, record the split, then enter
-the row again. Date defaults to today.
+or when an account that does not track lots, whose transactions do not
+agree with a merger or spin-off of the security, held shares on the split
+date and removed shares after it: delete that row, record the split, then
+enter the row again. Date defaults to today.
 
 ```bash
 # Repair a single lot that an existing split missed (e.g. a buy entered
@@ -1518,11 +1521,34 @@ a transaction there), and nothing changes:
 - any such transaction of the source of a merger dated after the
   merger: the source has no shares after it, so enter the transaction
   for the target;
-- in an average-cost account, for a security with a merger or spin-off,
-  a transaction dated on or before a split of the security, or on or
-  before the merger or spin-off that gave the account its shares of the
-  security. tmoney keeps such a position in steps, and the position
-  already has the split or the shares that came after the transaction.
+- in an average-cost account whose transactions of the security do not
+  agree with a merger or spin-off of it (see below), a transaction dated
+  on or before a split of the security, or on or before the merger or
+  spin-off that gave the account its shares of the security. tmoney keeps
+  such a position in steps, and the position already has the split or
+  the shares that came after the transaction.
+
+An edit or a delete of a buy, sell, reinvest or share transfer dated on
+or before a spin-off or merger of its security is refused too, in either
+kind of account: the action gave shares of the new security, or of the
+target, for the shares held with it.
+
+In an account that does not track lots, tmoney rebuilds the position of a
+security with a merger or spin-off from the ledger, in date order, as for
+any other security: a spin-off keeps the parent's part of the average
+cost on its date, a merger ends the position of its source on its date,
+and the shares that an action gave the account are its exchange and
+cash-in-lieu transactions. So a back-dated transaction, or the
+transactions of one date entered in any order, give the average cost of
+the date order, and the app corrects such a position when it opens a
+database. A merger or spin-off recorded by an older version changed each
+position that was there when it ran, whatever its date, and a transaction
+dated before it could be entered after it. When the transactions of an
+account do not agree with such an action (the action gave the account
+shares but a transaction dated before it was entered after it, or a
+transaction dated after it was there when it ran, or the account held
+shares on its date but got none), tmoney keeps that position as it is
+stored and changes it in steps.
 
 ```bash
 # Apply a corporate spin-off (parent distributes a new child security)
@@ -1562,10 +1588,12 @@ are the record of what it holds. **You normally don't need to run this** — the
 automatically heals desynced positions when it opens a database and
 again whenever you save a buy, sell, reinvest, fee-liquidation, or
 share transfer. The command is provided as an explicit
-recovery/diagnostic tool. Securities that participate in a corporate
-action (split, merger, spin-off) are **skipped per-security**, since
-those mutate positions and lots outside the ledger and a naive replay
-would corrupt that security's cost basis; every other security is still
+recovery/diagnostic tool. In a lot-tracking account, a security that
+participates in a corporate action (split, merger, spin-off) is
+**skipped per-security**. In an average-cost account, the replay applies
+splits, mergers and spin-offs on their dates, and a security is skipped
+only when its transactions do not agree with a merger or spin-off of it
+(see the merger and spin-off section). Every other security is still
 rebuilt — so a clean holding heals even on a database that contains
 corporate-action history.
 
