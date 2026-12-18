@@ -43,10 +43,11 @@ import (
 //     the date that adds or removes shares: the stored position is then not
 //     the one held on the date.
 //   - In an account that does not track lots and gets shares of the target,
-//     a row of the target dated after the date that removed shares. The
-//     action adds the shares to the stored position, after that row, but on
-//     its date they came before it and changed the average cost that the row
-//     removed shares at. When a spin-off also sells a fraction of a share
+//     a row of the target dated on or after the date that removed shares.
+//     The action adds the shares to the stored position, after that row, but
+//     in the ledger order they came before it (its exchange row adds shares
+//     on the date) and changed the average cost that the row removed shares
+//     at. When a spin-off also sells a fraction of a share
 //     from that position for cash, a row that added shares refuses it too:
 //     the sale would take the fraction at the average cost after the row.
 //
@@ -188,11 +189,12 @@ func (s *CorporateActionService) actionThatWrote(t *Transaction) (*CorporateActi
 }
 
 // firstRowAfter returns the first row, in the ledger order, of rows dated after
-// date that match, or nil. It sorts rows.
-func firstRowAfter(rows []*Transaction, date types.Date, match func(*Transaction) bool) *Transaction {
+// date, or on it when onDate, that match, or nil. It sorts rows.
+func firstRowAfter(rows []*Transaction, date types.Date, onDate bool, match func(*Transaction) bool) *Transaction {
 	sortLedger(rows)
 	for _, t := range rows {
-		if t.Date.Time().After(date.Time()) && match(t) {
+		after := t.Date.Time().After(date.Time()) || (onDate && t.Date.Equal(date))
+		if after && match(t) {
 			return t
 		}
 	}
@@ -206,7 +208,7 @@ func (s *CorporateActionService) refuseMergerBeforeLaterRow(sourceID types.ID, d
 	if err != nil {
 		return fmt.Errorf("failed to list the rows of the source: %w", err)
 	}
-	if t := firstRowAfter(rows, date, (*Transaction).movesShares); t != nil {
+	if t := firstRowAfter(rows, date, false, (*Transaction).movesShares); t != nil {
 		return s.rowBlockError(ActionTypeMerger, date, t,
 			"changed the shares of the source, which the merger exchanges for the target on its date")
 	}
@@ -228,14 +230,14 @@ func (s *CorporateActionService) refuseSpinOffBeforeLotRow(parentID types.ID, da
 }
 
 // refuseRowAfterInAccount refuses an action in an account that does not track
-// lots when the account has a row of the security dated after the action date
-// that matches.
-func (s *CorporateActionService) refuseRowAfterInAccount(actionType ActionType, date types.Date, accountID, securityID types.ID, match func(*Transaction) bool, reason string) error {
+// lots when the account has a row of the security dated after the action date,
+// or on it when onDate, that matches.
+func (s *CorporateActionService) refuseRowAfterInAccount(actionType ActionType, date types.Date, onDate bool, accountID, securityID types.ID, match func(*Transaction) bool, reason string) error {
 	rows, err := s.invRepo.ListByAccount(accountID, TransactionFilter{SecurityID: &securityID})
 	if err != nil {
 		return fmt.Errorf("failed to list the rows of the account: %w", err)
 	}
-	if t := firstRowAfter(rows, date, match); t != nil {
+	if t := firstRowAfter(rows, date, onDate, match); t != nil {
 		return s.rowBlockError(actionType, date, t, reason)
 	}
 	return nil
@@ -243,8 +245,12 @@ func (s *CorporateActionService) refuseRowAfterInAccount(actionType ActionType, 
 
 // refuseTargetRemovalAfter refuses an action that adds shares of the target to
 // the stored position of an account that does not track lots, when the
-// account removed shares of the target after the action date.
+// account removed shares of the target on or after the action date. A
+// removal on the date counts: the action writes its exchange row on the date,
+// and the ledger order puts a row that adds shares before the rows of its
+// date that remove shares, so the removal comes after the shares that the
+// action gives (HIGH-50).
 func (s *CorporateActionService) refuseTargetRemovalAfter(actionType ActionType, date types.Date, accountID, targetID types.ID) error {
-	return s.refuseRowAfterInAccount(actionType, date, accountID, targetID, (*Transaction).removesShares,
+	return s.refuseRowAfterInAccount(actionType, date, true, accountID, targetID, (*Transaction).removesShares,
 		"removed shares at an average cost that the shares the "+actionLabel(actionType)+" gives on its date change")
 }

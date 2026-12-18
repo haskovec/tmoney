@@ -28,8 +28,8 @@ import (
 // cannot give it (ActionBeforeLaterEventError, corporate_action_datescope.go):
 // a row of the source after the date that adds or removes shares, a corporate
 // action of the source after the date or of the target on or after it, and a
-// row of the target after the date that removed shares from a position that
-// gets target shares. With no row of the source after the date, every open
+// row of the target on or after the date that removed shares from a position
+// that gets target shares. With no row of the source after the date, every open
 // lot and position is the holding on the date.
 func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, params MergerParams) (*CorporateAction, error) {
 	if errs := params.Validate(); errs.HasErrors() {

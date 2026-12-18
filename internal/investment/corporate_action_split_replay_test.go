@@ -640,10 +640,13 @@ func (m *splitModel) checkOpenedLots(what string, rows []*Transaction, splits []
 	}
 }
 
-// A source that no replay rebuilds takes the shares of a transfer out of its
-// stored position, which is in the units of today, so the lot that the
-// transfer opens is in those units too: it does not get the splits after the
-// transfer again (review of PR #197).
+// A source that no replay rebuilds keeps its position in the units of today,
+// so it cannot send shares dated on or before a split: the transfer's row is
+// in the units of its date, and the stored position has the split. Such a
+// transfer is refused and writes nothing (HIGH-50). It used to take 5 shares
+// of today out of the source, where the row said 5 shares of before the
+// split, and undoing it was refused (refuseStepBeforeAction). A transfer after
+// the split is accepted, and its lot gets no split.
 func TestTransferShares_ToLots_SourceThatNoReplayRebuilds(t *testing.T) {
 	f := newSplitFixture(t, "NRS")
 	child := createSec(t, f.env.secRepo, "NRC").ID
@@ -655,9 +658,14 @@ func TestTransferShares_ToLots_SourceThatNoReplayRebuilds(t *testing.T) {
 	}
 	f.split(t, splitDay(3, 1), 2, 1) // 20 @ 40
 
-	res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
+	_, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
+	if _, refused := errors.AsType[*RowBlockedByCorporateActionError](err); !refused {
+		t.Fatalf("TransferShares() before the split: error = %v, want *RowBlockedByCorporateActionError", err)
+	}
+
+	res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(3, 15), types.MustNewQuantity("5"), "", nil)
 	if err != nil {
-		t.Fatalf("TransferShares() error = %v", err)
+		t.Fatalf("TransferShares() after the split: error = %v", err)
 	}
 	pos, err := f.env.positionRepo.GetByAccountAndSecurity(src.ID, f.sec)
 	if err != nil {
