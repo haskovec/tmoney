@@ -47,7 +47,7 @@ func createCATestEnv(t *testing.T) *testCAServiceEnv {
 	invRepo := NewRepository(database)
 
 	invSvc := NewService(invRepo, accountRepo, positionRepo, lotRepo, transactionLotRepo, priceRepo, caRepo, database)
-	caSvc := NewCorporateActionService(caRepo, lotRepo, transactionLotRepo, positionRepo, priceRepo, invRepo, secRepo, database)
+	caSvc := NewCorporateActionService(caRepo, lotRepo, transactionLotRepo, positionRepo, priceRepo, invRepo, secRepo, accountRepo, database)
 	valSvc := NewValuationService(invRepo, accountRepo, positionRepo, lotRepo, transactionLotRepo, priceRepo, caRepo, database)
 
 	return &testCAServiceEnv{

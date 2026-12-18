@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
@@ -12,8 +13,9 @@ import (
 // one predicate that decides whether an account tracks a security by lot.
 //
 // The four event families live in sibling corporate_action_*.go files. The type
-// has no dependency on investment.Service in either direction — they share seven
-// repositories and observe each other only through the database.
+// holds no investment.Service. It shares eight repositories with it, and a split
+// borrows the Service's ledger replay through ledger(), on the same repositories
+// and the same transaction.
 
 // CorporateActionService provides business logic for corporate action operations.
 type CorporateActionService struct {
@@ -24,6 +26,7 @@ type CorporateActionService struct {
 	priceRepo          *price.Repository
 	invRepo            *Repository
 	secRepo            *security.Repository
+	accountRepo        *account.Repository
 	db                 *db.DB
 	tx                 db.Queryer // nil outside a transaction
 }
@@ -37,6 +40,7 @@ func NewCorporateActionService(
 	priceRepo *price.Repository,
 	invRepo *Repository,
 	secRepo *security.Repository,
+	accountRepo *account.Repository,
 	database *db.DB,
 ) *CorporateActionService {
 	return &CorporateActionService{
@@ -47,6 +51,7 @@ func NewCorporateActionService(
 		priceRepo:          priceRepo,
 		invRepo:            invRepo,
 		secRepo:            secRepo,
+		accountRepo:        accountRepo,
 		db:                 database,
 	}
 }
@@ -65,7 +70,26 @@ func (s *CorporateActionService) InTx(tx db.Queryer) *CorporateActionService {
 	c.priceRepo = s.priceRepo.WithTx(tx)
 	c.invRepo = s.invRepo.WithTx(tx)
 	c.secRepo = s.secRepo.WithTx(tx)
+	c.accountRepo = s.accountRepo.WithTx(tx)
 	return &c
+}
+
+// ledger returns the investment Service on this service's repositories and
+// transaction. A split uses its replay to rebuild the positions of the
+// accounts that do not track lots, and its keepSentBases to move the basis of
+// a later share transfer, so a split gives the result that the heal gives.
+func (s *CorporateActionService) ledger() *Service {
+	return &Service{
+		repo:                s.invRepo,
+		accountRepo:         s.accountRepo,
+		positionRepo:        s.positionRepo,
+		lotRepo:             s.lotRepo,
+		transactionLotRepo:  s.transactionLotRepo,
+		priceRepo:           s.priceRepo,
+		corporateActionRepo: s.caRepo,
+		db:                  s.db,
+		tx:                  s.tx,
+	}
 }
 
 // runInTx begins a new transaction if the service is unbound, or joins the
