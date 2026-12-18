@@ -270,6 +270,29 @@ func (e *UnreplayableReversalError) Error() string {
 		e.Type, e.TxnID, e.Reason)
 }
 
+// RowBlockedByCorporateActionError is returned when a new buy, reinvest,
+// sell, fee liquidation or share transfer cannot get a corporate action that
+// is already recorded (HIGH-50). A spin-off or a merger applies to the shares
+// held on its date, but it has already run, so tmoney cannot give it to a row
+// dated on or before it, and a merger leaves no shares of its source after
+// its date. In an account that does not track lots, the position of a
+// security with a merger or spin-off is changed in steps, so a row dated on
+// or before a split of it, or before the shares that a merger or spin-off
+// gave the account, cannot be placed before them. Nothing is written.
+type RowBlockedByCorporateActionError struct {
+	TxnType    TransactionType
+	Date       types.Date
+	ActionType ActionType
+	ActionDate types.Date
+	Reason     string
+	Remedy     string
+}
+
+func (e *RowBlockedByCorporateActionError) Error() string {
+	return fmt.Sprintf("cannot record a %s dated %s: the %s on %s %s; %s",
+		strings.ToLower(e.TxnType.DisplayName()), e.Date, strings.ToLower(e.ActionType.DisplayName()), e.ActionDate, e.Reason, e.Remedy)
+}
+
 // LotOpenedLaterError is returned when a sell, fee liquidation or share
 // transfer would take shares from a lot that a later row opened. The account
 // did not hold those shares on the row's date. Nothing is written.

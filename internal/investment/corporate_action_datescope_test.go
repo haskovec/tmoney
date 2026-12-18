@@ -68,8 +68,24 @@ func newDSLedger(r *rand.Rand) dsLedger {
 		l.ops = append(l.ops, dsRows(r, a, false, r.IntN(5))...)
 		l.ops = append(l.ops, dsRows(r, a, true, r.IntN(3))...)
 	}
-	slices.SortStableFunc(l.ops, func(x, y dsOp) int { return x.date.Time().Compare(y.date.Time()) })
+	slices.SortStableFunc(l.ops, func(x, y dsOp) int { return dsCompare(x, y) })
 	return l
+}
+
+// dsCompare orders rows as the ledger does (sortLedger): by date, and on one
+// date the buys before the sells. Steps on a stored position follow the
+// order the rows are entered, so the rows must be entered in this order.
+func dsCompare(x, y dsOp) int {
+	if c := x.date.Time().Compare(y.date.Time()); c != 0 {
+		return c
+	}
+	switch {
+	case x.buy == y.buy:
+		return 0
+	case x.buy:
+		return -1
+	}
+	return 1
 }
 
 // dsRows returns n random rows of one security in account a, in date order.
@@ -115,7 +131,7 @@ func dsRows(r *rand.Rand, a int, kid bool, n int) []dsOp {
 const (
 	dsLotSaleAfter      = "a sale after the date from a lot open on the date"
 	dsParentRowAfter    = "a row after the date in a position held on the date"
-	dsKidRemovalAfter   = "a removal of the spin-off security after the date from a position that gets its shares"
+	dsKidRemovalAfter   = "a removal of the spin-off security on or after the date from a position that gets its shares"
 	dsKidRowAfterSaleOf = "a row of the spin-off security after the date in a position that sells a fraction of a share"
 )
 
@@ -132,8 +148,10 @@ func (l dsLedger) refusal(p dsParams) string {
 			}
 			isAfter := op.date.Time().After(dsDate.Time())
 			if op.kid {
+				// The spin-off's exchange row adds shares on the date, so a
+				// removal on the date comes after it in the ledger order.
 				kidAdded = kidAdded || (isAfter && op.buy)
-				kidRemoved = kidRemoved || (isAfter && !op.buy)
+				kidRemoved = kidRemoved || (!op.date.Time().Before(dsDate.Time()) && !op.buy)
 				continue
 			}
 			after = after || isAfter
@@ -196,6 +214,13 @@ func newDSEnv(t *testing.T) *dsEnv {
 
 func (e *dsEnv) apply(t *testing.T, op dsOp) {
 	t.Helper()
+	if err := e.write(op); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// write enters one row and returns the error of the write.
+func (e *dsEnv) write(op dsOp) error {
 	acct := e.accounts[op.acct]
 	sec, lots := e.parent, e.lots
 	if op.kid {
@@ -206,16 +231,16 @@ func (e *dsEnv) apply(t *testing.T, op dsOp) {
 		p := types.NewMoneyFromInt(int64(op.price))
 		txn, err := e.env.invSvc.Buy(acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "")
 		if err != nil {
-			t.Fatalf("Buy(%s, %d on %s) error = %v", acct.Name, op.shares, op.date, err)
+			return fmt.Errorf("Buy(%s, %d on %s) error = %w", acct.Name, op.shares, op.date, err)
 		}
 		if acct.TrackLots {
 			lot, err := e.env.lotRepo.GetBySourceTransaction(txn.ID)
 			if err != nil {
-				t.Fatalf("GetBySourceTransaction() error = %v", err)
+				return fmt.Errorf("GetBySourceTransaction() error = %w", err)
 			}
 			lots[op.acct] = append(lots[op.acct], lot.ID)
 		}
-		return
+		return nil
 	}
 	p := bm("120")
 	var allocs []SellLotAllocation
@@ -223,8 +248,9 @@ func (e *dsEnv) apply(t *testing.T, op dsOp) {
 		allocs = []SellLotAllocation{{LotID: lots[op.acct][op.lot], Shares: shares}}
 	}
 	if _, err := e.env.invSvc.Sell(acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "", allocs); err != nil {
-		t.Fatalf("Sell(%s, %d on %s) error = %v", acct.Name, op.shares, op.date, err)
+		return fmt.Errorf("Sell(%s, %d on %s) error = %w", acct.Name, op.shares, op.date, err)
 	}
+	return nil
 }
 
 func (e *dsEnv) spinOff(params SpinOffParams) error {
@@ -536,44 +562,49 @@ func TestCorporateAction_BeforeLaterAction_Refused(t *testing.T) {
 }
 
 // An account that does not track lots and gets shares of the target is refused
-// when it removed shares of the target after the action date: the shares come
-// in on the date, before that row, and change the average that it removed
-// shares at. An account that tracks lots gets new lots, so it is not refused.
+// when it removed shares of the target on or after the action date: the
+// shares come in on the date, before that row in the ledger order (the
+// exchange row adds shares, and the additions of a date come first), and
+// change the average that it removed shares at. A removal on the date was
+// accepted before HIGH-50. An account that tracks lots gets new lots, so it is
+// not refused.
 func TestCorporateAction_TargetRemovalAfter(t *testing.T) {
 	actions := map[string]func(e mergerEnv) error{
 		"merger":   func(e mergerEnv) error { return e.merge() },
 		"spin-off": func(e mergerEnv) error { return e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}) },
 	}
 	for name, action := range actions {
-		for _, acct := range []int{0, 2} {
-			t.Run(fmt.Sprintf("%s, %s", name, dsAccounts[acct].name), func(t *testing.T) {
-				e := newMergerEnv(t)
-				p := bm("40")
-				if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.target, day(time.January, 20), bq("6"), nil, &p, types.ZeroMoney, ""); err != nil {
-					t.Fatalf("Buy(target) error = %v", err)
-				}
-				var allocs []SellLotAllocation
-				if dsAccounts[acct].trackLots {
-					lots, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, e.target, false)
-					if err != nil || len(lots) != 1 {
-						t.Fatalf("lots of the target = %v, %v", lots, err)
+		for _, sold := range []types.Date{dsDate, day(time.April, 1)} {
+			for _, acct := range []int{0, 2} {
+				t.Run(fmt.Sprintf("%s, %s, sold on %s", name, dsAccounts[acct].name, sold), func(t *testing.T) {
+					e := newMergerEnv(t)
+					p := bm("40")
+					if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.target, day(time.January, 20), bq("6"), nil, &p, types.ZeroMoney, ""); err != nil {
+						t.Fatalf("Buy(target) error = %v", err)
 					}
-					allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("2")}}
-				}
-				sale := bm("45")
-				if _, err := e.env.invSvc.Sell(e.accounts[acct].ID, e.target, day(time.April, 1), bq("2"), nil, &sale, types.ZeroMoney, "", allocs); err != nil {
-					t.Fatalf("Sell(target) error = %v", err)
-				}
-				before := investmentTables(t, e.env)
-				err := action(e)
-				if dsAccounts[acct].trackLots {
-					if err != nil {
-						t.Errorf("%s error = %v, want it accepted", name, err)
+					var allocs []SellLotAllocation
+					if dsAccounts[acct].trackLots {
+						lots, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, e.target, false)
+						if err != nil || len(lots) != 1 {
+							t.Fatalf("lots of the target = %v, %v", lots, err)
+						}
+						allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("2")}}
 					}
-					return
-				}
-				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, name, err, before)
-			})
+					sale := bm("45")
+					if _, err := e.env.invSvc.Sell(e.accounts[acct].ID, e.target, sold, bq("2"), nil, &sale, types.ZeroMoney, "", allocs); err != nil {
+						t.Fatalf("Sell(target) error = %v", err)
+					}
+					before := investmentTables(t, e.env)
+					err := action(e)
+					if dsAccounts[acct].trackLots {
+						if err != nil {
+							t.Errorf("%s error = %v, want it accepted", name, err)
+						}
+						return
+					}
+					assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, name, err, before)
+				})
+			}
 		}
 	}
 }

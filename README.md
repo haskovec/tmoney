@@ -1163,7 +1163,8 @@ had been entered before those splits. Use it when you enter a purchase
 that predates a split you've already recorded — enter the raw historical
 shares and let the flag scale the lot. It is a no-op on a non-lot
 account (those replay splits automatically) or when no later split
-exists.
+exists. A non-lot account cannot replay a security that has a merger or
+spin-off, so there a buy dated on or before a recorded split is refused.
 
 > **Cash balances may go negative.** Buys, fees, withdrawals, and cash
 > transfers never block on the running cash balance. This is by design:
@@ -1491,19 +1492,37 @@ cannot give the action, and names what blocks it, so nothing changes:
 - a corporate action of the source dated after the date, or of the
   target dated on or after it;
 - in an average-cost account that gets target shares, a sale or other
-  removal of the target dated after the date, and, when a spin-off sells
-  a fraction of a new share for cash in that account, a transaction of
-  the new security dated after the date that adds shares (the sale would
-  use the average cost after that transaction).
+  removal of the target dated on or after the date, and, when a spin-off
+  sells a fraction of a new share for cash in that account, a transaction
+  of the new security dated after the date that adds shares (the sale
+  would use the average cost after that transaction).
 
 To fix a refusal by a transaction, delete the transaction, record the
 action, then enter the transaction again. When the transaction is an
 exchange or a cash-in-lieu sale that a later merger or spin-off wrote,
 or the blocker is a corporate action, reverse that action, record the
 new action, then record the first action again. tmoney cannot reverse a
-merger, so date the new action after it. A spin-off gives the new security its price on the date in place
-of a price from a trade, but keeps a manual, imported or downloaded
-price, and its reversal keeps such a price too.
+merger, so date the new action after it. A spin-off gives the new
+security its price on the date in place of a price from a trade, but
+keeps a manual, imported or downloaded price, and its reversal keeps
+such a price too.
+
+After a merger or spin-off is recorded, tmoney cannot give it to a new
+transaction, so it refuses these transactions (also when an edit moves
+a transaction there), and nothing changes:
+
+- a buy, sell, reinvest or share transfer of a security dated on or
+  before a spin-off or merger of that security (enter it before you
+  record the action, or reverse the spin-off, enter it, then record the
+  spin-off again);
+- any such transaction of the source of a merger dated after the
+  merger: the source has no shares after it, so enter the transaction
+  for the target;
+- in an average-cost account, for a security with a merger or spin-off,
+  a transaction dated on or before a split of the security, or on or
+  before the merger or spin-off that gave the account its shares of the
+  security. tmoney keeps such a position in steps, and the position
+  already has the split or the shares that came after the transaction.
 
 ```bash
 # Apply a corporate spin-off (parent distributes a new child security)

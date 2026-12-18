@@ -96,6 +96,14 @@ func (s *Service) transferShares(
 		return nil, err
 	}
 
+	// A sending leg that a recorded merger or spin-off cannot be given to is
+	// refused before its lots and position are read: those of a merged source
+	// are closed, and their error would not say why (HIGH-50).
+	// validateTransaction checks each leg again before anything is written.
+	if err := s.refuseRowBlocked(TransactionTypeTransferShares, sourceAccountID, securityID, date, true); err != nil {
+		return nil, err
+	}
+
 	// The heals commit on their own, so they run after the account checks: a
 	// refused transfer writes nothing.
 	if err := s.healInOwnTx(sourceAccountID, securityID); err != nil {
@@ -299,15 +307,13 @@ func (s *Service) transferShares(
 			// The replay of a source that does not track lots takes the shares
 			// out in the units of the transfer's date, so the lot that the
 			// transfer opened gets each split dated on or after it. An edit
-			// keeps the units of the lot it replaces. A source that no replay
-			// rebuilds (a merger or spin-off) took the shares out of its stored
-			// position, which is in the units of today, so the lot is in those
-			// units already. A lot source cannot send shares on or before a
-			// split (refuseLotSaleBeforeAction), so its lots get none.
-			if srcAcct.TrackLots || srcReplayed {
-				if err := b.carrySplits(replaced, replacedLot, dstTxn); err != nil {
-					return err
-				}
+			// keeps the units of the lot it replaces. A lot source cannot send
+			// shares on or before a split (refuseLotSaleBeforeAction), and an
+			// average-cost source that no replay rebuilds (a merger or
+			// spin-off) cannot either (refuseRowBlockedByAction), so their lots
+			// get none.
+			if err := b.carrySplits(replaced, replacedLot, dstTxn); err != nil {
+				return err
 			}
 
 			// An average-cost position depends on the order of the rows, and a

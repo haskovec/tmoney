@@ -323,3 +323,38 @@ func TestInvestmentCmd_HelpListsSpinOff(t *testing.T) {
 		t.Errorf("expected `investment --help` to list `spin-off`; got:\n%s", stdout.String())
 	}
 }
+
+// A buy dated on or before a recorded spin-off is refused, because tmoney
+// cannot give it the spin-off (HIGH-50). It used to keep its full cost and
+// get no shares of the new security.
+func TestInvestmentBuy_BeforeARecordedSpinOff_Refused(t *testing.T) {
+	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
+	spinDate := types.Today().AddDays(1).String()
+	if err := cli.ExecuteWith([]string{
+		"investment", "spin-off",
+		"--file", dbPath,
+		"--parent", "AAPL",
+		"--spinoff", "GOOG",
+		"--share-ratio", "0.5",
+		"--parent-allocation", "80",
+		"--spin-off-price", "25",
+		"--date", spinDate,
+	}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("investment spin-off error = %v", err)
+	}
+
+	today := types.Today().String()
+	err := cli.ExecuteWith([]string{
+		"investment", "buy",
+		"--file", dbPath,
+		"--account", "Brokerage",
+		"--ticker", "AAPL",
+		"--shares", "10",
+		"--amount", "1500",
+		"--date", today,
+	}, &bytes.Buffer{}, &bytes.Buffer{})
+	want := "cannot record a buy dated " + today + ": the spin-off on " + spinDate
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want a refusal that starts %q", err, want)
+	}
+}

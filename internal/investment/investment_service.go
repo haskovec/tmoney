@@ -140,8 +140,14 @@ func (s *Service) getInvestmentAccount(accountID types.ID) (*account.Account, er
 }
 
 // validateTransaction validates an investment transaction and returns any validation errors.
+// A new row that moves shares is also refused when a corporate action that is
+// already recorded cannot be given to it (refuseRowBlockedByAction). Every new
+// share row, and the row that an edit writes, comes through here.
 func (s *Service) validateTransaction(txn *Transaction) error {
-	return validateInvestmentTransaction(s.accountRepo, txn)
+	if err := validateInvestmentTransaction(s.accountRepo, txn); err != nil {
+		return err
+	}
+	return s.refuseRowBlockedByAction(txn)
 }
 
 // SetClearedStatus marks an investment transaction cleared or pending. It is the

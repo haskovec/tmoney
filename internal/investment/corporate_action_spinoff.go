@@ -41,9 +41,9 @@ import (
 // after the date that took shares from a lot open on the date, a row after
 // the date that changed a position held on the date, a corporate action of
 // the parent after the date or of the new security on or after it, and a row
-// of the new security after the date that removed shares from a position
-// that gets its shares, or that added shares to one that it sells a fraction
-// of a share from.
+// of the new security on or after the date that removed shares from a
+// position that gets its shares, or after the date that added shares to one
+// that it sells a fraction of a share from.
 //
 // The price that it gives the new security on the date takes the place of a
 // price from a trade, but not of a manual, an import or an API price.
@@ -245,7 +245,7 @@ func (s *CorporateActionService) writeSpinOffPrice(spinOffSecurityID types.ID, s
 // its first shares after the date is left alone. It refuses an account whose
 // position is not the one it held on the date, because it has a row of the
 // parent dated after the date that added or removed shares, and an account
-// that removed shares of the spin-off security after the date. When the
+// that removed shares of the spin-off security on or after the date. When the
 // spin-off sells a fraction of a share from the account's position of the
 // spin-off security, it also refuses a row of that security after the date
 // that added shares. It writes nothing.
@@ -270,7 +270,7 @@ func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecur
 		if !held.IsPositive() {
 			continue // held nothing on the date
 		}
-		if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, id, parentSecurityID, (*Transaction).movesShares,
+		if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, false, id, parentSecurityID, (*Transaction).movesShares,
 			"changed the shares of a position that the spin-off applies to as it was on its date"); err != nil {
 			return nil, err
 		}
@@ -291,7 +291,7 @@ func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecur
 		// that added shares changed the average cost of the sale.
 		plan := planSpinOff([]spinOffHolding{{Shares: pos.Shares, CostPerShare: pos.AverageCostPerShare}}, parentAllocPct, shareRatio)
 		if plan.Fraction.IsPositive() {
-			if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, id, spinOffSecurityID, (*Transaction).movesShares,
+			if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, false, id, spinOffSecurityID, (*Transaction).movesShares,
 				"changed the average cost at which the spin-off sells a fraction of a share for cash on its date"); err != nil {
 				return nil, err
 			}
