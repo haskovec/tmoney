@@ -291,6 +291,24 @@ func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
 	return nil
 }
 
+// replayKept is replayToPosition for a caller that wrote a change in place of
+// the steps on the stored position because replayGate accepted the position
+// before the write. A gate that refuses it after the write would leave the
+// change out of the stored position, so the change is refused: the caller's
+// transaction rolls it back. No change is known to do that: a row or a split
+// that would change what a merger or a spin-off applied to is refused before
+// any write.
+func (s *Service) replayKept(acct *account.Account, securityID types.ID) error {
+	ok, err := s.replayToPosition(acct, securityID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("cannot replay the position of account %q after the change: its rows no longer agree with a merger or spin-off of the security", acct.Name)
+	}
+	return nil
+}
+
 // replayToPosition replays the account's ledger for the security and stores
 // the position it gives. It reports false and writes nothing when replayGate
 // does: the caller then keeps the stored position. A replay that reaches a row

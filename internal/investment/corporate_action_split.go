@@ -24,7 +24,10 @@ import (
 //
 // A row dated after the split is in the units after it. A split dated before
 // such a row (a back-dated split) is refused when the row took shares from a
-// lot that the split changes (SplitBeforeLaterRowError). In an account that
+// lot that the split changes (SplitBeforeLaterRowError), and a split dated
+// before a recorded merger or spin-off of the security is refused because it
+// would change the shares that the action applied to
+// (refuseSplitBeforeAction). In an account that
 // does not track lots, the ledger replay with the split gives the position
 // (the heal gives the same), and a share transfer after the split date sent
 // its shares at the new average: the basis on its legs, and in the account
@@ -63,6 +66,9 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 			pairs = append(pairs, [2]types.ID{id, securityID})
 		}
 		return b.ledger().keepSentBases(pairs, func() error {
+			if err := b.refuseSplitBeforeAction(actionType, securityID, splitDate, false); err != nil {
+				return err
+			}
 			if err := b.refuseSplitBeforeLotRow(securityID, splitDate); err != nil {
 				return err
 			}
@@ -179,9 +185,11 @@ func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotReposito
 // A position that a replay can rebuild (replayGate) is replayed after write,
 // with the splits that are recorded then: the result that the heal gives. A
 // row after the split date is in the units after it, so a sell there removes
-// the shares at the average after the split (HIGH-16). Whether a replay can
-// rebuild a position does not depend on its splits, so it is the same before
-// and after write.
+// the shares at the average after the split (HIGH-16). A split dated before a
+// merger or a spin-off of the security is refused (refuseSplitBeforeAction),
+// so the shares held on the date of each such action, and with them whether a
+// replay can rebuild the position, are the same before and after write
+// (replayKept).
 //
 // A position that no replay can rebuild has the shares held on the date
 // scaled before write (scaleUnreplayablePosition).
@@ -216,7 +224,7 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 		return err
 	}
 	for _, acct := range replayed {
-		if _, err := led.replayToPosition(acct, securityID); err != nil {
+		if err := led.replayKept(acct, securityID); err != nil {
 			return fmt.Errorf("failed to adjust the position of account %q: %w", acct.Name, err)
 		}
 	}

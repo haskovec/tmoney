@@ -273,8 +273,7 @@ func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) er
 		return fmt.Errorf("failed to create %s transaction: %w", txn.Type, err)
 	}
 	if replayed {
-		_, err := s.replayToPosition(acct, securityID)
-		return err
+		return s.replayKept(acct, securityID)
 	}
 
 	if err := held.RemoveShares(shares); err != nil {

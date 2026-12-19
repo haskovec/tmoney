@@ -19,7 +19,8 @@ import (
 // create path is what keeps an edited transaction indistinguishable from one
 // entered correctly the first time. The re-created row keeps the old row's
 // status (carryStatus), and its place among the rows of its kind on its date
-// when the date is unchanged (editPlace). An average-cost position is replayed
+// when the date, and the account and security of its shares, are unchanged
+// (editPlace). An average-cost position is replayed
 // from the ledger, not reversed in steps, so an edit that a later sell cannot
 // support is refused and the original is left intact.
 
@@ -110,7 +111,7 @@ func (s *EditService) replaceRow(
 			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 				return err
 			}
-			if newTxn, err = create(b, editPlace(old, date)); err != nil {
+			if newTxn, err = create(b, editPlace(old, date, accountID, securityID)); err != nil {
 				return err
 			}
 			if err := b.carrySplits(old, oldLot, newTxn); err != nil {
@@ -316,7 +317,11 @@ func (s *EditService) UpdateTransferShares(
 		return nil, err
 	}
 
-	placedAt := editPlace(srcOld, date)
+	placedAt := editPlace(srcOld, date, sourceAccountID, securityID)
+	if dstOld.AccountID != destAccountID {
+		// The receiving leg is new to its account (editPlace).
+		placedAt = types.Now()
+	}
 
 	// Reverse both legs, delete both old rows, and create the new pair in one
 	// transaction — the edit fully lands or the original pair is left intact.
@@ -371,11 +376,23 @@ func (s *EditService) UpdateTransferShares(
 // rows of its kind already on its new date. The ledger order puts additions
 // before removals, so neither place can put a buy after a same-day sell
 // (HIGH-14).
-func editPlace(old *Transaction, date types.Date) types.Timestamp {
-	if date.Time().Equal(old.Date.Time()) {
-		return old.CreatedAt
+//
+// accountID and securityID are the account of the new row and the security
+// whose shares it moves (NilID for a row that moves none). A row that moves
+// shares keeps the old place only when the old row moved shares of the same
+// security in the same account. Otherwise the row is new to that ledger, and
+// its CreatedAt is also when it got there: a replay reads a CreatedAt before
+// a merger or a spin-off as a row that was there when the action ran
+// (actionsMatchLedger), so a dividend dated after a spin-off and edited into
+// a sale must not keep the place of the dividend.
+func editPlace(old *Transaction, date types.Date, accountID, securityID types.ID) types.Timestamp {
+	if !date.Time().Equal(old.Date.Time()) {
+		return types.Now()
 	}
-	return types.Now()
+	if securityID != types.NilID && (!old.movesShares() || old.AccountID != accountID || old.SecurityID.ID != securityID) {
+		return types.Now()
+	}
+	return old.CreatedAt
 }
 
 // carryStatus gives row, which an edit wrote in place of old, the status that

@@ -371,10 +371,10 @@ func TestEditToBeforeRecordedSpinOff_Refused(t *testing.T) {
 	}
 }
 
-// An edit that keeps its row's date keeps the row's CreatedAt (editPlace).
-// When the row was entered before the action was recorded, the edit's new row
-// is still a new row: the action ran before it and did not change it, so only
-// the date decides. A buy of another security, entered on April 1 before the
+// An edit that keeps its row's date can keep the row's CreatedAt (editPlace),
+// which can be before the action was recorded. The edit's new row is still a
+// new row: the action ran before it and did not change it, so only the date
+// decides. A buy of another security, entered on April 1 before the
 // action was recorded, edited into a row of the parent or of the new security
 // on April 1, is accepted, and an edit into a row of a merged source says
 // that the source has no shares after the merger.

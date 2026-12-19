@@ -318,11 +318,26 @@ func (s *Service) transferShares(
 			// An average-cost position depends on the order of the rows, and a
 			// back-dated transfer lands before later ones: replay each average-cost
 			// side. Steps on the stored position would also work in the wrong
-			// share units across a split dated after the transfer.
-			return b.resyncAverageCostPositions(
-				[2]types.ID{sourceAccountID, securityID},
-				[2]types.ID{destAccountID, securityID},
-			)
+			// share units across a split dated after the transfer. A side that
+			// took no step must still be replayed (replayKept).
+			for _, side := range []struct {
+				acct     *account.Account
+				replayed bool
+			}{{srcAcct, srcReplayed}, {dstAcct, dstReplayed}} {
+				if side.acct.TrackLots {
+					continue
+				}
+				if side.replayed {
+					if err := b.replayKept(side.acct, securityID); err != nil {
+						return err
+					}
+					continue
+				}
+				if _, err := b.replayToPosition(side.acct, securityID); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 	}); err != nil {
 		return nil, err

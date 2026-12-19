@@ -21,7 +21,9 @@ import (
 // and prices) and removes its audit row. Refuses to run if any investment
 // transaction on the affected security(ies) has a date on or after the
 // action date; the returned *DownstreamEventsError names the earliest
-// blocking transaction so the caller can show a precise message.
+// blocking transaction so the caller can show a precise message. A split
+// also refuses when a merger or a spin-off of its security dated after it is
+// recorded (refuseSplitBeforeAction).
 //
 // In v1, only stock-split and reverse-split actions are reversible.
 // Merger and spin-off reversals create new transactions, lots, and
@@ -37,6 +39,9 @@ func (s *CorporateActionService) DeleteAction(actionID types.ID) error {
 	switch ca.ActionType {
 	case ActionTypeSplit, ActionTypeReverseSplit:
 		if err := s.checkNoDownstreamEvents(ca); err != nil {
+			return err
+		}
+		if err := s.refuseSplitBeforeAction(ca.ActionType, ca.SecurityID, ca.ActionDate, true); err != nil {
 			return err
 		}
 		// The inverse lot/position/price adjustments plus the audit-row delete

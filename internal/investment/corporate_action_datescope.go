@@ -115,6 +115,49 @@ func (s *CorporateActionService) refuseActionBeforeLaterAction(actionType Action
 	return nil
 }
 
+// refuseSplitBeforeAction refuses a split of securityID dated splitDate, or
+// its reversal when reverse is true, when a merger or a spin-off of the
+// security dated after it is already recorded. That action applied to the
+// shares held on its date: it gave the shares of its target or its new
+// security for them, and the split would change those shares after it ran.
+// This is refuseActionBeforeLaterAction in the other order. An action on the
+// split date ran before the split, or after its reversal, so it does not
+// refuse it.
+func (s *CorporateActionService) refuseSplitBeforeAction(actionType ActionType, securityID types.ID, splitDate types.Date, reverse bool) error {
+	actions, err := s.caRepo.ListBySecurity(securityID)
+	if err != nil {
+		return fmt.Errorf("failed to list corporate actions: %w", err)
+	}
+	// ListBySecurity orders by date, so the first match is the earliest.
+	for _, ca := range actions {
+		if ca.SecurityID != securityID || !ca.ActionDate.Time().After(splitDate.Time()) {
+			continue
+		}
+		if ca.ActionType != ActionTypeMerger && ca.ActionType != ActionTypeSpinOff {
+			continue
+		}
+		if !reverse {
+			return s.laterActionError(actionType, splitDate, ca,
+				"is already recorded, and applies to the shares held on its date, which the "+actionLabel(actionType)+" changes")
+		}
+		event := actionLabel(ca.ActionType) + " of " + s.ticker(securityID)
+		remedy := fmt.Sprintf("reverse the %s first, then the %s, then record the %s again", event, actionLabel(actionType), event)
+		if ca.ActionType == ActionTypeMerger {
+			remedy = "tmoney cannot reverse a merger, so the " + actionLabel(actionType) + " stays"
+		}
+		return &ActionBeforeLaterEventError{
+			ActionType: actionType,
+			ActionDate: splitDate,
+			Reverse:    true,
+			Event:      event,
+			EventDate:  ca.ActionDate,
+			Reason:     "is already recorded, and applied to the shares held on its date, which the " + actionLabel(actionType) + " changed",
+			Remedy:     remedy,
+		}
+	}
+	return nil
+}
+
 // laterActionError is the refusal of a merger or a spin-off dated before the
 // corporate action later. The remedy names later by its type and the ticker of
 // its subject, because it can be of the same type as the action refused.

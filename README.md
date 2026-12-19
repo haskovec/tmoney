@@ -497,7 +497,9 @@ the parent lots' cost basis, and deletes the seeded child price. If the
 spun-off shares have already been sold (other than by the spin-off's own
 cash-in-lieu sale), or the parent traded on/after the action date, the
 reversal **refuses** and names the blocking transaction; nothing is
-cascade-deleted. Mergers are not yet reversible.
+cascade-deleted. A split dated before a recorded spin-off or merger of its
+security refuses too, because the action applied to the shares that the
+split gave: reverse the spin-off first. Mergers are not yet reversible.
 
 #### Prices
 
@@ -1436,7 +1438,13 @@ of shares, when a later sale took shares from a lot that the split changes,
 or when an account that does not track lots, whose transactions do not
 agree with a merger or spin-off of the security, held shares on the split
 date and removed shares after it: delete that row, record the split, then
-enter the row again. Date defaults to today.
+enter the row again. A split dated before a recorded merger or spin-off of
+the security is refused too: the action gave shares of its target or new
+security for the shares held on its date, and the split would change those
+shares. Reverse the spin-off, record the split, then record the spin-off
+again; tmoney cannot reverse a merger, so date the split after it. A split
+on the date of the action is allowed: it applies after the action. Date
+defaults to today.
 
 ```bash
 # Repair a single lot that an existing split missed (e.g. a buy entered

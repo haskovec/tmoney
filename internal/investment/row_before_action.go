@@ -40,8 +40,8 @@ import (
 //
 // Only the date decides (onOrAfter), not appliesToRow: the action ran before
 // the row was written, so it did not change the row. An edit that keeps its
-// row's date keeps the old row's CreatedAt (editPlace), which can be before
-// the action was recorded.
+// row's date, account and security keeps the old row's CreatedAt (editPlace),
+// which can be before the action was recorded.
 
 // refuseRowBlockedByAction refuses a new row that moves shares when a
 // corporate action that is already recorded cannot be given to it. It reads
