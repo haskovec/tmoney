@@ -194,6 +194,31 @@ func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
 	return r.queryTransactionsWithArgs(query, accountID.String())
 }
 
+// ListByIDs retrieves the transactions with the given IDs, in one query. An ID
+// that names no row gives no row, and an ID given twice gives its row once;
+// the order of the result is not defined. Reconcile reads the rows that the
+// user checked with it, on each check mark.
+func (r *Repository) ListByIDs(ids []types.ID) ([]*Transaction, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id.String()
+	}
+	query := fmt.Sprintf(`
+		SELECT id, account_id, date, amount, payee_id, category_id,
+			memo, check_number, status, transfer_id, transfer_account_id,
+			bank_reference_id, created_at, updated_at
+		FROM transactions
+		WHERE CAST(id AS VARCHAR) IN (%s)
+	`, strings.Join(placeholders, ", "))
+
+	return r.queryTransactionsWithArgs(query, args...)
+}
+
 // ListByTransferID retrieves all transactions sharing a transfer_id.
 // Used to find both sides of a transfer pair.
 func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, error) {

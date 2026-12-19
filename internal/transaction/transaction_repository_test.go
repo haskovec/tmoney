@@ -92,3 +92,43 @@ func TestRepository_UpdateStatus(t *testing.T) {
 		}
 	})
 }
+
+// TestRepository_ListByIDs reads several rows in one query. An ID that names
+// no row gives no row, an ID given twice gives its row once, and no ID gives
+// no row and no error.
+func TestRepository_ListByIDs(t *testing.T) {
+	database := createTestDB(t)
+	accountRepo := account.NewRepository(database)
+	txnRepo := NewRepository(database)
+
+	date := types.NewDate(2024, 1, 10)
+	acct := account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.ZeroMoney, date)
+	if err := accountRepo.Create(acct); err != nil {
+		t.Fatalf("Create account error = %v", err)
+	}
+	var ids []types.ID
+	for _, amount := range []string{"-10.00", "-20.00", "30.00"} {
+		txn := NewTransaction(acct.ID, date, types.MustNewMoney(amount))
+		if err := txnRepo.Create(txn); err != nil {
+			t.Fatalf("Create transaction error = %v", err)
+		}
+		ids = append(ids, txn.ID)
+	}
+
+	got, err := txnRepo.ListByIDs([]types.ID{ids[2], types.NewID(), ids[0], ids[2]})
+	if err != nil {
+		t.Fatalf("ListByIDs() error = %v", err)
+	}
+	gotIDs := make(map[types.ID]int)
+	for _, txn := range got {
+		gotIDs[txn.ID]++
+	}
+	if len(got) != 2 || gotIDs[ids[0]] != 1 || gotIDs[ids[2]] != 1 {
+		t.Errorf("ListByIDs() = %v rows %v, want rows %s and %s once each", len(got), gotIDs, ids[0], ids[2])
+	}
+
+	none, err := txnRepo.ListByIDs(nil)
+	if err != nil || len(none) != 0 {
+		t.Errorf("ListByIDs(nil) = %v, %v; want no rows and no error", none, err)
+	}
+}

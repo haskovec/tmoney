@@ -43,3 +43,30 @@ type InvestmentAccountError struct {
 func (e *InvestmentAccountError) Error() string {
 	return fmt.Sprintf("account %s is an investment account; reconcile applies to the register ledger only", e.AccountID)
 }
+
+// RowInOtherAccountError is returned when a row given to CalculateClearedTotal
+// or FinishReconciliation is not in the account that the session reconciles.
+// The total would count a row that the statement does not hold, and the finish
+// would mark a row of another account reconciled, which freezes it there.
+type RowInOtherAccountError struct {
+	TxnID     string
+	AccountID string
+}
+
+func (e *RowInOtherAccountError) Error() string {
+	return fmt.Sprintf("transaction %s is not in account %s; reconcile marks only the rows of the account it reconciles", e.TxnID, e.AccountID)
+}
+
+// RowAfterStatementError is returned when a row given to CalculateClearedTotal
+// or FinishReconciliation is dated after the session's statement date. The
+// statement ends on that date, so it cannot hold the row; the session does
+// not offer it as a candidate either.
+type RowAfterStatementError struct {
+	TxnID         string
+	Date          types.Date
+	StatementDate types.Date
+}
+
+func (e *RowAfterStatementError) Error() string {
+	return fmt.Sprintf("transaction %s is dated %s, after the statement date %s; the statement cannot hold it", e.TxnID, e.Date.String(), e.StatementDate.String())
+}

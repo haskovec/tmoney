@@ -2,10 +2,10 @@ package reconciliation
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/wiring"
@@ -95,14 +95,8 @@ func (s *Service) StartReconciliation(accountID types.ID, statementDate types.Da
 		return nil, err
 	}
 
-	// Reconcile reads only the register ledger.
-	if acct.Type.IsInvestmentType() {
-		return nil, &InvestmentAccountError{AccountID: accountID.String()}
-	}
-
-	// Cannot reconcile a closed account
-	if !acct.Active {
-		return nil, &account.AccountClosedError{ID: accountID.String()}
+	if err := checkReconcilable(acct); err != nil {
+		return nil, err
 	}
 
 	// Statement date must not be in the future
@@ -186,103 +180,170 @@ func (s *Service) GetCandidateTransactions(accountID types.ID, statementDate typ
 	return transactions, nil
 }
 
-// CalculateClearedTotal computes the cleared total for reconciliation:
-// opening_balance + sum(reconciled transactions) + sum(checked transactions).
-// The checkedIDs are transaction IDs currently checked by the user.
-func (s *Service) CalculateClearedTotal(accountID types.ID, checkedIDs []types.ID) (types.Money, error) {
-	// Get opening balance
-	var openingBalance types.Money
-	err := s.q().QueryRow(
-		`SELECT opening_balance FROM accounts WHERE CAST(id AS VARCHAR) = ?`,
-		accountID.String(),
-	).Scan(&openingBalance)
+// checkReconcilable refuses an account that reconcile cannot change. Start
+// and finish run it, so a session that a start accepted cannot finish on an
+// account that was closed (or changed type) while it was open.
+func checkReconcilable(acct *account.Account) error {
+	// Reconcile reads only the register ledger.
+	if acct.Type.IsInvestmentType() {
+		return &InvestmentAccountError{AccountID: acct.ID.String()}
+	}
+	// A closed account is frozen: a finish would change the status of its rows.
+	if !acct.Active {
+		return &account.AccountClosedError{ID: acct.ID.String()}
+	}
+	return nil
+}
+
+// checkedRows reads the rows that the user checked and refuses one that the
+// session cannot reconcile. It returns each row that a finish marks
+// reconciled, once, in the order of the list. The rules, for each row in
+// the order of the list, are:
+//
+//   - a row that is not on file: dberrors.NotFoundError;
+//   - a row of another account: RowInOtherAccountError;
+//   - a row that is already reconciled: skipped (the reconciled sum counts it);
+//   - a void row: transaction.IsVoidError;
+//   - a row dated after the statement date: RowAfterStatementError.
+//
+// These are the rules of GetCandidateTransactions, so every row that the
+// session offers passes, and no other row does. A row given twice counts once.
+func (s *Service) checkedRows(accountID types.ID, session *Session, ids []types.ID) ([]*transaction.Transaction, error) {
+	// One read for the whole list: the TUI sums the checked rows again on each
+	// check mark.
+	found, err := s.txnRepo.ListByIDs(ids)
 	if err != nil {
-		return types.ZeroMoney, fmt.Errorf("failed to get opening balance: %w", err)
+		return nil, err
+	}
+	byID := make(map[types.ID]*transaction.Transaction, len(found))
+	for _, txn := range found {
+		byID[txn.ID] = txn
 	}
 
-	// Get sum of reconciled transactions
+	var rows []*transaction.Transaction
+	seen := make(map[types.ID]bool, len(ids))
+	for _, id := range ids {
+		txn, ok := byID[id]
+		if !ok {
+			return nil, &dberrors.NotFoundError{Entity: "transaction", ID: id.String()}
+		}
+		if txn.AccountID != accountID {
+			return nil, &RowInOtherAccountError{TxnID: id.String(), AccountID: accountID.String()}
+		}
+		if txn.IsReconciled() {
+			continue
+		}
+		if txn.IsVoid() {
+			return nil, &transaction.IsVoidError{ID: id.String()}
+		}
+		if txn.Date.After(session.StatementDate) {
+			return nil, &RowAfterStatementError{TxnID: id.String(), Date: txn.Date, StatementDate: session.StatementDate}
+		}
+		if seen[txn.ID] {
+			continue
+		}
+		seen[txn.ID] = true
+		rows = append(rows, txn)
+	}
+	return rows, nil
+}
+
+// clearedTotal is opening_balance + sum(reconciled rows) + sum(rows), where
+// rows are the checked rows that checkedRows returned.
+func (s *Service) clearedTotal(acct *account.Account, rows []*transaction.Transaction) (types.Money, error) {
 	var reconciledSum types.Money
-	err = s.q().QueryRow(
+	err := s.q().QueryRow(
 		`SELECT COALESCE(SUM(amount), 0) FROM transactions
 		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'reconciled'`,
-		accountID.String(),
+		acct.ID.String(),
 	).Scan(&reconciledSum)
 	if err != nil {
 		return types.ZeroMoney, fmt.Errorf("failed to sum reconciled transactions: %w", err)
 	}
 
-	// Get sum of checked transactions (exclude already-reconciled to avoid double-counting)
-	checkedSum := types.ZeroMoney
+	total := acct.OpeningBalance.Add(reconciledSum)
+	for _, txn := range rows {
+		total = total.Add(txn.Amount)
+	}
+	return total, nil
+}
+
+// CalculateClearedTotal computes the cleared total for reconciliation:
+// opening_balance + sum(reconciled transactions) + sum(checked transactions).
+// The checkedIDs are transaction IDs currently checked by the user. A checked
+// row must be one that the account's active session can reconcile (see
+// checkedRows), so checked rows need an active session (NoActiveError). With
+// no checked row, no session is needed. A closed account still gives a total:
+// this is a read.
+func (s *Service) CalculateClearedTotal(accountID types.ID, checkedIDs []types.ID) (types.Money, error) {
+	acct, err := s.accountRepo.GetByID(accountID)
+	if err != nil {
+		return types.ZeroMoney, err
+	}
+
+	var rows []*transaction.Transaction
 	if len(checkedIDs) > 0 {
-		placeholders := make([]string, len(checkedIDs))
-		args := make([]any, len(checkedIDs))
-		for i, id := range checkedIDs {
-			placeholders[i] = "?"
-			args[i] = id.String()
-		}
-
-		query := fmt.Sprintf(
-			`SELECT COALESCE(SUM(amount), 0) FROM transactions
-			 WHERE CAST(id AS VARCHAR) IN (%s) AND status != 'reconciled'`,
-			strings.Join(placeholders, ", "),
-		)
-
-		err = s.q().QueryRow(query, args...).Scan(&checkedSum)
+		session, err := s.reconRepo.GetActiveByAccountID(accountID)
 		if err != nil {
-			return types.ZeroMoney, fmt.Errorf("failed to sum checked transactions: %w", err)
+			return types.ZeroMoney, fmt.Errorf("failed to get active session: %w", err)
+		}
+		if session == nil {
+			return types.ZeroMoney, &NoActiveError{AccountID: accountID.String()}
+		}
+		rows, err = s.checkedRows(accountID, session, checkedIDs)
+		if err != nil {
+			return types.ZeroMoney, err
 		}
 	}
 
-	// cleared total = opening_balance + reconciled + checked
-	total := openingBalance.Add(reconciledSum).Add(checkedSum)
-	return total, nil
+	return s.clearedTotal(acct, rows)
 }
 
 // FinishReconciliation completes the active reconciliation session for an account.
 // All specified transaction IDs are marked as reconciled.
 // The difference must be $0.00 unless force is true.
+//
+// It refuses a closed account and an investment account (checkReconcilable),
+// and a checked row that the session cannot reconcile (checkedRows): a row
+// of another account, a void row, a row after the statement date or a row
+// not on file. A refusal writes nothing.
 func (s *Service) FinishReconciliation(accountID types.ID, transactionIDs []types.ID, force bool) error {
-	// Get active session
-	session, err := s.reconRepo.GetActiveByAccountID(accountID)
-	if err != nil {
-		return fmt.Errorf("failed to get active session: %w", err)
-	}
-	if session == nil {
-		return &NoActiveError{AccountID: accountID.String()}
-	}
-
-	// Calculate cleared total with the checked transactions
-	clearedTotal, err := s.CalculateClearedTotal(accountID, transactionIDs)
-	if err != nil {
-		return err
-	}
-
-	// Check difference
-	difference := session.StatementBalance.Sub(clearedTotal)
-	if !difference.IsZero() && !force {
-		return &DifferenceError{Difference: difference}
-	}
-
-	// Mark all checked transactions reconciled and complete the session in one
-	// transaction — a mid-loop failure cannot leave some transactions
-	// reconciled with the session still open.
+	// The reads, the checks and the writes run in one transaction, so the rows
+	// that are marked are the rows that were checked, and the session that is
+	// completed is the session whose balance was compared. A mid-loop failure
+	// cannot leave some transactions reconciled with the session still open.
 	return s.runInTx(func(b *Service) error {
-		for _, txnID := range transactionIDs {
-			txn, err := b.txnRepo.GetByID(txnID)
-			if err != nil {
-				return fmt.Errorf("failed to get transaction %s: %w", txnID.String(), err)
-			}
+		session, err := b.reconRepo.GetActiveByAccountID(accountID)
+		if err != nil {
+			return fmt.Errorf("failed to get active session: %w", err)
+		}
+		if session == nil {
+			return &NoActiveError{AccountID: accountID.String()}
+		}
 
-			// Skip if already reconciled
-			if txn.IsReconciled() {
-				continue
-			}
+		acct, err := b.accountRepo.GetByID(accountID)
+		if err != nil {
+			return err
+		}
+		if err := checkReconcilable(acct); err != nil {
+			return err
+		}
 
-			// Cannot reconcile void transactions
-			if txn.IsVoid() {
-				return &transaction.IsVoidError{ID: txnID.String()}
-			}
+		rows, err := b.checkedRows(accountID, session, transactionIDs)
+		if err != nil {
+			return err
+		}
 
+		clearedTotal, err := b.clearedTotal(acct, rows)
+		if err != nil {
+			return err
+		}
+		difference := session.StatementBalance.Sub(clearedTotal)
+		if !difference.IsZero() && !force {
+			return &DifferenceError{Difference: difference}
+		}
+
+		for _, txn := range rows {
 			// Status-only change: use the narrow in-place UpdateStatus so DuckDB
 			// does not rewrite the row. The full-row Update turns into an internal
 			// DELETE+INSERT (an indexed/FK column is in the SET) which aborts if any
@@ -290,8 +351,8 @@ func (s *Service) FinishReconciliation(accountID types.ID, transactionIDs []type
 			// storage bug that broke reconcile-finish on a transfer whose transfer_id
 			// index entry could not be deleted. See transaction.Repository.UpdateStatus
 			// and migration 030.
-			if err := b.txnRepo.UpdateStatus(txnID, transaction.StatusReconciled); err != nil {
-				return fmt.Errorf("failed to reconcile transaction %s: %w", txnID.String(), err)
+			if err := b.txnRepo.UpdateStatus(txn.ID, transaction.StatusReconciled); err != nil {
+				return fmt.Errorf("failed to reconcile transaction %s: %w", txn.ID.String(), err)
 			}
 		}
 
