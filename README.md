@@ -909,7 +909,8 @@ balance **negated**: servicer statements print a positive amount owed,
 but liability balances are stored negative — a card statement showing
 $850.00 owed is entered as `--statement-balance -850.00`. `reconcile mark` marks transactions against the active session
 and reports the running difference between the cleared total and the
-statement balance. `reconcile finish` marks every candidate
+statement balance. It refuses a transaction of another account, a void
+one, or one dated after the statement date. `reconcile finish` marks every candidate
 transaction reconciled and closes the session — it refuses to finish
 if the cleared total still differs from the statement balance, unless
 `--force` is supplied. `reconcile status` shows the last completed

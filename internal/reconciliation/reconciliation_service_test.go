@@ -241,6 +241,10 @@ func TestService_CalculateClearedTotal(t *testing.T) {
 		if err := txnSvc.Create(txn); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
+		// A checked row needs a session (TestCalculateClearedTotal_CheckedRowsNeedASession).
+		if _, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("850.00")); err != nil {
+			t.Fatalf("StartReconciliation() error = %v", err)
+		}
 
 		total, err := svc.CalculateClearedTotal(acct.ID, []types.ID{txn.ID})
 		if err != nil {

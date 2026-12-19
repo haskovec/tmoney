@@ -231,6 +231,7 @@ Last Reconciled:     2024-01-31
 1. Statement date is required and must not be in the future
 2. Statement balance is required
 3. Only one active reconciliation session per account
-4. Cannot reconcile a closed account
+4. Cannot reconcile a closed account. A finish refuses an account that was closed after its session started; the session can still be cancelled
 5. Reconciliation can only complete when difference is $0.00 (unless `--force`)
 6. Transactions dated after statement date are not included
+7. The cleared total and the finish count and mark only the rows that the session offers. A checked row of another account, a void row, a row dated after the statement date, or a row that is not on file is refused, and nothing is written. A row that is already reconciled is skipped, and a row checked twice counts once. A checked row needs an active session
