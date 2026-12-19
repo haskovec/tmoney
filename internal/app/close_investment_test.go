@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -17,6 +18,7 @@ import (
 // investment ledger through the wiring NewServices does.
 type closeEnv struct {
 	svc   *Services
+	db    *db.DB
 	acct  *account.Account
 	secID types.ID
 }
@@ -28,7 +30,8 @@ func newCloseEnv(t *testing.T, trackLots bool) closeEnv {
 
 func newCloseEnvWithOpening(t *testing.T, trackLots bool, opening string) closeEnv {
 	t.Helper()
-	svc := NewServices(createTestDB(t))
+	database := createTestDB(t)
+	svc := NewServices(database)
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD",
 		types.MustNewMoney(opening), types.NewDate(2024, time.January, 1))
 	acct.TrackLots = trackLots
@@ -39,7 +42,7 @@ func newCloseEnvWithOpening(t *testing.T, trackLots bool, opening string) closeE
 	if err := svc.Security.Create(sec); err != nil {
 		t.Fatal(err)
 	}
-	return closeEnv{svc: svc, acct: acct, secID: sec.ID}
+	return closeEnv{svc: svc, db: database, acct: acct, secID: sec.ID}
 }
 
 func (e closeEnv) deposit(t *testing.T, amount string, date types.Date) {
@@ -196,13 +199,15 @@ func TestClose_Brokerage_OpeningBalance(t *testing.T) {
 	})
 }
 
-// Register rows can still land on an investment account (a manual add, an
-// import, a posted schedule). A close would freeze them, so they refuse it,
-// even when the investment ledger is empty.
+// A file saved before HIGH-23 can hold register rows on an investment
+// account (a manual add, an import or a posted schedule wrote them;
+// transaction.Service refuses such a row now, so the row is written through
+// the repository). A close would freeze them, so they refuse it, even when
+// the investment ledger is empty.
 func TestClose_Brokerage_RegisterRowsRefuse(t *testing.T) {
 	e := newCloseEnv(t, false)
 	row := transaction.NewTransaction(e.acct.ID, types.NewDate(2024, time.February, 1), types.MustNewMoney("-40.00"))
-	if err := e.svc.Transaction.Create(row); err != nil {
+	if err := transaction.NewRepository(e.db).Create(row); err != nil {
 		t.Fatal(err)
 	}
 

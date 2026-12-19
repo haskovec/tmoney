@@ -203,17 +203,19 @@ func (e *SelfTransferError) Error() string {
 	return fmt.Sprintf("transfer-line target account %s equals parent account; self-transfer is not allowed", e.AccountID)
 }
 
-// NotRegularAccountError is returned when CreateTransfer / UpdateTransfer is
-// invoked with an investment-type account on either leg. Linked cash
-// transfers that touch an investment account must go through
-// investment.Service (TransferCash / DepositFromAccount /
-// TransferCashBetweenInvestments) so the investment-side row is created as
-// an investment.Transaction.
+// NotRegularAccountError is returned when a register row (a row of the
+// transactions table) is written in an account that keeps its rows on the
+// investment ledger (account.Type.IsInvestmentType). The investment register
+// and every balance of such an account read investment_transactions only, so
+// the row would not show anywhere, and a type change of the account could no
+// longer empty its ledger. See CheckRegisterAccount.
 type NotRegularAccountError struct {
-	AccountID string
-	Type      string
+	AccountID   string
+	AccountName string
+	Type        string
 }
 
 func (e *NotRegularAccountError) Error() string {
-	return fmt.Sprintf("account %s is an investment-type account (%s); use investment.Service for linked cash transfers", e.AccountID, e.Type)
+	return fmt.Sprintf("the %q account is an investment account (%s): its rows go in the investment register, not in a register of the regular ledger",
+		e.AccountName, e.Type)
 }

@@ -709,7 +709,12 @@ Account types: `checking`, `savings`, `credit_card`, `investment`, `hsa`, `hsa_i
 
 The two ledgers: `investment` and `hsa_investment` accounts keep their rows in
 the investment ledger (buys, sells, dividends, cash deposits and withdrawals,
-no categories); every other type keeps its rows in the register. A type change
+no categories); every other type keeps its rows in the register. A register
+row cannot go in an investment account: `transaction add`, an import and a
+post of a schedule refuse it, and so does a schedule that is not a transfer
+(enter cash in the investment register, or with `investment deposit`). A file
+saved before this check can still hold such a row; `transaction list
+--account` shows it, and `transaction delete` removes it. A type change
 that crosses that line is guarded: `account edit --type` (and the Edit Account
 dialog) plan the change, show how many rows would move, and apply only after
 confirmation. Investment → regular moves cash-only rows and keeps their
@@ -882,6 +887,8 @@ tmoney scheduled skip <id>
 Frequencies: `daily`, `weekly`, `fortnightly`, `semimonthly`, `monthly`, `quarterly`, `yearly`. `--day` accepts `1-31` or `-1` for the last day of month. Use `--occurrences <n>` or `--end-date <YYYY-MM-DD>` for fixed-duration schedules; omit both for indefinite. `--lead-days` accepts `0`, `3`, or `7` and requires `--auto-post`.
 
 A schedule's next date cannot be before the opening date of an account that a post of it writes to: its own account, the other side of its transfer, or the target of a transfer line. A row cannot be dated before its account's opening date, so such an occurrence could never post. `scheduled add`, `scheduled edit`, and the TUI schedule dialogs and wizards refuse it. A schedule saved with such a date before this check can still be skipped past it (`scheduled skip`), and auto-post skips it with a reason.
+
+A post of a schedule writes its rows with the rules of a row that you enter: `scheduled post --date` refuses a date before the account's opening date, and `--amount 0` is refused, as no row can be $0. A row with no category gets its payee's default category, as in the post preview. A variable amount whose estimate is $0 has no estimate: `scheduled post` asks for `--amount`, and auto-post skips it. `scheduled add`, `scheduled edit` and the TUI schedule dialogs refuse a fixed amount of $0 (leave the amount empty for a variable amount) and a schedule that is not a transfer in an investment account; auto-post skips such a schedule saved before these checks, with a reason.
 
 ### Reconciliation
 

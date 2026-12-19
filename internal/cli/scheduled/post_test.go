@@ -155,8 +155,10 @@ func TestScheduledPost_WithCustomAmount(t *testing.T) {
 func TestScheduledPost_WithCustomDate(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 
+	// The account opens before the date of the post: a row cannot be dated
+	// before its account's opening date (TestScheduledPost_DateBeforeOpening).
 	acctRepo := account.NewRepository(database)
-	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.MustParseDate("2025-01-01"))
 	if err := acctRepo.Create(acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
@@ -192,6 +194,57 @@ func TestScheduledPost_WithCustomDate(t *testing.T) {
 	}
 	if got := txns[0].Date.String(); got != "2025-06-15" {
 		t.Errorf("expected posted date 2025-06-15, got %s", got)
+	}
+}
+
+// TestScheduledPost_DateBeforeOpening checks that `scheduled post --date`
+// refuses a date before the account's opening date and writes nothing: no
+// row, and the schedule keeps its next date. The post wrote the row through
+// the repository, past that rule (HIGH-23).
+func TestScheduledPost_DateBeforeOpening(t *testing.T) {
+	database, dbPath := dbtest.NewFile(t, "test.tdb")
+
+	acctRepo := account.NewRepository(database)
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.MustParseDate("2025-07-01"))
+	if err := acctRepo.Create(acct); err != nil {
+		t.Fatalf("failed to create test account: %v", err)
+	}
+
+	stRepo := scheduleddom.NewRepository(database)
+	next := types.MustParseDate("2025-08-01")
+	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, next, types.MustNewMoney("-100.00"))
+	if err := stRepo.Create(st); err != nil {
+		t.Fatalf("failed to create scheduled transaction: %v", err)
+	}
+	stID := st.ID.String()
+
+	database.Close()
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	err := cli.ExecuteWith([]string{"scheduled", "post", stID, "--date", "2025-06-15", "--file", dbPath}, stdout, stderr)
+	if err == nil || !strings.Contains(err.Error(), "opening date") {
+		t.Fatalf("cli.ExecuteWith(scheduled post --date before opening) error = %v, want an opening-date refusal", err)
+	}
+
+	database, err = db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("failed to reopen database: %v", err)
+	}
+	defer database.Close()
+
+	txns, err := transaction.NewRepository(database).ListByAccount(acct.ID)
+	if err != nil {
+		t.Fatalf("failed to list transactions: %v", err)
+	}
+	if len(txns) != 0 {
+		t.Errorf("refused post wrote %d transaction(s), want 0", len(txns))
+	}
+	stored, err := scheduleddom.NewRepository(database).GetByID(st.ID)
+	if err != nil {
+		t.Fatalf("failed to read schedule: %v", err)
+	}
+	if !stored.NextDate.Equal(next) {
+		t.Errorf("refused post moved the next date to %s, want %s", stored.NextDate, next)
 	}
 }
 
