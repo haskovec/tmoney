@@ -13,6 +13,7 @@ import (
 // transaction.TestChooseTransferDispatch_AllFourCombinations. It pins the same
 // truth table on the classifier's new home.
 func TestClassifyKind_AllFourCombinations(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		from account.Type
@@ -37,6 +38,7 @@ func TestClassifyKind_AllFourCombinations(t *testing.T) {
 // TestClassifyKind_HSAInvestmentTreatedAsInvestment pins that the invested HSA routes through the
 // investment arms, matching account.Type.IsInvestmentType.
 func TestClassifyKind_HSAInvestmentTreatedAsInvestment(t *testing.T) {
+	t.Parallel()
 	if got := ClassifyKind(account.TypeHSAInvestment, account.TypeChecking); got != KindInvToReg {
 		t.Errorf("HSA→checking = %v, want KindInvToReg", got)
 	}
@@ -53,6 +55,7 @@ func TestClassifyKind_HSAInvestmentTreatedAsInvestment(t *testing.T) {
 // type is not an investment type, so it lands in the regular arm rather than
 // panicking or returning a zero-value surprise.
 func TestClassifyKind_UnknownTypeFallsThroughToRegToReg(t *testing.T) {
+	t.Parallel()
 	unknown := account.Type("not_a_real_type")
 	if got := ClassifyKind(unknown, account.TypeChecking); got != KindRegToReg {
 		t.Errorf("unknown→checking = %v, want KindRegToReg", got)
@@ -67,6 +70,7 @@ func TestClassifyKind_UnknownTypeFallsThroughToRegToReg(t *testing.T) {
 
 // TestLedgerFor pins the table each account type's legs live in.
 func TestLedgerFor(t *testing.T) {
+	t.Parallel()
 	regular := []account.Type{account.TypeChecking, account.TypeSavings, account.TypeCreditCard}
 	for _, at := range regular {
 		if got := LedgerFor(at); got != LedgerRegular {
@@ -84,6 +88,7 @@ func TestLedgerFor(t *testing.T) {
 // inv↔inv has nowhere to put a category because both its legs live in
 // investment_transactions, which has no category_id column.
 func TestKindStoresCategory(t *testing.T) {
+	t.Parallel()
 	for _, k := range []Kind{KindRegToReg, KindInvToReg, KindRegToInv} {
 		if !k.StoresCategory() {
 			t.Errorf("%v.StoresCategory() = false, want true", k)
@@ -97,6 +102,7 @@ func TestKindStoresCategory(t *testing.T) {
 // TestStatusRoundTrip pins the two directions of the ledger status mapping that
 // have equivalents on both sides.
 func TestStatusRoundTrip(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		regular transaction.Status
 		inv     investment.TransactionStatus
@@ -124,6 +130,7 @@ func TestStatusRoundTrip(t *testing.T) {
 // void→pending — so a void regular leg round-tripped through an edit came back
 // Uncleared. The loss is now a typed error instead of silent data change.
 func TestStatusFromRegular_VoidIsUnrepresentable(t *testing.T) {
+	t.Parallel()
 	_, err := StatusFromRegular(transaction.StatusVoid)
 	if err == nil {
 		t.Fatal("StatusFromRegular(void) returned nil error, want *UnrepresentableStatusError")
@@ -140,6 +147,7 @@ func TestStatusFromRegular_VoidIsUnrepresentable(t *testing.T) {
 // TestStatusFromRegular_InvalidStatus rejects a status that is not in the enum
 // at all, rather than defaulting it into pending.
 func TestStatusFromRegular_InvalidStatus(t *testing.T) {
+	t.Parallel()
 	if _, err := StatusFromRegular(transaction.Status("banana")); err == nil {
 		t.Fatal("StatusFromRegular(\"banana\") returned nil error, want a failure")
 	}

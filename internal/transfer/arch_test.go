@@ -75,6 +75,7 @@ func walkProductionGo(t *testing.T, fn func(relPath string, body string)) {
 // 7, undo 9, scheduled 2, tui 1, plus 3 internal UpdateTransferCash self-calls),
 // and all of them are now either the transfer owner or deleted.
 func TestArch_NoResurrectedTransferMethods(t *testing.T) {
+	t.Parallel()
 	banned := regexp.MustCompile(
 		`\b(CreateTransfer|UpdateTransfer|UpdateTransferAmount|UpdateTransferDate|` +
 			`UpdateTransferStatus|DeleteTransfer|TransferCash|DepositFromAccount|` +
@@ -122,6 +123,7 @@ func TestArch_NoResurrectedTransferMethods(t *testing.T) {
 // import would not fail the build — it would just quietly restore the coupling —
 // so it is asserted here.
 func TestArch_InvestmentDoesNotImportTransaction(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	dir := filepath.Join(root, "internal", "investment")
 	entries, err := os.ReadDir(dir)
@@ -151,6 +153,7 @@ func TestArch_InvestmentDoesNotImportTransaction(t *testing.T) {
 // these rules has exactly one owner now, so a caller can match it with a single
 // errors.As across package boundaries.
 func TestArch_NoDuplicateTransferErrorTypes(t *testing.T) {
+	t.Parallel()
 	// Type declarations that must not exist anywhere.
 	gone := []string{
 		"type InvalidTransferAmountError struct", // -> transfer.InvalidAmountError
@@ -185,6 +188,7 @@ func TestArch_NoDuplicateTransferErrorTypes(t *testing.T) {
 // TestArch_GuardActuallyFires is the guard's own guard: a regex that never
 // matches is worthless, so prove it matches the thing it is meant to catch.
 func TestArch_GuardActuallyFires(t *testing.T) {
+	t.Parallel()
 	banned := regexp.MustCompile(
 		`\b(CreateTransfer|UpdateTransfer|TransferCash|DepositFromAccount|` +
 			`TransferCashBetweenInvestments|UpdateTransferCash|GetTransferPair|` +

@@ -87,6 +87,7 @@ func (sc shapeCase) spec(h *harness, amount string) Spec {
 // TestCreate_AllFourShapes is the core claim of the design: one Create, with no
 // dispatch switch, produces all four transfer shapes correctly.
 func TestCreate_AllFourShapes(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -129,6 +130,7 @@ func TestCreate_AllFourShapes(t *testing.T) {
 // Type.AffectsCash(), so an investment leg written with the wrong transaction
 // type stops counting as money with no error anywhere.
 func TestCreate_InvestmentLegsAreTypedTransferCash(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		if sc.fromLedger != LedgerInvestment && sc.toLedger != LedgerInvestment {
 			continue
@@ -163,6 +165,7 @@ func TestCreate_InvestmentLegsAreTypedTransferCash(t *testing.T) {
 // two legs must actually move the two accounts' balances by equal and opposite
 // amounts.
 func TestCreate_MovesCashBalanceOnBothSides(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	amount := types.MustNewMoney("321.00")
 
@@ -203,6 +206,7 @@ func TestCreate_MovesCashBalanceOnBothSides(t *testing.T) {
 
 // TestCreate_CategoryLandsOnRegularLegsOnly pins where a category can live.
 func TestCreate_CategoryLandsOnRegularLegsOnly(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		if !sc.categorizable {
 			continue
@@ -239,6 +243,7 @@ func TestCreate_CategoryLandsOnRegularLegsOnly(t *testing.T) {
 // =============================================================================
 
 func TestCreate_GuardMatrix(t *testing.T) {
+	t.Parallel()
 	t.Run("non-positive amount", func(t *testing.T) {
 		h := newHarness(t)
 		for _, amt := range []string{"0.00", "-5.00"} {
@@ -374,6 +379,7 @@ func sc0(h *harness, amount string) Spec { return allShapes()[0].spec(h, amount)
 // investment.UpdateTransferCash deletes both legs and recreates them under a
 // brand-new transfer_id, orphaning anything that referenced the old one.
 func TestUpdate_AllFourShapes_EditsInPlace(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -435,6 +441,7 @@ func TestUpdate_AllFourShapes_EditsInPlace(t *testing.T) {
 // clearing your side of a transfer says your bank posted it, independent of the
 // other account.
 func TestSetLegStatus_TouchesOneLegOnly(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -469,6 +476,7 @@ func TestSetLegStatus_TouchesOneLegOnly(t *testing.T) {
 // =============================================================================
 
 func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	created, err := h.svc.Create(sc0(h, "500.00"))
 	if err != nil {
@@ -523,6 +531,7 @@ func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
 // TestVoid_InvestmentInvolvingIsRefusedByName replaces the misleading
 // "expected 2 transactions for transfer, found 1" a user gets today.
 func TestVoid_InvestmentInvolvingIsRefusedByName(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		if sc.wantKind == KindRegToReg {
 			continue
@@ -546,6 +555,7 @@ func TestVoid_InvestmentInvolvingIsRefusedByName(t *testing.T) {
 // =============================================================================
 
 func TestDelete_AllFourShapes(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -568,6 +578,7 @@ func TestDelete_AllFourShapes(t *testing.T) {
 // step still addresses it and each of its legs. Each leg also gets back its own
 // status: here the To leg alone was cleared before the delete.
 func TestRecreate_ReusesTheTransferIDAndRows(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -614,6 +625,7 @@ func TestRecreate_ReusesTheTransferIDAndRows(t *testing.T) {
 
 // TestLinkExisting_LinksTwoUnrelatedRows covers transferlink's write.
 func TestLinkExisting_LinksTwoUnrelatedRows(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	out := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-200.00"))
 	if err := h.txnRepo.Create(out); err != nil {
@@ -641,6 +653,7 @@ func TestLinkExisting_LinksTwoUnrelatedRows(t *testing.T) {
 // dated before their account's opening date today, and must keep doing so.
 // Tightening that here would be a silent capability reduction.
 func TestLinkExisting_KeepsTodaysPermissiveSemantics(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	out := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-75.00"))
 	out.Status = transaction.StatusReconciled
@@ -659,6 +672,7 @@ func TestLinkExisting_KeepsTodaysPermissiveSemantics(t *testing.T) {
 }
 
 func TestLinkExisting_RefusesSameAccountAndSelf(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-10.00"))
 	if err := h.txnRepo.Create(a); err != nil {
@@ -685,6 +699,7 @@ func TestLinkExisting_RefusesSameAccountAndSelf(t *testing.T) {
 // TestVerbs_RefuseSplitLines pins that every mutating verb refuses a transfer
 // line inside a multi-line split, naming the parent. Reads still succeed.
 func TestVerbs_RefuseSplitLines(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	transferID, counterpartLeg, parentID := h.seedSplitTransferLine()
 
@@ -718,6 +733,7 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 // a share transfer's (or a buy's) ID deletes rows via repo.Delete WITHOUT
 // calling reverseTxnEffects, silently corrupting lots and positions.
 func TestVerbs_RefuseShareTransfers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	transferID, srcLeg, dstLeg := h.seedShareTransferPair()
 	before := legStates(t, h, transferID)
@@ -763,6 +779,7 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 // Both legs are checked, so a HALF-reconciled pair is refused — the case that
 // matters, since reconciliation reconciles one leg at a time.
 func TestVerbs_RefuseReconciledLegs(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -821,6 +838,7 @@ func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
 // but that no write ESCAPED the transaction, which is the regression that would
 // silently reintroduce a half-written transfer.
 func TestCreate_FaultRollsBackBothLegs(t *testing.T) {
+	t.Parallel()
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -883,6 +901,7 @@ func TestCreate_FaultRollsBackBothLegs(t *testing.T) {
 // transfer BOTH rows carry the category, not just the one the read model
 // happens to report.
 func TestCreate_MirrorsCategoryToBothRegularLegs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	cat := h.newCategory("Bills", category.TypeExpense)
 
@@ -917,6 +936,7 @@ func TestCreate_MirrorsCategoryToBothRegularLegs(t *testing.T) {
 // categoryID on every leg that can store one. The test pins it so a future
 // change cannot quietly reintroduce per-leg divergence.
 func TestUpdate_HealsDivergentLegCategories(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	catA := h.newCategory("Bills", category.TypeExpense)
 	catB := h.newCategory("Groceries", category.TypeExpense)
