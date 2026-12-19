@@ -3,6 +3,7 @@ package investment
 import (
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -373,6 +374,115 @@ func TestSmartCompute_Property(t *testing.T) {
 			if diff := back.PricePerShare.Decimal().Sub(price).Abs(); diff.GreaterThan(alpacadecimal.New(1, -8)) {
 				t.Fatalf("%s: side %d price from total %s = %s, want %s", trade, tc.side, total, back.PricePerShare, price)
 			}
+		}
+	}
+}
+
+// HIGH-20: SmartCompute refuses a negative total, price or commission, and a
+// commission that the trade cannot cover, on both sides. A total or price of
+// $0 stays valid: shares received at no cost, or sold for nothing.
+func TestSmartCompute_RefusesAmountsThatMoveCashTheWrongWay(t *testing.T) {
+	shares := types.MustNewQuantity("10")
+	cases := []struct {
+		name         string
+		side         TradeSide
+		total, price *types.Money
+		commission   string
+		wantErr      string // "" for accepted
+		wantTotal    string
+		wantPrice    string
+	}{
+		{"buy, negative total", BuySide, moneyPtr("-100"), nil, "0", "total amount must not be negative, got -100", "", ""},
+		{"buy, negative price", BuySide, nil, moneyPtr("-5"), "0", "price per share must not be negative, got -5", "", ""},
+		{"buy, negative commission", BuySide, moneyPtr("100"), nil, "-5", "commission must not be negative, got -5", "", ""},
+		{"buy, $0 total and a commission", BuySide, moneyPtr("0"), nil, "5", "commission (5) must be less than total amount (0)", "", ""},
+		{"buy, $0 price and a commission", BuySide, nil, moneyPtr("0"), "5", "commission (5) must be less than total amount (5)", "", ""},
+		{"sell, negative total", SellSide, moneyPtr("-100"), nil, "0", "total amount must not be negative, got -100", "", ""},
+		{"sell, negative price", SellSide, nil, moneyPtr("-5"), "0", "price per share must not be negative, got -5", "", ""},
+		{"sell, negative commission", SellSide, nil, moneyPtr("15"), "-5", "commission must not be negative, got -5", "", ""},
+		{"sell, total below 0 after the commission", SellSide, moneyPtr("-10"), nil, "20", "total amount must not be negative, got -10", "", ""},
+		{"sell, $0 total and a commission", SellSide, moneyPtr("0"), nil, "10", "commission (10) must be less than gross proceeds (10)", "", ""},
+		{"sell, $0 price and a commission", SellSide, nil, moneyPtr("0"), "10", "commission (10) must be less than gross proceeds (0)", "", ""},
+		{"buy, $0 total", BuySide, moneyPtr("0"), nil, "0", "", "0", "0"},
+		{"buy, $0 price", BuySide, nil, moneyPtr("0"), "0", "", "0", "0"},
+		{"sell, $0 total", SellSide, moneyPtr("0"), nil, "0", "", "0", "0"},
+		{"sell, $0 price", SellSide, nil, moneyPtr("0"), "0", "", "0", "0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := SmartCompute(tc.side, shares, tc.total, tc.price, types.MustNewMoney(tc.commission))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("SmartCompute() error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("SmartCompute() error = %v", err)
+			}
+			assertMoney(t, "total", got.TotalAmount, tc.wantTotal)
+			assertMoney(t, "price per share", got.PricePerShare, tc.wantPrice)
+		})
+	}
+}
+
+// TestSmartCompute_SignProperty checks SmartCompute on random trades with
+// signed prices and commissions against a model: a trade is valid when the
+// commission and the price are not negative and, if there is a commission, a
+// buy's shares cost more than $0 and a sell's gross proceeds are more than the
+// commission. A valid trade's total and price are not negative, and the same
+// trade entered by its total gets the same answer as entered by its price.
+func TestSmartCompute_SignProperty(t *testing.T) {
+	rng := rand.New(rand.NewPCG(20, 0x7369676e))
+	signed := func(maxUnits int64, scale int32) alpacadecimal.Decimal {
+		switch rng.IntN(5) {
+		case 0:
+			return alpacadecimal.Zero
+		case 1:
+			return alpacadecimal.New(-1-rng.Int64N(maxUnits), -scale)
+		default:
+			return alpacadecimal.New(1+rng.Int64N(maxUnits), -scale)
+		}
+	}
+	for i := range 5000 {
+		side := TradeSide(rng.IntN(2))
+		qty := types.MustNewQuantity(alpacadecimal.New(1+rng.Int64N(1_000_000), -int32(rng.IntN(4))).String())
+		pps := types.NewMoneyFromDecimal(signed(100_000, 2))
+		comm := types.NewMoneyFromDecimal(signed(50_000, 2))
+		gross := pps.Mul(qty.Decimal())
+		trade := fmt.Sprintf("trade %d: side %d, %s @ %s, commission %s", i, side, qty, pps, comm)
+
+		want := !comm.IsNegative() && !pps.IsNegative()
+		if want && comm.IsPositive() {
+			if side == BuySide {
+				want = gross.IsPositive()
+			} else {
+				want = gross.Cmp(comm) > 0
+			}
+		}
+
+		byPrice, err := SmartCompute(side, qty, nil, &pps, comm)
+		if (err == nil) != want {
+			t.Fatalf("%s: by price error = %v, want valid = %v", trade, err, want)
+		}
+		if err == nil && (byPrice.TotalAmount.IsNegative() || byPrice.PricePerShare.IsNegative()) {
+			t.Fatalf("%s: by price total %s, price %s: want neither negative", trade, byPrice.TotalAmount, byPrice.PricePerShare)
+		}
+
+		total := ComputeTotalAmount(side, qty, pps, comm)
+		byTotal, err := SmartCompute(side, qty, &total, nil, comm)
+		if (err == nil) != want {
+			t.Fatalf("%s: by total %s error = %v, want valid = %v", trade, total, err, want)
+		}
+		if err != nil {
+			continue
+		}
+		if byTotal.TotalAmount.IsNegative() || byTotal.PricePerShare.IsNegative() {
+			t.Fatalf("%s: by total %s price %s: want neither negative", trade, byTotal.TotalAmount, byTotal.PricePerShare)
+		}
+		// The price from the total is a quotient: allow for its last places.
+		if diff := byTotal.PricePerShare.Sub(pps).Decimal().Abs(); diff.GreaterThan(alpacadecimal.New(1, -8)) {
+			t.Fatalf("%s: price from total %s = %s, want %s", trade, total, byTotal.PricePerShare, pps)
 		}
 	}
 }

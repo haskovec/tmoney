@@ -375,7 +375,11 @@ Account totals
 ```
 
 With `--include-closed`, a `Closed positions` block appears beneath open
-holdings:
+holdings. A closed position is a security that a row of the account moved
+shares of (`buy`, `sell`, `reinvest_dividend`, `fee_liquidation`,
+`transfer_shares` or `exchange`) and that the account no longer holds. So a
+security that came in by a merger or a spin-off and was later merged away
+is listed too (`listEverHeldSecurities`, HIGH-20):
 
 ```
 Closed positions (fully sold, total-return only)

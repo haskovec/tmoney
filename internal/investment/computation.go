@@ -65,6 +65,11 @@ type SmartComputeResult struct {
 // If both totalAmount and pricePerShare are provided, totalAmount takes precedence
 // and pricePerShare is recomputed. side says whether the commission adds to
 // the total (a buy) or comes out of it (a sell).
+//
+// It refuses a negative commission, a negative total or price, and a
+// commission that the trade cannot cover (checkCommission): each would move
+// cash the wrong way or give the shares a negative price. A total or price of
+// $0 is valid: shares received at no cost, or sold for nothing.
 func SmartCompute(
 	side TradeSide,
 	shares types.Quantity,
@@ -75,44 +80,58 @@ func SmartCompute(
 	if shares.IsZero() || shares.IsNegative() {
 		return nil, fmt.Errorf("shares must be positive")
 	}
-
-	hasTotalAmount := totalAmount != nil
-	hasPricePerShare := pricePerShare != nil
-
-	if !hasTotalAmount && !hasPricePerShare {
-		return nil, fmt.Errorf("at least one of total_amount or price_per_share is required")
+	if commission.IsNegative() {
+		return nil, fmt.Errorf("commission must not be negative, got %s", commission)
 	}
 
 	result := &SmartComputeResult{}
-
-	if hasTotalAmount {
-		// Total given — compute price_per_share from it
-		result.TotalAmount = *totalAmount
-		// A buy's commission must be less than the total paid, so that the
-		// shares cost more than $0. A sell's total is what is left after the
-		// commission, so any commission is valid.
-		if side == BuySide && totalAmount.IsPositive() && commission.Cmp(*totalAmount) >= 0 {
-			return nil, fmt.Errorf("commission (%s) must be less than total amount (%s)", commission, *totalAmount)
+	switch {
+	case totalAmount != nil:
+		if totalAmount.IsNegative() {
+			return nil, fmt.Errorf("total amount must not be negative, got %s", *totalAmount)
 		}
 		price, err := ComputePricePerShare(side, *totalAmount, shares, commission)
 		if err != nil {
 			return nil, fmt.Errorf("failed to compute price_per_share: %w", err)
 		}
+		result.TotalAmount = *totalAmount
 		result.PricePerShare = price
-	} else {
-		// Only price given — compute total from it
-		result.PricePerShare = *pricePerShare
-		// A sell's commission must be less than its gross proceeds, or the
-		// sell would take cash out of the account.
-		if side == SellSide && commission.IsPositive() {
-			if gross := pricePerShare.Mul(shares.Decimal()); commission.Cmp(gross) >= 0 {
-				return nil, fmt.Errorf("commission (%s) must be less than gross proceeds (%s)", commission, gross)
-			}
+	case pricePerShare != nil:
+		if pricePerShare.IsNegative() {
+			return nil, fmt.Errorf("price per share must not be negative, got %s", *pricePerShare)
 		}
 		result.TotalAmount = ComputeTotalAmount(side, shares, *pricePerShare, commission)
+		result.PricePerShare = *pricePerShare
+	default:
+		return nil, fmt.Errorf("at least one of total_amount or price_per_share is required")
 	}
-
+	if err := checkCommission(side, result.TotalAmount, commission); err != nil {
+		return nil, err
+	}
 	return result, nil
+}
+
+// checkCommission refuses a commission that the trade cannot cover. A buy's
+// commission must be less than the total paid, so that the shares cost more
+// than $0. A sell's commission must be less than its gross proceeds, or the
+// sell would take cash out of the account. It reads only the total, which
+// both of SmartCompute's inputs give, so a trade entered by its price and the
+// same trade entered by its total get the same answer.
+func checkCommission(side TradeSide, total, commission types.Money) error {
+	if !commission.IsPositive() {
+		return nil
+	}
+	if side == BuySide {
+		if commission.Cmp(total) >= 0 {
+			return fmt.Errorf("commission (%s) must be less than total amount (%s)", commission, total)
+		}
+		return nil
+	}
+	// A sell's total is its gross proceeds less the commission.
+	if !total.IsPositive() {
+		return fmt.Errorf("commission (%s) must be less than gross proceeds (%s)", commission, total.Add(commission))
+	}
+	return nil
 }
 
 // storablePrice reports whether p is still above $0 at the 4 decimal places

@@ -358,13 +358,14 @@ func (s *ValuationService) totalCostDeployedForAccount(accountID types.ID) (type
 
 // listEverHeldSecurities returns the distinct security IDs that the account
 // has ever held shares of — both currently-open positions and fully-sold
-// (closed) positions. It scans the share-bearing transaction types — `buy`,
-// `sell`, `reinvest_dividend`, `fee_liquidation`, and `transfer_shares` —
-// so a security received only via a transfer-in is included and a security
-// that has been fully sold is still surfaced. Non-share-bearing types
-// (`dividend`, `interest`, `fee` at account level, `deposit`, `withdrawal`,
-// `transfer_cash`) do not contribute, which prevents a stray dividend on a
-// never-held ticker from leaking into the closed-position list.
+// (closed) positions. It scans every row that moves shares (movesShares):
+// `buy`, `sell`, `reinvest_dividend`, `fee_liquidation`, `transfer_shares`
+// and `exchange`. So a security received only via a transfer-in, a merger or
+// a spin-off is included, and a security that has been fully sold or merged
+// away is still surfaced. Rows that move no shares (`dividend`, `interest`,
+// `fee`, `deposit`, `withdrawal`, `transfer_cash`) do not contribute, which
+// prevents a stray dividend on a never-held ticker from leaking into the
+// closed-position list.
 //
 // The returned slice is in stable order (security ID ascending as a string)
 // so callers can iterate it deterministically.
@@ -376,18 +377,9 @@ func (s *ValuationService) listEverHeldSecurities(accountID types.ID) ([]types.I
 
 	seen := make(map[types.ID]struct{})
 	for _, t := range txns {
-		switch t.Type {
-		case TransactionTypeBuy, TransactionTypeSell,
-			TransactionTypeReinvestDividend,
-			TransactionTypeFeeLiquidation,
-			TransactionTypeTransferShares:
-		default:
-			continue
+		if t.movesShares() {
+			seen[t.SecurityID.ID] = struct{}{}
 		}
-		if !t.SecurityID.Valid {
-			continue
-		}
-		seen[t.SecurityID.ID] = struct{}{}
 	}
 
 	ids := make([]types.ID, 0, len(seen))
