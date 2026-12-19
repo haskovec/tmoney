@@ -21,6 +21,7 @@ func indexCount(t *testing.T, db *DB, name string) int {
 // secondary indexes on transactions(status) and reconciliation_sessions(status),
 // so a status-only UPDATE runs in place rather than as a DELETE+INSERT rewrite.
 func TestMigration030DropsStatusIndexes(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "test.tdb")
 	database, err := Create(dbPath)
 	if err != nil {
@@ -41,6 +42,7 @@ func TestMigration030DropsStatusIndexes(t *testing.T) {
 // of the two ARTs whose desync blocked a scheduled post. idx_scheduled_next_date
 // is deliberately kept.
 func TestMigration033DropsScheduledAccountIndex(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "test.tdb")
 	database, err := Create(dbPath)
 	if err != nil {
@@ -62,6 +64,7 @@ func TestMigration033DropsScheduledAccountIndex(t *testing.T) {
 // matches the catalog; desync_test.go exercises the actual repair against a
 // genuinely desynced index.
 func TestReindex(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "test.tdb")
 	database, err := Create(dbPath)
 	if err != nil {

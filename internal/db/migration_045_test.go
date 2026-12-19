@@ -9,6 +9,7 @@ import (
 // TestMigration045 deletes the positions of the accounts that track lots
 // (HIGH-15), and changes nothing else.
 func TestMigration045(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 44)
 	const (
 		lots  = "11111111-1111-1111-1111-111111111111"

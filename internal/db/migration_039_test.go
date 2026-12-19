@@ -11,6 +11,7 @@ import (
 // then the payee; and the inbound FKs from transactions and
 // scheduled_transactions to payees stay enforced.
 func TestMigration039(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 38)
 
 	const (

@@ -7,6 +7,7 @@ import "testing"
 // anything; once Start refuses these accounts, an open one could never be
 // cancelled either (cancel lives inside the reconcile view).
 func TestMigration036(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 35)
 
 	accounts := []struct{ id, typ string }{

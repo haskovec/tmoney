@@ -11,6 +11,7 @@ import (
 )
 
 func TestCreate(t *testing.T) {
+	t.Parallel()
 	t.Run("creates new database file", func(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
@@ -130,6 +131,7 @@ func TestCreate(t *testing.T) {
 }
 
 func TestOpen(t *testing.T) {
+	t.Parallel()
 	t.Run("opens existing database", func(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
@@ -222,6 +224,7 @@ func TestOpen(t *testing.T) {
 }
 
 func TestClose(t *testing.T) {
+	t.Parallel()
 	t.Run("closes connection", func(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
@@ -268,6 +271,7 @@ func TestClose(t *testing.T) {
 }
 
 func TestMetadata(t *testing.T) {
+	t.Parallel()
 	t.Run("GetMetadata returns stored value", func(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
@@ -357,6 +361,7 @@ func TestMetadata(t *testing.T) {
 }
 
 func TestDefaultDirectory(t *testing.T) {
+	t.Parallel()
 	t.Run("returns path with TMoney directory", func(t *testing.T) {
 		dir := DefaultDirectory()
 
@@ -393,6 +398,7 @@ func createRawDuckDB(path string) (*DB, error) {
 // invalidated the database on open once per-security healing began running on
 // corporate-action files.
 func TestMigration023_DropsBlockingPositionAndLotIndexes(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.tdb")
 

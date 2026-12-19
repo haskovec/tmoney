@@ -11,6 +11,7 @@ import (
 // rewritten to the ratio the new meaning needs to describe the same event.
 // Other keys and other action types are left as they are.
 func TestMigration035(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 34)
 
 	rows := []struct {

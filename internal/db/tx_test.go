@@ -39,6 +39,7 @@ func countRows(t *testing.T, db *DB, id int) int {
 }
 
 func TestWithTx_CommitPersists(t *testing.T) {
+	t.Parallel()
 	db := newTxTestDB(t)
 
 	err := db.WithTx(func(tx Queryer) error {
@@ -55,6 +56,7 @@ func TestWithTx_CommitPersists(t *testing.T) {
 }
 
 func TestWithTx_ErrorRollsBack(t *testing.T) {
+	t.Parallel()
 	db := newTxTestDB(t)
 
 	sentinel := errors.New("boom")
@@ -74,6 +76,7 @@ func TestWithTx_ErrorRollsBack(t *testing.T) {
 }
 
 func TestWithTx_PanicRollsBackAndPropagates(t *testing.T) {
+	t.Parallel()
 	db := newTxTestDB(t)
 
 	func() {
@@ -101,6 +104,7 @@ func TestWithTx_PanicRollsBackAndPropagates(t *testing.T) {
 }
 
 func TestWithTx_ConcurrentCallsSerialize(t *testing.T) {
+	t.Parallel()
 	db := newTxTestDB(t)
 
 	var wg sync.WaitGroup
@@ -131,6 +135,7 @@ func TestWithTx_ConcurrentCallsSerialize(t *testing.T) {
 }
 
 func TestWithTx_SeesOwnWrites(t *testing.T) {
+	t.Parallel()
 	db := newTxTestDB(t)
 
 	err := db.WithTx(func(tx Queryer) error {
@@ -156,6 +161,7 @@ func TestWithTx_SeesOwnWrites(t *testing.T) {
 // writes nothing. A caller that drops one statement error must get an error
 // from WithTx, not a success that lost every write.
 func TestWithTx_SwallowedStatementErrorFailsCommit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		swallow func(tx Queryer)

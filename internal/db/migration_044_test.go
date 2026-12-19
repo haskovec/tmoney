@@ -11,6 +11,7 @@ import (
 // TestMigration044 divides the prices from trades that were stored without a
 // split that had already run (HIGH-47), and leaves every other price.
 func TestMigration044(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 43)
 
 	const (

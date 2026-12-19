@@ -38,7 +38,9 @@ func TestMain(m *testing.M) {
 	if mode, path, ok := strings.Cut(os.Getenv(gateChildEnv), ":"); ok {
 		os.Exit(runGateChild(mode, path))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeMigratedTemplate()
+	os.Exit(code)
 }
 
 func runGateChild(mode, path string) int {
