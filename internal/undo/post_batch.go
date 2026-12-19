@@ -244,7 +244,9 @@ func (b postServices) recreateOccurrence(post postedOccurrence) error {
 	}
 	// RecreateWithSplits also for a row with no splits: Create gives an
 	// uncategorized row its payee's default category, so a row that the post
-	// left uncategorized (the auto-post does) would come back changed.
+	// left uncategorized (its payee had no default category then) would come
+	// back changed. Create also checks the date against the opening date,
+	// which an undo must not (see transaction.validateRestored).
 	if err := b.txns.RecreateWithSplits(post.txn, post.splits, post.counterparts); err != nil {
 		return fmt.Errorf("failed to re-create posted transaction: %w", err)
 	}

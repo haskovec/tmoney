@@ -158,8 +158,9 @@ func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Mon
 	if st.IsTransfer() {
 		return nil, &AmountRequiredError{ID: st.ID.String()}
 	}
+	// An estimate of $0 is no estimate: a post cannot write a $0 row.
 	estimated, err := s.EstimateAmount(st.ID)
-	if err != nil || estimated == nil {
+	if err != nil || estimated == nil || estimated.IsZero() {
 		return nil, &AmountRequiredError{ID: st.ID.String()}
 	}
 	return estimated, nil

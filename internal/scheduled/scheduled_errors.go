@@ -82,3 +82,14 @@ type AmountRequiredError struct {
 func (e *AmountRequiredError) Error() string {
 	return fmt.Sprintf("scheduled transaction %s requires an amount (variable amount with no estimate available)", e.ID)
 }
+
+// ZeroAmountError is returned when a schedule is saved with a fixed amount of
+// $0. Each post of it would be refused (see ensureNonZeroAmount). Leave the
+// amount empty for a variable amount.
+type ZeroAmountError struct {
+	ID string
+}
+
+func (e *ZeroAmountError) Error() string {
+	return fmt.Sprintf("scheduled transaction %s has a fixed amount of $0, and no post of it can be written: enter an amount, or leave the amount empty for a variable amount", e.ID)
+}

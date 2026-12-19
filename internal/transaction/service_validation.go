@@ -13,21 +13,41 @@ import (
 // transaction is checked.
 
 // validateTransaction validates a transaction and returns any validation errors.
+//
+// The row must be in an account of the regular ledger (CheckRegisterAccount),
+// and, unless it is void, not dated before the account's opening date.
 func (s *Service) validateTransaction(transaction *Transaction) error {
 	if err := validateRestored(transaction); err != nil {
+		return err
+	}
+	acct, err := s.accountRepo.GetByID(transaction.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to load account for validation: %w", err)
+	}
+	if err := CheckRegisterAccount(acct); err != nil {
 		return err
 	}
 	// Reject activity dated before the account opened (catches mistyped years
 	// such as "0018" for "2018"). Voided rows retain their original date and
 	// are not re-validated here.
 	if !transaction.IsVoid() {
-		acct, err := s.accountRepo.GetByID(transaction.AccountID)
-		if err != nil {
-			return fmt.Errorf("failed to load account for date validation: %w", err)
-		}
 		if err := acct.ValidateTransactionDate(transaction.Date); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// CheckRegisterAccount refuses acct as the account of a register row with a
+// *NotRegularAccountError when acct keeps its rows on the investment ledger.
+// It is the one rule for every write of a new or edited register row:
+// Create, CreateWithSplits, Update and UpdateWithSplits (validateTransaction),
+// and the save and the post of a schedule (internal/scheduled). An undo
+// (validateRestored) does not run it, as it does not run the opening-date
+// check: an undo writes back a row as it was.
+func CheckRegisterAccount(acct *account.Account) error {
+	if acct.Type.IsInvestmentType() {
+		return &NotRegularAccountError{AccountID: acct.ID.String(), AccountName: acct.Name, Type: string(acct.Type)}
 	}
 	return nil
 }

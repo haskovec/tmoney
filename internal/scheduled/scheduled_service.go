@@ -194,31 +194,88 @@ func (s *Service) ensureOneCurrency(st *Transaction) error {
 	return nil
 }
 
+// ensureRegisterAccount refuses a schedule that is not a transfer and whose
+// own account keeps its rows on the investment ledger, with a
+// *transaction.NotRegularAccountError. A post of a plain or a multi-line
+// schedule writes a register row in that account, which transaction.Service
+// refuses (transaction.CheckRegisterAccount), so the schedule could never
+// post. A transfer schedule posts through the transfer owner, which writes
+// the leg of an investment account on the investment ledger, so it is not
+// refused. Create and Update refuse such a schedule; AutoPost skips one saved
+// before they did.
+func (s *Service) ensureRegisterAccount(st *Transaction) error {
+	if st.IsTransfer() {
+		return nil
+	}
+	acct, err := s.accountRepo.GetByID(st.AccountID)
+	if err != nil {
+		return fmt.Errorf("failed to load account for ledger check: %w", err)
+	}
+	return transaction.CheckRegisterAccount(acct)
+}
+
+// ensureNonZeroAmount refuses a schedule with a fixed amount of $0, with a
+// *ZeroAmountError. Each post of it is refused: a register row (and the parent
+// of a multi-line row) cannot be $0, and a transfer must move more than $0.
+// A variable amount (no fixed amount) is not refused here: a post estimates
+// it, and an estimate of $0 is no estimate (manualAmount, autoPostAmount).
+// Create and Update refuse such a schedule; AutoPost skips one saved before
+// they did.
+func (s *Service) ensureNonZeroAmount(st *Transaction) error {
+	if st.HasAmount() && st.Amount.Money.IsZero() {
+		return &ZeroAmountError{ID: st.ID.String()}
+	}
+	return nil
+}
+
+// checkPostable runs the checks that refuse a schedule that could never post:
+// ensureRegisterAccount, ensureNonZeroAmount, ensureOneCurrency,
+// validateTransferCategories and ensureNextNotBeforeOpening (with next, the
+// next date as the write stores it). Create and Update run it; Recreate and
+// Revert, the undo, do not (see Recreate).
+func (s *Service) checkPostable(st *Transaction, next types.Date) error {
+	if err := s.ensureRegisterAccount(st); err != nil {
+		return err
+	}
+	if err := s.ensureNonZeroAmount(st); err != nil {
+		return err
+	}
+	if err := s.ensureOneCurrency(st); err != nil {
+		return err
+	}
+	if err := s.validateTransferCategories(st); err != nil {
+		return err
+	}
+	return s.ensureNextNotBeforeOpening(st, next)
+}
+
 // Create validates and creates a new scheduled transaction. If st carries
 // child Splits, the schedule is multi-line: child rows are persisted and
 // validation enforces the signed-sum / mutually-exclusive-shape rules. A
-// schedule that could never post is refused: one that joins two currencies,
-// one whose transfer carries a system category, and one whose next
-// occurrence is before an account's opening date.
+// schedule that could never post is refused (checkPostable): one that writes
+// a register row in an investment account, one with a fixed amount of $0,
+// one that joins two currencies, one whose transfer carries a system
+// category, and one whose next occurrence is before an account's opening
+// date.
 func (s *Service) Create(st *Transaction) error {
 	return s.create(st, true)
 }
 
 // Recreate writes back a schedule that Delete removed: the undo of Delete. It
-// runs every check of Create but three: the currency check
-// (ensureOneCurrency), the category check of its transfer or its transfer
-// lines (validateTransferCategories), and the check of its next date against
-// the opening dates of its accounts (ensureNextNotBeforeOpening). A schedule
-// saved before those checks existed, or whose account's opening date moved
-// later, can still be deleted, and the undo of that delete must write it
-// back, or the undo stays on top of the undo stack and stops every undo under
-// it.
+// runs every check of Create but those of checkPostable: the ledger of its
+// own account (ensureRegisterAccount), its fixed amount (ensureNonZeroAmount),
+// the currency check (ensureOneCurrency), the category check of its transfer
+// or its transfer lines (validateTransferCategories), and the check of its
+// next date against the opening dates of its accounts
+// (ensureNextNotBeforeOpening). A schedule saved before those checks existed,
+// or whose account's opening date moved later, can still be deleted, and the
+// undo of that delete must write it back, or the undo stays on top of the
+// undo stack and stops every undo under it.
 func (s *Service) Recreate(st *Transaction) error {
 	return s.create(st, false)
 }
 
-// create is Create; checkNew runs ensureOneCurrency,
-// validateTransferCategories and ensureNextNotBeforeOpening.
+// create is Create; checkNew runs checkPostable.
 func (s *Service) create(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
@@ -230,13 +287,7 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 		return err
 	}
 	if checkNew {
-		if err := s.ensureOneCurrency(st); err != nil {
-			return err
-		}
-		if err := s.validateTransferCategories(st); err != nil {
-			return err
-		}
-		if err := s.ensureNextNotBeforeOpening(st, st.NextDate); err != nil {
+		if err := s.checkPostable(st, st.NextDate); err != nil {
 			return err
 		}
 	}
@@ -265,23 +316,23 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // Update validates and updates an existing scheduled transaction. If st
 // carries Splits, the existing child rows are replaced (DELETE + INSERT) so
 // the persisted template matches st.Splits exactly. It refuses what Create
-// refuses; a skip (Skip) does not run these checks, so a schedule whose next
-// date is before an account's opening date can be skipped past it.
+// refuses, but not a closed account (MED-13); a skip (Skip) does not run these
+// checks, so a schedule whose next date is before an account's opening date
+// can be skipped past it.
 func (s *Service) Update(st *Transaction) error {
 	return s.update(st, true)
 }
 
 // Revert writes back a schedule as it was before a command changed it: the
-// undo of an edit, a skip or a post. It runs every check of Update but the
-// three that Recreate names, for the reason it gives: a schedule saved before
+// undo of an edit, a skip or a post. It runs every check of Update but
+// those that Recreate names, for the reason it gives: a schedule saved before
 // those checks existed can be skipped, or edited to fix it, and the undo must
 // write back what was there.
 func (s *Service) Revert(st *Transaction) error {
 	return s.update(st, false)
 }
 
-// update is Update; checkNew runs ensureOneCurrency,
-// validateTransferCategories and ensureNextNotBeforeOpening.
+// update is Update; checkNew runs checkPostable.
 func (s *Service) update(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st); err != nil {
 		return err
@@ -290,13 +341,7 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 		return err
 	}
 	if checkNew {
-		if err := s.ensureOneCurrency(st); err != nil {
-			return err
-		}
-		if err := s.validateTransferCategories(st); err != nil {
-			return err
-		}
-		if err := s.ensureNextNotBeforeOpening(st, updatedNextDate(st)); err != nil {
+		if err := s.checkPostable(st, updatedNextDate(st)); err != nil {
 			return err
 		}
 	}

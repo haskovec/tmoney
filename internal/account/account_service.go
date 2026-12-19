@@ -256,9 +256,11 @@ func (s *Service) requireEmpty(account *Account) error {
 		return nil
 	}
 
-	// Register rows can still land on an investment account (a manual add, an
-	// import, a posted schedule), and a close would freeze them. Their total
-	// excludes the opening balance, which the investment cash below counts.
+	// A file saved before HIGH-23 can hold register rows on an investment
+	// account (a manual add, an import or a posted schedule wrote them;
+	// transaction.Service refuses such a row now), and a close would freeze
+	// them. Their total excludes the opening balance, which the investment
+	// cash below counts.
 	registerRows, err := s.registerRowsTotal(account.ID)
 	if err != nil {
 		return err

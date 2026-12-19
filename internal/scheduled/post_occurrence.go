@@ -61,6 +61,17 @@ func (b *Service) postOccurrence(st *Transaction, date types.Date, amount *types
 }
 
 // postOccurrenceSingle writes a plain single-line transaction from the template.
+//
+// It writes through transaction.Service.Create, as PostWithEdits does, so the
+// row passes every rule of a row that a user enters: not $0, in an open
+// account of the regular ledger, and not dated before the account's opening
+// date. It wrote through the repository before, past those rules, so a manual
+// post with an earlier date, or with an amount or an estimate of $0, wrote a
+// row that no other path can write (HIGH-23). Create also gives an
+// uncategorized row its payee's default category, as it does for the same
+// post through the preview (PostWithEdits) and for any row entered by hand.
+//
+// A refusal writes nothing: Create checks the row before it writes it.
 func (b *Service) postOccurrenceSingle(st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
 	txnAmount := st.Amount.Money
 	if amount != nil {
@@ -78,7 +89,7 @@ func (b *Service) postOccurrenceSingle(st *Transaction, date types.Date, amount 
 		txn.SetMemo(st.Memo.String)
 	}
 
-	if err := b.txnRepo.Create(txn); err != nil {
+	if err := b.txnSvc.Create(txn); err != nil {
 		return postedOccurrence{}, fmt.Errorf("failed to create transaction: %w", err)
 	}
 	return postedOccurrence{txn: txn}, nil

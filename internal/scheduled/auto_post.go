@@ -134,6 +134,25 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 			}
 		}
 
+		// Skip, for the same reason, a schedule that posts a register row in
+		// an investment account, or that has a fixed amount of $0. A post of
+		// it is refused (transaction.Service refuses such a row since
+		// HIGH-23), and that refusal is not a skip. Create and Update refuse
+		// such a schedule, but one saved before they did still exists.
+		if !result.Skipped {
+			if cerr := s.ensureRegisterAccount(st); cerr != nil {
+				if _, ok := errors.AsType[*transaction.NotRegularAccountError](cerr); !ok {
+					return nil, cerr
+				}
+				result.Skipped = true
+				result.SkipReason = "register row in an investment account"
+			}
+		}
+		if !result.Skipped && s.ensureNonZeroAmount(st) != nil {
+			result.Skipped = true
+			result.SkipReason = "amount of $0"
+		}
+
 		// Skip — again, don't error the batch — a transfer schedule carrying a
 		// category its pair cannot store. Posting it can only fail at the transfer
 		// owner, and that refusal is neither a closed-account nor a loan error, so
@@ -278,13 +297,14 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 // because a batch skips what it cannot post and keeps going.
 //
 // A nil amount means "use the template's own", which is the answer for every
-// shape that is not a variable-amount single-line schedule.
+// shape that is not a variable-amount single-line schedule. An estimate of $0
+// is no estimate: a post cannot write a $0 row.
 func (b *Service) autoPostAmount(st *Transaction) (*types.Money, bool) {
 	if st.IsTransfer() || len(st.Splits) > 0 || st.HasAmount() {
 		return nil, true
 	}
 	estimated, err := b.estimateAmountForSchedule(st)
-	if err != nil || estimated == nil {
+	if err != nil || estimated == nil || estimated.IsZero() {
 		return nil, false
 	}
 	return estimated, true

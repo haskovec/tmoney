@@ -180,8 +180,8 @@ func TestArch_NoDuplicateTransferErrorTypes(t *testing.T) {
 	})
 	if len(owners) != 1 {
 		t.Errorf("NotRegularAccountError is declared in %d places (%v); want exactly 1 "+
-			"(internal/transaction, which still refuses an investment target for a "+
-			"transfer LINE inside a split)", len(owners), owners)
+			"(internal/transaction, which refuses a register row in an account of the "+
+			"investment ledger: CheckRegisterAccount)", len(owners), owners)
 	}
 }
 
