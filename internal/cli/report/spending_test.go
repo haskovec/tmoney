@@ -285,3 +285,82 @@ func TestReportSpending_Help(t *testing.T) {
 		}
 	}
 }
+
+// With accounts in two currencies, `report spending` prints one table per
+// currency, each in its own currency and with its own total; money in
+// different currencies is never added, and a percentage is of its own
+// currency's total. The first and the last day of the period count, and the
+// days around them do not.
+func TestReportSpending_TwoCurrencies(t *testing.T) {
+	database, dbPath := dbtest.NewFile(t, "test.tdb")
+
+	acctRepo := account.NewRepository(database)
+	newAccount := func(name, currency string) *account.Account {
+		t.Helper()
+		a := account.NewAccount(name, account.TypeChecking, currency, types.ZeroMoney, types.MustParseDate("2024-01-01"))
+		if err := acctRepo.Create(a); err != nil {
+			t.Fatalf("setup: create account: %v", err)
+		}
+		return a
+	}
+	usd := newAccount("Cedar Bank Checking", "USD")
+	eur := newAccount("Northwind Euro Checking", "EUR")
+
+	catRepo := category.NewRepository(database)
+	newCategory := func(name string) *category.Category {
+		t.Helper()
+		c := category.NewCategory(name, category.TypeExpense)
+		if err := catRepo.Create(c); err != nil {
+			t.Fatalf("setup: create category: %v", err)
+		}
+		return c
+	}
+	groceries, dining := newCategory("Groceries"), newCategory("Dining")
+
+	txnRepo := transaction.NewRepository(database)
+	write := func(acct *account.Account, date, amount string, cat *category.Category) {
+		t.Helper()
+		txn := transaction.NewTransaction(acct.ID, types.MustParseDate(date), types.MustNewMoney(amount))
+		txn.SetCategory(cat.ID)
+		if err := txnRepo.Create(txn); err != nil {
+			t.Fatalf("setup: create transaction: %v", err)
+		}
+	}
+	write(usd, "2024-03-01", "-150.00", groceries) // the first day
+	write(eur, "2024-03-31", "-80.00", groceries)  // the last day
+	write(eur, "2024-03-15", "-20.00", dining)
+	write(usd, "2024-02-29", "-1000.00", dining) // the day before
+	write(eur, "2024-04-01", "-1000.00", dining) // the day after
+	database.Close()
+
+	for _, args := range [][]string{
+		{"--month", "2024-03"},
+		{"--from", "2024-03-01", "--to", "2024-03-31"},
+	} {
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		if err := cli.ExecuteWith(append([]string{"report", "spending", "--file", dbPath}, args...), stdout, stderr); err != nil {
+			t.Fatalf("cli.ExecuteWith(report spending %v): %v\nstderr=%s", args, err, stderr)
+		}
+		out := stdout.String()
+		// EUR comes first: the tables are sorted by currency code.
+		eurAt := strings.Index(out, "Total Spending (EUR):\t€100.00")
+		usdAt := strings.Index(out, "Total Spending (USD):\t$150.00")
+		if eurAt < 0 || usdAt < 0 || eurAt > usdAt {
+			t.Fatalf("%v: want an EUR total of €100.00 and then a USD total of $150.00, got:\n%s", args, out)
+		}
+		eurTable, usdTable := out[:eurAt], out[eurAt:usdAt]
+		for _, want := range []string{"Groceries  €80.00  80.0%", "Dining     €20.00  20.0%"} {
+			if !strings.Contains(eurTable, want) {
+				t.Errorf("%v: EUR table lacks %q:\n%s", args, want, out)
+			}
+		}
+		if !strings.Contains(usdTable, "Groceries  $150.00  100.0%") {
+			t.Errorf("%v: USD table lacks Groceries at $150.00 and 100%%:\n%s", args, out)
+		}
+		for _, bad := range []string{"1000.00", "250.00", "Dining     $"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%v: output has %q (a row outside the period, or a sum of two currencies):\n%s", args, bad, out)
+			}
+		}
+	}
+}

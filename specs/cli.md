@@ -1424,8 +1424,12 @@ Transportation          $345.67   10.4%
   Gas                   $245.67
   Maintenance           $100.00
 ------------------------
-Total Spending:       $3,320.12
+Total Spending (USD):  $3,320.12
 ```
+
+With spending in more than one currency there is one table per currency,
+sorted by currency code, each with its own `Total Spending (CUR)` line; a
+percentage is of its own currency's total.
 
 ### `report holdings`
 

@@ -190,13 +190,16 @@ func TestRenderSpending_ColumnsAlign(t *testing.T) {
 	styles := widget.NewStyles()
 	styles.Resize(120, 30)
 	s := reportsViewState{data: &reportsViewData{rtype: reportTypeSpending, year: 2024, month: 1, spending: &report.Spending{
-		Period:        "January 2024",
-		TotalSpending: types.MustNewMoney("123456789"),
-		Categories: []report.CategorySpending{
-			{Name: "Housing", Amount: types.MustNewMoney("1500"), Percentage: 0.1,
-				Subcategories: []report.CategorySpending{{Name: "Rent", Amount: types.MustNewMoney("1500")}}},
-			{Name: "Transportation", Amount: types.MustNewMoney("123455289"), Percentage: 99.9},
-		},
+		Period: "January 2024",
+		Sections: []report.SpendingSection{{
+			Currency: "USD",
+			Total:    types.MustNewMoney("123456789"),
+			Categories: []report.CategorySpending{
+				{Name: "Housing", Amount: types.MustNewMoney("1500"), Percentage: 0.1,
+					Subcategories: []report.CategorySpending{{Name: "Rent", Amount: types.MustNewMoney("1500")}}},
+				{Name: "Transportation", Amount: types.MustNewMoney("123455289"), Percentage: 99.9},
+			},
+		}},
 	}}}
 	lines := strings.Split(ansi.Strip(s.renderSpending(styles)), "\n")
 
@@ -225,5 +228,67 @@ func TestRenderSpending_ColumnsAlign(t *testing.T) {
 	}
 	if found != 4 {
 		t.Errorf("found %d amounts, want 4", found)
+	}
+}
+
+// With spending in two currencies, the spending report shows one block per
+// currency, in the order of the report: a heading, the rows in its own
+// currency, and its own TOTAL line. No line adds the two currencies, and
+// every amount ends under the end of the shared Amount header.
+func TestRenderSpending_TwoCurrencies(t *testing.T) {
+	styles := widget.NewStyles()
+	styles.Resize(120, 40)
+	m := types.MustNewMoney
+	s := reportsViewState{data: &reportsViewData{rtype: reportTypeSpending, year: 2024, month: 3, spending: &report.Spending{
+		Period: "March 2024",
+		Sections: []report.SpendingSection{
+			{Currency: "EUR", Total: m("100"), Categories: []report.CategorySpending{
+				{Name: "Groceries", Amount: m("80"), Percentage: 80},
+				{Name: "Dining", Amount: m("20"), Percentage: 20},
+			}},
+			{Currency: "JPY", Total: m("1500000"), Categories: []report.CategorySpending{
+				{Name: "Travel", Amount: m("1500000"), Percentage: 100,
+					Subcategories: []report.CategorySpending{{Name: "Flights", Amount: m("1500000"), Percentage: 100}}},
+			}},
+		},
+	}}}
+	view := ansi.Strip(s.renderSpending(styles))
+	lines := strings.Split(view, "\n")
+
+	// The blocks, in order.
+	var order []string
+	for _, l := range lines {
+		switch f := strings.Fields(l); {
+		case len(f) == 1 && (f[0] == "EUR" || f[0] == "JPY"):
+			order = append(order, "heading "+f[0])
+		case len(f) >= 2 && f[0] == "TOTAL":
+			order = append(order, strings.Join(f, " "))
+		case len(f) >= 1 && (f[0] == "Groceries" || f[0] == "Dining" || f[0] == "Travel" || f[0] == "Flights"):
+			order = append(order, f[0]+" "+f[1])
+		}
+	}
+	want := []string{
+		"heading EUR", "Groceries €80.00", "Dining €20.00", "TOTAL EUR €100.00 100.0%",
+		"heading JPY", "Travel JPY", "Flights JPY", "TOTAL JPY JPY 1500000.00 100.0%",
+	}
+	if strings.Join(order, " | ") != strings.Join(want, " | ") {
+		t.Errorf("blocks:\n got  %v\n want %v\nview:\n%s", order, want, view)
+	}
+	if strings.Contains(view, "$") {
+		t.Errorf("an amount reads as dollars:\n%s", view)
+	}
+
+	end := -1
+	for _, l := range lines {
+		if strings.Contains(l, "Category") {
+			end = strings.Index(l, "Amount") + len("Amount")
+		}
+	}
+	for _, amount := range []string{"€80.00", "€20.00", "€100.00", "JPY 1500000.00"} {
+		for _, l := range lines {
+			if i := strings.Index(l, amount); i >= 0 && len([]rune(l[:i]))+len([]rune(amount)) != end {
+				t.Errorf("%q ends at %d, want %d: %q", amount, len([]rune(l[:i]))+len([]rune(amount)), end, l)
+			}
+		}
 	}
 }

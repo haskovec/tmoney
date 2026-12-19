@@ -145,32 +145,35 @@ func TestApp_RenderSpendingReport(t *testing.T) {
 			year:  2024,
 			month: 1,
 			spending: &report.Spending{
-				Period:        "January 2024",
-				TotalSpending: types.MustNewMoney("3000.00"),
-				Categories: []report.CategorySpending{
-					{
-						Name:       "Housing",
-						Amount:     types.MustNewMoney("1500.00"),
-						Percentage: 50.0,
-						Subcategories: []report.CategorySpending{
-							{Name: "Rent", Amount: types.MustNewMoney("1500.00")},
+				Period: "January 2024",
+				Sections: []report.SpendingSection{{
+					Currency: "USD",
+					Total:    types.MustNewMoney("3000.00"),
+					Categories: []report.CategorySpending{
+						{
+							Name:       "Housing",
+							Amount:     types.MustNewMoney("1500.00"),
+							Percentage: 50.0,
+							Subcategories: []report.CategorySpending{
+								{Name: "Rent", Amount: types.MustNewMoney("1500.00")},
+							},
+						},
+						{
+							Name:       "Food",
+							Amount:     types.MustNewMoney("1000.00"),
+							Percentage: 33.3,
+							Subcategories: []report.CategorySpending{
+								{Name: "Groceries", Amount: types.MustNewMoney("700.00")},
+								{Name: "Restaurants", Amount: types.MustNewMoney("300.00")},
+							},
+						},
+						{
+							Name:       "Transportation",
+							Amount:     types.MustNewMoney("500.00"),
+							Percentage: 16.7,
 						},
 					},
-					{
-						Name:       "Food",
-						Amount:     types.MustNewMoney("1000.00"),
-						Percentage: 33.3,
-						Subcategories: []report.CategorySpending{
-							{Name: "Groceries", Amount: types.MustNewMoney("700.00")},
-							{Name: "Restaurants", Amount: types.MustNewMoney("300.00")},
-						},
-					},
-					{
-						Name:       "Transportation",
-						Amount:     types.MustNewMoney("500.00"),
-						Percentage: 16.7,
-					},
-				},
+				}},
 			},
 		}},
 	}
@@ -216,14 +219,10 @@ func TestApp_RenderSpendingReport_Empty(t *testing.T) {
 		height:      30,
 		styles:      styles,
 		reports: reportsViewState{data: &reportsViewData{
-			rtype: reportTypeSpending,
-			year:  2024,
-			month: 6,
-			spending: &report.Spending{
-				Period:        "June 2024",
-				Categories:    nil,
-				TotalSpending: types.ZeroMoney,
-			},
+			rtype:    reportTypeSpending,
+			year:     2024,
+			month:    6,
+			spending: &report.Spending{Period: "June 2024"},
 		}},
 	}
 
@@ -657,14 +656,10 @@ func TestApp_RenderReports_DispatchesCorrectly(t *testing.T) {
 
 	// Test spending dispatch
 	app.reports.data = &reportsViewData{
-		rtype: reportTypeSpending,
-		year:  2024,
-		month: 1,
-		spending: &report.Spending{
-			Period:        "January 2024",
-			Categories:    nil,
-			TotalSpending: types.ZeroMoney,
-		},
+		rtype:    reportTypeSpending,
+		year:     2024,
+		month:    1,
+		spending: &report.Spending{Period: "January 2024"},
 	}
 
 	view = app.reports.render(app.styles, app.height, reportsLook{dark: true})
@@ -776,11 +771,14 @@ func TestApp_RenderSpendingReport_IncludeTransfersSuffix(t *testing.T) {
 			month:            1,
 			includeTransfers: true,
 			spending: &report.Spending{
-				Period:        "January 2024",
-				TotalSpending: types.MustNewMoney("500.00"),
-				Categories: []report.CategorySpending{
-					{Name: "Card Payment", Amount: types.MustNewMoney("500.00"), Percentage: 100.0},
-				},
+				Period: "January 2024",
+				Sections: []report.SpendingSection{{
+					Currency: "USD",
+					Total:    types.MustNewMoney("500.00"),
+					Categories: []report.CategorySpending{
+						{Name: "Card Payment", Amount: types.MustNewMoney("500.00"), Percentage: 100.0},
+					},
+				}},
 			},
 		}},
 	}

@@ -5,7 +5,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	reportdom "github.com/haskovec/tmoney/internal/report"
@@ -101,7 +100,7 @@ func runReportSpending(opts *reportSpendingOptions, w io.Writer) error {
 			endDate = types.Today()
 		}
 
-		rpt, err = svc.Report.SpendingByCategoryDateRange(time.Time(startDate), time.Time(endDate), opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryDateRange(startDate, endDate, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}

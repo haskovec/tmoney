@@ -44,24 +44,35 @@ type AccountBalance struct {
 	Err error
 }
 
-// Spending represents spending by category for a given time period.
+// Spending is spending by category for a period: the expense rows dated from
+// StartDate to EndDate, both days included. There is one section per
+// currency; money in different currencies is never added.
 type Spending struct {
-	Period        string
-	StartDate     time.Time
-	EndDate       time.Time
-	Categories    []CategorySpending
-	TotalSpending types.Money
+	Period    string
+	StartDate types.Date
+	EndDate   types.Date
+	// Sections are sorted by currency code. A currency with no spending in
+	// the period has no section.
+	Sections []SpendingSection
 }
 
-// CategorySpending holds spending information for a single category.
+// SpendingSection is the spending in the accounts of one currency.
+type SpendingSection struct {
+	Currency   string
+	Categories []CategorySpending // largest Amount first, then by name
+	Total      types.Money        // the sum of the Categories' Amount
+}
+
+// CategorySpending is the spending in one category. A top-level category's
+// Amount includes its subcategories.
 type CategorySpending struct {
 	CategoryID    types.ID
 	Name          string
 	ParentID      types.NullableID
 	ParentName    string
 	Amount        types.Money
-	Percentage    float64
-	Subcategories []CategorySpending
+	Percentage    float64            // of the section's Total
+	Subcategories []CategorySpending // largest Amount first, then by name
 }
 
 // Holdings is the holdings report: what the active investment accounts hold

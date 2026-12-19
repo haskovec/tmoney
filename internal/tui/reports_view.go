@@ -353,7 +353,7 @@ func (s *reportsViewState) renderSpending(styles widget.Styles) string {
 	sepWidth := max(contentWidth-4, 1)
 	sections = append(sections, styles.Muted.Render(strings.Repeat("═", sepWidth)))
 
-	if len(sr.Categories) == 0 {
+	if len(sr.Sections) == 0 {
 		sections = append(sections, "")
 		sections = append(sections, styles.Muted.Render("  No spending data for this period"))
 	} else {
@@ -365,42 +365,61 @@ func (s *reportsViewState) renderSpending(styles widget.Styles) string {
 		barWidth := max(
 			// Reserve space for indent(2), name(20), amount, percent(7), gaps(4)
 			tableWidth-33-amountWidth, 4)
-		pad := func(m types.Money) string { return fmt.Sprintf("%*s", amountWidth, formatDashboardMoney(m)) }
 
 		headerLine := fmt.Sprintf("  %-20s %*s %7s  %s", "Category", amountWidth, "Amount", "% Total", "")
 		sections = append(sections, styles.TableHeader.Render(headerLine))
 
-		// Category rows
-		for _, cat := range sr.Categories {
-			// Parent category row with bar
-			name := widget.PadRight(widget.Truncate(cat.Name, 20), 20)
-			pct := fmt.Sprintf("%.1f%%", cat.Percentage)
-			bar := renderSpendingBar(cat.Percentage, barWidth)
-
-			line := fmt.Sprintf("  %s %s %7s  %s",
-				styles.Bold.Render(name),
-				styles.Negative.Render(pad(cat.Amount)),
-				pct,
-				styles.Negative.Render(bar))
-			sections = append(sections, line)
-
-			// Subcategory rows
-			for _, sub := range cat.Subcategories {
-				subName := widget.PadRight("  "+widget.Truncate(sub.Name, 18), 20)
-				subLine := fmt.Sprintf("  %s %s",
-					styles.Muted.Render(subName),
-					styles.Muted.Render(pad(sub.Amount)))
-				sections = append(sections, subLine)
+		// One block per currency, each with its own TOTAL: money in
+		// different currencies is never added, and a percentage is of its
+		// own currency's total.
+		multi := len(sr.Sections) > 1
+		for i, sec := range sr.Sections {
+			if multi {
+				if i > 0 {
+					sections = append(sections, "")
+				}
+				sections = append(sections, styles.Bold.Render("  "+sec.Currency))
 			}
-		}
+			pad := func(m types.Money) string {
+				return fmt.Sprintf("%*s", amountWidth, formatDashboardMoneyIn(m, sec.Currency))
+			}
 
-		// Total row
-		sections = append(sections, styles.Muted.Render("  "+strings.Repeat("─", tableWidth-2)))
-		totalLine := fmt.Sprintf("  %s %s %7s",
-			styles.Bold.Render(widget.PadRight("TOTAL", 20)),
-			styles.Negative.Bold(true).Render(pad(sr.TotalSpending)),
-			"100.0%")
-		sections = append(sections, totalLine)
+			// Category rows
+			for _, cat := range sec.Categories {
+				// Parent category row with bar
+				name := widget.PadRight(widget.Truncate(cat.Name, 20), 20)
+				pct := fmt.Sprintf("%.1f%%", cat.Percentage)
+				bar := renderSpendingBar(cat.Percentage, barWidth)
+
+				line := fmt.Sprintf("  %s %s %7s  %s",
+					styles.Bold.Render(name),
+					styles.Negative.Render(pad(cat.Amount)),
+					pct,
+					styles.Negative.Render(bar))
+				sections = append(sections, line)
+
+				// Subcategory rows
+				for _, sub := range cat.Subcategories {
+					subName := widget.PadRight("  "+widget.Truncate(sub.Name, 18), 20)
+					subLine := fmt.Sprintf("  %s %s",
+						styles.Muted.Render(subName),
+						styles.Muted.Render(pad(sub.Amount)))
+					sections = append(sections, subLine)
+				}
+			}
+
+			// Total row
+			label := "TOTAL"
+			if multi {
+				label += " " + sec.Currency
+			}
+			sections = append(sections, styles.Muted.Render("  "+strings.Repeat("─", tableWidth-2)))
+			totalLine := fmt.Sprintf("  %s %s %7s",
+				styles.Bold.Render(widget.PadRight(label, 20)),
+				styles.Negative.Bold(true).Render(pad(sec.Total)),
+				"100.0%")
+			sections = append(sections, totalLine)
+		}
 	}
 
 	// Period navigation
@@ -427,13 +446,17 @@ func (s *reportsViewState) renderSpending(styles widget.Styles) string {
 }
 
 // spendingAmountWidth is the width of the spending report's Amount column:
-// 12 cells, or its widest amount when that is wider.
+// 12 cells, or its widest amount, in its own currency, when that is wider.
+// All the currencies share the column.
 func spendingAmountWidth(sr *report.Spending) int {
-	cells := []string{formatDashboardMoney(sr.TotalSpending)}
-	for _, cat := range sr.Categories {
-		cells = append(cells, formatDashboardMoney(cat.Amount))
-		for _, sub := range cat.Subcategories {
-			cells = append(cells, formatDashboardMoney(sub.Amount))
+	var cells []string
+	for _, sec := range sr.Sections {
+		cells = append(cells, formatDashboardMoneyIn(sec.Total, sec.Currency))
+		for _, cat := range sec.Categories {
+			cells = append(cells, formatDashboardMoneyIn(cat.Amount, sec.Currency))
+			for _, sub := range cat.Subcategories {
+				cells = append(cells, formatDashboardMoneyIn(sub.Amount, sec.Currency))
+			}
 		}
 	}
 	return fitWidth(12, cells...)

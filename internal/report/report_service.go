@@ -2,7 +2,8 @@ package report
 
 import (
 	"fmt"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -200,41 +201,58 @@ func (s *Service) registerBalancesAsOf(asOfDate types.Date, includeClosed bool) 
 	return out, nil
 }
 
-// SpendingByCategoryMonth generates a spending by category report for a specific month.
-// When includeTransfers is false, categorized transfers are excluded (today's
-// default); when true, they are folded into the totals.
+// SpendingByCategoryMonth generates a spending by category report for a
+// calendar month. When includeTransfers is false, categorized transfers are
+// excluded (the default); when true, they are folded into the totals.
 func (s *Service) SpendingByCategoryMonth(year int, month int, includeTransfers bool) (*Spending, error) {
-	startDate := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-	endDate := startDate.AddDate(0, 1, 0).Add(-time.Nanosecond) // Last moment of the month
-
-	period := startDate.Format("January 2006")
-	return s.spendingByCategory(period, startDate, endDate, includeTransfers)
+	start := types.NewDate(year, time.Month(month), 1)
+	end := start.AddMonths(1).AddDays(-1)
+	return s.spendingByCategory(start.Time().Format("January 2006"), start, end, includeTransfers)
 }
 
-// SpendingByCategoryYear generates a spending by category report for a specific year.
-// See SpendingByCategoryMonth for the includeTransfers semantics.
+// SpendingByCategoryYear generates a spending by category report for a
+// calendar year. See SpendingByCategoryMonth for the includeTransfers
+// semantics.
 func (s *Service) SpendingByCategoryYear(year int, includeTransfers bool) (*Spending, error) {
-	startDate := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
-	endDate := time.Date(year+1, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Nanosecond) // Last moment of year
-
-	period := fmt.Sprintf("%d", year)
-	return s.spendingByCategory(period, startDate, endDate, includeTransfers)
+	start := types.NewDate(year, time.January, 1)
+	end := types.NewDate(year, time.December, 31)
+	return s.spendingByCategory(fmt.Sprintf("%d", year), start, end, includeTransfers)
 }
 
-// SpendingByCategoryDateRange generates a spending by category report for a custom date range.
-// See SpendingByCategoryMonth for the includeTransfers semantics.
-func (s *Service) SpendingByCategoryDateRange(startDate, endDate time.Time, includeTransfers bool) (*Spending, error) {
-	period := fmt.Sprintf("%s to %s", startDate.Format("2006-01-02"), endDate.Format("2006-01-02"))
-	return s.spendingByCategory(period, startDate, endDate, includeTransfers)
+// SpendingByCategoryDateRange generates a spending by category report for the
+// days from start to end, both included. See SpendingByCategoryMonth for the
+// includeTransfers semantics.
+func (s *Service) SpendingByCategoryDateRange(start, end types.Date, includeTransfers bool) (*Spending, error) {
+	return s.spendingByCategory(fmt.Sprintf("%s to %s", start, end), start, end, includeTransfers)
 }
 
-// spendingByCategory generates a spending by category report for the given period.
-func (s *Service) spendingByCategory(period string, startDate, endDate time.Time, includeTransfers bool) (*Spending, error) {
+// spendingRow is the spending of one currency in one category, as the
+// spending query returns it.
+type spendingRow struct {
+	currency   string
+	categoryID types.ID
+	name       string
+	parentID   types.NullableID
+	parentName string
+	amount     types.Money
+}
+
+// spendingByCategory generates a spending by category report for the days
+// from start to end, both included.
+//
+// start and end are calendar days, bound as types.Date against the DATE
+// column transactions.date, which holds the local calendar day of a row. A
+// time.Time with a clock or a location binds as the day of its own location
+// (or, before duckdb-go v2.20000.0, as its UTC day), which is not always the
+// day that the caller means.
+func (s *Service) spendingByCategory(period string, start, end types.Date, includeTransfers bool) (*Spending, error) {
 	// Query to get spending by category, including both direct transactions and splits.
 	// We need to aggregate:
 	// 1. Direct transactions (non-split) with expense categories
 	// 2. Split transaction amounts with expense categories
-	// Only count negative amounts (spending) and skip void rows.
+	// Only count negative amounts (spending) and skip void rows. Each row
+	// counts in the currency of its account: money in different currencies
+	// is never added.
 	//
 	// Transfers are excluded by explicit guards, not by the NULL-category
 	// join accident: a categorized transfer (e.g. a linked credit-card
@@ -251,12 +269,14 @@ func (s *Service) spendingByCategory(period string, startDate, endDate time.Time
 		WITH category_spending AS (
 			-- Direct transactions (non-split, with category)
 			SELECT
+				a.currency,
 				c.id AS category_id,
 				c.name AS category_name,
 				c.parent_id,
 				COALESCE(parent.name, '') AS parent_name,
 				ABS(t.amount) AS spending
 			FROM transactions t
+			JOIN accounts a ON a.id = t.account_id
 			JOIN categories c ON CAST(t.category_id AS VARCHAR) = CAST(c.id AS VARCHAR)
 			LEFT JOIN categories parent ON CAST(c.parent_id AS VARCHAR) = CAST(parent.id AS VARCHAR)
 			WHERE c.type = 'expense'
@@ -275,6 +295,7 @@ func (s *Service) spendingByCategory(period string, startDate, endDate time.Time
 
 			-- Split transaction amounts
 			SELECT
+				a.currency,
 				c.id AS category_id,
 				c.name AS category_name,
 				c.parent_id,
@@ -284,6 +305,7 @@ func (s *Service) spendingByCategory(period string, startDate, endDate time.Time
 			JOIN categories c ON CAST(ts.category_id AS VARCHAR) = CAST(c.id AS VARCHAR)
 			LEFT JOIN categories parent ON CAST(c.parent_id AS VARCHAR) = CAST(parent.id AS VARCHAR)
 			JOIN transactions t ON CAST(ts.transaction_id AS VARCHAR) = CAST(t.id AS VARCHAR)
+			JOIN accounts a ON a.id = t.account_id
 			WHERE c.type = 'expense'
 			  AND c.system_category = FALSE
 			  AND t.date >= ?
@@ -293,130 +315,110 @@ func (s *Service) spendingByCategory(period string, startDate, endDate time.Time
 			  ` + splitTransferGuard + `
 		)
 		SELECT
+			currency,
 			category_id,
 			category_name,
 			parent_id,
 			parent_name,
 			SUM(spending) AS total_spending
 		FROM category_spending
-		GROUP BY category_id, category_name, parent_id, parent_name
-		ORDER BY total_spending DESC
+		GROUP BY currency, category_id, category_name, parent_id, parent_name
 	`
 
-	rows, err := s.db.Conn().Query(query, startDate, endDate, startDate, endDate)
+	rows, err := s.db.Conn().Query(query, start, end, start, end)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query spending by category: %w", err)
 	}
 	defer rows.Close()
 
-	// Build a map of categories and subcategories
-	type rawSpending struct {
-		CategoryID   types.ID
-		CategoryName string
-		ParentID     types.NullableID
-		ParentName   string
-		Amount       types.Money
-	}
-
-	var rawItems []rawSpending
-	totalSpending := types.ZeroMoney
-
+	var items []spendingRow
 	for rows.Next() {
-		var item rawSpending
-		if err := rows.Scan(&item.CategoryID, &item.CategoryName, &item.ParentID, &item.ParentName, &item.Amount); err != nil {
+		var item spendingRow
+		if err := rows.Scan(&item.currency, &item.categoryID, &item.name, &item.parentID, &item.parentName, &item.amount); err != nil {
 			return nil, fmt.Errorf("failed to scan spending row: %w", err)
 		}
-		rawItems = append(rawItems, item)
-		totalSpending = totalSpending.Add(item.Amount)
+		items = append(items, item)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error iterating spending rows: %w", err)
 	}
 
-	// Organize into parent categories with subcategories
-	parentMap := make(map[string]*CategorySpending) // key is category ID string
-	var topLevelCategories []CategorySpending
-
-	// First pass: create entries for all categories
-	for _, item := range rawItems {
-		percentage := 0.0
-		if !totalSpending.IsZero() {
-			percentage = item.Amount.Float64() / totalSpending.Float64() * 100
-		}
-
-		spending := CategorySpending{
-			CategoryID:    item.CategoryID,
-			Name:          item.CategoryName,
-			ParentID:      item.ParentID,
-			ParentName:    item.ParentName,
-			Amount:        item.Amount,
-			Percentage:    percentage,
-			Subcategories: nil,
-		}
-
-		if item.ParentID.Valid {
-			// This is a subcategory - add to parent
-			parentKey := item.ParentID.ID.String()
-			if parent, exists := parentMap[parentKey]; exists {
-				parent.Subcategories = append(parent.Subcategories, spending)
-				parent.Amount = parent.Amount.Add(item.Amount)
-			} else {
-				// Parent doesn't have spending yet, create placeholder
-				parentSpending := &CategorySpending{
-					CategoryID:    item.ParentID.ID,
-					Name:          item.ParentName,
-					ParentID:      types.NullableID{Valid: false},
-					ParentName:    "",
-					Amount:        item.Amount,
-					Subcategories: []CategorySpending{spending},
-				}
-				parentMap[parentKey] = parentSpending
-			}
-		} else {
-			// This is a top-level category
-			key := item.CategoryID.String()
-			if existing, exists := parentMap[key]; exists {
-				// Already have subcategory spending, update the parent info
-				existing.CategoryID = item.CategoryID
-				existing.Name = item.CategoryName
-				existing.Amount = existing.Amount.Add(item.Amount)
-			} else {
-				spendingCopy := spending
-				parentMap[key] = &spendingCopy
-			}
-		}
-	}
-
-	// Collect top-level categories and recalculate percentages
-	for _, cat := range parentMap {
-		percentage := 0.0
-		if !totalSpending.IsZero() {
-			percentage = cat.Amount.Float64() / totalSpending.Float64() * 100
-		}
-		cat.Percentage = percentage
-		topLevelCategories = append(topLevelCategories, *cat)
-	}
-
-	// Sort by amount descending
-	sortCategoriesByAmount(topLevelCategories)
-
 	return &Spending{
-		Period:        period,
-		StartDate:     startDate,
-		EndDate:       endDate,
-		Categories:    topLevelCategories,
-		TotalSpending: totalSpending,
+		Period:    period,
+		StartDate: start,
+		EndDate:   end,
+		Sections:  spendingSections(items),
 	}, nil
 }
 
-// sortCategoriesByAmount sorts categories by amount descending, then by name
-// so equal amounts have a stable order (the input comes from a map).
-func sortCategoriesByAmount(categories []CategorySpending) {
-	sort.Slice(categories, func(i, j int) bool {
-		if c := categories[i].Amount.Cmp(categories[j].Amount); c != 0 {
-			return c > 0
+// spendingSections groups the rows of the spending query by currency, and in
+// each currency puts every subcategory under its top-level category. A
+// top-level category with no spending of its own is there when one of its
+// subcategories has spending.
+func spendingSections(items []spendingRow) []SpendingSection {
+	type section struct {
+		total types.Money
+		tops  map[types.ID]*CategorySpending
+	}
+	byCurrency := map[string]*section{}
+	for _, item := range items {
+		sec := byCurrency[item.currency]
+		if sec == nil {
+			sec = &section{total: types.ZeroMoney, tops: map[types.ID]*CategorySpending{}}
+			byCurrency[item.currency] = sec
 		}
-		return categories[i].Name < categories[j].Name
+		sec.total = sec.total.Add(item.amount)
+
+		topID, topName := item.categoryID, item.name
+		if item.parentID.Valid {
+			topID, topName = item.parentID.ID, item.parentName
+		}
+		top := sec.tops[topID]
+		if top == nil {
+			top = &CategorySpending{CategoryID: topID, Name: topName, Amount: types.ZeroMoney}
+			sec.tops[topID] = top
+		}
+		top.Amount = top.Amount.Add(item.amount)
+		if item.parentID.Valid {
+			top.Subcategories = append(top.Subcategories, CategorySpending{
+				CategoryID: item.categoryID,
+				Name:       item.name,
+				ParentID:   item.parentID,
+				ParentName: item.parentName,
+				Amount:     item.amount,
+			})
+		}
+	}
+
+	sections := make([]SpendingSection, 0, len(byCurrency))
+	for currency, sec := range byCurrency {
+		out := SpendingSection{Currency: currency, Total: sec.total}
+		for _, top := range sec.tops {
+			top.Percentage = percentOf(top.Amount, sec.total)
+			for i := range top.Subcategories {
+				top.Subcategories[i].Percentage = percentOf(top.Subcategories[i].Amount, sec.total)
+			}
+			sortCategoriesByAmount(top.Subcategories)
+			out.Categories = append(out.Categories, *top)
+		}
+		sortCategoriesByAmount(out.Categories)
+		sections = append(sections, out)
+	}
+	slices.SortFunc(sections, func(a, b SpendingSection) int { return strings.Compare(a.Currency, b.Currency) })
+	return sections
+}
+
+// sortCategoriesByAmount sorts categories by amount descending, then by name,
+// then by ID, so that the order does not depend on the map that they come
+// from.
+func sortCategoriesByAmount(categories []CategorySpending) {
+	slices.SortFunc(categories, func(a, b CategorySpending) int {
+		if c := a.Amount.Cmp(b.Amount); c != 0 {
+			return -c
+		}
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.CategoryID.String(), b.CategoryID.String())
 	})
 }

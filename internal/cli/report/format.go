@@ -110,64 +110,67 @@ func netWorthErrors(rpt *reportdom.NetWorth) error {
 	return fmt.Errorf("could not value %d account(s): %s", len(failed), strings.Join(failed, "; "))
 }
 
-// printSpendingReport prints the spending by category report.
+// printSpendingReport prints the spending by category report: one table per
+// currency, each with its own total. Money in different currencies is never
+// added, and a percentage is of its own currency's total.
 func printSpendingReport(w io.Writer, rpt *reportdom.Spending) {
 	fmt.Fprintln(w, "SPENDING BY CATEGORY")
 	fmt.Fprintln(w, "====================")
 	fmt.Fprintf(w, "Period: %s\n\n", rpt.Period)
 
-	if len(rpt.Categories) == 0 {
+	if len(rpt.Sections) == 0 {
 		fmt.Fprintln(w, "No spending found for this period.")
 		return
 	}
 
-	// Print category spending with visual bars
+	for i, sec := range rpt.Sections {
+		if i > 0 {
+			fmt.Fprintln(w)
+		}
+		printSpendingSection(w, sec)
+	}
+}
+
+// printSpendingSection prints one currency's categories, with bars scaled to
+// its largest category, and its total.
+func printSpendingSection(w io.Writer, sec reportdom.SpendingSection) {
 	maxBarWidth := 30
 	maxAmount := types.ZeroMoney
-	for _, cs := range rpt.Categories {
+	for _, cs := range sec.Categories {
 		if cs.Amount.Cmp(maxAmount) > 0 {
 			maxAmount = cs.Amount
 		}
+	}
+	barLen := func(m types.Money) int {
+		if maxAmount.IsZero() {
+			return 0
+		}
+		return int(m.Float64() / maxAmount.Float64() * float64(maxBarWidth))
 	}
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "Category\tAmount\t%\tBar")
 	fmt.Fprintln(tw, "--------\t------\t-\t---")
-
-	for _, cs := range rpt.Categories {
-		// Calculate bar length
-		barLen := 0
-		if !maxAmount.IsZero() {
-			barLen = int(cs.Amount.Float64() / maxAmount.Float64() * float64(maxBarWidth))
-		}
-		bar := strings.Repeat("█", barLen)
-
+	for _, cs := range sec.Categories {
 		fmt.Fprintf(tw, "%s\t%s\t%.1f%%\t%s\n",
 			cs.Name,
-			cmdutil.FormatMoney(cs.Amount, "USD"),
+			cmdutil.FormatMoney(cs.Amount, sec.Currency),
 			cs.Percentage,
-			bar,
+			strings.Repeat("█", barLen(cs.Amount)),
 		)
-
-		// Print subcategories with indentation
+		// Subcategories, indented.
 		for _, sub := range cs.Subcategories {
-			subBarLen := 0
-			if !maxAmount.IsZero() {
-				subBarLen = int(sub.Amount.Float64() / maxAmount.Float64() * float64(maxBarWidth))
-			}
-			subBar := strings.Repeat("░", subBarLen)
-
 			fmt.Fprintf(tw, "  %s\t%s\t%.1f%%\t%s\n",
 				sub.Name,
-				cmdutil.FormatMoney(sub.Amount, "USD"),
+				cmdutil.FormatMoney(sub.Amount, sec.Currency),
 				sub.Percentage,
-				subBar,
+				strings.Repeat("░", barLen(sub.Amount)),
 			)
 		}
 	}
 	tw.Flush()
 
-	fmt.Fprintf(w, "\n------------------------\nTotal Spending:\t%s\n", cmdutil.FormatMoney(rpt.TotalSpending, "USD"))
+	fmt.Fprintf(w, "\n------------------------\nTotal Spending (%s):\t%s\n", sec.Currency, cmdutil.FormatMoney(sec.Total, sec.Currency))
 }
 
 // holdingsBarWidth is the width of the bar column in the holdings report.

@@ -1006,11 +1006,8 @@ func TestService_SpendingByCategoryMonth_EmptyDatabase(t *testing.T) {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
 
-		if len(report.Categories) != 0 {
-			t.Errorf("Expected 0 categories, got %d", len(report.Categories))
-		}
-		if !report.TotalSpending.IsZero() {
-			t.Errorf("Expected zero total spending, got %s", report.TotalSpending.String())
+		if len(report.Sections) != 0 {
+			t.Errorf("Expected no section, got %+v", report.Sections)
 		}
 		if report.Period != "January 2024" {
 			t.Errorf("Expected period 'January 2024', got %q", report.Period)
@@ -1046,16 +1043,16 @@ func TestService_SpendingByCategoryMonth_DirectTransactions(t *testing.T) {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
 
-		if len(report.Categories) != 1 {
-			t.Fatalf("Expected 1 category, got %d", len(report.Categories))
+		if len(onlySpendingSection(t, report).Categories) != 1 {
+			t.Fatalf("Expected 1 category, got %d", len(onlySpendingSection(t, report).Categories))
 		}
 
 		expectedSpending, _ := types.NewMoney("100.00")
-		if !report.TotalSpending.Equal(expectedSpending) {
-			t.Errorf("Expected total spending %s, got %s", expectedSpending.String(), report.TotalSpending.String())
+		if !onlySpendingSection(t, report).Total.Equal(expectedSpending) {
+			t.Errorf("Expected total spending %s, got %s", expectedSpending.String(), onlySpendingSection(t, report).Total.String())
 		}
 
-		cat := report.Categories[0]
+		cat := onlySpendingSection(t, report).Categories[0]
 		if cat.Name != "Groceries" {
 			t.Errorf("Expected category 'Groceries', got %q", cat.Name)
 		}
@@ -1097,14 +1094,14 @@ func TestService_SpendingByCategory_ExcludesValueAdjustment(t *testing.T) {
 		t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 	}
 
-	for _, c := range report.Categories {
+	for _, c := range onlySpendingSection(t, report).Categories {
 		if c.Name == category.ValueAdjustmentCategoryName {
-			t.Errorf("system Value Adjustment category should be excluded from spending; got categories %v", report.Categories)
+			t.Errorf("system Value Adjustment category should be excluded from spending; got categories %v", report.Sections)
 		}
 	}
 	expected, _ := types.NewMoney("100.00")
-	if !report.TotalSpending.Equal(expected) {
-		t.Errorf("total spending = %s, want %s (Value Adjustment must not count)", report.TotalSpending.String(), expected.String())
+	if !onlySpendingSection(t, report).Total.Equal(expected) {
+		t.Errorf("total spending = %s, want %s (Value Adjustment must not count)", onlySpendingSection(t, report).Total.String(), expected.String())
 	}
 }
 
@@ -1144,8 +1141,8 @@ func TestService_SpendingByCategoryYear(t *testing.T) {
 		}
 
 		expectedTotal, _ := types.NewMoney("500.00")
-		if !report.TotalSpending.Equal(expectedTotal) {
-			t.Errorf("Expected total spending %s, got %s", expectedTotal.String(), report.TotalSpending.String())
+		if !onlySpendingSection(t, report).Total.Equal(expectedTotal) {
+			t.Errorf("Expected total spending %s, got %s", expectedTotal.String(), onlySpendingSection(t, report).Total.String())
 		}
 	})
 }
@@ -1201,14 +1198,27 @@ func (r *transactionRepo) createCategorizedTransferSplit(t *testing.T, fromAcct,
 	}
 }
 
-// findCategory returns the top-level category with the given name, or nil.
+// findCategory returns the top-level category with the given name, in any
+// currency, or nil.
 func findCategory(sp *Spending, name string) *CategorySpending {
-	for i := range sp.Categories {
-		if sp.Categories[i].Name == name {
-			return &sp.Categories[i]
+	for _, sec := range sp.Sections {
+		for i := range sec.Categories {
+			if sec.Categories[i].Name == name {
+				return &sec.Categories[i]
+			}
 		}
 	}
 	return nil
+}
+
+// onlySpendingSection returns the report's single currency section. These
+// tests use one currency.
+func onlySpendingSection(t *testing.T, sp *Spending) SpendingSection {
+	t.Helper()
+	if len(sp.Sections) != 1 {
+		t.Fatalf("sections = %+v, want one currency", sp.Sections)
+	}
+	return sp.Sections[0]
 }
 
 // TestService_SpendingByCategory_TransferGuards pins the report's transfer
@@ -1263,8 +1273,8 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 			t.Errorf("categorized transfer must not count as spending by default; found %q = %s", cardPayName, c.Amount.String())
 		}
 		want, _ := types.NewMoney("100.00")
-		if !report.TotalSpending.Equal(want) {
-			t.Errorf("total spending = %s, want %s (only the groceries expense)", report.TotalSpending.String(), want.String())
+		if !onlySpendingSection(t, report).Total.Equal(want) {
+			t.Errorf("total spending = %s, want %s (only the groceries expense)", onlySpendingSection(t, report).Total.String(), want.String())
 		}
 	})
 
@@ -1278,7 +1288,7 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 
 		c := findCategory(report, cardPayName)
 		if c == nil {
-			t.Fatalf("categorized transfer should appear with --include-transfers; categories = %v", report.Categories)
+			t.Fatalf("categorized transfer should appear with --include-transfers; sections = %v", report.Sections)
 		}
 		// Only the outflow (negative) leg counts — never both legs of the pair.
 		wantCard, _ := types.NewMoney("500.00")
@@ -1286,8 +1296,8 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 			t.Errorf("%q = %s, want %s (outflow leg only, counted once)", cardPayName, c.Amount.String(), wantCard.String())
 		}
 		wantTotal, _ := types.NewMoney("600.00")
-		if !report.TotalSpending.Equal(wantTotal) {
-			t.Errorf("total spending = %s, want %s (100 groceries + 500 transfer)", report.TotalSpending.String(), wantTotal.String())
+		if !onlySpendingSection(t, report).Total.Equal(wantTotal) {
+			t.Errorf("total spending = %s, want %s (100 groceries + 500 transfer)", onlySpendingSection(t, report).Total.String(), wantTotal.String())
 		}
 	})
 
@@ -1303,8 +1313,8 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 			t.Errorf("income-typed transfer category must never enter the spending report; found %q = %s", cardPayName, c.Amount.String())
 		}
 		want, _ := types.NewMoney("100.00")
-		if !report.TotalSpending.Equal(want) {
-			t.Errorf("total spending = %s, want %s (only the groceries expense)", report.TotalSpending.String(), want.String())
+		if !onlySpendingSection(t, report).Total.Equal(want) {
+			t.Errorf("total spending = %s, want %s (only the groceries expense)", onlySpendingSection(t, report).Total.String(), want.String())
 		}
 	})
 }
@@ -1361,8 +1371,8 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 			t.Errorf("categorized transfer split-line must not count as spending by default; found %q = %s", principalName, c.Amount.String())
 		}
 		want, _ := types.NewMoney("100.00")
-		if !report.TotalSpending.Equal(want) {
-			t.Errorf("total spending = %s, want %s (only the groceries expense)", report.TotalSpending.String(), want.String())
+		if !onlySpendingSection(t, report).Total.Equal(want) {
+			t.Errorf("total spending = %s, want %s (only the groceries expense)", onlySpendingSection(t, report).Total.String(), want.String())
 		}
 	})
 
@@ -1376,15 +1386,15 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 
 		c := findCategory(report, principalName)
 		if c == nil {
-			t.Fatalf("categorized transfer split-line should appear with --include-transfers; categories = %v", report.Categories)
+			t.Fatalf("categorized transfer split-line should appear with --include-transfers; sections = %v", report.Sections)
 		}
 		wantLine, _ := types.NewMoney("500.00")
 		if !c.Amount.Equal(wantLine) {
 			t.Errorf("%q = %s, want %s (split line, counted once)", principalName, c.Amount.String(), wantLine.String())
 		}
 		wantTotal, _ := types.NewMoney("600.00")
-		if !report.TotalSpending.Equal(wantTotal) {
-			t.Errorf("total spending = %s, want %s (100 groceries + 500 transfer split)", report.TotalSpending.String(), wantTotal.String())
+		if !onlySpendingSection(t, report).Total.Equal(wantTotal) {
+			t.Errorf("total spending = %s, want %s (100 groceries + 500 transfer split)", onlySpendingSection(t, report).Total.String(), wantTotal.String())
 		}
 	})
 
@@ -1400,8 +1410,8 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 			t.Errorf("income-typed transfer split category must never enter the spending report; found %q = %s", principalName, c.Amount.String())
 		}
 		want, _ := types.NewMoney("100.00")
-		if !report.TotalSpending.Equal(want) {
-			t.Errorf("total spending = %s, want %s (only the groceries expense)", report.TotalSpending.String(), want.String())
+		if !onlySpendingSection(t, report).Total.Equal(want) {
+			t.Errorf("total spending = %s, want %s (only the groceries expense)", onlySpendingSection(t, report).Total.String(), want.String())
 		}
 	})
 }
@@ -1441,8 +1451,8 @@ func TestService_SpendingByCategoryDateRange(t *testing.T) {
 		}
 
 		// Query Feb 1 to Mar 31 (should include 2 transactions)
-		startDate := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
-		endDate := time.Date(2024, 3, 31, 23, 59, 59, 999999999, time.UTC)
+		startDate := types.NewDate(2024, time.February, 1)
+		endDate := types.NewDate(2024, time.March, 31)
 
 		report, err := svc.SpendingByCategoryDateRange(startDate, endDate, false)
 		if err != nil {
@@ -1450,8 +1460,8 @@ func TestService_SpendingByCategoryDateRange(t *testing.T) {
 		}
 
 		expectedTotal, _ := types.NewMoney("200.00")
-		if !report.TotalSpending.Equal(expectedTotal) {
-			t.Errorf("Expected total spending %s, got %s", expectedTotal.String(), report.TotalSpending.String())
+		if !onlySpendingSection(t, report).Total.Equal(expectedTotal) {
+			t.Errorf("Expected total spending %s, got %s", expectedTotal.String(), onlySpendingSection(t, report).Total.String())
 		}
 
 		expectedPeriod := "2024-02-01 to 2024-03-31"
