@@ -106,6 +106,7 @@ func (h *harness) accountType(acctID types.ID) account.Type {
 }
 
 func TestPlanAccountTypeChange_SameLedgerIsEmpty(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 
@@ -127,6 +128,7 @@ func TestPlanAccountTypeChange_SameLedgerIsEmpty(t *testing.T) {
 }
 
 func TestPlanAccountTypeChange_CashOnlyCounts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 
@@ -153,6 +155,7 @@ func TestPlanAccountTypeChange_CashOnlyCounts(t *testing.T) {
 }
 
 func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	seed := h.seedCashOnlyHSA()
 	// Cash: +1000 −180.25 +0.12 −2 +250 −600 +50 = 517.87
@@ -239,6 +242,7 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 }
 
 func TestChangeAccountType_RefusesSecurityRows(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 	sec := security.NewSecurity("ACME", "Acme Index Fund", security.TypeETF)
@@ -272,6 +276,7 @@ func TestChangeAccountType_RefusesSecurityRows(t *testing.T) {
 }
 
 func TestChangeAccountType_RefusesRegularWithRows(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedRegToReg("100.00", types.NullableID{})
 
@@ -301,6 +306,7 @@ func TestChangeAccountType_RefusesRegularWithRows(t *testing.T) {
 }
 
 func TestChangeAccountType_StalePlanIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 
@@ -324,6 +330,7 @@ func TestChangeAccountType_StalePlanIsRefused(t *testing.T) {
 // TestAccountServiceUpdate_GuardsLedgerChange pins the domain guard the move
 // relies on: a plain Update cannot strand rows in the other ledger.
 func TestAccountServiceUpdate_GuardsLedgerChange(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 	acctSvc := account.NewService(h.accountRepo, h.db)
@@ -349,6 +356,7 @@ func TestAccountServiceUpdate_GuardsLedgerChange(t *testing.T) {
 // TestChangeAccountType_FieldEditsCommitWithTheMove pins that the other
 // fields of the edit are written in the same transaction as the row move.
 func TestChangeAccountType_FieldEditsCommitWithTheMove(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
@@ -375,6 +383,7 @@ func TestChangeAccountType_FieldEditsCommitWithTheMove(t *testing.T) {
 // TestChangeAccountType_BadEditMovesNothing pins that a validation failure
 // or a duplicate name rolls back the row move with it.
 func TestChangeAccountType_BadEditMovesNothing(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(a *account.Account){
 		"validation failure": func(a *account.Account) { a.Name = "" },
 		"duplicate name":     func(a *account.Account) { a.Name = "Checking" },
@@ -404,6 +413,7 @@ func TestChangeAccountType_BadEditMovesNothing(t *testing.T) {
 }
 
 func TestChangeAccountType_RejectsMismatchedEdit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
@@ -427,6 +437,7 @@ func TestChangeAccountType_RejectsMismatchedEdit(t *testing.T) {
 // panicked on plan.AccountID (HIGH-11); a nil edited account was already
 // refused.
 func TestChangeAccountType_RejectsNilInputs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
@@ -458,6 +469,7 @@ func TestChangeAccountType_RejectsNilInputs(t *testing.T) {
 // non-zero opening balance counts the same way in both ledgers, so the move
 // does not change net worth.
 func TestChangeAccountType_KeepsNetWorthWithOpeningBalance(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	acct := h.newAccount("Cedar Bank HSA", account.TypeHSAInvestment, "1000.00", testDate())
 	if _, err := h.invSvc.Deposit(acct.ID, testDate(), types.MustNewMoney("250.00"), ""); err != nil {
@@ -495,6 +507,7 @@ func TestChangeAccountType_KeepsNetWorthWithOpeningBalance(t *testing.T) {
 // after today shows as a net worth difference in the plan, because the
 // register counts it only from its date.
 func TestPlanAccountTypeChange_ReportsFutureRows(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	acct := h.newAccount("Cedar Bank HSA", account.TypeHSAInvestment, "0.00", testDate())
 	future := types.Today().AddDays(10)
@@ -517,6 +530,7 @@ func TestPlanAccountTypeChange_ReportsFutureRows(t *testing.T) {
 // TestAccountServiceUpdate_GuardsLeftoverHoldings pins that the domain guard
 // counts positions and lots, not only transaction rows.
 func TestAccountServiceUpdate_GuardsLeftoverHoldings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	acct := h.newAccount("Maple Invest HSA", account.TypeHSAInvestment, "0.00", testDate())
 	if _, err := h.db.Conn().Exec(`

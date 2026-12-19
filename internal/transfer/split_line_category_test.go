@@ -88,6 +88,7 @@ func (h *harness) counterpartOf(target *account.Account, transferID types.ID) ty
 //     counterpart carries none: investment_transactions has no category_id.
 //   - No category on the transfer or on a leg is valid with the nil ID.
 func TestSplitLine_Category_Property(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	salary := h.newCategory("Salary", category.TypeIncome)
 	transferCat := h.newCategory("Savings Contribution", category.TypeExpense)

@@ -271,6 +271,7 @@ func rowRefusal(side linkSide, kind rowKind, rowID types.ID) refusal {
 // rows, each with its own date and status, that the other verbs can change
 // unless a leg is reconciled.
 func TestLinkExisting_RowGuards_Property(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	for _, fromKind := range rowKinds {
 		for _, toKind := range rowKinds {
@@ -383,6 +384,7 @@ func (c catCase) String() string {
 // outflow row's when it has one, else the inflow row's. A refused link writes
 // nothing.
 func TestLinkExisting_AmountsAndCategories_Property(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cats := map[catCase]types.NullableID{
 		catNone:      {},

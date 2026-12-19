@@ -50,6 +50,7 @@ func assertTransfer(t *testing.T, got *Transfer, wantKind Kind, fromAcct, toAcct
 // TestResolve_RegToReg_FromEitherLeg is the baseline: the shape the old
 // TransferRepository.GetByTransferID could already see.
 func TestResolve_RegToReg_FromEitherLeg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, fromLeg, toLeg := h.seedRegToReg("250.00", types.NullableID{})
 
@@ -75,6 +76,7 @@ func TestResolve_RegToReg_FromEitherLeg(t *testing.T) {
 // inv↔reg pair (one row per table) always failed with
 // "expected 2 transactions for transfer, found 1".
 func TestResolve_InvToReg_FromEitherLeg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, invLeg, regLeg := h.seedInvToReg("500.00", types.NullableID{})
 
@@ -101,6 +103,7 @@ func TestResolve_InvToReg_FromEitherLeg(t *testing.T) {
 // TestResolve_RegToInv_FromEitherLeg covers the mirror direction, where the
 // investment leg is the positive one.
 func TestResolve_RegToInv_FromEitherLeg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, regLeg, invLeg := h.seedRegToInv("750.00", types.NullableID{})
 
@@ -124,6 +127,7 @@ func TestResolve_RegToInv_FromEitherLeg(t *testing.T) {
 // TestResolve_InvToInv_FromEitherLeg covers the pair with no regular-table leg
 // at all — invisible to every regular-table-only resolver.
 func TestResolve_InvToInv_FromEitherLeg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, srcLeg, dstLeg := h.seedInvToInv("1200.00")
 
@@ -148,6 +152,7 @@ func TestResolve_InvToInv_FromEitherLeg(t *testing.T) {
 // matter which leg was named — for an inv↔reg transfer it lives only on the
 // regular leg, in the other table from the investment leg.
 func TestResolve_CategoryReadFromRegularLeg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	cat := h.newCategory("Investment Transfer",
 		// An expense category is a valid non-system transfer label.
@@ -177,6 +182,7 @@ func TestResolve_CategoryReadFromRegularLeg(t *testing.T) {
 // today a cash edit handed a share transfer's ID deletes rows without reversing
 // their lot effects. Reads must SEE that it is shares so the verbs can refuse.
 func TestResolve_ShareTransferIsClassifiedAsMovementShares(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	transferID, srcLeg, dstLeg := h.seedShareTransferPair()
 
@@ -208,6 +214,7 @@ func TestResolve_ShareTransferIsClassifiedAsMovementShares(t *testing.T) {
 // deliberate asymmetry: a split line RESOLVES so callers can explain the
 // refusal, rather than reporting "not found". Only the verbs refuse.
 func TestResolve_SplitTransferLineResolvesWithShapeSplitLine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	transferID, counterpartLeg, parentID := h.seedSplitTransferLine()
 
@@ -231,6 +238,7 @@ func TestResolve_SplitTransferLineResolvesWithShapeSplitLine(t *testing.T) {
 // has existed since before this package and had no production producer; this is
 // it.
 func TestResolve_NonTransferRowReturnsIsNotTransferError(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	plain := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-42.00"))
 	if err := h.txnRepo.Create(plain); err != nil {
@@ -249,6 +257,7 @@ func TestResolve_NonTransferRowReturnsIsNotTransferError(t *testing.T) {
 // TestResolve_MissingRowReturnsNotFound distinguishes absent from
 // present-but-not-a-transfer.
 func TestResolve_MissingRowReturnsNotFound(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	_, err := h.svc.Resolve(types.NewID())
@@ -264,6 +273,7 @@ func TestResolve_MissingRowReturnsNotFound(t *testing.T) {
 // the old "expected 2 transactions" error — with per-table counts, and counting
 // across BOTH ledgers so it cannot misfire on a legitimate inv↔reg pair.
 func TestGet_OrphanedSingleLegReturnsMalformedPairError(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	transferID, fromLeg, toLeg := h.seedRegToReg("100.00", types.NullableID{})
 
@@ -293,6 +303,7 @@ func TestGet_OrphanedSingleLegReturnsMalformedPairError(t *testing.T) {
 // TestGet_UnknownTransferIDReturnsNotFound covers a transfer_id that names no
 // legs at all, which is a different failure from a half-present pair.
 func TestGet_UnknownTransferIDReturnsNotFound(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	_, err := h.svc.Get(types.NewID())
@@ -307,6 +318,7 @@ func TestGet_UnknownTransferIDReturnsNotFound(t *testing.T) {
 // documented as such; instability would be the actual bug, because it would
 // make a voided transfer render differently on each refresh.
 func TestResolve_VoidedPairIsStable(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	transferID, _, _ := h.seedRegToReg("400.00", types.NullableID{})
 
@@ -343,6 +355,7 @@ func TestResolve_VoidedPairIsStable(t *testing.T) {
 // TestLegForAccount pins the accessor the TUI uses to put the cursor back on
 // whichever leg is in the register the user is looking at.
 func TestLegForAccount(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, invLeg, _ := h.seedInvToReg("125.00", types.NullableID{})
 
@@ -368,6 +381,7 @@ func TestLegForAccount(t *testing.T) {
 // "pending" reads back as the regular ledger's "uncleared" rather than leaking
 // the investment enum into the read model.
 func TestResolve_StatusNormalizedAcrossLedgers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, invLeg, _ := h.seedInvToInv("900.00")
 

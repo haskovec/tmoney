@@ -98,6 +98,7 @@ func restoreSnapshots(tr *Transfer) []RestoreLeg {
 // must still clear, or the open account could not be reconciled. A verb that
 // writes no closed account's row runs as it does with both accounts open.
 func TestVerbs_ClosedAccount_Property(t *testing.T) {
+	t.Parallel()
 	type verb struct {
 		name string
 		// regOnly marks the verbs that need a void, which only a bank↔bank
@@ -209,6 +210,7 @@ func TestVerbs_ClosedAccount_Property(t *testing.T) {
 // legs: it used to give one leg of a voided $0 pair a live status, which left
 // the pair half void.
 func TestSetLegStatus_StatusMachine_Property(t *testing.T) {
+	t.Parallel()
 	asked := []transaction.Status{
 		transaction.StatusUncleared, transaction.StatusCleared,
 		transaction.StatusReconciled, transaction.StatusVoid, "posted",
@@ -338,6 +340,7 @@ func statusOf(t *testing.T, tr *Transfer, rowID types.ID) transaction.Status {
 // write over a live or a reconciled leg, or write the same row twice and leave
 // the other leg void.
 func TestRestore_Property(t *testing.T) {
+	t.Parallel()
 	type state struct {
 		name  string
 		setup func(h *harness, res *Result)
@@ -475,6 +478,7 @@ func TestRestore_Property(t *testing.T) {
 // to accept reconciled, and a transfer written so could not be edited back,
 // because the guards refuse a reconciled leg.
 func TestCreate_StatusGuard_Property(t *testing.T) {
+	t.Parallel()
 	asked := []transaction.Status{
 		"", transaction.StatusUncleared, transaction.StatusCleared,
 		transaction.StatusReconciled, transaction.StatusVoid, "posted",
@@ -537,6 +541,7 @@ func TestCreate_StatusGuard_Property(t *testing.T) {
 // status over the To leg: editing the memo of a transfer cleared on one side
 // cleared or un-cleared the other side too.
 func TestUpdate_LegStatus_Property(t *testing.T) {
+	t.Parallel()
 	live := []transaction.Status{transaction.StatusUncleared, transaction.StatusCleared}
 	type ask struct{ from, to transaction.Status }
 	var asks []ask
@@ -612,6 +617,7 @@ func TestUpdate_LegStatus_Property(t *testing.T) {
 // Delete used to accept a void transfer, and Recreate then refused its $0 legs,
 // so the undo failed.
 func TestDelete_UndoableWhenAllowed_Property(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, sc := range allShapes() {
 		// This test closes no account, so the fixture pair of each shape serves
