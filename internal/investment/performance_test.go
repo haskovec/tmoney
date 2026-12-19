@@ -221,6 +221,15 @@ func TestSolveXIRR(t *testing.T) {
 			t.Error("solveXIRR() ok = true with no negative flow")
 		}
 	})
+	t.Run("exact root at the lower end of the bracket", func(t *testing.T) {
+		// npv(−1) is exactly 0, and −1 is the first lo of the bracket.
+		// The bisection left it and returned x ≈ 1 (+171.8 %).
+		span := 365 / daysPerYear
+		x, ok := solveXIRR([]cashFlow{{d0, -1000}, {d0.AddDays(365), 1000 * math.Exp(-span)}})
+		if !ok || x != -1 {
+			t.Errorf("x, ok = %v, %v; want -1, true", x, ok)
+		}
+	})
 	t.Run("root past the bracket undefined", func(t *testing.T) {
 		// The root is x ≈ 922 over a span of a year, so e^(x · span) is not
 		// finite. The bracket passed ±700 and gave a root.
@@ -474,6 +483,71 @@ func TestPerformance_AnnualFiguresNeedAYear(t *testing.T) {
 		if val.MoneyWeightedReturnAnnualizedPct == nil {
 			t.Error("IRR annualized = nil, want a figure: the flows span 5½ years")
 		}
+	})
+}
+
+// The IRR ends at the last flow when the account was emptied before asOf: its
+// closing value of 0 adds nothing to the IRR, and the empty days after the
+// last flow compounded the rate. A closing 0 with no money out is a total
+// loss and stays.
+func TestPerformance_EmptiedAccountEndsTheIRR(t *testing.T) {
+	// roundTrip deposits 1000 on start, buys 10 shares with it, sells them
+	// for proceeds on end and withdraws the proceeds.
+	roundTrip := func(t *testing.T, start, end types.Date, proceeds string, asOf types.Date) *AccountValuation {
+		t.Helper()
+		env := createFullTestService(t)
+		acct := createInvAccount(t, env.accountRepo, "Brokerage")
+		sec := createSec(t, env.secRepo, "VTI")
+		deposit(t, env, acct.ID, start, "1000")
+		buy(t, env, acct.ID, sec.ID, start, "10", "1000")
+		amt := types.MustNewMoney(proceeds)
+		if _, err := env.svc.Sell(acct.ID, sec.ID, end, types.MustNewQuantity("10"), &amt, nil, types.ZeroMoney, "", nil); err != nil {
+			t.Fatalf("Sell() error = %v", err)
+		}
+		if _, err := env.svc.Withdrawal(acct.ID, end, amt, ""); err != nil {
+			t.Fatalf("Withdrawal() error = %v", err)
+		}
+		val, err := env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{})
+		if err != nil {
+			t.Fatalf("GetAccountValuation() error = %v", err)
+		}
+		return val
+	}
+	t.Run("ten percent in six months, then empty for four years", func(t *testing.T) {
+		// The holding-period IRR was 135.8 %, and an annual IRR of 21 %
+		// was shown for 6 months.
+		val := roundTrip(t, types.NewDate(2020, time.January, 1), types.NewDate(2020, time.July, 1), "1100",
+			types.NewDate(2024, time.July, 1))
+		requirePct(t, "IRR", val.MoneyWeightedReturnPct, 10.0, 0.001)
+		requirePct(t, "TWR", val.TimeWeightedReturnPct, 10.0, 0.001)
+		if val.MoneyWeightedReturnAnnualizedPct != nil {
+			t.Errorf("IRR annualized = %v, want nil: the flows span 6 months", *val.MoneyWeightedReturnAnnualizedPct)
+		}
+		if val.TimeWeightedReturnAnnualizedPct != nil {
+			t.Errorf("TWR annualized = %v, want nil: the chain spans 6 months", *val.TimeWeightedReturnAnnualizedPct)
+		}
+	})
+	t.Run("nine hundred percent in one day, then empty for four years", func(t *testing.T) {
+		// The four empty years made the bracket too narrow for the root
+		// of one day, and there was no IRR.
+		val := roundTrip(t, types.NewDate(2020, time.January, 1), types.NewDate(2020, time.January, 2), "10000",
+			types.NewDate(2024, time.January, 1))
+		requirePct(t, "IRR", val.MoneyWeightedReturnPct, 900.0, 0.001)
+	})
+	t.Run("a total loss keeps its closing 0", func(t *testing.T) {
+		env := createFullTestService(t)
+		acct := createInvAccount(t, env.accountRepo, "Brokerage")
+		d0 := types.NewDate(2024, time.January, 1)
+		deposit(t, env, acct.ID, d0, "1000")
+		if _, err := env.svc.Fee(acct.ID, d0.AddMonths(1), types.MustNewMoney("1000"), ""); err != nil {
+			t.Fatalf("Fee() error = %v", err)
+		}
+		val, err := env.valSvc.GetAccountValuation(acct.ID, d0.AddYears(1), ValuationOptions{})
+		if err != nil {
+			t.Fatalf("GetAccountValuation() error = %v", err)
+		}
+		requirePct(t, "IRR", val.MoneyWeightedReturnPct, -100.0, 0.001)
+		requirePct(t, "IRR annualized", val.MoneyWeightedReturnAnnualizedPct, -100.0, 0.001)
 	})
 }
 

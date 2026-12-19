@@ -3,6 +3,7 @@ package investment
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -133,14 +134,21 @@ func (s *ValuationService) computeAccountPerformance(accountID types.ID, asOf ty
 		}
 	}
 
-	flows = append(flows, cashFlow{date: asOf, amount: endValue})
+	// The closing value is the last flow. A closing value of 0 adds nothing
+	// to the IRR, so when money has come out, the IRR ends at the last flow:
+	// the days after an account was emptied are not part of its span. With
+	// no money out at all, the 0 is a total loss (−100 %).
+	if endValue != 0 || !slices.ContainsFunc(flows, func(f cashFlow) bool { return f.amount > 0 }) {
+		flows = append(flows, cashFlow{date: asOf, amount: endValue})
+	}
 	if x, ok := solveXIRR(flows); ok {
 		// x = ln(1+r) per year. The holding-period figure compounds it over
-		// the flows' own span, from the first flow to asOf; the annual
+		// the flows' own span, from the first flow to the last; the annual
 		// figure is reported only once that span reaches a year. The first
-		// ledger row can be years before the first flow, and a rate for a
-		// few days raised to a year is absurd or overflows to +Inf.
-		spanDays := daysBetween(flows[0].date, asOf)
+		// ledger row can be years before the first flow, and the as-of date
+		// years after the last, and a rate for a few days raised to a year
+		// is absurd or overflows to +Inf.
+		spanDays := daysBetween(flows[0].date, flows[len(flows)-1].date)
 		perf.MoneyWeightedReturnPct = ptrPct(math.Exp(x*spanDays/daysPerYear) - 1)
 		if spanDays >= 365 {
 			perf.MoneyWeightedReturnAnnualizedPct = ptrPct(math.Exp(x) - 1)
@@ -227,6 +235,12 @@ func solveXIRR(flows []cashFlow) (float64, bool) {
 	}
 	if fLo*fHi > 0 {
 		return 0, false
+	}
+	if fLo == 0 {
+		// The bisection moves lo to mid whenever fLo*fMid is not negative,
+		// so with fLo == 0 it would leave a root at lo. It does reach a
+		// root at hi, because lo then moves toward hi at each step.
+		return lo, true
 	}
 	for range 200 {
 		mid := (lo + hi) / 2

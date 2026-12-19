@@ -466,8 +466,8 @@ carried on `AccountValuation` (`internal/investment/performance.go`):
 
 | Field | Meaning |
 |---|---|
-| `MoneyWeightedReturnPct` | Holding-period IRR (XIRR) of the external flows plus the closing value, compounded over the flows' span, from the first flow to the as-of date. The investor's own return: it rewards adding money before a rise and removing it before a fall. |
-| `MoneyWeightedReturnAnnualizedPct` | The IRR per year. Set only when the flows span at least 365 days, so a move of a few days is never printed as an absurd annual rate. The first ledger row can be years before the first flow. |
+| `MoneyWeightedReturnPct` | Holding-period IRR (XIRR) of the external flows plus the closing value, compounded over the flows' span, from the first flow to the last. The closing value is the last flow, except a closing value of 0 after money has come out: it adds nothing to the IRR, so the days after an account was emptied are not compounded. A closing 0 with no money out is a total loss and stays. The investor's own return: it rewards adding money before a rise and removing it before a fall. |
+| `MoneyWeightedReturnAnnualizedPct` | The IRR per year. Set only when the flows span at least 365 days, so a move of a few days is never printed as an absurd annual rate. The first ledger row can be years before the first flow, and the as-of date years after the last. |
 | `TimeWeightedReturnPct` | Cumulative growth chained across the sub-periods between external flows. The holdings' return, independent of contribution size and timing, comparable to a fund's published figure. |
 | `TimeWeightedReturnAnnualizedPct` | The cumulative TWR per year, over the days of the chained sub-periods. Set only when those days are at least 365. |
 
