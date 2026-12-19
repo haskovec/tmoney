@@ -39,4 +39,6 @@ run_windows = "go build -o tmoney.exe ."
 [tasks.test]
 description = "Run all tests"
 # -p 8: packages run in parallel; each test isolates its own DB/config.
-run = "go test -p 8 ./..."
+# -timeout 30m: internal/investment takes 8 to 10 minutes in CI and more on
+# a dev machine, and the default timeout of 10 minutes stopped it.
+run = "go test -p 8 -timeout 30m ./..."
