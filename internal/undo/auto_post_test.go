@@ -15,6 +15,7 @@ import (
 // =============================================================================
 
 func TestAutoPostCommand_Description(t *testing.T) {
+	t.Parallel()
 	summary := &scheduled.AutoPostSummary{PostedCount: 3}
 	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
 	want := "Auto-post 3 scheduled transaction(s)"
@@ -24,6 +25,7 @@ func TestAutoPostCommand_Description(t *testing.T) {
 }
 
 func TestAutoPostCommand_DescriptionSingle(t *testing.T) {
+	t.Parallel()
 	summary := &scheduled.AutoPostSummary{PostedCount: 1}
 	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
 	want := "Auto-post 1 scheduled transaction(s)"
@@ -36,6 +38,7 @@ func TestAutoPostCommand_DescriptionSingle(t *testing.T) {
 // undone auto-post. Before an Undo, the posted rows still exist, so a write
 // would post them a second time.
 func TestAutoPostCommand_ExecuteBeforeUndoRefused(t *testing.T) {
+	t.Parallel()
 	summary := &scheduled.AutoPostSummary{PostedCount: 1}
 	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
 	if err := cmd.Execute(); err == nil {
@@ -44,6 +47,7 @@ func TestAutoPostCommand_ExecuteBeforeUndoRefused(t *testing.T) {
 }
 
 func TestAutoPostCommand_UndoDeletesTransactionsAndRestoresSchedule(t *testing.T) {
+	t.Parallel()
 	t.Run("undoes single auto-posted transaction", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -105,6 +109,7 @@ func TestAutoPostCommand_UndoDeletesTransactionsAndRestoresSchedule(t *testing.T
 }
 
 func TestAutoPostCommand_UndoMultipleOverdueOccurrences(t *testing.T) {
+	t.Parallel()
 	t.Run("undoes multiple overdue occurrences", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		// The account opens before the first occurrence: AutoPost skips an
@@ -174,6 +179,7 @@ func TestAutoPostCommand_UndoMultipleOverdueOccurrences(t *testing.T) {
 }
 
 func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
+	t.Parallel()
 	t.Run("undoes auto-post across multiple scheduled transactions", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -235,6 +241,7 @@ func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
 }
 
 func TestAutoPostCommand_WithManagerPush(t *testing.T) {
+	t.Parallel()
 	t.Run("pushed auto-post command can be undone via manager", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -316,6 +323,7 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 }
 
 func TestAutoPostCommand_SkippedResultsNotUndone(t *testing.T) {
+	t.Parallel()
 	t.Run("skipped results do not affect undo", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -343,6 +351,7 @@ func TestAutoPostCommand_SkippedResultsNotUndone(t *testing.T) {
 }
 
 func TestAutoPostCommand_BeforeScheduleCaptured(t *testing.T) {
+	t.Parallel()
 	t.Run("AutoPost captures BeforeSchedule in results", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")

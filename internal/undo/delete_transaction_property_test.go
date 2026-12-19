@@ -32,12 +32,14 @@ import (
 // each undo gives the ledger as it was, each row under its own ID, and each
 // redo gives the ledger as the delete left it.
 func TestDeleteTransactionCommand_Property(t *testing.T) {
+	t.Parallel()
 	seeds := uint64(12)
 	if testing.Short() {
 		seeds = 3
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
 			runDeleteTransactionProperty(t, seed)
 		})
 	}

@@ -23,6 +23,7 @@ import (
 // to write one status, the From leg's, to both legs, so an edit or its undo
 // cleared or un-cleared the To side.
 func TestEditTransferCommand_LegStatus_Property(t *testing.T) {
+	t.Parallel()
 	shapes := []struct {
 		name             string
 		fromType, toType account.Type
@@ -35,65 +36,70 @@ func TestEditTransferCommand_LegStatus_Property(t *testing.T) {
 	live := []transaction.Status{transaction.StatusUncleared, transaction.StatusCleared}
 	asked := []transaction.Status{"", transaction.StatusUncleared, transaction.StatusCleared}
 
-	env := createTestEnv(t)
 	for _, sh := range shapes {
-		from := createTestAccountOfType(t, env.accountRepo, "From "+sh.name, sh.fromType)
-		to := createTestAccountOfType(t, env.accountRepo, "To "+sh.name, sh.toType)
-		for _, fromStatus := range live {
-			for _, toStatus := range live {
-				for _, askFrom := range asked {
-					for _, askTo := range asked {
-						name := fmt.Sprintf("%s/%s+%s/ask %q+%q", sh.name, fromStatus, toStatus, askFrom, askTo)
-						t.Run(name, func(t *testing.T) {
-							res, err := env.transferSvc.Create(transfer.Spec{
-								FromAccountID: from.ID, ToAccountID: to.ID,
-								Date: types.Today(), Amount: types.MustNewMoney("60.00"), Memo: "before",
+		// Each shape has a database of its own, so the shapes run at the
+		// same time. The cases of one shape share it and run in turn.
+		t.Run(sh.name, func(t *testing.T) {
+			t.Parallel()
+			env := createTestEnv(t)
+			from := createTestAccountOfType(t, env.accountRepo, "From "+sh.name, sh.fromType)
+			to := createTestAccountOfType(t, env.accountRepo, "To "+sh.name, sh.toType)
+			for _, fromStatus := range live {
+				for _, toStatus := range live {
+					for _, askFrom := range asked {
+						for _, askTo := range asked {
+							name := fmt.Sprintf("%s+%s/ask %q+%q", fromStatus, toStatus, askFrom, askTo)
+							t.Run(name, func(t *testing.T) {
+								res, err := env.transferSvc.Create(transfer.Spec{
+									FromAccountID: from.ID, ToAccountID: to.ID,
+									Date: types.Today(), Amount: types.MustNewMoney("60.00"), Memo: "before",
+								})
+								if err != nil {
+									t.Fatalf("setup: Create: %v", err)
+								}
+								setLeg(t, env, res.From.RowID, fromStatus)
+								setLeg(t, env, res.To.RowID, toStatus)
+								before := legsOf(t, env, res.TransferID)
+
+								mgr := undo.NewManager()
+								cmd := undo.NewEditTransferCommand(env.transferSvc, res.TransferID, transfer.Edit{
+									Date: types.Today(), Amount: types.MustNewMoney("75.00"), Memo: "after",
+									FromStatus: askFrom, ToStatus: askTo,
+								})
+								if err := mgr.Execute(cmd); err != nil {
+									t.Fatalf("Execute: %v", err)
+								}
+								edited, err := env.transferSvc.Get(res.TransferID)
+								if err != nil {
+									t.Fatalf("Get after edit: %v", err)
+								}
+								if got, want := edited.From.Status, cmp.Or(askFrom, fromStatus); got != want {
+									t.Errorf("From leg status after edit = %q, want %q", got, want)
+								}
+								if got, want := edited.To.Status, cmp.Or(askTo, toStatus); got != want {
+									t.Errorf("To leg status after edit = %q, want %q", got, want)
+								}
+								after := renderLegs(edited)
+
+								if _, err := mgr.Undo(); err != nil {
+									t.Fatalf("Undo: %v", err)
+								}
+								if got := legsOf(t, env, res.TransferID); got != before {
+									t.Errorf("Undo did not give back the transfer:\nwant %s\n got %s", before, got)
+								}
+
+								if _, err := mgr.Redo(); err != nil {
+									t.Fatalf("Redo: %v", err)
+								}
+								if got := legsOf(t, env, res.TransferID); got != after {
+									t.Errorf("Redo did not give back the edit:\nwant %s\n got %s", after, got)
+								}
 							})
-							if err != nil {
-								t.Fatalf("setup: Create: %v", err)
-							}
-							setLeg(t, env, res.From.RowID, fromStatus)
-							setLeg(t, env, res.To.RowID, toStatus)
-							before := legsOf(t, env, res.TransferID)
-
-							mgr := undo.NewManager()
-							cmd := undo.NewEditTransferCommand(env.transferSvc, res.TransferID, transfer.Edit{
-								Date: types.Today(), Amount: types.MustNewMoney("75.00"), Memo: "after",
-								FromStatus: askFrom, ToStatus: askTo,
-							})
-							if err := mgr.Execute(cmd); err != nil {
-								t.Fatalf("Execute: %v", err)
-							}
-							edited, err := env.transferSvc.Get(res.TransferID)
-							if err != nil {
-								t.Fatalf("Get after edit: %v", err)
-							}
-							if got, want := edited.From.Status, cmp.Or(askFrom, fromStatus); got != want {
-								t.Errorf("From leg status after edit = %q, want %q", got, want)
-							}
-							if got, want := edited.To.Status, cmp.Or(askTo, toStatus); got != want {
-								t.Errorf("To leg status after edit = %q, want %q", got, want)
-							}
-							after := renderLegs(edited)
-
-							if _, err := mgr.Undo(); err != nil {
-								t.Fatalf("Undo: %v", err)
-							}
-							if got := legsOf(t, env, res.TransferID); got != before {
-								t.Errorf("Undo did not give back the transfer:\nwant %s\n got %s", before, got)
-							}
-
-							if _, err := mgr.Redo(); err != nil {
-								t.Fatalf("Redo: %v", err)
-							}
-							if got := legsOf(t, env, res.TransferID); got != after {
-								t.Errorf("Redo did not give back the edit:\nwant %s\n got %s", after, got)
-							}
-						})
+						}
 					}
 				}
 			}
-		}
+		})
 	}
 }
 

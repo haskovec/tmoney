@@ -33,6 +33,7 @@ func createCategoryTestEnv(t *testing.T) *categoryTestEnv {
 // =============================================================================
 
 func TestCreateCategoryCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("creates and then deletes category", func(t *testing.T) {
 		env := createCategoryTestEnv(t)
 
@@ -69,6 +70,7 @@ func TestCreateCategoryCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCreateCategoryCommand_Subcategory(t *testing.T) {
+	t.Parallel()
 	t.Run("creates and undoes subcategory", func(t *testing.T) {
 		env := createCategoryTestEnv(t)
 
@@ -107,6 +109,7 @@ func TestCreateCategoryCommand_Subcategory(t *testing.T) {
 }
 
 func TestCreateCategoryCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreateCategoryCommand(nil, nil)
 	if cmd.Description() != "Create category" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Create category")
@@ -114,6 +117,7 @@ func TestCreateCategoryCommand_Description(t *testing.T) {
 }
 
 func TestCreateCategoryCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("works with undo manager execute and undo", func(t *testing.T) {
 		env := createCategoryTestEnv(t)
 
@@ -167,6 +171,7 @@ func TestCreateCategoryCommand_WithManager(t *testing.T) {
 // =============================================================================
 
 func TestEditCategoryCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("edits and then restores original state", func(t *testing.T) {
 		env := createCategoryTestEnv(t)
 
@@ -213,6 +218,7 @@ func TestEditCategoryCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestEditCategoryCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditCategoryCommand(nil, nil)
 	if cmd.Description() != "Edit category" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit category")
@@ -224,6 +230,7 @@ func TestEditCategoryCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestDeleteCategoryCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes and then recreates category", func(t *testing.T) {
 		env := createCategoryTestEnv(t)
 
@@ -263,6 +270,7 @@ func TestDeleteCategoryCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestDeleteCategoryCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewDeleteCategoryCommand(nil, types.NewID())
 	if cmd.Description() != "Delete category" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Delete category")
@@ -274,6 +282,7 @@ func TestDeleteCategoryCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestMergeCategoriesCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("merges categories and undo returns error", func(t *testing.T) {
 		env := createCategoryTestEnv(t)
 
@@ -314,6 +323,7 @@ func TestMergeCategoriesCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestMergeCategoriesCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewMergeCategoriesCommand(nil, types.NewID(), types.NewID())
 	if cmd.Description() != "Merge categories" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Merge categories")

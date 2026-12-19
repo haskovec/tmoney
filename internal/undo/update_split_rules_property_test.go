@@ -41,12 +41,14 @@ import (
 // account away from its counterparts, a date edit of it moved no counterpart,
 // and an edit set a row void or reconciled, or changed its transfer link.
 func TestUpdate_SplitRules_Property(t *testing.T) {
+	t.Parallel()
 	seeds := uint64(30)
 	if testing.Short() {
 		seeds = 8
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
 			runUpdateSplitRulesProperty(t, seed)
 		})
 	}

@@ -55,6 +55,7 @@ func createReconTestAccount(t *testing.T, repo *account.Repository, name string,
 // =============================================================================
 
 func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("reconciles transactions and undoes them", func(t *testing.T) {
 		env := createReconTestEnv(t)
 		acct := createReconTestAccount(t, env.accountRepo, "Checking", "1000.00")

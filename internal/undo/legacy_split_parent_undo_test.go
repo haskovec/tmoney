@@ -18,6 +18,7 @@ import (
 // every undo under it. The redo writes a state that the checks accept, and it
 // still runs.
 func TestUndo_WritesBackLegacySplitParent(t *testing.T) {
+	t.Parallel()
 	states := []struct {
 		name string
 		// legacy gives the parent its legacy state, past the checks.

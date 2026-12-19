@@ -51,12 +51,14 @@ import (
 // line took a system category, a transfer leg took splits, and the undo of a
 // delete or a void of a split gave a void counterpart the line's amount.
 func TestSplitLineGuards_Property(t *testing.T) {
+	t.Parallel()
 	seeds := uint64(20)
 	if testing.Short() {
 		seeds = 8
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
 			runSplitLineGuardsProperty(t, seed)
 		})
 	}

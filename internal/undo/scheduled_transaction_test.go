@@ -82,6 +82,7 @@ func pastDate() types.Date {
 // =============================================================================
 
 func TestCreateScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("creates and then deletes scheduled transaction", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -117,6 +118,7 @@ func TestCreateScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCreateScheduledTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreateScheduledTransactionCommand(nil, nil)
 	if cmd.Description() != "Create scheduled transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Create scheduled transaction")
@@ -124,6 +126,7 @@ func TestCreateScheduledTransactionCommand_Description(t *testing.T) {
 }
 
 func TestCreateScheduledTransactionCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("works with undo manager execute and undo", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -179,6 +182,7 @@ func TestCreateScheduledTransactionCommand_WithManager(t *testing.T) {
 // =============================================================================
 
 func TestEditScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("edits and then restores original state", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -236,6 +240,7 @@ func TestEditScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestEditScheduledTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditScheduledTransactionCommand(nil, nil)
 	if cmd.Description() != "Edit scheduled transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit scheduled transaction")
@@ -247,6 +252,7 @@ func TestEditScheduledTransactionCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestDeleteScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes and then recreates scheduled transaction", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -289,6 +295,7 @@ func TestDeleteScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestDeleteScheduledTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewDeleteScheduledTransactionCommand(nil, types.NewID())
 	if cmd.Description() != "Delete scheduled transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Delete scheduled transaction")
@@ -300,6 +307,7 @@ func TestDeleteScheduledTransactionCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestSkipScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("skips and then restores schedule state", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -343,6 +351,7 @@ func TestSkipScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestSkipScheduledTransactionCommand_WithOccurrences(t *testing.T) {
+	t.Parallel()
 	t.Run("skip restores occurrences remaining on undo", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -387,6 +396,7 @@ func TestSkipScheduledTransactionCommand_WithOccurrences(t *testing.T) {
 }
 
 func TestSkipScheduledTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewSkipScheduledTransactionCommand(nil, types.NewID())
 	if cmd.Description() != "Skip scheduled transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Skip scheduled transaction")
@@ -394,6 +404,7 @@ func TestSkipScheduledTransactionCommand_Description(t *testing.T) {
 }
 
 func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("skip via manager undo/redo cycle", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		acct := createScheduledTestAccount(t, env.accountRepo, "Checking")
@@ -465,6 +476,7 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 // that is not a transfer needs the transaction service: without it, the undo
 // fails before it writes and leaves the posted row and the advanced schedule.
 func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing.T) {
+	t.Parallel()
 	t.Run("transfer post needs no transaction service", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		checking := createScheduledTestAccount(t, env.accountRepo, "Checking")

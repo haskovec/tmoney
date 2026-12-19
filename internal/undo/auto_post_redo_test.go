@@ -28,12 +28,14 @@ import (
 // categorized line and a transfer line to a bank or an investment account, and
 // transfers bank↔bank, bank→investment and investment↔investment.
 func TestAutoPostCommand_UndoRedo_Property(t *testing.T) {
+	t.Parallel()
 	seeds := uint64(10)
 	if testing.Short() {
 		seeds = 3
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
 			runAutoPostUndoRedo(t, seed)
 		})
 	}
@@ -166,6 +168,7 @@ func runAutoPostUndoRedo(t *testing.T, seed uint64) {
 // reconciled). The whole undo rolls back, so the second row and both schedule
 // advances stay, and the command stays on the undo stack for a retry.
 func TestAutoPostCommand_UndoFailureWritesNothing(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 	acct := createTestAccount(t, env.accountRepo, "Checking")
 	for _, amount := range []string{"-10.00", "-20.00"} {
@@ -209,6 +212,7 @@ func TestAutoPostCommand_UndoFailureWritesNothing(t *testing.T) {
 // account was closed after the undo). The whole redo rolls back, and the
 // command stays on the redo stack for a retry.
 func TestAutoPostCommand_RedoFailureWritesNothing(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 	checking := createTestAccount(t, env.accountRepo, "Checking")
 	savings := createTestAccountOfType(t, env.accountRepo, "Savings", account.TypeSavings)
@@ -263,6 +267,7 @@ func TestAutoPostCommand_RedoFailureWritesNothing(t *testing.T) {
 // redo changes that average, but the redo writes the row that the auto-post
 // wrote, not a new estimate (specs/loan-wizard.md, "Undo/redo determinism").
 func TestAutoPostCommand_RedoWritesStoredAmounts(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 	acct := createTestAccount(t, env.accountRepo, "Checking")
 	utility := payee.NewPayee("Power Company")
@@ -400,6 +405,7 @@ func setTransactionStatus(t *testing.T, database *db.DB, id types.ID, status tra
 // to write the leg and the counterpart under new row IDs, so the second redo
 // failed and stayed stuck on the redo stack.
 func TestAutoPostCommand_RedoKeepsRowsForLaterCommands(t *testing.T) {
+	t.Parallel()
 	t.Run("transfer leg status", func(t *testing.T) {
 		env := createScheduledTestEnv(t)
 		checking := createTestAccount(t, env.accountRepo, "Checking")
