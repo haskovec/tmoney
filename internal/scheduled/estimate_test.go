@@ -154,13 +154,12 @@ func randomEstimateAmount(rng *rand.Rand) types.Money {
 // cleared, uncleared and reconciled rows with void rows ($0, as a void leaves
 // them), and rows of the same payee in another account and of another payee in
 // the same account, which the estimate must not read. Each case has its own
-// account and payee, so the cases share one database.
+// account and payee, so the cases share one database. The seed of each case
+// is its number, so every run checks the same ledgers and a failure names
+// the case that gives it again.
 func TestEstimate_Property(t *testing.T) {
 	svc, accountRepo, payeeRepo, _ := createTestScheduledTransactionService(t)
 	txnRepo := transaction.NewRepository(svc.db)
-	seed := uint64(time.Now().UnixNano())
-	rng := rand.New(rand.NewPCG(seed, 24))
-	t.Logf("seed %d", seed)
 
 	base := types.NewDate(2024, time.January, 1)
 	write := func(acctID, payeeID types.ID, date types.Date, amount types.Money, status transaction.Status) {
@@ -174,6 +173,7 @@ func TestEstimate_Property(t *testing.T) {
 	liveStatuses := []transaction.Status{transaction.StatusUncleared, transaction.StatusCleared, transaction.StatusReconciled}
 
 	for c := range 40 {
+		rng := rand.New(rand.NewPCG(uint64(c), 24))
 		acct := createTestAccountForScheduled(t, accountRepo, fmt.Sprintf("Checking %d", c))
 		other := createTestAccountForScheduled(t, accountRepo, fmt.Sprintf("Savings %d", c))
 		py := payee.NewPayee(fmt.Sprintf("Utility %d", c))
