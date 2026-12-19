@@ -88,6 +88,7 @@ func catalogSQL(t *testing.T, database *DB) []string {
 // type list, and every existing hsa account becomes hsa_investment with its
 // rows intact.
 func TestMigration034(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 33)
 
 	seed := []string{

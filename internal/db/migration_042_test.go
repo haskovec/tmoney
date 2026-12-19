@@ -39,6 +39,7 @@ func rowsAsText(t *testing.T, database *DB, table string) []string {
 // or more after the migration, the schema is otherwise unchanged, and every
 // row of every rebuilt table survives exactly.
 func TestMigration042(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 41)
 
 	const (

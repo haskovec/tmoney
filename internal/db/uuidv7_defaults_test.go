@@ -14,6 +14,7 @@ import (
 // that way — so this asserts against the live catalog rather than the
 // migration text, and catches the drift wherever it comes from.
 func TestUUIDColumnDefaultsAreV7(t *testing.T) {
+	t.Parallel()
 	database, err := Create(filepath.Join(t.TempDir(), "defaults.tdb"))
 	if err != nil {
 		t.Fatalf("create database: %v", err)

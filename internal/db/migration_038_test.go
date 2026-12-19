@@ -12,6 +12,7 @@ import (
 // in-place UPDATE works on FK-referenced categories and payees; and all inbound
 // FKs from child tables remain enforced by DuckDB.
 func TestMigration038(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 37)
 
 	const (

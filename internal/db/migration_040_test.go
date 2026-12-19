@@ -10,6 +10,7 @@ import "testing"
 // on one date share the old price), unless a buy or a sell with no commission
 // on that date has the old price. Other rows and other prices do not change.
 func TestMigration040(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 39)
 
 	const (

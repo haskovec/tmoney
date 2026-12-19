@@ -10,6 +10,7 @@ import (
 // secondary indexes, every row keeps its values (an 'index' security becomes
 // 'unclassified'), and asset_class can be updated on a held security.
 func TestMigration037(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 36)
 
 	const (

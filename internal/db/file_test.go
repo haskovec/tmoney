@@ -18,6 +18,7 @@ import (
 // the option is in the URL fragment, and the open was read-write: it wrote the
 // rows of the WAL into the file and deleted the WAL.
 func TestValidateFileChangesNothing(t *testing.T) {
+	t.Parallel()
 	src := walOnlyFile(t, filepath.Join(t.TempDir(), "src.tdb"))
 	for _, folder := range []string{"plain", "Budget #2", "100% saved", "it's"} {
 		t.Run(folder, func(t *testing.T) {
@@ -85,6 +86,7 @@ func TestValidateFileReadsAPlainPath(t *testing.T) {
 // the os resolves through the link, not the one that a text clean of the path
 // gives. ValidateFile must check the file that the backup copies.
 func TestValidateFileThroughALinkAndDotDot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "real", "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -107,6 +109,7 @@ func TestValidateFileThroughALinkAndDotDot(t *testing.T) {
 // Error", the same as a file that a crash cut short, so ValidateFile must find
 // it before the attach.
 func TestValidateFileUnreadable(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has only a read-only attribute, no permission bits")
 	}
@@ -132,6 +135,7 @@ func TestValidateFileUnreadable(t *testing.T) {
 // extension install or load. Here the pool closes each connection after its
 // use.
 func TestCheckedPoolOnEveryConnection(t *testing.T) {
+	t.Parallel()
 	path := walOnlyFile(t, filepath.Join(t.TempDir(), "fin.tdb"))
 	pool, err := openChecked(path)
 	if err != nil {
@@ -161,6 +165,7 @@ func TestCheckedPoolOnEveryConnection(t *testing.T) {
 // missing file, and deletes a .wal beside it. CheckpointFile must not make a
 // database or drop a log: a missing file is an error, and nothing changes.
 func TestCheckpointFileNeverCreatesADatabase(t *testing.T) {
+	t.Parallel()
 	for _, suffix := range append([]string{""}, WALSuffixes...) {
 		t.Run("leftover"+suffix, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "gone.tdb")
@@ -191,6 +196,7 @@ func TestCheckpointFileNeverCreatesADatabase(t *testing.T) {
 // committed rows (a size field that points past the end), so CheckpointFile
 // leaves it too; RemoveWAL removes it, on a copy only.
 func TestCheckpointFileLeavesAnIgnoredLog(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "fin.tdb")
 	database, err := Create(path)
 	if err != nil {
@@ -226,6 +232,7 @@ func TestCheckpointFileLeavesAnIgnoredLog(t *testing.T) {
 // every log with the backup, so each suffix counts, also one that DuckDB opens
 // only during a stopped checkpoint.
 func TestValidateFileUnreadableLog(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has only a read-only attribute, no permission bits")
 	}
@@ -258,6 +265,7 @@ func TestValidateFileUnreadableLog(t *testing.T) {
 // TestValidateFileChecksTheLogOfTheTarget: for a symlink, DuckDB opens the
 // log beside the file that the link points to, not beside the link.
 func TestValidateFileChecksTheLogOfTheTarget(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has only a read-only attribute, no permission bits")
 	}
@@ -290,6 +298,7 @@ func TestValidateFileChecksTheLogOfTheTarget(t *testing.T) {
 // path, and the path as it is for anything else: the backup package compares
 // the paths of a linked folder as text.
 func TestFilePath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, d := range []string{"real", filepath.Join("real", "sub"), "links", filepath.Join("x", "y"), filepath.Join("x", "real")} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
@@ -349,6 +358,7 @@ func TestFilePath(t *testing.T) {
 // Through a link, Restore folds its copy beside the real file, which can be in
 // such a folder.
 func TestCheckpointFileInAnyFolder(t *testing.T) {
+	t.Parallel()
 	src := walOnlyFile(t, filepath.Join(t.TempDir(), "src.tdb"))
 	plain := t.TempDir() // the folder of a subtest has its name, so a "%" too
 	for i, folder := range []string{"Budget #2", "100% saved", "it's"} {
@@ -378,6 +388,7 @@ func TestCheckpointFileInAnyFolder(t *testing.T) {
 // the os resolves through the link. A text clean of the path names another
 // file, and the attach of that one made a new, empty database there.
 func TestCheckpointFileThroughALinkAndDotDot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "real", "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -410,6 +421,7 @@ func TestCheckpointFileThroughALinkAndDotDot(t *testing.T) {
 // saw no log and returned no error, and the copy of a backup then lost the
 // rows of its log. It must fail, and change nothing.
 func TestCheckpointFileRefusesAQuestionMark(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip(`Windows does not allow "?" in a file name`)
 	}

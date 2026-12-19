@@ -16,6 +16,7 @@ import (
 // shows which splits scaled it, and when two sets of splits agree with it, the
 // lot's own source transaction does.
 func TestMigration041(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 40)
 
 	const (

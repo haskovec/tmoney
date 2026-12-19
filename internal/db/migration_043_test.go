@@ -5,6 +5,7 @@ import "testing"
 // TestMigration043 pins HIGH-10: an in-progress session on an investment
 // account goes, and every other session stays.
 func TestMigration043(t *testing.T) {
+	t.Parallel()
 	database := openAtVersion(t, 42)
 
 	accounts := []struct{ id, typ string }{

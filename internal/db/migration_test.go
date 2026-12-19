@@ -8,6 +8,7 @@ import (
 )
 
 func TestParseMigrationFilename(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		filename    string
@@ -75,6 +76,7 @@ func TestParseMigrationFilename(t *testing.T) {
 }
 
 func TestLoadMigrations(t *testing.T) {
+	t.Parallel()
 	t.Run("loads embedded migrations", func(t *testing.T) {
 		migrations, err := loadMigrations()
 		if err != nil {
@@ -112,15 +114,9 @@ func TestLoadMigrations(t *testing.T) {
 }
 
 func TestMigrate(t *testing.T) {
+	t.Parallel()
 	t.Run("creates schema on new database", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Verify schema version is updated to current
 		version, err := db.SchemaVersion()
@@ -197,15 +193,9 @@ func TestMigrate(t *testing.T) {
 }
 
 func TestNeedsMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("returns false when up to date", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		needs, err := db.NeedsMigration()
 		if err != nil {
@@ -252,6 +242,7 @@ func TestNeedsMigration(t *testing.T) {
 }
 
 func TestMigrateVersionMismatch(t *testing.T) {
+	t.Parallel()
 	t.Run("returns error for file created with newer version", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		dbPath := filepath.Join(tmpDir, "test.tdb")
@@ -281,14 +272,8 @@ func TestMigrateVersionMismatch(t *testing.T) {
 }
 
 func TestSchemaTablesExist(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.tdb")
-
-	db, err := Create(dbPath)
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	defer db.Close()
+	t.Parallel()
+	db := newMigratedDB(t)
 
 	// Test accounts table structure
 	t.Run("accounts table has correct columns", func(t *testing.T) {
@@ -350,18 +335,12 @@ func TestSchemaTablesExist(t *testing.T) {
 }
 
 func TestMigration002TransactionStatus(t *testing.T) {
+	t.Parallel()
 	t.Run("migrates pending status to uncleared", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Insert a transaction with uncleared status (post-migration default)
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -389,16 +368,9 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	})
 
 	t.Run("allows void status after migration", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -426,16 +398,9 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	})
 
 	t.Run("rejects pending status after migration", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -454,17 +419,10 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	})
 
 	t.Run("account_balances view excludes void from current_balance", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create account with opening balance 1000
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, opening_balance)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01', 1000)
 		`)
@@ -520,14 +478,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	})
 
 	t.Run("schema version is current after migration", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		version, err := db.SchemaVersion()
 		if err != nil {
@@ -539,16 +490,9 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	})
 
 	t.Run("default status for new transactions is uncleared", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -577,6 +521,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 }
 
 func TestCurrentSchemaVersion(t *testing.T) {
+	t.Parallel()
 	t.Run("matches highest migration version", func(t *testing.T) {
 		migrations, err := loadMigrations()
 		if err != nil {
@@ -596,6 +541,7 @@ func TestCurrentSchemaVersion(t *testing.T) {
 }
 
 func TestMigrationFileIntegrity(t *testing.T) {
+	t.Parallel()
 	t.Run("all migrations have non-empty SQL", func(t *testing.T) {
 		migrations, err := loadMigrations()
 		if err != nil {
@@ -624,6 +570,7 @@ func TestMigrationFileIntegrity(t *testing.T) {
 }
 
 func TestOpenWithMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("runs migrations on open if needed", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		dbPath := filepath.Join(tmpDir, "test.tdb")
@@ -655,19 +602,13 @@ func TestOpenWithMigration(t *testing.T) {
 }
 
 func TestMigrationRollbackOnError(t *testing.T) {
+	t.Parallel()
 	// This test verifies that individual migration failures don't
 	// leave the database in a partially migrated state.
 	// Since we're using transactions, a failed migration should roll back.
 
 	t.Run("failed migration does not update version", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Verify the database is in a clean state after successful migrations
 		version, err := db.SchemaVersion()
@@ -682,18 +623,12 @@ func TestMigrationRollbackOnError(t *testing.T) {
 }
 
 func TestMigration003Reconciliation(t *testing.T) {
+	t.Parallel()
 	t.Run("reconciliation_sessions table exists with correct columns", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a test account
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -722,16 +657,9 @@ func TestMigration003Reconciliation(t *testing.T) {
 	})
 
 	t.Run("rejects invalid reconciliation status", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -750,17 +678,10 @@ func TestMigration003Reconciliation(t *testing.T) {
 	})
 
 	t.Run("reconciliation session references account via foreign key", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Inserting a session for a non-existent account should fail
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO reconciliation_sessions (account_id, statement_date, statement_balance)
 			VALUES ('99999999-9999-9999-9999-999999999999', '2024-01-31', 1000)
 		`)
@@ -770,16 +691,9 @@ func TestMigration003Reconciliation(t *testing.T) {
 	})
 
 	t.Run("allows completed status with completed_at", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -807,18 +721,12 @@ func TestMigration003Reconciliation(t *testing.T) {
 }
 
 func TestMigration004AutoPost(t *testing.T) {
+	t.Parallel()
 	t.Run("scheduled_transactions has auto_post and post_lead_days columns", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a test account
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -855,16 +763,9 @@ func TestMigration004AutoPost(t *testing.T) {
 	})
 
 	t.Run("auto_post defaults to FALSE", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -901,18 +802,12 @@ func TestMigration004AutoPost(t *testing.T) {
 }
 
 func TestMigration006Securities(t *testing.T) {
+	t.Parallel()
 	t.Run("securities table accepts valid security", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Insert a security
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency, exchange, hidden)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock', 'large_cap_stock', 'USD', 'NASDAQ', FALSE)
 		`)
@@ -955,16 +850,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("rejects invalid security_type", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (ticker, name, security_type)
 			VALUES ('BAD', 'Bad Security', 'bond')
 		`)
@@ -974,16 +862,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("rejects invalid asset_class", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (ticker, name, security_type, asset_class)
 			VALUES ('BAD', 'Bad Security', 'stock', 'not_a_class')
 		`)
@@ -993,16 +874,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("defaults asset_class to unclassified and currency to USD", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (ticker, name, security_type)
 			VALUES ('VTI', 'Vanguard Total Stock Market ETF', 'etf')
 		`)
@@ -1026,16 +900,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("accepts real_estate asset_class", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (ticker, name, security_type, asset_class)
 			VALUES ('VNQ', 'Vanguard Real Estate ETF', 'etf', 'real_estate')
 		`)
@@ -1056,17 +923,10 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("security_prices inserts and reads back correctly", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a security first
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1101,16 +961,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("security_prices enforces unique constraint on security_id + date", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1138,16 +991,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("security_prices rejects non-positive price", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1175,16 +1021,9 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("security_prices rejects invalid source", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1202,18 +1041,11 @@ func TestMigration006Securities(t *testing.T) {
 	})
 
 	t.Run("security_prices references securities via foreign key", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// security_id FK on security_prices was removed in migration 010 for DuckDB UPDATE compatibility.
 		// Validation is enforced at the application level.
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('99999999-9999-9999-9999-999999999999', '2024-06-15', 100.00, 'manual')
 		`)
@@ -1224,19 +1056,13 @@ func TestMigration006Securities(t *testing.T) {
 }
 
 func TestMigration008InvestmentTables(t *testing.T) {
+	t.Parallel()
 	// SM-046: investment_transactions table
 	t.Run("investment_transactions inserts and reads back correctly", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create prerequisite account and security
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment Account', 'investment', '2024-01-01')
 		`)
@@ -1304,16 +1130,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transactions rejects invalid transaction_type", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1331,16 +1150,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transactions rejects invalid status", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1358,16 +1170,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transactions defaults status to pending", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1394,16 +1199,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transactions enforces account foreign key", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO investment_transactions (account_id, date, transaction_type, total_amount)
 			VALUES ('99999999-9999-9999-9999-999999999999', '2024-06-15', 'deposit', 1000.00)
 		`)
@@ -1413,16 +1211,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transactions enforces security foreign key", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1441,16 +1232,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transactions allows all 12 transaction types", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1485,17 +1269,10 @@ func TestMigration008InvestmentTables(t *testing.T) {
 
 	// SM-047: investment_lots table
 	t.Run("investment_lots inserts and reads back correctly", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create prerequisites
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1562,16 +1339,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_lots enforces account foreign key", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1596,16 +1366,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_lots enforces security foreign key", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1632,16 +1395,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 
 	// SM-048: investment_positions table
 	t.Run("investment_positions inserts and reads back correctly", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1689,16 +1445,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_positions enforces unique constraint on account_id + security_id", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1734,17 +1483,10 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_positions enforces foreign keys", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Non-existent account
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO investment_positions (account_id, security_id, shares, average_cost_per_share)
 			VALUES ('99999999-9999-9999-9999-999999999999', '22222222-2222-2222-2222-222222222222', 10.0, 100.00)
 		`)
@@ -1773,17 +1515,10 @@ func TestMigration008InvestmentTables(t *testing.T) {
 
 	// SM-049: investment_transaction_lots junction table
 	t.Run("investment_transaction_lots links transaction to lot", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Set up prerequisites
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1858,17 +1593,10 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	})
 
 	t.Run("investment_transaction_lots blocks transaction delete when linked", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Set up full chain
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1975,16 +1703,9 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		// that lot updates aren't blocked by referenced junctions. The DB
 		// no longer rejects orphan rows; integrity is enforced by the
 		// service layer.
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO investment_transaction_lots (transaction_id, lot_id, shares)
 			VALUES ('99999999-9999-9999-9999-999999999999', '88888888-8888-8888-8888-888888888888', 5.0)
 		`)
@@ -1995,18 +1716,12 @@ func TestMigration008InvestmentTables(t *testing.T) {
 }
 
 func TestMigration009CorporateActions(t *testing.T) {
+	t.Parallel()
 	t.Run("corporate_actions table exists after migration", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		var tableName string
-		err = db.Conn().QueryRow(`
+		err := db.Conn().QueryRow(`
 			SELECT table_name FROM information_schema.tables
 			WHERE table_name = 'corporate_actions'
 		`).Scan(&tableName)
@@ -2019,17 +1734,10 @@ func TestMigration009CorporateActions(t *testing.T) {
 	})
 
 	t.Run("insert and read back corporate action", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a security first
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -2070,16 +1778,9 @@ func TestMigration009CorporateActions(t *testing.T) {
 	})
 
 	t.Run("action_type constraint rejects invalid types", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -2097,16 +1798,9 @@ func TestMigration009CorporateActions(t *testing.T) {
 	})
 
 	t.Run("all valid action types accepted", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -2135,16 +1829,9 @@ func TestMigration009CorporateActions(t *testing.T) {
 	})
 
 	t.Run("target_security_id is nullable", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -2165,16 +1852,9 @@ func TestMigration009CorporateActions(t *testing.T) {
 	// security_id FK was removed in migration 010 for DuckDB UPDATE compatibility;
 	// validation is now enforced at the application level.
 	t.Run("security_id foreign key not enforced after migration 010", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO corporate_actions (action_type, security_id, action_date, parameters)
 			VALUES ('split', '99999999-9999-9999-9999-999999999999', '2024-08-01', '{}')
 		`)
@@ -2184,16 +1864,9 @@ func TestMigration009CorporateActions(t *testing.T) {
 	})
 
 	t.Run("parameters column stores JSON", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -2225,18 +1898,12 @@ func TestMigration009CorporateActions(t *testing.T) {
 }
 
 func TestMigration011PortfolioHoldingsView(t *testing.T) {
+	t.Parallel()
 	t.Run("view returns correct shares and cost basis for lot-tracking account", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a lot-tracking investment account
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Brokerage', 'investment', '2024-01-01', TRUE, TRUE)
 		`)
@@ -2304,17 +1971,10 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	})
 
 	t.Run("view returns correct shares and cost basis for non-lot-tracking account", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a non-lot-tracking investment account
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '401k', 'investment', '2024-01-01', FALSE, TRUE)
 		`)
@@ -2361,16 +2021,9 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	})
 
 	t.Run("view correctly joins security fields", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Brokerage', 'investment', '2024-01-01', FALSE, TRUE)
 		`)
@@ -2408,17 +2061,10 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	})
 
 	t.Run("view excludes non-investment accounts", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create a checking account (should be excluded)
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Checking', 'checking', '2024-01-01', TRUE)
 		`)
@@ -2449,17 +2095,10 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	})
 
 	t.Run("view excludes inactive accounts", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		// Create an inactive investment account
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Old Brokerage', 'investment', '2024-01-01', FALSE, FALSE)
 		`)
@@ -2490,16 +2129,9 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	})
 
 	t.Run("view returns zero shares when no lots or positions exist", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Empty Brokerage', 'investment', '2024-01-01', TRUE, TRUE)
 		`)
@@ -2534,16 +2166,9 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	})
 
 	t.Run("view produces cross join of all securities per investment account", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Brokerage', 'investment', '2024-01-01', FALSE, TRUE)
 		`)
@@ -2580,19 +2205,13 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 }
 
 func TestMigration014SplitItemsTransfer(t *testing.T) {
+	t.Parallel()
 	t.Run("transaction_splits has transfer_account_id and transfer_id columns", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		for _, col := range []string{"transfer_account_id", "transfer_id"} {
 			var isNullable string
-			err = db.Conn().QueryRow(`
+			err := db.Conn().QueryRow(`
 				SELECT is_nullable FROM information_schema.columns
 				WHERE table_name = 'transaction_splits' AND column_name = ?
 			`, col).Scan(&isNullable)
@@ -2605,7 +2224,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		}
 
 		var catNullable string
-		err = db.Conn().QueryRow(`
+		err := db.Conn().QueryRow(`
 			SELECT is_nullable FROM information_schema.columns
 			WHERE table_name = 'transaction_splits' AND column_name = 'category_id'
 		`).Scan(&catNullable)
@@ -2618,16 +2237,9 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	})
 
 	t.Run("categorized split (no transfer) is accepted", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -2668,16 +2280,9 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	})
 
 	t.Run("transfer split (no category) is accepted", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2716,16 +2321,9 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	})
 
 	t.Run("split with both category and transfer is accepted (categorized transfer)", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2771,16 +2369,9 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	})
 
 	t.Run("split with neither category nor transfer is rejected", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -2815,16 +2406,9 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	})
 
 	t.Run("transfer_account_id without transfer_id is rejected", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2940,15 +2524,9 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 }
 
 func TestMigration015ScheduledSplitItems(t *testing.T) {
+	t.Parallel()
 	t.Run("scheduled_split_items table exists with expected columns", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		expected := map[string]string{
 			"id":                       "NO",
@@ -2960,7 +2538,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 		}
 		for col, wantNullable := range expected {
 			var isNullable string
-			err = db.Conn().QueryRow(`
+			err := db.Conn().QueryRow(`
 				SELECT is_nullable FROM information_schema.columns
 				WHERE table_name = 'scheduled_split_items' AND column_name = ?
 			`, col).Scan(&isNullable)
@@ -2974,16 +2552,9 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	})
 
 	t.Run("categorized scheduled split is accepted", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3027,16 +2598,9 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	})
 
 	t.Run("transfer scheduled split is accepted", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -3076,16 +2640,9 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	})
 
 	t.Run("scheduled split with both category and transfer is accepted (categorized transfer)", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -3132,16 +2689,9 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	})
 
 	t.Run("scheduled split with neither category nor transfer is rejected", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3179,19 +2729,13 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 }
 
 func TestMigration020PaycheckSection(t *testing.T) {
+	t.Parallel()
 	t.Run("transaction_splits and scheduled_split_items have nullable paycheck_section column", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		for _, tableName := range []string{"transaction_splits", "scheduled_split_items"} {
 			var isNullable string
-			err = db.Conn().QueryRow(`
+			err := db.Conn().QueryRow(`
 				SELECT is_nullable FROM information_schema.columns
 				WHERE table_name = ? AND column_name = 'paycheck_section'
 			`, tableName).Scan(&isNullable)
@@ -3205,16 +2749,9 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	})
 
 	t.Run("transaction_splits accepts every valid paycheck_section enum value and NULL", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3272,16 +2809,9 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	})
 
 	t.Run("transaction_splits rejects invalid paycheck_section value", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3323,16 +2853,9 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	})
 
 	t.Run("scheduled_split_items accepts every valid paycheck_section enum value and NULL", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3391,16 +2914,9 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	})
 
 	t.Run("scheduled_split_items rejects invalid paycheck_section value", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3444,18 +2960,12 @@ func TestMigration020PaycheckSection(t *testing.T) {
 }
 
 func TestMigration028LoanSection(t *testing.T) {
+	t.Parallel()
 	t.Run("scheduled_split_items has nullable loan_section column", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		var isNullable string
-		err = db.Conn().QueryRow(`
+		err := db.Conn().QueryRow(`
 			SELECT is_nullable FROM information_schema.columns
 			WHERE table_name = 'scheduled_split_items' AND column_name = 'loan_section'
 		`).Scan(&isNullable)
@@ -3468,17 +2978,10 @@ func TestMigration028LoanSection(t *testing.T) {
 	})
 
 	t.Run("transaction_splits does NOT gain a loan_section column", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
-
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		db := newMigratedDB(t)
 
 		var count int
-		err = db.Conn().QueryRow(`
+		err := db.Conn().QueryRow(`
 			SELECT COUNT(*) FROM information_schema.columns
 			WHERE table_name = 'transaction_splits' AND column_name = 'loan_section'
 		`).Scan(&count)
@@ -3491,16 +2994,9 @@ func TestMigration028LoanSection(t *testing.T) {
 	})
 
 	t.Run("scheduled_split_items accepts every valid loan_section enum value and NULL", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3557,16 +3053,9 @@ func TestMigration028LoanSection(t *testing.T) {
 	})
 
 	t.Run("scheduled_split_items rejects invalid loan_section value", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3609,16 +3098,9 @@ func TestMigration028LoanSection(t *testing.T) {
 	})
 
 	t.Run("scheduled_split_items rejects a split tagged with both paycheck_section and loan_section", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		dbPath := filepath.Join(tmpDir, "test.tdb")
+		db := newMigratedDB(t)
 
-		db, err := Create(dbPath)
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
-
-		_, err = db.Conn().Exec(`
+		_, err := db.Conn().Exec(`
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
@@ -3663,6 +3145,7 @@ func TestMigration028LoanSection(t *testing.T) {
 }
 
 func TestMigration029TransferCategories(t *testing.T) {
+	t.Parallel()
 	// countCategorySpendingRows returns how many category_spending rows for the
 	// given category have a non-NULL total — i.e. how many actually contribute
 	// spending after the view's transfer guard.

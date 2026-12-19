@@ -11,6 +11,7 @@ import (
 // asserts the check is reached by confirming Migrate on an up-to-date file
 // still loads and validates the embedded set (a zero-length set would error).
 func TestMigrate_VerifiesEmbeddedFilesOnUpToDateFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	database, err := Create(filepath.Join(dir, "test.tdb"))
 	if err != nil {
