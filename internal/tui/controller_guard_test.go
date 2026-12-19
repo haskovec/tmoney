@@ -305,14 +305,20 @@ func TestGuard_ControllerTableMatchesApp(t *testing.T) {
 // reach the status bar, a sibling surface or a service field, and the guard
 // would prove nothing.
 func TestGuard_ControllerSurfacesNameNoApp(t *testing.T) {
+	// Every production file, not just the surface's own: Go lets a method
+	// live in any file of the package, so a file-scoped guard would
+	// advertise a package-wide invariant it cannot see. Each file is parsed
+	// once, and every row reads the same trees.
+	paths := productionGoFiles(t)
+	files := make([]*ast.File, len(paths))
+	for i, path := range paths {
+		files[i] = parseSource(t, readSourceFile(t, path))
+	}
 	for _, row := range allControllers() {
 		t.Run(row.field, func(t *testing.T) {
-			// Every production file, not just the surface's own: Go lets a method
-			// live in any file of the package, so a file-scoped guard would
-			// advertise a package-wide invariant it cannot see.
 			seen := 0
-			for _, path := range productionGoFiles(t) {
-				methods, offenders := methodsNamingApp(t, readSourceFile(t, path), row.surface.Name())
+			for i, path := range paths {
+				methods, offenders := methodsNamingAppIn(files[i], row.surface.Name())
 				seen += methods
 				for _, name := range offenders {
 					t.Errorf("%s: (*%s).%s names App. A surface method takes what it "+
@@ -511,7 +517,12 @@ func depsStructNames(t *testing.T, src string) []string {
 // named receiver it saw and which of them mention App.
 func methodsNamingApp(t *testing.T, src, receiver string) (seen int, offenders []string) {
 	t.Helper()
-	file := parseSource(t, src)
+	return methodsNamingAppIn(parseSource(t, src), receiver)
+}
+
+// methodsNamingAppIn is methodsNamingApp over a parsed file, so that the guard
+// parses each production file once for all the rows.
+func methodsNamingAppIn(file *ast.File, receiver string) (seen int, offenders []string) {
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {

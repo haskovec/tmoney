@@ -24,6 +24,16 @@ func restoreDefaultTheme(t *testing.T) {
 	s.ApplyTheme(def)
 }
 
+// noToastWait makes the auto-clear of a toast fire at once for the rest of
+// the test. widget.ClearToastCmd is a tea.Tick of widget.ToastDuration, so a
+// test that runs the commands of a batch would otherwise wait 5 s for it.
+func noToastWait(t *testing.T) {
+	t.Helper()
+	old := widget.ToastDuration
+	widget.ToastDuration = 0
+	t.Cleanup(func() { widget.ToastDuration = old })
+}
+
 // runCmd runs cmd and feeds each message it yields back into the app, a few
 // levels deep, the way the Bubble Tea loop would. An errMsg fails the test.
 func runCmd(t *testing.T, a *App, cmd tea.Cmd, depth int) {

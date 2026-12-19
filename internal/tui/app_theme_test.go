@@ -296,6 +296,7 @@ func TestNewApp_UnknownThemeFallsBackToDefault(t *testing.T) {
 // produce no toast (asserted in a sibling test).
 func TestApp_ReloadTheme_LogsAndToastsOnIssues(t *testing.T) {
 	t.Cleanup(func() { restoreDefaultTheme(t) })
+	noToastWait(t)
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
@@ -462,6 +463,7 @@ func TestApp_ReloadTheme_FailureLogsAndToasts(t *testing.T) {
 // palette.
 func TestNewApp_PersistedThemeWithIssues_Surfaces(t *testing.T) {
 	t.Cleanup(func() { restoreDefaultTheme(t) })
+	noToastWait(t)
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
