@@ -15,6 +15,7 @@ import (
 )
 
 func TestInvestmentDisableLots_MissingFile(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{"investment", "disable-lots", "--account", "X"}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "--file") {
 		t.Fatalf("expected --file error, got: %v", err)
@@ -22,6 +23,7 @@ func TestInvestmentDisableLots_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentDisableLots_RequiresAccountOrAll(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	database.Close()
 
@@ -32,6 +34,7 @@ func TestInvestmentDisableLots_RequiresAccountOrAll(t *testing.T) {
 }
 
 func TestInvestmentDisableLots_RefusesNonLotAccount(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -47,6 +50,7 @@ func TestInvestmentDisableLots_RefusesNonLotAccount(t *testing.T) {
 }
 
 func TestInvestmentDisableLots_PreviewThenConfirm(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -121,6 +125,7 @@ func assertDisableLotsState(t *testing.T, dbPath string, acctID types.ID, wantTr
 }
 
 func TestInvestmentDisableLots_All(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	secRepo := security.NewRepository(database)

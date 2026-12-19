@@ -42,6 +42,7 @@ func seedListFixture(t *testing.T) string {
 }
 
 func TestInvestmentList_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "list",
@@ -56,6 +57,7 @@ func TestInvestmentList_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentList_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "list",
@@ -70,6 +72,7 @@ func TestInvestmentList_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentList_UnknownAccount(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -87,6 +90,7 @@ func TestInvestmentList_UnknownAccount(t *testing.T) {
 }
 
 func TestInvestmentList_ShowsTransactions(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -112,6 +116,7 @@ func TestInvestmentList_ShowsTransactions(t *testing.T) {
 }
 
 func TestInvestmentList_TickerFilter(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -136,6 +141,7 @@ func TestInvestmentList_TickerFilter(t *testing.T) {
 }
 
 func TestInvestmentList_TypeFilter(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -159,6 +165,7 @@ func TestInvestmentList_TypeFilter(t *testing.T) {
 }
 
 func TestInvestmentList_InvalidType(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -177,6 +184,7 @@ func TestInvestmentList_InvalidType(t *testing.T) {
 }
 
 func TestInvestmentList_DateRange(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -201,6 +209,7 @@ func TestInvestmentList_DateRange(t *testing.T) {
 }
 
 func TestInvestmentList_Limit(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -226,6 +235,7 @@ func TestInvestmentList_Limit(t *testing.T) {
 }
 
 func TestInvestmentList_ShowIDs(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
@@ -261,6 +271,7 @@ func TestInvestmentList_ShowIDs(t *testing.T) {
 }
 
 func TestInvestmentList_NoIDsByDefault(t *testing.T) {
+	t.Parallel()
 	dbPath := seedListFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)

@@ -41,6 +41,7 @@ func seedActionsFixture(t *testing.T) string {
 }
 
 func TestInvestmentActions_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{"investment", "actions"}, stdout, stderr)
 	if err == nil {
@@ -52,6 +53,7 @@ func TestInvestmentActions_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentActions_ListsNewestFirst(t *testing.T) {
+	t.Parallel()
 	dbPath := seedActionsFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -76,6 +78,7 @@ func TestInvestmentActions_ListsNewestFirst(t *testing.T) {
 }
 
 func TestInvestmentActions_TickerFilter(t *testing.T) {
+	t.Parallel()
 	dbPath := seedActionsFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -99,6 +102,7 @@ func TestInvestmentActions_TickerFilter(t *testing.T) {
 }
 
 func TestInvestmentActions_TypeFilter(t *testing.T) {
+	t.Parallel()
 	dbPath := seedActionsFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -121,6 +125,7 @@ func TestInvestmentActions_TypeFilter(t *testing.T) {
 }
 
 func TestInvestmentActions_InvalidType(t *testing.T) {
+	t.Parallel()
 	dbPath := seedActionsFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -138,6 +143,7 @@ func TestInvestmentActions_InvalidType(t *testing.T) {
 }
 
 func TestInvestmentActions_ShowIDs(t *testing.T) {
+	t.Parallel()
 	dbPath := seedActionsFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
@@ -168,6 +174,7 @@ func TestInvestmentActions_ShowIDs(t *testing.T) {
 }
 
 func TestInvestmentActions_NoIDsByDefault(t *testing.T) {
+	t.Parallel()
 	dbPath := seedActionsFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
@@ -194,6 +201,7 @@ func TestInvestmentActions_NoIDsByDefault(t *testing.T) {
 }
 
 func TestInvestmentActions_Empty(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -212,6 +220,7 @@ func TestInvestmentActions_Empty(t *testing.T) {
 }
 
 func TestInvestmentActions_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -225,6 +234,7 @@ func TestInvestmentActions_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsActions(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

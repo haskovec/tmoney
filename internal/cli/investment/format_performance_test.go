@@ -3,6 +3,7 @@ package investment
 import "testing"
 
 func TestFormatPerformancePct(t *testing.T) {
+	t.Parallel()
 	annual, cumulative := 7.41, 15.9
 	cases := []struct {
 		name               string

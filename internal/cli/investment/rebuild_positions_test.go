@@ -13,6 +13,7 @@ import (
 )
 
 func TestInvestmentRebuildPositions_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{"investment", "rebuild-positions"}, stdout, stderr)
 	if err == nil {
@@ -24,6 +25,7 @@ func TestInvestmentRebuildPositions_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentRebuildPositions_NoInvestmentAccounts(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
@@ -43,6 +45,7 @@ func TestInvestmentRebuildPositions_NoInvestmentAccounts(t *testing.T) {
 }
 
 func TestInvestmentRebuildPositions_AllAccountsBasic(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	inv := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -62,6 +65,7 @@ func TestInvestmentRebuildPositions_AllAccountsBasic(t *testing.T) {
 }
 
 func TestInvestmentRebuildPositions_UnknownAccount(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	database.Close()
 
@@ -81,6 +85,7 @@ func TestInvestmentRebuildPositions_UnknownAccount(t *testing.T) {
 // The repair tool runs when the open-time repair fails. A fatal open would
 // lock the user out of the one command that can fix the file.
 func TestRebuildPositions_RunsWhenStartupRepairFails(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.DamagedHealFile(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}

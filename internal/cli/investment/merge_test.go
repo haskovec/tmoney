@@ -11,6 +11,7 @@ import (
 )
 
 func TestInvestmentMerge_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -27,6 +28,7 @@ func TestInvestmentMerge_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentMerge_MissingSource(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -43,6 +45,7 @@ func TestInvestmentMerge_MissingSource(t *testing.T) {
 }
 
 func TestInvestmentMerge_MissingTarget(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -59,6 +62,7 @@ func TestInvestmentMerge_MissingTarget(t *testing.T) {
 }
 
 func TestInvestmentMerge_MissingRatio(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -75,6 +79,7 @@ func TestInvestmentMerge_MissingRatio(t *testing.T) {
 }
 
 func TestInvestmentMerge_InvalidRatio(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -89,6 +94,7 @@ func TestInvestmentMerge_InvalidRatio(t *testing.T) {
 }
 
 func TestInvestmentMerge_InvalidCashPerShare(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
 		"--file", "test.tdb",
@@ -103,6 +109,7 @@ func TestInvestmentMerge_InvalidCashPerShare(t *testing.T) {
 }
 
 func TestInvestmentMerge_InvalidDate(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
 		"--file", "test.tdb",
@@ -117,6 +124,7 @@ func TestInvestmentMerge_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentMerge_SourceNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -131,6 +139,7 @@ func TestInvestmentMerge_SourceNotFound(t *testing.T) {
 }
 
 func TestInvestmentMerge_TargetNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "merge",
@@ -145,6 +154,7 @@ func TestInvestmentMerge_TargetNotFound(t *testing.T) {
 }
 
 func TestInvestmentMerge_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 
 	stdout := &bytes.Buffer{}
@@ -178,6 +188,7 @@ func TestInvestmentMerge_Basic(t *testing.T) {
 }
 
 func TestInvestmentMerge_WithCashPerShare(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 
 	stdout := &bytes.Buffer{}
@@ -203,6 +214,7 @@ func TestInvestmentMerge_WithCashPerShare(t *testing.T) {
 }
 
 func TestInvestmentMerge_WithDate(t *testing.T) {
+	t.Parallel()
 	// The fixture buys today, and the action applies to the shares held on
 	// its date (HIGH-17), so the date is after the buy.
 	date := types.Today().AddDays(1).String()
@@ -227,6 +239,7 @@ func TestInvestmentMerge_WithDate(t *testing.T) {
 }
 
 func TestInvestmentMerge_WithLotTracking(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, true, true)
 
 	stdout := &bytes.Buffer{}
@@ -248,6 +261,7 @@ func TestInvestmentMerge_WithLotTracking(t *testing.T) {
 }
 
 func TestInvestmentMerge_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -261,6 +275,7 @@ func TestInvestmentMerge_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsMerge(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -277,6 +292,7 @@ func TestInvestmentCmd_HelpListsMerge(t *testing.T) {
 // zero shares, and turned a lot into a lot of ratio times the shares, before
 // it hid the security. It is refused, and the holding stays as it was.
 func TestInvestmentMerge_IntoItself_Refused(t *testing.T) {
+	t.Parallel()
 	for _, trackLots := range []bool{false, true} {
 		dbPath := clitest.CreateCorporateActionTestDB(t, trackLots, false)
 
@@ -309,6 +325,7 @@ func TestInvestmentMerge_IntoItself_Refused(t *testing.T) {
 // HIGH-17: a merger applies to the shares held on its date, so a merger dated
 // before a buy of the source is refused. The fixture buys today.
 func TestInvestmentMerge_BeforeABuyOfTheSource_Refused(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 
 	err := cli.ExecuteWith([]string{

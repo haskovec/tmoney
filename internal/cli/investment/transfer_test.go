@@ -56,6 +56,7 @@ func createInvestmentTransferTestDB(t *testing.T) string {
 }
 
 func TestInvestmentTransfer_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "transfer",
@@ -73,6 +74,7 @@ func TestInvestmentTransfer_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentTransfer_MissingFrom(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "transfer",
@@ -90,6 +92,7 @@ func TestInvestmentTransfer_MissingFrom(t *testing.T) {
 }
 
 func TestInvestmentTransfer_MissingTo(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "transfer",
@@ -107,6 +110,7 @@ func TestInvestmentTransfer_MissingTo(t *testing.T) {
 }
 
 func TestInvestmentTransfer_NoSelector(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -126,6 +130,7 @@ func TestInvestmentTransfer_NoSelector(t *testing.T) {
 }
 
 func TestInvestmentTransfer_MissingShares(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "transfer",
@@ -143,6 +148,7 @@ func TestInvestmentTransfer_MissingShares(t *testing.T) {
 }
 
 func TestInvestmentTransfer_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	stdout := &bytes.Buffer{}
@@ -174,6 +180,7 @@ func TestInvestmentTransfer_Basic(t *testing.T) {
 }
 
 func TestInvestmentTransfer_WithDate(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	stdout := &bytes.Buffer{}
@@ -197,6 +204,7 @@ func TestInvestmentTransfer_WithDate(t *testing.T) {
 }
 
 func TestInvestmentTransfer_SourceAccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	err := cli.ExecuteWith([]string{
@@ -213,6 +221,7 @@ func TestInvestmentTransfer_SourceAccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentTransfer_DestAccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	err := cli.ExecuteWith([]string{
@@ -229,6 +238,7 @@ func TestInvestmentTransfer_DestAccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentTransfer_SecurityNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	err := cli.ExecuteWith([]string{
@@ -245,6 +255,7 @@ func TestInvestmentTransfer_SecurityNotFound(t *testing.T) {
 }
 
 func TestInvestmentTransfer_InvalidShares(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	err := cli.ExecuteWith([]string{
@@ -261,6 +272,7 @@ func TestInvestmentTransfer_InvalidShares(t *testing.T) {
 }
 
 func TestInvestmentTransfer_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentTransferTestDB(t)
 
 	err := cli.ExecuteWith([]string{
@@ -278,6 +290,7 @@ func TestInvestmentTransfer_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentTransfer_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -291,6 +304,7 @@ func TestInvestmentTransfer_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsTransfer(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
