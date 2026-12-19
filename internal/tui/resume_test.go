@@ -175,9 +175,7 @@ func TestReportableExecutable(t *testing.T) {
 // Toasts clear at once (see runKeepingToast).
 func resumeTestApp(t *testing.T) *App {
 	t.Helper()
-	old := widget.ToastDuration
-	widget.ToastDuration = 0
-	t.Cleanup(func() { widget.ToastDuration = old })
+	noToastWait(t)
 	a := NewApp(dbtest.New(t), nil)
 	a.width, a.height = 120, 40
 	a.resumeExe = "/usr/local/bin/tmoney"
