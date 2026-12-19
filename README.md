@@ -266,7 +266,11 @@ tmoney -f personal.tdb account balance
   Fold categorized transfers in on demand with `report spending
   --include-transfers` on the CLI, or `t` on the TUI Reports view — only the
   outflow leg of a pair counts (no double-count), only expense-typed
-  categories appear, and the TUI toggle is session-only
+  categories appear, and the TUI toggle is session-only. A period includes
+  its first and its last day. With spending in more than one currency, the
+  report has one table per currency, each with its own total, and a
+  percentage is of its own currency's total: money in different currencies
+  is never added
 - Holdings across all investment accounts: each security added up, with its
   percentage of the total and a bar, plus one Cash row, so the total is the
   investment value in net worth. Enter (or `report holdings --ticker`) shows

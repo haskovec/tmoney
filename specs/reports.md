@@ -157,6 +157,13 @@ Categories (expense type only):
    (`t.transfer_id IS NULL` on transactions, `ts.transfer_account_id IS NULL`
    on splits) keep them out; the opt-in `--include-transfers` folds
    categorized transfers in (see *Including transfers (opt-in)*)
+5. Each row counts in the currency of its account. There is one section per
+   currency, sorted by currency code, each with its own total; a percentage
+   is of its own currency's total. Money in different currencies is never
+   added
+6. The period is calendar days: a row counts when its date is from the first
+   to the last day of the period, both included. The dates are bound as
+   `types.Date`, never as a `time.Time` with a clock or a location
 
 ### Display Format (TUI)
 
@@ -209,8 +216,12 @@ Utilities               $156.78    4.7%
 Entertainment            $89.50    2.7%
 Other                    $45.00    1.4%
 ------------------------
-Total Spending:       $2,906.39
+Total Spending (USD):  $2,906.39
 ```
+
+With spending in more than one currency, one such table follows another, in
+the order of the currency codes, each with its own `Total Spending (CUR)`
+line.
 
 ### Time Periods
 
@@ -359,22 +370,27 @@ type AccountBalance struct {
 ### SpendingReport
 
 ```go
-type SpendingReport struct {
-    Period       string  // "January 2024" or "2024"
-    StartDate    time.Time
-    EndDate      time.Time
-    Categories   []CategorySpending
-    TotalSpending decimal.Decimal
+type Spending struct {
+    Period    string     // "January 2024", "2024" or "2024-01-01 to 2024-06-30"
+    StartDate types.Date // the first day, included
+    EndDate   types.Date // the last day, included
+    Sections  []SpendingSection // one per currency, sorted by currency code
+}
+
+type SpendingSection struct {
+    Currency   string
+    Categories []CategorySpending // largest Amount first, then by name
+    Total      types.Money
 }
 
 type CategorySpending struct {
-    CategoryID   uuid.UUID
-    Name         string
-    ParentID     *uuid.UUID
-    ParentName   string
-    Amount       decimal.Decimal
-    Percentage   float64
-    Subcategories []CategorySpending
+    CategoryID    types.ID
+    Name          string
+    ParentID      types.NullableID
+    ParentName    string
+    Amount        types.Money
+    Percentage    float64            // of the section's Total
+    Subcategories []CategorySpending // largest Amount first, then by name
 }
 ```
 
