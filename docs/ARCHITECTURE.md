@@ -302,8 +302,11 @@ card, cash, loan, asset, and HSA cash use the register ledger (`transactions`).
 Application startup
   → scheduled.Service.AutoPost()
     → Get due transactions (next_date ≤ today)
-    → For each: create real transaction, advance schedule
-    → Return PostSummary (count, details)
+    → For each, in its own DB transaction: create real transaction(s),
+      advance schedule (a failure rolls back that schedule only, and the
+      loop goes on)
+    → Return AutoPostSummary (count, details) of what committed,
+      with an error that joins each schedule's failure
 ```
 
 ## Supporting Packages

@@ -890,6 +890,8 @@ A schedule's next date cannot be before the opening date of an account that a po
 
 A post of a schedule writes its rows with the rules of a row that you enter: `scheduled post --date` refuses a date before the account's opening date, and `--amount 0` is refused, as no row can be $0. A row with no category gets its payee's default category, as in the post preview. A variable amount whose estimate is $0 has no estimate: `scheduled post` asks for `--amount`, and auto-post skips it. `scheduled add`, `scheduled edit` and the TUI schedule dialogs refuse a fixed amount of $0 (leave the amount empty for a variable amount) and a schedule that is not a transfer in an investment account; auto-post skips such a schedule saved before these checks, with a reason.
 
+Auto-post runs each time tmoney opens a file, and posts each auto-post schedule that is due. Each schedule posts on its own: a schedule that fails (an error, not a skip) writes nothing, and auto-post still posts the other schedules. tmoney then shows how many transactions it posted and the error, which names the ID and the due date of each schedule that failed. In the TUI, one undo removes all that the auto-post posted.
+
 ### Reconciliation
 
 ```bash

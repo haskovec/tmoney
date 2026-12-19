@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,9 +174,51 @@ func TestAutoPost_MultiOccurrenceCandidateFailsAsAWhole(t *testing.T) {
 	}
 }
 
+// TestAutoPost_BoundStopsAtTheFirstFailure: a service bound to the caller's
+// transaction (InTx) runs every candidate in that transaction, so the writes
+// of a failed candidate cannot roll back alone. An unbound AutoPost goes on
+// past a failed candidate; a bound one must stop at the first failure and give
+// no summary, or a caller that commits would commit the other candidates on
+// top of the failed one's partial writes.
+func TestAutoPost_BoundStopsAtTheFirstFailure(t *testing.T) {
+	svc, accountRepo, _, _ := createTestScheduledTransactionService(t)
+	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
+	for _, day := range []int{1, 2} {
+		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly,
+			types.NewDate(2024, time.June, day), types.MustNewMoney("-20.00"))
+		st.SetOccurrences(1)
+		st.SetAutoPost(true)
+		st.SetPostLeadDays(0)
+		if err := svc.Create(st); err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+	}
+
+	// Exec #1 is the first candidate's INSERT.
+	fw := &failingQueryer{failOn: 1}
+	var summary *AutoPostSummary
+	err := svc.db.WithTx(func(tx db.Queryer) error {
+		fw.inner = tx
+		var e error
+		summary, e = svc.InTx(fw).AutoPost()
+		return e
+	})
+	if err == nil {
+		t.Fatal("expected the injected fault to surface, got nil")
+	}
+	if summary != nil {
+		t.Errorf("summary = %+v, want nil: the caller must roll back", summary)
+	}
+	if fw.execN != 1 {
+		t.Errorf("AutoPost ran %d execs, want 1: it went on to the second candidate in the caller's transaction", fw.execN)
+	}
+}
+
 // TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails is the second
 // half of the boundary: one transaction PER CANDIDATE, not one for the batch. A
-// candidate that fails hard must not take down candidates already posted.
+// candidate that fails hard must not take down candidates already posted, and
+// must not stop the candidates after it (HIGH-26): AutoPost reports both kinds
+// in its summary, together with the error of the failed one.
 //
 // The fault has to be a real one rather than an injected one. Injection reaches
 // AutoPost only through svc.InTx, which binds the service — and a bound AutoPost
@@ -219,12 +262,41 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 	}
 	xferNextDate := xfer.NextDate
 
-	_, err := svc.AutoPost()
+	// A plain candidate due after the failing one still posts.
+	later := NewTransactionWithAmount(first.ID, FrequencyMonthly,
+		types.NewDate(2024, time.August, 1), types.MustNewMoney("-30.00"))
+	later.SetOccurrences(1)
+	later.SetAutoPost(true)
+	later.SetPostLeadDays(0)
+	if err := svc.Create(later); err != nil {
+		t.Fatalf("Create(later): %v", err)
+	}
+
+	summary, err := svc.AutoPost()
 	if err == nil {
 		t.Fatal("expected the transfer candidate to fail, got nil")
 	}
 	if !strings.Contains(err.Error(), "transfer service") {
 		t.Errorf("error = %v, want the missing-transfer-port failure", err)
+	}
+	if want := "schedule " + xfer.ID.String() + ", due 2024-07-01: "; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %v, want it to name the failed schedule (%q)", err, want)
+	}
+	if strings.Contains(err.Error(), plain.ID.String()) || strings.Contains(err.Error(), later.ID.String()) {
+		t.Errorf("error = %v names a schedule that posted", err)
+	}
+
+	// The summary reports both committed candidates, and only them.
+	if summary == nil {
+		t.Fatal("AutoPost() summary = nil, want the summary of the committed candidates")
+	}
+	if summary.PostedCount != 2 || summary.SkippedCount != 0 || len(summary.Results) != 2 {
+		t.Fatalf("summary = %d posted, %d skipped, %d results; want 2, 0, 2", summary.PostedCount, summary.SkippedCount, len(summary.Results))
+	}
+	for i, id := range []types.ID{plain.ID, later.ID} {
+		if summary.Results[i].ScheduledTransactionID != id || len(summary.Results[i].Transactions) != 1 {
+			t.Errorf("result %d = %+v, want schedule %s with one row", i, summary.Results[i], id)
+		}
 	}
 
 	// The plain candidate committed in its OWN transaction and is untouched.
@@ -232,11 +304,15 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 	if lerr != nil {
 		t.Fatalf("ListByAccount(First): %v", lerr)
 	}
-	if len(firstTxns) != 1 {
-		t.Fatalf("First holds %d rows, want 1 — an earlier candidate lost its commit", len(firstTxns))
+	if len(firstTxns) != 2 {
+		t.Fatalf("First holds %d rows, want 2 — an earlier candidate lost its commit, or a later one did not post", len(firstTxns))
 	}
-	if !firstTxns[0].Amount.Equal(types.MustNewMoney("-10.00")) {
-		t.Errorf("First row amount = %s, want -10.00", firstTxns[0].Amount)
+	for _, want := range []string{"-10.00", "-30.00"} {
+		if !slices.ContainsFunc(firstTxns, func(txn *transaction.Transaction) bool {
+			return txn.Amount.Equal(types.MustNewMoney(want))
+		}) {
+			t.Errorf("First holds no row of %s", want)
+		}
 	}
 	plainAfter, gerr := svc.GetByID(plain.ID)
 	if gerr != nil {
