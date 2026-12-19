@@ -3,9 +3,11 @@ package price
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -229,7 +231,72 @@ func TestService_RefreshPrices_UpToDateWhenSameDateExists(t *testing.T) {
 	}
 }
 
-func TestService_RefreshPrices_OverwritesOlderPriceWhenProviderHasNewer(t *testing.T) {
+// TestService_RefreshPrices_KeepsThePriceOnTheQuoteDate pins HIGH-21: the
+// quote is yesterday's close, and a trade today stored a later price. The
+// refresh checked only the newest price on file (today's), saw a date other
+// than the quote's, and wrote the API quote over yesterday's price, whatever
+// its source. Yesterday's price must stay as it is.
+func TestService_RefreshPrices_KeepsThePriceOnTheQuoteDate(t *testing.T) {
+	for _, src := range AllSources() {
+		t.Run(string(src), func(t *testing.T) {
+			svc, fp, secRepo := setupRefreshTest(t)
+			sec := mustCreateSecurity(t, secRepo, "AAPL", "USD")
+			onQuoteDate := NewPrice(sec.ID, types.MustParseDate("2026-04-21"), types.MustNewMoney("250.00"), src)
+			later := NewPrice(sec.ID, types.MustParseDate("2026-04-22"), types.MustNewMoney("255.00"), SourceTransaction)
+			for _, p := range []*Price{onQuoteDate, later} {
+				if err := svc.repo.Create(p); err != nil {
+					t.Fatalf("seed price on %s: %v", p.Date, err)
+				}
+			}
+			fp.quotes["AAPL"] = quoteUSD("2026-04-21", "271.06")
+
+			result, err := svc.RefreshPrices("fake", nil)
+			if err != nil {
+				t.Fatalf("RefreshPrices error = %v", err)
+			}
+			entry := result.Entries[0]
+			if entry.Outcome != OutcomeUpToDate {
+				t.Errorf("Outcome = %q, want %q", entry.Outcome, OutcomeUpToDate)
+			}
+			if !entry.Price.Equal(onQuoteDate.Price) {
+				t.Errorf("entry Price = %s, want the stored %s", entry.Price, onQuoteDate.Price)
+			}
+
+			stored, err := svc.GetBySecurityAndDate(sec.ID, onQuoteDate.Date)
+			if err != nil {
+				t.Fatalf("GetBySecurityAndDate: %v", err)
+			}
+			if stored.ID != onQuoteDate.ID || stored.Source != src || !stored.Price.Equal(onQuoteDate.Price) {
+				t.Errorf("price on 2026-04-21 = %s (%s), want %s (%s) unchanged", stored.Price, stored.Source, onQuoteDate.Price, src)
+			}
+		})
+	}
+}
+
+// TestService_RefreshPrices_PriceReadErrorFails checks that a failed read of
+// the price on the quote's date is a failure of that ticker, not "no price":
+// the refresh must not write when it cannot tell what is on file.
+func TestService_RefreshPrices_PriceReadErrorFails(t *testing.T) {
+	svc, fp, secRepo := setupRefreshTest(t)
+	mustCreateSecurity(t, secRepo, "AAPL", "USD")
+	fp.quotes["AAPL"] = quoteUSD("2026-04-22", "271.06")
+	svc.repo = svc.repo.WithTx(dbtest.Closed(t))
+
+	result, err := svc.RefreshPrices("fake", nil)
+	if err != nil {
+		t.Fatalf("RefreshPrices error = %v", err)
+	}
+	entry := result.Entries[0]
+	if entry.Outcome != OutcomeFailed {
+		t.Fatalf("Outcome = %q, want %q", entry.Outcome, OutcomeFailed)
+	}
+	if entry.Error == nil || !strings.Contains(entry.Error.Error(), "check existing price") ||
+		!strings.Contains(entry.Error.Error(), dbtest.ClosedMessage) {
+		t.Errorf("Error = %v, want the failed read of the existing price", entry.Error)
+	}
+}
+
+func TestService_RefreshPrices_AddsANewerPriceAfterAnOlderOne(t *testing.T) {
 	svc, fp, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "AAPL", "USD")
 	older := NewPrice(sec.ID, types.MustParseDate("2026-04-15"), types.MustNewMoney("260.00"), SourceManual)

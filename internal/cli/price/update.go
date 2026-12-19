@@ -38,8 +38,10 @@ func newPriceUpdateCmd() *cobra.Command {
 		Short: "Refresh prices for securities from a provider",
 		Long: "Fetch the latest closed-session price from a provider for " +
 			"each visible security with a ticker, or only the supplied " +
-			"tickers. Prices are upserted with source = api. Re-running " +
-			"the same day is a no-op.",
+			"tickers. A quote is stored with source = api only when the " +
+			"security has no price on the quote's date; a price already " +
+			"on that date, from any source, is kept. Re-running the same " +
+			"day is a no-op.",
 		Example: "  tmoney price update\n" +
 			"  tmoney price update AAPL MSFT\n" +
 			"  tmoney price update --provider yahoo",

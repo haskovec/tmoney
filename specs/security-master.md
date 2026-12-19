@@ -199,8 +199,8 @@ This makes runs idempotent: invoking the refresh twice on the same calendar day 
 2. Empty ticker → skipped silently.
 3. Provider error (HTTP failure, unknown ticker, malformed body) → recorded as a per-ticker failure; the run continues with the next security.
 4. Provider currency does not match the security's `currency` → skipped with a `provider X vs security Y` note. The price is **not** written.
-5. The most recent price already on file has the same date the provider returned → recorded as `up-to-date`; nothing is written.
-6. Otherwise → upsert via `(security_id, date)` with `source = api`.
+5. A price is already on file on the date the provider returned, from any source → recorded as `up-to-date` with the stored price; nothing is written. The check reads that date itself, not the newest price on file: a later price (a trade today, when the quote is yesterday's close) must not let the refresh write over the price on the quote's date.
+6. Otherwise → insert with `source = api`. The insert does not overwrite: a price that another writer stores on that date after the check makes the insert fail as a duplicate, and the ticker is recorded as `failed`.
 
 **Polite delay.** A 200ms sleep is inserted between consecutive provider requests to stay below upstream rate-limit thresholds. Tests disable it via `Service.SetRefreshSleep(0)`.
 

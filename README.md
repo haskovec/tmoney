@@ -1112,7 +1112,7 @@ tmoney -f personal.tdb price update AAPL MSFT
 tmoney -f personal.tdb price update --provider yahoo
 ```
 
-Each run fetches the latest *closed-session* price from the provider and upserts it as `source = api`. Hidden securities, securities without a ticker, and securities whose currency does not match the provider's are skipped silently or with a note. If the date the provider returned is already on file, the row is left alone (so re-running the same day is a no-op).
+Each run fetches the latest *closed-session* price from the provider and stores it as `source = api`. Hidden securities, securities without a ticker, and securities whose currency does not match the provider's are skipped silently or with a note. If the security already has a price on the date the provider returned, from any source (manual, import, transaction or api), that price is left alone and the ticker shows as up-to-date (so re-running the same day is a no-op). A later price on file, such as a trade today when the quote is yesterday's close, does not change this.
 
 The command prints a per-ticker table followed by a summary like `4 updated, 1 up-to-date, 0 skipped, 0 failed` and exits non-zero if any ticker failed.
 
