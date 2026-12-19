@@ -69,8 +69,11 @@ func (s *Service) SetRefreshSleep(d time.Duration) {
 }
 
 // RefreshPrices fetches the latest closed-session price from the named
-// provider for each visible security with a ticker, persisting any new
-// quote that isn't already on file.
+// provider for each visible security with a ticker, and stores it as an
+// API price when the security has no price on the quote's date. A price
+// already on that date, from any source, is left as it is: a manual or
+// import price is the user's, a transaction price is an execution, and an
+// API price is the same closed session.
 //
 // If tickers is empty, all visible securities are refreshed. If tickers
 // is non-empty, only matching securities are refreshed (case-insensitive).
@@ -90,7 +93,6 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 	}
 
 	tickerFilter := normalizeTickerFilter(tickers)
-	today := types.Today()
 	result := &RefreshResult{}
 	fetchCount := 0
 
@@ -137,8 +139,11 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 			continue
 		}
 
-		// Skip if we already stored a price for the same date.
-		if existing, err := s.repo.GetCurrentPrice(sec.ID, today); err == nil && existing.Date.Equal(quote.Date) {
+		// Skip if a price is already on file for the quote's date. Read that
+		// date itself: the newest price on file can be dated after the quote
+		// (a trade today, while the quote is yesterday's close), and the
+		// write below goes to the quote's date.
+		if existing, err := s.repo.GetBySecurityAndDate(sec.ID, quote.Date); err == nil {
 			result.Entries = append(result.Entries, RefreshEntry{
 				Ticker:  sec.Ticker,
 				Outcome: OutcomeUpToDate,
@@ -146,15 +151,13 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 				Price:   existing.Price,
 			})
 			continue
-		} else if err != nil {
-			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
-				result.Entries = append(result.Entries, RefreshEntry{
-					Ticker:  sec.Ticker,
-					Outcome: OutcomeFailed,
-					Error:   fmt.Errorf("check existing price: %w", err),
-				})
-				continue
-			}
+		} else if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+			result.Entries = append(result.Entries, RefreshEntry{
+				Ticker:  sec.Ticker,
+				Outcome: OutcomeFailed,
+				Error:   fmt.Errorf("check existing price: %w", err),
+			})
+			continue
 		}
 
 		priceRecord := NewPrice(sec.ID, quote.Date, quote.Price, SourceAPI)
@@ -166,7 +169,10 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 			})
 			continue
 		}
-		if err := s.repo.CreateOrUpdate(priceRecord); err != nil {
+		// Create, not CreateOrUpdate: a price that another writer stores on
+		// this date after the check above is refused as a duplicate, and is
+		// never written over.
+		if err := s.repo.Create(priceRecord); err != nil {
 			result.Entries = append(result.Entries, RefreshEntry{
 				Ticker:  sec.Ticker,
 				Outcome: OutcomeFailed,
