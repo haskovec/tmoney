@@ -17,15 +17,21 @@ type splitEvent struct {
 }
 
 // splitEventsFor returns the security's split / reverse-split events sorted
-// oldest-first, for the replays of realized gain and performance, which take
-// the repository they are bound to. Mergers and spin-offs are not splits and
-// are excluded. The replay of an average-cost position also applies mergers
+// oldest-first, for the replay of realized gain, which takes the repository
+// it is bound to. Mergers and spin-offs are not splits and are excluded. The
+// replays of an average-cost position and of performance also apply mergers
 // and spin-offs (replayEventsFor).
 func splitEventsFor(corporateActionRepo *CorporateActionRepository, securityID types.ID) ([]splitEvent, error) {
 	actions, err := corporateActionRepo.ListBySecurity(securityID)
 	if err != nil {
 		return nil, fmt.Errorf("splitEventsFor: %w", err)
 	}
+	return splitEventsOf(actions)
+}
+
+// splitEventsOf is splitEventsFor for the corporate actions of the security,
+// as ListBySecurity gives them.
+func splitEventsOf(actions []*CorporateAction) ([]splitEvent, error) {
 	var events []splitEvent
 	for _, ca := range actions {
 		if ca.ActionType != ActionTypeSplit && ca.ActionType != ActionTypeReverseSplit {

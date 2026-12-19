@@ -466,10 +466,10 @@ carried on `AccountValuation` (`internal/investment/performance.go`):
 
 | Field | Meaning |
 |---|---|
-| `MoneyWeightedReturnPct` | Holding-period IRR (XIRR) of the external flows plus the closing value, compounded over the ledger's span. The investor's own return: it rewards adding money before a rise and removing it before a fall. |
-| `MoneyWeightedReturnAnnualizedPct` | The IRR per year. Set only when the ledger spans at least 365 days, so a one-day move is never printed as an absurd annual rate. |
+| `MoneyWeightedReturnPct` | Holding-period IRR (XIRR) of the external flows plus the closing value, compounded over the flows' span, from the first flow to the last. The closing value is the last flow, except a closing value of 0 after money has come out: it adds nothing to the IRR, so the days after an account was emptied are not compounded. A closing 0 with no money out is a total loss and stays. The investor's own return: it rewards adding money before a rise and removing it before a fall. |
+| `MoneyWeightedReturnAnnualizedPct` | The IRR per year. Set only when the flows span at least 365 days, so a move of a few days is never printed as an absurd annual rate. The first ledger row can be years before the first flow, and the as-of date years after the last. |
 | `TimeWeightedReturnPct` | Cumulative growth chained across the sub-periods between external flows. The holdings' return, independent of contribution size and timing, comparable to a fund's published figure. |
-| `TimeWeightedReturnAnnualizedPct` | The cumulative TWR per year. Set only when the ledger spans at least 365 days. |
+| `TimeWeightedReturnAnnualizedPct` | The cumulative TWR per year, over the days of the chained sub-periods. Set only when those days are at least 365. |
 
 **External flows** are `deposit`, `withdrawal`, `transfer_cash` (signed
 `total_amount`) and `transfer_shares` (the cost basis that moved; the ledger
@@ -484,27 +484,34 @@ like any sell.
 
 **Historical value.** Both need the account's value on every flow date. A
 single ascending pass over the ledger rebuilds cash from the cash-affecting
-types and shares from a per-security replay that applies splits (pre-split
-rule as `replayPosition`), scales a spin-off parent's running cost by its
-`parent_allocation_pct` on the action date, and zeroes a merger's source
-security on the merger date. Each position is priced from the stored
-history on or before that date. Split processing rewrites stored prices on
-or before the split day into post-split units, so when a checkpoint falls
-before a split the stored price is scaled back up by every split not yet
-applied to the walker's share count. With no price yet the position is
-carried at its running cost basis, the same fallback the live valuation
+types and shares from a per-security replay that applies the corporate
+actions of `replayPosition` (`replayEventsFor`) in the same order: a split,
+a spin-off that scales the parent's running cost by its
+`parent_allocation_pct`, and a merger that zeroes its source security. Each
+applies on its date, after the rows of that date and before the rows dated
+after it, so a buy after a spin-off keeps its full cost. Each position is
+priced from the stored history on or before that date. Split processing
+rewrites stored prices on or before the split day into post-split units, so
+when a checkpoint falls before a split the stored price is scaled back up
+by every split dated after the checkpoint. With no price yet the position
+is carried at its running cost basis, the same fallback the live valuation
 uses. A share removal larger than the running position clamps to zero
 rather than failing the valuation.
 
 **TWR chain.** Checkpoints are the first ledger date plus every date with a
-net external flow `F`. For each checkpoint with value `V` (end of day,
-flow included) the sub-period factor is `(V − F) / V_prev`, taken only when
+net external flow `F`. For each checkpoint with value `V` (end of day, flow
+included) the sub-period factor is `(V − F) / V_prev`, taken only when
 `V_prev > 0`; a final factor `V_asOf / V_last` closes the chain. The result
-is `∏ factor − 1`. **IRR** solves `Σ −F_i · e^(−x · years_i) +
-V_asOf · e^(−x · years) = 0` for `x = ln(1+r)`, bracketing outward from 0
-and bisecting; solving in log space lets a large one-day gain or loss find
-its root. A ledger whose flows never return anything positive is a total
-loss and reports −100 %. The holding-period figure is `e^(x · span) − 1`.
+is `∏ factor − 1`. A sub-period with `V_prev ≤ 0` is not chained, and its
+days do not count toward the year that the annual figure needs. **IRR**
+solves `Σ −F_i · e^(−x · years_i) + V_asOf · e^(−x · years) = 0` for
+`x = ln(1+r)`, bracketing outward from 0 and bisecting; solving in log
+space lets a large one-day gain or loss find its root. The bracket stops at
+`|x · span| = 700`, so `e^(x · span)` stays finite, and each term is
+divided by the largest `e^(−x · years_i)`, so no term overflows and the sum
+is never `NaN`. A ledger whose flows never return anything positive is a
+total loss and reports −100 %. The holding-period figure is
+`e^(x · span) − 1`.
 
 Each field is `nil` — rendered `—` — when the ledger cannot define it: no
 external flows, no sub-period with a positive opening value, or no root.
