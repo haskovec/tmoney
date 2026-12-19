@@ -495,9 +495,9 @@ that can desync and block a write:
 Narrowing an `UPDATE` only helps when the narrowed set excludes every indexed
 column. It does not help `scheduled_transactions`, because the advance writes
 `next_date` and `idx_scheduled_next_date` covers exactly that column. That index
-is kept anyway: `ListDue` (`next_date <= CURRENT_DATE`) and `ListUpcoming`
-(`next_date <= ?`) filter the bare column, so unlike `account_id` it is at least
-reachable. (`ListAutoPostDue` wraps it in arithmetic —
+is kept anyway: `ListDue` and `ListUpcoming` (both `next_date <= ?`) filter the
+bare column, so unlike `account_id` it is at least reachable. (`ListAutoPostDue`
+wraps it in arithmetic —
 `next_date - INTERVAL (post_lead_days) DAY <= ?` — so that one scans regardless.)
 Header/amount/transfer edits and voids still rewrite the row, so those are what
 need `db reindex` after a desync.

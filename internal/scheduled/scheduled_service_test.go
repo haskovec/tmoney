@@ -700,47 +700,6 @@ func TestService_EstimateAmount(t *testing.T) {
 	})
 }
 
-func TestService_IsDue(t *testing.T) {
-	t.Run("returns true for due schedule", func(t *testing.T) {
-		svc, accountRepo, _, _ := createTestScheduledTransactionService(t)
-		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
-
-		amount, _ := types.NewMoney("-50.00")
-		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-
-		isDue, err := svc.IsDue(st.ID)
-		if err != nil {
-			t.Fatalf("IsDue() error = %v", err)
-		}
-		if !isDue {
-			t.Error("IsDue() should return true for schedule due today")
-		}
-	})
-
-	t.Run("returns false for future schedule", func(t *testing.T) {
-		svc, accountRepo, _, _ := createTestScheduledTransactionService(t)
-		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
-
-		amount, _ := types.NewMoney("-50.00")
-		futureDate := types.Today().AddDays(30)
-		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, futureDate, amount)
-		if err := svc.Create(st); err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-
-		isDue, err := svc.IsDue(st.ID)
-		if err != nil {
-			t.Fatalf("IsDue() error = %v", err)
-		}
-		if isDue {
-			t.Error("IsDue() should return false for future schedule")
-		}
-	})
-}
-
 func TestService_AutoPost(t *testing.T) {
 	t.Run("auto-posts due transaction with fixed amount", func(t *testing.T) {
 		svc, accountRepo, payeeRepo, categoryRepo := createTestScheduledTransactionService(t)

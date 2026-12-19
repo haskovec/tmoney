@@ -368,12 +368,6 @@ func (st *Transaction) IsIndefinite() bool {
 	return !st.EndDate.Valid && !st.Occurrences.Valid
 }
 
-// IsDue returns true if the next date is today or in the past.
-func (st *Transaction) IsDue() bool {
-	today := types.Today()
-	return !st.NextDate.After(today)
-}
-
 // IsCompleted returns true if the schedule has finished all occurrences.
 func (st *Transaction) IsCompleted() bool {
 	if st.OccurrencesRemaining.Valid && st.OccurrencesRemaining.Int64 <= 0 {

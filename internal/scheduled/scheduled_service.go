@@ -477,9 +477,10 @@ func (s *Service) ListByAccount(accountID types.ID) ([]*Transaction, error) {
 	return s.repo.ListByAccount(accountID)
 }
 
-// ListDue returns all scheduled transactions that are due (next_date <= today).
-func (s *Service) ListDue() ([]*Transaction, error) {
-	return s.repo.ListDue()
+// ListDue returns all scheduled transactions that are due on today
+// (next_date <= today) and not completed. Pass types.Today().
+func (s *Service) ListDue(today types.Date) ([]*Transaction, error) {
+	return s.repo.ListDue(today)
 }
 
 // ListUpcoming returns scheduled transactions with next_date within the specified number of days.
@@ -502,24 +503,6 @@ func (s *Service) ListReferencing(accountID types.ID) ([]*Transaction, error) {
 		}
 	}
 	return out, nil
-}
-
-// IsDue checks if a scheduled transaction is due (next_date <= today).
-func (s *Service) IsDue(id types.ID) (bool, error) {
-	st, err := s.repo.GetByID(id)
-	if err != nil {
-		return false, err
-	}
-	return st.IsDue(), nil
-}
-
-// IsCompleted checks if a scheduled transaction has finished all occurrences.
-func (s *Service) IsCompleted(id types.ID) (bool, error) {
-	st, err := s.repo.GetByID(id)
-	if err != nil {
-		return false, err
-	}
-	return st.IsCompleted(), nil
 }
 
 // GetNextDate returns the next occurrence date for a scheduled transaction.

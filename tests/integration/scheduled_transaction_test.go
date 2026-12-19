@@ -485,7 +485,7 @@ func TestScheduledTransactionDueAndUpcoming(t *testing.T) {
 	}
 
 	t.Run("list due returns past-due scheduled transactions", func(t *testing.T) {
-		due, err := svc.ListDue()
+		due, err := svc.ListDue(types.Today())
 		if err != nil {
 			t.Fatalf("Failed to list due: %v", err)
 		}
@@ -505,26 +505,6 @@ func TestScheduledTransactionDueAndUpcoming(t *testing.T) {
 			if st.ID == future.ID {
 				t.Error("Future scheduled transaction should not be due")
 			}
-		}
-	})
-
-	t.Run("IsDue returns true for past-due", func(t *testing.T) {
-		isDue, err := svc.IsDue(pastDue.ID)
-		if err != nil {
-			t.Fatalf("Failed to check IsDue: %v", err)
-		}
-		if !isDue {
-			t.Error("Expected past-due transaction to be due")
-		}
-	})
-
-	t.Run("IsDue returns false for future", func(t *testing.T) {
-		isDue, err := svc.IsDue(future.ID)
-		if err != nil {
-			t.Fatalf("Failed to check IsDue: %v", err)
-		}
-		if isDue {
-			t.Error("Expected future transaction to not be due")
 		}
 	})
 }
@@ -672,11 +652,11 @@ func TestScheduledTransactionIsCompleted(t *testing.T) {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		completed, err := svc.IsCompleted(st.ID)
+		got, err := svc.GetByID(st.ID)
 		if err != nil {
-			t.Fatalf("Failed to check: %v", err)
+			t.Fatalf("Failed to reload: %v", err)
 		}
-		if completed {
+		if got.IsCompleted() {
 			t.Error("Indefinite schedule should not be completed")
 		}
 	})
@@ -701,11 +681,11 @@ func TestScheduledTransactionIsCompleted(t *testing.T) {
 			}
 		}
 
-		completed, err := svc.IsCompleted(st.ID)
+		got, err := svc.GetByID(st.ID)
 		if err != nil {
-			t.Fatalf("Failed to check: %v", err)
+			t.Fatalf("Failed to reload: %v", err)
 		}
-		if !completed {
+		if !got.IsCompleted() {
 			t.Error("Schedule with exhausted occurrences should be completed")
 		}
 	})

@@ -700,27 +700,6 @@ func TestTransactionState(t *testing.T) {
 		}
 	})
 
-	t.Run("IsDue returns true when next date is today or past", func(t *testing.T) {
-		st := NewTransaction(types.NewID(), FrequencyMonthly, types.Today())
-
-		if !st.IsDue() {
-			t.Error("IsDue should return true when next date is today")
-		}
-
-		st.NextDate = types.Today().AddDays(-1)
-		if !st.IsDue() {
-			t.Error("IsDue should return true when next date is in the past")
-		}
-	})
-
-	t.Run("IsDue returns false when next date is in the future", func(t *testing.T) {
-		st := NewTransaction(types.NewID(), FrequencyMonthly, types.Today().AddDays(7))
-
-		if st.IsDue() {
-			t.Error("IsDue should return false when next date is in the future")
-		}
-	})
-
 	t.Run("IsCompleted returns true when occurrences remaining is zero", func(t *testing.T) {
 		st := NewTransaction(types.NewID(), FrequencyMonthly, types.Today())
 		st.SetOccurrences(1)
