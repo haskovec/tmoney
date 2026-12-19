@@ -16,6 +16,8 @@ import (
 // It runs the open-time repairs (app.Services.Prepare), then auto-posts due
 // scheduled transactions and prints a summary if any were posted. A failure
 // in either is printed to stderr as a warning, and the command still runs.
+// An auto-post in which some schedules fail prints both the summary of the
+// others and the warning.
 //
 // While another tmoney closes the file, or makes or restores a backup of it,
 // the open waits up to db.GateWait for it (see db.OpenWaiting), and says so
@@ -43,13 +45,14 @@ func OpenServices(file string) (*db.DB, *app.Services, error) {
 	}
 
 	// Auto-post due scheduled transactions on file open, with the same rule
-	// for a failure.
+	// for a failure. A schedule that fails does not stop the others, so a
+	// failure can come with a summary of what did post: show both.
 	summary, err := svc.Scheduled.AutoPost()
-	switch {
-	case err != nil:
-		fmt.Fprintf(os.Stderr, "warning: auto-post of scheduled transactions failed: %v\n", err)
-	case summary.PostedCount > 0:
+	if summary != nil && summary.PostedCount > 0 {
 		fmt.Fprintf(os.Stdout, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: auto-post of scheduled transactions failed: %v\n", err)
 	}
 
 	return database, svc, nil

@@ -68,6 +68,12 @@ type autoPostCompletedMsg struct {
 }
 
 // autoPostOnFileOpen returns a command that runs auto-posting on startup.
+//
+// A schedule that fails does not stop the others: AutoPost then returns the
+// summary of what it posted together with the error. The command gives both:
+// the summary in autoPostCompletedMsg, which pushes the undo step of the posts
+// (tagged with its file, see fileOf), and the error in an errMsg, which is
+// not tagged, as the failure of a write is not.
 func (a *App) autoPostOnFileOpen() tea.Cmd {
 	if a.services.Scheduled == nil {
 		return nil
@@ -76,10 +82,18 @@ func (a *App) autoPostOnFileOpen() tea.Cmd {
 	file := a.fileOfOpen()
 	return func() tea.Msg {
 		summary, err := svc.Scheduled.AutoPost()
-		if err != nil {
-			return errMsg{err: err}
+		completed := autoPostCompletedMsg{summary: summary, fileOf: file}
+		if err == nil {
+			return completed
 		}
-		return autoPostCompletedMsg{summary: summary, fileOf: file}
+		failed := errMsg{err: fmt.Errorf("auto-post of scheduled transactions failed: %w", err)}
+		if summary == nil {
+			return failed
+		}
+		return tea.BatchMsg{
+			func() tea.Msg { return completed },
+			func() tea.Msg { return failed },
+		}
 	}
 }
 
