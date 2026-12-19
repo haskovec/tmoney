@@ -24,12 +24,14 @@ import (
 // that named a posted row then failed on its redo ("transaction not found"),
 // and stayed on the redo stack.
 func TestPostCommands_UndoRedo_Property(t *testing.T) {
+	t.Parallel()
 	seeds := uint64(10)
 	if testing.Short() {
 		seeds = 3
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
 			runPostUndoRedoProperty(t, seed)
 		})
 	}

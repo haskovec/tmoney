@@ -45,6 +45,7 @@ func categorizedTransferLineSplit(parentID, targetAcctID, categoryID types.ID, a
 }
 
 func TestEditTransactionWithSplitsCommand_TransferLineCounterpart(t *testing.T) {
+	t.Parallel()
 	env := createTestEnv(t)
 	checking := createTestAccount(t, env.accountRepo, "Checking")
 	savings := createTestAccount(t, env.accountRepo, "Savings")
@@ -106,6 +107,7 @@ func TestEditTransactionWithSplitsCommand_TransferLineCounterpart(t *testing.T) 
 }
 
 func TestVoidTransactionCommand_TransferLineSplitRoundTrip(t *testing.T) {
+	t.Parallel()
 	env := createTestEnv(t)
 	checking := createTestAccount(t, env.accountRepo, "Checking")
 	savings := createTestAccount(t, env.accountRepo, "Savings")
@@ -165,6 +167,7 @@ func TestVoidTransactionCommand_TransferLineSplitRoundTrip(t *testing.T) {
 // categorized transfer line (and the category mirrored onto its counterpart)
 // survives a void + undo intact.
 func TestVoidTransactionCommand_CategorizedTransferLineRoundTrip(t *testing.T) {
+	t.Parallel()
 	env := createTestEnv(t)
 	checking := createTestAccount(t, env.accountRepo, "Checking")
 	savings := createTestAccount(t, env.accountRepo, "Savings")

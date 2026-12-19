@@ -30,12 +30,14 @@ import (
 // memo, status and date, and the date of any counterpart whose parent's date
 // changed after it was made.
 func TestSplitCommands_UndoRedoKeepCounterparts_Property(t *testing.T) {
+	t.Parallel()
 	seeds := uint64(10)
 	if testing.Short() {
 		seeds = 3
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
 			runSplitCounterpartUndoProperty(t, seed)
 		})
 	}
@@ -325,6 +327,7 @@ func pick[T any](rng *rand.Rand, from []T) T {
 // The row must come back under that ID, on the parent's date: a zero date
 // failed the date check of the row.
 func TestRecreateWithSplits_InvestmentCounterpartWithoutDate(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 	f := newAutoPostFixture(t, env)
 	parent := transaction.NewTransaction(f.checking, types.Today().AddDays(-3), types.MustNewMoney("-25.00"))
@@ -360,6 +363,7 @@ func TestRecreateWithSplits_InvestmentCounterpartWithoutDate(t *testing.T) {
 // reconciled row, which VoidTransaction refuses. The command must keep
 // nothing: an Undo then refuses, as before any Execute, and writes nothing.
 func TestVoidTransactionCommand_RefusedVoidKeepsNoState(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 	f := newAutoPostFixture(t, env)
 	txn := transaction.NewTransaction(f.checking, types.Today(), types.MustNewMoney("-12.00"))

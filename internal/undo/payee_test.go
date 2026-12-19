@@ -34,6 +34,7 @@ func createPayeeTestEnv(t *testing.T) *payeeTestEnv {
 // =============================================================================
 
 func TestCreatePayeeCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("creates and then deletes payee", func(t *testing.T) {
 		env := createPayeeTestEnv(t)
 
@@ -67,6 +68,7 @@ func TestCreatePayeeCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCreatePayeeCommand_WithDefaultCategory(t *testing.T) {
+	t.Parallel()
 	t.Run("creates payee with default category and undoes", func(t *testing.T) {
 		database := createTestDB(t)
 		categoryRepo := category.NewRepository(database)
@@ -106,6 +108,7 @@ func TestCreatePayeeCommand_WithDefaultCategory(t *testing.T) {
 }
 
 func TestCreatePayeeCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreatePayeeCommand(nil, nil)
 	if cmd.Description() != "Create payee" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Create payee")
@@ -113,6 +116,7 @@ func TestCreatePayeeCommand_Description(t *testing.T) {
 }
 
 func TestCreatePayeeCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("works with undo manager execute and undo", func(t *testing.T) {
 		env := createPayeeTestEnv(t)
 
@@ -166,6 +170,7 @@ func TestCreatePayeeCommand_WithManager(t *testing.T) {
 // =============================================================================
 
 func TestEditPayeeCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("edits and then restores original state", func(t *testing.T) {
 		env := createPayeeTestEnv(t)
 
@@ -220,6 +225,7 @@ func TestEditPayeeCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestEditPayeeCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditPayeeCommand(nil, nil)
 	if cmd.Description() != "Edit payee" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit payee")
@@ -231,6 +237,7 @@ func TestEditPayeeCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestDeletePayeeCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes and then recreates payee", func(t *testing.T) {
 		env := createPayeeTestEnv(t)
 
@@ -271,6 +278,7 @@ func TestDeletePayeeCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestDeletePayeeCommand_WithAliases(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes payee with aliases and restores both on undo", func(t *testing.T) {
 		env := createPayeeTestEnv(t)
 
@@ -324,6 +332,7 @@ func TestDeletePayeeCommand_WithAliases(t *testing.T) {
 }
 
 func TestDeletePayeeCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewDeletePayeeCommand(nil, types.NewID())
 	if cmd.Description() != "Delete payee" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Delete payee")
@@ -335,6 +344,7 @@ func TestDeletePayeeCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestMergePayeesCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("merges payees and undo returns error", func(t *testing.T) {
 		env := createPayeeTestEnv(t)
 
@@ -375,6 +385,7 @@ func TestMergePayeesCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestMergePayeesCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewMergePayeesCommand(nil, types.NewID(), types.NewID())
 	if cmd.Description() != "Merge payees" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Merge payees")

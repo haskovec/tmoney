@@ -43,6 +43,7 @@ func (c *mockCommand) Description() string {
 }
 
 func TestNewManager(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	if m == nil {
 		t.Fatal("NewManager() returned nil")
@@ -62,6 +63,7 @@ func TestNewManager(t *testing.T) {
 }
 
 func TestManager_Execute(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Create transaction")
 
@@ -87,6 +89,7 @@ func TestManager_Execute(t *testing.T) {
 }
 
 func TestManager_ExecuteError(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Fail")
 	cmd.execErr = errors.New("execution failed")
@@ -101,6 +104,7 @@ func TestManager_ExecuteError(t *testing.T) {
 }
 
 func TestManager_Undo(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Create transaction")
 	_ = m.Execute(cmd)
@@ -127,6 +131,7 @@ func TestManager_Undo(t *testing.T) {
 }
 
 func TestManager_UndoEmpty(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 
 	_, err := m.Undo()
@@ -136,6 +141,7 @@ func TestManager_UndoEmpty(t *testing.T) {
 }
 
 func TestManager_UndoError(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Fail undo")
 	cmd.undoErr = errors.New("undo failed")
@@ -155,6 +161,7 @@ func TestManager_UndoError(t *testing.T) {
 }
 
 func TestManager_Redo(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Create transaction")
 	_ = m.Execute(cmd)
@@ -179,6 +186,7 @@ func TestManager_Redo(t *testing.T) {
 }
 
 func TestManager_RedoEmpty(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 
 	_, err := m.Redo()
@@ -188,6 +196,7 @@ func TestManager_RedoEmpty(t *testing.T) {
 }
 
 func TestManager_RedoError(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Fail redo")
 	_ = m.Execute(cmd)
@@ -209,6 +218,7 @@ func TestManager_RedoError(t *testing.T) {
 }
 
 func TestManager_NewOperationClearsRedoStack(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd1 := newMockCommand("First")
 	cmd2 := newMockCommand("Second")
@@ -233,6 +243,7 @@ func TestManager_NewOperationClearsRedoStack(t *testing.T) {
 }
 
 func TestManager_MultipleUndoRedo(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd1 := newMockCommand("First")
 	cmd2 := newMockCommand("Second")
@@ -289,6 +300,7 @@ func TestManager_MultipleUndoRedo(t *testing.T) {
 }
 
 func TestManager_Clear(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	_ = m.Execute(newMockCommand("A"))
 	_ = m.Execute(newMockCommand("B"))
@@ -311,6 +323,7 @@ func TestManager_Clear(t *testing.T) {
 }
 
 func TestManager_Push(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Auto-post")
 
@@ -332,6 +345,7 @@ func TestManager_Push(t *testing.T) {
 }
 
 func TestManager_PushClearsRedoStack(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd1 := newMockCommand("First")
 	_ = m.Execute(cmd1)
@@ -350,6 +364,7 @@ func TestManager_PushClearsRedoStack(t *testing.T) {
 }
 
 func TestManager_PushThenUndo(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Pushed command")
 	m.Push(cmd)
@@ -370,6 +385,7 @@ func TestManager_PushThenUndo(t *testing.T) {
 }
 
 func TestManager_DescriptionEmpty(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	if m.UndoDescription() != "" {
 		t.Errorf("UndoDescription() on empty stack = %q, want empty", m.UndoDescription())
@@ -383,6 +399,7 @@ func TestManager_DescriptionEmpty(t *testing.T) {
 // goroutines while Update reads the stacks. No step may be lost. Run it with
 // -race too.
 func TestManager_ConcurrentExecute(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	const writers, each = 8, 50
 	var wg sync.WaitGroup
@@ -422,6 +439,7 @@ func TestManager_ConcurrentExecute(t *testing.T) {
 // undo puts its step on the redo stack after the write cleared that stack,
 // and a Redo then applies a step from before the write.
 func TestManager_AWriteWaitsForAnUndoInProgress(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	first := newMockCommand("First")
 	if err := m.Execute(first); err != nil {

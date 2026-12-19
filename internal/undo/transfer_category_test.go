@@ -33,6 +33,7 @@ func newUndoCategory(t *testing.T, env *testEnv, name string) *category.Category
 }
 
 func TestCreateTransferCommand_RoundTripsCategory(t *testing.T) {
+	t.Parallel()
 	env := createTestEnv(t)
 	from := createTestAccount(t, env.accountRepo, "Checking")
 	to := createTestAccount(t, env.accountRepo, "Savings")
@@ -78,6 +79,7 @@ func TestCreateTransferCommand_RoundTripsCategory(t *testing.T) {
 }
 
 func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
+	t.Parallel()
 	env := createTestEnv(t)
 	from := createTestAccount(t, env.accountRepo, "Checking")
 	to := createTestAccount(t, env.accountRepo, "Savings")
@@ -142,6 +144,7 @@ func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
 // command could get wrong: clearing a category and then undoing must put it
 // back, not leave it cleared.
 func TestEditTransferCommand_UndoRestoresClearedCategory(t *testing.T) {
+	t.Parallel()
 	env := createTestEnv(t)
 	from := createTestAccount(t, env.accountRepo, "Checking")
 	to := createTestAccount(t, env.accountRepo, "Savings")

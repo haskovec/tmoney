@@ -24,6 +24,7 @@ import (
 // pair through the transfer owner (transaction.Service.Delete refuses a single
 // leg) and restores the schedule.
 func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 
 	from := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -104,6 +105,7 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 // command's own doc comment claimed Undo "addresses the transfer, not a leg, so
 // it works for every shape"; the code took the id from a leg.
 func TestPostScheduledTransferCommand_UndoInvestmentToInvestment(t *testing.T) {
+	t.Parallel()
 	env := createScheduledTestEnv(t)
 
 	from := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())

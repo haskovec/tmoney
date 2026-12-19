@@ -33,6 +33,7 @@ func createAccountTestEnv(t *testing.T) *accountTestEnv {
 // =============================================================================
 
 func TestCreateAccountCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("creates and then deletes account", func(t *testing.T) {
 		env := createAccountTestEnv(t)
 
@@ -66,6 +67,7 @@ func TestCreateAccountCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCreateAccountCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreateAccountCommand(nil, nil)
 	if cmd.Description() != "Create account" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Create account")
@@ -73,6 +75,7 @@ func TestCreateAccountCommand_Description(t *testing.T) {
 }
 
 func TestCreateAccountCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("works with undo manager execute and undo", func(t *testing.T) {
 		env := createAccountTestEnv(t)
 
@@ -126,6 +129,7 @@ func TestCreateAccountCommand_WithManager(t *testing.T) {
 // =============================================================================
 
 func TestEditAccountCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("edits and then restores original state", func(t *testing.T) {
 		env := createAccountTestEnv(t)
 
@@ -180,6 +184,7 @@ func TestEditAccountCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestEditAccountCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditAccountCommand(nil, nil)
 	if cmd.Description() != "Edit account" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit account")
@@ -191,6 +196,7 @@ func TestEditAccountCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestDeleteAccountCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes and then recreates account", func(t *testing.T) {
 		env := createAccountTestEnv(t)
 
@@ -231,6 +237,7 @@ func TestDeleteAccountCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestDeleteAccountCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewDeleteAccountCommand(nil, types.NewID())
 	if cmd.Description() != "Delete account" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Delete account")
@@ -242,6 +249,7 @@ func TestDeleteAccountCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestCloseAccountCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("closes and then reopens account", func(t *testing.T) {
 		env := createAccountTestEnv(t)
 
@@ -289,6 +297,7 @@ func TestCloseAccountCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCloseAccountCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCloseAccountCommand(nil, types.NewID(), types.Today())
 	if cmd.Description() != "Close account" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Close account")
@@ -300,6 +309,7 @@ func TestCloseAccountCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestReopenAccountCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("undo re-closes to the exact original close date", func(t *testing.T) {
 		env := createAccountTestEnv(t)
 
@@ -384,6 +394,7 @@ func TestReopenAccountCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestReopenAccountCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewReopenAccountCommand(nil, types.NewID())
 	if cmd.Description() != "Reopen account" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Reopen account")

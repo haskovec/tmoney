@@ -81,6 +81,7 @@ func (x splitDateFixture) counterpartDate(t *testing.T, acctID types.ID) types.D
 // new date. The undo gives each kept counterpart back its own date and
 // removes the added one; the redo moves them again.
 func TestEditSplitDate_MovesCounterparts(t *testing.T) {
+	t.Parallel()
 	x := newSplitDateFixture(t)
 	env := x.env
 
@@ -123,6 +124,7 @@ func TestEditSplitDate_MovesCounterparts(t *testing.T) {
 // closed account, or whose account opens after the new date refuses the edit,
 // in either ledger, and nothing is written.
 func TestEditSplitDate_RefusedCounterpart(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, x splitDateFixture)
@@ -198,6 +200,7 @@ func TestEditSplitDate_RefusedCounterpart(t *testing.T) {
 // counterparts: a date edit (Update and UpdateWithSplits), a delete and a
 // void. The redo writes dates after the opening date, and it still runs.
 func TestUndo_WritesBackDateBeforeOpening(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		cmd  func(t *testing.T, x splitDateFixture) undo.Command

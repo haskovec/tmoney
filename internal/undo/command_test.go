@@ -6,6 +6,7 @@ import (
 )
 
 func TestCompoundCommand_Execute(t *testing.T) {
+	t.Parallel()
 	cmd1 := newMockCommand("Step 1")
 	cmd2 := newMockCommand("Step 2")
 	cmd3 := newMockCommand("Step 3")
@@ -22,6 +23,7 @@ func TestCompoundCommand_Execute(t *testing.T) {
 }
 
 func TestCompoundCommand_Undo(t *testing.T) {
+	t.Parallel()
 	cmd1 := newMockCommand("Step 1")
 	cmd2 := newMockCommand("Step 2")
 	cmd3 := newMockCommand("Step 3")
@@ -39,6 +41,7 @@ func TestCompoundCommand_Undo(t *testing.T) {
 }
 
 func TestCompoundCommand_UndoReverseOrder(t *testing.T) {
+	t.Parallel()
 	var order []string
 	cmd1 := newMockCommand("Step 1")
 	cmd1.onUndo = func() { order = append(order, "1") }
@@ -60,6 +63,7 @@ func TestCompoundCommand_UndoReverseOrder(t *testing.T) {
 }
 
 func TestCompoundCommand_ExecutePartialFailureRollback(t *testing.T) {
+	t.Parallel()
 	cmd1 := newMockCommand("Step 1")
 	cmd2 := newMockCommand("Step 2")
 	cmd2.execErr = errors.New("step 2 failed")
@@ -95,6 +99,7 @@ func TestCompoundCommand_ExecutePartialFailureRollback(t *testing.T) {
 }
 
 func TestCompoundCommand_ExecuteFirstCommandFails(t *testing.T) {
+	t.Parallel()
 	cmd1 := newMockCommand("Step 1")
 	cmd1.execErr = errors.New("first step failed")
 	cmd2 := newMockCommand("Step 2")
@@ -116,6 +121,7 @@ func TestCompoundCommand_ExecuteFirstCommandFails(t *testing.T) {
 }
 
 func TestCompoundCommand_Description(t *testing.T) {
+	t.Parallel()
 	compound := NewCompoundCommand("Void transfer")
 	if compound.Description() != "Void transfer" {
 		t.Errorf("Description() = %q, want %q", compound.Description(), "Void transfer")
@@ -123,6 +129,7 @@ func TestCompoundCommand_Description(t *testing.T) {
 }
 
 func TestCompoundCommand_Empty(t *testing.T) {
+	t.Parallel()
 	compound := NewCompoundCommand("Empty")
 
 	if err := compound.Execute(); err != nil {
@@ -134,6 +141,7 @@ func TestCompoundCommand_Empty(t *testing.T) {
 }
 
 func TestCompoundCommand_UndoError(t *testing.T) {
+	t.Parallel()
 	cmd1 := newMockCommand("Step 1")
 	cmd2 := newMockCommand("Step 2")
 	cmd2.undoErr = errors.New("undo failed")
@@ -148,6 +156,7 @@ func TestCompoundCommand_UndoError(t *testing.T) {
 }
 
 func TestCompoundCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	m := NewManager()
 	cmd1 := newMockCommand("Void A")
 	cmd2 := newMockCommand("Void B")

@@ -101,6 +101,7 @@ func createTestCategory(t *testing.T, repo *category.Repository, name string) *c
 // =============================================================================
 
 func TestCreateTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("creates and then deletes transaction", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -136,6 +137,7 @@ func TestCreateTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCreateTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreateTransactionCommand(nil, nil)
 	if cmd.Description() != "Create transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Create transaction")
@@ -143,6 +145,7 @@ func TestCreateTransactionCommand_Description(t *testing.T) {
 }
 
 func TestCreateTransactionCommand_WithSplits(t *testing.T) {
+	t.Parallel()
 	t.Run("creates transaction with splits and undoes both", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -183,6 +186,7 @@ func TestCreateTransactionCommand_WithSplits(t *testing.T) {
 }
 
 func TestCreateTransactionCommand_WithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("works with undo manager execute and undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -238,6 +242,7 @@ func TestCreateTransactionCommand_WithManager(t *testing.T) {
 // =============================================================================
 
 func TestEditTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("edits and then restores original state", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -295,6 +300,7 @@ func TestEditTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestEditTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditTransactionCommand(nil, nil)
 	if cmd.Description() != "Edit transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit transaction")
@@ -306,6 +312,7 @@ func TestEditTransactionCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestDeleteTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes and then recreates transaction", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -348,6 +355,7 @@ func TestDeleteTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestDeleteTransactionCommand_WithSplits(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes transaction with splits and restores both", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -400,6 +408,7 @@ func TestDeleteTransactionCommand_WithSplits(t *testing.T) {
 }
 
 func TestDeleteTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewDeleteTransactionCommand(nil, types.NewID())
 	if cmd.Description() != "Delete transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Delete transaction")
@@ -411,6 +420,7 @@ func TestDeleteTransactionCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestVoidTransactionCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("voids and then restores transaction", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -468,6 +478,7 @@ func TestVoidTransactionCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestVoidTransactionCommand_ClearedTransaction(t *testing.T) {
+	t.Parallel()
 	t.Run("voids cleared transaction and restores cleared status", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -502,6 +513,7 @@ func TestVoidTransactionCommand_ClearedTransaction(t *testing.T) {
 }
 
 func TestVoidTransactionCommand_WithSplits(t *testing.T) {
+	t.Parallel()
 	t.Run("voids split transaction and restores splits on undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -549,6 +561,7 @@ func TestVoidTransactionCommand_WithSplits(t *testing.T) {
 }
 
 func TestVoidTransactionCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewVoidTransactionCommand(nil, types.NewID())
 	if cmd.Description() != "Void transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Void transaction")
@@ -564,6 +577,7 @@ func TestVoidTransactionCommand_Description(t *testing.T) {
 // investment_transfer_test.go, because there were seven commands for one concept.
 
 func TestCreateTransferCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("creates transfer and deletes both sides on undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		from := createTestAccount(t, env.accountRepo, "Checking")
@@ -616,6 +630,7 @@ func TestCreateTransferCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestCreateTransferCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreateTransferCommand(nil, transfer.Spec{})
 	if cmd.Description() != "Create transfer" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Create transfer")
@@ -623,6 +638,7 @@ func TestCreateTransferCommand_Description(t *testing.T) {
 }
 
 func TestCreateTransferCommand_ResultNilBeforeExecute(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewCreateTransferCommand(nil, transfer.Spec{})
 	if cmd.Result() != nil {
 		t.Error("Result() should be nil before Execute")
@@ -633,6 +649,7 @@ func TestCreateTransferCommand_ResultNilBeforeExecute(t *testing.T) {
 }
 
 func TestDeleteTransferCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes transfer and recreates both sides on undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		from := createTestAccount(t, env.accountRepo, "Checking")
@@ -674,6 +691,7 @@ func TestDeleteTransferCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestDeleteTransferCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewDeleteTransferCommand(nil, types.NewID())
 	if cmd.Description() != "Delete transfer" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Delete transfer")
@@ -681,6 +699,7 @@ func TestDeleteTransferCommand_Description(t *testing.T) {
 }
 
 func TestVoidTransferCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("voids transfer and restores both sides on undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		from := createTestAccount(t, env.accountRepo, "Checking")
@@ -743,6 +762,7 @@ func TestVoidTransferCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestVoidTransferCommand_NotATransfer(t *testing.T) {
+	t.Parallel()
 	t.Run("returns error when the id is not a transfer", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -760,6 +780,7 @@ func TestVoidTransferCommand_NotATransfer(t *testing.T) {
 }
 
 func TestVoidTransferCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewVoidTransferCommand(nil, types.NewID())
 	if cmd.Description() != "Void transfer" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Void transfer")
@@ -767,6 +788,7 @@ func TestVoidTransferCommand_Description(t *testing.T) {
 }
 
 func TestEditTransferCommand_ExecuteAndUndo(t *testing.T) {
+	t.Parallel()
 	t.Run("edits both sides and restores prior values on undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		from := createTestAccount(t, env.accountRepo, "Checking")
@@ -832,6 +854,7 @@ func TestEditTransferCommand_ExecuteAndUndo(t *testing.T) {
 }
 
 func TestEditTransferCommand_UndoBeforeExecute(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditTransferCommand(nil, types.NewID(), transfer.Edit{})
 	if err := cmd.Undo(); err == nil {
 		t.Error("Undo() before Execute should error rather than panic")
@@ -839,6 +862,7 @@ func TestEditTransferCommand_UndoBeforeExecute(t *testing.T) {
 }
 
 func TestEditTransferCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditTransferCommand(nil, types.NewID(), transfer.Edit{})
 	if cmd.Description() != "Edit transfer" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit transfer")
@@ -850,6 +874,7 @@ func TestEditTransferCommand_Description(t *testing.T) {
 // =============================================================================
 
 func TestCompoundCommand_VoidTransferWithManager(t *testing.T) {
+	t.Parallel()
 	t.Run("void transfer via manager undo/redo cycle", func(t *testing.T) {
 		env := createTestEnv(t)
 		from := createTestAccount(t, env.accountRepo, "Checking")
@@ -899,6 +924,7 @@ func TestCompoundCommand_VoidTransferWithManager(t *testing.T) {
 // the three investment shapes that used to need their own commands and their own
 // test file.
 func TestTransferCommands_AllFourShapes(t *testing.T) {
+	t.Parallel()
 	shapes := []struct {
 		name     string
 		fromType account.Type
@@ -973,6 +999,7 @@ func TestTransferCommands_AllFourShapes(t *testing.T) {
 // =============================================================================
 
 func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing.T) {
+	t.Parallel()
 	t.Run("replaces splits and parent fields, restores both on undo", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -1072,6 +1099,7 @@ func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing
 }
 
 func TestEditTransactionWithSplitsCommand_SplitToPlain(t *testing.T) {
+	t.Parallel()
 	t.Run("removing all splits converts back to plain transaction", func(t *testing.T) {
 		env := createTestEnv(t)
 		acct := createTestAccount(t, env.accountRepo, "Checking")
@@ -1132,6 +1160,7 @@ func TestEditTransactionWithSplitsCommand_SplitToPlain(t *testing.T) {
 }
 
 func TestEditTransactionWithSplitsCommand_Description(t *testing.T) {
+	t.Parallel()
 	cmd := undo.NewEditTransactionWithSplitsCommand(nil, nil, nil)
 	if cmd.Description() != "Edit transaction" {
 		t.Errorf("Description() = %q, want %q", cmd.Description(), "Edit transaction")
