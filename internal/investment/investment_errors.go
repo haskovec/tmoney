@@ -103,7 +103,7 @@ type NonPositiveAmountError struct {
 }
 
 func (e *NonPositiveAmountError) Error() string {
-	return fmt.Sprintf("transfer amount must be positive, got %s", e.Amount.String())
+	return fmt.Sprintf("amount must be positive, got %s", e.Amount.String())
 }
 
 // IsCashTransferLegError is returned when a cash-transfer LEG is handed to a
