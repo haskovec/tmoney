@@ -148,7 +148,9 @@ func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Mone
 // re-reads it — and refused outright when no estimate can be produced. Refusing
 // is the difference from auto-post, which treats the same condition as a skip
 // (see autoPostAmount): a person who asked for a post is told why it did not
-// happen, whereas a batch must keep going.
+// happen, whereas a batch must keep going. A failed read is returned as
+// itself: reported as AmountRequiredError, it told the user to enter an
+// amount when the file could not be read.
 func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Money, error) {
 	if amount != nil || st.HasAmount() || len(st.Splits) > 0 {
 		return amount, nil
@@ -158,9 +160,13 @@ func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Mon
 	if st.IsTransfer() {
 		return nil, &AmountRequiredError{ID: st.ID.String()}
 	}
-	// An estimate of $0 is no estimate: a post cannot write a $0 row.
+	// An estimate of $0 is no estimate (EstimateAmount gives nil for it): a
+	// post cannot write a $0 row.
 	estimated, err := s.EstimateAmount(st.ID)
-	if err != nil || estimated == nil || estimated.IsZero() {
+	if err != nil {
+		return nil, fmt.Errorf("failed to estimate the amount of schedule %s: %w", st.ID, err)
+	}
+	if estimated == nil {
 		return nil, &AmountRequiredError{ID: st.ID.String()}
 	}
 	return estimated, nil

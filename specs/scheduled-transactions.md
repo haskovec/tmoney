@@ -89,10 +89,12 @@ For **single-line** scheduled transactions with variable amounts (utility bills,
 ### Estimate Calculation
 
 If `amount_estimate_count` is set (e.g., 3):
-1. Find last 3 posted transactions with same payee
-2. Calculate average
+1. Find the last 3 transactions of the same payee in the schedule's account that are not void (a void row keeps its place in the register at $0, which is not a charge)
+2. Calculate the average, rounded to the cent, half away from zero (as `types.Money.Format` rounds), so that a bank statement can match the posted row
 3. Pre-fill amount field with estimate
 4. User can accept or modify
+
+There is no estimate when no such row exists or when the average rounds to $0.00: a manual post then asks for an amount (`AmountRequiredError`), and auto-post skips the schedule. A failed read of the rows is an error on both paths, not "no estimate". The manual post and auto-post use one rule (`estimateAmountForSchedule`).
 
 Multi-line schedules do **not** support per-line variable estimation, and the parent `amount_estimate_count` field is not consulted on multi-line schedules either — it is exclusively a single-line affordance. Each line on a multi-line template stores a fixed expected amount; real-world variation (FICA penny shifts, payday holiday shifts) is handled at the post-time preview where the user edits the one occurrence. See **Post-Time Preview Dialog** below.
 

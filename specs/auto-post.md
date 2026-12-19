@@ -58,7 +58,7 @@ Example: Monthly rent ($1,500) with `post_lead_days = 0`, app not opened for 3 m
 ### Variable Amounts
 
 For scheduled transactions with variable amounts (`amount` is null):
-- Auto-post uses the **estimated amount** (average of last N transactions with same payee)
+- Auto-post uses the **estimated amount** (average of the last N transactions of the same payee in the account that are not void, rounded to the cent; see `specs/scheduled-transactions.md`, Estimate Calculation)
 - If no estimate is available, the scheduled transaction is **skipped** with a notification
 - User can post these manually from the scheduled transactions view
 
