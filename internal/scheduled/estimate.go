@@ -3,6 +3,8 @@ package scheduled
 import (
 	"fmt"
 
+	"github.com/alpacahq/alpacadecimal"
+
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -10,91 +12,99 @@ import (
 // Estimating the amount for a variable-amount schedule from what the payee was
 // actually charged recently.
 
-// EstimateAmount calculates an estimated amount based on recent transactions.
-// Uses the average of the last N transactions to the same payee (where N is AmountEstimateCount).
-// Returns nil if no estimate can be calculated.
+// EstimateAmount gives the amount that a post of the schedule writes: its own
+// amount when it has one, else the estimate of estimateAmountForSchedule from
+// the schedule as stored. It returns nil when no estimate can be made.
 func (s *Service) EstimateAmount(id types.ID) (*types.Money, error) {
 	st, err := s.repo.GetByID(id)
 	if err != nil {
 		return nil, err
 	}
+	return s.estimateAmountForSchedule(st)
+}
 
-	// If the scheduled transaction has a fixed amount, return that
+// estimateAmountForSchedule is the one estimate rule, for the manual post
+// (through EstimateAmount, which reads the stored schedule) and the auto-post
+// (which passes the schedule that its catch-up has advanced, and a bound
+// receiver, so each occurrence sees the rows posted before it).
+//
+// The estimate is the average of the last AmountEstimateCount rows of the
+// schedule's payee in its account that are not void, rounded to the cent
+// (averageToCents). A void row keeps its place in the register at $0, which is
+// not a charge: counted, it pulled the average toward zero. It returns nil
+// when the schedule has no estimate count or no payee, when no such row
+// exists, or when the average rounds to $0.00.
+func (s *Service) estimateAmountForSchedule(st *Transaction) (*types.Money, error) {
 	if st.HasAmount() {
 		return &st.Amount.Money, nil
 	}
-
-	// If no estimate count is set, we can't estimate
 	if !st.AmountEstimateCount.Valid || st.AmountEstimateCount.Int64 <= 0 {
 		return nil, nil
 	}
-
-	// If no payee is set, we can't estimate
 	if !st.HasPayee() {
 		return nil, nil
 	}
 
-	// Get recent transactions to this payee
-	count := int(st.AmountEstimateCount.Int64)
-	transactions, err := s.getRecentTransactionsByPayee(st.AccountID, st.PayeeID.ID, count)
+	amounts, err := s.recentPayeeAmounts(st.AccountID, st.PayeeID.ID, int(st.AmountEstimateCount.Int64))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get recent transactions: %w", err)
 	}
-
-	if len(transactions) == 0 {
-		return nil, nil
-	}
-
-	// Calculate average
-	var total types.Money
-	for _, txn := range transactions {
-		total = total.Add(txn.Amount)
-	}
-
-	average := total.Div(int64(len(transactions)))
-	return &average, nil
+	return averageToCents(amounts), nil
 }
 
-// getRecentTransactionsByPayee retrieves the most recent transactions for a payee in an account.
-func (s *Service) getRecentTransactionsByPayee(accountID, payeeID types.ID, limit int) ([]*transaction.Transaction, error) {
+// averageToCents gives the mean of amounts rounded to the cent, half away
+// from zero, as types.Money.Format rounds for display. A posted estimate is a
+// row that a bank statement must match, and a statement has no fraction of a
+// cent: the unrounded mean of -100, -100 and -101 was stored as -100.3333, so
+// a reconciliation could never reach a difference of $0.00. The division and
+// the rounding are one step (DivRound), so no intermediate precision can move
+// a mean across a half cent.
+//
+// It returns nil for no amounts and for a mean that rounds to $0.00: a
+// non-void row of $0 is not a valid transaction, so such a mean is no
+// estimate (a manual post asks for an amount, an auto-post skips).
+func averageToCents(amounts []types.Money) *types.Money {
+	if len(amounts) == 0 {
+		return nil
+	}
+	total := types.ZeroMoney
+	for _, a := range amounts {
+		total = total.Add(a)
+	}
+	mean := total.Decimal().DivRound(alpacadecimal.NewFromInt(int64(len(amounts))), 2)
+	if mean.IsZero() {
+		return nil
+	}
+	average := types.NewMoneyFromDecimal(mean)
+	return &average
+}
+
+// recentPayeeAmounts reads the amounts of the newest limit rows of a payee in
+// an account that are not void, newest first.
+func (s *Service) recentPayeeAmounts(accountID, payeeID types.ID, limit int) ([]types.Money, error) {
 	query := `
-		SELECT id, account_id, date, amount, payee_id, category_id, memo,
-			   check_number, status, transfer_id, created_at, updated_at
+		SELECT amount
 		FROM transactions
 		WHERE CAST(account_id AS VARCHAR) = ?
 		  AND CAST(payee_id AS VARCHAR) = ?
+		  AND status <> ?
 		ORDER BY date DESC, created_at DESC
 		LIMIT ?
 	`
 
-	rows, err := s.q().Query(query, accountID.String(), payeeID.String(), limit)
+	rows, err := s.q().Query(query, accountID.String(), payeeID.String(), string(transaction.StatusVoid), limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var transactions []*transaction.Transaction
+	var amounts []types.Money
 	for rows.Next() {
-		txn := &transaction.Transaction{}
-		err := rows.Scan(
-			&txn.ID,
-			&txn.AccountID,
-			&txn.Date,
-			&txn.Amount,
-			&txn.PayeeID,
-			&txn.CategoryID,
-			&txn.Memo,
-			&txn.CheckNumber,
-			&txn.Status,
-			&txn.TransferID,
-			&txn.CreatedAt,
-			&txn.UpdatedAt,
-		)
-		if err != nil {
+		var amount types.Money
+		if err := rows.Scan(&amount); err != nil {
 			return nil, err
 		}
-		transactions = append(transactions, txn)
+		amounts = append(amounts, amount)
 	}
-
-	return transactions, rows.Err()
+	return amounts, rows.Err()
 }

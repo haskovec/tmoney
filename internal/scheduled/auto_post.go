@@ -187,8 +187,12 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 			for !result.Skipped && !st.IsCompleted() && b.isAutoPostDue(st, today) {
 				// Price this occurrence before writing anything: a variable-amount
 				// schedule with no usable estimate is a skip, not a failure, and a
-				// skip must not roll the candidate back.
-				amount, priced := b.autoPostAmount(st)
+				// skip must not roll the candidate back. A failed read is a
+				// failure.
+				amount, priced, err := b.autoPostAmount(st)
+				if err != nil {
+					return err
+				}
 				if !priced {
 					result.Skipped = true
 					result.SkipReason = "variable amount with no estimate available"
@@ -296,56 +300,27 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 // unpriceable schedule reports false rather than raising AmountRequiredError,
 // because a batch skips what it cannot post and keeps going.
 //
+// A failed read of the payee's rows is returned as an error, not reported as
+// unpriceable: a skip "with no estimate available" hid a locked or damaged
+// file behind a reason that sends the user to the schedule.
+//
 // A nil amount means "use the template's own", which is the answer for every
 // shape that is not a variable-amount single-line schedule. An estimate of $0
-// is no estimate: a post cannot write a $0 row.
-func (b *Service) autoPostAmount(st *Transaction) (*types.Money, bool) {
+// is no estimate (estimateAmountForSchedule gives nil for it): a post cannot
+// write a $0 row.
+func (b *Service) autoPostAmount(st *Transaction) (*types.Money, bool, error) {
 	if st.IsTransfer() || len(st.Splits) > 0 || st.HasAmount() {
-		return nil, true
+		return nil, true, nil
 	}
 	estimated, err := b.estimateAmountForSchedule(st)
-	if err != nil || estimated == nil || estimated.IsZero() {
-		return nil, false
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to estimate the amount of schedule %s: %w", st.ID, err)
 	}
-	return estimated, true
+	return estimated, estimated != nil, nil
 }
 
 // isAutoPostDue checks if a scheduled transaction should be auto-posted based on lead days.
 func (s *Service) isAutoPostDue(st *Transaction, today types.Date) bool {
 	effectiveDate := st.NextDate.AddDays(-st.PostLeadDays)
 	return !effectiveDate.After(today)
-}
-
-// estimateAmountForSchedule estimates the amount for a variable-amount scheduled transaction.
-// This avoids re-fetching from the DB since we already have the scheduled transaction in memory.
-func (s *Service) estimateAmountForSchedule(st *Transaction) (*types.Money, error) {
-	if st.HasAmount() {
-		return &st.Amount.Money, nil
-	}
-
-	if !st.AmountEstimateCount.Valid || st.AmountEstimateCount.Int64 <= 0 {
-		return nil, nil
-	}
-
-	if !st.HasPayee() {
-		return nil, nil
-	}
-
-	count := int(st.AmountEstimateCount.Int64)
-	transactions, err := s.getRecentTransactionsByPayee(st.AccountID, st.PayeeID.ID, count)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get recent transactions: %w", err)
-	}
-
-	if len(transactions) == 0 {
-		return nil, nil
-	}
-
-	var total types.Money
-	for _, txn := range transactions {
-		total = total.Add(txn.Amount)
-	}
-
-	average := total.Div(int64(len(transactions)))
-	return &average, nil
 }
