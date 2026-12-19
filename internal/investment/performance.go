@@ -86,12 +86,16 @@ func (s *ValuationService) computeAccountPerformance(accountID types.ID, asOf ty
 
 	w := newLedgerWalker(s, txns, asOf)
 
+	// A sub-period is chained only when the account was worth something at
+	// its start. chainedDays counts the days of the chained sub-periods: the
+	// days that the TWR measures, and so the days that it is annualized over.
 	var (
-		factor    = 1.0
-		chained   bool
-		prevValue float64
-		prevSet   bool
-		flows     []cashFlow
+		factor      = 1.0
+		chained     bool
+		chainedDays float64
+		prevValue   float64
+		prevDate    types.Date
+		flows       []cashFlow
 	)
 	for _, d := range checkpoints {
 		if err := w.advanceTo(d); err != nil {
@@ -99,13 +103,14 @@ func (s *ValuationService) computeAccountPerformance(accountID types.ID, asOf ty
 		}
 		v := w.value(d).Float64()
 		f := flowByDate[d.String()].Float64()
-		if prevSet && prevValue > 0 {
+		if prevValue > 0 {
 			// The flow lands on this date; the sub-period closes at what
 			// the account was worth just before it arrived.
 			factor *= math.Max(v-f, 0) / prevValue
 			chained = true
+			chainedDays += daysBetween(prevDate, d)
 		}
-		prevValue, prevSet = v, true
+		prevValue, prevDate = v, d
 		if f != 0 {
 			flows = append(flows, cashFlow{date: d, amount: -f})
 		}
@@ -115,28 +120,29 @@ func (s *ValuationService) computeAccountPerformance(accountID types.ID, asOf ty
 		return perf, err
 	}
 	endValue := w.value(asOf).Float64()
-	last := checkpoints[len(checkpoints)-1]
-	if prevSet && prevValue > 0 && last.Before(asOf) {
+	if prevValue > 0 && prevDate.Before(asOf) {
 		factor *= math.Max(endValue, 0) / prevValue
 		chained = true
+		chainedDays += daysBetween(prevDate, asOf)
 	}
 
-	days := daysBetween(checkpoints[0], asOf)
 	if chained {
 		perf.TimeWeightedReturnPct = ptrPct(factor - 1)
-		if days >= 365 && factor > 0 {
-			perf.TimeWeightedReturnAnnualizedPct = ptrPct(math.Pow(factor, daysPerYear/days) - 1)
+		if chainedDays >= 365 && factor > 0 {
+			perf.TimeWeightedReturnAnnualizedPct = ptrPct(math.Pow(factor, daysPerYear/chainedDays) - 1)
 		}
 	}
 
 	flows = append(flows, cashFlow{date: asOf, amount: endValue})
 	if x, ok := solveXIRR(flows); ok {
 		// x = ln(1+r) per year. The holding-period figure compounds it over
-		// the flows' own span; the annual figure is reported only once that
-		// span reaches a year, matching TWR.
-		span := daysBetween(flows[0].date, asOf) / daysPerYear
-		perf.MoneyWeightedReturnPct = ptrPct(math.Exp(x*span) - 1)
-		if days >= 365 {
+		// the flows' own span, from the first flow to asOf; the annual
+		// figure is reported only once that span reaches a year. The first
+		// ledger row can be years before the first flow, and a rate for a
+		// few days raised to a year is absurd or overflows to +Inf.
+		spanDays := daysBetween(flows[0].date, asOf)
+		perf.MoneyWeightedReturnPct = ptrPct(math.Exp(x*spanDays/daysPerYear) - 1)
+		if spanDays >= 365 {
 			perf.MoneyWeightedReturnAnnualizedPct = ptrPct(math.Exp(x) - 1)
 		}
 	}
@@ -168,6 +174,8 @@ type cashFlow struct {
 // r = 1e6 (a large one-day gain) without the bracket missing it. It needs a
 // negative flow and a later flow at least one day apart. Flows that never
 // return anything positive are a total loss and report x = −Inf (r = −100 %).
+// A root with |x · span| > 700 is not searched for: e^(x · span), the
+// holding-period figure, would not be finite.
 func solveXIRR(flows []cashFlow) (float64, bool) {
 	if len(flows) < 2 {
 		return 0, false
@@ -192,25 +200,32 @@ func solveXIRR(flows []cashFlow) (float64, bool) {
 		return math.Inf(-1), true
 	}
 
+	// npv has the sign of Σ amount_i · e^(−x · years_i), which is all that
+	// the bisection reads. Every term is divided by e^m, where m is the
+	// largest exponent, so no term overflows to ±Inf, and two infinite terms
+	// of opposite sign never give NaN. years_i runs from 0 to span, so m is
+	// 0 or −x · span.
+	span := spanDays / daysPerYear
 	npv := func(x float64) float64 {
+		m := math.Max(0, -x*span)
 		sum := 0.0
 		for _, f := range flows {
 			t := daysBetween(first, f.date) / daysPerYear
-			sum += f.amount * math.Exp(-x*t)
+			sum += f.amount * math.Exp(-x*t-m)
 		}
 		return sum
 	}
 
 	// Expand the bracket outward from 0 until the sign changes, then
-	// bisect. |x·span| ≤ 700 keeps every exponent finite.
-	limit := 700 / (spanDays / daysPerYear)
-	lo, hi := -1.0, 1.0
+	// bisect. The bracket stops at ±limit, where |x · span| = 700.
+	limit := 700 / span
+	lo, hi := -math.Min(1, limit), math.Min(1, limit)
 	fLo, fHi := npv(lo), npv(hi)
 	for fLo*fHi > 0 && hi < limit {
-		lo, hi = lo*2, hi*2
+		lo, hi = math.Max(lo*2, -limit), math.Min(hi*2, limit)
 		fLo, fHi = npv(lo), npv(hi)
 	}
-	if fLo*fHi > 0 || math.IsNaN(fLo) || math.IsNaN(fHi) {
+	if fLo*fHi > 0 {
 		return 0, false
 	}
 	for range 200 {
@@ -229,8 +244,8 @@ func solveXIRR(flows []cashFlow) (float64, bool) {
 }
 
 // ledgerWalker rebuilds an account's cash and positions at successive dates
-// from one ascending ledger. Per-security splits, corporate actions and price
-// history are loaded once, on first sight of the security.
+// from one ascending ledger. The corporate actions and the price history of a
+// security are loaded once, on first sight of the security.
 type ledgerWalker struct {
 	svc  *ValuationService
 	asOf types.Date
@@ -239,20 +254,10 @@ type ledgerWalker struct {
 
 	cash      types.Money
 	positions map[types.ID]*Position
-	splits    map[types.ID][]splitEvent
-	splitIdx  map[types.ID]int
-	basisCuts map[types.ID][]basisEvent // spin-off parent allocations, ascending
-	cutIdx    map[types.ID]int
-	mergedOn  map[types.ID]types.Date // source security → earliest merger date
-	merged    map[types.ID]bool
+	events    map[types.ID][]replayEvent // splits, spin-offs and mergers of the security, ascending
+	eventIdx  map[types.ID]int
+	splits    map[types.ID][]splitEvent   // ascending, to read stored prices in the walker's units
 	prices    map[types.ID][]*price.Price // ascending by date
-}
-
-// basisEvent scales a security's running average cost on a date: a spin-off
-// leaves the parent with parentAllocPct of its former basis.
-type basisEvent struct {
-	Date   types.Date
-	Factor alpacadecimal.Decimal
 }
 
 func newLedgerWalker(svc *ValuationService, txns []*Transaction, asOf types.Date) *ledgerWalker {
@@ -262,19 +267,18 @@ func newLedgerWalker(svc *ValuationService, txns []*Transaction, asOf types.Date
 		txns:      txns,
 		cash:      types.ZeroMoney,
 		positions: make(map[types.ID]*Position),
+		events:    make(map[types.ID][]replayEvent),
+		eventIdx:  make(map[types.ID]int),
 		splits:    make(map[types.ID][]splitEvent),
-		splitIdx:  make(map[types.ID]int),
-		basisCuts: make(map[types.ID][]basisEvent),
-		cutIdx:    make(map[types.ID]int),
-		mergedOn:  make(map[types.ID]types.Date),
-		merged:    make(map[types.ID]bool),
 		prices:    make(map[types.ID][]*price.Price),
 	}
 }
 
-// advanceTo applies every transaction dated on or before date, then any
-// split, spin-off basis cut or merger dated on or before it. Dates must be
-// non-decreasing across calls.
+// advanceTo applies every transaction dated on or before date, then every
+// split, spin-off or merger dated on or before it. A transaction comes after
+// the actions of its security dated before it and before those of its own
+// date, as in replayPosition, so a buy after a spin-off keeps its full cost.
+// Dates must be non-decreasing across calls.
 func (w *ledgerWalker) advanceTo(date types.Date) error {
 	for w.next < len(w.txns) && !w.txns[w.next].Date.After(date) {
 		t := w.txns[w.next]
@@ -289,18 +293,20 @@ func (w *ledgerWalker) advanceTo(date types.Date) error {
 		if err != nil {
 			return err
 		}
-		w.applySplitsBefore(t.SecurityID.ID, pos, t.Date)
+		w.applyEventsBefore(t.SecurityID.ID, pos, t.Date)
 		applyShareTransaction(pos, t)
 	}
+	// A checkpoint is valued at the end of its day, after its actions.
 	for secID, pos := range w.positions {
-		w.applySplitsThrough(secID, pos, date)
-		w.applyBasisCutsThrough(secID, pos, date)
-		if md, ok := w.mergedOn[secID]; ok && !w.merged[secID] && !md.After(date) {
-			pos.Shares = types.ZeroQuantity
-			w.merged[secID] = true
-		}
+		w.applyEventsBefore(secID, pos, date.AddDays(1))
 	}
 	return nil
+}
+
+// applyEventsBefore applies the security's corporate actions dated before
+// date that the walker has not applied yet.
+func (w *ledgerWalker) applyEventsBefore(secID types.ID, pos *Position, date types.Date) {
+	w.eventIdx[secID] = applyDueEvents(pos, w.events[secID], w.eventIdx[secID], date)
 }
 
 // applyShareTransaction mutates pos for one share-bearing transaction. A
@@ -340,8 +346,11 @@ func applyShareTransaction(pos *Position, t *Transaction) {
 	}
 }
 
-// position returns the running position for a security, loading its splits,
-// corporate actions and price history on first use.
+// position returns the running position for a security, loading its
+// corporate actions and price history on first use. The actions are the
+// replay events of an average-cost position (replayEventsFor): a split, a
+// spin-off that keeps the parent's part of the cost, and a merger that ends
+// the position, whose shares leave without a ledger row.
 func (w *ledgerWalker) position(secID types.ID) (*Position, error) {
 	if pos, ok := w.positions[secID]; ok {
 		return pos, nil
@@ -349,12 +358,14 @@ func (w *ledgerWalker) position(secID types.ID) (*Position, error) {
 	pos := NewPosition(types.ID{}, secID)
 	w.positions[secID] = &pos
 
-	splits, err := splitEventsFor(w.svc.corporateActionRepo, secID)
+	actions, err := w.svc.corporateActionRepo.ListBySecurity(secID)
 	if err != nil {
+		return nil, fmt.Errorf("failed to list corporate actions for performance: %w", err)
+	}
+	if w.events[secID], err = replayEventsFor(actions, secID); err != nil {
 		return nil, err
 	}
-	w.splits[secID] = splits
-	if err := w.loadActions(secID); err != nil {
+	if w.splits[secID], err = splitEventsOf(actions); err != nil {
 		return nil, err
 	}
 	hist, err := w.svc.priceRepo.GetPriceHistory(secID, nil, &w.asOf)
@@ -367,67 +378,6 @@ func (w *ledgerWalker) position(secID types.ID) (*Position, error) {
 	}
 	w.prices[secID] = hist
 	return &pos, nil
-}
-
-// loadActions records the security's merger date (its shares leave without a
-// ledger row) and spin-off basis cuts (its cost is reallocated without one).
-func (w *ledgerWalker) loadActions(secID types.ID) error {
-	actions, err := w.svc.corporateActionRepo.ListBySecurity(secID)
-	if err != nil {
-		return fmt.Errorf("failed to list corporate actions for performance: %w", err)
-	}
-	for _, ca := range actions {
-		if ca.SecurityID != secID {
-			continue
-		}
-		switch ca.ActionType {
-		case ActionTypeMerger:
-			if md, ok := w.mergedOn[secID]; !ok || ca.ActionDate.Before(md) {
-				w.mergedOn[secID] = ca.ActionDate
-			}
-		case ActionTypeSpinOff:
-			params, err := ParseSpinOffParams(ca.Parameters)
-			if err != nil {
-				return fmt.Errorf("failed to parse spin-off params for performance: %w", err)
-			}
-			factor := alpacadecimal.NewFromFloat(params.ParentAllocationPct).Div(alpacadecimal.NewFromInt(100))
-			w.basisCuts[secID] = append(w.basisCuts[secID], basisEvent{Date: ca.ActionDate, Factor: factor})
-		}
-	}
-	cuts := w.basisCuts[secID]
-	sort.SliceStable(cuts, func(i, j int) bool { return cuts[i].Date.Before(cuts[j].Date) })
-	return nil
-}
-
-// applySplitsBefore applies splits dated strictly before nextTxnDate — the
-// same pre-split rule replayPosition uses for a transaction on the split date.
-func (w *ledgerWalker) applySplitsBefore(secID types.ID, pos *Position, nextTxnDate types.Date) {
-	w.splitIdx[secID] = applyDueSplits(pos, w.splits[secID], w.splitIdx[secID], nextTxnDate)
-}
-
-// applySplitsThrough applies splits dated on or before date, so a checkpoint
-// valued at the end of the split day sees post-split shares.
-func (w *ledgerWalker) applySplitsThrough(secID types.ID, pos *Position, date types.Date) {
-	splits := w.splits[secID]
-	si := w.splitIdx[secID]
-	for si < len(splits) && !splits[si].Date.After(date) {
-		applySplitToPosition(pos, splits[si].Ratio)
-		si++
-	}
-	w.splitIdx[secID] = si
-}
-
-// applyBasisCutsThrough scales the running average cost for every spin-off
-// dated on or before date, so the cost-basis fallback matches the live
-// position after the action.
-func (w *ledgerWalker) applyBasisCutsThrough(secID types.ID, pos *Position, date types.Date) {
-	cuts := w.basisCuts[secID]
-	ci := w.cutIdx[secID]
-	for ci < len(cuts) && !cuts[ci].Date.After(date) {
-		pos.AverageCostPerShare = pos.AverageCostPerShare.Mul(cuts[ci].Factor)
-		ci++
-	}
-	w.cutIdx[secID] = ci
 }
 
 // value is cash plus every open position priced on or before date. A
@@ -449,11 +399,11 @@ func (w *ledgerWalker) value(date types.Date) types.Money {
 }
 
 // priceOnOrBefore finds the latest stored price for the security dated on or
-// before date, in the share units the walker holds on that date. Split
-// processing rewrites every stored price on or before the split day into
-// post-split units (adjustPrices), while the walker's share count stays
-// pre-split until the split is applied — so each split not yet applied
-// scales the stored price back up by its ratio.
+// before date, in the share units the walker holds at the end of that date
+// (advanceTo). Split processing rewrites every stored price on or before the
+// split day into post-split units (adjustPrices), while the walker's share
+// count stays pre-split until the split's date — so each split dated after
+// date scales the stored price back up by its ratio.
 func (w *ledgerWalker) priceOnOrBefore(secID types.ID, date types.Date) (types.Money, bool) {
 	hist := w.prices[secID]
 	// First index whose date is after `date`; the answer is the one before it.
@@ -462,8 +412,10 @@ func (w *ledgerWalker) priceOnOrBefore(secID types.ID, date types.Date) (types.M
 		return types.ZeroMoney, false
 	}
 	p := hist[i-1].Price
-	for _, sp := range w.splits[secID][w.splitIdx[secID]:] {
-		p = p.Mul(sp.Ratio)
+	for _, sp := range w.splits[secID] {
+		if sp.Date.After(date) {
+			p = p.Mul(sp.Ratio)
+		}
 	}
 	return p, true
 }
