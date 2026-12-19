@@ -144,6 +144,7 @@ func quantities(qs []types.Quantity) string {
 // checked against a fresh copy of its lot, so two allocations of 8 shares on
 // one 10-share lot both passed, and 16 shares left a lot that held 10.
 func TestLotAllocation_DuplicateLotRefused(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	for _, r := range lotRemovals {
 		t.Run(r.String(), func(t *testing.T) {
@@ -184,6 +185,7 @@ func TestLotAllocation_DuplicateLotRefused(t *testing.T) {
 // fewer shares is refused before anything is written, also when the other
 // allocations make up the total.
 func TestLotAllocation_NonPositiveRefused(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	for _, r := range lotRemovals {
 		t.Run(r.String(), func(t *testing.T) {
@@ -220,6 +222,7 @@ func TestLotAllocation_NonPositiveRefused(t *testing.T) {
 //
 // A failure names its seed; run it again with -run 'TestLotAllocation_Property/seed=N$'.
 func TestLotAllocation_Property(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	cases := uint64(24)
 	if testing.Short() {

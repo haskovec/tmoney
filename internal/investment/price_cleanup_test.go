@@ -13,6 +13,7 @@ import (
 // reinvest_dividend or fee_liquidation and NO buy/sell, and the fallback is the
 // immediately preceding recorded price.
 func TestListIncomeOnlyTransactionPrices(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")

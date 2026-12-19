@@ -103,6 +103,7 @@ func wantStored(t *testing.T, env *testServiceEnv, txn *Transaction) *Transactio
 // An edit of a row keeps its status and, with the date, its place among the
 // rows of the date.
 func TestEdit_KeepsStatusAndPlace(t *testing.T) {
+	t.Parallel()
 	for _, typ := range rowTypes {
 		t.Run(string(typ), func(t *testing.T) {
 			f := newBasisFixture(t, "EDKS")
@@ -144,6 +145,7 @@ func TestEdit_KeepsStatusAndPlace(t *testing.T) {
 
 // An account clears its rows against its own statement.
 func TestEdit_RowMovedToAnotherAccountStartsPending(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "EDMV")
 	a := createInvAccount(t, f.env.accountRepo, "From")
 	b := createInvAccount(t, f.env.accountRepo, "To")
@@ -164,6 +166,7 @@ func TestEdit_RowMovedToAnotherAccountStartsPending(t *testing.T) {
 
 // Each side of a share transfer clears on its own.
 func TestUpdateTransferShares_EachLegKeepsItsStatus(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "EDTS")
 	a := createInvAccount(t, f.env.accountRepo, "From")
 	b := createInvAccount(t, f.env.accountRepo, "To")
@@ -210,6 +213,7 @@ func TestUpdateTransferShares_EachLegKeepsItsStatus(t *testing.T) {
 // The TUI's type selector can change a row's type in an edit. The edit must
 // take back what the old row did, whatever the new type is.
 func TestEdit_TypeChangeReversesTheOldRow(t *testing.T) {
+	t.Parallel()
 	day := basisDay(time.June, 3)
 	for _, lots := range []bool{false, true} {
 		for _, from := range []TransactionType{TransactionTypeBuy, TransactionTypeReinvestDividend, TransactionTypeSell, TransactionTypeFeeLiquidation} {
@@ -269,6 +273,7 @@ func isNotFound(err error) bool {
 }
 
 func TestEdit_TypeChangeIsRefusedWhenALaterSellNeedsTheShares(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "EDTR")
 	a := createInvAccount(t, f.env.accountRepo, "Account")
 	buy := f.buy(t, a, basisDay(time.January, 2), "20", "10.00")
@@ -284,6 +289,7 @@ func TestEdit_TypeChangeIsRefusedWhenALaterSellNeedsTheShares(t *testing.T) {
 }
 
 func TestEdit_RefusesRowsItCannotReplace(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "EDRF")
 	a := createInvAccount(t, f.env.accountRepo, "Account")
 	f.buy(t, a, basisDay(time.January, 2), "50", "10.00")
@@ -318,6 +324,7 @@ func TestEdit_RefusesRowsItCannotReplace(t *testing.T) {
 }
 
 func TestUpdateTransferShares_RefusesAReconciledLeg(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "EDRT")
 	a := createInvAccount(t, f.env.accountRepo, "From")
 	b := createInvAccount(t, f.env.accountRepo, "To")
@@ -336,6 +343,7 @@ func TestUpdateTransferShares_RefusesAReconciledLeg(t *testing.T) {
 // A delete and a status change refuse a reconciled row, as an edit does, and
 // write nothing.
 func TestReconciledRow_IsLocked(t *testing.T) {
+	t.Parallel()
 	for _, trackLots := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lots=%v", trackLots), func(t *testing.T) {
 			f := newBasisFixture(t, "RCLK")
@@ -381,6 +389,7 @@ func TestReconciledRow_IsLocked(t *testing.T) {
 // A delete of one leg of a share transfer deletes the other leg too, so a
 // reconciled leg on either side refuses it.
 func TestDeleteShareTransfer_RefusesAReconciledLeg(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "RCST")
 	a := createInvAccount(t, f.env.accountRepo, "From")
 	b := createLotTrackingAccount(t, f.env.accountRepo, "To")
@@ -429,6 +438,7 @@ func shortLedger(t *testing.T, ticker string) (f basisFixture, a, b *account.Acc
 // A delete or an edit must be able to repair a ledger that is short of shares.
 // Since HIGH-46 the replay before the change refused both.
 func TestShortLedger_CanBeRepaired(t *testing.T) {
+	t.Parallel()
 	t.Run("delete of the sell", func(t *testing.T) {
 		f, a, _, _, bad, sent := shortLedger(t, "SHDS")
 		if err := f.env.svc.DeleteTransaction(bad.ID); err != nil {
@@ -474,6 +484,7 @@ func TestShortLedger_CanBeRepaired(t *testing.T) {
 // that one's lots must heal first. The buy's lot says that 3 of its shares are
 // sold, and no junction took them.
 func TestEdit_MovedRowHealsTheLotsItLeaves(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "EDHL")
 	other := createSec(t, f.env.secRepo, "EDHM").ID
 	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
@@ -504,6 +515,7 @@ func TestEdit_MovedRowHealsTheLotsItLeaves(t *testing.T) {
 // must have a trade on its date. A failure names its seed; run it again with
 // -run 'TestEdit_Property/seed=N$'.
 func TestEdit_Property(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	accts := []*account.Account{
 		createInvAccount(t, env.accountRepo, "Edit Average"),

@@ -25,6 +25,7 @@ func orderRow(typ TransactionType, day int, total string, createdAt time.Time) *
 }
 
 func TestSortLedger_AdditionsBeforeRemovals(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2024, time.March, 20, 9, 0, 0, 0, time.UTC)
 	at := func(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Minute) }
 
@@ -64,6 +65,7 @@ func describeOrder(txns []*Transaction) string {
 // kind by CreatedAt, and the result does not depend on the order of the
 // input.
 func TestSortLedger_Property(t *testing.T) {
+	t.Parallel()
 	kinds := []struct {
 		typ   TransactionType
 		total string
@@ -116,6 +118,7 @@ func TestSortLedger_Property(t *testing.T) {
 // the date of a later row that needs its shares. The moved row is written
 // after that row, and it must still replay before it.
 func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
+	t.Parallel()
 	t.Run("a buy moved to the date of the sell that needs it", func(t *testing.T) {
 		f := newAvgFixture(t, "HMBA")
 		bought := f.buy(t, avgDay(time.January, 2), "10", "10.00")
@@ -182,6 +185,7 @@ func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
 // ledger in the same order. A sell written before a buy of its date must
 // consume that buy's lot, not report a shortfall.
 func TestPlanLotBackfill_SameDayRemovalWrittenFirst(t *testing.T) {
+	t.Parallel()
 	f := newAvgFixture(t, "HMBE")
 	bought := f.buy(t, avgDay(time.January, 2), "10", "10.00")
 	sold := f.sell(t, avgDay(time.March, 1), "10")
@@ -214,6 +218,7 @@ func TestPlanLotBackfill_SameDayRemovalWrittenFirst(t *testing.T) {
 // date then left the buy's shares in the account, and the return counted
 // shares the account no longer held.
 func TestPerformance_SameDayRemovalWrittenFirst(t *testing.T) {
+	t.Parallel()
 	f := newAvgFixture(t, "HMBF")
 	start := types.NewDate(2024, time.January, 2)
 	sellDay := types.NewDate(2024, time.June, 3)

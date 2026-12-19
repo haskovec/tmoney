@@ -18,6 +18,7 @@ import (
 // =============================================================================
 
 func TestUpdateSell_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("edit sell with same shares but different price succeeds", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -154,6 +155,7 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 }
 
 func TestUpdateBuy_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("edit buy with different price recomputes average cost", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -209,6 +211,7 @@ func TestUpdateBuy_NonLotTracking(t *testing.T) {
 }
 
 func TestUpdateBuy_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("edit buy replaces lot when lot has not been sold against", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
@@ -239,6 +242,7 @@ func TestUpdateBuy_LotTracking(t *testing.T) {
 }
 
 func TestUpdateSell_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("edit lot-tracked sell with same shares restores lot then reduces correctly", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
@@ -286,6 +290,7 @@ func TestUpdateSell_LotTracking(t *testing.T) {
 }
 
 func TestUpdateDividend_NoSideEffects(t *testing.T) {
+	t.Parallel()
 	t.Run("edit dividend amount only changes cash effect", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -310,6 +315,7 @@ func TestUpdateDividend_NoSideEffects(t *testing.T) {
 }
 
 func TestUpdateFee_AllowsNegativeBalance(t *testing.T) {
+	t.Parallel()
 	t.Run("edit fee amount up succeeds even past available cash", func(t *testing.T) {
 		svc, accountRepo := createTestService(t)
 		acct := createInvAccount(t, accountRepo, "Brokerage")
@@ -331,6 +337,7 @@ func TestUpdateFee_AllowsNegativeBalance(t *testing.T) {
 }
 
 func TestUpdateFeeLiquidation_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("edit fee-liquidation to fewer shares restores correct position", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -384,6 +391,7 @@ func TestUpdateFeeLiquidation_NonLotTracking(t *testing.T) {
 }
 
 func TestUpdateFeeLiquidation_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("edit lot-tracked fee-liquidation restores lot then reduces correctly", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")

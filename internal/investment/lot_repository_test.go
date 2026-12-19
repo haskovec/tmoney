@@ -49,6 +49,7 @@ func createTestLotData(t *testing.T, accountRepo *account.Repository, secRepo *s
 // =============================================================================
 
 func TestLotRepository_Create(t *testing.T) {
+	t.Parallel()
 	t.Run("creates a lot and verifies all fields", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -172,6 +173,7 @@ func TestLotRepository_Create(t *testing.T) {
 // =============================================================================
 
 func TestLotRepository_GetByID(t *testing.T) {
+	t.Parallel()
 	t.Run("returns existing lot", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -214,6 +216,7 @@ func TestLotRepository_GetByID(t *testing.T) {
 // =============================================================================
 
 func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
+	t.Parallel()
 	t.Run("lists open lots ordered by purchase_date", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -411,6 +414,7 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 // =============================================================================
 
 func TestLotRepository_Update(t *testing.T) {
+	t.Parallel()
 	t.Run("updates shares count and updated_at changes", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -534,6 +538,7 @@ func TestLotRepository_Update(t *testing.T) {
 // =============================================================================
 
 func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
+	t.Parallel()
 	t.Run("returns open lots across all accounts", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -682,6 +687,7 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 // =============================================================================
 
 func TestLotRepository_HasOpenLots(t *testing.T) {
+	t.Parallel()
 	t.Run("returns true when open lots exist", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)

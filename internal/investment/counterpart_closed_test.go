@@ -17,6 +17,7 @@ import (
 // changes its balance. A refused write leaves the row as it was. An amount
 // that is already the row's amount writes nothing, so it is not refused.
 func TestCounterpart_WritesRefuseClosedAccount(t *testing.T) {
+	t.Parallel()
 	writes := []struct {
 		name  string
 		write func(cp *CounterpartService, q db.Queryer, rowID types.ID) error

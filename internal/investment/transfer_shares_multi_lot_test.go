@@ -91,6 +91,7 @@ func (f *multiLotTransferFixture) assertLots(t *testing.T, accountID types.ID, w
 }
 
 func TestReverseShareTransfer_MultiLotDestination(t *testing.T) {
+	t.Parallel()
 	t.Run("delete removes every destination lot", func(t *testing.T) {
 		f := newMultiLotTransferFixture(t)
 

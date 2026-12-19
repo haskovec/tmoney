@@ -116,6 +116,7 @@ func createSec(t *testing.T, repo *security.Repository, ticker string) *security
 // =============================================================================
 
 func TestService_Deposit(t *testing.T) {
+	t.Parallel()
 	t.Run("deposit increases cash position", func(t *testing.T) {
 		svc, accountRepo := createTestService(t)
 		acct := createInvAccount(t, accountRepo, "Brokerage")
@@ -224,6 +225,7 @@ func TestService_Deposit(t *testing.T) {
 // =============================================================================
 
 func TestService_Withdrawal(t *testing.T) {
+	t.Parallel()
 	t.Run("withdrawal decreases cash position", func(t *testing.T) {
 		svc, accountRepo := createTestService(t)
 		acct := createInvAccount(t, accountRepo, "Brokerage")
@@ -349,6 +351,7 @@ func TestService_Withdrawal(t *testing.T) {
 // =============================================================================
 
 func TestService_Interest(t *testing.T) {
+	t.Parallel()
 	t.Run("interest increases cash position", func(t *testing.T) {
 		svc, accountRepo := createTestService(t)
 		acct := createInvAccount(t, accountRepo, "Brokerage")
@@ -459,6 +462,7 @@ func TestService_Interest(t *testing.T) {
 // =============================================================================
 
 func TestService_Fee(t *testing.T) {
+	t.Parallel()
 	t.Run("fee decreases cash position", func(t *testing.T) {
 		svc, accountRepo := createTestService(t)
 		acct := createInvAccount(t, accountRepo, "Brokerage")
@@ -580,6 +584,7 @@ func TestService_Fee(t *testing.T) {
 // =============================================================================
 
 func TestService_GetCashBalance(t *testing.T) {
+	t.Parallel()
 	t.Run("empty account has zero balance", func(t *testing.T) {
 		svc, accountRepo := createTestService(t)
 		acct := createInvAccount(t, accountRepo, "Brokerage")
@@ -623,6 +628,7 @@ func TestService_GetCashBalance(t *testing.T) {
 // =============================================================================
 
 func TestService_Buy_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("buy adds shares to position and deducts cash", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -872,6 +878,7 @@ func TestService_Buy_NonLotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_Buy_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("buy creates new lot with correct fields", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
@@ -1077,6 +1084,7 @@ func TestService_Buy_LotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_Sell_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("sell reduces position shares and adds cash", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -1321,6 +1329,7 @@ func TestService_Sell_NonLotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_Sell_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("sell reduces lot shares and adds cash", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
@@ -1582,6 +1591,7 @@ func TestService_Sell_LotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_Sell_LotValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("selling from non-existent lot returns error", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
@@ -1703,6 +1713,7 @@ func TestService_Sell_LotValidation(t *testing.T) {
 // =============================================================================
 
 func TestService_Buy_AutoCreatesPrice(t *testing.T) {
+	t.Parallel()
 	t.Run("buy creates price record with source=transaction", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -1832,6 +1843,7 @@ func TestService_Buy_AutoCreatesPrice(t *testing.T) {
 // =============================================================================
 
 func TestService_Sell_AutoCreatesPrice(t *testing.T) {
+	t.Parallel()
 	t.Run("sell creates price record with source=transaction", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -1953,6 +1965,7 @@ func TestService_Sell_AutoCreatesPrice(t *testing.T) {
 // =============================================================================
 
 func TestService_Dividend(t *testing.T) {
+	t.Parallel()
 	t.Run("dividend increases cash by amount", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -2090,6 +2103,7 @@ func TestService_Dividend(t *testing.T) {
 // =============================================================================
 
 func TestService_ReinvestDividend_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("reinvest adds shares to position", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -2268,6 +2282,7 @@ func TestService_ReinvestDividend_NonLotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_ReinvestDividend_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("reinvest creates new lot", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
@@ -2379,6 +2394,7 @@ func TestService_ReinvestDividend_LotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_ReinvestDividend_DoesNotCreatePrice(t *testing.T) {
+	t.Parallel()
 	t.Run("reinvest does NOT create a price record", func(t *testing.T) {
 		// A reinvested dividend's per-share value is total_amount÷rounded-shares,
 		// unreliable for tiny income events, so it must not seed the price series.
@@ -2444,6 +2460,7 @@ func TestService_ReinvestDividend_DoesNotCreatePrice(t *testing.T) {
 // =============================================================================
 
 func TestService_FeeLiquidation_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("fee liquidation reduces shares", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -2673,6 +2690,7 @@ func TestService_FeeLiquidation_NonLotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_FeeLiquidation_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("fee liquidation reduces lot shares", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
@@ -2948,6 +2966,7 @@ func TestService_FeeLiquidation_LotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_DeleteTransaction_ShareTransferCascadesToOtherInvestmentSide(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Source Brokerage")
 	dst := createInvAccount(t, env.accountRepo, "Dest Brokerage")
@@ -2980,6 +2999,7 @@ func TestService_DeleteTransaction_ShareTransferCascadesToOtherInvestmentSide(t 
 }
 
 func TestService_DeleteTransaction_NonTransfer_DeletesSingleRow(t *testing.T) {
+	t.Parallel()
 	// Sanity check: for non-transfer types, DeleteTransaction behaves
 	// like the underlying repo delete — one row out, no cascade lookups.
 	svc, accountRepo := createTestService(t)
@@ -3009,6 +3029,7 @@ func TestService_DeleteTransaction_NonTransfer_DeletesSingleRow(t *testing.T) {
 // =============================================================================
 
 func TestService_DeleteTransaction_LotTracked_SellRestoresLotShares(t *testing.T) {
+	t.Parallel()
 	// The exact reported scenario: a lot-tracked account, a sell entered against
 	// the wrong security, then deleted. The drained lot must be restored to its
 	// full original quantity and reopened.
@@ -3066,6 +3087,7 @@ func TestService_DeleteTransaction_LotTracked_SellRestoresLotShares(t *testing.T
 }
 
 func TestService_DeleteTransaction_NonLot_SellRestoresPosition(t *testing.T) {
+	t.Parallel()
 	// Same bug on an average-cost (non-lot) account: deleting a sell must add
 	// the shares back to the aggregate position.
 	env := createFullTestService(t)
@@ -3101,6 +3123,7 @@ func TestService_DeleteTransaction_NonLot_SellRestoresPosition(t *testing.T) {
 }
 
 func TestService_DeleteTransaction_LotTracked_BuyRemovesOrphanLot(t *testing.T) {
+	t.Parallel()
 	// Deleting a buy in a lot-tracked account must remove the lot it opened —
 	// otherwise the lot is orphaned (its source txn is gone) but still open and
 	// still counted in every open-lot sum.
@@ -3135,6 +3158,7 @@ func TestService_DeleteTransaction_LotTracked_BuyRemovesOrphanLot(t *testing.T) 
 }
 
 func TestService_DeleteTransaction_LotTracked_BuySoldAgainstRefused(t *testing.T) {
+	t.Parallel()
 	// Deleting a buy whose lot was later sold against must be refused: removing
 	// the lot would leave the surviving sell's junction pointing at a missing
 	// lot and corrupt cost basis. (Same guard the Update path applies.)
@@ -3176,6 +3200,7 @@ func TestService_DeleteTransaction_LotTracked_BuySoldAgainstRefused(t *testing.T
 }
 
 func TestService_DeleteTransaction_NonLot_ShareTransferRestoresBothPositions(t *testing.T) {
+	t.Parallel()
 	// A share transfer touches two accounts; deleting either leg must reverse
 	// both sides — restore the source position and remove the destination's.
 	env := createFullTestService(t)
@@ -3221,6 +3246,7 @@ func TestService_DeleteTransaction_NonLot_ShareTransferRestoresBothPositions(t *
 // =============================================================================
 
 func TestService_TransferShares_NonLot(t *testing.T) {
+	t.Parallel()
 	t.Run("transfer reduces source position and increases destination position", func(t *testing.T) {
 		env := createFullTestService(t)
 		srcAcct := createInvAccount(t, env.accountRepo, "Source Brokerage")
@@ -3545,6 +3571,7 @@ func TestService_TransferShares_NonLot(t *testing.T) {
 // =============================================================================
 
 func TestService_TransferShares_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("transfer reduces source lots and creates destination lots", func(t *testing.T) {
 		env := createFullTestService(t)
 		srcAcct := createLotTrackingAccount(t, env.accountRepo, "Source Tax")
@@ -3898,6 +3925,7 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 // =============================================================================
 
 func TestService_TransferShares_LotToNonLot(t *testing.T) {
+	t.Parallel()
 	t.Run("multiple lots closed and destination position gets aggregated cost basis", func(t *testing.T) {
 		env := createFullTestService(t)
 		srcAcct := createLotTrackingAccount(t, env.accountRepo, "Source LotTrack")
@@ -4206,6 +4234,7 @@ func TestService_TransferShares_LotToNonLot(t *testing.T) {
 // =============================================================================
 
 func TestService_SharesBySecurity(t *testing.T) {
+	t.Parallel()
 	t.Run("aggregates lot-tracking and non-lot-tracking accounts", func(t *testing.T) {
 		env := createFullTestService(t)
 		nonLot := createInvAccount(t, env.accountRepo, "Brokerage Avg")

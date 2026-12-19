@@ -9,6 +9,7 @@ import (
 )
 
 func TestReverseSpinOff_RestoresParentAndRemovesChild(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	parent := createSec(t, env.secRepo, "GBTC")
@@ -67,6 +68,7 @@ func TestReverseSpinOff_RestoresParentAndRemovesChild(t *testing.T) {
 }
 
 func TestReverseSpinOff_RefusedWhenChildSold(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	parent := createSec(t, env.secRepo, "GBTC")

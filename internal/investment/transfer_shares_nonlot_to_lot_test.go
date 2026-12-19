@@ -64,6 +64,7 @@ func (f nonLotToLotFixture) dstLots(t *testing.T) []*Lot {
 }
 
 func TestService_TransferShares_NonLotToLot(t *testing.T) {
+	t.Parallel()
 	t.Run("opens one destination lot at the source average cost", func(t *testing.T) {
 		f := newNonLotToLotFixture(t, "VTI", types.MustNewQuantity("50"), types.MustNewMoney("5000.00"))
 		xferDate := types.NewDate(2024, time.June, 3)
@@ -217,6 +218,7 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 // the destination lot carries the basis on its ledger row, and that the lot is
 // the one an enable-lots backfill rebuilds from the destination's ledger.
 func TestService_TransferShares_NonLotToLot_Conserves(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, bought, cost, moved string
 	}{
@@ -290,6 +292,7 @@ func TestService_TransferShares_NonLotToLot_Conserves(t *testing.T) {
 // destination, and a later buy at another price. Before the fix, a full
 // transfer came back at $0 average cost.
 func TestService_DeleteShareTransfer_RestoresSourceBasis(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		dstLots   bool
@@ -415,6 +418,7 @@ func assertPositionMatchesReplay(t *testing.T, env *testServiceEnv, accountID, s
 // average cost on the transfer date, and the positions are the ones a replay
 // gives.
 func TestService_TransferShares_BackDated(t *testing.T) {
+	t.Parallel()
 	// setup: 40 shares at $75 on 2023-02-01, then 10 at $100 on 2024-07-01.
 	setup := func(t *testing.T, ticker string, dstLots bool) (*testServiceEnv, *account.Account, *account.Account, *security.Security) {
 		t.Helper()
@@ -558,6 +562,7 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 // its direction by the sign of its total, so a transfer whose basis is $0 at
 // 4 places would replay as shares arriving in both accounts. It is refused.
 func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
+	t.Parallel()
 	for _, srcLots := range []bool{false, true} {
 		name := "average-cost source"
 		if srcLots {
@@ -621,6 +626,7 @@ func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
 // a later 1:10 reverse split, so the transfer must not be taken from it; the
 // replay applies the split after the transfer on both sides.
 func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.accountRepo, env.db)
 	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
@@ -681,6 +687,7 @@ func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 // shares at $10, and the source lost 5 shares at $100. An edit of the memo
 // keeps the lot, and a delete gives the source its shares back.
 func TestService_TransferShares_ToLotsBeforeLaterSplit(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	caSvc := NewCorporateActionService(env.caRepo, env.lotRepo, env.transactionLotRepo, env.positionRepo, env.priceRepo, env.invRepo, env.secRepo, env.accountRepo, env.db)
 	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
@@ -741,6 +748,7 @@ func TestService_TransferShares_ToLotsBeforeLaterSplit(t *testing.T) {
 // after the transfer (HIGH-14). An edit that keeps the date gives the shares
 // the average that includes the buy.
 func TestUpdateTransferShares_SameDayBuyComesFirst(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Average Brokerage")
 	dst := createInvAccount(t, env.accountRepo, "Other Brokerage")

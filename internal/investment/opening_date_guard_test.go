@@ -14,6 +14,7 @@ import (
 // 2000-01-01, so a 1999 date is the "before opening" case.
 
 func TestService_Buy_RejectsDateBeforeAccountOpening(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VNQ")
@@ -39,6 +40,7 @@ func TestService_Buy_RejectsDateBeforeAccountOpening(t *testing.T) {
 }
 
 func TestService_Deposit_RejectsDateBeforeAccountOpening(t *testing.T) {
+	t.Parallel()
 	svc, accountRepo := createTestService(t)
 	acct := createInvAccount(t, accountRepo, "Brokerage")
 
@@ -52,6 +54,7 @@ func TestService_Deposit_RejectsDateBeforeAccountOpening(t *testing.T) {
 }
 
 func TestService_Buy_AllowsDateOnOpeningDate(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VNQ")

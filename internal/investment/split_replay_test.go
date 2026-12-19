@@ -13,6 +13,7 @@ import (
 // split-only securities.
 
 func TestRebuildPositions_SplitAware_HealsNonLotPosition(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "401k") // non-lot
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -53,6 +54,7 @@ func TestRebuildPositions_SplitAware_HealsNonLotPosition(t *testing.T) {
 }
 
 func TestRealizedGain_SplitAware_NonLotAvailableAcrossSplit(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "401k") // non-lot
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -88,6 +90,7 @@ func TestRealizedGain_SplitAware_NonLotAvailableAcrossSplit(t *testing.T) {
 }
 
 func TestRealizedGain_SpinOffKeepsNonLotUnavailable(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "401k") // non-lot
 	parent := createSec(t, env.secRepo, "AAPL")

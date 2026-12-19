@@ -12,6 +12,7 @@ import (
 // tracks lots has no position row, but an enable-lots that failed part way
 // before HIGH-13 left both.
 func TestSpinOff_LotTrackedAccount_DoesNotDoubleCountPosition(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Northwind IRA")
 	parent := createSec(t, env.secRepo, "ETHE")

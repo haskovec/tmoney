@@ -25,6 +25,7 @@ import (
 // that add shares before the rows that remove them (HIGH-14). A failure names
 // its seed; run it again with -run 'TestAverageCostLedger_Property/seed=N$'.
 func TestAverageCostLedger_Property(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Property Brokerage")
 	cases := uint64(24)

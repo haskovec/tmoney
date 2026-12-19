@@ -70,6 +70,7 @@ func (e shareEditEnv) assertUnchanged(t *testing.T) {
 }
 
 func TestUpdateTransferShares_SameAccounts(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 
 	res, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
@@ -104,6 +105,7 @@ func TestUpdateTransferShares_SameAccounts(t *testing.T) {
 // The case the old code got wrong: with the other leg gone, it still reversed
 // and deleted the source and wrote a new pair.
 func TestUpdateTransferShares_OtherLegMissing(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 	if err := e.env.invRepo.Delete(e.res.DestinationTransaction.ID); err != nil {
 		t.Fatal(err)
@@ -121,6 +123,7 @@ func TestUpdateTransferShares_OtherLegMissing(t *testing.T) {
 }
 
 func TestUpdateTransferShares_NoTransferAccount(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 	src := e.res.SourceTransaction
 	src.TransferAccountID = types.NullableID{}
@@ -140,6 +143,7 @@ func TestUpdateTransferShares_NoTransferAccount(t *testing.T) {
 }
 
 func TestUpdateTransferShares_MovesDestination(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 	other := createInvAccount(t, e.env.accountRepo, "Other")
 
@@ -163,6 +167,7 @@ func TestUpdateTransferShares_MovesDestination(t *testing.T) {
 // destination register, that reverses the direction of the transfer, so the
 // service refuses and names the real source account.
 func TestUpdateTransferShares_RefusesDestinationLeg(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 
 	_, err := e.env.editSvc.UpdateTransferShares(e.res.DestinationTransaction.ID, e.dst.ID, e.src.ID,
@@ -185,6 +190,7 @@ func TestUpdateTransferShares_RefusesDestinationLeg(t *testing.T) {
 
 // A zero-basis leg has no sign, so neither side can be told apart.
 func TestUpdateTransferShares_RefusesZeroBasis(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 	for _, leg := range []*Transaction{e.res.SourceTransaction, e.res.DestinationTransaction} {
 		leg.TotalAmount = types.ZeroMoney
@@ -205,6 +211,7 @@ func TestUpdateTransferShares_RefusesZeroBasis(t *testing.T) {
 // the rows of the account named on the row, so a row that named no account
 // deleted alone and left the other leg holding the shares.
 func TestDeleteShareTransfer_FindsLegByTransferID(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 	src := e.res.SourceTransaction
 	src.TransferAccountID = types.NullableID{}
@@ -231,6 +238,7 @@ func TestDeleteShareTransfer_FindsLegByTransferID(t *testing.T) {
 // no longer hides that leg from the freeze check. A closed account on the
 // other leg refuses the delete, and the reversal of this leg rolls back.
 func TestDeleteShareTransfer_RefusesClosedOtherLeg(t *testing.T) {
+	t.Parallel()
 	e := newShareEditEnv(t)
 	src := e.res.SourceTransaction
 	src.TransferAccountID = types.NullableID{}

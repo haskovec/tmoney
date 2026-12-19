@@ -51,6 +51,7 @@ func newCounterpartFixture(t *testing.T) (*CounterpartService, *account.Reposito
 // one-character one — calling a method on the captured outer receiver instead of
 // the bound copy — and the compiler cannot see it.
 func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
+	t.Parallel()
 	cp, _, invRepo, database, brokerage, checking := newCounterpartFixture(t)
 
 	transferID := types.NewID()
@@ -98,6 +99,7 @@ func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
 // does not write anything BEFORE that row — a guard that wrote first and
 // validated second would show up here.
 func TestCounterpart_FaultLeavesNoPartialState(t *testing.T) {
+	t.Parallel()
 	cp, _, invRepo, database, brokerage, checking := newCounterpartFixture(t)
 
 	transferID := types.NewID()
@@ -124,6 +126,7 @@ func TestCounterpart_FaultLeavesNoPartialState(t *testing.T) {
 // write methods. Both are single writes on the caller's queryer, so the property
 // to prove is the same one: an outer rollback must undo them.
 func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
+	t.Parallel()
 	cp, _, invRepo, database, brokerage, checking := newCounterpartFixture(t)
 
 	// Commit one counterpart to work against.

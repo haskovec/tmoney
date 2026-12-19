@@ -72,6 +72,7 @@ func createCATestEnv(t *testing.T) *testCAServiceEnv {
 // =============================================================================
 
 func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
+	t.Parallel()
 	t.Run("4:1 split adjusts lot shares and cost_per_share", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -254,6 +255,7 @@ func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Split_AdjustPositions(t *testing.T) {
+	t.Parallel()
 	t.Run("4:1 split adjusts position shares and average cost", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -356,6 +358,7 @@ func TestCorporateActionService_Split_AdjustPositions(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Split_AdjustPrices(t *testing.T) {
+	t.Parallel()
 	t.Run("prices on or before split date are divided by ratio", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -423,6 +426,7 @@ func TestCorporateActionService_Split_AdjustPrices(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Split_AuditLog(t *testing.T) {
+	t.Parallel()
 	t.Run("split creates corporate action record", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -497,6 +501,7 @@ func TestCorporateActionService_Split_AuditLog(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_ReverseSplit(t *testing.T) {
+	t.Parallel()
 	t.Run("1:10 reverse split adjusts lots", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -636,6 +641,7 @@ func TestCorporateActionService_ReverseSplit(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Split_Validation(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid params rejected", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -699,6 +705,7 @@ func TestCorporateActionService_Split_Validation(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
+	t.Parallel()
 	t.Run("2:1 merger exchanges lots correctly", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -906,6 +913,7 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 // per share, on both the lot path and the position path. Before W3a the
 // service did the opposite, so this ratio would have left 50 shares at $20.
 func TestCorporateActionService_Merger_RatioIsTargetPerSource(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		account func(*testing.T, *testCAServiceEnv) types.ID
@@ -974,6 +982,7 @@ func TestCorporateActionService_Merger_RatioIsTargetPerSource(t *testing.T) {
 // cost, and its total equals the reloaded basis. The basis itself moves by
 // the rounding; it cannot stay exact when old cost ÷ ratio has more places.
 func TestCorporateActionService_Merger_OneRoundedCost(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		ratio          string
 		sourceCost     string // per share, on 100 source shares
@@ -1065,6 +1074,7 @@ func investmentTransactionsOfType(t *testing.T, env *testCAServiceEnv, acctID ty
 }
 
 func TestCorporateActionService_Merger_CashConsideration(t *testing.T) {
+	t.Parallel()
 	t.Run("cash consideration adds to cash balance (lot-tracking)", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1157,6 +1167,7 @@ func TestCorporateActionService_Merger_CashConsideration(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Merger_AutoHide(t *testing.T) {
+	t.Parallel()
 	t.Run("source security hidden after merger", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1224,6 +1235,7 @@ func TestCorporateActionService_Merger_AutoHide(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Merger_Positions(t *testing.T) {
+	t.Parallel()
 	t.Run("2:1 merger converts position shares and cost", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1347,6 +1359,7 @@ func TestCorporateActionService_Merger_Positions(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Merger_AuditLog(t *testing.T) {
+	t.Parallel()
 	t.Run("merger creates corporate action record", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1433,6 +1446,7 @@ func TestCorporateActionService_Merger_AuditLog(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_Merger_Validation(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid params rejected", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1485,6 +1499,7 @@ func TestCorporateActionService_Merger_Validation(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_CostBasisAllocation(t *testing.T) {
+	t.Parallel()
 	t.Run("parent lot cost reduced by allocation percentage", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1582,6 +1597,7 @@ func TestCorporateActionService_SpinOff_CostBasisAllocation(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_CreateLots(t *testing.T) {
+	t.Parallel()
 	t.Run("spin-off lots created with correct shares and cost", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1694,6 +1710,7 @@ func TestCorporateActionService_SpinOff_CreateLots(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_FractionalShares(t *testing.T) {
+	t.Parallel()
 	t.Run("fractional shares rounded down with cash-in-lieu", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1770,6 +1787,7 @@ func TestCorporateActionService_SpinOff_FractionalShares(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_Positions(t *testing.T) {
+	t.Parallel()
 	t.Run("parent position cost adjusted and spin-off position created", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1893,6 +1911,7 @@ func TestCorporateActionService_SpinOff_Positions(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_PriceRecord(t *testing.T) {
+	t.Parallel()
 	t.Run("price record created for spin-off security on spin-off date", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -1955,6 +1974,7 @@ func TestCorporateActionService_SpinOff_PriceRecord(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_AuditLog(t *testing.T) {
+	t.Parallel()
 	t.Run("spin-off creates corporate action record", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -2041,6 +2061,7 @@ func TestCorporateActionService_SpinOff_AuditLog(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_SpinOff_Validation(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid params rejected", func(t *testing.T) {
 		env := createCATestEnv(t)
 
@@ -2107,6 +2128,7 @@ func TestCorporateActionService_SpinOff_Validation(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionService_DeleteAction_ReverseSplit(t *testing.T) {
+	t.Parallel()
 	t.Run("undoes a 2:1 split: lots and prices restored", func(t *testing.T) {
 		env := createCATestEnv(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
@@ -2239,6 +2261,7 @@ func errorsAs(err error, target any) bool {
 // security in lots. Merger skips a lot-tracked account that sold out, so the
 // preview must skip it too.
 func TestCorporateActionService_MergerHoldings(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	source := createSec(t, env.secRepo, "OLD")
 	date := types.NewDate(2024, time.January, 15)

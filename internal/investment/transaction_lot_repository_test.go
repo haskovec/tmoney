@@ -20,6 +20,7 @@ func createTestTransactionLotData(t *testing.T, accountRepo *account.Repository,
 // =============================================================================
 
 func TestTransactionLotRepository_Create(t *testing.T) {
+	t.Parallel()
 	t.Run("links transaction to lot with share count", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -188,6 +189,7 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 // =============================================================================
 
 func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
+	t.Parallel()
 	t.Run("returns all lot allocations for a transaction", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -326,6 +328,7 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 // junction written before migration 041 with a NULL lot_shares is scaled from
 // its shares. SumSharesByLot sums lot_shares.
 func TestTransactionLotRepository_ScaleLotShares(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 	accountRepo := account.NewRepository(database)
 	secRepo := security.NewRepository(database)

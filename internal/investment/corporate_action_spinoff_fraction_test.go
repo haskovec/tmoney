@@ -76,6 +76,7 @@ func cashOf(t *testing.T, env *testCAServiceEnv, acct types.ID) types.Money {
 // 3 shares keep 3 × 60.6061, and the 0.3 sold for cash takes 0.3 × 60.6061
 // into a realized loss of (25 − 60.6061) × 0.3.
 func TestSpinOff_FractionKeepsItsBasis(t *testing.T) {
+	t.Parallel()
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMS").ID
 	basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
@@ -116,6 +117,7 @@ func TestSpinOff_FractionKeepsItsBasis(t *testing.T) {
 // it for cash. Its basis goes into that sale; before CRIT-09 the parent lost
 // the basis and nothing got it.
 func TestSpinOff_LessThanOneShare_SellsItForCash(t *testing.T) {
+	t.Parallel()
 	spinDate := types.NewDate(2024, time.June, 3)
 	params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
 
@@ -183,6 +185,7 @@ func TestSpinOff_LessThanOneShare_SellsItForCash(t *testing.T) {
 // of 1 share at a ratio of 0.5 give 1.5 shares: the account keeps 1 and sells
 // 0.5. Before CRIT-09 each lot was floored alone, which gave no shares.
 func TestSpinOff_FractionFoundPerAccount(t *testing.T) {
+	t.Parallel()
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMS").ID
 	for day := 10; day < 13; day++ {
@@ -224,6 +227,7 @@ func TestSpinOff_FractionFoundPerAccount(t *testing.T) {
 // 0.33333333, which adds up to 0.99999999 and would pay almost a whole share
 // as cash. The account total rounds to exactly 1 share, and no cash is paid.
 func TestSpinOff_RatioFromStatement_NoFalseFraction(t *testing.T) {
+	t.Parallel()
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMS").ID
 	for day := 10; day < 13; day++ {
@@ -250,6 +254,7 @@ func TestSpinOff_RatioFromStatement_NoFalseFraction(t *testing.T) {
 // A reversal removes the cash-in-lieu sale with the receipts, gives the cash
 // back, and restores the parent's cost.
 func TestReverseSpinOff_RemovesCashInLieuSale(t *testing.T) {
+	t.Parallel()
 	spinDate := types.NewDate(2024, time.June, 3)
 	params := SpinOffParams{ShareRatio: 0.33, ParentAllocationPct: 80}
 
@@ -318,6 +323,7 @@ func TestReverseSpinOff_RemovesCashInLieuSale(t *testing.T) {
 // TestPlanSpinOff_Property checks the plan of one account against its
 // definition for random holdings, ratios and allocations.
 func TestPlanSpinOff_Property(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(9, 0x637269743039))
 	ratios := []float64{0.5, 0.33, 1.0 / 3.0, 0.25, 1, 1.5, 2.0 / 7.0, 0.0731, 12.0 / 37.0, 3}
 	pcts := []float64{50, 75.5, 80, 90, 97.25, 1, 99}
@@ -394,6 +400,7 @@ func TestPlanSpinOff_Property(t *testing.T) {
 // accounts and checks the rows, the shares, the cash and the basis of each,
 // and that a reversal puts every account back.
 func TestSpinOff_Property(t *testing.T) {
+	t.Parallel()
 	cases := uint64(16)
 	if testing.Short() {
 		cases = 4

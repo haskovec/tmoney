@@ -34,6 +34,7 @@ func createInvestmentSecurityForTest(t *testing.T, repo *security.Repository, ti
 }
 
 func TestRepository_Create(t *testing.T) {
+	t.Parallel()
 	t.Run("creates a deposit transaction", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -93,6 +94,7 @@ func TestRepository_Create(t *testing.T) {
 }
 
 func TestRepository_GetByID(t *testing.T) {
+	t.Parallel()
 	t.Run("returns NotFoundError for non-existent ID", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
@@ -108,6 +110,7 @@ func TestRepository_GetByID(t *testing.T) {
 }
 
 func TestRepository_ListByAccount(t *testing.T) {
+	t.Parallel()
 	t.Run("lists all transactions for account ordered by date desc", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -165,6 +168,7 @@ func TestRepository_ListByAccount(t *testing.T) {
 }
 
 func TestRepository_Delete(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes existing transaction", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)

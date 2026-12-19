@@ -14,6 +14,7 @@ import (
 // $100 lower), and a buy or reinvest failed late, in the position replay,
 // with an internal message.
 func TestTrades_RefuseNegativeAmounts(t *testing.T) {
+	t.Parallel()
 	d0 := types.NewDate(2024, time.January, 2)
 	d1 := d0.AddDays(1)
 	one := types.MustNewQuantity("1")
@@ -96,6 +97,7 @@ func TestTrades_RefuseNegativeAmounts(t *testing.T) {
 // A cash operation's refusal named a transfer: "transfer amount must be
 // positive" for a deposit of −$5.
 func TestCashOp_NonPositiveAmountMessage(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	_, err := env.svc.Deposit(acct.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("-5"), "")

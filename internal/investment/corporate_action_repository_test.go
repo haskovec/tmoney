@@ -13,6 +13,7 @@ import (
 // =============================================================================
 
 func TestCorporateActionRepository_Create(t *testing.T) {
+	t.Parallel()
 	t.Run("creates a stock split action and verifies all fields", func(t *testing.T) {
 		database := createTestDB(t)
 		secRepo := security.NewRepository(database)
@@ -207,6 +208,7 @@ func TestCorporateActionRepository_Create(t *testing.T) {
 }
 
 func TestCorporateActionRepository_GetByID(t *testing.T) {
+	t.Parallel()
 	t.Run("returns NotFoundError for non-existent ID", func(t *testing.T) {
 		database := createTestDB(t)
 		caRepo := NewCorporateActionRepository(database)
@@ -226,6 +228,7 @@ func TestCorporateActionRepository_GetByID(t *testing.T) {
 // =============================================================================
 
 func TestCorporateActionRepository_ListBySecurity(t *testing.T) {
+	t.Parallel()
 	t.Run("lists actions for a security ordered by date", func(t *testing.T) {
 		database := createTestDB(t)
 		secRepo := security.NewRepository(database)

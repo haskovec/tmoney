@@ -303,6 +303,7 @@ func (e *dsEnv) state(t *testing.T) string {
 // lots, positions and rows that the same spin-off leaves when it is recorded
 // on its date, before the rows dated after it are entered.
 func TestSpinOff_DateScope_Property(t *testing.T) {
+	t.Parallel()
 	params := []dsParams{
 		{SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, 1},
 		{SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 92.5}, 2},
@@ -368,6 +369,7 @@ func TestSpinOff_DateScope_Property(t *testing.T) {
 // The probe of the defect: a lot and an account that got their shares after
 // the spin-off date keep their cost and get no shares of the new security.
 func TestSpinOff_LeavesSharesBoughtAfterItsDate(t *testing.T) {
+	t.Parallel()
 	e := newDSEnv(t)
 	e.apply(t, dsOp{acct: 0, date: day(time.January, 2), buy: true, shares: 10, price: 100})
 	e.apply(t, dsOp{acct: 0, date: day(time.June, 2), buy: true, shares: 10, price: 200})
@@ -416,6 +418,7 @@ func (e mergerEnv) merge() error {
 // refused and writes nothing. A row on its date comes before it, and a row
 // that moves no shares (a dividend) does not refuse it.
 func TestMerger_DateScope(t *testing.T) {
+	t.Parallel()
 	refusedBy := []struct {
 		name string
 		row  func(t *testing.T, e mergerEnv)
@@ -481,6 +484,7 @@ func TestMerger_DateScope(t *testing.T) {
 // average-cost position to zero shares, and a spin-off into itself added its
 // shares to the parent. One whose target is not on file is refused too.
 func TestCorporateAction_SameOrMissingSecurity_Refused(t *testing.T) {
+	t.Parallel()
 	actions := map[string]func(e mergerEnv, target types.ID) error{
 		"merger": func(e mergerEnv, target types.ID) error {
 			_, err := e.env.caSvc.Merger(e.parent, target, dsDate, MergerParams{ExchangeRatio: paramDec("2")})
@@ -519,6 +523,7 @@ func TestCorporateAction_SameOrMissingSecurity_Refused(t *testing.T) {
 // give the action the units, the cost or the shares that the later action
 // changed.
 func TestCorporateAction_BeforeLaterAction_Refused(t *testing.T) {
+	t.Parallel()
 	merge := func(e mergerEnv) error { return e.merge() }
 	spin := func(e mergerEnv) error { return e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}) }
 	split := func(sec func(e mergerEnv) types.ID, date types.Date) func(t *testing.T, e mergerEnv) {
@@ -569,6 +574,7 @@ func TestCorporateAction_BeforeLaterAction_Refused(t *testing.T) {
 // accepted before HIGH-50. An account that tracks lots gets new lots, so it is
 // not refused.
 func TestCorporateAction_TargetRemovalAfter(t *testing.T) {
+	t.Parallel()
 	actions := map[string]func(e mergerEnv) error{
 		"merger":   func(e mergerEnv) error { return e.merge() },
 		"spin-off": func(e mergerEnv) error { return e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}) },
@@ -620,6 +626,7 @@ func TestCorporateAction_TargetRemovalAfter(t *testing.T) {
 // either order, and an account that tracks lots sells the fraction from the
 // lots the spin-off opens, so both are accepted.
 func TestSpinOff_FractionFromAPositionWithALaterRow(t *testing.T) {
+	t.Parallel()
 	laterBuy := func(t *testing.T, e mergerEnv, acct int) {
 		t.Helper()
 		p := bm("100")
@@ -690,6 +697,7 @@ func TestSpinOff_FractionFromAPositionWithALaterRow(t *testing.T) {
 // (IsExchangeRowError), or to delete the cash-in-lieu sale, which leaves the
 // action without its sale.
 func TestCorporateAction_BlockedByARowOfALaterAction(t *testing.T) {
+	t.Parallel()
 	april := day(time.April, 1)
 	type later struct {
 		name   string
@@ -795,6 +803,7 @@ func TestCorporateAction_BlockedByARowOfALaterAction(t *testing.T) {
 // with the source of a trade. It used to write over the manual price, and the
 // reversal then deleted it.
 func TestSpinOff_KeepsPricesItDidNotWrite(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		source            price.Source
 		afterSpin, undone string
@@ -846,6 +855,7 @@ func TestSpinOff_KeepsPricesItDidNotWrite(t *testing.T) {
 // merger closed the lots of the account that tracks lots, and a closed lot is
 // not open on any date, as for the split itself (ListOpenOnBySecurity).
 func TestSharesBySecurityAsOf_AfterAMerger(t *testing.T) {
+	t.Parallel()
 	e := newMergerEnv(t)
 	if err := e.merge(); err != nil {
 		t.Fatalf("Merger() error = %v", err)

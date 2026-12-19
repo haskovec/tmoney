@@ -12,6 +12,7 @@ import (
 // has a recorded split (so position heal skips it and the scale survives), which
 // is the scenario these tests set up: a global split, then a late-entered lot.
 func TestCorporateActionService_SplitLot(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -68,6 +69,7 @@ func TestCorporateActionService_SplitLot(t *testing.T) {
 // SplitLot refuses a lot that has already been sold against, since scaling it
 // without scaling the dependent junction records would corrupt realized gain.
 func TestCorporateActionService_SplitLot_RefusesConsumedLot(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -105,6 +107,7 @@ func TestCorporateActionService_SplitLot_RefusesConsumedLot(t *testing.T) {
 // SplitLot refuses when the security has no recorded split, because a per-lot
 // scale would be reverted by the next position heal (ledger replay).
 func TestCorporateActionService_SplitLot_RefusesWithoutSplitAction(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -131,6 +134,7 @@ func TestCorporateActionService_SplitLot_RefusesWithoutSplitAction(t *testing.T)
 // CatchUpSplitsForLot brings a back-dated buy's raw lot into line with splits
 // that already ran — the engine behind `buy --catch-up-splits`.
 func TestCorporateActionService_CatchUpSplitsForLot(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -195,6 +199,7 @@ func TestCorporateActionService_CatchUpSplitsForLot(t *testing.T) {
 // A buy dated on or after the split must NOT be caught up (it's already in
 // post-split terms).
 func TestCorporateActionService_CatchUpSplitsForLot_SkipsPostSplitLot(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")

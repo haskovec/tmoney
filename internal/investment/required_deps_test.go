@@ -15,6 +15,7 @@ import (
 // holding at its cost basis, and one with no corporateActionRepo left the
 // splits out of the performance figures.
 func TestNewServices_RequireEachDependency(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 	names := []string{
 		"repo", "accountRepo", "positionRepo", "lotRepo", "transactionLotRepo",

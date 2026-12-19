@@ -33,6 +33,7 @@ func assertInvClosed(t *testing.T, err error) {
 }
 
 func TestInvestmentService_CashOps_RejectedOnClosedAccount(t *testing.T) {
+	t.Parallel()
 	svc, accountRepo := createTestService(t)
 	acct := createInvAccount(t, accountRepo, "Brokerage")
 	closeInvAccount(t, accountRepo, acct)
@@ -57,6 +58,7 @@ func TestInvestmentService_CashOps_RejectedOnClosedAccount(t *testing.T) {
 }
 
 func TestInvestmentService_SecurityOps_RejectedOnClosedAccount(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VNQ")
@@ -81,6 +83,7 @@ func TestInvestmentService_SecurityOps_RejectedOnClosedAccount(t *testing.T) {
 }
 
 func TestInvestmentService_DeleteAndClearedToggle_RejectedOnClosedAccount(t *testing.T) {
+	t.Parallel()
 	svc, accountRepo := createTestService(t)
 	acct := createInvAccount(t, accountRepo, "Brokerage")
 
@@ -108,6 +111,7 @@ func TestInvestmentService_DeleteAndClearedToggle_RejectedOnClosedAccount(t *tes
 // transfer when re-targeting it: a share-only account has a zero cash balance
 // and can therefore be closed while still holding transferred-in shares.
 func TestInvestmentService_UpdateTransferShares_RejectsClosedOldDestination(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Source")
 	dstB := createInvAccount(t, env.accountRepo, "DestB")
@@ -147,6 +151,7 @@ func TestInvestmentService_UpdateTransferShares_RejectsClosedOldDestination(t *t
 // register/portfolio views and net-worth --include-closed depend on it). The
 // freeze gate must NOT live in getInvestmentAccount.
 func TestInvestmentService_ReadsAllowedOnClosedAccount(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	if _, err := env.svc.Deposit(acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("100.00"), ""); err != nil {
@@ -167,6 +172,7 @@ func TestInvestmentService_ReadsAllowedOnClosedAccount(t *testing.T) {
 // closed account returned no holdings: a closed brokerage holding shares was
 // valued at its cash alone, with no error and no estimate mark.
 func TestGetAccountValuation_ClosedAccountKeepsHoldings(t *testing.T) {
+	t.Parallel()
 	for _, trackLots := range []bool{false, true} {
 		t.Run(map[bool]string{false: "positions", true: "lots"}[trackLots], func(t *testing.T) {
 			env := createFullTestService(t)

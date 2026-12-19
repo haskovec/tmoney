@@ -46,6 +46,7 @@ func (env *testCAServiceEnv) securityService() *security.Service {
 }
 
 func TestLotAccount_NothingLeftWhenTheSharesAreGone(t *testing.T) {
+	t.Parallel()
 	d, later := day(time.March, 1), day(time.March, 4)
 	ten := bq("10")
 	for _, tc := range []struct {
@@ -127,6 +128,7 @@ func TestLotAccount_NothingLeftWhenTheSharesAreGone(t *testing.T) {
 // With every row deleted, a lot-tracked account is empty, so its security and
 // the account itself can be deleted.
 func TestLotAccount_DeleteWhenItsRowsAreGone(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 	sec := createSec(t, env.secRepo, "ACME").ID
@@ -146,6 +148,7 @@ func TestLotAccount_DeleteWhenItsRowsAreGone(t *testing.T) {
 // The switch to lots removes the positions, and the switch back writes them
 // again from the ledger.
 func TestLotAccount_SwitchMovesThePositions(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 	sec := createSec(t, env.secRepo, "ACME").ID
@@ -177,6 +180,7 @@ func TestLotAccount_SwitchMovesThePositions(t *testing.T) {
 // A lot that a split rounds to 0 shares refuses the split, and nothing is
 // written (LOW-10). The rebuild of the position refused it before.
 func TestSplit_LotThatRoundsToZeroShares(t *testing.T) {
+	t.Parallel()
 	d := day(time.March, 1)
 	env, acct, sec := basisEnv(t)
 	tiny := enterBuy(t, env, acct, sec, d, "0.00000004", "1000000")
@@ -209,6 +213,7 @@ func TestSplit_LotThatRoundsToZeroShares(t *testing.T) {
 // The reversal of a spin-off gives the lots their cost back, and writes no
 // position.
 func TestLotAccount_ReverseSpinOff(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	buy := enterBuy(t, env, acct, sec, day(time.March, 1), "10", "100")
 	healAll(t, env)
@@ -230,6 +235,7 @@ func TestLotAccount_ReverseSpinOff(t *testing.T) {
 // position, and the share queries, the hide check and the portfolio view agree
 // on who holds what.
 func TestLotAccountPositions_Property(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	cases := uint64(14)
 	if testing.Short() {
@@ -410,6 +416,7 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 // later row opened. Nothing checked it: the row was written, and the replay for
 // the copied position then refused every later write of the holding.
 func TestLotRemoval_BeforeTheLotWasOpened(t *testing.T) {
+	t.Parallel()
 	bought, moved := day(time.March, 1), day(time.June, 3)
 	p, five := bm("110"), bq("5")
 	removals := map[string]func(env *testCAServiceEnv, from, to, sec types.ID, date types.Date, lot types.ID) error{
@@ -478,6 +485,7 @@ func TestLotRemoval_BeforeTheLotWasOpened(t *testing.T) {
 // A fee liquidation with no allocation takes the oldest lots that were open on
 // its date. The lot with the oldest purchase date can have come in later.
 func TestFeeLiquidation_AutoAllocatesLotsOpenOnTheDate(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	other := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 	old := enterBuy(t, env, other, sec, day(time.January, 5), "10", "80")
@@ -526,6 +534,7 @@ func TestFeeLiquidation_AutoAllocatesLotsOpenOnTheDate(t *testing.T) {
 // The rebuild is the repair tool, so it also removes a position that it finds
 // on an account that tracks lots. The other accounts keep theirs.
 func TestRebuildPositions_RemovesThePositionOfALotAccount(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	plain := createInvAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 	for _, id := range []types.ID{acct, plain} {
@@ -551,6 +560,7 @@ func TestRebuildPositions_RemovesThePositionOfALotAccount(t *testing.T) {
 // spin-off that was dated before the parent's buy is earlier (HIGH-17), and an
 // old version could leave a lot with no row.
 func TestLotRemoval_OneRuleForTheDate(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	bought := day(time.March, 5)
 	for _, tc := range []struct {
@@ -597,6 +607,7 @@ func TestLotRemoval_OneRuleForTheDate(t *testing.T) {
 // The catch-up gives a lot all of its splits or none. The second split here
 // rounds the lot to 0 shares, and the lot kept the first one.
 func TestCatchUpSplits_AllOrNone(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	runSplit(t, env, sec, day(time.June, 3), 1, 2)
 	runSplit(t, env, sec, day(time.September, 2), 1, 10)
@@ -611,6 +622,7 @@ func TestCatchUpSplits_AllOrNone(t *testing.T) {
 // The rebuild of an account that tracks lots repairs the lots of a security
 // with no corporate action, and reports the others as skipped, once each.
 func TestRebuildPositions_LotAccountCountsWhatItSkips(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	clean := createSec(t, env.secRepo, "UMBR").ID
 	damaged := make(map[types.ID]*Lot)
@@ -642,6 +654,7 @@ func TestRebuildPositions_LotAccountCountsWhatItSkips(t *testing.T) {
 // A write first repairs the lots of its security from the junction records, as
 // it repairs the position of an account that does not track lots.
 func TestSell_AutoHealsDesyncedLot(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, day(time.March, 1), bq("10"), bm("100"))
 	basisSell(t, env, acct, sec, day(time.March, 4), lot.ID, bq("4"), bm("110"))
