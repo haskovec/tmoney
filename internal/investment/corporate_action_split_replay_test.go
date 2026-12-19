@@ -149,6 +149,7 @@ func (f splitFixture) snapshot(t *testing.T) string {
 }
 
 func TestSplit_NonLot_SecondSplitScalesTheSharesOfTheFirst(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "TWO")
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
@@ -158,6 +159,7 @@ func TestSplit_NonLot_SecondSplitScalesTheSharesOfTheFirst(t *testing.T) {
 }
 
 func TestSplit_NonLot_BackDatedBeforeASell(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "BDS")
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
@@ -168,6 +170,7 @@ func TestSplit_NonLot_BackDatedBeforeASell(t *testing.T) {
 }
 
 func TestSplit_NonLot_BackDatedReverseSplitShortOfShares_Refused(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "REV")
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "100", "100")
@@ -188,6 +191,7 @@ func TestSplit_NonLot_BackDatedReverseSplitShortOfShares_Refused(t *testing.T) {
 }
 
 func TestSplit_NonLot_BackDatedBeforeAShareTransfer_MovesTheBasis(t *testing.T) {
+	t.Parallel()
 	for _, lots := range []bool{false, true} {
 		t.Run(fmt.Sprintf("destination tracks lots=%t", lots), func(t *testing.T) {
 			f := newSplitFixture(t, "BST")
@@ -231,6 +235,7 @@ func TestSplit_NonLot_BackDatedBeforeAShareTransfer_MovesTheBasis(t *testing.T) 
 }
 
 func TestDeleteAction_LaterOfTwoSplits_NonLot(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "DEL")
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
@@ -244,6 +249,7 @@ func TestDeleteAction_LaterOfTwoSplits_NonLot(t *testing.T) {
 }
 
 func TestSplit_LotSaleAfterTheSplitDate_Refused(t *testing.T) {
+	t.Parallel()
 	for _, sold := range []string{"5", "10"} {
 		t.Run("sold "+sold, func(t *testing.T) {
 			f := newSplitFixture(t, "LOT")
@@ -270,6 +276,7 @@ func TestSplit_LotSaleAfterTheSplitDate_Refused(t *testing.T) {
 // A sale on the split date is before the split, so the split scales what the
 // lot has left and the shares the sale took.
 func TestSplit_LotSaleOnTheSplitDate_Scaled(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "LSD")
 	a := f.account(t, "Lots", true)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
@@ -287,6 +294,7 @@ func TestSplit_LotSaleOnTheSplitDate_Scaled(t *testing.T) {
 // A lot that a row dated after the split opened is in the units after it:
 // here the lot of a spin-off, which has the purchase date of its parent lot.
 func TestSplit_SkipsALotOpenedAfterTheSplitDate(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "PAR")
 	child := createSec(t, f.env.secRepo, "KID").ID
 	a := f.account(t, "Lots", true)
@@ -313,6 +321,7 @@ func TestSplit_SkipsALotOpenedAfterTheSplitDate(t *testing.T) {
 // tmoney still refuses it for a position that no replay rebuilds
 // (TestSplit_PositionThatDisagreesWithASpinOff).
 func TestSplit_NonLot_SecurityWithASpinOff(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "SPN")
 	child := createSec(t, f.env.secRepo, "SPC").ID
 	a := f.account(t, "Brokerage", false)
@@ -334,6 +343,7 @@ func TestSplit_NonLot_SecurityWithASpinOff(t *testing.T) {
 }
 
 func TestSharesBySecurityAsOf_CountsTheRecordedSplits(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "ASO")
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
@@ -368,6 +378,7 @@ func TestSharesBySecurityAsOf_CountsTheRecordedSplits(t *testing.T) {
 //   - a split is refused, and writes nothing, exactly when the model has a row
 //     that removes more shares than the account holds.
 func TestSplit_AverageCost_Property(t *testing.T) {
+	t.Parallel()
 	cases := uint64(10)
 	if testing.Short() {
 		cases = 4
@@ -643,6 +654,7 @@ func (m *splitModel) checkOpenedLots(what string, rows []*Transaction, splits []
 // refused such a transfer, because the stored position was in the units of
 // today. A transfer after the split is accepted, and its lot gets no split.
 func TestTransferShares_ToLots_SourceWithASpinOff(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "NRS")
 	child := createSec(t, f.env.secRepo, "NRC").ID
 	src := f.account(t, "Average", false)
@@ -684,6 +696,7 @@ func TestTransferShares_ToLots_SourceWithASpinOff(t *testing.T) {
 // refuses the split. An account that held none on the date does not (review
 // of PR #197).
 func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "SSO")
 	child := createSec(t, f.env.secRepo, "SSC").ID
 	holder := f.account(t, "Holder", false)
@@ -715,6 +728,7 @@ func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T
 // The preview lists an account that sold all its shares after the split date:
 // the split gives it shares again, as the replay does.
 func TestSharesBySecurityAsOf_AccountSoldOutAfterTheDate(t *testing.T) {
+	t.Parallel()
 	f := newSplitFixture(t, "PSO")
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")

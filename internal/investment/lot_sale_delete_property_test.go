@@ -97,6 +97,7 @@ func (r *ledgerRun) apply(t *testing.T, env *testCAServiceEnv, acct, dest types.
 // the 8 places the columns keep, so the two can compare exactly. A failure
 // names its seed; run it again with -run 'TestLotSaleDelete_Property/seed=N$'.
 func TestLotSaleDelete_Property(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Property Brokerage").ID
 	dest := createLotTrackingAccount(t, env.accountRepo, "Property IRA").ID

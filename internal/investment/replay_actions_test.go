@@ -108,6 +108,7 @@ func newReplayCase(t *testing.T, c replayCase) (mergerEnv, types.ID) {
 // The probes of HIGH-51, and rows of one date entered with the sale first:
 // each gives the average of the ledger order, whatever the order of entry.
 func TestRowBeforeLaterRow_AfterAction_AverageCost(t *testing.T) {
+	t.Parallel()
 	april, june := day(time.April, 1), day(time.June, 1)
 	for _, c := range replayCases {
 		n := func(k int) string { return fmt.Sprint(c.shares + k) }
@@ -137,6 +138,7 @@ func TestRowBeforeLaterRow_AfterAction_AverageCost(t *testing.T) {
 // shares: the delete of the April sale gave the shares back at the average
 // after the June buy.
 func TestDeleteOrEditRowBeforeLaterRow_AfterAction_AverageCost(t *testing.T) {
+	t.Parallel()
 	april, june := day(time.April, 1), day(time.June, 1)
 	for _, c := range replayCases {
 		n := func(k int) string { return fmt.Sprint(c.shares + k) }
@@ -165,6 +167,7 @@ func TestDeleteOrEditRowBeforeLaterRow_AfterAction_AverageCost(t *testing.T) {
 // The heal rebuilds such a position from the ledger: a stored position that
 // is not the replay of its rows is put right on open, and none is skipped.
 func TestRebuildPositions_ReplaysAPositionWithAMergerOrSpinOff(t *testing.T) {
+	t.Parallel()
 	for _, c := range replayCases {
 		t.Run(c.name, func(t *testing.T) {
 			e, sec := newReplayCase(t, c)
@@ -194,6 +197,7 @@ func TestRebuildPositions_ReplaysAPositionWithAMergerOrSpinOff(t *testing.T) {
 // because the steps added it after them: 2 shares sold on February 1 left 24
 // @ $47.6923, not 24 @ $48.3333. A buy before the action is placed there too.
 func TestTargetRowBeforeAction_Replayed(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		action   func(e mergerEnv) error
@@ -233,6 +237,7 @@ func TestTargetRowBeforeAction_Replayed(t *testing.T) {
 // security, or of its target, for the shares held with the row. A row after
 // it can.
 func TestReplayedRowBeforeAction_Refused(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		action func(e mergerEnv) error
@@ -315,6 +320,7 @@ func backdate(t *testing.T, e mergerEnv, row *Transaction) {
 // date, is another; and so is a row dated after the action that was there
 // when it ran (before HIGH-17).
 func TestRebuildPositions_KeepsAPositionThatDisagreesWithTheAction(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		acct  int
@@ -394,6 +400,7 @@ func (op replayOp) write(e mergerEnv) (*Transaction, error) {
 // again after the others. The twin then deletes one row, and so does the
 // ledger.
 func TestReplayedPosition_EntryOrder_Property(t *testing.T) {
+	t.Parallel()
 	accepted := 0
 	for seed := uint64(1); accepted < 25 && seed < 200; seed++ {
 		r := rand.New(rand.NewPCG(seed, 0x484947483531))
@@ -525,6 +532,7 @@ func comparePositions(t *testing.T, e, twin mergerEnv, what string) {
 // held on the date scale, at the same cost, and a split dated before a later
 // row that removed shares is refused, also when that row sold every share.
 func TestSplit_PositionThatDisagreesWithASpinOff(t *testing.T) {
+	t.Parallel()
 	e := newMergerEnv(t)
 	if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}); err != nil {
 		t.Fatal(err)
@@ -544,6 +552,7 @@ func TestSplit_PositionThatDisagreesWithASpinOff(t *testing.T) {
 // refuse a row dated on or before a split of the security
 // (refuseStepBeforeAction). A row after it is undone in steps.
 func TestReverse_PositionThatDisagreesWithASpinOff(t *testing.T) {
+	t.Parallel()
 	e := newMergerEnv(t)
 	if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}); err != nil {
 		t.Fatal(err)
@@ -569,6 +578,7 @@ func TestReverse_PositionThatDisagreesWithASpinOff(t *testing.T) {
 // at $10. The steps gave 4 @ 10.0001 (2 × 10.0001 + 20, over 4), the replay
 // 4 @ 10.0000 (20.0001 + 20, over 4).
 func TestActionReplaysThePositionsItChanges(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		action func(e mergerEnv) error
@@ -601,6 +611,7 @@ func TestActionReplaysThePositionsItChanges(t *testing.T) {
 // Its steps divide the stored cost by the parent's part: a spin-off that
 // keeps 10% of $1.2345 stores $0.1235, and $0.1235 / 10% is $1.2350.
 func TestReverseSpinOff_ReplaysTheParent(t *testing.T) {
+	t.Parallel()
 	e := newDSEnv(t)
 	m := mergerEnv{dsEnv: e, target: e.child}
 	replayBuy(t, m, 2, e.parent, day(time.January, 10), "10", "1.2345")
@@ -621,6 +632,7 @@ func TestReverseSpinOff_ReplaysTheParent(t *testing.T) {
 // average is $10.00005, stored as $10.0001, and a spin-off that keeps 50%
 // gives $5.0001. Half of the unrounded average would be $5.0000.
 func TestSpinOffReplay_RoundsTheParentAsTheSpinOff(t *testing.T) {
+	t.Parallel()
 	e := newMergerEnv(t)
 	replayBuy(t, e, 3, e.parent, day(time.January, 15), "1", "10.0001")
 	replayBuy(t, e, 3, e.parent, day(time.January, 16), "1", "10")

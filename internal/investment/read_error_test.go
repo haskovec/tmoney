@@ -97,6 +97,7 @@ func readHoldingPricing(env *testServiceEnv, acctID, _ types.ID, asOf types.Date
 }
 
 func TestValuation_PriceReadErrorIsReturned(t *testing.T) {
+	t.Parallel()
 	for _, path := range valuationReadPaths {
 		t.Run(path.name, func(t *testing.T) {
 			env := createFullTestService(t)
@@ -118,6 +119,7 @@ func TestValuation_PriceReadErrorIsReturned(t *testing.T) {
 }
 
 func TestValuation_NoPriceIsNotAnError(t *testing.T) {
+	t.Parallel()
 	for _, path := range valuationReadPaths {
 		t.Run(path.name, func(t *testing.T) {
 			env := createFullTestService(t)
@@ -150,6 +152,7 @@ func TestValuation_NoPriceIsNotAnError(t *testing.T) {
 // gives to get the share ratio, so a failed read must stop it, not count the
 // account as holding nothing.
 func TestService_SharesBySecurityAsOf_ReadErrorIsReturned(t *testing.T) {
+	t.Parallel()
 	for _, repo := range []string{"rows", "corporate actions"} {
 		t.Run(repo, func(t *testing.T) {
 			env := createFullTestService(t)
@@ -173,6 +176,7 @@ func TestService_SharesBySecurityAsOf_ReadErrorIsReturned(t *testing.T) {
 }
 
 func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
+	t.Parallel()
 	date := types.NewDate(2024, time.March, 20)
 	two := types.MustNewQuantity("2")
 	px := types.MustNewMoney("120")
@@ -235,6 +239,7 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 }
 
 func TestService_MissingLotIsLotNotFound(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src, secID := seedHolding(t, env, true)
 	two := types.MustNewQuantity("2")

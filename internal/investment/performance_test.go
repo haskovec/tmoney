@@ -59,6 +59,7 @@ func requirePct(t *testing.T, name string, got *float64, want, tol float64) {
 // A single deposit invested at once and held one year: IRR, cumulative TWR
 // and annualized TWR all equal the price change.
 func TestPerformance_SingleDepositOneYear(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "FXAIX")
@@ -82,6 +83,7 @@ func TestPerformance_SingleDepositOneYear(t *testing.T) {
 // Buying shares with cash already in the account is not an external flow,
 // so neither IRR nor TWR moves — the very case TotalReturnPct gets wrong.
 func TestPerformance_BuyFromCashDoesNotChangeReturns(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "401k")
 	sec := createSec(t, env.secRepo, "FXAIX")
@@ -118,6 +120,7 @@ func TestPerformance_BuyFromCashDoesNotChangeReturns(t *testing.T) {
 // A second deposit right before a fall: TWR ignores the timing and shows the
 // holdings' own (flat) round trip, IRR shows the investor's loss.
 func TestPerformance_TimingSeparatesIRRFromTWR(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -145,6 +148,7 @@ func TestPerformance_TimingSeparatesIRRFromTWR(t *testing.T) {
 // A withdrawal is a positive flow to the investor and lowers the value the
 // next sub-period starts from, without counting as a loss.
 func TestPerformance_WithdrawalIsNotALoss(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -173,6 +177,7 @@ func TestPerformance_WithdrawalIsNotALoss(t *testing.T) {
 // No external flow at all (shares bought on margin from a zero cash balance)
 // leaves both figures undefined rather than fabricated.
 func TestPerformance_NoFlowsIsNil(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -193,6 +198,7 @@ func TestPerformance_NoFlowsIsNil(t *testing.T) {
 }
 
 func TestSolveXIRR(t *testing.T) {
+	t.Parallel()
 	d0 := types.NewDate(2024, time.January, 1)
 	t.Run("ten percent over exactly a year basis", func(t *testing.T) {
 		// 365.25 days is not a calendar date; use 365 days and expect
@@ -247,6 +253,7 @@ func newCASvc(env *testServiceEnv) *CorporateActionService {
 // units. A checkpoint before the split must still value pre-split shares at
 // the pre-split price, or the chain starts from half the true value.
 func TestPerformance_SplitDoesNotDistortTWR(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		num   int
@@ -287,6 +294,7 @@ func TestPerformance_SplitDoesNotDistortTWR(t *testing.T) {
 // Merger cash consideration is posted as a deposit but is proceeds of the
 // holding: it must count as return, not as a contribution.
 func TestPerformance_MergerCashIsReturnNotContribution(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	src := createSec(t, env.secRepo, "OLD")
@@ -319,6 +327,7 @@ func TestPerformance_MergerCashIsReturnNotContribution(t *testing.T) {
 // no parent price on file the cost-basis fallback must reflect that cut, or
 // the spun-off slice is counted twice (parent at full cost + child).
 func TestPerformance_SpinOffParentBasisCutMatchesLiveValue(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	parent := createSec(t, env.secRepo, "PARENT")
@@ -354,6 +363,7 @@ func TestPerformance_SpinOffParentBasisCutMatchesLiveValue(t *testing.T) {
 // carried at cost, and a buy after the spin-off that got the cut too showed
 // as a loss: TWR −10 % and IRR −8.4 % for an account worth what was put in.
 func TestPerformance_BuyAfterSpinOffKeepsItsCost(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	parent := createSec(t, env.secRepo, "PARENT")
@@ -392,6 +402,7 @@ func TestPerformance_BuyAfterSpinOffKeepsItsCost(t *testing.T) {
 // first flow, the TWR a year of sub-periods that start with money in the
 // account. Both used the span from the first ledger row.
 func TestPerformance_AnnualFiguresNeedAYear(t *testing.T) {
+	t.Parallel()
 	t.Run("first flow four days before asOf", func(t *testing.T) {
 		// A buy with no deposit opens the ledger two years before the
 		// first flow. The IRR of 4 days raised to a year was +Inf.
@@ -491,6 +502,7 @@ func TestPerformance_AnnualFiguresNeedAYear(t *testing.T) {
 // last flow compounded the rate. A closing 0 with no money out is a total
 // loss and stays.
 func TestPerformance_EmptiedAccountEndsTheIRR(t *testing.T) {
+	t.Parallel()
 	// roundTrip deposits 1000 on start, buys 10 shares with it, sells them
 	// for proceeds on end and withdraws the proceeds.
 	roundTrip := func(t *testing.T, start, end types.Date, proceeds string, asOf types.Date) *AccountValuation {
@@ -556,6 +568,7 @@ func TestPerformance_EmptiedAccountEndsTheIRR(t *testing.T) {
 // e^(−x·t) overflowed for two flows of opposite sign, and their sum, NaN,
 // gave no IRR.
 func TestPerformance_LargeOneDayLossHasAnIRR(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -579,6 +592,7 @@ func TestPerformance_LargeOneDayLossHasAnIRR(t *testing.T) {
 // Short spans and total losses: the holding-period IRR is defined and
 // sensible where an annual-only solver would report nothing or nonsense.
 func TestPerformance_ShortSpanAndTotalLossIRR(t *testing.T) {
+	t.Parallel()
 	d0 := types.NewDate(2024, time.January, 1)
 	t.Run("one-day ten percent gain", func(t *testing.T) {
 		env := createFullTestService(t)
@@ -632,6 +646,7 @@ func TestPerformance_ShortSpanAndTotalLossIRR(t *testing.T) {
 }
 
 func TestSolveXIRR_LogSpace(t *testing.T) {
+	t.Parallel()
 	d0 := types.NewDate(2024, time.January, 1)
 	holding := func(x float64, days float64) float64 { return math.Exp(x*days/daysPerYear) - 1 }
 	t.Run("one-day ten percent gain has a root", func(t *testing.T) {

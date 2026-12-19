@@ -27,6 +27,7 @@ func assertNoPrice(t *testing.T, env *testServiceEnv, securityID types.ID, date 
 // for a trade at $0.00001 per share failed. That aborted the trade's
 // transaction, and the trade returned with no error but was not saved.
 func TestTrade_PriceBelowStoredPrecision(t *testing.T) {
+	t.Parallel()
 	for _, trackLots := range []bool{false, true} {
 		name := "average cost"
 		if trackLots {
@@ -105,6 +106,7 @@ func TestTrade_PriceBelowStoredPrecision(t *testing.T) {
 // is a deliberate zero cost. Its auto price would fail CHECK (price > 0), so
 // it is skipped, and the buy is saved.
 func TestBuy_ZeroPriceIsSaved(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage Lots")
 	sec := createSec(t, env.secRepo, "GIFT")
@@ -129,6 +131,7 @@ func TestBuy_ZeroPriceIsSaved(t *testing.T) {
 // auto price to a surviving same-day trade. A survivor at a price that rounds
 // to $0 cannot be stored, so the price is removed and the delete succeeds.
 func TestDeleteBuy_SurvivingPriceBelowStoredPrecision(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "PNNY")

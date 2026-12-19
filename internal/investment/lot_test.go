@@ -9,6 +9,7 @@ import (
 // SM-042: Lot model and validation tests
 
 func TestNewLot(t *testing.T) {
+	t.Parallel()
 	accountID := types.NewID()
 	securityID := types.NewID()
 	shares := types.MustNewQuantity("100")
@@ -36,6 +37,7 @@ func TestNewLot(t *testing.T) {
 }
 
 func TestLotCostBasis(t *testing.T) {
+	t.Parallel()
 	lot := NewLot(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"), types.NewDate(2024, 1, 1), types.NewID())
 	result := lot.CostBasis()
 	expected := types.MustNewMoney("5000.00")
@@ -45,6 +47,7 @@ func TestLotCostBasis(t *testing.T) {
 }
 
 func TestLotReduce(t *testing.T) {
+	t.Parallel()
 	t.Run("reduce partial shares", func(t *testing.T) {
 		lot := NewLot(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"), types.NewDate(2024, 1, 1), types.NewID())
 
@@ -94,6 +97,7 @@ func TestLotReduce(t *testing.T) {
 }
 
 func TestLotValidation(t *testing.T) {
+	t.Parallel()
 	validLot := func() Lot {
 		return NewLot(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"), types.NewDate(2024, 1, 1), types.NewID())
 	}

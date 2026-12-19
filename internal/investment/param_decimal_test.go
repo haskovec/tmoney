@@ -8,6 +8,7 @@ import (
 )
 
 func TestParseParamDecimal(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{"0.10", " 1.1 ", "2", "0.9851"} {
 		if _, err := ParseParamDecimal(in); err != nil {
 			t.Errorf("ParseParamDecimal(%q) error = %v", in, err)
@@ -24,6 +25,7 @@ func TestParseParamDecimal(t *testing.T) {
 // numbers with the exact digits typed, the shape the old float64 fields wrote,
 // with a zero cash field left out.
 func TestMergerParams_StoredShape(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		params MergerParams
 		want   string
@@ -46,6 +48,7 @@ func TestMergerParams_StoredShape(t *testing.T) {
 // fields hold bare numbers; a quoted decimal string also loads. Both read
 // exactly, without a pass through float64.
 func TestParseMergerParams_ReadsOldAndNewRows(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, raw, ratio, cash string
 	}{
@@ -76,6 +79,7 @@ func TestParseMergerParams_ReadsOldAndNewRows(t *testing.T) {
 // shares become exactly 110 target shares and exactly $10.00 of cash, on the
 // lot path and the position path.
 func TestCorporateActionService_Merger_ExactDecimals(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		account func(*testing.T, *testCAServiceEnv) types.ID

@@ -104,6 +104,7 @@ func bm(s string) types.Money    { return types.MustNewMoney(s) }
 // A sale before a 2:1 split keeps its gain against the pre-split cost: (150 −
 // 100) × 4, not (150 − 50) × 4. A sale after it uses the post-split cost.
 func TestRealizedGainLotTracked_SplitAfterSell(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	before := basisSell(t, env, acct, sec, types.NewDate(2024, time.February, 1), lot.ID, bq("4"), bm("150"))
@@ -132,6 +133,7 @@ func TestRealizedGainLotTracked_SplitAfterSell(t *testing.T) {
 // A sale before a spin-off keeps its gain against the cost before the
 // spin-off moved 20% of it to the child: (70 − 60) × 3, not (70 − 48) × 3.
 func TestRealizedGainLotTracked_SpinOffAfterSell(t *testing.T) {
+	t.Parallel()
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMC").ID
 	lot := basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("60"))
@@ -151,6 +153,7 @@ func TestRealizedGainLotTracked_SpinOffAfterSell(t *testing.T) {
 // Deleting a sale made before a split gives the lot back the 4 shares it took
 // as 8 post-split shares, so the lot is whole again (20 of 20), not 16.
 func TestDeleteSell_BeforeSplit_RestoresPostSplitShares(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	sell := basisSell(t, env, acct, sec, types.NewDate(2024, time.February, 1), lot.ID, bq("4"), bm("150"))
@@ -169,6 +172,7 @@ func TestDeleteSell_BeforeSplit_RestoresPostSplitShares(t *testing.T) {
 // Reversing the split scales the junctions back, so a delete of the sale then
 // gives the pre-split lot its 4 shares.
 func TestDeleteAction_Split_UnscalesJunctions(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	sell := basisSell(t, env, acct, sec, types.NewDate(2024, time.February, 1), lot.ID, bq("4"), bm("150"))
@@ -194,6 +198,7 @@ func TestDeleteAction_Split_UnscalesJunctions(t *testing.T) {
 // for the 3 it sent, and removes the destination lot, which the split scaled
 // to 6 shares.
 func TestDeleteTransferShares_BeforeSplit_RestoresPostSplitShares(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
@@ -233,6 +238,7 @@ func assertLotSaleRefused(t *testing.T, what string, err error) {
 // liquidation or a share transfer dated on or before the split cannot take
 // shares from them. Nothing is written. A row dated after the split can.
 func TestLotSale_OnOrBeforeSplit_Refused(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
@@ -270,6 +276,7 @@ func TestLotSale_OnOrBeforeSplit_Refused(t *testing.T) {
 // After a spin-off has run, the lots keep only the parent's part of their
 // cost, so a sale dated before the spin-off cannot take shares from them.
 func TestLotSale_BeforeSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMC").ID
 	lot := basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("60"))
@@ -290,6 +297,7 @@ func TestLotSale_BeforeSpinOff_Refused(t *testing.T) {
 // guard, the reversal gave back 8 post-split shares and the re-created sale
 // took 4, at the post-split cost.
 func TestUpdateLotSale_BeforeSplit_RefusedAndUnchanged(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("20"), bm("100"))
@@ -363,6 +371,7 @@ type basisSale struct {
 // the 8 places the columns keep, so the model can compare exactly. A failure
 // names its seed; run it again with -run 'TestLotJunctionBasis_Property/seed=N$'.
 func TestLotJunctionBasis_Property(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Property Brokerage")
 	if _, err := env.invSvc.Deposit(acct.ID, types.NewDate(2020, time.January, 2), types.MustNewMoney("100000000.00"), ""); err != nil {

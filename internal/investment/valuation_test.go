@@ -14,6 +14,7 @@ import (
 // =============================================================================
 
 func TestService_GetAccountValuation(t *testing.T) {
+	t.Parallel()
 	t.Run("returns cash balance plus market value of holdings", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -276,6 +277,7 @@ func TestService_GetAccountValuation(t *testing.T) {
 // =============================================================================
 
 func TestService_GetHoldings(t *testing.T) {
+	t.Parallel()
 	t.Run("returns holdings for non-lot-tracking account", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -445,6 +447,7 @@ func TestService_GetHoldings(t *testing.T) {
 // =============================================================================
 
 func TestService_GetHoldingsViewMatchesManual(t *testing.T) {
+	t.Parallel()
 	t.Run("non-lot-tracking: view results match manual computation", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "ViewTest")
@@ -756,6 +759,7 @@ func TestService_GetHoldingsViewMatchesManual(t *testing.T) {
 // =============================================================================
 
 func TestService_GetLotDetail(t *testing.T) {
+	t.Parallel()
 	t.Run("returns lot details for lot-tracking account", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "LotBroker")

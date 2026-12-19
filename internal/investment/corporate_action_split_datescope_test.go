@@ -13,6 +13,7 @@ import (
 // split applied to an account that only ever held post-2008 shares).
 
 func TestCorporateActionService_Split_SkipsLotsPurchasedAfterSplitDate(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Northwind IRA")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -51,6 +52,7 @@ func TestCorporateActionService_Split_SkipsLotsPurchasedAfterSplitDate(t *testin
 }
 
 func TestCorporateActionService_Split_OnlyAdjustsLotsOnOrBeforeSplitDate(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -97,6 +99,7 @@ func TestCorporateActionService_Split_OnlyAdjustsLotsOnOrBeforeSplitDate(t *test
 }
 
 func TestCorporateActionService_Split_DateScoped_ReverseRoundTrips(t *testing.T) {
+	t.Parallel()
 	// Reversal is date-scoped symmetrically: it un-adjusts the same lots the
 	// split adjusted. (The downstream-transaction guard blocks reversing a split
 	// that has later activity, so this exercises the pre-split-only path.)
@@ -149,6 +152,7 @@ func TestCorporateActionService_Split_DateScoped_ReverseRoundTrips(t *testing.T)
 }
 
 func TestCorporateActionService_Split_NonLot_SkipsSharesAcquiredAfterSplit(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "401k") // non-lot
 	sec := createSec(t, env.secRepo, "VTI")
@@ -182,6 +186,7 @@ func TestCorporateActionService_Split_NonLot_SkipsSharesAcquiredAfterSplit(t *te
 // buy/reinvest edit guard (shares != original_shares) mis-fires on a freshly
 // split lot.
 func TestCorporateActionService_Split_ScalesOriginalShares_RoundTrips(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")

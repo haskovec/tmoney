@@ -24,6 +24,7 @@ func hasFieldError(errs types.ValidationErrors, field string) bool {
 // =============================================================================
 
 func TestSM178_ZeroPositionCleanup(t *testing.T) {
+	t.Parallel()
 	t.Run("position deleted after selling all shares (non-lot-tracking)", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -256,6 +257,7 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 // =============================================================================
 
 func TestSM179_MultiCurrencySecurities(t *testing.T) {
+	t.Parallel()
 	t.Run("same ticker different currencies creates distinct securities", func(t *testing.T) {
 		env := createFullTestService(t)
 
@@ -427,6 +429,7 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 // =============================================================================
 
 func TestSM180_PriceDateValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("price with future date is rejected", func(t *testing.T) {
 		futureDate := types.Today().AddYears(1)
 		secID := types.NewID()
@@ -559,6 +562,7 @@ func TestSM180_PriceDateValidation(t *testing.T) {
 // =============================================================================
 
 func TestSM181_CommissionEdgeCases(t *testing.T) {
+	t.Parallel()
 	t.Run("zero commission buy works", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "ZeroComm")

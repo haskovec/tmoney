@@ -23,6 +23,7 @@ import (
 // package moves to the v2 API. `omitzero` is the tag that means what v1 meant,
 // and it behaves identically under both.
 func TestCorporateActionParamsSurviveJSONV2(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		value any

@@ -18,6 +18,7 @@ import (
 // must produce a real investment.Transaction of type TransferCash in
 // the investment account — not a malformed regular row.
 func TestSplitCounterpart_PaycheckToIRA_CreatesInvestmentTransferCashRow(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 
 	// Wire repos.
@@ -117,6 +118,7 @@ func TestSplitCounterpart_PaycheckToIRA_CreatesInvestmentTransferCashRow(t *test
 // TestSplitCounterpart_DeleteParent_CascadesToInvestmentRow verifies the
 // delete cascade works end-to-end against the real investment.Service.
 func TestSplitCounterpart_DeleteParent_CascadesToInvestmentRow(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 
 	txnRepo := transaction.NewRepository(database)
@@ -173,6 +175,7 @@ func TestSplitCounterpart_DeleteParent_CascadesToInvestmentRow(t *testing.T) {
 // PostWithEdits, create the investment-side counterpart via the adapter
 // — not a malformed regular row.
 func TestSplitCounterpart_ScheduledPaycheckPosting_LandsInvestmentRow(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 
 	txnRepo := transaction.NewRepository(database)
@@ -257,6 +260,7 @@ func TestSplitCounterpart_ScheduledPaycheckPosting_LandsInvestmentRow(t *testing
 // investment domain rejected any future-dated transaction, so the whole post
 // was rolled back with "date cannot be in the future".
 func TestSplitCounterpart_FutureDatedPaycheckPosting_LandsInvestmentRows(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 
 	txnRepo := transaction.NewRepository(database)
@@ -355,6 +359,7 @@ func TestSplitCounterpart_FutureDatedPaycheckPosting_LandsInvestmentRows(t *test
 // service: voiding a paycheck-style parent removes the investment-side
 // TransferCash counterpart along with the parent's splits.
 func TestSplitCounterpart_VoidParent_CascadesToInvestmentRow(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 
 	txnRepo := transaction.NewRepository(database)
@@ -419,6 +424,7 @@ func TestSplitCounterpart_VoidParent_CascadesToInvestmentRow(t *testing.T) {
 // TotalAmount accordingly, with the sign flipped to the destination frame,
 // in place (the same row, not a new one).
 func TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow(t *testing.T) {
+	t.Parallel()
 	database := createTestDB(t)
 
 	txnRepo := transaction.NewRepository(database)

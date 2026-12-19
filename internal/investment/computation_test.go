@@ -15,6 +15,7 @@ import (
 // =============================================================================
 
 func TestComputePricePerShare(t *testing.T) {
+	t.Parallel()
 	t.Run("basic computation without commission", func(t *testing.T) {
 		// total=1850, shares=10 → price=185
 		total := types.MustNewMoney("1850")
@@ -90,6 +91,7 @@ func TestComputePricePerShare(t *testing.T) {
 // =============================================================================
 
 func TestComputeTotalAmount(t *testing.T) {
+	t.Parallel()
 	t.Run("basic computation without commission", func(t *testing.T) {
 		// shares=10, price=185 → total=1850
 		shares := types.MustNewQuantity("10")
@@ -152,6 +154,7 @@ func TestComputeTotalAmount(t *testing.T) {
 // =============================================================================
 
 func TestSmartCompute(t *testing.T) {
+	t.Parallel()
 	t.Run("shares+total auto-fills price_per_share", func(t *testing.T) {
 		shares := types.MustNewQuantity("10")
 		total := types.MustNewMoney("1850")
@@ -273,6 +276,7 @@ func TestSmartCompute(t *testing.T) {
 // =============================================================================
 
 func TestSmartCompute_SellSide(t *testing.T) {
+	t.Parallel()
 	shares := types.MustNewQuantity("10")
 	commission := types.MustNewMoney("10")
 	cases := []struct {
@@ -322,6 +326,7 @@ func TestSmartCompute_SellSide(t *testing.T) {
 // shares × price − commission, so the two differ by twice the commission; and
 // SmartCompute given that total gets the price back.
 func TestSmartCompute_Property(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(7, 0x736d617274))
 	for i := range 2000 {
 		shares := alpacadecimal.New(1+rng.Int64N(100_000_000), -int32(rng.IntN(5)))
@@ -382,6 +387,7 @@ func TestSmartCompute_Property(t *testing.T) {
 // commission that the trade cannot cover, on both sides. A total or price of
 // $0 stays valid: shares received at no cost, or sold for nothing.
 func TestSmartCompute_RefusesAmountsThatMoveCashTheWrongWay(t *testing.T) {
+	t.Parallel()
 	shares := types.MustNewQuantity("10")
 	cases := []struct {
 		name         string
@@ -433,6 +439,7 @@ func TestSmartCompute_RefusesAmountsThatMoveCashTheWrongWay(t *testing.T) {
 // commission. A valid trade's total and price are not negative, and the same
 // trade entered by its total gets the same answer as entered by its price.
 func TestSmartCompute_SignProperty(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(20, 0x7369676e))
 	signed := func(maxUnits int64, scale int32) alpacadecimal.Decimal {
 		switch rng.IntN(5) {

@@ -103,6 +103,7 @@ func assertRowRefused[E error](t *testing.T, e mergerEnv, what string, err error
 // of lots keeps the error of CRIT-08. A row dated after the spin-off is
 // accepted.
 func TestRowBeforeRecordedSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	cases := []rowCase{
 		{"a buy, lots", 0, buyRow},
 		{"a buy, average cost", 2, buyRow},
@@ -157,6 +158,7 @@ func TestRowBeforeRecordedSpinOff_Refused(t *testing.T) {
 // full cost and got no shares of the new security (a lot at $100 next to the
 // spin-off's lot at $80; an average-cost position of 20 @ $90).
 func TestBuyBeforeRecordedSpinOff_KeepsNothingWrong(t *testing.T) {
+	t.Parallel()
 	e := newMergerEnv(t)
 	if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
@@ -180,6 +182,7 @@ func TestBuyBeforeRecordedSpinOff_KeepsNothingWrong(t *testing.T) {
 // the security that the merger hid. A share transfer is refused with the same
 // error before it reads the lots and the position that the merger closed.
 func TestRowOfMergedSource_Refused(t *testing.T) {
+	t.Parallel()
 	cases := []rowCase{
 		{"a buy, lots", 0, buyRow},
 		{"a buy, average cost", 2, buyRow},
@@ -217,6 +220,7 @@ func TestRowOfMergedSource_Refused(t *testing.T) {
 // one in an account that tracks lots (its lot is caught up by `investment buy
 // --catch-up-splits`).
 func TestRowBeforeSplitOfUnreplayable_Refused(t *testing.T) {
+	t.Parallel()
 	split := func(t *testing.T, withSpinOff, legacy bool) mergerEnv {
 		t.Helper()
 		e := newMergerEnv(t)
@@ -288,6 +292,7 @@ func TestRowBeforeSplitOfUnreplayable_Refused(t *testing.T) {
 // gave no shares, an account that tracks lots, and a row after the date are
 // accepted.
 func TestTargetRowBeforeAction_Refused(t *testing.T) {
+	t.Parallel()
 	actions := map[string]func(e mergerEnv) error{
 		"merger":   func(e mergerEnv) error { return e.merge() },
 		"spin-off": func(e mergerEnv) error { return e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}) },
@@ -349,6 +354,7 @@ func TestTargetRowBeforeAction_Refused(t *testing.T) {
 // refused and leaves the row as it was: the edit writes its new row through
 // the same check.
 func TestEditToBeforeRecordedSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	for _, acct := range []int{0, 2} {
 		t.Run(dsAccounts[acct].name, func(t *testing.T) {
 			e := newMergerEnv(t)
@@ -379,6 +385,7 @@ func TestEditToBeforeRecordedSpinOff_Refused(t *testing.T) {
 // on April 1, is accepted, and an edit into a row of a merged source says
 // that the source has no shares after the merger.
 func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
+	t.Parallel()
 	april := day(time.April, 1)
 	p := bm("90")
 	// otherBuy is a buy of another security on April 1, in acct.
@@ -454,6 +461,7 @@ func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
 // are the random ledgers of TestSpinOff_DateScope_Property that a spin-off
 // recorded after all their rows accepts.
 func TestRowAfterRecordedSpinOff_Property(t *testing.T) {
+	t.Parallel()
 	params := []dsParams{
 		{SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, 1},
 		{SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 92.5}, 2},

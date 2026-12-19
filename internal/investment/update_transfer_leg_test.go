@@ -12,6 +12,7 @@ import (
 // that would leave the other leg without its pair, so every single-row Update*
 // must refuse a leg before it deletes anything.
 func TestUpdate_RefusesCashTransferLeg(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	checking := createCheckAccount(t, env.accountRepo, "Checking")
@@ -66,6 +67,7 @@ func TestUpdate_RefusesCashTransferLeg(t *testing.T) {
 }
 
 func TestUpdate_RefusesShareTransferLeg(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Brokerage")
 	dst := createInvAccount(t, env.accountRepo, "IRA")

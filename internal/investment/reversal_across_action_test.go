@@ -120,6 +120,7 @@ func day(month time.Month, d int) types.Date { return types.NewDate(2024, month,
 // with the split it missed: 20 of 20 shares at $50. Before the fix it opened
 // as 10 of 10 at $100, in pre-split units.
 func TestDeleteLotSale_ClosedLotAcrossSplit_OpensInPostSplitUnits(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"sell", "fee liquidation", "share transfer out", "share transfer in"} {
 		t.Run(kind, func(t *testing.T) {
 			env, acct, sec := basisEnv(t)
@@ -177,6 +178,7 @@ func TestDeleteLotSale_ClosedLotAcrossSplit_OpensInPostSplitUnits(t *testing.T) 
 // shares at $20, the second sale's 18 shares become 36 lot shares, and the
 // first sale gives back its 12 lot shares as 24.
 func TestDeleteLotSale_ClosedLotGetsOnlyTheSplitsItMissed(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("120"))
 	first := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("4"), bm("150"))
@@ -217,6 +219,7 @@ func TestDeleteLotSale_ClosedLotGetsOnlyTheSplitsItMissed(t *testing.T) {
 // A split that a reversal removed is not given to the lot again: the split ran
 // while the lot was closed, and its reversal skipped the lot too.
 func TestDeleteLotSale_ClosedLotSplitReversed(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("100"))
 	sell := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("10"), bm("150"))
@@ -241,6 +244,7 @@ func TestDeleteLotSale_ClosedLotSplitReversed(t *testing.T) {
 // lowered cost with no shares of the new security, and a delete of a buy left
 // the new security's lot that came from the deleted lot.
 func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	type setup struct {
 		env    *testCAServiceEnv
 		acct   types.ID
@@ -349,6 +353,7 @@ func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
 // SpinOff now refuses such a date (HIGH-17), but a file can hold a spin-off
 // recorded before that.
 func TestDeleteLotSale_ClosedLotMissedSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMC").ID
 	lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
@@ -364,6 +369,7 @@ func TestDeleteLotSale_ClosedLotMissedSpinOff_Refused(t *testing.T) {
 // of a security that the merger ended, so it is refused. Before the fix an
 // edit to fewer shares left the source lot open with the rest.
 func TestReverseLotSale_BeforeMerger_Refused(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	target := createSec(t, env.secRepo, "ACMT").ID
 	lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("100"))
@@ -391,6 +397,7 @@ func TestReverseLotSale_BeforeMerger_Refused(t *testing.T) {
 // units (TestReverse_PositionThatDisagreesWithASpinOff keeps that for a
 // position that no replay rebuilds).
 func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "Average Brokerage")
 	dest := createInvAccount(t, env.accountRepo, "Average IRA")
@@ -479,6 +486,7 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 // the target made before the merger its 4 shares back at the average that the
 // merger's shares lowered: 20 @ 68.75, not 20 @ 75, so CRIT-17 refused it.
 func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*testCAServiceEnv, types.ID) {
 		t.Helper()
 		env := createCATestEnv(t)
@@ -647,6 +655,7 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 // original shares were 10 while its junction gave back 9.99999999, and after
 // 3:1 and 1:2 its cost was $66.6667, not $66.6666.
 func TestDeleteLotSale_ClosedLotMissedSplits_RoundLikeAnOpenLot(t *testing.T) {
+	t.Parallel()
 	for _, splits := range [][]SplitParams{
 		{{Numerator: 1, Denominator: 3}, {Numerator: 3, Denominator: 1}},
 		{{Numerator: 3, Denominator: 1}, {Numerator: 1, Denominator: 2}},
@@ -684,6 +693,7 @@ func TestDeleteLotSale_ClosedLotMissedSplits_RoundLikeAnOpenLot(t *testing.T) {
 // date, or leave a lot opened after it alone, but a file can hold an action
 // recorded before that (legacySpinOff, legacyMerger).
 func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
+	t.Parallel()
 	spinOffParams := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
 	legacy := func(t *testing.T, env *testCAServiceEnv, parent types.ID) {
 		t.Helper()

@@ -28,6 +28,7 @@ import (
 // =============================================================================
 
 func TestAutoPriceCleanup_EditBuyDate_MovesPrice(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -61,6 +62,7 @@ func TestAutoPriceCleanup_EditBuyDate_MovesPrice(t *testing.T) {
 }
 
 func TestAutoPriceCleanup_SharedDateAcrossAccounts_PriceSurvives(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acctA := createLotTrackingAccount(t, env.accountRepo, "A")
 	acctB := createLotTrackingAccount(t, env.accountRepo, "B")
@@ -101,6 +103,7 @@ func TestAutoPriceCleanup_SharedDateAcrossAccounts_PriceSurvives(t *testing.T) {
 }
 
 func TestAutoPriceCleanup_TwoSameDayLots_DifferentPrices(t *testing.T) {
+	t.Parallel()
 	// The scenario the user asked about: one account buys the same security in
 	// two lots on the same day at slightly different prices, then edits one lot
 	// off the date. The day's price row must remain (the other lot needs it) and
@@ -150,6 +153,7 @@ func TestAutoPriceCleanup_TwoSameDayLots_DifferentPrices(t *testing.T) {
 }
 
 func TestAutoPriceCleanup_ManualPriceUntouched(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -186,6 +190,7 @@ func TestAutoPriceCleanup_ManualPriceUntouched(t *testing.T) {
 }
 
 func TestAutoPriceCleanup_SameDatePriceEdit_RefreshesDailyPrice(t *testing.T) {
+	t.Parallel()
 	// Editing only the price (same date) should refresh the day's auto-price to
 	// the corrected value rather than leaving the original seed price stale.
 	env := createFullTestService(t)
@@ -213,6 +218,7 @@ func TestAutoPriceCleanup_SameDatePriceEdit_RefreshesDailyPrice(t *testing.T) {
 }
 
 func TestAutoPriceCleanup_DeleteBuy(t *testing.T) {
+	t.Parallel()
 	t.Run("deleting the sole buy removes its auto-price", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
@@ -267,6 +273,7 @@ func TestAutoPriceCleanup_DeleteBuy(t *testing.T) {
 // price, and nothing in the ledger can write it again. An edit or a delete of
 // another row on that date took it, so the new shares had no price.
 func TestAutoPriceCleanup_SpinOffPriceStays(t *testing.T) {
+	t.Parallel()
 	spinDate := types.NewDate(2024, time.July, 31)
 	buyDate := types.NewDate(2024, time.January, 2)
 	tradePrice, spinPrice := types.MustNewMoney("6.00"), types.MustNewMoney("5.00")
@@ -336,6 +343,7 @@ func TestAutoPriceCleanup_SpinOffPriceStays(t *testing.T) {
 // does not take one. `price cleanup` is what removes the price that an older
 // version wrote for a reinvested dividend.
 func TestAutoPriceCleanup_RowThatCreatesNoPriceLeavesIt(t *testing.T) {
+	t.Parallel()
 	date := types.NewDate(2024, time.March, 4)
 	amount, quote := types.MustNewMoney("6.00"), types.MustNewMoney("12.00")
 	for _, verb := range []string{"edit", "delete"} {
@@ -374,6 +382,7 @@ func TestAutoPriceCleanup_RowThatCreatesNoPriceLeavesIt(t *testing.T) {
 // The price cleanup is part of the edit's transaction. A bound edit used to
 // drop its error, and DuckDB then discards everything the caller wrote.
 func TestAutoPriceCleanup_FaultRefusesTheEdit(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")

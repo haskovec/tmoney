@@ -44,6 +44,7 @@ func assertReplayed(t *testing.T, e mergerEnv, acct int, sec types.ID) {
 // split was accepted, and gave the parent twice the shares that the action
 // had given its new security or its target for.
 func TestSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	splits := []struct {
 		date     types.Date
 		num, den int
@@ -91,6 +92,7 @@ func TestSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 // security would change the shares that the action applied to too. Once the
 // spin-off is reversed, the split can be.
 func TestReverseSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	for _, c := range gateActions {
 		t.Run(c.name, func(t *testing.T) {
 			e := newMergerEnv(t)
@@ -138,6 +140,7 @@ func TestReverseSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 // stopped replaying the position: the edit into a sale did not take the
 // shares out of the stored position. Such a row now gets a new place.
 func TestEditIntoARowOfAReplayedPosition(t *testing.T) {
+	t.Parallel()
 	april := day(time.April, 1)
 	p := bm("90")
 	olds := []struct {
@@ -222,6 +225,7 @@ func TestEditIntoARowOfAReplayedPosition(t *testing.T) {
 // position and into it, and a split that writes such a row are each refused,
 // and write nothing.
 func TestReplayKept_RefusesAChangeThatStopsTheReplay(t *testing.T) {
+	t.Parallel()
 	april := day(time.April, 1)
 	p := bm("110")
 	changes := []struct {

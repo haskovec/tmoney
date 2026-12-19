@@ -87,6 +87,7 @@ func editBuy(t *testing.T, env *testCAServiceEnv, old *Transaction, acct, sec ty
 // A trade written after a split stores its price in the units of today when
 // it is dated on or before the split.
 func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
+	t.Parallel()
 	split := day(time.June, 3)
 	for _, tc := range []struct {
 		name     string
@@ -129,6 +130,7 @@ func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
 // Each split counts from its own date, and a split that ran later but is dated
 // before the trade does not count.
 func TestAutoPrice_SeveralSplits(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
 	sec := createSec(t, env.secRepo, "ACME").ID
@@ -150,6 +152,7 @@ func TestAutoPrice_SeveralSplits(t *testing.T) {
 // An edit that leaves the price alone, and a delete of one of two trades on a
 // date, keep the stored price in the units of today.
 func TestAutoPrice_EditAndDeleteAfterASplit(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
 	sec := createSec(t, env.secRepo, "ACME").ID
@@ -175,6 +178,7 @@ func TestAutoPrice_EditAndDeleteAfterASplit(t *testing.T) {
 
 // A price that a person entered is not a trade's, and stays.
 func TestAutoPrice_ManualPriceBeforeASplitStays(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
 	sec := createSec(t, env.secRepo, "ACME").ID
@@ -195,6 +199,7 @@ func TestAutoPrice_ManualPriceBeforeASplitStays(t *testing.T) {
 // security has a split dated after it (HIGH-17), so its price rounds to $0
 // only at 4 places.
 func TestSplit_PriceThatRoundsToZero(t *testing.T) {
+	t.Parallel()
 	t.Run("spin-off", func(t *testing.T) {
 		for _, p := range []string{"0.00004", "0.00001"} {
 			env := createCATestEnv(t)
@@ -232,6 +237,7 @@ func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 // An edit that would leave an open lot of no shares is refused: such a lot
 // stops the next split of the security.
 func TestEdit_LotSharesThatRoundToZero(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	d := day(time.March, 1)
 	txn := enterBuy(t, env, acct, sec, d, "1", "100")
@@ -248,6 +254,7 @@ func TestEdit_LotSharesThatRoundToZero(t *testing.T) {
 // --catch-up-splits gives a late buy the splits in the order they ran, so its
 // lot is the one of a buy that was there before them.
 func TestCatchUpSplits_InTheOrderTheyRan(t *testing.T) {
+	t.Parallel()
 	env, acct, sec := basisEnv(t)
 	d := day(time.March, 1)
 	early := enterBuy(t, env, acct, sec, d, "10", "100")
@@ -264,6 +271,7 @@ func TestCatchUpSplits_InTheOrderTheyRan(t *testing.T) {
 // Two splits that ran at one moment go in the order of their IDs, as in the
 // migrations.
 func TestSplitsRun_OneMoment(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	sec := createSec(t, env.secRepo, "ACME").ID
 	runSplit(t, env, sec, day(time.September, 2), 3, 1)
@@ -283,6 +291,7 @@ func TestSplitsRun_OneMoment(t *testing.T) {
 // An edit of a row that opened a lot before a split keeps the split on the
 // lot. The memo edit used to turn 20 shares at $50 back into 10 at $100.
 func TestEdit_LotKeepsTheSplits(t *testing.T) {
+	t.Parallel()
 	d, split := day(time.March, 1), day(time.June, 3)
 	t.Run("buy", func(t *testing.T) {
 		env, acct, sec := basisEnv(t)
@@ -389,6 +398,7 @@ func TestEdit_LotKeepsTheSplits(t *testing.T) {
 // The splits go on in the order they ran, not in the order of their dates, and
 // each one starts from the rounded values that the columns keep.
 func TestEdit_SplitsInTheOrderTheyRan(t *testing.T) {
+	t.Parallel()
 	d, june, september := day(time.March, 1), day(time.June, 3), day(time.September, 2)
 	for _, tc := range []struct {
 		name           string
@@ -421,6 +431,7 @@ func TestEdit_SplitsInTheOrderTheyRan(t *testing.T) {
 // A lot that a split did not reach, or that split-lot scaled, keeps its ratio
 // to the row: an edit of the memo does not change the shares that are held.
 func TestEdit_LotKeepsItsRatio(t *testing.T) {
+	t.Parallel()
 	d := day(time.March, 1)
 	for _, tc := range []struct {
 		name                     string
@@ -509,6 +520,7 @@ func TestEdit_LotKeepsItsRatio(t *testing.T) {
 // than one share does not give the cost back, so an edit compared the lot with
 // another cost and gave it the ratio of two rounded share counts.
 func TestEdit_TransferOfLessThanAShare(t *testing.T) {
+	t.Parallel()
 	d, moved := day(time.March, 1), day(time.April, 15)
 	june, july := day(time.June, 3), day(time.July, 1)
 	for _, tc := range []struct {
@@ -591,6 +603,7 @@ func TestEdit_TransferOfLessThanAShare(t *testing.T) {
 // edit, or after both, the stored prices and the lots are the ones that the
 // splits make of a ledger that had the final rows from the start.
 func TestSplitUnits_Property(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	lots := createLotTrackingAccount(t, env.accountRepo, "Property Brokerage").ID
 	plain := createInvAccount(t, env.accountRepo, "Property IRA").ID

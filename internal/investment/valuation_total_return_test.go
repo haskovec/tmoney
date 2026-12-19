@@ -33,6 +33,7 @@ func loadAndSortTxnsForSecurity(t *testing.T, env *testServiceEnv, accountID, se
 // unchanged. This is the existing back-compat contract for callers that
 // haven't opted into total-return numbers.
 func TestValuation_NewFieldsZeroValue_BackCompat(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -170,6 +171,7 @@ func TestValuation_NewFieldsZeroValue_BackCompat(t *testing.T) {
 // not contribute.
 
 func TestSumDividendsForSecurity_HappyPath(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -201,6 +203,7 @@ func TestSumDividendsForSecurity_HappyPath(t *testing.T) {
 }
 
 func TestSumDividendsForSecurity_IncludesReinvest(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -234,6 +237,7 @@ func TestSumDividendsForSecurity_IncludesReinvest(t *testing.T) {
 }
 
 func TestSumDividendsForSecurity_IgnoresOtherSecurities(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -261,6 +265,7 @@ func TestSumDividendsForSecurity_IgnoresOtherSecurities(t *testing.T) {
 // holding. Interest in sibling accounts must not leak in.
 
 func TestSumInterestForAccount_HappyPath(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	date := types.NewDate(2024, time.March, 15)
@@ -294,6 +299,7 @@ func TestSumInterestForAccount_HappyPath(t *testing.T) {
 }
 
 func TestSumInterestForAccount_OtherAccountIgnored(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	a := createInvAccount(t, env.accountRepo, "Brokerage A")
 	b := createInvAccount(t, env.accountRepo, "Brokerage B")
@@ -322,6 +328,7 @@ func TestSumInterestForAccount_OtherAccountIgnored(t *testing.T) {
 // the account level. The result is a positive magnitude.
 
 func TestSumFeesForSecurity_HappyPath(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -373,6 +380,7 @@ func TestSumFeesForSecurity_HappyPath(t *testing.T) {
 }
 
 func TestSumFeesForSecurity_NoCommissionField(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -403,6 +411,7 @@ func TestSumFeesForSecurity_NoCommissionField(t *testing.T) {
 }
 
 func TestSumFeesForSecurity_AccountLevelFeeIgnored(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -434,6 +443,7 @@ func TestSumFeesForSecurity_AccountLevelFeeIgnored(t *testing.T) {
 // security_id). The result is a positive magnitude.
 
 func TestSumFeesForAccount_AccumulatesPerSecurityAndAccount(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -492,6 +502,7 @@ func TestSumFeesForAccount_AccumulatesPerSecurityAndAccount(t *testing.T) {
 }
 
 func TestSumFeesForAccount_OnlyAccountLevelFees(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	date := types.NewDate(2024, time.March, 15)
@@ -531,6 +542,7 @@ func TestSumFeesForAccount_OnlyAccountLevelFees(t *testing.T) {
 // commission is counted once, as a fee.
 
 func TestRealizedGainLotTracked_SingleSell_AtGain(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -571,6 +583,7 @@ func TestRealizedGainLotTracked_SingleSell_AtGain(t *testing.T) {
 }
 
 func TestRealizedGainLotTracked_SingleSell_AtLoss(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -608,6 +621,7 @@ func TestRealizedGainLotTracked_SingleSell_AtLoss(t *testing.T) {
 }
 
 func TestRealizedGainLotTracked_MultipleSells_AcrossLots(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -660,6 +674,7 @@ func TestRealizedGainLotTracked_MultipleSells_AcrossLots(t *testing.T) {
 }
 
 func TestRealizedGainLotTracked_FeeLiquidation(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -698,6 +713,7 @@ func TestRealizedGainLotTracked_FeeLiquidation(t *testing.T) {
 }
 
 func TestRealizedGainLotTracked_NoSells_ReturnsZero(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -729,6 +745,7 @@ func TestRealizedGainLotTracked_NoSells_ReturnsZero(t *testing.T) {
 // avg cost moves with new acquisitions.
 
 func TestReplayRealizedGain_HappyPath(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -776,6 +793,7 @@ func TestReplayRealizedGain_HappyPath(t *testing.T) {
 }
 
 func TestReplayRealizedGain_LossThenGain(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -829,6 +847,7 @@ func TestReplayRealizedGain_LossThenGain(t *testing.T) {
 // date in two orders. The ledger order puts the date's buys before its sells
 // (HIGH-14), so the realized gain does not depend on the order of entry.
 func TestReplayRealizedGain_SameDateOrdering(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	earlier := types.NewDate(2024, time.March, 1)
@@ -888,6 +907,7 @@ func TestReplayRealizedGain_SameDateOrdering(t *testing.T) {
 }
 
 func TestReplayRealizedGain_ReinvestRaisesAvgCost(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -938,6 +958,7 @@ func TestReplayRealizedGain_ReinvestRaisesAvgCost(t *testing.T) {
 // × 0.1 = $10. The dollar amount is also booked separately as a fee
 // (sumFeesForSecurity), so realized gain and the fee are independent terms.
 func TestReplayRealizedGain_FeeLiquidation(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -976,6 +997,7 @@ func TestReplayRealizedGain_FeeLiquidation(t *testing.T) {
 // delegates to replayRealizedGain. The fixture mirrors TR-007's happy path
 // and must produce the same $300.
 func TestRealizedGainNonLot_DelegatesToReplay(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1028,6 +1050,7 @@ func TestRealizedGainNonLot_DelegatesToReplay(t *testing.T) {
 // a dated ratio transform and ARE replayed, so they no longer trip this gate;
 // see TestRealizedGain_SplitAware_*.) Dividends and fees are unaffected.
 func TestRealizedGain_NonLot_WithCorporateActions_Unavailable(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1098,6 +1121,7 @@ func TestRealizedGain_NonLot_WithCorporateActions_Unavailable(t *testing.T) {
 // a real number for the lot-tracked path even when corporate actions
 // exist in the database. No unavailable flag.
 func TestRealizedGain_LotTracked_WithCorporateActions_StillComputed(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1157,6 +1181,7 @@ func TestRealizedGain_LotTracked_WithCorporateActions_StillComputed(t *testing.T
 // the helper returns a positive magnitude.
 
 func TestTotalCostDeployed_BuyOnly(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1187,6 +1212,7 @@ func TestTotalCostDeployed_BuyOnly(t *testing.T) {
 }
 
 func TestTotalCostDeployed_ExcludesReinvest(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1219,6 +1245,7 @@ func TestTotalCostDeployed_ExcludesReinvest(t *testing.T) {
 }
 
 func TestTotalCostDeployed_TransferOnly_Zero(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Source")
 	dst := createInvAccount(t, env.accountRepo, "Dest")
@@ -1257,6 +1284,7 @@ func TestTotalCostDeployed_TransferOnly_Zero(t *testing.T) {
 // dividends are income (not capital deployed), so both are excluded.
 
 func TestTotalCostDeployedForAccount_SumsAcrossSecurities(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -1328,6 +1356,7 @@ func TestTotalCostDeployedForAccount_SumsAcrossSecurities(t *testing.T) {
 //	TotalReturn       = 540       (GainLoss 300 + 200 + 50 − 10)
 //	TotalReturnPct    ≈ 24.4344   (540 / 2210 × 100)
 func TestGetHoldings_PopulatesTotalReturn(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1419,6 +1448,7 @@ func TestGetHoldings_PopulatesTotalReturn(t *testing.T) {
 // TotalReturn), and it is NOT counted as deployed capital, so the percent is
 // measured against your own buys only. End-to-end through GetHoldings.
 func TestGetHoldings_ReinvestDividendCountsAsIncome(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1487,6 +1517,7 @@ func TestGetHoldings_ReinvestDividendCountsAsIncome(t *testing.T) {
 // only from reinvested dividends (no buys) has zero deployed capital, so the
 // percent is nil ("—") — the same treatment as a transfer-in-only position.
 func TestGetHoldings_ReinvestOnlyPositionPercentUndefined(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -1525,6 +1556,7 @@ func TestGetHoldings_ReinvestOnlyPositionPercentUndefined(t *testing.T) {
 // capital deployed in this account). TotalReturnPct must be nil so the UI
 // can render `—` instead of a misleading percent.
 func TestGetHoldings_TotalReturnPctNilWhenNoBuys(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	src := createInvAccount(t, env.accountRepo, "Source")
 	dst := createInvAccount(t, env.accountRepo, "Dest")
@@ -1609,6 +1641,7 @@ func TestGetHoldings_TotalReturnPctNilWhenNoBuys(t *testing.T) {
 //	TotalReturn        = 630        (400 + 200 + 50 + 25 − 45)
 //	TotalReturnPct     ≈ 23.2044    (630 / 2715 × 100)
 func TestGetAccountValuation_PopulatesAccountTotals(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -1732,6 +1765,7 @@ func TestGetAccountValuation_PopulatesAccountTotals(t *testing.T) {
 //	                         dividends 50, interest 25, fees 45)
 //	TotalGainPct   ≈ 18.605 (400 / 2150 × 100)
 func TestGetAccountValuation_LegacyFieldsUnchanged(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -1816,6 +1850,7 @@ func TestGetAccountValuation_LegacyFieldsUnchanged(t *testing.T) {
 // level, deposit, withdrawal, transfer_cash) do not contribute.
 
 func TestListEverHeldSecurities(t *testing.T) {
+	t.Parallel()
 	t.Run("open + closed positions both returned", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -2037,6 +2072,7 @@ func TestListEverHeldSecurities(t *testing.T) {
 //     FeesPaid          = 0
 //     TotalCostDeployed = 500
 func TestGetHoldings_IncludeClosed_AddsClosedRows(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -2175,6 +2211,7 @@ func TestGetHoldings_IncludeClosed_AddsClosedRows(t *testing.T) {
 // duplicated — each open security appears exactly once. The synthesized
 // closed-position rows include only securities the account no longer holds.
 func TestGetHoldings_IncludeClosed_NotDoubleCountingOpen(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -2270,6 +2307,7 @@ func TestGetHoldings_IncludeClosed_NotDoubleCountingOpen(t *testing.T) {
 // of opts.IncludeClosed — it describes the account's history, not the
 // shape of the returned holdings list.
 func TestAccountValuation_HasClosedPositionsFlag(t *testing.T) {
+	t.Parallel()
 	t.Run("flag is true when account has a fully-sold security", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -2353,6 +2391,7 @@ func TestAccountValuation_HasClosedPositionsFlag(t *testing.T) {
 // portfolio summary's Realized / Div / Total return as $0 even though the
 // ledger records the gains.
 func TestGetAccountValuation_ClosedPositionsContributeToTotals(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	aapl := createSec(t, env.secRepo, "AAPL")
@@ -2410,6 +2449,7 @@ func TestGetAccountValuation_ClosedPositionsContributeToTotals(t *testing.T) {
 // positions to ensure the regression isn't masked by an empty-list
 // shortcut.
 func TestGetAccountValuation_FullyClosedLotTrackedPosition_RealizesLoss(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Northwind IRA")
 	schf := createSec(t, env.secRepo, "SCHF")
@@ -2465,6 +2505,7 @@ func TestGetAccountValuation_FullyClosedLotTrackedPosition_RealizesLoss(t *testi
 // security in this account report "unavailable" → $0 realized at the
 // account level. The unavailable gate must be scoped to *this* security.
 func TestRealizedGain_NonLot_CorporateActionOnUnrelatedSecurity_StillComputed(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Northwind IRA")
 	schf := createSec(t, env.secRepo, "SCHF")
@@ -2512,6 +2553,7 @@ func TestRealizedGain_NonLot_CorporateActionOnUnrelatedSecurity_StillComputed(t 
 // (realized is computable), the account-level RealizedGain is a
 // partial sum and AnyRealizedUnavailable=true flags the UI to mark it.
 func TestGetAccountValuation_PartialRealized_WhenAnyHoldingUnavailable(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Northwind IRA")
 	schf := createSec(t, env.secRepo, "SCHF") // no corp action — replays fine
@@ -2572,6 +2614,7 @@ func TestGetAccountValuation_PartialRealized_WhenAnyHoldingUnavailable(t *testin
 // Negative case: when no contributing holding is unavailable, the flag
 // must be false so the UI doesn't render an alarming "(partial)" suffix.
 func TestGetAccountValuation_AnyRealizedUnavailable_FalseWhenAllAvailable(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	schf := createSec(t, env.secRepo, "SCHF")
@@ -2606,6 +2649,7 @@ func TestGetAccountValuation_AnyRealizedUnavailable_FalseWhenAllAvailable(t *tes
 // actions in the database, the non-lot replay path should yield the
 // same -0.29 realized loss.
 func TestGetAccountValuation_FullyClosedNonLotPosition_RealizesLoss(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Northwind IRA")
 	schf := createSec(t, env.secRepo, "SCHF")

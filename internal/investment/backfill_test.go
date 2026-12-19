@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseLotMethod(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in      string
 		want    LotMethod
@@ -46,6 +47,7 @@ func findLotByCost(t *testing.T, plan *BackfillPlan, want string) *Lot {
 }
 
 func TestPlanLotBackfill_FIFO(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage") // non-lot
 	sec := createSec(t, env.secRepo, "VTI")
@@ -101,6 +103,7 @@ func TestPlanLotBackfill_FIFO(t *testing.T) {
 }
 
 func TestPlanLotBackfill_Methods(t *testing.T) {
+	t.Parallel()
 	// Costs deliberately non-monotonic with date so FIFO/LIFO/HIFO each pick a
 	// different lot: 10@100 (Jan), 5@150 (Feb), 8@90 (Mar); sell 4 in April.
 	cases := []struct {
@@ -143,6 +146,7 @@ func TestPlanLotBackfill_Methods(t *testing.T) {
 }
 
 func TestPlanLotBackfill_TransferIn(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Northwind IRA")
 	sec := createSec(t, env.secRepo, "NEM")
@@ -176,6 +180,7 @@ func TestPlanLotBackfill_TransferIn(t *testing.T) {
 }
 
 func TestPlanLotBackfill_Shortfall(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "GLD")
@@ -206,6 +211,7 @@ func TestPlanLotBackfill_Shortfall(t *testing.T) {
 }
 
 func TestApplyLotBackfill(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "QQQ")
@@ -258,6 +264,7 @@ func TestApplyLotBackfill(t *testing.T) {
 }
 
 func TestAccountBackfillBlockers(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	brokerage := createInvAccount(t, env.accountRepo, "Brokerage")
 	ira := createInvAccount(t, env.accountRepo, "IRA")
@@ -298,6 +305,7 @@ func TestAccountBackfillBlockers(t *testing.T) {
 }
 
 func TestEnableLots_PreviewAndApply(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage") // non-lot
 	sec := createSec(t, env.secRepo, "VTI")
@@ -349,6 +357,7 @@ func TestEnableLots_PreviewAndApply(t *testing.T) {
 }
 
 func TestEnableLots_RefusesExistingLots(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
 	sec := createSec(t, env.secRepo, "QQQ")
@@ -365,6 +374,7 @@ func TestEnableLots_RefusesExistingLots(t *testing.T) {
 }
 
 func TestEnableLots_BlockedByCorporateAction(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "SCHB")
@@ -391,6 +401,7 @@ func TestEnableLots_BlockedByCorporateAction(t *testing.T) {
 }
 
 func TestDisableLots_PreviewAndApply(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
@@ -471,6 +482,7 @@ func TestDisableLots_PreviewAndApply(t *testing.T) {
 }
 
 func TestDisableLots_RefusesNonLotAccount(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage") // non-lot
 
@@ -484,6 +496,7 @@ func TestDisableLots_RefusesNonLotAccount(t *testing.T) {
 }
 
 func TestDisableLots_WarnsOnCorporateActionButProceeds(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
 	sec := createSec(t, env.secRepo, "SCHB")
@@ -517,6 +530,7 @@ func TestDisableLots_WarnsOnCorporateActionButProceeds(t *testing.T) {
 }
 
 func TestDisableLots_RefusesMergerSpinoff(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
 	sec := createSec(t, env.secRepo, "GOOG")
@@ -548,6 +562,7 @@ func TestDisableLots_RefusesMergerSpinoff(t *testing.T) {
 }
 
 func TestDisableLots_LeavesOtherAccountsUntouched(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acctA := createLotTrackingAccount(t, env.accountRepo, "Account A")
 	acctB := createLotTrackingAccount(t, env.accountRepo, "Account B")

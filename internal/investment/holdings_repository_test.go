@@ -8,6 +8,7 @@ import (
 )
 
 func TestHoldingsRepository_ListByAccount(t *testing.T) {
+	t.Parallel()
 	t.Run("returns holdings for non-lot-tracking account", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")

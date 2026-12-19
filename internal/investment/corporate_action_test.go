@@ -10,6 +10,7 @@ import (
 // --- SM-140: CorporateActionType enum ---
 
 func TestActionType_IsValid(t *testing.T) {
+	t.Parallel()
 	valid := []ActionType{
 		ActionTypeSplit,
 		ActionTypeReverseSplit,
@@ -31,6 +32,7 @@ func TestActionType_IsValid(t *testing.T) {
 }
 
 func TestActionType_DisplayName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		at   ActionType
 		want string
@@ -48,6 +50,7 @@ func TestActionType_DisplayName(t *testing.T) {
 }
 
 func TestActionType_RequiresTargetSecurity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		at   ActionType
 		want bool
@@ -65,12 +68,14 @@ func TestActionType_RequiresTargetSecurity(t *testing.T) {
 }
 
 func TestActionType_String(t *testing.T) {
+	t.Parallel()
 	if got := ActionTypeSplit.String(); got != "split" {
 		t.Errorf("ActionTypeSplit.String() = %q, want %q", got, "split")
 	}
 }
 
 func TestAllActionTypes(t *testing.T) {
+	t.Parallel()
 	all := AllActionTypes()
 	if len(all) != 4 {
 		t.Errorf("AllActionTypes() returned %d types, want 4", len(all))
@@ -78,6 +83,7 @@ func TestAllActionTypes(t *testing.T) {
 }
 
 func TestParseActionType(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input   string
 		want    ActionType
@@ -104,6 +110,7 @@ func TestParseActionType(t *testing.T) {
 }
 
 func TestActionType_ValueScan(t *testing.T) {
+	t.Parallel()
 	at := ActionTypeMerger
 	val, err := at.Value()
 	if err != nil {
@@ -147,6 +154,7 @@ func TestActionType_ValueScan(t *testing.T) {
 // --- SM-141: CorporateAction model ---
 
 func TestCorporateAction_Validate(t *testing.T) {
+	t.Parallel()
 	secID := types.NewID()
 	targetID := types.NewID()
 	date := types.NewDate(2024, 8, 1)
@@ -245,6 +253,7 @@ func TestCorporateAction_Validate(t *testing.T) {
 }
 
 func TestCorporateAction_IsValid(t *testing.T) {
+	t.Parallel()
 	secID := types.NewID()
 	date := types.NewDate(2024, 8, 1)
 
@@ -260,6 +269,7 @@ func TestCorporateAction_IsValid(t *testing.T) {
 }
 
 func TestNewCorporateAction(t *testing.T) {
+	t.Parallel()
 	secID := types.NewID()
 	date := types.NewDate(2024, 8, 1)
 	params := `{"numerator":4,"denominator":1}`
@@ -287,6 +297,7 @@ func TestNewCorporateAction(t *testing.T) {
 }
 
 func TestCorporateAction_SetTargetSecurity(t *testing.T) {
+	t.Parallel()
 	secID := types.NewID()
 	targetID := types.NewID()
 	date := types.NewDate(2024, 8, 1)
@@ -305,6 +316,7 @@ func TestCorporateAction_SetTargetSecurity(t *testing.T) {
 // --- SM-142: SplitParams ---
 
 func TestSplitParams_Ratio(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		sp   SplitParams
@@ -327,6 +339,7 @@ func TestSplitParams_Ratio(t *testing.T) {
 }
 
 func TestSplitParams_RatioString(t *testing.T) {
+	t.Parallel()
 	sp := SplitParams{Numerator: 4, Denominator: 1}
 	if got := sp.RatioString(); got != "4:1" {
 		t.Errorf("RatioString() = %q, want %q", got, "4:1")
@@ -334,6 +347,7 @@ func TestSplitParams_RatioString(t *testing.T) {
 }
 
 func TestSplitParams_Validate(t *testing.T) {
+	t.Parallel()
 	t.Run("valid", func(t *testing.T) {
 		sp := SplitParams{Numerator: 4, Denominator: 1}
 		errs := sp.Validate()
@@ -384,6 +398,7 @@ func TestSplitParams_Validate(t *testing.T) {
 }
 
 func TestSplitParams_JSON(t *testing.T) {
+	t.Parallel()
 	sp := SplitParams{Numerator: 4, Denominator: 1}
 
 	jsonStr, err := sp.ToJSON()
@@ -402,6 +417,7 @@ func TestSplitParams_JSON(t *testing.T) {
 }
 
 func TestSplitParams_JSONStructure(t *testing.T) {
+	t.Parallel()
 	sp := SplitParams{Numerator: 4, Denominator: 1}
 	jsonStr, _ := sp.ToJSON()
 
@@ -419,6 +435,7 @@ func TestSplitParams_JSONStructure(t *testing.T) {
 }
 
 func TestParseSplitParams_InvalidJSON(t *testing.T) {
+	t.Parallel()
 	_, err := ParseSplitParams("not json")
 	if err == nil {
 		t.Error("expected error for invalid JSON")
@@ -426,6 +443,7 @@ func TestParseSplitParams_InvalidJSON(t *testing.T) {
 }
 
 func TestParseSplitRatio(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input   string
 		wantN   int
@@ -459,6 +477,7 @@ func TestParseSplitRatio(t *testing.T) {
 // --- SM-143: MergerParams ---
 
 func TestMergerParams_Validate(t *testing.T) {
+	t.Parallel()
 	t.Run("valid with cash", func(t *testing.T) {
 		mp := MergerParams{ExchangeRatio: paramDec("2.5"), CashPerShare: paramDec("5.00")}
 		errs := mp.Validate()
@@ -501,6 +520,7 @@ func TestMergerParams_Validate(t *testing.T) {
 }
 
 func TestMergerParams_HasCashConsideration(t *testing.T) {
+	t.Parallel()
 	mp := MergerParams{ExchangeRatio: paramDec("2.0"), CashPerShare: paramDec("5.00")}
 	if !mp.HasCashConsideration() {
 		t.Error("expected HasCashConsideration() = true")
@@ -513,6 +533,7 @@ func TestMergerParams_HasCashConsideration(t *testing.T) {
 }
 
 func TestMergerParams_JSON(t *testing.T) {
+	t.Parallel()
 	mp := MergerParams{ExchangeRatio: paramDec("2.5"), CashPerShare: paramDec("5.00")}
 
 	jsonStr, err := mp.ToJSON()
@@ -531,6 +552,7 @@ func TestMergerParams_JSON(t *testing.T) {
 }
 
 func TestMergerParams_JSON_OmitEmptyCash(t *testing.T) {
+	t.Parallel()
 	mp := MergerParams{ExchangeRatio: paramDec("2.0")}
 	jsonStr, _ := mp.ToJSON()
 
@@ -543,6 +565,7 @@ func TestMergerParams_JSON_OmitEmptyCash(t *testing.T) {
 }
 
 func TestParseMergerParams_InvalidJSON(t *testing.T) {
+	t.Parallel()
 	_, err := ParseMergerParams("not json")
 	if err == nil {
 		t.Error("expected error for invalid JSON")
@@ -552,6 +575,7 @@ func TestParseMergerParams_InvalidJSON(t *testing.T) {
 // --- SM-144: SpinOffParams ---
 
 func TestSpinOffParams_Validate(t *testing.T) {
+	t.Parallel()
 	t.Run("valid", func(t *testing.T) {
 		sp := SpinOffParams{ShareRatio: 0.25, ParentAllocationPct: 80}
 		errs := sp.Validate()
@@ -610,6 +634,7 @@ func TestSpinOffParams_Validate(t *testing.T) {
 }
 
 func TestSpinOffParams_SpinOffAllocationPct(t *testing.T) {
+	t.Parallel()
 	sp := SpinOffParams{ShareRatio: 0.25, ParentAllocationPct: 80}
 	if got := sp.SpinOffAllocationPct(); got != 20 {
 		t.Errorf("SpinOffAllocationPct() = %v, want 20", got)
@@ -617,6 +642,7 @@ func TestSpinOffParams_SpinOffAllocationPct(t *testing.T) {
 }
 
 func TestSpinOffParams_JSON(t *testing.T) {
+	t.Parallel()
 	sp := SpinOffParams{ShareRatio: 0.25, ParentAllocationPct: 80}
 
 	jsonStr, err := sp.ToJSON()
@@ -635,6 +661,7 @@ func TestSpinOffParams_JSON(t *testing.T) {
 }
 
 func TestSpinOffParams_JSONStructure(t *testing.T) {
+	t.Parallel()
 	sp := SpinOffParams{ShareRatio: 0.25, ParentAllocationPct: 80}
 	jsonStr, _ := sp.ToJSON()
 
@@ -650,6 +677,7 @@ func TestSpinOffParams_JSONStructure(t *testing.T) {
 }
 
 func TestParseSpinOffParams_InvalidJSON(t *testing.T) {
+	t.Parallel()
 	_, err := ParseSpinOffParams("not json")
 	if err == nil {
 		t.Error("expected error for invalid JSON")

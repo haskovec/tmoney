@@ -39,6 +39,7 @@ func buyAt(t *testing.T, env *testServiceEnv, acctID, secID types.ID, date types
 }
 
 func TestSell_CommissionComesOutOfProceeds(t *testing.T) {
+	t.Parallel()
 	// Buy 10 @ $100 from a $10,000 deposit, then sell the 10 shares @ $150
 	// with a $10 commission: the proceeds are 10 × 150 − 10 = $1,490.
 	cases := []struct {
@@ -79,6 +80,7 @@ func TestSell_CommissionComesOutOfProceeds(t *testing.T) {
 }
 
 func TestSell_CommissionAboveGrossProceedsRefused(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "PENNY")
@@ -104,6 +106,7 @@ func TestSell_CommissionAboveGrossProceedsRefused(t *testing.T) {
 }
 
 func TestFeeLiquidation_CommissionComesOutOfFee(t *testing.T) {
+	t.Parallel()
 	// Buy 10 @ $100, then liquidate 1 share @ $120 with a $2 commission: the
 	// fee is 1 × 120 − 2 = $118, and the fees paid are $118 + $2 = $120, the
 	// value of the share. Valued at $120, the 9 shares left are worth $1,080,
@@ -169,6 +172,7 @@ func TestFeeLiquidation_CommissionComesOutOfFee(t *testing.T) {
 // A failure names its seed; run it again with
 // -run 'TestSellCommission_TotalReturn_Property/lots=B/seed=N$'.
 func TestSellCommission_TotalReturn_Property(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	cases := uint64(12)
 	if testing.Short() {
@@ -321,6 +325,7 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 // copies: a price of exactly half a unit at the 4th place is stored rounded
 // away from zero. (99.9601 + 0.04) / 2 = 50.00005 is stored as 50.0001.
 func TestSell_StoredPriceRoundsHalfAway(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "ACME")

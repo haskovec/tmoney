@@ -110,6 +110,7 @@ func wantShortOfShares(t *testing.T, err error) {
 }
 
 func TestDeleteShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		feeLiq    bool
@@ -148,6 +149,7 @@ func TestDeleteShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 }
 
 func TestUpdateShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
+	t.Parallel()
 	t.Run("a full sell edited to fewer shares", func(t *testing.T) {
 		f := newAvgFixture(t, "USRA")
 		f.buy(t, avgDay(time.January, 2), "10", "10.00")
@@ -191,6 +193,7 @@ func TestUpdateShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 }
 
 func TestDeleteShareAddition_AverageCost(t *testing.T) {
+	t.Parallel()
 	t.Run("a buy a later sell needs is refused", func(t *testing.T) {
 		f := newAvgFixture(t, "DSAA")
 		f.buy(t, avgDay(time.January, 2), "10", "10.00")
@@ -241,6 +244,7 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 }
 
 func TestUpdateShareAddition_AverageCost(t *testing.T) {
+	t.Parallel()
 	t.Run("a same-day buy before a full sell keeps its place", func(t *testing.T) {
 		f := newAvgFixture(t, "USAA")
 		date := avgDay(time.January, 2)
@@ -322,6 +326,7 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 }
 
 func TestShareRemoval_AverageCost_BackDated(t *testing.T) {
+	t.Parallel()
 	t.Run("a sell dated before the shares were bought is refused", func(t *testing.T) {
 		f := newAvgFixture(t, "BSRA")
 		f.buy(t, avgDay(time.March, 1), "10", "10.00")
@@ -375,6 +380,7 @@ func TestShareRemoval_AverageCost_BackDated(t *testing.T) {
 // shares back at their cost, and a delete that leaves a later sell short is
 // refused by the replay.
 func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
+	t.Parallel()
 	// setup gives NEW a merger history: another account's OLD shares became
 	// NEW shares on 2024-06-01.
 	setup := func(t *testing.T) avgFixture {

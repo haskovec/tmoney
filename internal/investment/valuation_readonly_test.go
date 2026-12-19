@@ -47,6 +47,7 @@ func (q *refuseWriteQueryer) QueryRow(query string, args ...any) *sql.Row {
 }
 
 func TestValuation_WritesNothing(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")

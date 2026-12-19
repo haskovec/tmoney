@@ -8,6 +8,7 @@ import (
 )
 
 func TestRebuildPositions_NonLotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("rebuilds desynced position from transaction history", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -76,6 +77,7 @@ func TestRebuildPositions_NonLotTracking(t *testing.T) {
 }
 
 func TestSell_AutoHealsDesyncedPosition(t *testing.T) {
+	t.Parallel()
 	t.Run("Sell succeeds against stale zero-share position when ledger has shares", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
@@ -111,6 +113,7 @@ func TestSell_AutoHealsDesyncedPosition(t *testing.T) {
 }
 
 func TestRebuildPositions_LotTracking(t *testing.T) {
+	t.Parallel()
 	t.Run("rebuilds lot shares/closed from junctions", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Lot Brokerage")
@@ -165,6 +168,7 @@ func TestRebuildPositions_LotTracking(t *testing.T) {
 // =============================================================================
 
 func TestSyncPositionAndLots_PerSecurityCorporateActionGate(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage") // non-lot
 	withCA := createSec(t, env.secRepo, "SCHB")
@@ -219,6 +223,7 @@ func TestSyncPositionAndLots_PerSecurityCorporateActionGate(t *testing.T) {
 }
 
 func TestRebuildPositions_HealsNonCASecuritiesPerSecurity(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage") // non-lot
 	withCA := createSec(t, env.secRepo, "ETHE")
@@ -264,6 +269,7 @@ func TestRebuildPositions_HealsNonCASecuritiesPerSecurity(t *testing.T) {
 }
 
 func TestRebuildPositions_LotTracked_HealsCleanSecurityWithCAPresent(t *testing.T) {
+	t.Parallel()
 	// Mirrors the reported bug: a lot-tracked account where a clean security's
 	// lot was drained by a now-deleted sell (junction gone, lot left short),
 	// while another security carries a corporate action. The clean security's
@@ -311,6 +317,7 @@ func TestRebuildPositions_LotTracked_HealsCleanSecurityWithCAPresent(t *testing.
 }
 
 func TestHealAllAccounts_HealsCleanSecuritiesWhenCorporateActionsPresent(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	withCA := createSec(t, env.secRepo, "BTC")

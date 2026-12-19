@@ -191,6 +191,7 @@ func buildLotSwitchLedger(t *testing.T, env *testServiceEnv, rng *rand.Rand, acc
 // exactly the lots that its preview planned, and DisableLots gives back the
 // average-cost positions that the ledger had before EnableLots.
 func TestLotTrackingSwitch_Atomic_Property(t *testing.T) {
+	t.Parallel()
 	cases := uint64(16)
 	if testing.Short() {
 		cases = 4
@@ -323,6 +324,7 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 // switch joined that transaction (runInTx), its writes go with the rollback;
 // had it opened a second one, or written through the pool, they would stay.
 func TestLotTrackingSwitch_JoinsTheCallersTransaction(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "JTX")

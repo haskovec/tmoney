@@ -11,6 +11,7 @@ import (
 // --- SM-039: TransactionType enum tests ---
 
 func TestTransactionType(t *testing.T) {
+	t.Parallel()
 	t.Run("AllTransactionTypes returns all types", func(t *testing.T) {
 		txnTypes := AllTransactionTypes()
 		expected := 12
@@ -99,6 +100,7 @@ func TestTransactionType(t *testing.T) {
 }
 
 func TestTransactionTypeRequiresSecurity(t *testing.T) {
+	t.Parallel()
 	requiresSecurity := []TransactionType{
 		TransactionTypeBuy, TransactionTypeSell,
 		TransactionTypeDividend, TransactionTypeReinvestDividend,
@@ -124,6 +126,7 @@ func TestTransactionTypeRequiresSecurity(t *testing.T) {
 }
 
 func TestTransactionTypeRequiresShares(t *testing.T) {
+	t.Parallel()
 	requiresShares := []TransactionType{
 		TransactionTypeBuy, TransactionTypeSell,
 		TransactionTypeReinvestDividend, TransactionTypeFeeLiquidation,
@@ -148,6 +151,7 @@ func TestTransactionTypeRequiresShares(t *testing.T) {
 }
 
 func TestTransactionTypeAffectsCash(t *testing.T) {
+	t.Parallel()
 	affectsCash := []TransactionType{
 		TransactionTypeBuy, TransactionTypeSell,
 		TransactionTypeDividend, TransactionTypeFee,
@@ -172,6 +176,7 @@ func TestTransactionTypeAffectsCash(t *testing.T) {
 }
 
 func TestParseTransactionType(t *testing.T) {
+	t.Parallel()
 	t.Run("Parses valid types", func(t *testing.T) {
 		tests := []struct {
 			input    string
@@ -234,6 +239,7 @@ func TestParseTransactionType(t *testing.T) {
 }
 
 func TestTransactionTypeScanValue(t *testing.T) {
+	t.Parallel()
 	t.Run("Value returns string", func(t *testing.T) {
 		val, err := TransactionTypeBuy.Value()
 		if err != nil {
@@ -289,6 +295,7 @@ func TestTransactionTypeScanValue(t *testing.T) {
 // --- SM-040: Transaction model and validation tests ---
 
 func TestNewTransaction(t *testing.T) {
+	t.Parallel()
 	t.Run("Creates with required fields", func(t *testing.T) {
 		accountID := types.NewID()
 		date := types.NewDate(2024, time.March, 15)
@@ -334,6 +341,7 @@ func TestNewTransaction(t *testing.T) {
 }
 
 func TestNewTransactionWithSecurity(t *testing.T) {
+	t.Parallel()
 	t.Run("Creates with security and shares", func(t *testing.T) {
 		accountID := types.NewID()
 		securityID := types.NewID()
@@ -356,6 +364,7 @@ func TestNewTransactionWithSecurity(t *testing.T) {
 }
 
 func TestTransactionValidate(t *testing.T) {
+	t.Parallel()
 	t.Run("Valid buy transaction passes validation", func(t *testing.T) {
 		txn := NewTransactionWithSecurity(
 			types.NewID(), types.NewDate(2024, time.March, 15),
@@ -434,6 +443,7 @@ func TestTransactionValidate(t *testing.T) {
 }
 
 func TestTransactionSetters(t *testing.T) {
+	t.Parallel()
 	t.Run("SetSecurity and ClearSecurity", func(t *testing.T) {
 		txn := NewTransaction(types.NewID(), types.NewDate(2024, time.March, 15),
 			TransactionTypeBuy, types.MustNewMoney("5000.00"))
@@ -477,6 +487,7 @@ func TestTransactionSetters(t *testing.T) {
 }
 
 func TestTransactionStatusMethods(t *testing.T) {
+	t.Parallel()
 	t.Run("Default status is pending", func(t *testing.T) {
 		txn := NewTransaction(types.NewID(), types.NewDate(2024, time.March, 15),
 			TransactionTypeDeposit, types.MustNewMoney("1000.00"))

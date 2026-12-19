@@ -118,6 +118,7 @@ func openedLot(t *testing.T, env *testServiceEnv, dst *Transaction) *Lot {
 }
 
 func TestSentBasis_AdditionBeforeTheTransferMovesIt(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		day  types.Date
@@ -144,6 +145,7 @@ func TestSentBasis_AdditionBeforeTheTransferMovesIt(t *testing.T) {
 }
 
 func TestSentBasis_DeleteAndEditMoveIt(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBDE")
 	a := createInvAccount(t, f.env.accountRepo, "Sender")
 	b := createInvAccount(t, f.env.accountRepo, "Receiver")
@@ -168,6 +170,7 @@ func TestSentBasis_DeleteAndEditMoveIt(t *testing.T) {
 }
 
 func TestSentBasis_SellThatEmptiesThePositionMovesIt(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBSE")
 	a := createInvAccount(t, f.env.accountRepo, "Sender")
 	b := createInvAccount(t, f.env.accountRepo, "Receiver")
@@ -188,6 +191,7 @@ func TestSentBasis_SellThatEmptiesThePositionMovesIt(t *testing.T) {
 }
 
 func TestSentBasis_MovesOnThroughAChain(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBCH")
 	a := createInvAccount(t, f.env.accountRepo, "First")
 	b := createInvAccount(t, f.env.accountRepo, "Second")
@@ -205,6 +209,7 @@ func TestSentBasis_MovesOnThroughAChain(t *testing.T) {
 }
 
 func TestSentBasis_LotTrackingReceiver(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBLT")
 	a := createInvAccount(t, f.env.accountRepo, "Average Sender")
 	b := createLotTrackingAccount(t, f.env.accountRepo, "Lot Receiver")
@@ -248,6 +253,7 @@ func TestSentBasis_LotTrackingReceiver(t *testing.T) {
 // difference once, not once for each side: the lot it opened moves by a
 // delta, so a second move of the same leg would count it twice.
 func TestSentBasis_LotMovesOnceForEachChange(t *testing.T) {
+	t.Parallel()
 	t.Run("an edit moves a buy between two accounts of one chain", func(t *testing.T) {
 		f := newBasisFixture(t, "SBMA")
 		a := createInvAccount(t, f.env.accountRepo, "First")
@@ -303,6 +309,7 @@ func TestSentBasis_LotMovesOnceForEachChange(t *testing.T) {
 // account that tracks lots, move the lot again while the first move of it is
 // not complete. Each move must start from the costs the one before it left.
 func TestSentBasis_LotInASameDayCircle(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBCI")
 	a := createInvAccount(t, f.env.accountRepo, "Sender")
 	b := createLotTrackingAccount(t, f.env.accountRepo, "Lot Receiver")
@@ -355,6 +362,7 @@ func (f basisFixture) wantCarried(t *testing.T, acct *account.Account) {
 // A new transfer moves the average of the account it goes to, and a transfer
 // back on the same date then moves the average the new one left at.
 func TestSentBasis_NewTransferInASameDayCircleMovesToo(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBNT")
 	a := createInvAccount(t, f.env.accountRepo, "First")
 	b := createInvAccount(t, f.env.accountRepo, "Second")
@@ -369,6 +377,7 @@ func TestSentBasis_NewTransferInASameDayCircleMovesToo(t *testing.T) {
 // The limit on the moves is for shares that go round in a circle. It must not
 // refuse a change because many transfers follow it.
 func TestSentBasis_ManyTransfersAreNotACircle(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBMT")
 	a := createInvAccount(t, f.env.accountRepo, "Sender")
 	b := createInvAccount(t, f.env.accountRepo, "Receiver")
@@ -401,6 +410,7 @@ func TestSentBasis_ManyTransfersAreNotACircle(t *testing.T) {
 }
 
 func TestSentBasis_LegsTheChangeDidNotMakeAreKept(t *testing.T) {
+	t.Parallel()
 	t.Run("a leg that did not carry the replay's average", func(t *testing.T) {
 		f := newBasisFixture(t, "SBKA")
 		a := createInvAccount(t, f.env.accountRepo, "Sender")
@@ -439,6 +449,7 @@ func TestSentBasis_LegsTheChangeDidNotMakeAreKept(t *testing.T) {
 // replay gives it after the buy and before the shares from C get their new
 // basis. It must not be taken for a leg that carried the average.
 func TestSentBasis_StaleLegThatAgreesByChanceIsKept(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBCA")
 	a := createInvAccount(t, f.env.accountRepo, "Sender")
 	b := createInvAccount(t, f.env.accountRepo, "Receiver")
@@ -464,6 +475,7 @@ func TestSentBasis_StaleLegThatAgreesByChanceIsKept(t *testing.T) {
 // replay rebuilds the receiver's stored position then, and the lot holds the
 // cost, so the change is not refused.
 func TestSentBasis_SplitBeforeTheLotOpened(t *testing.T) {
+	t.Parallel()
 	f := newBasisFixture(t, "SBSP")
 	a := createInvAccount(t, f.env.accountRepo, "Sender")
 	b := createLotTrackingAccount(t, f.env.accountRepo, "Lot Receiver")
@@ -489,6 +501,7 @@ func TestSentBasis_SplitBeforeTheLotOpened(t *testing.T) {
 }
 
 func TestSentBasis_Refused(t *testing.T) {
+	t.Parallel()
 	t.Run("the shares go round in a circle that does not settle", func(t *testing.T) {
 		f := newBasisFixture(t, "SBRC")
 		a := createInvAccount(t, f.env.accountRepo, "First")
@@ -589,6 +602,7 @@ func (f basisFixture) wantRows(t *testing.T, acct *account.Account, n int) {
 // gives. A failure names its seed; run it again with
 // -run 'TestSentBasis_Property/seed=N$'.
 func TestSentBasis_Property(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	accts := []*account.Account{
 		createInvAccount(t, env.accountRepo, "Property A"),

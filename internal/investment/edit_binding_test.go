@@ -53,6 +53,7 @@ func seedEditableBuy(t *testing.T) (*testServiceEnv, types.ID, types.ID, *Transa
 // core, runInTx would have reached db.WithTx a second time and deadlocked on
 // txMu — the test would hang rather than fail.
 func TestEdit_BoundEditJoinsAndCommitsOnce(t *testing.T) {
+	t.Parallel()
 	env, acctID, secID, orig, date := seedEditableBuy(t)
 	buyType := TransactionTypeBuy
 
@@ -85,6 +86,7 @@ func TestEdit_BoundEditJoinsAndCommitsOnce(t *testing.T) {
 // silent non-atomicity design section 2.2 warns about, and nothing else in the
 // suite would notice.
 func TestEdit_BoundEditIsUndoneByTheCallersRollback(t *testing.T) {
+	t.Parallel()
 	env, acctID, secID, orig, date := seedEditableBuy(t)
 	buyType := TransactionTypeBuy
 

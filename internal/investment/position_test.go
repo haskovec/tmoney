@@ -9,6 +9,7 @@ import (
 // SM-044: Position model and validation tests
 
 func TestNewPosition(t *testing.T) {
+	t.Parallel()
 	accountID := types.NewID()
 	securityID := types.NewID()
 
@@ -29,6 +30,7 @@ func TestNewPosition(t *testing.T) {
 }
 
 func TestPositionCostBasis(t *testing.T) {
+	t.Parallel()
 	pos := NewPositionWithShares(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"))
 	result := pos.CostBasis()
 	expected := types.MustNewMoney("5000.00")
@@ -38,6 +40,7 @@ func TestPositionCostBasis(t *testing.T) {
 }
 
 func TestPositionMarketValue(t *testing.T) {
+	t.Parallel()
 	pos := NewPositionWithShares(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"))
 	result := pos.MarketValue(types.MustNewMoney("60.00"))
 	expected := types.MustNewMoney("6000.00")
@@ -47,6 +50,7 @@ func TestPositionMarketValue(t *testing.T) {
 }
 
 func TestPositionAddShares(t *testing.T) {
+	t.Parallel()
 	t.Run("add to empty position", func(t *testing.T) {
 		pos := NewPosition(types.NewID(), types.NewID())
 
@@ -87,6 +91,7 @@ func TestPositionAddShares(t *testing.T) {
 }
 
 func TestPositionRemoveShares(t *testing.T) {
+	t.Parallel()
 	t.Run("remove partial shares", func(t *testing.T) {
 		pos := NewPositionWithShares(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"))
 
@@ -112,6 +117,7 @@ func TestPositionRemoveShares(t *testing.T) {
 }
 
 func TestPositionValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("valid position", func(t *testing.T) {
 		pos := NewPositionWithShares(types.NewID(), types.NewID(), types.MustNewQuantity("100"), types.MustNewMoney("50.00"))
 		if !pos.IsValid() {

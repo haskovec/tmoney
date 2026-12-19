@@ -35,6 +35,7 @@ func createTestPositionData(t *testing.T, accountRepo *account.Repository, secRe
 // =============================================================================
 
 func TestPositionRepository_CreateOrUpdate(t *testing.T) {
+	t.Parallel()
 	t.Run("creates a new position and verifies all fields", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -170,6 +171,7 @@ func TestPositionRepository_CreateOrUpdate(t *testing.T) {
 // =============================================================================
 
 func TestPositionRepository_GetByAccountAndSecurity(t *testing.T) {
+	t.Parallel()
 	t.Run("returns existing position", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -223,6 +225,7 @@ func TestPositionRepository_GetByAccountAndSecurity(t *testing.T) {
 // =============================================================================
 
 func TestPositionRepository_ListByAccount(t *testing.T) {
+	t.Parallel()
 	t.Run("lists all positions for account", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -370,6 +373,7 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 // =============================================================================
 
 func TestPositionRepository_Delete(t *testing.T) {
+	t.Parallel()
 	t.Run("deletes existing position", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)
@@ -418,6 +422,7 @@ func TestPositionRepository_Delete(t *testing.T) {
 // =============================================================================
 
 func TestPositionRepository_HasOpenPositions(t *testing.T) {
+	t.Parallel()
 	t.Run("returns true when non-zero positions exist", func(t *testing.T) {
 		database := createTestDB(t)
 		accountRepo := account.NewRepository(database)

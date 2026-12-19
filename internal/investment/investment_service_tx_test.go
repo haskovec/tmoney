@@ -52,6 +52,7 @@ func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
 // heal-before-trade step, so the injected Execs are exactly the trade body's
 // (repo.Create #1, lotRepo.Create #2).
 func TestService_Buy_LotFaultRollsBack(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VOO")
@@ -90,6 +91,7 @@ func TestService_Buy_LotFaultRollsBack(t *testing.T) {
 // the buy fully lands — transaction row plus lot (lot-tracking) or position
 // (non-lot) all present.
 func TestService_Buy_HappyPathAtomic(t *testing.T) {
+	t.Parallel()
 	date := types.NewDate(2024, time.March, 15)
 	shares := types.MustNewQuantity("10")
 	price := types.MustNewMoney("100.00")
@@ -155,6 +157,7 @@ func TestService_Buy_HappyPathAtomic(t *testing.T) {
 // buy (row + lot) is fully intact. This is exactly the state the old
 // reverse-then-reapply code could corrupt with a "rollback failed" error.
 func TestService_UpdateBuy_ReapplyFaultLeavesOriginalIntact(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VOO")
@@ -215,6 +218,7 @@ func TestService_UpdateBuy_ReapplyFaultLeavesOriginalIntact(t *testing.T) {
 // back: NO lot changed (the first lot's already-executed update is undone), no
 // audit row was created, and the price row was not adjusted.
 func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
+	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "AAPL")
@@ -286,6 +290,7 @@ func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
 // account's position is unchanged. The stored position is made wrong first:
 // the rebuild does not write a position that already holds the replay.
 func TestService_RebuildPositions_FaultLeavesPositionsUnchanged(t *testing.T) {
+	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
 	sec := createSec(t, env.secRepo, "VTI")
