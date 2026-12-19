@@ -1810,10 +1810,10 @@ func TestGetAccountValuation_LegacyFieldsUnchanged(t *testing.T) {
 // TR-014: listEverHeldSecurities returns the set of distinct security IDs
 // that the account has ever held shares of (open or closed). It draws from
 // share-bearing transaction types — buy, sell, reinvest_dividend,
-// fee_liquidation, and transfer_shares — so a security that was fully sold
-// is still present and an open position is not double-counted. Non-share-
-// bearing types (dividend, interest, fee at account level, deposit,
-// withdrawal, transfer_cash) do not contribute.
+// fee_liquidation, transfer_shares and exchange — so a security that was fully
+// sold or merged away is still present and an open position is not
+// double-counted. Non-share-bearing types (dividend, interest, fee at account
+// level, deposit, withdrawal, transfer_cash) do not contribute.
 
 func TestListEverHeldSecurities(t *testing.T) {
 	t.Run("open + closed positions both returned", func(t *testing.T) {
@@ -1961,6 +1961,61 @@ func TestListEverHeldSecurities(t *testing.T) {
 		}
 		if len(got) != 0 {
 			t.Errorf("Expected account A (no txns) to have empty set, got %v", got)
+		}
+	})
+
+	// HIGH-20: a security that came in only by a merger's exchange row was
+	// left out. After OLD merged into NEW, the valuation counted no closed
+	// position (1 ever held − 1 open), and after NEW merged into THIRD the
+	// closed rows did not show NEW.
+	t.Run("securities received by exchange are included", func(t *testing.T) {
+		env := createFullTestService(t)
+		acct := createInvAccount(t, env.accountRepo, "Brokerage")
+		old := createSec(t, env.secRepo, "OLD")
+		mid := createSec(t, env.secRepo, "NEW")
+		third := createSec(t, env.secRepo, "THIRD")
+		d0 := types.NewDate(2024, time.March, 1)
+		asOf := d0.AddDays(120)
+
+		deposit(t, env, acct.ID, d0, "1000")
+		buy(t, env, acct.ID, old.ID, d0, "10", "1000")
+		if _, err := newCASvc(env).Merger(old.ID, mid.ID, d0.AddDays(30), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			t.Fatalf("Merger(OLD→NEW) error = %v", err)
+		}
+		val, err := env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{})
+		if err != nil {
+			t.Fatalf("GetAccountValuation() error = %v", err)
+		}
+		if !val.HasClosedPositions || val.ClosedPositionCount != 1 {
+			t.Errorf("after OLD→NEW: HasClosedPositions = %v, ClosedPositionCount = %d, want true, 1",
+				val.HasClosedPositions, val.ClosedPositionCount)
+		}
+
+		if _, err := newCASvc(env).Merger(mid.ID, third.ID, d0.AddDays(60), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			t.Fatalf("Merger(NEW→THIRD) error = %v", err)
+		}
+		got, err := env.valSvc.listEverHeldSecurities(acct.ID)
+		if err != nil {
+			t.Fatalf("listEverHeldSecurities() error = %v", err)
+		}
+		if len(got) != 3 {
+			t.Errorf("ever held = %v, want OLD, NEW and THIRD", got)
+		}
+		val, err = env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{IncludeClosed: true})
+		if err != nil {
+			t.Fatalf("GetAccountValuation() error = %v", err)
+		}
+		if val.ClosedPositionCount != 2 {
+			t.Errorf("after NEW→THIRD: ClosedPositionCount = %d, want 2", val.ClosedPositionCount)
+		}
+		closed := map[types.ID]bool{}
+		for _, h := range val.Holdings {
+			if h.IsClosed {
+				closed[h.SecurityID] = true
+			}
+		}
+		if len(closed) != 2 || !closed[old.ID] || !closed[mid.ID] {
+			t.Errorf("closed rows = %v, want OLD (%s) and NEW (%s)", closed, old.ID, mid.ID)
 		}
 	})
 }
