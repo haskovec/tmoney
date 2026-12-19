@@ -24,6 +24,11 @@ import (
 //     and a merger closes the lots and opens lots of the target. A row of a
 //     lot-tracked account that one of them applies to cannot be undone alone,
 //     and is refused (refuseLotRowBeforeAction).
+//   - A position that does not track lots and that a replay rebuilds
+//     (replay_actions.go) gets each action again from the ledger. But a
+//     spin-off or a merger of the security already gave the shares of its
+//     new security, or of its target, for the shares held on its date, so a
+//     row dated on or before one is refused (refuseRowBeforeReplayedAction).
 //   - A position that does not track lots and that no replay can rebuild is
 //     changed in steps, in the units and at the cost of the row. A row dated
 //     on or before a split of the security, or a row that a spin-off or a
@@ -38,7 +43,9 @@ import (
 // row that was recorded before it ran, even if the row is dated after it. The
 // data does not tell the two apart, so every spin-off and merger is taken to
 // apply to such a row (appliesToRow). That refuses more than a new one needs,
-// but never too little.
+// but never too little. A position that a replay rebuilds has no such row: its
+// ledger agrees with each action (actionsMatchLedger), so the date alone
+// tells.
 
 // actionsOn returns the corporate actions whose subject is the security, in
 // the order that ListBySecurity gives: by action date. A spin-off's new
@@ -80,14 +87,34 @@ func (s *Service) refuseLotRowBeforeAction(txn *Transaction) error {
 	}
 	for _, ca := range actions {
 		if !isSplitAction(ca.ActionType) && appliesToRow(ca, txn) {
-			return lotRowBeforeActionError(txn, ca)
+			return rowBeforeActionError(txn, ca)
 		}
 	}
 	return nil
 }
 
-func lotRowBeforeActionError(txn *Transaction, ca *CorporateAction) *LotRowBeforeCorporateActionError {
-	return &LotRowBeforeCorporateActionError{
+// refuseRowBeforeReplayedAction refuses to undo a row of an average-cost
+// position that a replay rebuilds when a spin-off or a merger of its security
+// is dated on or after the row. The replay would give the action the shares
+// held without the row, but the action gave the shares of its new security,
+// or of its target, for the shares held with it. This is so in each account:
+// one that held no shares on the date would hold some without a sale that the
+// reversal undoes. A split is not refused: the replay gives it again.
+func (s *Service) refuseRowBeforeReplayedAction(txn *Transaction) error {
+	actions, err := s.actionsOn(txn.SecurityID.ID)
+	if err != nil {
+		return err
+	}
+	for _, ca := range actions {
+		if !isSplitAction(ca.ActionType) && onOrAfter(ca, txn.Date) {
+			return rowBeforeActionError(txn, ca)
+		}
+	}
+	return nil
+}
+
+func rowBeforeActionError(txn *Transaction, ca *CorporateAction) *RowBeforeCorporateActionError {
+	return &RowBeforeCorporateActionError{
 		TxnID:      txn.ID.String(),
 		TxnType:    txn.Type,
 		Date:       txn.Date,
@@ -215,7 +242,7 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 			continue // it ran while the lot was open
 		}
 		if !isSplitAction(ca.ActionType) {
-			return false, lotRowBeforeActionError(txn, ca)
+			return false, rowBeforeActionError(txn, ca)
 		}
 		if ca.ActionDate.Time().Before(lot.PurchaseDate.Time()) {
 			continue // the split does not apply to the lot

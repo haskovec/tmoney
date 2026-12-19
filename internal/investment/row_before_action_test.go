@@ -207,15 +207,17 @@ func TestRowOfMergedSource_Refused(t *testing.T) {
 	}
 }
 
-// In an account that does not track lots, the position of a security with a
-// merger or spin-off is changed in steps. A row dated on or before a split of
-// it got no split: 10 shares bought on April 1 at $90 next to 20 @ $40 after a
-// 2:1 split on May 1 gave 30 @ $56.6667, not 40 @ $42.50. Such a row is now
-// refused. A row after the split is accepted, and so is a back-dated row of a
-// security that a replay can rebuild, or one in an account that tracks lots
-// (its lot is caught up by `investment buy --catch-up-splits`).
+// In an account that does not track lots, a position whose rows do not agree
+// with a merger or spin-off of its security is changed in steps
+// (legacyRowBeforeSpinOff). A row dated on or before a split of it got no
+// split: 10 shares bought on April 1 at $90 next to 20 @ $40 after a 2:1
+// split on May 1 gave 30 @ $56.6667, not 40 @ $42.50. Such a row is refused.
+// A row after the split is accepted, and so is a back-dated row of a position
+// that a replay rebuilds, also in a security with a spin-off (HIGH-51), or
+// one in an account that tracks lots (its lot is caught up by `investment buy
+// --catch-up-splits`).
 func TestRowBeforeSplitOfUnreplayable_Refused(t *testing.T) {
-	split := func(t *testing.T, withSpinOff bool) mergerEnv {
+	split := func(t *testing.T, withSpinOff, legacy bool) mergerEnv {
 		t.Helper()
 		e := newMergerEnv(t)
 		if withSpinOff {
@@ -223,13 +225,16 @@ func TestRowBeforeSplitOfUnreplayable_Refused(t *testing.T) {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
 		}
+		if legacy {
+			legacyRowBeforeSpinOff(t, e, 2, false) // 15 @ 83.3333
+		}
 		runSplit(t, e.env, e.parent, day(time.May, 1), 2, 1)
 		return e
 	}
 	for _, date := range []types.Date{day(time.April, 1), day(time.May, 1)} {
 		for _, write := range []rowCase{{"a buy", 2, buyRow}, {"a sale", 2, sellRow}} {
 			t.Run(fmt.Sprintf("%s on %s", write.name, date), func(t *testing.T) {
-				e := split(t, true)
+				e := split(t, true, true)
 				before := investmentTables(t, e.env)
 				err := write.write(e, e.parent, 2, date)
 				assertRowRefused[*RowBlockedByCorporateActionError](t, e, write.name, err, before)
@@ -240,29 +245,31 @@ func TestRowBeforeSplitOfUnreplayable_Refused(t *testing.T) {
 		}
 	}
 	t.Run("a buy after the split", func(t *testing.T) {
-		e := split(t, true)
+		e := split(t, true, true)
 		if err := buyRow(e, e.parent, 2, day(time.June, 1)); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		// 20 @ 40 after the split, and 5 @ 90.
-		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.parent)
-		if err != nil || !pos.Shares.Equal(bq("25")) || !pos.AverageCostPerShare.Equal(bm("50")) {
-			t.Errorf("position = %v, %v; want 25 @ 50", pos, err)
+		// 30 @ 41.6666 after the split, and 5 @ 90.
+		assertPosition(t, e, "after the buy", 2, e.parent, "35", "48.5714")
+	})
+	t.Run("a security with a spin-off that a replay rebuilds", func(t *testing.T) {
+		e := split(t, true, false)
+		if err := buyRow(e, e.parent, 2, day(time.April, 1)); err != nil {
+			t.Fatalf("Buy() error = %v", err)
 		}
+		// 10 @ 80 after the spin-off and 5 @ 90 before the 2:1 split.
+		assertPosition(t, e, "after the buy", 2, e.parent, "30", "41.6667")
 	})
 	t.Run("a security that a replay can rebuild", func(t *testing.T) {
-		e := split(t, false)
+		e := split(t, false, false)
 		if err := buyRow(e, e.parent, 2, day(time.April, 1)); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 		// 10 @ 100 and 5 @ 90 before the 2:1 split: 30 @ 48.3333.
-		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.parent)
-		if err != nil || !pos.Shares.Equal(bq("30")) || !pos.AverageCostPerShare.Decimal().Round(4).Equal(bm("48.3333").Decimal()) {
-			t.Errorf("position = %v, %v; want 30 @ 48.3333", pos, err)
-		}
+		assertPosition(t, e, "after the buy", 2, e.parent, "30", "48.3333")
 	})
 	t.Run("an account that tracks lots", func(t *testing.T) {
-		e := split(t, true)
+		e := split(t, true, true)
 		if err := buyRow(e, e.parent, 0, day(time.April, 1)); err != nil {
 			t.Errorf("Buy() in an account that tracks lots: error = %v, want it accepted", err)
 		}
@@ -271,11 +278,15 @@ func TestRowBeforeSplitOfUnreplayable_Refused(t *testing.T) {
 
 // In an account that does not track lots, a row of the target of a merger, or
 // of the new security of a spin-off, dated on or before the action that gave
-// the account its shares, is refused. The action added its shares to the
-// stored position after the row's date, so a sale removed shares at the
-// average with them: 2 shares sold on February 1 left 24 @ $47.6923, not 24
-// @ $48.3333. An account that the action gave no shares, an account that
-// tracks lots, and a row after the date are accepted.
+// the account its shares, is refused when no replay rebuilds the position. The
+// action added its shares to the stored position after the row's date, so a
+// sale removed shares at the average with them: 2 shares sold on February 1
+// left 24 @ $47.6923, not 24 @ $48.3333. A replay places such a row before the
+// shares (TestTargetRowBeforeAction_Replayed), so the position here is one
+// that no replay rebuilds: the target has its own spin-off, recorded before
+// HIGH-17 after a row of the target dated after it. An account that the action
+// gave no shares, an account that tracks lots, and a row after the date are
+// accepted.
 func TestTargetRowBeforeAction_Refused(t *testing.T) {
 	actions := map[string]func(e mergerEnv) error{
 		"merger":   func(e mergerEnv) error { return e.merge() },
@@ -290,6 +301,12 @@ func TestTargetRowBeforeAction_Refused(t *testing.T) {
 				t.Fatalf("Buy(target) error = %v", err)
 			}
 		}
+		p := bm("45")
+		if _, err := e.env.invSvc.Buy(e.accounts[2].ID, e.target, day(time.February, 10), bq("2"), nil, &p, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy(target) error = %v", err)
+		}
+		other := createSec(t, e.env.secRepo, "KID2").ID
+		legacySpinOff(t, e.env, e.target, other, day(time.January, 25), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("4"))
 		if err := action(e); err != nil {
 			t.Fatalf("action error = %v", err)
 		}
@@ -354,10 +371,10 @@ func TestEditToBeforeRecordedSpinOff_Refused(t *testing.T) {
 	}
 }
 
-// An edit that keeps its row's date keeps the row's CreatedAt (editPlace).
-// When the row was entered before the action was recorded, the edit's new row
-// is still a new row: the action ran before it and did not change it, so only
-// the date decides. A buy of another security, entered on April 1 before the
+// An edit that keeps its row's date can keep the row's CreatedAt (editPlace),
+// which can be before the action was recorded. The edit's new row is still a
+// new row: the action ran before it and did not change it, so only the date
+// decides. A buy of another security, entered on April 1 before the
 // action was recorded, edited into a row of the parent or of the new security
 // on April 1, is accepted, and an edit into a row of a merged source says
 // that the source has no shares after the merger.
@@ -483,18 +500,15 @@ func TestRowAfterRecordedSpinOff_Property(t *testing.T) {
 			}
 		})
 	}
-	for _, kind := range []string{dsRowParentOnOrBefore, dsRowKidOnOrBefore, "accepted"} {
+	for _, kind := range []string{dsRowParentOnOrBefore, "accepted"} {
 		if outcomes[kind] == 0 {
 			t.Errorf("no row had the outcome %q; outcomes: %v", kind, outcomes)
 		}
 	}
 }
 
-// The outcomes of rowRefusal.
-const (
-	dsRowParentOnOrBefore = "a row of the parent dated on or before the spin-off"
-	dsRowKidOnOrBefore    = "a row of the new security dated on or before the spin-off, in an average-cost account that got its shares"
-)
+// The refusal of rowRefusal.
+const dsRowParentOnOrBefore = "a row of the parent dated on or before the spin-off"
 
 // rowRefusal says why the row, entered after a spin-off that was recorded on
 // its date among the rows of l, is refused, and returns a check of the error;
@@ -516,23 +530,9 @@ func (l dsLedger) rowRefusal(row dsOp) (string, func(error) bool) {
 		}
 		return dsRowParentOnOrBefore, blocked
 	}
-	if dsAccounts[row.acct].trackLots {
-		return "", nil
-	}
-	held := 0
-	for _, op := range l.ops {
-		if op.acct == row.acct && !op.kid && !op.date.Time().After(dsDate.Time()) {
-			if op.buy {
-				held += op.shares
-			} else {
-				held -= op.shares
-			}
-		}
-	}
-	if held == 0 {
-		return "", nil // the spin-off gave the account no shares
-	}
-	return dsRowKidOnOrBefore, blocked
+	// A row of the new security: a lot of its own, or an average-cost
+	// position that a replay rebuilds with the spin-off's rows (HIGH-51).
+	return "", nil
 }
 
 // lastRowOfAPair returns the index of the last row, in the ledger order, of a

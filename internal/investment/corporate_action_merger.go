@@ -57,7 +57,20 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 		if err := b.refuseMergerDate(sourceSecurityID, targetSecurityID, mergerDate); err != nil {
 			return err
 		}
-		return b.applyMerger(ca, exchangeRatio, params)
+		holdings, err := b.MergerHoldings(sourceSecurityID)
+		if err != nil {
+			return err
+		}
+		if err := b.applyMerger(ca, exchangeRatio, params); err != nil {
+			return err
+		}
+		var accounts []types.ID
+		for _, h := range holdings {
+			if !h.TrackLots {
+				accounts = append(accounts, h.AccountID)
+			}
+		}
+		return b.replayActionPositions(accounts, sourceSecurityID, targetSecurityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -297,6 +310,9 @@ func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, target
 // costPerSharePlaces is the scale of cost_per_share, average_cost_per_share,
 // price_per_share and total_amount (DECIMAL(19,4)).
 const costPerSharePlaces = 4
+
+// sharePlaces is the scale of the share columns.
+const sharePlaces = 8
 
 // mergerCostPerShare carries a source cost per share onto the target: the
 // same basis spread over ratio-times as many shares.

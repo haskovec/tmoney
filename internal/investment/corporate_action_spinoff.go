@@ -81,7 +81,14 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 		if err != nil {
 			return err
 		}
-		return b.applySpinOff(ca, params, spinOffPrice, lots, positions)
+		if err := b.applySpinOff(ca, params, spinOffPrice, lots, positions); err != nil {
+			return err
+		}
+		accounts := make([]types.ID, 0, len(positions))
+		for _, pos := range positions {
+			accounts = append(accounts, pos.AccountID)
+		}
+		return b.replayActionPositions(accounts, parentSecurityID, spinOffSecurityID)
 	}); err != nil {
 		return nil, err
 	}

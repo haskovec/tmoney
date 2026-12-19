@@ -16,23 +16,15 @@ type splitEvent struct {
 	Ratio alpacadecimal.Decimal
 }
 
-// splitEventsForSecurity returns the security's split / reverse-split events
-// sorted oldest-first. Mergers and spin-offs are not splits and are excluded
-// (they transform shares across securities or reallocate cost basis, which a
-// per-security chronological replay cannot reconstruct).
-func (s *Service) splitEventsForSecurity(securityID types.ID) ([]splitEvent, error) {
-	// Bindable repo, not a fresh s.db one: syncPositionAndLots (which calls this)
-	// runs inside a tx during heal-before-trade and must see in-tx writes.
-	return splitEventsFor(s.corporateActionRepo, securityID)
-}
-
-// splitEventsFor is the shared body. ValuationService replays splits too, to
-// price a realized gain against the share counts that were current at the time,
-// and takes the repository it is bound to rather than borrowing a Service.
+// splitEventsFor returns the security's split / reverse-split events sorted
+// oldest-first, for the replays of realized gain and performance, which take
+// the repository they are bound to. Mergers and spin-offs are not splits and
+// are excluded. The replay of an average-cost position also applies mergers
+// and spin-offs (replayEventsFor).
 func splitEventsFor(corporateActionRepo *CorporateActionRepository, securityID types.ID) ([]splitEvent, error) {
 	actions, err := corporateActionRepo.ListBySecurity(securityID)
 	if err != nil {
-		return nil, fmt.Errorf("splitEventsForSecurity: %w", err)
+		return nil, fmt.Errorf("splitEventsFor: %w", err)
 	}
 	var events []splitEvent
 	for _, ca := range actions {
@@ -41,7 +33,7 @@ func splitEventsFor(corporateActionRepo *CorporateActionRepository, securityID t
 		}
 		params, err := ParseSplitParams(ca.Parameters)
 		if err != nil {
-			return nil, fmt.Errorf("splitEventsForSecurity: %w", err)
+			return nil, fmt.Errorf("splitEventsFor: %w", err)
 		}
 		events = append(events, splitEvent{
 			Date:  ca.ActionDate,
@@ -56,12 +48,12 @@ func splitEventsFor(corporateActionRepo *CorporateActionRepository, securityID t
 
 // securityHasNonSplitAction reports whether the security participates (as the
 // affected security, a merger target, or a spin-off parent/child) in any
-// corporate action other than a split or reverse split. Such actions cannot be
-// reconstructed by a per-security chronological replay, so callers must keep
-// gating them.
+// corporate action other than a split or reverse split. DisableLots refuses
+// such a security: the lots that it deletes are what a merger or a spin-off
+// changed.
 func (s *Service) securityHasNonSplitAction(securityID types.ID) (bool, error) {
-	// Bindable repo, not a fresh s.db one: syncPositionAndLots (which calls this)
-	// runs inside a tx during heal-before-trade and must see in-tx writes.
+	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
+	// uncommitted writes.
 	return securityHasNonSplitActionIn(s.corporateActionRepo, securityID)
 }
 
@@ -76,10 +68,9 @@ func securityHasNonSplitActionIn(corporateActionRepo *CorporateActionRepository,
 	return found, nil
 }
 
-// isSplitAction reports whether an action type is a share split. Splits are the
-// one corporate action a per-security chronological replay can reconstruct: they
-// are a dated ratio transform, where mergers and spin-offs move shares across
-// securities or reallocate cost basis.
+// isSplitAction reports whether an action type is a share split: a dated ratio
+// transform of the shares of one security, where mergers and spin-offs move
+// shares across securities or reallocate cost basis.
 func isSplitAction(t ActionType) bool {
 	return t == ActionTypeSplit || t == ActionTypeReverseSplit
 }

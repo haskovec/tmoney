@@ -51,11 +51,11 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 		return nil, err
 	}
 
-	// Securities that participate in a corporate action are skipped (their
-	// positions/lots were mutated outside the ledger and a naive replay would
-	// corrupt cost basis); every other security is replayed normally. This is
-	// per-security rather than all-or-nothing, so a clean security heals even on
-	// a database that holds corporate-action history.
+	// A security whose position no replay rebuilds (replayGate) is skipped:
+	// a merger or a spin-off changed its position outside the ledger, in a
+	// way that the ledger does not show. Every other security is replayed. This
+	// is per security rather than all-or-nothing, so a clean security heals
+	// even on a database that holds corporate-action history.
 	//
 	// Read corporate-action state through the service's (bindable) repo, not a
 	// freshly built s.db one: inside the rebuild tx a fresh unbound repo would
@@ -88,24 +88,21 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 
 	result := &RebuildResult{AccountID: accountID, AccountName: acct.Name}
 	for secID, list := range bySecurity {
-		var splits []splitEvent
+		var events []replayEvent
 		if involved[secID] {
-			// Splits are a dated ratio transform we can replay; mergers and
-			// spin-offs stay gated.
-			hasNonSplit, err := s.securityHasNonSplitAction(secID)
+			// A replay gives splits, and mergers and spin-offs whose rows
+			// agree with the ledger (replayGate); the others stay as stored.
+			var ok bool
+			events, ok, err = s.replayGate(acct, secID)
 			if err != nil {
 				return nil, fmt.Errorf("RebuildPositions: %w", err)
 			}
-			if hasNonSplit {
+			if !ok {
 				result.SkippedSecurities++
 				continue
 			}
-			splits, err = s.splitEventsForSecurity(secID)
-			if err != nil {
-				return nil, fmt.Errorf("RebuildPositions: %w", err)
-			}
 		}
-		pos, err := s.replayPosition(accountID, secID, list, splits)
+		pos, err := s.replayPosition(accountID, secID, list, events)
 		if err != nil {
 			return nil, fmt.Errorf("RebuildPositions: %w", err)
 		}
@@ -231,23 +228,16 @@ func (s *Service) HealAllAccounts() (int, error) {
 // syncPositionAndLots recomputes the position for (accountID, securityID), or,
 // in an account that tracks lots, the lots of the security whose shares
 // disagree with their junction totals. The function is a silent no-op only
-// when the given security itself
-// participates in a corporate action (splits/mergers/spin-offs mutate
-// positions and lots outside the ledger, so a naive replay would corrupt that
-// security's cost basis). Securities not touched by any corporate action heal
-// normally even on a database that contains corporate-action history.
+// when no replay rebuilds the holding (replayGate): in an account that tracks
+// lots, a security with a corporate action, and in one that does not, a
+// security whose rows do not agree with a merger or spin-off of it. Securities
+// not touched by any corporate action heal normally even on a database that
+// contains corporate-action history.
 //
 // Called at the top of share-bearing service operations so that desynced
 // state (e.g. from an older binary or an aborted edit) auto-heals on the
 // next user action.
 func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
-	// A security that participates in a corporate action had its positions/lots
-	// mutated outside the ledger, so a naive replay would corrupt cost basis.
-	// Splits are the exception: they're a dated ratio transform we can replay.
-	// For a security whose only actions are splits we heal a non-lot account by
-	// replaying the ledger split-aware; mergers/spin-offs (cross-security, cost-
-	// basis reallocation) and lot-tracked split healing stay gated for now.
-	// replayGate is that gate.
 	acct, err := s.getInvestmentAccount(accountID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
@@ -301,6 +291,24 @@ func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
 	return nil
 }
 
+// replayKept is replayToPosition for a caller that wrote a change in place of
+// the steps on the stored position because replayGate accepted the position
+// before the write. A gate that refuses it after the write would leave the
+// change out of the stored position, so the change is refused: the caller's
+// transaction rolls it back. No change is known to do that: a row or a split
+// that would change what a merger or a spin-off applied to is refused before
+// any write.
+func (s *Service) replayKept(acct *account.Account, securityID types.ID) error {
+	ok, err := s.replayToPosition(acct, securityID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("cannot replay the position of account %q after the change: its rows no longer agree with a merger or spin-off of the security", acct.Name)
+	}
+	return nil
+}
+
 // replayToPosition replays the account's ledger for the security and stores
 // the position it gives. It reports false and writes nothing when replayGate
 // does: the caller then keeps the stored position. A replay that reaches a row
@@ -314,11 +322,12 @@ func (s *Service) replayToPosition(acct *account.Account, securityID types.ID) (
 }
 
 // replayGate reports whether a replay can rebuild the account's position in
-// the security, and returns the splits that replay applies. It is false when
-// the security takes part in a corporate action a replay cannot rebuild (a
-// merger or spin-off, or any action on a lot-tracked account); see
-// syncPositionAndLots for why.
-func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]splitEvent, bool, error) {
+// the security, and returns the corporate actions that the replay applies
+// (replayEvent). It is false for an account that tracks lots when the
+// security has any corporate action, and for an average-cost position whose
+// ledger does not agree with a merger or a spin-off of the security
+// (actionsMatchLedger, replay_actions.go).
+func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]replayEvent, bool, error) {
 	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
 	// uncommitted writes.
 	involved, err := s.corporateActionRepo.InvolvedSecurityIDs()
@@ -328,28 +337,32 @@ func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]spli
 	if !involved[securityID] {
 		return nil, true, nil
 	}
-	hasNonSplit, err := s.securityHasNonSplitAction(securityID)
-	if err != nil {
-		return nil, false, err
-	}
-	if hasNonSplit || acct.TrackLots {
+	if acct.TrackLots {
 		return nil, false, nil
 	}
-	splits, err := s.splitEventsForSecurity(securityID)
+	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to list corporate actions: %w", err)
+	}
+	events, err := replayEventsFor(actions, securityID)
 	if err != nil {
 		return nil, false, err
 	}
-	return splits, true, nil
+	ok, err := s.actionsMatchLedger(acct.ID, securityID, actions, events)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	return events, true, nil
 }
 
 // replayedPosition replays the account's ledger for one security in ledger
 // order and returns the position it gives. With a cutoff, only the rows
-// before it count, and only the splits a row on the cutoff's date sees first:
-// that is the position a new row placed there leaves from.
+// before it count, and only the corporate actions that a row on the cutoff's
+// date sees first: that is the position a new row placed there leaves from.
 //
 // ok is false when replayGate is: the caller then keeps the stored position.
 func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, cutoff *ledgerPlace) (*Position, bool, error) {
-	splits, ok, err := s.replayGate(acct, securityID)
+	events, ok, err := s.replayGate(acct, securityID)
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -361,16 +374,16 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, c
 	}
 	if cutoff != nil {
 		txns = slices.DeleteFunc(txns, func(t *Transaction) bool { return !cutoff.before(t) })
-		// applyDueSplits applies a split before a row dated after it; on the
-		// split's own date the row comes first.
+		// applyDueEvents applies an action before a row dated after it; on
+		// the action's own date the row comes first.
 		due := 0
-		for due < len(splits) && splits[due].Date.Time().Before(cutoff.Date.Time()) {
+		for due < len(events) && events[due].Date.Time().Before(cutoff.Date.Time()) {
 			due++
 		}
-		splits = splits[:due]
+		events = events[:due]
 	}
 	sortLedger(txns)
-	pos, err := s.replayPosition(acct.ID, securityID, txns, splits)
+	pos, err := s.replayPosition(acct.ID, securityID, txns, events)
 	if err != nil {
 		return nil, false, err
 	}
@@ -378,21 +391,23 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, c
 }
 
 // replayPosition reconstructs an aggregate (account, security) position from
-// transactions in ledger order (sortLedger). Used by RebuildPositions.
-func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transaction, splits []splitEvent) (*Position, error) {
-	return s.replayPositionWatching(accountID, securityID, txns, splits, nil)
+// transactions in ledger order (sortLedger), with the corporate actions of
+// the security that replayGate gives. Used by RebuildPositions.
+func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transaction, events []replayEvent) (*Position, error) {
+	return s.replayPositionWatching(accountID, securityID, txns, events, nil)
 }
 
 // replayPositionWatching is replayPosition that also calls sent, when it is
 // not nil, with each sending leg of a share transfer and the average cost per
 // share the leg takes the shares out at.
-func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []*Transaction, splits []splitEvent, sent func(t *Transaction, avg types.Money)) (*Position, error) {
+func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []*Transaction, events []replayEvent, sent func(t *Transaction, avg types.Money)) (*Position, error) {
 	pos := NewPosition(accountID, securityID)
-	si := 0
+	ei := 0
 	for _, t := range txns {
-		// Apply any split that precedes this transaction so shares acquired
-		// before the split are scaled and shares acquired after are not.
-		si = applyDueSplits(&pos, splits, si, t.Date)
+		// Apply each action that precedes this transaction, so shares
+		// acquired before a split are scaled and shares acquired after are
+		// not, and a spin-off lowers the cost of the shares held on its date.
+		ei = applyDueEvents(&pos, events, ei, t.Date)
 		if !t.Shares.Valid || t.Shares.Quantity.IsZero() {
 			continue
 		}
@@ -404,6 +419,12 @@ func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []
 			}
 			if err := pos.AddShares(t.Shares.Quantity, price); err != nil {
 				return nil, fmt.Errorf("replayPosition Buy/Reinvest %s: %w", t.ID, err)
+			}
+		case TransactionTypeExchange:
+			// The shares that a merger or a spin-off gave the account, at the
+			// cost that it moved to them (Merger and SpinOff set the price).
+			if err := pos.AddShares(t.Shares.Quantity, costPerShareOf(t)); err != nil {
+				return nil, fmt.Errorf("replayPosition Exchange %s: %w", t.ID, err)
 			}
 		case TransactionTypeSell, TransactionTypeFeeLiquidation:
 			if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
@@ -425,13 +446,7 @@ func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []
 					return nil, fmt.Errorf("replayPosition TransferShares %s: %w", t.ID, err)
 				}
 			} else {
-				price := types.ZeroMoney
-				if t.PricePerShare.Valid {
-					price = t.PricePerShare.Money
-				} else if !t.Shares.Quantity.IsZero() {
-					price = t.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(t.Shares.Quantity.Decimal()))
-				}
-				if err := pos.AddShares(t.Shares.Quantity, price); err != nil {
+				if err := pos.AddShares(t.Shares.Quantity, costPerShareOf(t)); err != nil {
 					return nil, fmt.Errorf("replayPosition TransferShares-in %s: %w", t.ID, err)
 				}
 			}
@@ -439,11 +454,24 @@ func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []
 			// Dividend/Fee/Deposit/Withdrawal/Interest/TransferCash: no position effect.
 		}
 	}
-	// Apply any splits dated after the last transaction.
-	for ; si < len(splits); si++ {
-		applySplitToPosition(&pos, splits[si].Ratio)
+	// Apply the actions dated after the last transaction.
+	for ; ei < len(events); ei++ {
+		events[ei].apply(&pos)
 	}
 	return &pos, nil
+}
+
+// costPerShareOf is the cost per share of the shares that a row adds without
+// a purchase: its price, or its total over its shares when it keeps no price
+// (a transfer-in leg).
+func costPerShareOf(t *Transaction) types.Money {
+	if t.PricePerShare.Valid {
+		return t.PricePerShare.Money
+	}
+	if t.Shares.Valid && !t.Shares.Quantity.IsZero() {
+		return t.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(t.Shares.Quantity.Decimal()))
+	}
+	return types.ZeroMoney
 }
 
 // shortOfShares is the error for a replayed row that removes more shares than
@@ -459,7 +487,11 @@ func shortOfShares(t *Transaction, held types.Quantity) *LedgerShortOfSharesErro
 }
 
 // persistRebuiltPosition writes the recomputed position to the position
-// repository, deleting any existing zero-share entry.
+// repository, deleting any existing zero-share entry. A stored position that
+// already holds the replay's shares and average, at the places the columns
+// keep, is not written again: CreateOrUpdate deletes the row and inserts a new
+// one, so each heal before a change, which commits on its own, rewrote every
+// position it replayed, also when the change was then refused.
 func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Position) error {
 	if pos.Shares.IsZero() {
 		if err := s.positionRepo.Delete(accountID, securityID); err != nil {
@@ -469,14 +501,22 @@ func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Po
 		}
 		return nil
 	}
+	stored, err := s.positionRepo.GetByAccountAndSecurity(accountID, securityID)
+	if err != nil {
+		return err
+	}
+	if stored.Shares.Decimal().Equal(pos.Shares.Decimal().Round(sharePlaces)) &&
+		stored.AverageCostPerShare.Decimal().Equal(pos.AverageCostPerShare.Decimal().Round(costPerSharePlaces)) {
+		return nil
+	}
 	return s.positionRepo.CreateOrUpdate(pos)
 }
 
 // deleteOrphanPositions removes stored positions that no longer have any
 // matching transactions. This cleans up the corruption case where positions
 // got desynced by an aborted edit. Securities listed in involved (those in a
-// corporate action) are never deleted — their positions were set by the action
-// and are intentionally not derivable from a naive ledger replay.
+// corporate action) are never deleted: an action can have set such a position,
+// and one that no replay rebuilds is kept as it is stored.
 func (s *Service) deleteOrphanPositions(accountID types.ID, hasTxns map[types.ID][]*Transaction, involved map[types.ID]bool) error {
 	existing, err := s.positionRepo.ListByAccount(accountID, false)
 	if err != nil {
