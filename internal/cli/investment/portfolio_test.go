@@ -18,6 +18,7 @@ import (
 )
 
 func TestInvestmentPortfolio_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "portfolio",
@@ -32,6 +33,7 @@ func TestInvestmentPortfolio_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "portfolio",
@@ -46,6 +48,7 @@ func TestInvestmentPortfolio_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "portfolio",
@@ -58,6 +61,7 @@ func TestInvestmentPortfolio_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_EmptyAccount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -86,6 +90,7 @@ func TestInvestmentPortfolio_EmptyAccount(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_WithHoldings(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -148,6 +153,7 @@ func TestInvestmentPortfolio_WithHoldings(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_WithAsOf(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -167,6 +173,7 @@ func TestInvestmentPortfolio_WithAsOf(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_InvalidAsOf(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -181,6 +188,7 @@ func TestInvestmentPortfolio_InvalidAsOf(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_ShowLotsWithLotTracking(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, true) // lot-tracking enabled
 
 	stdout := &bytes.Buffer{}
@@ -225,6 +233,7 @@ func TestInvestmentPortfolio_ShowLotsWithLotTracking(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_ShowLotsNonLotTracking(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false) // lot-tracking disabled
 
 	stdout := &bytes.Buffer{}
@@ -248,6 +257,7 @@ func TestInvestmentPortfolio_ShowLotsNonLotTracking(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_OmitsClosedByDefault(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithClosed(t)
 
 	stdout := &bytes.Buffer{}
@@ -273,6 +283,7 @@ func TestInvestmentPortfolio_OmitsClosedByDefault(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_IncludeClosed_PrintsHeading(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithClosed(t)
 
 	stdout := &bytes.Buffer{}
@@ -301,6 +312,7 @@ func TestInvestmentPortfolio_IncludeClosed_PrintsHeading(t *testing.T) {
 // TR-020: --include-closed renders a full Closed positions table with
 // the expected column headers and the per-ticker total-return values.
 func TestInvestmentPortfolio_IncludeClosed_RendersClosedPositionsTable(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithClosed(t)
 
 	stdout := &bytes.Buffer{}
@@ -363,6 +375,7 @@ func TestInvestmentPortfolio_IncludeClosed_RendersClosedPositionsTable(t *testin
 // NOT passed, the portfolio output ends with a single-line hint advising
 // the user that --include-closed would surface N closed-position rows.
 func TestInvestmentPortfolio_HintFooter_WhenClosedExistsAndFlagOff(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithClosed(t)
 
 	stdout := &bytes.Buffer{}
@@ -395,6 +408,7 @@ func TestInvestmentPortfolio_HintFooter_WhenClosedExistsAndFlagOff(t *testing.T)
 // TR-021: when --include-closed IS passed, the hint footer is suppressed
 // (the closed-position rows are already in the output).
 func TestInvestmentPortfolio_HintFooter_SuppressedWithFlag(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithClosed(t)
 
 	stdout := &bytes.Buffer{}
@@ -416,6 +430,7 @@ func TestInvestmentPortfolio_HintFooter_SuppressedWithFlag(t *testing.T) {
 // TR-021: when there are no closed positions, no hint is printed even
 // without --include-closed.
 func TestInvestmentPortfolio_HintFooter_AbsentWhenNoClosed(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -434,6 +449,7 @@ func TestInvestmentPortfolio_HintFooter_AbsentWhenNoClosed(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_IncludeClosed_NoClosedPositions_NoHeading(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -456,6 +472,7 @@ func TestInvestmentPortfolio_IncludeClosed_NoClosedPositions_NoHeading(t *testin
 // include the new column labels and rows must render the populated
 // values for an account with dividends, a realized gain, and fees.
 func TestInvestmentPortfolio_TotalReturnColumns(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithTotalReturn(t)
 
 	stdout := &bytes.Buffer{}
@@ -498,6 +515,7 @@ func TestInvestmentPortfolio_TotalReturnColumns(t *testing.T) {
 // with corporate actions), the REAL column renders the "unavailable"
 // placeholder.
 func TestInvestmentPortfolio_RealizedGainUnavailable(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithCorporateAction(t)
 
 	stdout := &bytes.Buffer{}
@@ -542,6 +560,7 @@ func TestInvestmentPortfolio_RealizedGainUnavailable(t *testing.T) {
 // holdings table with one row per total-return component, in the order
 // specified by the spec.
 func TestInvestmentPortfolio_AccountTotalsBlock(t *testing.T) {
+	t.Parallel()
 	dbPath := createPortfolioCmdTestDBWithTotalReturn(t)
 
 	stdout := &bytes.Buffer{}
@@ -588,6 +607,7 @@ func TestInvestmentPortfolio_AccountTotalsBlock(t *testing.T) {
 // TR-019: when TotalReturnPct is nil (no buys ever, denominator is zero),
 // the "Total return %" row renders the "—" placeholder rather than 0%.
 func TestInvestmentPortfolio_TotalReturnPctNilRendersDash(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -617,6 +637,7 @@ func TestInvestmentPortfolio_TotalReturnPctNilRendersDash(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -630,6 +651,7 @@ func TestInvestmentPortfolio_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsPortfolio(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

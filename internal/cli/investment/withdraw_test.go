@@ -10,6 +10,7 @@ import (
 )
 
 func TestInvestmentWithdraw_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "withdraw",
@@ -25,6 +26,7 @@ func TestInvestmentWithdraw_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "withdraw",
@@ -40,6 +42,7 @@ func TestInvestmentWithdraw_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_MissingAmount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "withdraw",
@@ -55,6 +58,7 @@ func TestInvestmentWithdraw_MissingAmount(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -82,6 +86,7 @@ func TestInvestmentWithdraw_Basic(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_WithDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -102,6 +107,7 @@ func TestInvestmentWithdraw_WithDate(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -116,6 +122,7 @@ func TestInvestmentWithdraw_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_InvalidAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -130,6 +137,7 @@ func TestInvestmentWithdraw_InvalidAmount(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -145,6 +153,7 @@ func TestInvestmentWithdraw_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_AllowsNegativeCash(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -160,6 +169,7 @@ func TestInvestmentWithdraw_AllowsNegativeCash(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -173,6 +183,7 @@ func TestInvestmentWithdraw_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsWithdraw(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

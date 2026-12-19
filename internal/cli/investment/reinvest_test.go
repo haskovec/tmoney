@@ -10,6 +10,7 @@ import (
 )
 
 func TestInvestmentReinvest_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "reinvest",
@@ -27,6 +28,7 @@ func TestInvestmentReinvest_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentReinvest_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "reinvest",
@@ -44,6 +46,7 @@ func TestInvestmentReinvest_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentReinvest_NoSelector(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -63,6 +66,7 @@ func TestInvestmentReinvest_NoSelector(t *testing.T) {
 }
 
 func TestInvestmentReinvest_MissingShares(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "reinvest",
@@ -80,6 +84,7 @@ func TestInvestmentReinvest_MissingShares(t *testing.T) {
 }
 
 func TestInvestmentReinvest_MissingAmountAndPrice(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -95,6 +100,7 @@ func TestInvestmentReinvest_MissingAmountAndPrice(t *testing.T) {
 }
 
 func TestInvestmentReinvest_BasicWithPricePerShare(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -120,6 +126,7 @@ func TestInvestmentReinvest_BasicWithPricePerShare(t *testing.T) {
 }
 
 func TestInvestmentReinvest_BasicWithAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -142,6 +149,7 @@ func TestInvestmentReinvest_BasicWithAmount(t *testing.T) {
 }
 
 func TestInvestmentReinvest_WithDateAndMemo(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -166,6 +174,7 @@ func TestInvestmentReinvest_WithDateAndMemo(t *testing.T) {
 }
 
 func TestInvestmentReinvest_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -182,6 +191,7 @@ func TestInvestmentReinvest_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentReinvest_SecurityNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -198,6 +208,7 @@ func TestInvestmentReinvest_SecurityNotFound(t *testing.T) {
 }
 
 func TestInvestmentReinvest_InvalidShares(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -214,6 +225,7 @@ func TestInvestmentReinvest_InvalidShares(t *testing.T) {
 }
 
 func TestInvestmentReinvest_InvalidAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -230,6 +242,7 @@ func TestInvestmentReinvest_InvalidAmount(t *testing.T) {
 }
 
 func TestInvestmentReinvest_InvalidPricePerShare(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -246,6 +259,7 @@ func TestInvestmentReinvest_InvalidPricePerShare(t *testing.T) {
 }
 
 func TestInvestmentReinvest_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -263,6 +277,7 @@ func TestInvestmentReinvest_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentReinvest_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -276,6 +291,7 @@ func TestInvestmentReinvest_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsReinvest(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

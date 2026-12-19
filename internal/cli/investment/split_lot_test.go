@@ -51,6 +51,7 @@ func lotIDByDate(t *testing.T, dbPath, dateStr string) string {
 }
 
 func TestInvestmentSplitLot_Forward(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, true)
 
 	// Original buy, then a security-wide 2:1 split (so split-lot is durable),
@@ -113,6 +114,7 @@ func TestInvestmentSplitLot_Forward(t *testing.T) {
 }
 
 func TestInvestmentSplitLot_MissingLot(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "split-lot",
 		"--file", "/fake.tdb",
@@ -124,6 +126,7 @@ func TestInvestmentSplitLot_MissingLot(t *testing.T) {
 }
 
 func TestInvestmentSplitLot_MissingRatio(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "split-lot",
 		"--file", "/fake.tdb",
@@ -135,6 +138,7 @@ func TestInvestmentSplitLot_MissingRatio(t *testing.T) {
 }
 
 func TestInvestmentSplitLot_InvalidLotID(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "split-lot",
@@ -148,6 +152,7 @@ func TestInvestmentSplitLot_InvalidLotID(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSplitLot(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

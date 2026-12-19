@@ -13,6 +13,7 @@ import (
 )
 
 func TestInvestmentDeposit_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "deposit",
@@ -28,6 +29,7 @@ func TestInvestmentDeposit_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentDeposit_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "deposit",
@@ -43,6 +45,7 @@ func TestInvestmentDeposit_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentDeposit_MissingAmount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "deposit",
@@ -58,6 +61,7 @@ func TestInvestmentDeposit_MissingAmount(t *testing.T) {
 }
 
 func TestInvestmentDeposit_Basic(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -91,6 +95,7 @@ func TestInvestmentDeposit_Basic(t *testing.T) {
 }
 
 func TestInvestmentDeposit_WithDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -111,6 +116,7 @@ func TestInvestmentDeposit_WithDate(t *testing.T) {
 }
 
 func TestInvestmentDeposit_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -125,6 +131,7 @@ func TestInvestmentDeposit_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentDeposit_InvalidAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -139,6 +146,7 @@ func TestInvestmentDeposit_InvalidAmount(t *testing.T) {
 }
 
 func TestInvestmentDeposit_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -154,6 +162,7 @@ func TestInvestmentDeposit_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentDeposit_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -167,6 +176,7 @@ func TestInvestmentDeposit_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsDeposit(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

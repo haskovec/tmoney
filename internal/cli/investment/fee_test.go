@@ -13,6 +13,7 @@ import (
 )
 
 func TestInvestmentFee_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "fee",
@@ -28,6 +29,7 @@ func TestInvestmentFee_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentFee_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "fee",
@@ -43,6 +45,7 @@ func TestInvestmentFee_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentFee_MissingAmount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "fee",
@@ -58,6 +61,7 @@ func TestInvestmentFee_MissingAmount(t *testing.T) {
 }
 
 func TestInvestmentFee_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -85,6 +89,7 @@ func TestInvestmentFee_Basic(t *testing.T) {
 }
 
 func TestInvestmentFee_WithDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -105,6 +110,7 @@ func TestInvestmentFee_WithDate(t *testing.T) {
 }
 
 func TestInvestmentFee_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -119,6 +125,7 @@ func TestInvestmentFee_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentFee_InvalidAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -133,6 +140,7 @@ func TestInvestmentFee_InvalidAmount(t *testing.T) {
 }
 
 func TestInvestmentFee_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -148,6 +156,7 @@ func TestInvestmentFee_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentFee_AllowsNegativeCash(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -169,6 +178,7 @@ func TestInvestmentFee_AllowsNegativeCash(t *testing.T) {
 }
 
 func TestInvestmentFee_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -182,6 +192,7 @@ func TestInvestmentFee_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsFee(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

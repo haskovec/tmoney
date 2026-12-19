@@ -38,6 +38,7 @@ func findTxn(t *testing.T, dbPath string, txnType investmentdom.TransactionType)
 }
 
 func TestInvestmentEdit_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "edit",
@@ -53,6 +54,7 @@ func TestInvestmentEdit_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentEdit_MissingTxnID(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "edit",
@@ -68,6 +70,7 @@ func TestInvestmentEdit_MissingTxnID(t *testing.T) {
 }
 
 func TestInvestmentEdit_NoEditableFlags(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -86,6 +89,7 @@ func TestInvestmentEdit_NoEditableFlags(t *testing.T) {
 }
 
 func TestInvestmentEdit_UnknownTxnID(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -104,6 +108,7 @@ func TestInvestmentEdit_UnknownTxnID(t *testing.T) {
 }
 
 func TestInvestmentEdit_BuyShares_KeepsAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -143,6 +148,7 @@ func TestInvestmentEdit_BuyShares_KeepsAmount(t *testing.T) {
 }
 
 func TestInvestmentEdit_BuyPrice_RecomputesTotal(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -167,6 +173,7 @@ func TestInvestmentEdit_BuyPrice_RecomputesTotal(t *testing.T) {
 }
 
 func TestInvestmentEdit_BuyDateAndMemo(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -198,6 +205,7 @@ func TestInvestmentEdit_BuyDateAndMemo(t *testing.T) {
 }
 
 func TestInvestmentEdit_DividendAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	div := findTxn(t, dbPath, investmentdom.TransactionTypeDividend)
 
@@ -219,6 +227,7 @@ func TestInvestmentEdit_DividendAmount(t *testing.T) {
 }
 
 func TestInvestmentEdit_DepositAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	dep := findTxn(t, dbPath, investmentdom.TransactionTypeDeposit)
 
@@ -240,6 +249,7 @@ func TestInvestmentEdit_DepositAmount(t *testing.T) {
 }
 
 func TestInvestmentEdit_RejectSharesOnDividend(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	div := findTxn(t, dbPath, investmentdom.TransactionTypeDividend)
 
@@ -259,6 +269,7 @@ func TestInvestmentEdit_RejectSharesOnDividend(t *testing.T) {
 }
 
 func TestInvestmentEdit_RejectPriceOnDeposit(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	dep := findTxn(t, dbPath, investmentdom.TransactionTypeDeposit)
 
@@ -278,6 +289,7 @@ func TestInvestmentEdit_RejectPriceOnDeposit(t *testing.T) {
 }
 
 func TestInvestmentEdit_RefuseTransferLeg(t *testing.T) {
+	t.Parallel()
 	dbPath, _, brokerage, _, _ := clitest.SetupTransferDispatchAccounts(t)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -310,6 +322,7 @@ func TestInvestmentEdit_RefuseTransferLeg(t *testing.T) {
 }
 
 func TestInvestmentEdit_RefuseReconciled(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -335,6 +348,7 @@ func TestInvestmentEdit_RefuseReconciled(t *testing.T) {
 }
 
 func TestInvestmentEdit_PreservesClearedStatus(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -361,6 +375,7 @@ func TestInvestmentEdit_PreservesClearedStatus(t *testing.T) {
 }
 
 func TestInvestmentEdit_StatusOnly_SetCleared(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -392,6 +407,7 @@ func TestInvestmentEdit_StatusOnly_SetCleared(t *testing.T) {
 }
 
 func TestInvestmentEdit_StatusOnly_BackToPending(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -418,6 +434,7 @@ func TestInvestmentEdit_StatusOnly_BackToPending(t *testing.T) {
 }
 
 func TestInvestmentEdit_StatusReconciledRejected(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -437,6 +454,7 @@ func TestInvestmentEdit_StatusReconciledRejected(t *testing.T) {
 }
 
 func TestInvestmentEdit_StatusInvalidRejected(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -456,6 +474,7 @@ func TestInvestmentEdit_StatusInvalidRejected(t *testing.T) {
 }
 
 func TestInvestmentEdit_StatusWithFieldEdit(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -481,6 +500,7 @@ func TestInvestmentEdit_StatusWithFieldEdit(t *testing.T) {
 }
 
 func TestInvestmentEdit_StatusOverridesCarryOver(t *testing.T) {
+	t.Parallel()
 	dbPath := seedEditFixture(t)
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
@@ -508,6 +528,7 @@ func TestInvestmentEdit_StatusOverridesCarryOver(t *testing.T) {
 }
 
 func TestInvestmentEdit_LotTrackedSellRepointsLots(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, true)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}

@@ -16,6 +16,7 @@ import (
 )
 
 func TestInvestmentSell_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "sell",
@@ -33,6 +34,7 @@ func TestInvestmentSell_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentSell_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "sell",
@@ -50,6 +52,7 @@ func TestInvestmentSell_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentSell_NoSelector(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -69,6 +72,7 @@ func TestInvestmentSell_NoSelector(t *testing.T) {
 }
 
 func TestInvestmentSell_MissingShares(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "sell",
@@ -86,6 +90,7 @@ func TestInvestmentSell_MissingShares(t *testing.T) {
 }
 
 func TestInvestmentSell_MissingAmountAndPrice(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -105,6 +110,7 @@ func TestInvestmentSell_MissingAmountAndPrice(t *testing.T) {
 }
 
 func TestInvestmentSell_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	if err := cli.ExecuteWith([]string{
@@ -138,6 +144,7 @@ func TestInvestmentSell_Basic(t *testing.T) {
 }
 
 func TestInvestmentSell_WithTotalAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	if err := cli.ExecuteWith([]string{
@@ -167,6 +174,7 @@ func TestInvestmentSell_WithTotalAmount(t *testing.T) {
 }
 
 func TestInvestmentSell_WithCommission(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	if err := cli.ExecuteWith([]string{
@@ -197,6 +205,7 @@ func TestInvestmentSell_WithCommission(t *testing.T) {
 }
 
 func TestInvestmentSell_InsufficientShares(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	if err := cli.ExecuteWith([]string{
@@ -221,6 +230,7 @@ func TestInvestmentSell_InsufficientShares(t *testing.T) {
 }
 
 func TestInvestmentSell_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -237,6 +247,7 @@ func TestInvestmentSell_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentSell_SecurityNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -253,6 +264,7 @@ func TestInvestmentSell_SecurityNotFound(t *testing.T) {
 }
 
 func TestInvestmentSell_InvalidShares(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -269,6 +281,7 @@ func TestInvestmentSell_InvalidShares(t *testing.T) {
 }
 
 func TestInvestmentSell_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -286,6 +299,7 @@ func TestInvestmentSell_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentSell_WithLotAllocation(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 
 	acctRepo := account.NewRepository(database)
@@ -336,6 +350,7 @@ func TestInvestmentSell_WithLotAllocation(t *testing.T) {
 }
 
 func TestInvestmentSell_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -349,6 +364,7 @@ func TestInvestmentSell_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSell(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

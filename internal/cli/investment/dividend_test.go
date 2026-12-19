@@ -10,6 +10,7 @@ import (
 )
 
 func TestInvestmentDividend_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "dividend",
@@ -26,6 +27,7 @@ func TestInvestmentDividend_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentDividend_MissingAccount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "dividend",
@@ -42,6 +44,7 @@ func TestInvestmentDividend_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentDividend_NoSelector(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -60,6 +63,7 @@ func TestInvestmentDividend_NoSelector(t *testing.T) {
 }
 
 func TestInvestmentDividend_MissingAmount(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "dividend",
@@ -76,6 +80,7 @@ func TestInvestmentDividend_MissingAmount(t *testing.T) {
 }
 
 func TestInvestmentDividend_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -103,6 +108,7 @@ func TestInvestmentDividend_Basic(t *testing.T) {
 }
 
 func TestInvestmentDividend_WithDateAndMemo(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -126,6 +132,7 @@ func TestInvestmentDividend_WithDateAndMemo(t *testing.T) {
 }
 
 func TestInvestmentDividend_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -141,6 +148,7 @@ func TestInvestmentDividend_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentDividend_SecurityNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -156,6 +164,7 @@ func TestInvestmentDividend_SecurityNotFound(t *testing.T) {
 }
 
 func TestInvestmentDividend_InvalidAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -171,6 +180,7 @@ func TestInvestmentDividend_InvalidAmount(t *testing.T) {
 }
 
 func TestInvestmentDividend_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -187,6 +197,7 @@ func TestInvestmentDividend_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentDividend_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -200,6 +211,7 @@ func TestInvestmentDividend_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsDividend(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

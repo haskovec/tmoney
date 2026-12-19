@@ -11,6 +11,7 @@ import (
 )
 
 func TestInvestmentSpinOff_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -29,6 +30,7 @@ func TestInvestmentSpinOff_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_MissingParent(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -47,6 +49,7 @@ func TestInvestmentSpinOff_MissingParent(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_MissingSpinoff(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -65,6 +68,7 @@ func TestInvestmentSpinOff_MissingSpinoff(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_MissingShareRatio(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -83,6 +87,7 @@ func TestInvestmentSpinOff_MissingShareRatio(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_MissingParentAllocation(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -101,6 +106,7 @@ func TestInvestmentSpinOff_MissingParentAllocation(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_MissingPrice(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -119,6 +125,7 @@ func TestInvestmentSpinOff_MissingPrice(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_InvalidShareRatio(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -135,6 +142,7 @@ func TestInvestmentSpinOff_InvalidShareRatio(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_InvalidParentAllocation(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
 		"--file", "test.tdb",
@@ -150,6 +158,7 @@ func TestInvestmentSpinOff_InvalidParentAllocation(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_InvalidPrice(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
 		"--file", "test.tdb",
@@ -165,6 +174,7 @@ func TestInvestmentSpinOff_InvalidPrice(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_InvalidDate(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
 		"--file", "test.tdb",
@@ -181,6 +191,7 @@ func TestInvestmentSpinOff_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_ParentNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -197,6 +208,7 @@ func TestInvestmentSpinOff_ParentNotFound(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_ChildNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	err := cli.ExecuteWith([]string{
 		"investment", "spin-off",
@@ -213,6 +225,7 @@ func TestInvestmentSpinOff_ChildNotFound(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 
 	stdout := &bytes.Buffer{}
@@ -251,6 +264,7 @@ func TestInvestmentSpinOff_Basic(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_WithDate(t *testing.T) {
+	t.Parallel()
 	// The fixture buys today, and the action applies to the shares held on
 	// its date (HIGH-17), so the date is after the buy.
 	date := types.Today().AddDays(1).String()
@@ -277,6 +291,7 @@ func TestInvestmentSpinOff_WithDate(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_WithLotTracking(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, true, true)
 
 	stdout := &bytes.Buffer{}
@@ -299,6 +314,7 @@ func TestInvestmentSpinOff_WithLotTracking(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -312,6 +328,7 @@ func TestInvestmentSpinOff_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSpinOff(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -328,6 +345,7 @@ func TestInvestmentCmd_HelpListsSpinOff(t *testing.T) {
 // cannot give it the spin-off (HIGH-50). It used to keep its full cost and
 // get no shares of the new security.
 func TestInvestmentBuy_BeforeARecordedSpinOff_Refused(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateCorporateActionTestDB(t, false, true)
 	spinDate := types.Today().AddDays(1).String()
 	if err := cli.ExecuteWith([]string{

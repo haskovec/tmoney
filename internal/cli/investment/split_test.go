@@ -49,6 +49,7 @@ func createInvestmentSplitTestDB(t *testing.T, trackLots bool) string {
 }
 
 func TestInvestmentSplit_MissingFile(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "split",
@@ -64,6 +65,7 @@ func TestInvestmentSplit_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentSplit_NoSelector(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
@@ -81,6 +83,7 @@ func TestInvestmentSplit_NoSelector(t *testing.T) {
 }
 
 func TestInvestmentSplit_MissingRatio(t *testing.T) {
+	t.Parallel()
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := cli.ExecuteWith([]string{
 		"investment", "split",
@@ -96,6 +99,7 @@ func TestInvestmentSplit_MissingRatio(t *testing.T) {
 }
 
 func TestInvestmentSplit_InvalidRatio(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "split",
@@ -109,6 +113,7 @@ func TestInvestmentSplit_InvalidRatio(t *testing.T) {
 }
 
 func TestInvestmentSplit_SecurityNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "split",
@@ -122,6 +127,7 @@ func TestInvestmentSplit_SecurityNotFound(t *testing.T) {
 }
 
 func TestInvestmentSplit_ForwardSplit(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -151,6 +157,7 @@ func TestInvestmentSplit_ForwardSplit(t *testing.T) {
 }
 
 func TestInvestmentSplit_ReverseSplit(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -174,6 +181,7 @@ func TestInvestmentSplit_ReverseSplit(t *testing.T) {
 }
 
 func TestInvestmentSplit_WithDate(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, false)
 
 	stdout := &bytes.Buffer{}
@@ -194,6 +202,7 @@ func TestInvestmentSplit_WithDate(t *testing.T) {
 }
 
 func TestInvestmentSplit_WithLotTracking(t *testing.T) {
+	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, true)
 
 	stdout := &bytes.Buffer{}
@@ -213,6 +222,7 @@ func TestInvestmentSplit_WithLotTracking(t *testing.T) {
 }
 
 func TestInvestmentSplit_InvalidDate(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "split",
 		"--file", "test.tdb",
@@ -226,6 +236,7 @@ func TestInvestmentSplit_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentSplit_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -239,6 +250,7 @@ func TestInvestmentSplit_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSplit(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

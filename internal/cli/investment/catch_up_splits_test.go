@@ -16,6 +16,7 @@ import (
 // `buy --catch-up-splits` brings a back-dated buy's raw lot into line with a
 // split that already ran, on a lot-tracked account.
 func TestInvestmentBuy_CatchUpSplits_LotTracked(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, true)
 
 	// Original pre-split buy, then a security-wide 2:1 split.
@@ -77,6 +78,7 @@ func TestInvestmentBuy_CatchUpSplits_LotTracked(t *testing.T) {
 
 // On a non-lot account there's no lot to catch up; the flag is a no-op.
 func TestInvestmentBuy_CatchUpSplits_NonLotNoop(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	stdout := &bytes.Buffer{}

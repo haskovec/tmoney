@@ -16,6 +16,7 @@ import (
 )
 
 func TestInvestmentFeeLiquidation_MissingFile(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation",
 		"--account", "Brokerage", "--ticker", "AAPL", "--shares", "0.5", "--amount", "80",
@@ -26,6 +27,7 @@ func TestInvestmentFeeLiquidation_MissingFile(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_MissingAccount(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation",
 		"--file", "/fake.tdb", "--ticker", "AAPL", "--shares", "0.5", "--amount", "80",
@@ -36,6 +38,7 @@ func TestInvestmentFeeLiquidation_MissingAccount(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_NoSelector(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 
 	err := cli.ExecuteWith([]string{
@@ -48,6 +51,7 @@ func TestInvestmentFeeLiquidation_NoSelector(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_MissingShares(t *testing.T) {
+	t.Parallel()
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation",
 		"--file", "/fake.tdb", "--account", "Brokerage", "--ticker", "AAPL", "--amount", "80",
@@ -58,6 +62,7 @@ func TestInvestmentFeeLiquidation_MissingShares(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_MissingAmountAndPrice(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation",
@@ -69,6 +74,7 @@ func TestInvestmentFeeLiquidation_MissingAmountAndPrice(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_Basic(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	if err := cli.ExecuteWith([]string{
 		"investment", "buy", "--file", dbPath,
@@ -95,6 +101,7 @@ func TestInvestmentFeeLiquidation_Basic(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_WithTotalAmount(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	if err := cli.ExecuteWith([]string{
 		"investment", "buy", "--file", dbPath,
@@ -117,6 +124,7 @@ func TestInvestmentFeeLiquidation_WithTotalAmount(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_WithCommission(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	if err := cli.ExecuteWith([]string{
 		"investment", "buy", "--file", dbPath,
@@ -139,6 +147,7 @@ func TestInvestmentFeeLiquidation_WithCommission(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_InsufficientShares(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	if err := cli.ExecuteWith([]string{
 		"investment", "buy", "--file", dbPath,
@@ -157,6 +166,7 @@ func TestInvestmentFeeLiquidation_InsufficientShares(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_AccountNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation", "--file", dbPath,
@@ -168,6 +178,7 @@ func TestInvestmentFeeLiquidation_AccountNotFound(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_SecurityNotFound(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation", "--file", dbPath,
@@ -179,6 +190,7 @@ func TestInvestmentFeeLiquidation_SecurityNotFound(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_InvalidShares(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation", "--file", dbPath,
@@ -190,6 +202,7 @@ func TestInvestmentFeeLiquidation_InvalidShares(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_InvalidDate(t *testing.T) {
+	t.Parallel()
 	dbPath := clitest.CreateInvestmentTestDB(t, false)
 	err := cli.ExecuteWith([]string{
 		"investment", "fee-liquidation", "--file", dbPath,
@@ -201,6 +214,7 @@ func TestInvestmentFeeLiquidation_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_WithLotAllocation(t *testing.T) {
+	t.Parallel()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
@@ -238,6 +252,7 @@ func TestInvestmentFeeLiquidation_WithLotAllocation(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_Help(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -251,6 +266,7 @@ func TestInvestmentFeeLiquidation_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsFeeLiquidation(t *testing.T) {
+	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
