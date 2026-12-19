@@ -288,7 +288,7 @@ func TestListPredicates_ExcludeCompletedSchedules(t *testing.T) {
 	}
 
 	// None of the three list surfaces may still offer them.
-	due, err := svc.ListDue()
+	due, err := svc.ListDue(types.Today())
 	if err != nil {
 		t.Fatalf("ListDue(): %v", err)
 	}

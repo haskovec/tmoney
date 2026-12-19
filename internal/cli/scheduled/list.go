@@ -60,7 +60,7 @@ func runScheduledList(opts *scheduledListOptions, w io.Writer) error {
 
 	var scheduledTxns []*scheduleddom.Transaction
 	if opts.due {
-		scheduledTxns, err = svc.Scheduled.ListDue()
+		scheduledTxns, err = svc.Scheduled.ListDue(types.Today())
 	} else {
 		scheduledTxns, err = svc.Scheduled.List()
 	}

@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 )
 
 // ValidationError represents a validation failure.
@@ -291,12 +290,6 @@ func NewBaseModel() BaseModel {
 // Touch updates the UpdatedAt timestamp to now.
 func (b *BaseModel) Touch() {
 	b.UpdatedAt = Now()
-}
-
-// TodayAsDate returns today's date in the local timezone.
-func TodayAsDate() Date {
-	now := time.Now()
-	return NewDate(now.Year(), now.Month(), now.Day())
 }
 
 // ServiceValidationError wraps validation errors for service-layer use.

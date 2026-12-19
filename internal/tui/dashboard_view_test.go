@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -229,6 +231,92 @@ func TestApp_RenderDashboard_WithScheduled(t *testing.T) {
 	}
 	if !contains(view, "due today") {
 		t.Error("renderDashboard() should show 'due today'")
+	}
+}
+
+// TestScheduledDayText_FromTheLocalDate pins the count of days on the
+// dashboard to the local date of now. The old count measured from the UTC
+// clock to the stored UTC midnight and rounded the hours: at 7 pm in Chicago a
+// schedule due tomorrow read "in 0 days", and after noon in UTC too.
+func TestScheduledDayText_FromTheLocalDate(t *testing.T) {
+	nows := []time.Time{
+		time.Date(2026, time.December, 19, 19, 0, 0, 0, time.FixedZone("CST", -6*60*60)),
+		time.Date(2026, time.December, 19, 15, 0, 0, 0, time.UTC),
+		time.Date(2026, time.December, 19, 0, 30, 0, 0, time.FixedZone("NZDT", 13*60*60)),
+		time.Date(2026, time.December, 19, 23, 59, 0, 0, time.FixedZone("LINT", 14*60*60)),
+	}
+	tests := []struct {
+		next types.Date
+		want string
+	}{
+		{types.NewDate(2026, time.December, 9), "overdue 10 days"},
+		{types.NewDate(2026, time.December, 18), "overdue 1 day"},
+		{types.NewDate(2026, time.December, 19), "due today"},
+		{types.NewDate(2026, time.December, 20), "tomorrow"},
+		{types.NewDate(2026, time.December, 21), "in 2 days"},
+		{types.NewDate(2027, time.January, 18), "in 30 days"},
+	}
+	for _, now := range nows {
+		for _, tc := range tests {
+			if got := scheduledDayText(tc.next, now); got != tc.want {
+				t.Errorf("scheduledDayText(%s, %s) = %q, want %q", tc.next, now.Format(time.RFC3339), got, tc.want)
+			}
+		}
+	}
+}
+
+// TestScheduledDayText_Property: for a random instant in a random zone from
+// UTC-12 to UTC+14, and a next date a random number of days from the local
+// date of that instant, the text gives that number of days.
+func TestScheduledDayText_Property(t *testing.T) {
+	for c := range 5000 {
+		rng := rand.New(rand.NewPCG(uint64(c), 25))
+		zone := time.FixedZone("", (rng.IntN(26*4+1)-12*4)*15*60)
+		now := time.Unix(1_500_000_000+rng.Int64N(500_000_000), 0).In(zone)
+		days := rng.IntN(801) - 400
+		next := types.NewDate(now.Year(), now.Month(), now.Day()+days)
+
+		var want string
+		switch {
+		case days == -1:
+			want = "overdue 1 day"
+		case days < 0:
+			want = fmt.Sprintf("overdue %d days", -days)
+		case days == 0:
+			want = "due today"
+		case days == 1:
+			want = "tomorrow"
+		default:
+			want = fmt.Sprintf("in %d days", days)
+		}
+		if got := scheduledDayText(next, now); got != want {
+			t.Fatalf("case %d: scheduledDayText(%s, %s) = %q, want %q", c, next, now.Format(time.RFC3339), got, want)
+		}
+	}
+}
+
+// TestFormatScheduledItem_MarkerAndDays: a due line has the alert marker and
+// an upcoming line the muted marker, each with the days from today.
+func TestFormatScheduledItem_MarkerAndDays(t *testing.T) {
+	styles := widget.NewStyles()
+	payeeID := types.NewID()
+	s := dashboardViewState{data: &dashboardData{payeeNames: map[types.ID]string{payeeID: "Cedar Bank"}}}
+	item := func(next types.Date) *scheduled.Transaction {
+		return &scheduled.Transaction{
+			ID:       types.NewID(),
+			PayeeID:  types.NullableID{ID: payeeID, Valid: true},
+			Amount:   types.NullableMoney{Money: types.MustNewMoney("-42.00"), Valid: true},
+			NextDate: next,
+		}
+	}
+
+	due := s.formatScheduledItem(styles, item(types.Today().AddDays(-2)), true)
+	if !strings.Contains(due, "●") || !strings.Contains(due, "overdue 2 days") || !strings.Contains(due, "Cedar Bank") {
+		t.Errorf("due line = %q, want the ● marker, Cedar Bank and \"overdue 2 days\"", due)
+	}
+	upcoming := s.formatScheduledItem(styles, item(types.Today().AddDays(1)), false)
+	if !strings.Contains(upcoming, "○") || !strings.Contains(upcoming, "tomorrow") {
+		t.Errorf("upcoming line = %q, want the ○ marker and \"tomorrow\"", upcoming)
 	}
 }
 

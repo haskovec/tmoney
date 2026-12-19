@@ -91,7 +91,7 @@ func (a *App) loadScheduledDueCount() tea.Cmd {
 		if svc.Scheduled == nil {
 			return nil
 		}
-		due, err := svc.Scheduled.ListDue()
+		due, err := svc.Scheduled.ListDue(types.Today())
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -113,7 +113,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 
 		// Load due scheduled transactions
 		if svc.Scheduled != nil {
-			due, err := svc.Scheduled.ListDue()
+			due, err := svc.Scheduled.ListDue(types.Today())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}

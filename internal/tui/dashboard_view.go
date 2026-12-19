@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -107,7 +106,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load due scheduled transactions
 		if schedules := d.schedules(); schedules != nil {
-			due, err := schedules.ListDue()
+			due, err := schedules.ListDue(types.Today())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -672,32 +671,37 @@ func (s *dashboardViewState) formatScheduledItem(styles widget.Styles, st *sched
 	}
 
 	// Due indicator
+	marker, style := "○", styles.Muted
 	if isDue {
-		today := types.Today()
-		if st.NextDate.Equal(today) {
-			return fmt.Sprintf("  %s %s - %s %s",
-				styles.Alert.Render("●"),
-				payee,
-				amount,
-				styles.Alert.Render("due today"))
-		}
-		daysAgo := int(math.Round(time.Since(st.NextDate.Time()).Hours() / 24))
-		return fmt.Sprintf("  %s %s - %s %s",
-			styles.Alert.Render("●"),
-			payee,
-			amount,
-			styles.Alert.Render(fmt.Sprintf("overdue %d days", daysAgo)))
-	}
-
-	// Upcoming - show days until
-	daysUntil := int(math.Round(time.Until(st.NextDate.Time()).Hours() / 24))
-	daysText := fmt.Sprintf("in %d days", daysUntil)
-	if daysUntil == 1 {
-		daysText = "tomorrow"
+		marker, style = "●", styles.Alert
 	}
 	return fmt.Sprintf("  %s %s - %s %s",
-		styles.Muted.Render("○"),
+		style.Render(marker),
 		payee,
 		amount,
-		styles.Muted.Render(daysText))
+		style.Render(scheduledDayText(st.NextDate, time.Now())))
+}
+
+// scheduledDayText says when a schedule's next date falls, in calendar days
+// from the local date of now: "overdue 3 days", "due today", "tomorrow" or
+// "in 5 days". A date is stored as its local calendar day at UTC midnight
+// (types.Today), so the count is between that and the local date of now, not
+// between the stored instant and now: that measured from the UTC clock and
+// rounded the hours, so in the evening west of UTC, and after noon in UTC, a
+// schedule due tomorrow read "in 0 days".
+func scheduledDayText(next types.Date, now time.Time) string {
+	today := types.NewDate(now.Year(), now.Month(), now.Day())
+	days := int(next.Time().Sub(today.Time()) / (24 * time.Hour))
+	switch {
+	case days < -1:
+		return fmt.Sprintf("overdue %d days", -days)
+	case days == -1:
+		return "overdue 1 day"
+	case days == 0:
+		return "due today"
+	case days == 1:
+		return "tomorrow"
+	default:
+		return fmt.Sprintf("in %d days", days)
+	}
 }
