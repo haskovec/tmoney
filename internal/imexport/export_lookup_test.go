@@ -56,8 +56,8 @@ func (f *failingCategories) GetWithParent(id types.ID) (*category.Category, *cat
 }
 
 // TestExport_LookupErrors: an export writes the name of the payee, the
-// category (of a row and of a split line) and the transfer account of each
-// row. A row that is not on file gives an empty field, as before. Any other
+// category (of a row and of a split line) and the transfer account (of a row
+// and of a split line, since HIGH-31) of each row. A row that is not on file gives an empty field, as before. Any other
 // failed read fails the export, which then writes nothing: it used to write
 // the field as empty, so the file lost the payee or the category with no
 // error (found in the review of HIGH-29).
@@ -92,6 +92,16 @@ func TestExport_LookupErrors(t *testing.T) {
 				txn:    txn,
 				splits: []*transaction.Split{transaction.NewSplit(txn.ID, dining.ID, makeMoney("-5.00"))},
 				failID: dining.ID, column: 3, row: 2, want: dining.Name,
+			}
+		},
+		"split transfer account": func() fixture {
+			txn := transaction.NewTransaction(checking.ID, makeDate("2024-01-15"), makeMoney("-5.00"))
+			line := transaction.NewSplit(txn.ID, types.ID{}, makeMoney("-5.00"))
+			line.TransferAccountID = types.NullableID{ID: savings.ID, Valid: true}
+			return fixture{
+				txn:    txn,
+				splits: []*transaction.Split{line},
+				failID: savings.ID, column: 8, row: 2, want: savings.Name,
 			}
 		},
 		"transfer account": func() fixture {

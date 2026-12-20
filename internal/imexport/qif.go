@@ -130,10 +130,14 @@ func ParseQIF(r io.Reader) (*ParseResult, error) {
 			if err != nil {
 				amt = types.MustNewMoney("0")
 			}
+			// A transfer line names its target account as [Account Name], as
+			// the L field of a transfer does.
+			splitCat, splitTransfer := qifCategoryOrTransfer(curSplitCat)
 			splits = append(splits, ImportSplit{
-				Category: curSplitCat,
-				Amount:   amt,
-				Memo:     curSplitMemo,
+				Category:        splitCat,
+				Amount:          amt,
+				Memo:            curSplitMemo,
+				TransferAccount: splitTransfer,
 			})
 			curSplitCat = ""
 			curSplitAmt = ""
@@ -205,12 +209,7 @@ func ParseQIF(r io.Reader) (*ParseResult, error) {
 		}
 
 		// Detect transfers: category like [Account Name]
-		transferAccount := ""
-		actualCategory := category
-		if strings.HasPrefix(category, "[") && strings.HasSuffix(category, "]") {
-			transferAccount = category[1 : len(category)-1]
-			actualCategory = ""
-		}
+		actualCategory, transferAccount := qifCategoryOrTransfer(category)
 
 		status := qifStatusToImport(cleared)
 
@@ -334,11 +333,7 @@ func WriteQIF(w io.Writer, records []ExportRecord, accountType string) error {
 		}
 
 		// Category or transfer
-		cat := rec.Category
-		if rec.TransferAccount != "" {
-			cat = "[" + rec.TransferAccount + "]"
-		}
-		if cat != "" {
+		if cat := qifCategoryField(rec.Category, rec.TransferAccount); cat != "" {
 			if _, err := fmt.Fprintf(bw, "L%s\n", cat); err != nil {
 				return fmt.Errorf("writing QIF record: %w", err)
 			}
@@ -366,9 +361,10 @@ func WriteQIF(w io.Writer, records []ExportRecord, accountType string) error {
 			}
 		}
 
-		// Splits
+		// Splits. A transfer line is written [Account Name], as the L field
+		// of a transfer: the transfer marker wins over a category.
 		for _, split := range rec.Splits {
-			if _, err := fmt.Fprintf(bw, "S%s\n", split.Category); err != nil {
+			if _, err := fmt.Fprintf(bw, "S%s\n", qifCategoryField(split.Category, split.TransferAccount)); err != nil {
 				return fmt.Errorf("writing QIF split: %w", err)
 			}
 			if _, err := fmt.Fprintf(bw, "$%s\n", split.Amount); err != nil {
@@ -388,6 +384,26 @@ func WriteQIF(w io.Writer, records []ExportRecord, accountType string) error {
 	}
 
 	return bw.Flush()
+}
+
+// qifCategoryField gives the L or S field of a row or a split line: the
+// transfer account as [Account Name] when there is one, else the category. A
+// QIF field holds one of the two, so a categorized transfer loses its
+// category.
+func qifCategoryField(category, transferAccount string) string {
+	if transferAccount != "" {
+		return "[" + transferAccount + "]"
+	}
+	return category
+}
+
+// qifCategoryOrTransfer reads an L or S field: [Account Name] is a transfer
+// to that account, and anything else is a category.
+func qifCategoryOrTransfer(field string) (category, transferAccount string) {
+	if strings.HasPrefix(field, "[") && strings.HasSuffix(field, "]") {
+		return "", field[1 : len(field)-1]
+	}
+	return field, ""
 }
 
 // accountTypeToQIF maps TMoney account types to QIF type headers.

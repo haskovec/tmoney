@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/payee"
@@ -514,5 +516,118 @@ func TestImport_DryRunCreatesNoPayee(t *testing.T) {
 	}
 	if payees, rows := state(); !slices.Equal(payees, []string{"Contoso Power", "Fourth Coffee", "Northwind Market"}) || rows != 4 {
 		t.Errorf("after --confirm: payees %q, %d rows; want three payees and 4 rows", payees, rows)
+	}
+}
+
+// TestExportImport_SplitRoundTrip exports a ledger with `tmoney export` and
+// imports the file with `tmoney import` into a second account: each split
+// must come back as one split transaction (HIGH-31). The ledger has a split
+// followed by a second purchase in the same shop on the same day, and a
+// one-line split. Before the fix the import read the first split and the
+// purchase as four rows (the parent and its lines side by side, so the lines
+// counted twice), and the one-line split as two.
+func TestExportImport_SplitRoundTrip(t *testing.T) {
+	tmpDir := t.TempDir()
+	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
+
+	opened := types.NewDate(2024, time.January, 1)
+	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, opened)
+	second := account.NewAccount("Second Checking", account.TypeChecking, "USD", types.ZeroMoney, opened)
+	acctRepo := account.NewRepository(database)
+	for _, a := range []*account.Account{checking, second} {
+		if err := acctRepo.Create(a); err != nil {
+			t.Fatalf("create account: %v", err)
+		}
+	}
+	catRepo := category.NewRepository(database)
+	food := category.NewCategory("Food", category.TypeExpense)
+	home := category.NewCategory("Home", category.TypeExpense)
+	for _, c := range []*category.Category{food, home} {
+		if err := catRepo.Create(c); err != nil {
+			t.Fatalf("create category: %v", err)
+		}
+	}
+	shop := payee.NewPayee("Shop")
+	if err := payee.NewRepository(database).Create(shop); err != nil {
+		t.Fatalf("create payee: %v", err)
+	}
+
+	// The export lists the rows of a day newest first, so the purchase,
+	// written first, comes in the file just after the split.
+	svc := app.NewServices(database)
+	day := types.MustParseDate("2024-03-01")
+	purchase := transaction.NewTransaction(checking.ID, day, types.MustNewMoney("-25.00"))
+	purchase.SetPayee(shop.ID)
+	purchase.SetCategory(food.ID)
+	if err := svc.Transaction.Create(purchase); err != nil {
+		t.Fatalf("create purchase: %v", err)
+	}
+	split := transaction.NewTransaction(checking.ID, day, types.MustNewMoney("-100.00"))
+	split.SetPayee(shop.ID)
+	if err := svc.Transaction.CreateWithSplits(split, []*transaction.Split{
+		transaction.NewSplit(split.ID, food.ID, types.MustNewMoney("-60.00")),
+		transaction.NewSplit(split.ID, home.ID, types.MustNewMoney("-40.00")),
+	}); err != nil {
+		t.Fatalf("create split: %v", err)
+	}
+	oneLine := transaction.NewTransaction(checking.ID, types.MustParseDate("2024-03-02"), types.MustNewMoney("-7.00"))
+	if err := svc.Transaction.CreateWithSplits(oneLine, []*transaction.Split{
+		transaction.NewSplit(oneLine.ID, home.ID, types.MustNewMoney("-7.00")),
+	}); err != nil {
+		t.Fatalf("create one-line split: %v", err)
+	}
+	database.Close()
+
+	exportPath := filepath.Join(tmpDir, "export.csv")
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	if err := ExecuteWith([]string{"export", exportPath, "--file", dbPath, "--account", "Checking"}, stdout, stderr); err != nil {
+		t.Fatalf("export: %v\n%s", err, stderr)
+	}
+	exported, err := os.ReadFile(exportPath)
+	if err != nil {
+		t.Fatalf("read export: %v", err)
+	}
+	rows := strings.Split(string(exported), "\n")
+	last := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Shop,Home,-40.00") })
+	if last < 0 || last+1 >= len(rows) || !strings.Contains(rows[last+1], "Shop,Food,-25.00") {
+		t.Fatalf("the purchase must come just after the split in the file:\n%s", exported)
+	}
+	stdout.Reset()
+	if err := ExecuteWith([]string{
+		"import", exportPath, "--file", dbPath, "--account", "Second Checking", "--confirm",
+	}, stdout, stderr); err != nil {
+		t.Fatalf("import: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout.String(), "Created:  3") {
+		t.Fatalf("import output should show 3 created transactions:\n%s\nstderr:%s", stdout, stderr)
+	}
+
+	database, err = db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer database.Close()
+	svc = app.NewServices(database)
+	txns, err := svc.Transaction.ListByAccount(second.ID)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var got []string
+	for _, txn := range txns {
+		lines, err := svc.Transaction.GetSplits(txn.ID)
+		if err != nil {
+			t.Fatalf("splits: %v", err)
+		}
+		s := txn.Amount.Decimal().StringFixed(2)
+		for _, line := range lines {
+			s += " " + line.Amount.Decimal().StringFixed(2)
+		}
+		got = append(got, s)
+	}
+	slices.Sort(got)
+	want := []string{"-100.00 -60.00 -40.00", "-25.00", "-7.00 -7.00"}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("imported rows (amount, then lines) = %q, want %q", got, want)
 	}
 }

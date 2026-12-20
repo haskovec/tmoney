@@ -30,11 +30,14 @@ type ImportRecord struct {
 	SourceLine int
 }
 
-// ImportSplit represents a split line within a split transaction.
+// ImportSplit represents a split line within a split transaction. A transfer
+// line has the name of its target account in TransferAccount, and may have no
+// category.
 type ImportSplit struct {
-	Category string
-	Amount   types.Money
-	Memo     string
+	Category        string
+	Amount          types.Money
+	Memo            string
+	TransferAccount string
 }
 
 // IsSplit returns true if this record has split lines.
@@ -59,11 +62,13 @@ type ExportRecord struct {
 	Splits []ExportSplit
 }
 
-// ExportSplit represents a split line for export.
+// ExportSplit represents a split line for export. A transfer line has the
+// name of its target account in TransferAccount, and may have no category.
 type ExportSplit struct {
-	Category string
-	Amount   string
-	Memo     string
+	Category        string
+	Amount          string
+	Memo            string
+	TransferAccount string
 }
 
 // ParseError represents an error encountered while parsing an import file.
