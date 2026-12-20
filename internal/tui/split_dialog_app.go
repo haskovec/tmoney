@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -32,6 +33,9 @@ import (
 // TestGuard_ControllerDepsAreFuncs, TestControllerDeps_KeepTheirFileAcrossASwitch
 // and TestGuard_NoSurfaceStructHoldsItsDeps.
 type splitDeps struct {
+	// database runs the save and the payee that it creates in one
+	// transaction (withNewPayee).
+	database     func() *db.DB
 	payees       func() *payee.Service
 	transactions func() *transaction.Service
 	undo         func() *undo.Manager
@@ -46,7 +50,9 @@ func (a *App) splitDeps() splitDeps {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
+	database := a.db
 	return splitDeps{
+		database:     func() *db.DB { return database },
 		payees:       func() *payee.Service { return svc.Payee },
 		transactions: func() *transaction.Service { return svc.Transaction },
 		undo:         func() *undo.Manager { return undoManager },
@@ -162,17 +168,9 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 
 	file := deps.file()
 	return asWrite(file, func() tea.Msg {
-		// Resolve or create payee
-		var payeeID types.ID
-		if payeeSvc := deps.payees(); pending.payeeName != "" && payeeSvc != nil {
-			payee, _, err := payeeSvc.GetOrCreate(pending.payeeName)
-			if err != nil {
-				return errMsg{err: fmt.Errorf("failed to create payee: %w", err)}
-			}
-			payeeID = payee.ID
-		}
-
-		txnSvc, undoMgr := deps.transactions(), deps.undo()
+		// The payee is found or created in the transaction of the write
+		// (withNewPayee), so a save that is refused leaves no new payee.
+		txnSvc, undoMgr, database, payees := deps.transactions(), deps.undo(), deps.database(), deps.payees()
 
 		if pending.existing != nil {
 			// Edit mode — update parent and replace splits in one undo unit.
@@ -181,11 +179,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 			updated.Amount = pending.amount
 			updated.Status = pending.status
 			updated.SetMemo(pending.memo)
-			if !payeeID.IsNil() {
-				updated.PayeeID = types.NullableID{ID: payeeID, Valid: true}
-			} else {
-				updated.PayeeID = types.NullableID{Valid: false}
-			}
+			updated.PayeeID = types.NullableID{Valid: false}
 			// A split transaction has no parent-level category.
 			updated.CategoryID = types.NullableID{Valid: false}
 			// Re-stamp split transaction_id to the parent.
@@ -194,7 +188,8 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 			}
 
 			if txnSvc != nil && undoMgr != nil {
-				cmd := undo.NewEditTransactionWithSplitsCommand(txnSvc, &updated, splits)
+				setPayee := func(id types.ID) { updated.PayeeID = types.NullableID{ID: id, Valid: true} }
+				cmd := withNewPayee(database, payees, pending.payeeName, setPayee, undo.NewEditTransactionWithSplitsCommand(txnSvc, &updated, splits))
 				if err := undoMgr.Execute(cmd); err != nil {
 					return errMsg{err: fmt.Errorf("failed to save split transaction: %w", err)}
 				}
@@ -203,12 +198,19 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 		}
 
 		// Build transaction (no category when using splits)
-		txn := transaction.NewTransactionFull(pending.accountID, pending.date, pending.amount, payeeID, types.NilID, pending.memo)
+		txn := transaction.NewTransactionFull(pending.accountID, pending.date, pending.amount, types.NilID, types.NilID, pending.memo)
 		txn.Status = pending.status
+		// Stamp each line with the new row's ID, as the edit branch does. The
+		// editor builds its lines before the row exists, with no transaction
+		// ID, and CreateWithSplits refuses a line without one: a new split
+		// transaction could not be saved.
+		for _, sp := range splits {
+			sp.TransactionID = txn.ID
+		}
 
 		// Save with splits via undo manager
 		if txnSvc != nil && undoMgr != nil {
-			cmd := undo.NewCreateTransactionWithSplitsCommand(txnSvc, txn, splits)
+			cmd := withNewPayee(database, payees, pending.payeeName, txn.SetPayee, undo.NewCreateTransactionWithSplitsCommand(txnSvc, txn, splits))
 			if err := undoMgr.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to save split transaction: %w", err)}
 			}

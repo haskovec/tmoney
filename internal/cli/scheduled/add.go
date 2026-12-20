@@ -149,16 +149,6 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 		st.SetAmount(amount)
 	}
 
-	var payeeName string
-	if opts.payee != "" {
-		py, _, err := svc.Payee.GetOrCreate(opts.payee)
-		if err != nil {
-			return fmt.Errorf("failed to resolve payee: %w", err)
-		}
-		st.SetPayee(py.ID)
-		payeeName = py.Name
-	}
-
 	var categoryName string
 	if opts.category != "" {
 		cat, err := resolveScheduledCategory(svc, opts.category)
@@ -207,8 +197,17 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 		st.SetPostLeadDays(opts.leadDays)
 	}
 
-	if err := svc.Scheduled.Create(st); err != nil {
-		return fmt.Errorf("failed to create scheduled transaction: %w", err)
+	// The payee is found or created in the transaction of the write, after
+	// each check of the command, so a command that is refused leaves no new
+	// payee.
+	payeeName, err := writeWithPayee(database, svc, opts.payee, st, func(b *scheduleddom.Service) error {
+		if err := b.Create(st); err != nil {
+			return fmt.Errorf("failed to create scheduled transaction: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	fmt.Fprintln(w, "Scheduled transaction created successfully!")

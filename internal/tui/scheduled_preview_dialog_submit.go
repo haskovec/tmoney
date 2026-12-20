@@ -233,19 +233,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
 
-		if payeeName != "" {
-			if id, ok := payeeLookup[strings.ToLower(payeeName)]; ok {
-				parent.SetPayee(id)
-			} else if svc.Payee != nil {
-				py, _, err := svc.Payee.GetOrCreate(payeeName)
-				if err != nil {
-					return errMsg{err: fmt.Errorf("failed to resolve payee: %w", err)}
-				}
-				parent.SetPayee(py.ID)
-			}
-		}
-
-		cmd := undo.NewPostScheduledTransactionWithEditsCommand(
+		post := undo.NewPostScheduledTransactionWithEditsCommand(
 			database,
 			svc.Scheduled,
 			svc.Transaction,
@@ -253,6 +241,14 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 			parent,
 			multiSplits,
 		)
+		// A payee that is not on file is created in the transaction of the
+		// post (withNewPayee), so a post that is refused leaves no new payee.
+		var cmd undo.Command = post
+		if id, ok := payeeLookup[strings.ToLower(payeeName)]; ok && payeeName != "" {
+			parent.SetPayee(id)
+		} else {
+			cmd = withNewPayee(database, svc.Payee, payeeName, parent.SetPayee, post)
+		}
 		if err := undoManager.Execute(cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to post scheduled transaction: %w", err)}
 		}

@@ -761,6 +761,7 @@ func TestPaycheckWizard_Save_CreatesMultiLineSchedule(t *testing.T) {
 			Transaction: txnSvc,
 		},
 		undoManager: undo.NewManager(),
+		db:          database,
 	}
 	app.paycheck.wizard = NewPaycheckWizard(categoryOptions, categoryIDs, accounts)
 	w := app.paycheck.wizard

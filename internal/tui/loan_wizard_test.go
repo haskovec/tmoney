@@ -95,6 +95,7 @@ func newLoanWizardEnv(t *testing.T) *loanWizardEnv {
 			Transaction: txnSvc,
 		},
 		undoManager: undo.NewManager(),
+		db:          database,
 	}
 
 	accounts, err := accountSvc.List(true)

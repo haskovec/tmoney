@@ -1,6 +1,7 @@
 package account
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -19,6 +20,9 @@ type Service struct {
 	repo      *Repository
 	db        *db.DB
 	invLedger InvestmentLedger
+	// tx is the caller's transaction of a copy that InTx made, and nil for
+	// the service that NewService made.
+	tx db.Queryer
 }
 
 // InvestmentLedger reports what an investment account still holds on the
@@ -57,6 +61,31 @@ func NewService(repo *Repository, database *db.DB, opts ...ServiceOption) *Servi
 	}
 	return s
 }
+
+// InTx returns a copy of the service bound to tx: its repository and its own
+// queries run on tx, so Create, Update, Revert, Close, Reopen and the reads
+// join the caller's transaction. A loan that a dialog or the CLI creates or
+// edits writes its account in the transaction of its schedule and of the payee
+// and categories that it creates (undo.PrepareCommand). The original service is
+// unchanged. Delete opens two transactions of its own (see Delete), so it
+// refuses on a bound copy. The investment ledger that Close reads is not bound.
+func (s *Service) InTx(tx db.Queryer) *Service {
+	c := *s
+	c.tx = tx
+	c.repo = s.repo.WithTx(tx)
+	return &c
+}
+
+// q returns the caller's transaction of a bound copy, else the connection.
+func (s *Service) q() db.Queryer {
+	if s.tx != nil {
+		return s.tx
+	}
+	return s.db.Conn()
+}
+
+// errBoundDelete is the refusal of Delete on a copy that InTx made.
+var errBoundDelete = errors.New("account delete cannot join a caller's transaction")
 
 // Create validates and creates a new account.
 func (s *Service) Create(account *Account) error {
@@ -154,6 +183,9 @@ func (s *Service) guardLedgerChange(before, account *Account) error {
 // the second step fails anyway, the account stays and its completed sessions
 // are gone; they described a ledger that was already empty.
 func (s *Service) Delete(id types.ID) error {
+	if s.tx != nil {
+		return errBoundDelete
+	}
 	if err := s.db.WithTx(func(tx db.Queryer) error {
 		return s.repo.WithTx(tx).DeleteCompletedSessions(id)
 	}); err != nil {
@@ -202,7 +234,7 @@ func (s *Service) GetBalance(id types.ID) (*Balance, error) {
 	`
 
 	var currentBalance, clearedBalance types.Money
-	err := s.db.Conn().QueryRow(query, id.String()).Scan(&currentBalance, &clearedBalance)
+	err := s.q().QueryRow(query, id.String()).Scan(&currentBalance, &clearedBalance)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get account balance: %w", err)
 	}
@@ -286,7 +318,7 @@ func (s *Service) requireEmpty(account *Account) error {
 // account_balances adds, without the opening balance.
 func (s *Service) registerRowsTotal(id types.ID) (types.Money, error) {
 	var total types.Money
-	err := s.db.Conn().QueryRow(
+	err := s.q().QueryRow(
 		`SELECT COALESCE(SUM(amount), 0) FROM transactions
 		 WHERE CAST(account_id AS VARCHAR) = ? AND status != 'void'`,
 		id.String(),
@@ -327,7 +359,7 @@ func (s *Service) validateCloseDate(account *Account, closedDate types.Date) err
 // can never be dated before the account's last row.
 func (s *Service) latestTransactionDate(id types.ID) (types.NullableDate, error) {
 	var d types.NullableDate
-	err := s.db.Conn().QueryRow(
+	err := s.q().QueryRow(
 		`SELECT MAX(date) FROM (
 			SELECT date FROM transactions WHERE CAST(account_id AS VARCHAR) = ?
 			UNION ALL

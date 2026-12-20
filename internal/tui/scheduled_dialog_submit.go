@@ -214,18 +214,11 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 
 	undoManager := a.undoManager
 	svc := a.services
+	database := a.db
 	file := a.fileOfOpen()
 	save := asWrite(file, func() tea.Msg {
-		// Resolve or create payee
-		var payeeID types.ID
-		if payeeName != "" && svc.Payee != nil {
-			py, _, err := svc.Payee.GetOrCreate(payeeName)
-			if err != nil {
-				return errMsg{err: fmt.Errorf("failed to create payee: %w", err)}
-			}
-			payeeID = py.ID
-		}
-
+		// The payee is found or created in the transaction of the write
+		// (withNewPayee), so a save that is refused leaves no new payee.
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -241,12 +234,8 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			st.Interval = interval
 			st.StartDate = startDate
 
-			// Payee
-			if !payeeID.IsNil() {
-				st.SetPayee(payeeID)
-			} else {
-				st.ClearPayee()
-			}
+			// Payee: withNewPayee sets a typed name.
+			st.ClearPayee()
 
 			// Category
 			if !categoryID.IsNil() {
@@ -278,7 +267,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			st.SetAutoPost(autoPost)
 			st.SetPostLeadDays(leadDays)
 
-			cmd := undo.NewEditScheduledTransactionCommand(svc.Scheduled, st)
+			cmd := withNewPayee(database, svc.Payee, payeeName, st.SetPayee, undo.NewEditScheduledTransactionCommand(svc.Scheduled, st))
 			if err := undoManager.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
@@ -286,11 +275,6 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			// Create new scheduled transaction
 			st := scheduled.NewTransaction(accountID, frequency, startDate)
 			st.Interval = interval
-
-			// Payee
-			if !payeeID.IsNil() {
-				st.SetPayee(payeeID)
-			}
 
 			// Category
 			if !categoryID.IsNil() {
@@ -316,7 +300,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			st.SetAutoPost(autoPost)
 			st.SetPostLeadDays(leadDays)
 
-			cmd := undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st)
+			cmd := withNewPayee(database, svc.Payee, payeeName, st.SetPayee, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st))
 			if err := undoManager.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 			}
@@ -369,17 +353,11 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 
 	undoManager := a.undoManager
 	svc := a.services
+	database := a.db
 	file := a.fileOfOpen()
 	save := asWrite(file, func() tea.Msg {
-		var payeeID types.ID
-		if pending.payeeName != "" && svc.Payee != nil {
-			py, _, err := svc.Payee.GetOrCreate(pending.payeeName)
-			if err != nil {
-				return errMsg{err: fmt.Errorf("failed to create payee: %w", err)}
-			}
-			payeeID = py.ID
-		}
-
+		// The payee is found or created in the transaction of the write
+		// (withNewPayee), so a save that is refused leaves no new payee.
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -389,11 +367,8 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 			st.Frequency = pending.frequency
 			st.Interval = pending.interval
 			st.StartDate = pending.startDate
-			if !payeeID.IsNil() {
-				st.SetPayee(payeeID)
-			} else {
-				st.ClearPayee()
-			}
+			// withNewPayee sets a typed name.
+			st.ClearPayee()
 			// Multi-line schedules have no scalar category.
 			st.ClearCategory()
 			st.SetAmount(pending.amount)
@@ -413,14 +388,14 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 		if pending.mode == scheduledDialogModeEdit && edited != nil {
 			st := edited
 			applyScalars(st)
-			cmd := undo.NewEditScheduledTransactionCommand(svc.Scheduled, st)
+			cmd := withNewPayee(database, svc.Payee, pending.payeeName, st.SetPayee, undo.NewEditScheduledTransactionCommand(svc.Scheduled, st))
 			if err := undoManager.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
 		} else {
 			st := scheduled.NewTransaction(pending.accountID, pending.frequency, pending.startDate)
 			applyScalars(st)
-			cmd := undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st)
+			cmd := withNewPayee(database, svc.Payee, pending.payeeName, st.SetPayee, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st))
 			if err := undoManager.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 			}

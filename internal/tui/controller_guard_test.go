@@ -73,6 +73,7 @@ var controllerSurfaces = []controllerSurface{
 		probes: func(a *App) []func() any {
 			d := a.paycheckDeps()
 			return []func() any{
+				func() any { return d.database() },
 				func() any { return d.accounts() },
 				func() any { return d.categories() },
 				func() any { return d.payees() },
@@ -90,6 +91,7 @@ var controllerSurfaces = []controllerSurface{
 		probes: func(a *App) []func() any {
 			d := a.splitDeps()
 			return []func() any{
+				func() any { return d.database() },
 				func() any { return d.payees() },
 				func() any { return d.transactions() },
 				func() any { return d.undo() },
@@ -105,6 +107,7 @@ var controllerSurfaces = []controllerSurface{
 		probes: func(a *App) []func() any {
 			d := a.loanDeps()
 			return []func() any{
+				func() any { return d.database() },
 				func() any { return d.accounts() },
 				func() any { return d.categories() },
 				func() any { return d.payees() },

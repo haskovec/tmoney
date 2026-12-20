@@ -178,7 +178,11 @@ tmoney -f personal.tdb account balance
   spending-by-category report.
 
 ### Payees
-- Auto-creation on first use
+- Auto-creation on first use. A payee that you type by name, and a default
+  loan category, are created with the row, schedule or loan that names them,
+  in one write: a save or a command that is refused (for example, a date
+  before the account's opening date, or a closed account) leaves no new
+  payee or category
 - A payee's default category goes on a new row that has no category (no command sets a default category yet)
 - Alias pattern matching for imports (no command creates an alias yet)
 

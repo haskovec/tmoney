@@ -123,8 +123,19 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 		return err
 	}
 
-	if err := svc.Scheduled.Update(st); err != nil {
-		return fmt.Errorf("failed to update scheduled transaction: %w", err)
+	// A new payee is created in the transaction of the edit, so an edit that is
+	// refused leaves no new payee.
+	newPayee := ""
+	if opts.payeeChanged {
+		newPayee = opts.payee
+	}
+	if _, err := writeWithPayee(database, svc, newPayee, st, func(b *scheduleddom.Service) error {
+		if err := b.Update(st); err != nil {
+			return fmt.Errorf("failed to update scheduled transaction: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	printScheduledSummary(w, svc, "Scheduled transaction updated successfully!", st)
@@ -133,8 +144,8 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 	return nil
 }
 
-// applyScheduledEdits mutates st in place with the supplied delta flags.
-// Payees auto-create (same as `scheduled add`); categories must exist. A
+// applyScheduledEdits mutates st in place with the supplied delta flags, all
+// but a payee name, which writeWithPayee sets. Categories must exist. A
 // transfer schedule refuses a payee (it has no payee) and stores its amount
 // as the signed effect on the source account (negative), matching the TUI.
 func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *scheduledEditOptions) error {
@@ -160,14 +171,10 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 		if st.IsTransfer() {
 			return fmt.Errorf("scheduled transaction is a transfer and has no payee; edit its category or amount instead")
 		}
+		// A payee name is found or created by writeWithPayee, in the
+		// transaction of the edit; an empty name clears the payee here.
 		if opts.payee == "" {
 			st.ClearPayee()
-		} else {
-			py, _, err := svc.Payee.GetOrCreate(opts.payee)
-			if err != nil {
-				return fmt.Errorf("failed to resolve payee: %w", err)
-			}
-			st.SetPayee(py.ID)
 		}
 	}
 

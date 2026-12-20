@@ -1755,6 +1755,7 @@ func createMultiLineScheduledTestApp(t *testing.T) (*App, *scheduled.Service, *a
 			Scheduled: schedSvc,
 		},
 		undoManager: undo.NewManager(),
+		db:          database,
 	}
 	return app, schedSvc, acct, incomeCat, taxCat
 }
