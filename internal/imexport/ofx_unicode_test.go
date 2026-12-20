@@ -45,7 +45,9 @@ func TestParseOFX_TextWhoseUpperCaseHasAnotherLength(t *testing.T) {
 					return "<" + tag + ">" + value + "\n"
 				}
 				var b strings.Builder
-				b.WriteString("<OFX><SIGNONMSGSRSV1><SONRS><FI>" + el("ORG", tc.text) + "</FI></SONRS></SIGNONMSGSRSV1>\n")
+				b.WriteString("<OFX><SIGNONMSGSRSV1><SONRS><FI>")
+				b.WriteString(el("ORG", tc.text))
+				b.WriteString("</FI></SONRS></SIGNONMSGSRSV1>\n")
 				b.WriteString("<BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>\n")
 				for i := range 3 {
 					b.WriteString("<STMTTRN>\n")

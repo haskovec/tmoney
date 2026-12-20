@@ -88,8 +88,8 @@ func randomOFXFile(rng *rand.Rand) (string, []ImportRecord, ofxFileShape) {
 		return string(b)
 	}
 	var b strings.Builder
-	open := func(name string) { b.WriteString("<" + tag(name) + ">" + nl) }
-	end := func(name string) { b.WriteString("</" + tag(name) + ">" + nl) }
+	open := func(name string) { fmt.Fprintf(&b, "<%s>%s", tag(name), nl) }
+	end := func(name string) { fmt.Fprintf(&b, "</%s>%s", tag(name), nl) }
 	el := func(name, value string) string {
 		if shape.xml {
 			return "<" + tag(name) + ">" + value + "</" + tag(name) + ">" + nl
@@ -101,10 +101,13 @@ func randomOFXFile(rng *rand.Rand) (string, []ImportRecord, ofxFileShape) {
 	if headerNL != "\r\n" {
 		headerNL = "\n"
 	}
+	header := []string{"OFXHEADER:100", "DATA:OFXSGML", "VERSION:102", "CHARSET:1252", ""}
 	if shape.xml {
-		b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + headerNL + `<?OFX OFXHEADER="200" VERSION="220"?>` + headerNL)
-	} else {
-		b.WriteString("OFXHEADER:100" + headerNL + "DATA:OFXSGML" + headerNL + "VERSION:102" + headerNL + "CHARSET:1252" + headerNL + headerNL)
+		header = []string{`<?xml version="1.0" encoding="UTF-8"?>`, `<?OFX OFXHEADER="200" VERSION="220"?>`}
+	}
+	for _, line := range header {
+		b.WriteString(line)
+		b.WriteString(headerNL)
 	}
 	open("OFX")
 	open("SIGNONMSGSRSV1")
