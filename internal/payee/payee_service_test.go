@@ -8,7 +8,7 @@ func TestNewService(t *testing.T) {
 	t.Run("creates service with repository", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		if svc == nil {
 			t.Fatal("NewService should not return nil")
@@ -23,7 +23,7 @@ func TestService_List(t *testing.T) {
 	t.Run("returns all payees", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		if err := repo.Create(NewPayee("Payee1")); err != nil {
 			t.Fatalf("Create error = %v", err)
@@ -46,7 +46,7 @@ func TestService_GetOrCreate(t *testing.T) {
 	t.Run("returns existing payee", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		existing := NewPayee("Existing")
 		if err := repo.Create(existing); err != nil {
@@ -68,7 +68,7 @@ func TestService_GetOrCreate(t *testing.T) {
 	t.Run("creates new payee", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		p, created, err := svc.GetOrCreate("New Payee")
 		if err != nil {
@@ -94,7 +94,7 @@ func TestService_GetOrCreate(t *testing.T) {
 	t.Run("second call returns same payee", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		p1, created1, err := svc.GetOrCreate("Test")
 		if err != nil {
@@ -121,7 +121,7 @@ func TestService_ResolvePayee(t *testing.T) {
 	t.Run("finds by exact name", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		p := NewPayee("Coffee Shop")
 		if err := repo.Create(p); err != nil {
@@ -143,7 +143,7 @@ func TestService_ResolvePayee(t *testing.T) {
 	t.Run("finds by alias pattern", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		p := NewPayee("Amazon")
 		if err := repo.Create(p); err != nil {
@@ -168,7 +168,7 @@ func TestService_ResolvePayee(t *testing.T) {
 	t.Run("returns nil for no match", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		resolved, err := svc.ResolvePayee("Unknown")
 		if err != nil {
@@ -184,7 +184,7 @@ func TestService_ResolveOrCreate(t *testing.T) {
 	t.Run("returns existing payee by name", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		existing := NewPayee("Existing")
 		if err := repo.Create(existing); err != nil {
@@ -206,7 +206,7 @@ func TestService_ResolveOrCreate(t *testing.T) {
 	t.Run("returns payee matched by alias", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		p := NewPayee("Netflix")
 		if err := repo.Create(p); err != nil {
@@ -231,7 +231,7 @@ func TestService_ResolveOrCreate(t *testing.T) {
 	t.Run("creates new payee when not found", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
-		svc := NewService(repo, database)
+		svc := NewService(repo)
 
 		p, created, err := svc.ResolveOrCreate("New Store")
 		if err != nil {

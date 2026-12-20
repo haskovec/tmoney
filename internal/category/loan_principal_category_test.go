@@ -111,7 +111,7 @@ func TestGetOrCreateLoanPrincipalCategory_ReusesExistingParent(t *testing.T) {
 	database := createTestDB(t)
 	svc := NewService(NewRepository(database), database)
 
-	// A pre-existing user "Loan" parent (e.g. from SeedDefaultCategories).
+	// A pre-existing user "Loan" parent (one that the user made).
 	existingParent := NewCategory(LoanCategoryName, TypeExpense)
 	if err := svc.repo.Create(existingParent); err != nil {
 		t.Fatalf("seed parent: %v", err)

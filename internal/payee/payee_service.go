@@ -13,10 +13,9 @@ type Service struct {
 	repo *Repository
 }
 
-// NewService creates a new Service. It does not use the database: no payee
-// method opens a transaction of its own, and a caller binds one with InTx. The
-// parameter stays until the callers that pass it change.
-func NewService(repo *Repository, _ *db.DB) *Service {
+// NewService creates a new Service. No payee method opens a transaction of its
+// own: a caller binds one with InTx.
+func NewService(repo *Repository) *Service {
 	return &Service{repo: repo}
 }
 

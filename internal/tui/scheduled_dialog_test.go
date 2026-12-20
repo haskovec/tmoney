@@ -1725,7 +1725,7 @@ func createMultiLineScheduledTestApp(t *testing.T) (*App, *scheduled.Service, *a
 		investment.NewRepository(database), transaction.NewSplitRepository(database), accountRepo,
 		category.NewRepository(database), database))
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
@@ -2297,9 +2297,7 @@ func TestApp_SchedDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, err := svc.List()
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)

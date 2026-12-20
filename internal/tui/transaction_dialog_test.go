@@ -195,7 +195,7 @@ func TestBuildCategoryOptionsFor_ValueAdjustment(t *testing.T) {
 		},
 		{
 			ID:       types.NewID(),
-			Name:     category.TransferCategoryName,
+			Name:     "Transfer",
 			Type:     category.TypeExpense,
 			IsSystem: true,
 		},
@@ -212,7 +212,7 @@ func TestBuildCategoryOptionsFor_ValueAdjustment(t *testing.T) {
 		if slices.Contains(options, category.ValueAdjustmentCategoryName) {
 			t.Error("Value Adjustment should be excluded when includeValueAdjustment is false")
 		}
-		if slices.Contains(options, category.TransferCategoryName) {
+		if slices.Contains(options, "Transfer") {
 			t.Error("Transfer should always be excluded")
 		}
 	})
@@ -222,7 +222,7 @@ func TestBuildCategoryOptionsFor_ValueAdjustment(t *testing.T) {
 		if !slices.Contains(options, category.ValueAdjustmentCategoryName) {
 			t.Errorf("Value Adjustment should be included; got %v", options)
 		}
-		if slices.Contains(options, category.TransferCategoryName) {
+		if slices.Contains(options, "Transfer") {
 			t.Error("Transfer must stay excluded even when Value Adjustment is surfaced")
 		}
 		// Options and IDs stay parallel.
@@ -1367,9 +1367,7 @@ func TestApp_TxnDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, err := svc.List()
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
@@ -1502,9 +1500,7 @@ func TestApp_TxnDialog_AddNew_SubmitNewParentCreatesBoth(t *testing.T) {
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, _ := svc.List()
 
 	app := newAppForTxnAddNew(t, "", svc, cats)

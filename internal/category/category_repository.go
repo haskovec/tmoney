@@ -209,19 +209,6 @@ func (r *Repository) List() ([]*Category, error) {
 	return r.queryCategories(query)
 }
 
-// ListByType retrieves all categories of a specific type.
-func (r *Repository) ListByType(categoryType Type) ([]*Category, error) {
-	query := `
-		SELECT id, name, parent_id, type, system_category,
-			created_at, updated_at
-		FROM categories
-		WHERE type = ?
-		ORDER BY name
-	`
-
-	return r.queryCategoriesWithArgs(query, categoryType.String())
-}
-
 // ListTopLevel retrieves all top-level categories (those without a parent).
 func (r *Repository) ListTopLevel() ([]*Category, error) {
 	query := `

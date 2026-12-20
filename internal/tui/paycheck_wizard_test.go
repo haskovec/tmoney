@@ -722,7 +722,7 @@ func TestPaycheckWizard_Save_CreatesMultiLineSchedule(t *testing.T) {
 		investment.NewRepository(database), transaction.NewSplitRepository(database), accountRepo,
 		category.NewRepository(database), database))
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, paycheckFixtureOpened)
@@ -1605,9 +1605,7 @@ func TestApp_PaycheckWizard_AddNew_AppliesToOriginatingLine(t *testing.T) {
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, err := svc.List()
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
@@ -1697,9 +1695,7 @@ func TestPaycheckWizard_AddNew_PreservesTransferLineSelections(t *testing.T) {
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, err := svc.List()
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
@@ -1851,7 +1847,7 @@ func newPaycheckEditEnv(t *testing.T) *paycheckEditEnv {
 		investment.NewRepository(database), transaction.NewSplitRepository(database), accountRepo,
 		category.NewRepository(database), database))
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, paycheckFixtureOpened)

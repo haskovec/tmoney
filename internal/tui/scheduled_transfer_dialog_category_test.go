@@ -55,7 +55,7 @@ func newSchedTransferCategoryEnv(t *testing.T) *schedTransferCategoryEnv {
 		category.NewRepository(database), database)
 	schedSvc.SetTransferPort(transferSvc)
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	from := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())

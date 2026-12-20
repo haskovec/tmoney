@@ -113,7 +113,7 @@ func runSplitLineGuardsProperty(t *testing.T, seed uint64) {
 	l.isInv[l.targets[2]] = true
 	l.isInv[l.targets[3]] = true
 	l.groceries = createTestCategory(t, env.categoryRepo, "Groceries").ID
-	for _, name := range []string{category.TransferCategoryName, category.ValueAdjustmentCategoryName} {
+	for _, name := range []string{"Transfer", category.ValueAdjustmentCategoryName} {
 		c := category.NewSystemCategory(name, category.TypeExpense)
 		if err := env.categoryRepo.Create(c); err != nil {
 			t.Fatalf("create system category %s: %v", name, err)

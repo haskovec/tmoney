@@ -17,17 +17,20 @@ import (
 // Adjustment). transaction.Service.CreateWithSplits refuses such a line, so a
 // schedule that holds one could never post.
 
-// systemCategories returns the two system categories of a new file.
+// systemCategories returns the two system categories that a file can have:
+// Value Adjustment, which each file open makes, and Transfer, which an older
+// file can have. The test writes the Transfer row itself, because no
+// production path makes it now.
 func systemCategories(t *testing.T, e *currencyEnv) []*category.Category {
 	t.Helper()
-	if err := e.svc.Category.SeedDefaultCategories(); err != nil {
-		t.Fatalf("setup: seed categories: %v", err)
-	}
-	transferCat, err := e.svc.Category.GetTransferCategory()
-	if err != nil {
+	transferCat := category.NewSystemCategory("Transfer", category.TypeExpense)
+	if err := category.NewRepository(e.db).Create(transferCat); err != nil {
 		t.Fatalf("setup: Transfer category: %v", err)
 	}
-	valueAdj, err := e.svc.Category.GetValueAdjustmentCategory()
+	if _, err := e.svc.Category.EnsureValueAdjustmentCategory(); err != nil {
+		t.Fatalf("setup: Value Adjustment category: %v", err)
+	}
+	valueAdj, err := e.svc.Category.GetByName(category.ValueAdjustmentCategoryName, nil)
 	if err != nil {
 		t.Fatalf("setup: Value Adjustment category: %v", err)
 	}

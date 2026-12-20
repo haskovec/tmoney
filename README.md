@@ -160,7 +160,7 @@ tmoney -f personal.tdb account balance
 ### Categories
 - Two-level hierarchy (parent/subcategory, e.g. "Food:Groceries")
 - Income vs expense classification
-- Default categories provided on new file creation
+- A file gets the categories that the paycheck wizard uses (Income, Tax, Insurance) when it opens; you make the others
 - **Value Adjustment** — a system category (like `Transfer`) for asset
   revaluations. It is created automatically on file open, excluded from
   spending reports, and protected from rename/delete/merge. Unlike
