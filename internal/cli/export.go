@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -58,7 +57,7 @@ func newExportCmd() *cobra.Command {
 // runExport exports transactions to a file in CSV or QIF format.
 func runExport(opts *exportOptions, w io.Writer) error {
 	if opts.file == "" {
-		return fmt.Errorf("--export requires --file to specify a database")
+		return fmt.Errorf("export requires --file to specify a database")
 	}
 
 	// Detect or override format
@@ -81,6 +80,10 @@ func runExport(opts *exportOptions, w io.Writer) error {
 			return fmt.Errorf("OFX format is not supported for export; use csv or qif")
 		}
 		format = detected
+	}
+
+	if err := checkExportTarget(opts.exportFile, opts.file); err != nil {
+		return err
 	}
 
 	// Open database and services
@@ -129,19 +132,15 @@ func runExport(opts *exportOptions, w io.Writer) error {
 		svc.Category,
 	)
 
-	// Create output file
-	outFile, err := os.Create(opts.exportFile)
+	// Run the export. The file gets the export only when all of it is on
+	// disk, and a failed export keeps the file that was there.
+	var result *imexport.ExportResult
+	err = writeExportFile(opts.exportFile, func(out io.Writer) error {
+		var err error
+		result, err = exportSvc.Export(out, exportOpts)
+		return err
+	})
 	if err != nil {
-		return fmt.Errorf("failed to create export file: %w", err)
-	}
-	defer outFile.Close()
-
-	// Run export
-	result, err := exportSvc.Export(outFile, exportOpts)
-	if err != nil {
-		// Clean up the file on error
-		_ = outFile.Close()
-		_ = os.Remove(opts.exportFile)
 		return fmt.Errorf("export failed: %w", err)
 	}
 

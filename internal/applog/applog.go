@@ -9,6 +9,7 @@ package applog
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -41,10 +42,18 @@ func Append(category, message string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
 	line := fmt.Sprintf("%s [%s] %s\n", time.Now().UTC().Format(time.RFC3339), category, message)
-	_, err = f.WriteString(line)
+	return writeLine(f, line)
+}
+
+// writeLine writes line to f and closes f. It returns the error of the write,
+// else the error of the close: a file system can report a failed write only
+// at the close.
+func writeLine(f io.WriteCloser, line string) error {
+	_, err := io.WriteString(f, line)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
 	return err
 }
 

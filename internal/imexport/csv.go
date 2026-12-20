@@ -237,9 +237,13 @@ func isSplitContinuation(parent ImportRecord, record ImportRecord) bool {
 // Split transactions are written as multiple rows: the parent row with
 // empty category, followed by one row per split with the split's category,
 // amount, and memo. Parent fields (date, payee, account) are repeated.
+//
+// The csv.Writer keeps up to 4 KiB in a buffer, and a write to w that fails
+// shows only when the buffer goes to w. So WriteCSV flushes before it
+// returns, and returns the error of that flush: an output that fits in the
+// buffer reaches w only at the flush.
 func WriteCSV(w io.Writer, records []ExportRecord) error {
 	writer := csv.NewWriter(w)
-	defer writer.Flush()
 
 	// Write header
 	if err := writer.Write(csvHeaders); err != nil {
@@ -265,7 +269,11 @@ func WriteCSV(w io.Writer, records []ExportRecord) error {
 		}
 	}
 
-	return writer.Error()
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return fmt.Errorf("flushing CSV: %w", err)
+	}
+	return nil
 }
 
 // exportRecordToRow converts an ExportRecord to a CSV row with the given
