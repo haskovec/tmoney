@@ -95,6 +95,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// reload (e.g. after posting a transaction) within the session.
 		return a, nil
 
+	case registerRowChangedMsg:
+		return a, a.afterRegisterRowChange(msg.accountID)
+
 	case registerLoadedMsg:
 		a.register.data = msg.data
 		a.buildRegisterTable()

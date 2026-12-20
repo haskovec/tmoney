@@ -17,6 +17,8 @@ import (
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/haskovec/tmoney/internal/reconciliation"
 	"github.com/haskovec/tmoney/internal/security"
+	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -822,5 +824,108 @@ func TestTheViewShowsTheAccountThatTheSidebarSelects(t *testing.T) {
 				t.Errorf("the %s shows %v while the sidebar selects %s", name, acct, v.y.Name)
 			}
 		})
+	}
+}
+
+// TestARegisterWriteShowsAfterALoadMadeDuringIt: the toggle of the cleared
+// status, the void and the delete of a register row made their reload of the
+// register before the write ran. A load of the register that the user asked
+// for while the write ran was then the newest load, and it could read the
+// file before the write: the reload after the write was dropped, and the
+// register did not show the write. Now the reload is made when the write
+// ends, so it is the newest load and shows the write.
+func TestARegisterWriteShowsAfterALoadMadeDuringIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		write func(a *App) tea.Cmd
+		shows func(row *transaction.Transaction) bool
+	}{
+		"toggle cleared": {
+			func(a *App) tea.Cmd { _, cmd := a.toggleTransactionStatus(); return cmd },
+			func(row *transaction.Transaction) bool { return row != nil && row.Status == transaction.StatusCleared },
+		},
+		"void": {
+			func(a *App) tea.Cmd {
+				a.showVoidConfirmation()
+				_, cmd := a.confirmDialogAction(dialog.DialogActionSubmit)
+				return cmd
+			},
+			func(row *transaction.Transaction) bool { return row != nil && row.IsVoid() },
+		},
+		"delete": {
+			func(a *App) tea.Cmd {
+				a.showDeleteConfirmation()
+				_, cmd := a.confirmDialogAction(dialog.DialogActionSubmit)
+				return cmd
+			},
+			func(row *transaction.Transaction) bool { return row == nil },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRaceFixture(t)
+			a := f.app
+			acct := f.checking[1]
+			txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-12.34"))
+			if err := a.services.Transaction.Create(txn); err != nil {
+				t.Fatal(err)
+			}
+			a.Update(a.loadSidebarData()())
+			deliver(a, openFromSidebar(t, a, acct))
+			a.sidebar.SetFocused(false)
+			a.register.table.SetFocused(true)
+			if got := a.register.selectedTransaction(); got == nil || got.ID != txn.ID {
+				t.Fatalf("the register's cursor is on %v, want the row", got)
+			}
+
+			write := c.write(a)
+			if write == nil {
+				t.Fatal("the write did not start")
+			}
+			during := a.loadRegisterData(acct.ID)() // asked for, and read, before the write ends
+			for _, next := range deliver(a, write) {
+				deliver(a, next)
+			}
+			a.Update(during)
+
+			var row *transaction.Transaction
+			for _, r := range a.register.data.transactions {
+				if r.ID == txn.ID {
+					row = r
+				}
+			}
+			if !c.shows(row) {
+				t.Errorf("the register does not show the %s: the row is %+v", name, row)
+			}
+		})
+	}
+}
+
+// TestARegisterWriteOfTheAccountLeftReloadsNothing: a toggle on account X
+// ends after the user opened account Y. Its reload, made when it ends, is
+// the newest load of the register, so it must not load X while the sidebar
+// selects Y.
+func TestARegisterWriteOfTheAccountLeftReloadsNothing(t *testing.T) {
+	f := newRaceFixture(t)
+	a := f.app
+	x, y := f.checking[0], f.checking[1]
+	txn := transaction.NewTransaction(x.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-12.34"))
+	if err := a.services.Transaction.Create(txn); err != nil {
+		t.Fatal(err)
+	}
+	a.Update(a.loadSidebarData()())
+	deliver(a, openFromSidebar(t, a, x))
+	a.sidebar.SetFocused(false)
+	a.register.table.SetFocused(true)
+	_, write := a.toggleTransactionStatus()
+	if write == nil {
+		t.Fatal("the toggle did not start")
+	}
+	openY := openFromSidebar(t, a, y)
+
+	for _, next := range deliver(a, write) {
+		deliver(a, next)
+	}
+	deliver(a, openY)
+	if d := a.register.data; d == nil || d.account.ID != y.ID {
+		t.Errorf("the register shows %v while the sidebar selects %s", d, y.Name)
 	}
 }
