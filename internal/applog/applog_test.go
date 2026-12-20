@@ -1,6 +1,7 @@
 package applog
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,5 +99,55 @@ func TestAppend_CreatesParentDir(t *testing.T) {
 	dir := filepath.Join(tmp, "tmoney")
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("tmoney dir not created: %v", err)
+	}
+}
+
+// faultyLogFile records what is written to it, and fails the write or the
+// close with its errors.
+type faultyLogFile struct {
+	got      strings.Builder
+	writeErr error
+	closeErr error
+	closed   bool
+}
+
+func (f *faultyLogFile) Write(p []byte) (int, error) {
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return f.got.Write(p)
+}
+
+func (f *faultyLogFile) Close() error {
+	f.closed = true
+	return f.closeErr
+}
+
+// TestWriteLine_ReturnsWriteAndCloseErrors checks that a line whose write or
+// close fails gives that error, the write error first, and that the file is
+// closed in each case. Append ignored the error of its close before HIGH-30.
+func TestWriteLine_ReturnsWriteAndCloseErrors(t *testing.T) {
+	errWrite := errors.New("write: no space left on device")
+	errClose := errors.New("close: input/output error")
+	cases := []struct {
+		writeErr, closeErr, want error
+	}{
+		{nil, nil, nil},
+		{errWrite, nil, errWrite},
+		{nil, errClose, errClose},
+		{errWrite, errClose, errWrite},
+	}
+	for _, tc := range cases {
+		f := &faultyLogFile{writeErr: tc.writeErr, closeErr: tc.closeErr}
+		err := writeLine(f, "2026-01-01T00:00:00Z [test] line\n")
+		if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+			t.Errorf("write %v, close %v: error %v, want %v", tc.writeErr, tc.closeErr, err, tc.want)
+		}
+		if !f.closed {
+			t.Errorf("write %v, close %v: the file was not closed", tc.writeErr, tc.closeErr)
+		}
+		if tc.writeErr == nil && f.got.String() != "2026-01-01T00:00:00Z [test] line\n" {
+			t.Errorf("the file got %q", f.got.String())
+		}
 	}
 }

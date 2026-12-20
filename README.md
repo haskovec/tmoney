@@ -310,7 +310,7 @@ tmoney -f personal.tdb account balance
   leaves the file as it was. It lists the payees that are not on file; the
   import creates each one with the first row that names it, and a row that
   is refused leaves no new payee
-- Export to CSV or QIF via `--export` on the CLI
+- Export to CSV or QIF via `tmoney export` on the CLI
 - **Link Transfers** (Transactions → Link Transfers… or
   `tmoney transfer link`): when each side of a transfer is imported as
   a separate transaction (typical when importing one account at a time
@@ -1886,6 +1886,8 @@ tmoney -f personal.tdb export checking_q1.csv --account "Checking" \
 # Force a format if the extension is ambiguous (csv or qif; ofx not supported)
 tmoney -f personal.tdb export out.txt --format qif
 ```
+
+The export writes a new file beside the export file, and gives it the name only when all of the export is on disk. If the export fails (no transactions match the filters, or the disk is full), the command gives an error, and a file that was there before stays as it was. The export cannot write to the database file or to its WAL files.
 
 ### Link Transfers
 
