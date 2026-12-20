@@ -1,8 +1,6 @@
 package report
 
 import (
-	"time"
-
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -19,13 +17,15 @@ import (
 // There is one total per currency in Totals, sorted by currency code. Money in
 // different currencies is never added.
 type NetWorth struct {
-	AsOfDate    time.Time
+	AsOfDate    types.Date
 	Assets      []AccountBalance
 	Liabilities []AccountBalance
 	Totals      []CurrencyTotal
 	// InvestmentAsOfApproximate is true when the report is as of a past date
-	// and lists an investment account. Such an account shows its current cash
-	// and shares, priced as of the date: it is not a historical replay.
+	// and lists an investment account. Such an account shows the shares that
+	// it holds today, priced as of the date: it is not a historical replay. Its
+	// cash is as of the date, except that a buy or a sell after the date
+	// counts with its cash, as its shares do (CashBalanceAsOf).
 	InvestmentAsOfApproximate bool
 }
 

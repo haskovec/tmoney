@@ -261,6 +261,15 @@ tmoney -f personal.tdb account balance
   transactions are already negative and need no change. Net worth for
   files with credit-card debt is now *corrected* — the old
   assets-minus-liabilities math overstated it.
+  Net worth as of a date counts only the rows dated on or before it, in
+  register and investment accounts alike, so a transfer or a paycheck that
+  is posted ahead of its date (`--lead-days`) counts on its date, on both
+  sides. `account list` and `account balance` show each account as of
+  today, so they give the same net worth as `report net-worth`; the
+  register title bar shows every row, also those dated after today. As of
+  a past date, an investment account shows the shares it holds today,
+  priced as of that date, and a buy or a sell after that date counts with
+  its cash.
 - Spending by category with monthly/yearly aggregation and visual bars. By
   default the spending report **excludes transfers** (an explicit guard).
   Fold categorized transfers in on demand with `report spending

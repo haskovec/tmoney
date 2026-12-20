@@ -31,7 +31,12 @@ type HoldingFigure struct {
 	HasPricing  bool
 }
 
-// InvestmentValuer computes the total value of an investment account (cash + holdings).
+// InvestmentValuer computes the value of an investment account as of a date:
+// its holdings priced on or before asOf, plus its cash as of asOf. The cash
+// leaves out a row that moves only cash and is dated after asOf, as a
+// register balance as of asOf leaves out its rows dated after it, so a
+// transfer between the two ledgers counts on both sides or on neither
+// (investment.ValuationService.CashBalanceAsOf).
 type InvestmentValuer interface {
 	GetAccountValuation(accountID types.ID, asOf types.Date) (*ValuationResult, error)
 }
@@ -65,18 +70,20 @@ func NewService(accountRepo *account.Repository, database *db.DB, opts ...Servic
 	return s
 }
 
-// NetWorthReport generates a net worth report as of the current date.
+// NetWorthReport generates a net worth report as of today. It is the sum of
+// the figures that AccountFigures gives the same accounts.
 func (s *Service) NetWorthReport() (*NetWorth, error) {
-	return s.NetWorthAsOf(time.Now())
+	return s.NetWorthAsOf(types.Today())
 }
 
-// NetWorthAsOf generates a net worth report as of a specific date.
-func (s *Service) NetWorthAsOf(asOf time.Time) (*NetWorth, error) {
+// NetWorthAsOf generates a net worth report as of a calendar day.
+func (s *Service) NetWorthAsOf(asOf types.Date) (*NetWorth, error) {
 	return s.netWorthAsOf(asOf, false)
 }
 
-// NetWorthAsOfIncludingClosed generates a net worth report including closed accounts.
-func (s *Service) NetWorthAsOfIncludingClosed(asOf time.Time) (*NetWorth, error) {
+// NetWorthAsOfIncludingClosed generates a net worth report as of a calendar
+// day, closed accounts included.
+func (s *Service) NetWorthAsOfIncludingClosed(asOf types.Date) (*NetWorth, error) {
 	return s.netWorthAsOf(asOf, true)
 }
 
@@ -86,19 +93,16 @@ func (s *Service) NetWorthAsOfIncludingClosed(asOf time.Time) (*NetWorth, error)
 // active now, or closed after asOf. A closed account with no closed_date
 // (closed before migration 025 recorded dates) is treated as always closed.
 //
-// A register account's balance is its register balance as of asOf. An
-// investment account's is its valuation (valueInvestmentFigure, the rule
-// AccountFigures uses); a valuation error marks that row and its currency's
-// total, and the register balance never stands in for it.
-func (s *Service) netWorthAsOf(asOf time.Time, includeClosed bool) (*NetWorth, error) {
-	// Bind a calendar date, not the timestamp. transactions.date and
-	// accounts.closed_date are DATE columns holding the LOCAL calendar day
-	// (types.Today), while the driver binds a time.Time as a UTC instant; near
-	// midnight the two disagree by a day. Truncating with the local Y-M-D is what
-	// types.Today does, so the comparison is day-to-day in the same calendar.
-	asOfDate := types.NewDate(asOf.Year(), asOf.Month(), asOf.Day())
-
-	rows, err := s.registerBalancesAsOf(asOfDate, includeClosed)
+// Each account's figure is the one that figureAsOf gives it, the rule
+// AccountFigures uses: a row dated after asOf counts on neither ledger. A
+// valuation error marks that row and its currency's total, and the register
+// balance never stands in for it.
+//
+// asOf is a calendar day, bound as types.Date against the DATE columns
+// transactions.date and accounts.closed_date, which hold the local calendar
+// day of a row (types.Today).
+func (s *Service) netWorthAsOf(asOf types.Date, includeClosed bool) (*NetWorth, error) {
+	rows, err := s.registerBalancesAsOf(asOf, includeClosed)
 	if err != nil {
 		return nil, err
 	}
@@ -109,12 +113,9 @@ func (s *Service) netWorthAsOf(asOf time.Time, includeClosed bool) (*NetWorth, e
 	nw := &NetWorth{AsOfDate: asOf}
 	figs := make([]AccountFigure, 0, len(rows))
 	for _, r := range rows {
-		fig := AccountFigure{AccountID: r.id, Type: r.typ, Currency: r.currency, Displayed: r.balance, Cash: r.balance}
-		if r.typ.IsInvestmentType() {
-			s.valueInvestmentFigure(&fig, asOfDate)
-			if asOfDate.Before(types.Today()) {
-				nw.InvestmentAsOfApproximate = true
-			}
+		fig := s.figureAsOf(r.id, r.typ, r.currency, r.balance, asOf)
+		if r.typ.IsInvestmentType() && asOf.Before(types.Today()) {
+			nw.InvestmentAsOfApproximate = true
 		}
 		figs = append(figs, fig)
 
@@ -149,9 +150,22 @@ type registerRow struct {
 	balance  types.Money
 }
 
-// registerBalancesAsOf returns the register balance as of asOf — opening
-// balance plus non-void transactions dated on or before it — of each account
-// that was open by then.
+// registerBalanceAsOfSQL is the register balance of the account a as of the
+// date bound to its one parameter: the opening balance plus the rows that are
+// not void and are dated on or before the date. A row dated after the date,
+// such as one posted ahead of its date (post_lead_days), is not in it. The
+// net worth and AccountFigures both read it, so the two agree.
+const registerBalanceAsOfSQL = `a.opening_balance + COALESCE(
+	(SELECT SUM(t.amount)
+	 FROM transactions t
+	 WHERE t.account_id = a.id
+	 AND t.date <= ?
+	 AND t.status != 'void'),
+	0
+)`
+
+// registerBalancesAsOf returns the register balance as of asOf of each
+// account that was open by then.
 func (s *Service) registerBalancesAsOf(asOfDate types.Date, includeClosed bool) ([]registerRow, error) {
 	query := `
 		SELECT
@@ -159,14 +173,7 @@ func (s *Service) registerBalancesAsOf(asOfDate types.Date, includeClosed bool) 
 			a.name,
 			a.type,
 			a.currency,
-			a.opening_balance + COALESCE(
-				(SELECT SUM(t.amount)
-				 FROM transactions t
-				 WHERE t.account_id = a.id
-				 AND t.date <= ?
-				 AND t.status != 'void'),
-				0
-			) as balance
+			` + registerBalanceAsOfSQL + ` AS balance
 		FROM accounts a
 		WHERE a.opening_date <= ?
 	`

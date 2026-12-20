@@ -41,7 +41,7 @@ func TestApp_RenderNetWorthReport(t *testing.T) {
 		reports: reportsViewState{data: &reportsViewData{
 			rtype: reportTypeNetWorth,
 			netWorth: &report.NetWorth{
-				AsOfDate: types.Today().Time(),
+				AsOfDate: types.Today(),
 				Assets: []report.AccountBalance{
 					{Name: "Checking", Balance: types.MustNewMoney("5000.00")},
 					{Name: "Savings", Balance: types.MustNewMoney("10000.00")},
@@ -96,7 +96,7 @@ func TestApp_RenderNetWorthReport_NegativeNetWorth(t *testing.T) {
 		reports: reportsViewState{data: &reportsViewData{
 			rtype: reportTypeNetWorth,
 			netWorth: &report.NetWorth{
-				AsOfDate:    types.Today().Time(),
+				AsOfDate:    types.Today(),
 				Assets:      nil,
 				Liabilities: []report.AccountBalance{{Name: "Loan", Balance: types.MustNewMoney("-5000.00")}},
 				Totals:      usdTotals(types.MustNewMoney("0"), types.MustNewMoney("-5000.00"), types.MustNewMoney("-5000.00")),
@@ -643,7 +643,7 @@ func TestApp_RenderReports_DispatchesCorrectly(t *testing.T) {
 		reports: reportsViewState{data: &reportsViewData{
 			rtype: reportTypeNetWorth,
 			netWorth: &report.NetWorth{
-				AsOfDate: types.Today().Time(),
+				AsOfDate: types.Today(),
 				Totals:   usdTotals(types.MustNewMoney("1000"), types.ZeroMoney, types.MustNewMoney("1000")),
 			},
 		}},
@@ -883,7 +883,7 @@ func TestApp_RenderNetWorthReport_TitleRowFitsTheContentWidth(t *testing.T) {
 		reports: reportsViewState{data: &reportsViewData{
 			rtype: reportTypeNetWorth,
 			netWorth: &report.NetWorth{
-				AsOfDate: types.Today().Time(),
+				AsOfDate: types.Today(),
 				Totals:   usdTotals(types.MustNewMoney("0.00"), types.ZeroMoney, types.MustNewMoney("0.00")),
 			},
 		}},

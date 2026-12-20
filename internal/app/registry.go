@@ -208,10 +208,20 @@ type investmentValuerAdapter struct {
 	svc *investment.ValuationService
 }
 
+// GetAccountValuation values the account as of asOf for a report: its
+// holdings priced on or before asOf, and its cash as of asOf
+// (CashBalanceAsOf). The valuation's own CashBalance counts every row,
+// also one dated after asOf, as the register of the account shows it; a
+// report that counts it would count a transfer whose register leg is dated
+// after asOf on one side only (HIGH-28).
 func (a *investmentValuerAdapter) GetAccountValuation(accountID types.ID, asOf types.Date) (*report.ValuationResult, error) {
 	val, err := a.svc.GetAccountValuation(accountID, asOf, investment.ValuationOptions{})
 	if err != nil {
 		return nil, err
+	}
+	cash, err := a.svc.CashBalanceAsOf(accountID, asOf)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the cash balance as of %s: %w", asOf, err)
 	}
 
 	// Check if any holdings lack pricing data (using cost basis as estimate)
@@ -236,8 +246,8 @@ func (a *investmentValuerAdapter) GetAccountValuation(accountID types.ID, asOf t
 	}
 
 	return &report.ValuationResult{
-		TotalValue:       val.TotalValue,
-		CashBalance:      val.CashBalance,
+		TotalValue:       cash.Add(val.MarketValue),
+		CashBalance:      cash,
 		HasMissingPrices: hasMissingPrices,
 		Holdings:         holdings,
 	}, nil

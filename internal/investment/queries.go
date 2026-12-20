@@ -45,6 +45,40 @@ func cashBalanceOf(repo *Repository, acct *account.Account) (types.Money, error)
 	return balance, nil
 }
 
+// CashBalanceAsOf returns the cash of an investment account as of a date: the
+// figure that a report as of that date adds to the value of the account's
+// holdings. It is the opening balance, plus each buy and sell whatever its
+// date, plus each other row that moves cash and is dated on or before asOf.
+//
+// A row that moves only cash (a deposit, a withdrawal, a cash transfer, a
+// dividend, interest or a fee) can be dated after today: a post ahead of its
+// date (post_lead_days) writes it so. Its register side (the other leg of a
+// transfer, or the split row of a paycheck) has the same date, and a report as
+// of an earlier date does not count it, so this figure must not count it
+// either (HIGH-28). A buy or a sell is part of the holdings that the account
+// keeps today, which a report values whatever its date, so its cash stays
+// with its shares. A row that moves shares cannot be dated after the day it is
+// written (Transaction.Validate), so as of today or a later date the figure is
+// exact. As of an earlier date the holdings are those of today: see
+// report.NetWorth.InvestmentAsOfApproximate.
+func (s *ValuationService) CashBalanceAsOf(accountID types.ID, asOf types.Date) (types.Money, error) {
+	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
+	if err != nil {
+		return types.ZeroMoney, err
+	}
+	txns, err := s.repo.ListByAccount(acct.ID, TransactionFilter{})
+	if err != nil {
+		return types.ZeroMoney, fmt.Errorf("failed to list transactions: %w", err)
+	}
+	balance := acct.OpeningBalance
+	for _, txn := range txns {
+		if txn.Type.AffectsCash() && (txn.Type.RequiresShares() || !txn.Date.After(asOf)) {
+			balance = balance.Add(txn.TotalAmount)
+		}
+	}
+	return balance, nil
+}
+
 // AccountShares is a per-account share total for a security, used by
 // preview surfaces (e.g. the stock-split dialog) to show what a holding
 // would look like before and after an action is applied.

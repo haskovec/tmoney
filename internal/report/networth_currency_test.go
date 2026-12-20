@@ -82,7 +82,7 @@ func TestNetWorth_InvestmentAsOfApproximate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	past, err := svc.NetWorthAsOf(time.Now().AddDate(-1, 0, 0))
+	past, err := svc.NetWorthAsOf(types.Today().AddMonths(-12))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestNetWorth_InvestmentAsOfApproximate(t *testing.T) {
 	t.Run("no investment account, no note", func(t *testing.T) {
 		svc, repo := newFigureEnv(t, nil)
 		mkAccount(t, repo, "Contoso Checking", account.TypeChecking, "USD", "100.00")
-		past, err := svc.NetWorthAsOf(time.Now().AddDate(-1, 0, 0))
+		past, err := svc.NetWorthAsOf(types.Today().AddMonths(-12))
 		if err != nil {
 			t.Fatal(err)
 		}
