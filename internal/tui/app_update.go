@@ -31,6 +31,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if a.fromAnotherFile(msg) {
 		return a, nil
 	}
+	// The result of a load that a later load of its view replaced: the view
+	// shows the result of the later one (see loadOf).
+	if supersededLoad(msg) {
+		return a, nil
+	}
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -89,6 +94,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// left untouched here, so an expand/collapse survives a dashboard
 		// reload (e.g. after posting a transaction) within the session.
 		return a, nil
+
+	case registerRowChangedMsg:
+		return a, a.afterRegisterRowChange(msg.accountID)
 
 	case registerLoadedMsg:
 		a.register.data = msg.data
@@ -281,6 +289,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.afterRegisterSave(msg.savedID)
 
 	case createCategoryRequestMsg:
+		// The request of a sub-dialog that is no longer open does nothing: a
+		// second Enter before the first request came back asked again for
+		// the category that the first one made.
+		if !a.createCat.IsVisible() {
+			return a, nil
+		}
 		if err := a.applyCreatedCategory(msg.request); err != nil {
 			a.err = err
 		}
@@ -344,8 +358,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ledgerMoveSavedMsg:
 		// The move is one-way, so the undo history of its file is cleared,
-		// as after a restore. A File > Open since then has its own history.
-		if msg.db == a.db && a.undoManager != nil {
+		// as after a restore. Update drops the message of a move of a file
+		// that is no longer open: that file had its own history.
+		if a.undoManager != nil {
 			a.undoManager.Clear()
 		}
 		a.statusbar.AddNotification(
@@ -380,7 +395,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.afterRestore(msg)
 
 	case reconciliationStartedMsg:
-		// Session started, switch to reconciliation view and load data
+		// Session started, switch to reconciliation view and load data. The
+		// last session leaves the view first: a reload of the view made
+		// while the new session loads would reload it, and be the newest load
+		// (see loadOf).
+		a.reconciliation.data, a.reconciliation.table = nil, nil
 		a.switchView(ViewReconciliation)
 		return a, a.loadReconciliationData(msg.session, msg.account)
 
@@ -393,8 +412,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case reconciliationClearedTotalMsg:
-		if a.reconciliation.data != nil {
-			a.reconciliation.data.clearedTotal = msg.clearedTotal
+		// A total of a session that is no longer on screen changes nothing.
+		if d := a.reconciliation.data; d != nil && d.session != nil && d.session.ID == msg.sessionID {
+			d.clearedTotal = msg.clearedTotal
 		}
 		return a, nil
 
@@ -494,7 +514,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.applyPriceRefreshResult(msg)
 
 	case errMsg:
-		a.err = msg.err
+		a.err = a.writeFailure(msg)
 		return a, nil
 	}
 

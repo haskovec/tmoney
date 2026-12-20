@@ -215,7 +215,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	save := func() tea.Msg {
+	save := asWrite(file, func() tea.Msg {
 		// Resolve or create payee
 		var payeeID types.ID
 		if payeeName != "" && svc.Payee != nil {
@@ -323,7 +323,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return scheduledDialogSavedMsg{fileOf: file}
-	}
+	})
 
 	switch {
 	case demotesLoan:
@@ -370,7 +370,7 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	save := func() tea.Msg {
+	save := asWrite(file, func() tea.Msg {
 		var payeeID types.ID
 		if pending.payeeName != "" && svc.Payee != nil {
 			py, _, err := svc.Payee.GetOrCreate(pending.payeeName)
@@ -427,7 +427,7 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return scheduledDialogSavedMsg{fileOf: file}
-	}
+	})
 
 	switch {
 	case demotesLoan:

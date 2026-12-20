@@ -14,12 +14,13 @@ type sidebarLoadedMsg struct {
 	// (see startResume), or nil.
 	resume *resumeTarget
 	fileOf
+	loadOf
 }
 
 // loadSidebarData returns a command that loads accounts and balances for the sidebar.
 func (a *App) loadSidebarData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.sidebarLoads.tag()
 	return func() tea.Msg {
 		if svc.Account == nil {
 			return nil
@@ -31,7 +32,7 @@ func (a *App) loadSidebarData() tea.Cmd {
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
-		return sidebarLoadedMsg{accounts: accounts, fileOf: file}
+		return sidebarLoadedMsg{accounts: accounts, fileOf: file, loadOf: load}
 	}
 }
 
@@ -97,9 +98,9 @@ func (a *App) handleMouseSidebar(_ tea.MouseMsg, contentY int) (tea.Model, tea.C
 	// This avoids a Bubbletea renderer issue where switching views directly
 	// inside a mouse event handler causes the menu bar to disappear.
 	if a.sidebar.Select() {
-		accountID := a.sidebar.SelectedAccountID()
+		accountID, file := a.sidebar.SelectedAccountID(), a.fileOfOpen()
 		return a, func() tea.Msg {
-			return mouseOpenAccountMsg{accountID: accountID}
+			return mouseOpenAccountMsg{accountID: accountID, fileOf: file}
 		}
 	}
 

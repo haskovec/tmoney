@@ -1,6 +1,10 @@
 package tui
 
 import (
+	"errors"
+	"fmt"
+	"path/filepath"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/db"
 )
@@ -14,8 +18,9 @@ import (
 // A load embeds fileOf in its message, and in the errMsg of its failure. A
 // write embeds it in the message of its success, whose Update arm reloads or
 // changes the view of the open file; the failure of a write is not tagged, so
-// that it shows also after a switch. The tag is set from a.db when the
-// command is made, never when it runs.
+// that it shows also after a switch, and asWrite gives it the file of the
+// write in its own field, so that it names that file then. The tag is set
+// from a.db when the command is made, never when it runs.
 //
 // A dropped success shows no confirmation. That is on purpose: the write is
 // done, in its own file, and only the view of that file shows it.
@@ -37,3 +42,62 @@ func (a *App) fromAnotherFile(msg tea.Msg) bool {
 	m, ok := msg.(fromFile)
 	return ok && m.loadedFrom() != nil && m.loadedFrom() != a.db
 }
+
+// asWrite marks cmd as a write of file. The success of a write is tagged with
+// its file and dropped after a File > Open, but its failure must reach the
+// user wherever they are: the change did not happen. So asWrite gives each
+// errMsg of cmd that carries no file (also each one in a tea.BatchMsg) the
+// file of the write in errMsg.wrote, and Update shows it, with the name of
+// that file when it is no longer open (writeFailure). It changes no other
+// message. Make the call in Update, when the command is made, as for the tag
+// of a load.
+//
+// TestGuard_EveryWriteFailureKnowsItsFile requires each errMsg with no file
+// to come from a command that asWrite wraps.
+func asWrite(file fileOf, cmd func() tea.Msg) func() tea.Msg {
+	return func() tea.Msg { return wroteTo(file, cmd()) }
+}
+
+// wroteTo gives msg, the result of a write of file, that file, as asWrite
+// says.
+func wroteTo(file fileOf, msg tea.Msg) tea.Msg {
+	switch m := msg.(type) {
+	case errMsg:
+		if m.loadedFrom() == nil && m.wrote.loadedFrom() == nil {
+			m.wrote = file
+		}
+		return m
+	case tea.BatchMsg:
+		out := make(tea.BatchMsg, len(m))
+		for i, cmd := range m {
+			if cmd != nil {
+				out[i] = asWrite(file, cmd)
+			}
+		}
+		return out
+	}
+	return msg
+}
+
+// writeFailure returns the error that msg shows. The failure of a write of a
+// file that is no longer open names that file: the user is in another file
+// now, and the change did not happen in the file that it was for. It shows
+// the error as it is when that file is open again (on a new handle, after a
+// File > Open of it), and when the error names its file already
+// (fileNamedError).
+func (a *App) writeFailure(msg errMsg) error {
+	w := msg.wrote.loadedFrom()
+	if w == nil || w == a.db || (a.db != nil && sameFile(w.Path(), a.db.Path())) {
+		return msg.err
+	}
+	if _, named := errors.AsType[fileNamedError](msg.err); named {
+		return msg.err
+	}
+	return fmt.Errorf("in %s, which is no longer open: %w", filepath.Base(w.Path()), msg.err)
+}
+
+// fileNamedError is an error whose text names the file that it is about
+// already (see didNotStart), so writeFailure does not name it again.
+type fileNamedError struct{ error }
+
+func (e fileNamedError) Unwrap() error { return e.error }

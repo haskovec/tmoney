@@ -199,7 +199,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	s.close()
 
 	file := deps.file()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		accountSvc, categorySvc, payeeSvc, schedSvc, undoMgr :=
 			deps.accounts(), deps.categories(), deps.payees(), deps.scheduled(), deps.undo()
 		if accountSvc == nil || schedSvc == nil || undoMgr == nil {
@@ -282,7 +282,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to create loan: %w", err)}
 		}
 		return loanWizardSavedMsg{fileOf: file}
-	}
+	})
 }
 
 // submitEdit validates the Edit-as-loan form and, on success, applies
@@ -390,7 +390,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 	s.close()
 
 	file := deps.file()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		accountSvc, categorySvc, schedSvc, undoMgr :=
 			deps.accounts(), deps.categories(), deps.scheduled(), deps.undo()
 		if accountSvc == nil || schedSvc == nil || undoMgr == nil {
@@ -455,7 +455,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to save loan edit: %w", err)}
 		}
 		return loanWizardSavedMsg{fileOf: file}
-	}
+	})
 }
 
 // loanOpeningDate applies the spec's opening-date rule: use the provided open

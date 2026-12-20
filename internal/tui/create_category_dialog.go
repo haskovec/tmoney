@@ -70,15 +70,15 @@ func (s *createCatSurface) handleKey(msg tea.KeyPressMsg) dialog.DialogAction {
 }
 
 // submit validates the sub-dialog and returns the command that emits the
-// createCategoryRequestMsg the router consumes. parents is the same list the
-// Parent combo was built over, so a typed parent resolves against it. A nil
-// command means validation failed: the sub-dialog stays open with inline
-// errors set.
-func (s *createCatSurface) submit(parents []string) tea.Cmd {
+// createCategoryRequestMsg the router consumes, tagged with file. parents is
+// the same list the Parent combo was built over, so a typed parent resolves
+// against it. A nil command means validation failed: the sub-dialog stays
+// open with inline errors set.
+func (s *createCatSurface) submit(parents []string, file fileOf) tea.Cmd {
 	if s.dlg == nil {
 		return nil
 	}
-	return submitCreateCategoryDialog(s.dlg, parents)
+	return submitCreateCategoryDialog(s.dlg, parents, file)
 }
 
 // close clears the surface. The closed state is the idle origin rather than
@@ -131,9 +131,13 @@ type createCategoryRequest struct {
 
 // createCategoryRequestMsg is emitted when the create-category dialog is
 // submitted with valid input. Consumers create the parent (when NewParent is
-// true) and then the child via category.Service.Create.
+// true) and then the child via category.Service.Create. It is tagged with the
+// file of the sub-dialog: a File > Open closes the sub-dialog and says that
+// nothing changed, so the request of the file it left must not create the
+// category in the new file (see fileOf).
 type createCategoryRequestMsg struct {
 	request createCategoryRequest
+	fileOf
 }
 
 // buildCreateCategoryDialog constructs the inline create-category sub-dialog
@@ -272,15 +276,16 @@ func readParentCombo(f *dialog.Field, existingParents []string) (name string, ne
 }
 
 // submitCreateCategoryDialog returns a tea.Cmd that emits a
-// createCategoryRequestMsg when the dialog input is valid, or nil when
-// validation fails (errors are set inline on the offending fields).
-func submitCreateCategoryDialog(d *dialog.Dialog, existingParents []string) tea.Cmd {
+// createCategoryRequestMsg, tagged with file, when the dialog input is valid,
+// or nil when validation fails (errors are set inline on the offending
+// fields).
+func submitCreateCategoryDialog(d *dialog.Dialog, existingParents []string, file fileOf) tea.Cmd {
 	req, ok := collectCreateCategoryRequest(d, existingParents)
 	if !ok {
 		return nil
 	}
 	return func() tea.Msg {
-		return createCategoryRequestMsg{request: req}
+		return createCategoryRequestMsg{request: req, fileOf: file}
 	}
 }
 
@@ -430,7 +435,7 @@ func (a *App) cancelCreateCatDialog() {
 // to persist the category and reopen the transaction dialog. Validation
 // failures keep the sub-dialog open with inline errors set.
 func (a *App) submitCreateCatDialog() (tea.Model, tea.Cmd) {
-	return a, a.createCat.submit(a.parentsForCreateCatDialog())
+	return a, a.createCat.submit(a.parentsForCreateCatDialog(), a.fileOfOpen())
 }
 
 // parentsForCreateCatDialog returns the existing top-level parent names for

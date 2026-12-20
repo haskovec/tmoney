@@ -76,14 +76,16 @@ type importNeedsSourceMsg struct {
 	fileOf
 }
 
-// importCompletedMsg is sent when the import has been executed.
+// importCompletedMsg is sent when the import has been executed. It is tagged
+// with the file of the import, as the success of a write is (see fileOf); the
+// rows that failed come in an errMsg of their own, which is not tagged.
 type importCompletedMsg struct {
 	created   int
 	updated   int
 	unchanged int
 	skipped   int
 	failed    int
-	errors    []string
+	fileOf
 }
 
 // buildImportOptionsDialog creates the first-step dialog asking for file
@@ -494,10 +496,16 @@ func (a *App) submitImportConfirm() (tea.Model, tea.Cmd) {
 // result of each row into state.preview, on the command's goroutine. That is
 // safe only because the Update loop no longer holds state: submitImportConfirm
 // closes the dialog, which drops it, before it returns this command.
+//
+// When rows failed, the command gives two messages, as the auto-post of the
+// open does: the summary in importCompletedMsg, tagged with its file, and the
+// failed rows in an errMsg, which is not tagged, so that they show also after
+// a File > Open.
 func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
-	return func() tea.Msg {
+	file := a.fileOfOpen()
+	return asWrite(file, func() tea.Msg {
 		importSvc, err := newImportService(database, svc)
 		if err != nil {
 			return errMsg{err: err}
@@ -508,21 +516,31 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 		if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](err); err != nil && !rowsFailed {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}
-		return importCompletedMsg{
+		completed := importCompletedMsg{
 			created:   state.preview.Created,
 			updated:   state.preview.Updated,
 			unchanged: state.preview.Unchanged,
 			skipped:   state.preview.Skipped,
 			failed:    state.preview.Failed,
-			errors:    state.preview.Errors,
+			fileOf:    file,
 		}
-	}
+		rowErrs := state.preview.Errors
+		if len(rowErrs) == 0 {
+			return completed
+		}
+		failed := errMsg{err: fmt.Errorf("import completed with %d errors:\n%s",
+			len(rowErrs), strings.Join(rowErrs, "\n"))}
+		return tea.BatchMsg{
+			func() tea.Msg { return completed },
+			func() tea.Msg { return failed },
+		}
+	})
 }
 
 // applyImportResult reports what the import did and reloads the sidebar,
 // dashboard and open register, so the new transactions appear without the user
-// having to navigate away and back. Row-level failures are collected into
-// a.err; the rows that did import still count.
+// having to navigate away and back. The rows that failed come in an errMsg of
+// their own (runImportExecute); the rows that did import still count.
 func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 	summary := fmt.Sprintf("Imported: %d created, %d updated, %d unchanged, %d skipped",
 		msg.created, msg.updated, msg.unchanged, msg.skipped)
@@ -532,10 +550,6 @@ func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 		level = widget.NotificationAlert
 	}
 	a.statusbar.AddNotification(summary, level)
-	if len(msg.errors) > 0 {
-		a.err = fmt.Errorf("import completed with %d errors:\n%s",
-			len(msg.errors), strings.Join(msg.errors, "\n"))
-	}
 	return a.reloadAfterBulkWrite()
 }
 

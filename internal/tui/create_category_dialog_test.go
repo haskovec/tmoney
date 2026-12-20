@@ -138,7 +138,7 @@ func TestSubmitCreateCategoryDialog_ExistingParent(t *testing.T) {
 	fields[1].SelectedIndex = 1
 	fields[2].SelectedIndex = 0 // Expense
 
-	cmd := submitCreateCategoryDialog(d, parents)
+	cmd := submitCreateCategoryDialog(d, parents, fileOf{})
 	if cmd == nil {
 		t.Fatalf("submitCreateCategoryDialog returned nil cmd; want a request msg")
 	}
@@ -170,7 +170,7 @@ func TestSubmitCreateCategoryDialog_NewTopLevelParent(t *testing.T) {
 	fields[1].Query = "Charity"
 	fields[2].SelectedIndex = 0 // Expense
 
-	cmd := submitCreateCategoryDialog(d, parents)
+	cmd := submitCreateCategoryDialog(d, parents, fileOf{})
 	if cmd == nil {
 		t.Fatalf("submitCreateCategoryDialog returned nil cmd")
 	}
@@ -198,7 +198,7 @@ func TestSubmitCreateCategoryDialog_TopLevelCategory(t *testing.T) {
 	fields[1].SelectedIndex = 0 // "(top-level)"
 	fields[2].SelectedIndex = 1 // Income
 
-	cmd := submitCreateCategoryDialog(d, parents)
+	cmd := submitCreateCategoryDialog(d, parents, fileOf{})
 	if cmd == nil {
 		t.Fatalf("submitCreateCategoryDialog returned nil cmd")
 	}
@@ -224,7 +224,7 @@ func TestSubmitCreateCategoryDialog_QueryMatchingExistingParentResolvesToExistin
 	fields[0].Value = "Sushi"
 	fields[1].Query = "food" // lowercase, matches "Food"
 
-	cmd := submitCreateCategoryDialog(d, parents)
+	cmd := submitCreateCategoryDialog(d, parents, fileOf{})
 	if cmd == nil {
 		t.Fatalf("submitCreateCategoryDialog returned nil cmd")
 	}
@@ -246,7 +246,7 @@ func TestSubmitCreateCategoryDialog_EmptyNameSetsInlineError(t *testing.T) {
 	fields[0].Value = "   " // whitespace only
 	fields[1].SelectedIndex = 1
 
-	cmd := submitCreateCategoryDialog(d, parents)
+	cmd := submitCreateCategoryDialog(d, parents, fileOf{})
 	if cmd != nil {
 		t.Fatalf("submitCreateCategoryDialog returned non-nil cmd; want nil for invalid input")
 	}

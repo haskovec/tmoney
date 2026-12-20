@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -106,8 +107,9 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 				// misleading "paid off" toast.
 				if _, perr := svc.Scheduled.Post(template.ID, nil); perr != nil &&
 					!errors.Is(perr, scheduled.ErrLoanPaidOff) {
-					// The post failed: show it also after a switch (no tag).
-					return schedulePreviewLoanBlockedMsg{err: perr}
+					// The post failed: show it also after a switch, as
+					// the failure of a write (see asWrite).
+					return errMsg{err: fmt.Errorf("cannot post loan payment: %w", perr), wrote: file}
 				}
 				return schedulePreviewLoanBlockedMsg{paidOff: true, fileOf: file}
 			default:

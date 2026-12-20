@@ -33,6 +33,8 @@ type registerViewState struct {
 	// keys back to the register; Esc clears it. See register_search.go.
 	searching bool
 	query     string
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // selectedTransaction returns the transaction on the cursor row, or nil.
@@ -91,12 +93,35 @@ func splitLineRefusal(verb string, p transaction.SplitLineParent) string {
 type registerLoadedMsg struct {
 	data *registerData
 	fileOf
+	loadOf
+}
+
+// registerRowChangedMsg is sent when a toggle of the cleared status, a void or
+// a delete of a row of the register of accountID has committed. It is tagged
+// with the file of the write, as the success of a write is (see fileOf).
+type registerRowChangedMsg struct {
+	accountID types.ID
+	fileOf
+}
+
+// afterRegisterRowChange reloads the register after registerRowChangedMsg.
+// The reload is made here, when the write has ended, and not with the write:
+// a load of the register that the user asked for while the write ran would
+// be newer, and it can read the file before the write commits; the reload
+// made with the write would then be dropped (see loadOf), and the register
+// would not show the write. A register that has moved to another account
+// since is left as it is.
+func (a *App) afterRegisterRowChange(accountID types.ID) tea.Cmd {
+	if a.sidebar == nil || a.sidebar.SelectedAccountID() != accountID {
+		return nil
+	}
+	return a.loadRegisterData(accountID)
 }
 
 // loadRegisterData returns a command that loads all data needed for the register view.
 func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.register.loads.tag()
 	return func() tea.Msg {
 		if accountID.IsNil() {
 			return nil // no account selected, as after a file switch
@@ -166,7 +191,7 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 			}
 		}
 
-		return registerLoadedMsg{data: data, fileOf: file}
+		return registerLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -334,8 +359,8 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	undoManager := a.undoManager
-	reload := a.loadRegisterData(accountID) // made now; runs after the write
-	return a, func() tea.Msg {
+	file := a.fileOfOpen()
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -371,10 +396,8 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 		if err := undoManager.Execute(cmd); err != nil {
 			return errMsg{err: err}
 		}
-
-		// Reload register data to reflect the change
-		return reload()
-	}
+		return registerRowChangedMsg{accountID: accountID, fileOf: file}
+	})
 }
 
 // showVoidConfirmation shows a confirmation dialog before voiding the selected transaction.
@@ -422,8 +445,8 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	undoManager := a.undoManager
-	reload := a.loadRegisterData(accountID) // made now; runs after the write
-	a.showConfirmDialog("Void Transaction", msg, func() tea.Msg {
+	file := a.fileOfOpen()
+	a.showConfirmDialog("Void Transaction", msg, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -440,8 +463,8 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 		if err := undoManager.Execute(cmd); err != nil {
 			return errMsg{err: err}
 		}
-		return reload()
-	})
+		return registerRowChangedMsg{accountID: accountID, fileOf: file}
+	}))
 
 	return a, nil
 }
@@ -489,8 +512,8 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 
 	undoManager := a.undoManager
 	svc := a.services
-	reload := a.loadRegisterData(accountID) // made now; runs after the write
-	a.showConfirmDialog("Delete Transaction", msg, func() tea.Msg {
+	file := a.fileOfOpen()
+	a.showConfirmDialog("Delete Transaction", msg, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -504,8 +527,8 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 		if err := undoManager.Execute(cmd); err != nil {
 			return errMsg{err: err}
 		}
-		return reload()
-	})
+		return registerRowChangedMsg{accountID: accountID, fileOf: file}
+	}))
 
 	return a, nil
 }

@@ -72,7 +72,7 @@ func (a *App) submitImportPriceDialog() (tea.Model, tea.Cmd) {
 func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Price == nil || svc.Security == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
@@ -117,5 +117,5 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 			skipped:  importResult.Skipped,
 			fileOf:   file,
 		}
-	}
+	})
 }

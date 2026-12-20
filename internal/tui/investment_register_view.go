@@ -43,6 +43,9 @@ type investmentRegisterViewState struct {
 	// number columns fitted to the rows; nil while the filter is active.
 	// buildTable sets it, and the resize-time fit check uses it.
 	withBalance []widget.Column
+
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // investmentRegisterData holds the loaded data for the investment account register view.
@@ -77,6 +80,7 @@ func (d *investmentRegisterData) splitLineParent(txn *investment.Transaction) (t
 type investmentRegisterLoadedMsg struct {
 	data *investmentRegisterData
 	fileOf
+	loadOf
 }
 
 // investmentRegisterDeps is what the investment register view needs from
@@ -114,8 +118,15 @@ func (a *App) investmentRegisterDeps() investmentRegisterDeps {
 }
 
 // load returns a command that loads all data needed for the investment register view.
+//
+// The data of another account leaves the screen at once: a reload loads the
+// account on screen, so a reload made while this load is in flight would be
+// the newest load, and show the other account again (see loadOf).
 func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID types.ID) tea.Cmd {
-	file := d.file()
+	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
+		s.data, s.table = nil, nil
+	}
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		data := &investmentRegisterData{
 			securityNames:     make(map[types.ID]string),
@@ -175,7 +186,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 			}
 		}
 
-		return investmentRegisterLoadedMsg{data: data, fileOf: file}
+		return investmentRegisterLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -348,7 +359,7 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 		a.showConfirmDialog(
 			"Delete Transaction",
 			prompt,
-			func() tea.Msg {
+			asWrite(file, func() tea.Msg {
 				if svc.Investment == nil {
 					return errMsg{err: fmt.Errorf("investment service not available")}
 				}
@@ -375,7 +386,7 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 					return errMsg{err: err}
 				}
 				return investmentTransactionDeletedMsg{fileOf: file}
-			},
+			}),
 		)
 	}
 	return a, nil
@@ -418,7 +429,7 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -462,7 +473,7 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return investmentTransactionClearedMsg{fileOf: file}
-	}
+	})
 }
 
 // isCashTransferLeg reports whether an investment row is one leg of a

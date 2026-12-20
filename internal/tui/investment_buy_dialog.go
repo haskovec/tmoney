@@ -351,7 +351,7 @@ func (a *App) submitBuyDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -387,5 +387,5 @@ func (a *App) submitBuyDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return buyDialogSavedMsg{savedDate: date, savedID: saved.ID, fileOf: file}
-	}
+	})
 }

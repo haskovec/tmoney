@@ -31,6 +31,20 @@ type reportsViewState struct {
 	data       *reportsViewData
 	holdings   holdingsViewState
 	allocation allocationViewState
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
+	// asked is what the newest load asked for, or nil before the first. The
+	// report on screen stays until the newest load lands, so a reload loads
+	// asked, not the report on screen: a reload of that would be newer than
+	// the load asked for last, and show the old report again (see loadOf).
+	asked *reportRequest
+}
+
+// reportRequest is what a load of the Reports view asks for.
+type reportRequest struct {
+	rtype            reportType
+	year, month      int
+	includeTransfers bool
 }
 
 // reportsViewData holds the loaded data for the reports view.
@@ -52,6 +66,7 @@ type reportsViewData struct {
 type reportsViewDataLoadedMsg struct {
 	data *reportsViewData
 	fileOf
+	loadOf
 }
 
 // reportsDeps is what the Reports view needs from outside itself. Every dep is
@@ -84,7 +99,8 @@ func (a *App) reportsDeps() reportsDeps {
 // load returns a command that loads report data for the reports view. The
 // service is read through the deps when the command runs.
 func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, includeTransfers bool) tea.Cmd {
-	file := d.file()
+	s.asked = &reportRequest{rtype: rt, year: year, month: month, includeTransfers: includeTransfers}
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		data := &reportsViewData{
 			rtype:            rt,
@@ -134,7 +150,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 			}
 		}
 
-		return reportsViewDataLoadedMsg{data: data, fileOf: file}
+		return reportsViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -201,6 +217,30 @@ func (s *reportsViewState) handleKey(d reportsDeps, msg tea.KeyPressMsg, keys ke
 	}
 
 	return nil
+}
+
+// request returns what the view asked for last: asked, or, for a report put
+// on screen with no load (a test), that report. It is false when there is
+// neither.
+func (s *reportsViewState) request() (reportRequest, bool) {
+	if s.asked != nil {
+		return *s.asked, true
+	}
+	if s.data == nil {
+		return reportRequest{}, false
+	}
+	return reportRequest{rtype: s.data.rtype, year: s.data.year, month: s.data.month,
+		includeTransfers: s.data.includeTransfers}, true
+}
+
+// reload loads again the report that was asked for last, or returns nil when
+// none was.
+func (s *reportsViewState) reload(d reportsDeps) tea.Cmd {
+	r, ok := s.request()
+	if !ok {
+		return nil
+	}
+	return s.load(d, r.rtype, r.year, r.month, r.includeTransfers)
 }
 
 // previousPeriod navigates to the previous time period for reports.

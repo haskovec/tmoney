@@ -31,6 +31,8 @@ type dashboardViewState struct {
 	// to toggle expand/collapse on click. The render must run before the click
 	// is read; Bubble Tea renders after every Update, so it does.
 	accountRows map[int]types.ID
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // dashboardData holds the loaded data for the dashboard view.
@@ -48,6 +50,7 @@ type dashboardData struct {
 type dashboardLoadedMsg struct {
 	data *dashboardData
 	fileOf
+	loadOf
 }
 
 // dashboardDeps is what the Dashboard view needs from outside itself. Every dep
@@ -88,7 +91,7 @@ func (a *App) dashboardDeps() dashboardDeps {
 
 // load returns a command that loads all data needed for the dashboard view.
 func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		data := &dashboardData{
 			payeeNames:        make(map[types.ID]string),
@@ -183,7 +186,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 			}
 		}
 
-		return dashboardLoadedMsg{data: data, fileOf: file}
+		return dashboardLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

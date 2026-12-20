@@ -16,9 +16,15 @@ const defaultRefreshProviderName = "yahoo"
 
 // priceRefreshCompleteMsg is dispatched after RefreshPrices returns so
 // the main Update loop can update the status bar.
+//
+// file is the file that the refresh wrote to. It is a named field, not an
+// embedded fileOf, so that Update does not drop the message after a File >
+// Open: the refresh must end also then, or the u key stays blocked. Its
+// summary and its reloads are for its own file only (applyPriceRefreshResult).
 type priceRefreshCompleteMsg struct {
 	result *price.RefreshResult
 	err    error
+	file   fileOf
 }
 
 // startPriceRefresh kicks off a bulk price refresh from a user
@@ -46,10 +52,10 @@ func (a *App) refreshPricesCmd() tea.Cmd {
 			return priceRefreshCompleteMsg{err: fmt.Errorf("price service not available")}
 		}
 	}
-	svc := a.services
+	svc, file := a.services, a.fileOfOpen()
 	return func() tea.Msg {
 		result, err := svc.Price.RefreshPrices(defaultRefreshProviderName, nil)
-		return priceRefreshCompleteMsg{result: result, err: err}
+		return priceRefreshCompleteMsg{result: result, err: err, file: file}
 	}
 }
 

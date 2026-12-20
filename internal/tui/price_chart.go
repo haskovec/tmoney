@@ -110,6 +110,7 @@ type priceChartHistoryLoadedMsg struct {
 	secID  types.ID
 	prices []*price.Price
 	fileOf
+	loadOf
 }
 
 // scheduleChartFetch returns a debounced tea.Cmd that, after
@@ -152,7 +153,7 @@ func (s *priceViewState) scheduleListChartFetchIfActive(onScreen bool) tea.Cmd {
 // priceChartHistoryLoadedMsg. A failed read emits an errMsg, so that the
 // chart does not keep the history of the last security with no word.
 func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.charts.tag()
 	return func() tea.Msg {
 		priceSvc := d.prices()
 		if priceSvc == nil {
@@ -162,7 +163,7 @@ func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd 
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
-		return priceChartHistoryLoadedMsg{secID: secID, prices: prices, fileOf: file}
+		return priceChartHistoryLoadedMsg{secID: secID, prices: prices, fileOf: file, loadOf: load}
 	}
 }
 

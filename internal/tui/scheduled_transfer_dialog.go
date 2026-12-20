@@ -396,7 +396,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -455,7 +455,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transfer: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}
-	}
+	})
 }
 
 // openCreateCategorySubDialogFromSchedTransfer hides the scheduled transfer

@@ -22,6 +22,9 @@ import (
 type reconciliationViewState struct {
 	data  *reconciliationViewData
 	table *widget.Table
+	// loads orders the loads of the session's rows, and totals the loads of
+	// its cleared total (see loadOf).
+	loads, totals loadSeq
 }
 
 // reconciliationViewData holds the loaded data for the reconciliation view.
@@ -43,6 +46,7 @@ type reconciliationLoadedMsg struct {
 	// false for the first load after a start.
 	reload bool
 	fileOf
+	loadOf
 }
 
 // reconciliationStartedMsg is sent when a reconciliation session has been started.
@@ -58,10 +62,13 @@ type reconciliationFinishedMsg struct{ fileOf }
 // reconciliationCancelledMsg is sent when reconciliation is cancelled.
 type reconciliationCancelledMsg struct{ fileOf }
 
-// reconciliationClearedTotalMsg is sent with an updated cleared total.
+// reconciliationClearedTotalMsg is sent with an updated cleared total of the
+// session sessionID.
 type reconciliationClearedTotalMsg struct {
+	sessionID    types.ID
 	clearedTotal types.Money
 	fileOf
+	loadOf
 }
 
 // buildStartReconciliationDialog builds the dialog for starting a
@@ -173,7 +180,7 @@ func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
 func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, statementBalance types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Reconciliation == nil {
 			return errMsg{err: fmt.Errorf("reconciliation service not available"), fileOf: file}
 		}
@@ -190,13 +197,13 @@ func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, 
 		}
 
 		return reconciliationStartedMsg{session: session, account: acct, fileOf: file}
-	}
+	})
 }
 
 // loadReconciliationData loads reconciliation view data for an active session.
 func (a *App) loadReconciliationData(session *reconciliation.Session, account *account.Account) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.reconciliation.loads.tag()
 	return func() tea.Msg {
 		candidates, err := svc.Reconciliation.GetCandidateTransactions(
 			session.AccountID, session.StatementDate,
@@ -255,7 +262,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 			clearedTotal:  clearedTotal,
 		}
 
-		return reconciliationLoadedMsg{data: data, fileOf: file}
+		return reconciliationLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -302,17 +309,18 @@ func (a *App) recalculateClearedTotal() tea.Cmd {
 		return nil
 	}
 
+	sessionID := a.reconciliation.data.session.ID
 	accountID := a.reconciliation.data.session.AccountID
 	checkedIDs := a.getCheckedTransactionIDs()
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.reconciliation.totals.tag()
 	return func() tea.Msg {
 		total, err := svc.Reconciliation.CalculateClearedTotal(accountID, checkedIDs)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to recalculate cleared total: %w", err), fileOf: file}
 		}
-		return reconciliationClearedTotalMsg{clearedTotal: total, fileOf: file}
+		return reconciliationClearedTotalMsg{sessionID: sessionID, clearedTotal: total, fileOf: file, loadOf: load}
 	}
 }
 
@@ -615,7 +623,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		cmd := undo.NewFinishReconciliationCommand(
 			svc.Reconciliation, svc.Transaction, accountID, txnIDs,
 		)
@@ -623,7 +631,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
 		}
 		return reconciliationFinishedMsg{fileOf: file}
-	}
+	})
 }
 
 // cancelReconciliation cancels the current reconciliation session.
@@ -636,13 +644,13 @@ func (a *App) cancelReconciliation() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		err := svc.Reconciliation.CancelReconciliation(accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to cancel reconciliation: %w", err)}
 		}
 		return reconciliationCancelledMsg{fileOf: file}
-	}
+	})
 }
 
 // afterReconciliationFinished drops the session and returns to the register

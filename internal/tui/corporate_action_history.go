@@ -29,6 +29,8 @@ type corporateActionViewState struct {
 	filter string
 	// filterEditing is true while the user types the ticker filter.
 	filterEditing bool
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // corporateActionViewData holds the loaded data for the global
@@ -42,6 +44,7 @@ type corporateActionViewData struct {
 type corporateActionViewLoadedMsg struct {
 	data *corporateActionViewData
 	fileOf
+	loadOf
 }
 
 // corporateActionDeletedMsg is sent after a successful reversal+delete.
@@ -76,7 +79,7 @@ func (a *App) corporateActionDeps() corporateActionDeps {
 // security map used to resolve tickers. The view's filter query is left
 // untouched so callers may pre-populate it before dispatching the load.
 func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		corporateActions, securities := d.corporateActions(), d.securities()
 		if corporateActions == nil || securities == nil {
@@ -100,6 +103,7 @@ func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 		return corporateActionViewLoadedMsg{
 			data:   &corporateActionViewData{actions: actions, secMap: secMap},
 			fileOf: file,
+			loadOf: load,
 		}
 	}
 }
@@ -421,7 +425,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 	a.showConfirmDialog(
 		"Reverse Corporate Action",
 		msg,
-		func() tea.Msg {
+		asWrite(file, func() tea.Msg {
 			if svc.CorporateAction == nil {
 				return errMsg{err: fmt.Errorf("corporate action service not available")}
 			}
@@ -436,7 +440,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 				}
 			}
 			return corporateActionDeletedMsg{fileOf: file}
-		},
+		}),
 	)
 }
 

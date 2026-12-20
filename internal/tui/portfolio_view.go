@@ -24,6 +24,9 @@ type portfolioViewState struct {
 	holdingsTable *widget.Table
 	lotsTable     *widget.Table
 	mode          portfolioViewMode // which table is on screen
+	// loads orders the loads of the holdings, and lots the loads of the lot
+	// detail (see loadOf).
+	loads, lots loadSeq
 }
 
 // portfolioViewData holds the loaded data for the portfolio view.
@@ -39,6 +42,7 @@ type portfolioViewData struct {
 type portfolioLoadedMsg struct {
 	data *portfolioViewData
 	fileOf
+	loadOf
 }
 
 // portfolioLotDetailMsg is sent when lot detail has been loaded.
@@ -46,6 +50,7 @@ type portfolioLotDetailMsg struct {
 	lots       []investment.LotDetail
 	securityID types.ID
 	fileOf
+	loadOf
 }
 
 // portfolioViewMode tracks whether we're showing holdings or lot detail.
@@ -90,8 +95,17 @@ func (a *App) portfolioDeps() portfolioDeps {
 
 // load returns a command that loads all data needed for the portfolio view.
 // The services and the config are read through the deps when the command runs.
+//
+// The portfolio of another account leaves the screen at once, as in the
+// investment register (see investmentRegisterViewState.load): its tables, its
+// lot detail mode, and the lots of it that are still in flight.
 func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
-	file := d.file()
+	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
+		s.data, s.holdingsTable, s.lotsTable = nil, nil, nil
+		s.mode = portfolioViewHoldings
+		s.lots = 0 // no load is numbered 0 (see loadOf)
+	}
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		data := &portfolioViewData{
 			securityNames: make(map[types.ID]string),
@@ -126,13 +140,13 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 			}
 		}
 
-		return portfolioLoadedMsg{data: data, fileOf: file}
+		return portfolioLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
 // loadLotDetail returns a command that loads lot detail for a specific security.
 func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityID types.ID) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.lots.tag()
 	return func() tea.Msg {
 		valuations := d.valuations()
 		if valuations == nil {
@@ -145,7 +159,7 @@ func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityI
 			return errMsg{err: err, fileOf: file}
 		}
 
-		return portfolioLotDetailMsg{lots: lots, securityID: securityID, fileOf: file}
+		return portfolioLotDetailMsg{lots: lots, securityID: securityID, fileOf: file, loadOf: load}
 	}
 }
 
@@ -649,9 +663,11 @@ func portfolioShortcuts() shortcutSection {
 
 // applyLotDetail installs the loaded lots for one holding and moves
 // focus from the holdings table to the lots table. A portfolio unloaded while
-// the lots were in flight drops them.
+// the lots were in flight drops them, and so does a portfolio that shows its
+// holdings again (a reload of the portfolio landed first, or the user went
+// back): the lots table is not on screen then.
 func (s *portfolioViewState) applyLotDetail(securityID types.ID, lots []investment.LotDetail) {
-	if s.data == nil {
+	if s.data == nil || s.mode != portfolioViewLots {
 		return
 	}
 	s.data.lotDetails = lots

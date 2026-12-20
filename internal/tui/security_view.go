@@ -26,6 +26,8 @@ type securityViewState struct {
 	// (not position) lands on the row even though the list is sorted by ticker.
 	// NilID means "no pending selection"; the build step clears it after use.
 	pendingSelectID types.ID
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // securityViewData holds the loaded data for the security management view.
@@ -71,6 +73,7 @@ func (d *securityViewData) filteredSecurities() []*security.Security {
 type securityViewDataLoadedMsg struct {
 	data *securityViewData
 	fileOf
+	loadOf
 }
 
 // securityAddedMsg is sent when a security has been added. id carries the new
@@ -96,7 +99,7 @@ type securityHiddenMsg struct {
 // loadSecurityViewData returns a command that loads security view data.
 func (a *App) loadSecurityViewData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.securities.loads.tag()
 	return func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available"), fileOf: file}
@@ -111,7 +114,7 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 		// flip it with "f" while the load runs.
 		data := &securityViewData{securities: securities}
 
-		return securityViewDataLoadedMsg{data: data, fileOf: file}
+		return securityViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -327,7 +330,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.showConfirmDialog(
 				"Delete Security",
 				fmt.Sprintf("Delete %s?", label),
-				func() tea.Msg {
+				asWrite(file, func() tea.Msg {
 					if svc.Security == nil {
 						return errMsg{err: fmt.Errorf("security service not available")}
 					}
@@ -335,7 +338,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 						return errMsg{err: err}
 					}
 					return securityDeletedMsg{fileOf: file}
-				},
+				}),
 			)
 		}
 	case msg.String() == "s":
@@ -415,7 +418,7 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 	secID := sec.ID
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -429,7 +432,7 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 			return errMsg{err: err}
 		}
 		return securityHiddenMsg{hidden: !hidden, fileOf: file}
-	}
+	})
 }
 
 // Security dialog types and builders
@@ -610,7 +613,7 @@ func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 func (a *App) createSecurity(ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -625,14 +628,14 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 			return errMsg{err: err}
 		}
 		return securityAddedMsg{id: sec.ID, fileOf: file}
-	}
+	})
 }
 
 // updateSecurity updates an existing security via the service.
 func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -654,7 +657,7 @@ func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType sec
 			return errMsg{err: err}
 		}
 		return securityUpdatedMsg{fileOf: file}
-	}
+	})
 }
 
 // openEditSecurity opens the Edit Security dialog on sec. The Securities
@@ -670,14 +673,14 @@ func (a *App) openEditSecurity(sec *security.Security) {
 }
 
 // afterSecurityChange notes the change and reloads the securities view, and
-// the allocation report when it is on screen: a new class moves a holding
-// to another slice. Every security CRUD result ends this way; only the note
-// differs.
+// the allocation report when the Reports view is on screen and asked for it
+// last: a new class moves a holding to another slice. Every security CRUD
+// result ends this way; only the note differs.
 func (a *App) afterSecurityChange(note string) tea.Cmd {
 	a.statusbar.AddNotification(note, widget.NotificationInfo)
 	cmds := []tea.Cmd{a.loadSecurityViewData()}
-	if d := a.reports.data; a.currentView == ViewReports && a.reports.allocationReport() != nil {
-		cmds = append(cmds, a.reports.load(a.reportsDeps(), reportTypeAllocation, d.year, d.month, d.includeTransfers))
+	if r, ok := a.reports.request(); ok && a.currentView == ViewReports && r.rtype == reportTypeAllocation {
+		cmds = append(cmds, a.reports.reload(a.reportsDeps()))
 	}
 	return tea.Batch(cmds...)
 }

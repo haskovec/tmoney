@@ -18,11 +18,14 @@ type linkTransfersPreviewedMsg struct {
 	fileOf
 }
 
-// linkTransfersCompletedMsg is dispatched when the link operation has run.
+// linkTransfersCompletedMsg is dispatched when the link operation has run. It
+// is tagged with the file of the link, as the success of a write is (see
+// fileOf); the pairs that failed come in an errMsg of their own, which is not
+// tagged.
 type linkTransfersCompletedMsg struct {
 	linked    int
 	ambiguous int
-	errors    []error
+	fileOf
 }
 
 // startLinkTransfers kicks off a FindUnlinked scan and returns a message
@@ -47,10 +50,12 @@ func (a *App) startLinkTransfers() tea.Cmd {
 
 // runLinkTransfersExecute applies the linkage to the database. Re-runs
 // the scan so we link against current state (the user may have edited
-// transactions in between preview and confirm).
+// transactions in between preview and confirm). When pairs failed, it gives
+// the summary and the failures in two messages, as runImportExecute does.
 func (a *App) runLinkTransfersExecute() tea.Cmd {
 	svc := a.services.TransferLink
-	return func() tea.Msg {
+	file := a.fileOfOpen()
+	return asWrite(file, func() tea.Msg {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
@@ -59,12 +64,25 @@ func (a *App) runLinkTransfersExecute() tea.Cmd {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err)}
 		}
 		linked, errs := svc.Link(res.Clean)
-		return linkTransfersCompletedMsg{
+		completed := linkTransfersCompletedMsg{
 			linked:    linked,
 			ambiguous: len(res.Ambiguous),
-			errors:    errs,
+			fileOf:    file,
 		}
-	}
+		if len(errs) == 0 {
+			return completed
+		}
+		parts := make([]string, len(errs))
+		for i, e := range errs {
+			parts[i] = e.Error()
+		}
+		failed := errMsg{err: fmt.Errorf("link transfers had %d errors:\n%s",
+			len(errs), strings.Join(parts, "\n"))}
+		return tea.BatchMsg{
+			func() tea.Msg { return completed },
+			func() tea.Msg { return failed },
+		}
+	})
 }
 
 // buildLinkTransfersDialog renders the preview summary with sample pairs
@@ -186,13 +204,5 @@ func (a *App) applyLinkTransfersResult(msg linkTransfersCompletedMsg) tea.Cmd {
 		summary += fmt.Sprintf(" (%d ambiguous left for review)", msg.ambiguous)
 	}
 	a.statusbar.AddNotification(summary, widget.NotificationInfo)
-	if len(msg.errors) > 0 {
-		parts := make([]string, len(msg.errors))
-		for i, e := range msg.errors {
-			parts[i] = e.Error()
-		}
-		a.err = fmt.Errorf("link transfers had %d errors:\n%s",
-			len(msg.errors), strings.Join(parts, "\n"))
-	}
 	return a.reloadAfterBulkWrite()
 }

@@ -752,7 +752,7 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		// Resolve or create payee
 		var payeeID types.ID
 		if payeeName != "" && svc.Payee != nil {
@@ -811,5 +811,5 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return transactionDialogSavedMsg{savedDate: date, savedID: txn.ID, fileOf: file}
-	}
+	})
 }
