@@ -113,7 +113,7 @@ func TestImport_UsesTheServicesAppHolds(t *testing.T) {
 	}
 	bare := &App{}
 	for name, cmd := range map[string]tea.Cmd{
-		"runImportPreview": bare.runImportPreview(&importDialogState{filePath: path, format: "csv"}),
+		"runImportPreview": bare.runImportPreview(importDialogState{filePath: path, format: "csv"}),
 		"runImportExecute": bare.runImportExecute(&importDialogState{}),
 	} {
 		msg, ok := cmd().(errMsg)

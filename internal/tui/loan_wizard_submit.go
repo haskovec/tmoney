@@ -379,8 +379,13 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 	// Principal category (independent of APR; the principal line always exists).
 	principalDefault, principalPickedID := resolveLoanPrincipalSelection(st, fields[loanFieldPrincipalCategory])
 
-	schedule := st.existingSchedule
-	loanAcct := st.loanAccount
+	// The save edits copies, made here on the Update goroutine. The wizard
+	// opened on the row that the Scheduled view shows, and the save runs on a
+	// goroutine of its own: an edit in place raced with the view, and a save
+	// that failed left the view with values that were never saved (HIGH-37).
+	schedule := st.existingSchedule.Clone()
+	acct := *st.loanAccount
+	loanAcct := &acct
 
 	s.close()
 

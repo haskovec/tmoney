@@ -207,8 +207,12 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 
 	employer := strings.TrimSpace(w.employerField.Value)
 	memo := strings.TrimSpace(w.memoField.Value)
-	// Read the edit target before closing the wizard clears it.
-	existing := w.editSchedule
+	// Read the edit target before closing the wizard clears it. The save
+	// edits a copy, made here on the Update goroutine: the wizard opened on
+	// the row that the Scheduled view shows, and the save runs on a goroutine
+	// of its own. An edit in place raced with the view, and a save that
+	// failed left the view with values that were never saved (HIGH-37).
+	existing := w.editSchedule.Clone()
 
 	s.close()
 
