@@ -116,8 +116,8 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 	}
 
 	// Payee auto-created.
-	if _, err := svc.Payee.GetByName("Fabrikam Mortgage"); err != nil {
-		t.Errorf("payee Fabrikam Mortgage not created: %v", err)
+	if p, err := svc.Payee.ResolvePayee("Fabrikam Mortgage"); err != nil || p == nil {
+		t.Errorf("payee Fabrikam Mortgage not created: %v, %v", p, err)
 	}
 
 	// Schedule: loan-shaped, monthly, day-of-month 1, indefinite, auto-post off.

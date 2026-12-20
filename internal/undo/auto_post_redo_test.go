@@ -52,7 +52,8 @@ type autoPostFixture struct {
 func newAutoPostFixture(t *testing.T, env *scheduledTestEnv) autoPostFixture {
 	t.Helper()
 	groceries := createTestCategory(t, env.categoryRepo, "Groceries")
-	market := payee.NewPayeeWithCategory("Corner Market", groceries.ID)
+	market := payee.NewPayee("Corner Market")
+	market.DefaultCategoryID = types.NullableID{ID: groceries.ID, Valid: true}
 	if err := env.payeeRepo.Create(market); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}

@@ -179,8 +179,8 @@ tmoney -f personal.tdb account balance
 
 ### Payees
 - Auto-creation on first use
-- Default category assignment
-- Alias/pattern matching for imports
+- A payee's default category goes on a new row that has no category (no command sets a default category yet)
+- Alias pattern matching for imports (no command creates an alias yet)
 
 ### Scheduled Transactions
 - Multiple frequencies: daily, weekly, fortnightly, semimonthly, monthly, quarterly, yearly

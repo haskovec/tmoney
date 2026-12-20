@@ -125,7 +125,7 @@ func (e *importEnv) createPayee(t *testing.T, name string, defaultCategory types
 	t.Helper()
 	p := payee.NewPayee(name)
 	p.DefaultCategoryID = defaultCategory
-	if err := e.svc.Payee.Create(p); err != nil {
+	if err := payee.NewRepository(e.db).Create(p); err != nil {
 		t.Fatalf("create payee %q: %v", name, err)
 	}
 	return p
@@ -210,8 +210,13 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 				found[name] = e.createPayee(t, name, def)
 			}
 			if p := found[powerName]; p != nil && r.IntN(3) > 0 {
-				alias := payee.NewAlias(p.ID, "contoso", payee.MatchTypeStartsWith)
-				if err := e.svc.Payee.CreateAlias(alias); err != nil {
+				// No production path writes an alias; the import still
+				// matches the aliases that a file has.
+				alias := &payee.Alias{BaseModel: types.NewBaseModel(), PayeeID: p.ID, Pattern: "contoso", MatchType: payee.MatchTypeStartsWith}
+				if _, err := e.db.Conn().Exec(
+					`INSERT INTO payee_aliases (id, payee_id, pattern, match_type, created_at) VALUES (?, ?, ?, ?, ?)`,
+					alias.ID, alias.PayeeID, alias.Pattern, alias.MatchType, alias.CreatedAt,
+				); err != nil {
 					t.Fatalf("create alias: %v", err)
 				}
 				found[powerAliasInput] = p
@@ -461,7 +466,7 @@ func TestImport_RefusedRowLeavesNoNewPayee(t *testing.T) {
 			if result.Created != 0 || len(result.Errors) != 1 {
 				t.Fatalf("Created = %d, Errors = %q; want the row refused", result.Created, result.Errors)
 			}
-			if _, err := e.svc.Payee.GetByName("Fourth Coffee"); err == nil {
+			if _, err := payee.NewRepository(e.db).GetByName("Fourth Coffee"); err == nil {
 				t.Fatal("a refused row left its new payee")
 			}
 
