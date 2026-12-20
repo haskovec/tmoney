@@ -2,6 +2,7 @@ package imexport
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -102,7 +103,9 @@ func exportStatusToQIF(s string) string {
 // QIF records are delimited by ^ characters. Field codes are single-character
 // prefixes on each line (D=date, T=amount, P=payee, etc.).
 func ParseQIF(r io.Reader) (*ParseResult, error) {
-	scanner := bufio.NewScanner(r)
+	// A bufio.Reader, not a bufio.Scanner: a Scanner refuses a line longer
+	// than 64 KiB, and a QIF line (a long memo) has no limit.
+	reader := bufio.NewReader(r)
 	result := &ParseResult{}
 
 	lineNum := 0
@@ -234,9 +237,16 @@ func ParseQIF(r io.Reader) (*ParseResult, error) {
 		resetRecord()
 	}
 
-	for scanner.Scan() {
+	for {
+		raw, readErr := reader.ReadString('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, fmt.Errorf("reading QIF file: %w", readErr)
+		}
+		if raw == "" && readErr != nil {
+			break // end of file
+		}
 		lineNum++
-		line := strings.TrimRight(scanner.Text(), "\r")
+		line := strings.TrimRight(strings.TrimSuffix(raw, "\n"), "\r")
 
 		// Skip empty lines
 		if strings.TrimSpace(line) == "" {
@@ -291,10 +301,6 @@ func ParseQIF(r io.Reader) (*ParseResult, error) {
 		case qifFieldSplitMemo:
 			curSplitMemo = strings.TrimSpace(value)
 		}
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("reading QIF file: %w", err)
 	}
 
 	// Handle final record without trailing ^

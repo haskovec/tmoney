@@ -1,7 +1,6 @@
 package imexport
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"strings"
@@ -12,21 +11,16 @@ import (
 
 // ParseOFX reads an OFX/QFX file from r and returns parsed import records.
 // OFX files use SGML-like markup. This parser handles both OFX 1.x (SGML)
-// and OFX 2.x (XML) formats by extracting tag content line-by-line.
+// and OFX 2.x (XML) formats by finding the tags in the whole file. It reads
+// the whole file, with no limit on the length of a line: an SGML file often
+// has no line breaks.
 func ParseOFX(r io.Reader) (*ParseResult, error) {
-	scanner := bufio.NewScanner(r)
-	result := &ParseResult{}
-
-	// Accumulate the full content for tag-based parsing
-	var lines []string
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-	}
-	if err := scanner.Err(); err != nil {
+	data, err := io.ReadAll(r)
+	if err != nil {
 		return nil, fmt.Errorf("reading OFX file: %w", err)
 	}
-
-	content := strings.Join(lines, "\n")
+	result := &ParseResult{}
+	content := string(data)
 
 	// Extract all STMTTRN blocks (statement transactions)
 	transactions := extractOFXBlocks(content, "STMTTRN")
@@ -113,9 +107,9 @@ func parseOFXTransaction(block string, index int) (*ImportRecord, *ParseError) {
 func extractOFXBlocks(content, tag string) []string {
 	openTag := "<" + tag + ">"
 	closeTag := "</" + tag + ">"
-	upper := strings.ToUpper(content)
-	openTagUpper := strings.ToUpper(openTag)
-	closeTagUpper := strings.ToUpper(closeTag)
+	upper := asciiUpper(content)
+	openTagUpper := asciiUpper(openTag)
+	closeTagUpper := asciiUpper(closeTag)
 
 	var blocks []string
 	searchFrom := 0
@@ -159,9 +153,9 @@ func extractOFXBlocks(content, tag string) []string {
 func extractOFXValue(block, tag string) string {
 	openTag := "<" + tag + ">"
 	closeTag := "</" + tag + ">"
-	upper := strings.ToUpper(block)
-	openTagUpper := strings.ToUpper(openTag)
-	closeTagUpper := strings.ToUpper(closeTag)
+	upper := asciiUpper(block)
+	openTagUpper := asciiUpper(openTag)
+	closeTagUpper := asciiUpper(closeTag)
 
 	startIdx := indexCaseInsensitive(upper, openTagUpper, 0)
 	if startIdx == -1 {
@@ -198,8 +192,27 @@ func extractOFXValue(block, tag string) string {
 	return value
 }
 
+// asciiUpper returns s with each ASCII letter a-z in upper case and each other
+// byte as it is. The result has the length of s, and each byte stays at its
+// offset, so an offset found in the result is the same offset in s. OFX tag
+// names are ASCII. Do not use strings.ToUpper here: it also changes letters
+// outside ASCII and replaces each byte that is not UTF-8 with U+FFFD, which
+// changes the byte length ("ı" becomes "I", "ɐ" becomes "Ɐ", and a
+// Windows-1252 "É" byte becomes 3 bytes), and it makes a tag of a name such
+// as "FıTID" match FITID.
+func asciiUpper(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
 // indexCaseInsensitive finds the first occurrence of substr in s starting at fromIndex.
-// Both s and substr should already be uppercased for case-insensitive matching.
+// Both s and substr must already be in upper case by asciiUpper, so that an
+// offset in s is the same offset in the text that s came from.
 func indexCaseInsensitive(s, substr string, fromIndex int) int {
 	if fromIndex >= len(s) {
 		return -1
