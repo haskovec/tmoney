@@ -216,37 +216,14 @@ func restoreFile(database *db.DB, backupPath string, restore func(dbPath, backup
 }
 
 // reloadAfterRestore discards everything derived from the old file contents —
-// cached view data and the undo history, whose commands describe rows that no
-// longer exist — and reloads from the restored data. The database handle and
-// the services stay as they are.
+// the dialogs, the selection, the cached view data (forgetFileContents) and
+// the undo history, whose commands describe rows that no longer exist — and
+// reloads from the restored data. The database handle and the services stay
+// as they are.
 func (a *App) reloadAfterRestore() (tea.Model, tea.Cmd) {
 	a.undoManager.Clear()
-
-	a.dashboard.data = nil
-	a.register.clearForLoad()
-	a.register.table = nil
-	a.scheduled.data = nil
-	a.scheduled.table = nil
-	a.reports.data = nil
-	a.securities.data = nil
-	a.securities.table = nil
-	a.prices.data = nil
-	a.prices.table = nil
-	a.investmentRegister.data = nil
-	a.investmentRegister.table = nil
-	a.investmentRegister.resetFilter()
-	a.portfolio.data = nil
-	a.portfolio.holdingsTable = nil
-	a.portfolio.lotsTable = nil
-
-	a.switchView(ViewDashboard)
-	a.updateStatusBar()
-
-	return a, tea.Batch(
-		a.loadSidebarData(),
-		a.loadScheduledDueCount(),
-		a.dashboard.load(a.dashboardDeps()),
-	)
+	a.forgetFileContents(restoreClosedADialog)
+	return a, a.reloadOnDashboard()
 }
 
 // backupFilename extracts just the filename from a backup path for display.
@@ -270,9 +247,9 @@ func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 	}
 	model, cmd := a.reloadAfterRestore()
 	if msg.reopenErr != nil {
-		// The loads cannot run on a closed handle, so the sidebar and the due
-		// count would keep the old file's data until some later reload.
-		a.sidebar.SetAccounts(nil)
+		// The loads cannot run on a closed handle, so the due count would
+		// keep the old file's count until some later reload. The sidebar is
+		// empty since forgetFileContents.
 		a.applyScheduledDueCount(0)
 		a.err = fmt.Errorf("restored from backup (safety backup: %s), but the database did not open again: %w. Restart tmoney if it does not come back",
 			backupFilename(msg.safetyBackupPath), msg.reopenErr)

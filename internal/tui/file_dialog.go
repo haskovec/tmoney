@@ -17,7 +17,6 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/tui/widget"
-	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
 )
 
@@ -485,7 +484,8 @@ func sameFile(a, b string) bool {
 }
 
 // switchDatabase closes the old database, sets the new one, reinitializes
-// services, clears cached view data, and returns commands to reload everything.
+// services, forgets what the App held of the old file (forgetFileContents),
+// and returns commands to reload everything.
 func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	// Close the previously deferred database (from an earlier switch).
 	// The current a.db is kept alive as prevDB so that any in-flight
@@ -501,12 +501,12 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	}
 	a.prevDB = a.db
 
-	// Each open dialog belongs to the file we leave: a confirm action, a
-	// Restore pick or a Save acts on the file it was opened for.
-	a.closeDialogsOfTheOldFile()
+	// Each open dialog, the selection, the pending IDs and the state of each
+	// view name rows of the file we leave: a confirm action, a Restore pick
+	// or a Save acts on the file it was opened for.
+	a.forgetFileContents(switchClosedADialog)
 
 	// Set new database and reinitialize ALL services
-	a.resumeInFlight = nil // a resume is for the file it started on
 	a.db = newDB
 	svc, prepareErr := newTUIServices(newDB)
 	a.services = *svc
@@ -523,34 +523,6 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	// the old one, so an undo in the new file never changes the old file.
 	a.undoManager = undo.NewManager()
 
-	// The selection and the pending IDs name rows of the file we left. A
-	// save, or a late result, would load them in the new file and fail with
-	// "not found".
-	if a.sidebar != nil {
-		a.sidebar.Reset()
-	}
-	a.pendingRegisterSelectID = types.NilID
-	a.investmentEditTxnID = types.NilID
-	a.investmentNewTxnSecurityID = types.NilID
-
-	// Clear all cached view data
-	a.dashboard.data = nil
-	a.register.clearForLoad()
-	a.register.table = nil
-	a.scheduled.data = nil
-	a.scheduled.table = nil
-	a.reports.data = nil
-	a.securities.data = nil
-	a.securities.table = nil
-	a.prices.data = nil
-	a.prices.table = nil
-	a.investmentRegister.data = nil
-	a.investmentRegister.table = nil
-	a.investmentRegister.resetFilter()
-	a.portfolio.data = nil
-	a.portfolio.holdingsTable = nil
-	a.portfolio.lotsTable = nil
-
 	// Update config
 	if a.cfg != nil {
 		a.cfg.AddRecentFile(newDB.Path())
@@ -558,37 +530,7 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 		_ = a.cfg.Save()
 	}
 
-	// Switch to dashboard and reload everything
-	a.switchView(ViewDashboard)
-	a.updateStatusBar()
-
-	return a, tea.Batch(
-		a.loadSidebarData(),
-		a.loadScheduledDueCount(),
-		a.dashboard.load(a.dashboardDeps()),
-		settle,
-	)
-}
-
-// closeDialogsOfTheOldFile closes every dialog of the file we leave at a file
-// switch, and says so when one was open. A File > Open runs as a command, so
-// the user can open a dialog while it runs; its Save would then act on the
-// new file with the IDs and data of the old one, or read view data that the
-// switch clears. Help and About show nothing of a file and stay open (see
-// modalEntry.close).
-func (a *App) closeDialogsOfTheOldFile() {
-	open := false
-	for _, e := range a.modals() {
-		if e.close == nil {
-			continue
-		}
-		open = open || e.modal.IsVisible()
-		e.close(a)
-	}
-	if open {
-		a.statusbar.AddNotification("Another file opened. The dialog of the last file closed, and nothing changed.",
-			widget.NotificationInfo)
-	}
+	return a, a.reloadOnDashboard(settle)
 }
 
 // nearestExistingDir returns dir when it is a directory, else its nearest
