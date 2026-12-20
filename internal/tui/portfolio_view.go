@@ -95,7 +95,16 @@ func (a *App) portfolioDeps() portfolioDeps {
 
 // load returns a command that loads all data needed for the portfolio view.
 // The services and the config are read through the deps when the command runs.
+//
+// The portfolio of another account leaves the screen at once, as in the
+// investment register (see investmentRegisterViewState.load): its tables, its
+// lot detail mode, and the lots of it that are still in flight.
 func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
+	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
+		s.data, s.holdingsTable, s.lotsTable = nil, nil, nil
+		s.mode = portfolioViewHoldings
+		s.lots = 0 // no load is numbered 0 (see loadOf)
+	}
 	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		data := &portfolioViewData{

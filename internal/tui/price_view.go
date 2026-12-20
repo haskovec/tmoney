@@ -32,6 +32,20 @@ type priceViewState struct {
 	// loads orders the loads of the view (the list and the history of one
 	// security), and charts the loads of the chart's history (see loadOf).
 	loads, charts loadSeq
+	// asked is what the newest load of the view asked for, or nil before the
+	// first. The data on screen stays until the newest load lands, so
+	// reloadKeepingMode reloads asked, not the data on screen: a reload of
+	// that would be newer than the load asked for last (see loadOf). The
+	// chart history cache stays in the data (applyData carries it), so
+	// emptying the view state drops it.
+	asked *priceRequest
+}
+
+// priceRequest is what a load of the Prices view asks for: the list, or the
+// history of sec.
+type priceRequest struct {
+	detail bool
+	sec    *security.Security
 }
 
 // priceDeps is what the Prices view needs from outside itself. Every dep is a
@@ -151,6 +165,7 @@ type priceImportedMsg struct {
 // latest prices per non-hidden security with any prices. The services are read
 // through the deps when the command runs.
 func (s *priceViewState) load(d priceDeps) tea.Cmd {
+	s.asked = &priceRequest{}
 	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		secSvc, priceSvc := d.securities(), d.prices()
@@ -196,13 +211,18 @@ func (s *priceViewState) evictSelectedSecurityFromHistoryCache() {
 	s.data.historyCache.Evict(s.data.selectedSecurity.ID)
 }
 
-// reloadKeepingMode refreshes the prices view in whichever mode it is
-// currently showing. Used after a CRUD operation so the user stays in detail
-// mode (instead of being kicked back to the landing list) when they
+// reloadKeepingMode refreshes the prices view in the mode that it asked for
+// last (see priceViewState.asked), or, with no load yet, the mode that it
+// shows. Used after a CRUD operation so the user stays in detail mode
+// (instead of being kicked back to the landing list) when they
 // add/edit/delete a price for a specific ticker.
 func (s *priceViewState) reloadKeepingMode(d priceDeps) tea.Cmd {
-	if s.data != nil && s.data.mode == pricesViewDetail && s.data.selectedSecurity != nil {
-		return s.loadForSecurity(d, s.data.selectedSecurity)
+	r := s.asked
+	if r == nil && s.data != nil {
+		r = &priceRequest{detail: s.data.mode == pricesViewDetail, sec: s.data.selectedSecurity}
+	}
+	if r != nil && r.detail && r.sec != nil {
+		return s.loadForSecurity(d, r.sec)
 	}
 	return s.load(d)
 }
@@ -210,6 +230,7 @@ func (s *priceViewState) reloadKeepingMode(d priceDeps) tea.Cmd {
 // loadForSecurity returns a command that drills into a single security's price
 // history (detail mode).
 func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) tea.Cmd {
+	s.asked = &priceRequest{detail: true, sec: sec}
 	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		secSvc, priceSvc := d.securities(), d.prices()

@@ -673,14 +673,14 @@ func (a *App) openEditSecurity(sec *security.Security) {
 }
 
 // afterSecurityChange notes the change and reloads the securities view, and
-// the allocation report when it is on screen: a new class moves a holding
-// to another slice. Every security CRUD result ends this way; only the note
-// differs.
+// the allocation report when the Reports view is on screen and asked for it
+// last: a new class moves a holding to another slice. Every security CRUD
+// result ends this way; only the note differs.
 func (a *App) afterSecurityChange(note string) tea.Cmd {
 	a.statusbar.AddNotification(note, widget.NotificationInfo)
 	cmds := []tea.Cmd{a.loadSecurityViewData()}
-	if d := a.reports.data; a.currentView == ViewReports && a.reports.allocationReport() != nil {
-		cmds = append(cmds, a.reports.load(a.reportsDeps(), reportTypeAllocation, d.year, d.month, d.includeTransfers))
+	if r, ok := a.reports.request(); ok && a.currentView == ViewReports && r.rtype == reportTypeAllocation {
+		cmds = append(cmds, a.reports.reload(a.reportsDeps()))
 	}
 	return tea.Batch(cmds...)
 }

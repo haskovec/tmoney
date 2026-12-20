@@ -30,7 +30,9 @@ import (
 // A view whose reload loads what is on screen (the account of its data, for
 // example) must drop that data when it loads something else, or a reload made
 // while the new load is in flight would be the newest and show the old data
-// again (see investmentRegisterViewState.load).
+// again (see investmentRegisterViewState.load). A view that keeps its data on
+// screen until the new load lands reloads what it asked for last instead
+// (see reportsViewState.asked and priceViewState.asked).
 //
 // The failure of a load (errMsg) is not tagged: a failure shows also when a
 // later load replaced the load that failed.

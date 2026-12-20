@@ -705,6 +705,14 @@ func TestALoadOfAnotherAccountShowsThatAccount(t *testing.T) {
 				}
 				return a.amortization.data.account
 			}},
+		"portfolio": {ViewPortfolio,
+			func(id types.ID) tea.Cmd { return a.portfolio.load(a.portfolioDeps(), id) },
+			func() *account.Account {
+				if a.portfolio.data == nil {
+					return nil
+				}
+				return a.portfolio.data.account
+			}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			deliver(a, v.load(f.invest.ID))
@@ -983,5 +991,142 @@ func TestAWriteFailureOfTheOpenFileIsAsBefore(t *testing.T) {
 	deliver(a, a.performUndo())
 	if a.err == nil || a.err.Error() != fictional.Error() {
 		t.Errorf("a.err = %v, want %v as it is", a.err, fictional)
+	}
+}
+
+// TestLotsOfTheAccountLeftShowNothing: the lots of a holding of account A
+// were asked for, and the portfolio of account B was asked for before they
+// came back. The lots of A filled the lot table of the portfolio of A, which
+// was still on screen as B loaded, and took the focus.
+func TestLotsOfTheAccountLeftShowNothing(t *testing.T) {
+	f := newRaceFixture(t)
+	a := f.app
+	a.Update(a.portfolio.load(a.portfolioDeps(), f.invest.ID)())
+	a.portfolio.mode = portfolioViewLots // as Enter on a holding does
+	lots := a.portfolio.loadLotDetail(a.portfolioDeps(), f.invest.ID, f.sec.ID)
+	a.portfolio.load(a.portfolioDeps(), f.invest2.ID)
+
+	deliver(a, lots)
+	if a.portfolio.mode != portfolioViewHoldings || a.portfolio.lotsTable != nil {
+		t.Errorf("mode = %v, lot table %v: the lots of the account left are on screen", a.portfolio.mode, a.portfolio.lotsTable)
+	}
+	if d := a.portfolio.data; d != nil && d.account.ID == f.invest.ID {
+		t.Error("the portfolio of the account left stays on screen while another loads")
+	}
+}
+
+// TestAReloadOfReportsLoadsTheNewestRequest: the user asks for another
+// report, and a reload of the view (an undo, or a security change on the
+// allocation report) comes before it lands. The reload loaded the report on
+// screen, with a newer number, so the report asked for never showed.
+func TestAReloadOfReportsLoadsTheNewestRequest(t *testing.T) {
+	now := time.Now()
+	for name, reload := range map[string]func(a *App) tea.Cmd{
+		"reload of the view": (*App).reloadCurrentView,
+		"security change":    func(a *App) tea.Cmd { return a.afterSecurityChange("Security updated") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRaceFixture(t)
+			a := f.app
+			a.currentView = ViewReports
+			deliver(a, a.reports.load(a.reportsDeps(), reportTypeAllocation, now.Year(), int(now.Month()), false))
+			asked := a.reports.load(a.reportsDeps(), reportTypeSpending, now.Year(), int(now.Month()), false)
+			again := reload(a)
+
+			deliver(a, asked)
+			deliver(a, again)
+			if d := a.reports.data; d == nil || d.rtype != reportTypeSpending {
+				t.Errorf("the view shows report %v, want the spending report that was asked for last", d)
+			}
+		})
+	}
+}
+
+// TestAPriceChangeReloadsTheNewestRequest: the price view shows the history
+// of a security, and the user asks for the list (or the history of another
+// security) before a price save ends. The reload after the save loaded the
+// history on screen, with a newer number, so the view went back to it. The
+// chart history cache stays across the reloads.
+func TestAPriceChangeReloadsTheNewestRequest(t *testing.T) {
+	f := newRaceFixture(t)
+	a := f.app
+	other := security.NewSecurity("FAKE", "Fictional Bond Fund", security.TypeETF)
+	if err := security.NewRepository(a.db).Create(other); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		ask  func() tea.Cmd
+		want func(d *priceViewData) bool
+	}{
+		"the list": {
+			func() tea.Cmd { return a.prices.load(a.priceDeps()) },
+			func(d *priceViewData) bool { return d.mode == pricesViewList },
+		},
+		"another security": {
+			func() tea.Cmd { return a.prices.loadForSecurity(a.priceDeps(), other) },
+			func(d *priceViewData) bool {
+				return d.mode == pricesViewDetail && d.selectedSecurity != nil && d.selectedSecurity.ID == other.ID
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a.currentView = ViewPrices
+			deliver(a, a.prices.loadForSecurity(a.priceDeps(), f.sec))
+			cache := a.prices.data.historyCache
+			asked := c.ask()
+			again := a.afterPriceChange("Price added")
+
+			deliver(a, asked)
+			deliver(a, again)
+			if d := a.prices.data; d == nil || !c.want(d) {
+				t.Errorf("the view shows %+v, want %s, which was asked for last", d, name)
+			}
+			if a.prices.data != nil && a.prices.data.historyCache != cache {
+				t.Error("the reloads dropped the chart history cache")
+			}
+		})
+	}
+}
+
+// TestAFailureThatNamesItsFileIsNotWrappedAgain: a manual backup of A was
+// asked for, and two switches closed the handle of A for good before it ran.
+// Its error names the file already (didNotStart); Update wrapped it again,
+// called the backup "the change", and said that A was no longer open.
+func TestAFailureThatNamesItsFileIsNotWrappedAgain(t *testing.T) {
+	first, _ := dbtest.NewFile(t, "fictional-a.tdb")
+	a := NewApp(first, &config.Config{})
+	closeAll(t, a)
+	cmd := a.createManualBackupCmd()
+	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
+	switchTo(t, a, closedFile(t, "fictional-c.tdb"))
+
+	deliver(a, cmd)
+	want := didNotStart("backup", first.Path(), "Nothing changed.").Error()
+	if a.err == nil || a.err.Error() != want {
+		t.Errorf("a.err = %v, want %q", a.err, want)
+	}
+}
+
+// TestAWriteFailureOfTheSameFileOpenedAgain: a write of A failed after File
+// > Open opened A again on a new handle. The error said that A was no longer
+// open, but A is the open file.
+func TestAWriteFailureOfTheSameFileOpenedAgain(t *testing.T) {
+	first, pathA := dbtest.NewFile(t, "fictional-a.tdb")
+	a := NewApp(first, &config.Config{})
+	closeAll(t, a)
+	cmd := a.createSecurity("FICT", "Fictional Index Fund", "", security.TypeETF,
+		security.AssetClassLargeCapStock, "USD", "")
+	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
+	switchTo(t, a, pathA) // A again, on a new handle; the first one closes for good
+	if a.db == first {
+		t.Fatal("A opened again on the same handle")
+	}
+
+	deliver(a, cmd)
+	if a.err == nil {
+		t.Fatal("the failure of the write did not show")
+	}
+	if strings.Contains(a.err.Error(), "no longer") {
+		t.Errorf("a.err = %v; A is the open file", a.err)
 	}
 }

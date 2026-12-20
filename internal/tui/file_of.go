@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -80,10 +81,23 @@ func wroteTo(file fileOf, msg tea.Msg) tea.Msg {
 
 // writeFailure returns the error that msg shows. The failure of a write of a
 // file that is no longer open names that file: the user is in another file
-// now, and the change did not happen in the file that it was for.
+// now, and the change did not happen in the file that it was for. It shows
+// the error as it is when that file is open again (on a new handle, after a
+// File > Open of it), and when the error names its file already
+// (fileNamedError).
 func (a *App) writeFailure(msg errMsg) error {
-	if w := msg.wrote.loadedFrom(); w != nil && w != a.db {
-		return fmt.Errorf("the change to %s failed (that file is no longer open): %w", filepath.Base(w.Path()), msg.err)
+	w := msg.wrote.loadedFrom()
+	if w == nil || w == a.db || (a.db != nil && sameFile(w.Path(), a.db.Path())) {
+		return msg.err
 	}
-	return msg.err
+	if _, named := errors.AsType[fileNamedError](msg.err); named {
+		return msg.err
+	}
+	return fmt.Errorf("in %s, which is no longer open: %w", filepath.Base(w.Path()), msg.err)
 }
+
+// fileNamedError is an error whose text names the file that it is about
+// already (see didNotStart), so writeFailure does not name it again.
+type fileNamedError struct{ error }
+
+func (e fileNamedError) Unwrap() error { return e.error }

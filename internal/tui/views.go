@@ -183,10 +183,8 @@ func init() {
 			shortcuts: reportsShortcuts,
 			table:     func(a *App) *widget.Table { return a.reports.tableOnScreen() },
 			reload: func(a *App) []tea.Cmd {
-				if a.reports.data != nil {
-					return []tea.Cmd{a.reports.load(a.reportsDeps(),
-						a.reports.data.rtype, a.reports.data.year, a.reports.data.month, a.reports.data.includeTransfers,
-					)}
+				if cmd := a.reports.reload(a.reportsDeps()); cmd != nil {
+					return []tea.Cmd{cmd}
 				}
 				return nil
 			},

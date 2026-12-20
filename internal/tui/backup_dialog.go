@@ -66,8 +66,8 @@ func buildRestoreBackupDialog(dbPath string) (*dialog.Dialog, []backup.BackupInf
 // a new handle, so the text does not say that the file is closed now.
 // Quit also closes every handle for good, but no Update shows a message then.
 func didNotStart(work, file, outcome string) error {
-	return fmt.Errorf("the %s did not start: %s was closed or opened again after you asked for it. %s",
-		work, filepath.Base(file), outcome)
+	return fileNamedError{fmt.Errorf("the %s did not start: %s was closed or opened again after you asked for it. %s",
+		work, filepath.Base(file), outcome)}
 }
 
 // createManualBackup is backup.CreateManualBackup. Tests replace it to hold a
