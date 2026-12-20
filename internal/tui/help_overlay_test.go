@@ -149,7 +149,7 @@ func TestCorporateActionShortcuts(t *testing.T) {
 		{"/", "Filter actions"},
 		{"Enter", "Show details"},
 		{"d", "Reverse and delete action (asks first)"},
-		{"Esc", "Close details or filter entry, else back"},
+		{"Esc", "Close details, clear the filter, else back"},
 	}
 	if !slices.Equal(s.Entries, want) {
 		t.Errorf("entries = %v\nwant      %v", s.Entries, want)

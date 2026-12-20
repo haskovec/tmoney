@@ -98,13 +98,14 @@ func TestEscWhileTypingASecuritySearchKeepsTheRow(t *testing.T) {
 	}
 }
 
-// escCorporateActionsApp adds a split of BRCH and of LRCH to the Securities
-// fixture and opens the Corporate Actions view from Securities, with the
-// drill-in filter of LRCH.
+// escCorporateActionsApp adds a split of LRCH and a later one of BRCH to the
+// Securities fixture and opens the Corporate Actions view from Securities,
+// with the drill-in filter of LRCH. The LRCH split is not first in the full
+// list, so a cursor that stays at its place does not land on it.
 func escCorporateActionsApp(t *testing.T) (*App, map[string]*security.Security) {
 	t.Helper()
 	a, secs := newEscSecuritiesApp(t)
-	for i, ticker := range []string{"BRCH", "LRCH"} {
+	for i, ticker := range []string{"LRCH", "BRCH"} {
 		if _, err := a.services.CorporateAction.Split(secs[ticker].ID, types.NewDate(2024, time.June, 1+i),
 			investment.SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 			t.Fatal(err)
@@ -131,6 +132,9 @@ func TestEscClearsAKeptCorporateActionFilter(t *testing.T) {
 	a, secs := escCorporateActionsApp(t)
 	if got := len(a.corporateActions.filtered()); got != 1 {
 		t.Fatalf("the LRCH filter shows %d actions, want 1", got)
+	}
+	if all := a.corporateActions.data.actions; len(all) != 2 || all[0].SecurityID == secs["LRCH"].ID {
+		t.Fatal("setup: the LRCH split must not be first in the full list")
 	}
 
 	press(a, escKey)
