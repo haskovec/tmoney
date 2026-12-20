@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dbtest"
@@ -336,7 +337,7 @@ func TestExport_RefusesTheDatabaseFile(t *testing.T) {
 	for _, target := range targets {
 		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 		err := ExecuteWith([]string{"export", target, "--file", dbPath, "--format", "csv"}, stdout, stderr)
-		if err == nil || !strings.Contains(err.Error(), "is the database file") {
+		if err == nil || !strings.Contains(err.Error(), "a file of the database") {
 			t.Fatalf("export to %s: error %v, want a refusal", target, err)
 		}
 		if after, err := os.ReadFile(dbPath); err != nil || !bytes.Equal(after, before) {
@@ -363,6 +364,131 @@ func TestCheckExportTarget_WALFiles(t *testing.T) {
 	for _, target := range []string{filepath.Join(dir, "other.csv"), filepath.Join(dir, "new.csv")} {
 		if err := checkExportTarget(target, dbPath); err != nil {
 			t.Errorf("checkExportTarget(%s) = %v, want nil", target, err)
+		}
+	}
+}
+
+// swapCase gives s with the case of each letter changed.
+func swapCase(s string) string {
+	return strings.Map(func(r rune) rune {
+		if u := unicode.ToUpper(r); u != r {
+			return u
+		}
+		return unicode.ToLower(r)
+	}, s)
+}
+
+// TestCheckExportTarget_FilesThatDoNotExistYet refuses an export to the
+// database file and to each of its WAL files when the WAL files are not
+// there: the open of the database can make one, and the export then wrote
+// over it. The database path comes as an absolute path, a relative path, a
+// path that starts with "~" (db.OpenWaiting expands it), a path through a
+// linked folder, and a link to the database file (its WAL files are beside
+// the file at the end of the link). The export path comes the same ways, with
+// the case of its name changed (macOS and Windows fold case by default), and
+// as a hard link to the database file. Names of other files, and the same
+// names in other folders, are not refused.
+func TestCheckExportTarget_FilesThatDoNotExistYet(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test makes links and sets HOME")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	realDir := filepath.Join(home, "data")
+	linkDir := filepath.Join(home, "link")
+	otherDir := filepath.Join(home, "other")
+	deepDir := filepath.Join(home, "deep")
+	for _, d := range []string{realDir, filepath.Join(realDir, "sub"), otherDir, deepDir} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	// deep/up is a link to data/sub, so the os reads deep/up/.. as data,
+	// where a text clean of the path gives deep.
+	if err := os.Symlink(filepath.Join(realDir, "sub"), filepath.Join(deepDir, "up")); err != nil {
+		t.Fatal(err)
+	}
+	dbFile := filepath.Join(realDir, "fin.tdb")
+	if err := os.WriteFile(dbFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dbLink := filepath.Join(home, "fin-link.tdb")
+	if err := os.Symlink(dbFile, dbLink); err != nil {
+		t.Fatal(err)
+	}
+	hardLink := filepath.Join(otherDir, "export.csv")
+	if err := os.Link(dbFile, hardLink); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(realDir)
+
+	dbPaths := []string{dbFile, "fin.tdb", "~/data/fin.tdb", filepath.Join(linkDir, "fin.tdb"), dbLink}
+	names := []string{"fin.tdb", "fin.tdb.wal", "fin.tdb.wal.checkpoint", "fin.tdb.wal.recovery"}
+	for _, dbPath := range dbPaths {
+		var refused []string
+		for _, name := range names {
+			refused = append(refused,
+				filepath.Join(realDir, name),
+				filepath.Join(linkDir, name),
+				name,
+				realDir+"/sub/../"+name,
+				deepDir+"/up/../"+name,
+				filepath.Join(realDir, swapCase(name)),
+				filepath.Join(realDir, strings.ToUpper(name[:1])+name[1:]),
+			)
+		}
+		refused = append(refused, hardLink)
+		for _, target := range refused {
+			if err := checkExportTarget(target, dbPath); err == nil || !strings.Contains(err.Error(), "a file of the database") {
+				t.Errorf("checkExportTarget(%q, %q) = %v, want a refusal", target, dbPath, err)
+			}
+		}
+		for _, target := range []string{
+			filepath.Join(realDir, "fin.tdb.csv"),
+			filepath.Join(realDir, "fin.tdb.wal.bak"),
+			filepath.Join(realDir, "fin.tdb.walx"),
+			filepath.Join(realDir, "fin.tdbwal"),
+			filepath.Join(otherDir, "fin.tdb.wal"),
+			filepath.Join(otherDir, "fin.tdb"),
+			filepath.Join(deepDir, "fin.tdb.wal"),
+			filepath.Join(home, "fin-link.tdb.wal"), // beside the link, not beside the file
+			filepath.Join(home, "missing", "fin.tdb.wal"),
+			"~/data/fin.tdb.wal", // the export path is not expanded: this is ./~/data/...
+		} {
+			if err := checkExportTarget(target, dbPath); err != nil {
+				t.Errorf("checkExportTarget(%q, %q) = %v, want nil", target, dbPath, err)
+			}
+		}
+	}
+}
+
+// TestExport_RefusesAWALFileThatIsNotThere asks for an export to the WAL file
+// of a closed database, which is not there. The export is refused, writes no
+// WAL file and leaves the database as it was.
+func TestExport_RefusesAWALFileThatIsNotThere(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := newExportDB(t, dir)
+	before, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{".wal", ".wal.checkpoint", ".wal.recovery"} {
+		if _, err := os.Lstat(dbPath + suffix); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s is there before the export (error %v)", dbPath+suffix, err)
+		}
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		err := ExecuteWith([]string{"export", dbPath + suffix, "--file", dbPath, "--format", "csv"}, stdout, stderr)
+		if err == nil || !strings.Contains(err.Error(), "a file of the database") {
+			t.Fatalf("export to %s: error %v, want a refusal", dbPath+suffix, err)
+		}
+		if _, err := os.Lstat(dbPath + suffix); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("the refused export left %s (error %v)", dbPath+suffix, err)
+		}
+		if after, err := os.ReadFile(dbPath); err != nil || !bytes.Equal(after, before) {
+			t.Fatalf("export to %s changed the database file (error %v)", dbPath+suffix, err)
 		}
 	}
 }

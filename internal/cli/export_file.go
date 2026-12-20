@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/haskovec/tmoney/internal/db"
 )
@@ -121,21 +123,55 @@ func createPartial(target string) (string, exportFile, error) {
 }
 
 // checkExportTarget refuses an export to the database file at dbPath, or to
-// one of its WAL files (db.WALSuffixes), by its path or through a link: the
-// export would write over the data that it reads. A path to no file names
-// none of them.
+// one of its WAL files (db.WALSuffixes): the export would write over the data
+// that it reads. It expands a "~" in dbPath, as db.OpenWaiting does; the
+// export path is not expanded, as writeExportFile does not expand it.
+//
+// A WAL file is often not there when the check runs, and the open of the
+// database can then make it, so a file that is not there is refused too: the
+// export path is refused when it names the same entry of the same folder as
+// one of these files (sameEntry). A file that is there is also refused when
+// it is the same file by another name (os.SameFile: a link, or a hard link).
 func checkExportTarget(exportPath, dbPath string) error {
-	out, err := os.Stat(exportPath)
-	if err != nil {
-		return nil
-	}
-	base := db.FilePath(dbPath)
-	for _, name := range append([]string{dbPath}, walPaths(base)...) {
-		if in, err := os.Stat(name); err == nil && os.SameFile(out, in) {
-			return fmt.Errorf("the export file %s is the database file %s: give another export file", exportPath, name)
+	dbPath = db.ExpandHome(dbPath)
+	base := db.FilePath(dbPath) // DuckDB keeps the WAL files beside this file
+	out, outErr := os.Stat(exportPath)
+	for _, name := range append([]string{dbPath, base}, walPaths(base)...) {
+		same := sameEntry(exportPath, name)
+		if !same && outErr == nil {
+			in, err := os.Stat(name)
+			same = err == nil && os.SameFile(out, in)
+		}
+		if same {
+			return fmt.Errorf("the export file %s is %s, a file of the database: give another export file", exportPath, name)
 		}
 	}
 	return nil
+}
+
+// sameEntry reports whether the paths a and b name the same entry of one
+// folder, whether or not the entry is there: the folders that the os opens
+// for them are the same folder (os.SameFile, so a relative path, a ".." or a
+// linked folder counts), and their last elements are equal when case is
+// ignored. macOS and Windows ignore case in a name by default. On a file
+// system that keeps case, two names that differ only in case are two files,
+// and the check refuses a name that is the name of a database file in
+// another case: no export needs such a name.
+//
+// The folder is the text before the last separator, not filepath.Dir, which
+// cleans "link/../x" to "x" where the os goes through the link first.
+func sameEntry(a, b string) bool {
+	dirA, nameA := filepath.Split(a)
+	dirB, nameB := filepath.Split(b)
+	if nameA == "" || !strings.EqualFold(nameA, nameB) {
+		return false
+	}
+	infoA, err := os.Stat(dirA + ".")
+	if err != nil {
+		return false
+	}
+	infoB, err := os.Stat(dirB + ".")
+	return err == nil && os.SameFile(infoA, infoB)
 }
 
 // walPaths gives the paths of the WAL files of the database file at base.
