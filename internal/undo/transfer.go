@@ -179,12 +179,19 @@ func NewVoidTransferCommand(svc *transfer.Service, transferID types.ID) *VoidTra
 	return &VoidTransferCommand{svc: svc, transferID: transferID}
 }
 
+// Execute voids the transfer and keeps each leg as the void found it. A redo
+// runs Execute again on the transfer that the undo restored, so the snapshots
+// go into a new slice that replaces the old one. Execute used to append to the
+// old one: after a redo it held four snapshots for two legs, and the next undo
+// failed with the transfer void (HIGH-34).
 func (c *VoidTransferCommand) Execute() error {
 	res, err := c.svc.Void(c.transferID)
 	if err != nil {
 		return err
 	}
-	for _, leg := range res.Before.Legs() {
+	legs := res.Before.Legs()
+	snapshots := make([]transfer.RestoreLeg, 0, len(legs))
+	for _, leg := range legs {
 		snap := transfer.RestoreLeg{
 			RowID:  leg.RowID,
 			Amount: leg.Amount,
@@ -193,8 +200,9 @@ func (c *VoidTransferCommand) Execute() error {
 		if leg.Memo != "" {
 			snap.Memo = types.NullableString{String: leg.Memo, Valid: true}
 		}
-		c.snapshots = append(c.snapshots, snap)
+		snapshots = append(snapshots, snap)
 	}
+	c.snapshots = snapshots
 	return nil
 }
 
