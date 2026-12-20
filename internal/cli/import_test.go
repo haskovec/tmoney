@@ -631,3 +631,69 @@ func TestExportImport_SplitRoundTrip(t *testing.T) {
 		t.Fatalf("imported rows (amount, then lines) = %q, want %q", got, want)
 	}
 }
+
+// TestImport_Windows1252Files imports a CSV, a QIF and an OFX file (SGML with
+// CHARSET:1252, and XML with encoding windows-1252) saved in Windows-1252,
+// and an SGML OFX file with CHARSET:1252 saved in UTF-8 (as banks often write
+// it), with --confirm: each row must have the payee "Café Olé" and the memo
+// "€5 “tip”". Before HIGH-32, the parse kept the bytes 0xE9, 0x80, 0x93 and
+// 0x94, which are not UTF-8, and the dry-run failed for the whole file with
+// "could not bind parameter".
+func TestImport_Windows1252Files(t *testing.T) {
+	files := map[string]string{
+		"bank.csv": "Date,Amount,Payee,Category,Memo\r\n2024-03-01,-4.50,Caf\xe9 Ol\xe9,Dining,\x805 \x93tip\x94\r\n",
+		"bank.qif": "!Type:Bank\r\nD03/01/2024\r\nT-4.50\r\nPCaf\xe9 Ol\xe9\r\nM\x805 \x93tip\x94\r\n^\r\n",
+		"bank.ofx": "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nENCODING:USASCII\r\nCHARSET:1252\r\n\r\n" +
+			"<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240301<TRNAMT>-4.50" +
+			"<FITID>F1<NAME>Caf\xe9 Ol\xe9<MEMO>\x805 \x93tip\x94</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+		"bank-utf8.ofx": "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nENCODING:USASCII\r\nCHARSET:1252\r\n\r\n" +
+			"<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240301<TRNAMT>-4.50" +
+			"<FITID>F3<NAME>Café Olé<MEMO>€5 “tip”</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+		"bank2.ofx": "<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n<?OFX OFXHEADER=\"200\" VERSION=\"220\"?>\n" +
+			"<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20240301</DTPOSTED><TRNAMT>-4.50</TRNAMT><FITID>F2</FITID>" +
+			"<NAME>Caf\xe9 Ol\xe9</NAME><MEMO>\x805 \x93tip\x94</MEMO></STMTTRN></BANKTRANLIST></OFX>",
+	}
+	for name, content := range files {
+		t.Run(name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
+			acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+			if err := account.NewRepository(database).Create(acct); err != nil {
+				t.Fatalf("create account: %v", err)
+			}
+			database.Close()
+
+			path := filepath.Join(tmpDir, name)
+			if err := writeImportTestFile(path, content); err != nil {
+				t.Fatalf("write file: %v", err)
+			}
+			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+			if err := ExecuteWith([]string{"import", path, "--file", dbPath, "--account", "Checking", "--confirm"}, stdout, stderr); err != nil {
+				t.Fatalf("import --confirm: %v\nstdout=%s\nstderr=%s", err, stdout, stderr)
+			}
+
+			reopened, err := db.Open(dbPath)
+			if err != nil {
+				t.Fatalf("reopen: %v", err)
+			}
+			defer reopened.Close()
+			txns, err := transaction.NewRepository(reopened).ListByAccount(acct.ID)
+			if err != nil {
+				t.Fatalf("list rows: %v", err)
+			}
+			if len(txns) != 1 {
+				t.Fatalf("got %d rows, want 1\nstdout=%s", len(txns), stdout)
+			}
+			p, err := payee.NewRepository(reopened).GetByID(txns[0].PayeeID.ID)
+			if err != nil {
+				t.Fatalf("read payee: %v", err)
+			}
+			if p.Name != "Café Olé" {
+				t.Errorf("payee = %q, want %q", p.Name, "Café Olé")
+			}
+			if got := txns[0].Memo.String; got != "€5 “tip”" {
+				t.Errorf("memo = %q, want %q", got, "€5 “tip”")
+			}
+		})
+	}
+}

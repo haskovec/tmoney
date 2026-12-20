@@ -39,7 +39,12 @@ func (r *PriceParseResult) HasErrors() bool {
 // Expected columns: Date, Ticker, Price. The header row is required and
 // matched case-insensitively. Unknown columns are ignored.
 func ParsePriceCSV(r io.Reader) (*PriceParseResult, error) {
-	reader := csv.NewReader(r)
+	// The text is UTF-8 or Windows-1252 (readImportText).
+	text, err := readImportText(r)
+	if err != nil {
+		return nil, fmt.Errorf("reading price CSV file: %w", err)
+	}
+	reader := csv.NewReader(strings.NewReader(text))
 	reader.FieldsPerRecord = -1
 	reader.LazyQuotes = true
 

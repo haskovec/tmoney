@@ -71,7 +71,12 @@ func (cm columnMap) get(row []string, name string) string {
 // line of a split transaction, and the lines fold into the row before them
 // (see markedFolder). A file without it gets the shape rules of shapeFolder.
 func ParseCSV(r io.Reader) (*ParseResult, error) {
-	reader := csv.NewReader(r)
+	// The text is UTF-8 or Windows-1252 (readImportText).
+	text, err := readImportText(r)
+	if err != nil {
+		return nil, fmt.Errorf("reading CSV file: %w", err)
+	}
+	reader := csv.NewReader(strings.NewReader(text))
 	reader.FieldsPerRecord = -1 // Allow variable field count
 	reader.LazyQuotes = true    // Be lenient with quoting
 
