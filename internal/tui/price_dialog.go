@@ -19,10 +19,35 @@ import (
 
 // priceSurface is the Price add/edit dialog's state. mode selects add vs edit;
 // editID is meaningful only when mode is priceDialogModeEdit.
+//
+// The surface keeps the security that the dialog was opened for (securityID,
+// ticker). A save and a Lookup must not read it from the Prices view: a reload
+// of the view (the end of a bulk refresh, or a late load) can replace the
+// view's data while the dialog is open, and the list's data has no security.
+//
+// lookups numbers the Lookups of the dialog (see loadOf): only the result of
+// the newest one fills the dialog. A new or closed surface is zero, so the
+// result of a Lookup of a dialog that is closed is dropped too.
 type priceSurface struct {
 	modalSurface
-	mode   priceDialogMode
-	editID types.ID
+	mode       priceDialogMode
+	editID     types.ID
+	securityID types.ID
+	ticker     string
+	lookups    loadSeq
+}
+
+// newPriceSurface returns the visible Price dialog d for sec. editID is the
+// row that an edit changes, or types.NilID for an add.
+func newPriceSurface(d *dialog.Dialog, mode priceDialogMode, sec *security.Security, editID types.ID) priceSurface {
+	d.SetVisible(true)
+	return priceSurface{
+		dlg:        d,
+		mode:       mode,
+		editID:     editID,
+		securityID: sec.ID,
+		ticker:     sec.Ticker,
+	}
 }
 
 // IsVisible must be declared here rather than promoted from modalSurface — see
@@ -101,18 +126,21 @@ func (a *App) priceDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd)
 }
 
 // priceLookupResultMsg carries the outcome of a Lookup-button provider fetch.
+// Its loadOf drops it when the dialog made a later Lookup, or closed, before
+// it came back: two Lookups for two dates can end in either order.
 type priceLookupResultMsg struct {
 	price    types.Money
 	date     types.Date
 	currency string
 	err      error
 	fileOf
+	loadOf
 }
 
-// startPriceLookup reads the dialog's current date + selected security and
-// kicks off an async provider fetch to fill the Price field.
+// startPriceLookup reads the dialog's current date and the dialog's security,
+// and kicks off an async provider fetch to fill the Price field.
 func (a *App) startPriceLookup() (tea.Model, tea.Cmd) {
-	if a.price.dlg == nil || a.prices.data.selectedSecurity == nil {
+	if a.price.dlg == nil || a.price.ticker == "" {
 		return a, nil
 	}
 	fields := a.price.dlg.Fields()
@@ -120,38 +148,40 @@ func (a *App) startPriceLookup() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	a.price.dlg.SetErrorMsg("")
-	return a, a.lookupPriceCmd(a.prices.data.selectedSecurity.Ticker, strings.TrimSpace(fields[0].Value))
+	return a, a.lookupPriceCmd(a.price.lookups.tag(), a.price.ticker, strings.TrimSpace(fields[0].Value))
 }
 
 // lookupPriceCmd fetches the provider's close on/before the given date for the
-// ticker and delivers it as a priceLookupResultMsg.
-func (a *App) lookupPriceCmd(ticker, dateStr string) tea.Cmd {
+// ticker and delivers it as a priceLookupResultMsg tagged with load.
+func (a *App) lookupPriceCmd(load loadOf, ticker, dateStr string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	return func() tea.Msg {
 		date, err := types.ParseDate(dateStr)
 		if err != nil {
-			return priceLookupResultMsg{err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), fileOf: file}
+			return priceLookupResultMsg{err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), fileOf: file, loadOf: load}
 		}
 		if svc.Price == nil {
-			return priceLookupResultMsg{err: fmt.Errorf("price service not available"), fileOf: file}
+			return priceLookupResultMsg{err: fmt.Errorf("price service not available"), fileOf: file, loadOf: load}
 		}
 		provider, err := svc.Price.ProviderRegistry().Get(defaultRefreshProviderName)
 		if err != nil {
-			return priceLookupResultMsg{err: err, fileOf: file}
+			return priceLookupResultMsg{err: err, fileOf: file, loadOf: load}
 		}
 		quote, err := provider.FetchQuoteOn(ticker, date)
 		if err != nil {
-			return priceLookupResultMsg{err: err, fileOf: file}
+			return priceLookupResultMsg{err: err, fileOf: file, loadOf: load}
 		}
-		return priceLookupResultMsg{price: quote.Price, date: quote.Date, currency: quote.Currency, fileOf: file}
+		return priceLookupResultMsg{price: quote.Price, date: quote.Date, currency: quote.Currency, fileOf: file, loadOf: load}
 	}
 }
 
 // handlePriceLookupResult fills the Price (and resolved Date) fields from a
-// completed lookup, or surfaces the error on the still-open dialog.
+// completed lookup, or surfaces the error on the still-open dialog. The result
+// of an older Lookup, or of a closed dialog, is dropped (see
+// priceSurface.lookups); Update drops it before it comes here.
 func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.Cmd) {
-	if a.price.dlg == nil {
+	if a.price.dlg == nil || msg.superseded() {
 		return a, nil
 	}
 	if msg.err != nil {
@@ -205,7 +235,7 @@ func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	secID := a.prices.data.selectedSecurity.ID
+	secID := a.price.securityID
 	mode := a.price.mode
 	editID := a.price.editID
 
@@ -230,11 +260,12 @@ func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Mon
 		if err := svc.Price.AddPrice(p); err != nil {
 			return errMsg{err: err}
 		}
-		return priceAddedMsg{fileOf: file}
+		return priceAddedMsg{securityID: securityID, fileOf: file}
 	})
 }
 
-// updatePrice updates an existing price via the service.
+// updatePrice writes the edit to the dialog's row (id) via the service; a new
+// date moves the row.
 func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
@@ -245,9 +276,9 @@ func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
 		p.ID = id
-		if err := svc.Price.UpdatePrice(p); err != nil {
+		if err := svc.Price.EditPrice(p); err != nil {
 			return errMsg{err: err}
 		}
-		return priceUpdatedMsg{fileOf: file}
+		return priceUpdatedMsg{securityID: securityID, fileOf: file}
 	})
 }

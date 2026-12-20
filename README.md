@@ -544,6 +544,10 @@ fetches the provider's close on or before the dialog's Date from the default
 provider and fills the Price field (and snaps the Date to the resolved trading
 day). On a failed fetch the value is left for manual entry.
 
+In the Edit Price dialog, a new Date moves the price to that date. If the
+security already has a price on that date, the edit is refused, so it never
+overwrites another price.
+
 #### Dialogs
 
 | Key | Action |

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/tui/widget"
+	"github.com/haskovec/tmoney/internal/types"
 )
 
 // handlePriceViewKeys dispatches key presses to the list- or detail-mode
@@ -113,28 +114,20 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.prices.data.searching = true
 		a.prices.data.searchQuery = ""
 	case key.Matches(msg, a.keys.New):
-		if a.prices.data.selectedSecurity != nil {
-			d := buildAddPriceDialog(a.prices.data.selectedSecurity)
-			d.SetVisible(true)
-			a.price = priceSurface{dlg: d, mode: priceDialogModeAdd}
+		if sec := a.prices.data.selectedSecurity; sec != nil {
+			a.price = newPriceSurface(buildAddPriceDialog(sec), priceDialogModeAdd, sec, types.NilID)
 		}
 		return a, nil
 	case key.Matches(msg, a.keys.Enter):
 		p := a.prices.selectedPrice()
-		if p != nil && a.prices.data.selectedSecurity != nil {
-			d := buildEditPriceDialog(a.prices.data.selectedSecurity, p)
-			d.SetVisible(true)
-			a.price = priceSurface{
-				dlg:    d,
-				mode:   priceDialogModeEdit,
-				editID: p.ID,
-			}
+		if sec := a.prices.data.selectedSecurity; p != nil && sec != nil {
+			a.price = newPriceSurface(buildEditPriceDialog(sec, p), priceDialogModeEdit, sec, p.ID)
 		}
 		return a, nil
 	case key.Matches(msg, a.keys.Delete):
 		p := a.prices.selectedPrice()
 		if p != nil {
-			priceID := p.ID
+			priceID, secID := p.ID, p.SecurityID
 			dateStr := p.Date.Time().Format("2006-01-02")
 			svc := a.services
 			file := a.fileOfOpen()
@@ -148,7 +141,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					if err := svc.Price.DeletePrice(priceID); err != nil {
 						return errMsg{err: err}
 					}
-					return priceDeletedMsg{fileOf: file}
+					return priceDeletedMsg{securityID: secID, fileOf: file}
 				}),
 			)
 		}

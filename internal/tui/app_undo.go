@@ -60,7 +60,9 @@ func undoResult(action, desc string, err error, file fileOf) tea.Msg {
 // applyUndoResult reports the outcome of an undo or redo. An empty stack is a
 // note, not an error; a real failure comes as an errMsg (undoResult), and a
 // stray one here becomes a.err. A success reloads the active view, because
-// the reverted command may have touched anything on it.
+// the reverted command may have touched anything on it, and drops the chart
+// history cache: the undo of a buy, for example, deletes the price that the
+// buy stored.
 func (a *App) applyUndoResult(msg undoResultMsg) tea.Cmd {
 	switch {
 	case errors.Is(msg.err, undo.ErrNothingToUndo):
@@ -74,6 +76,7 @@ func (a *App) applyUndoResult(msg undoResultMsg) tea.Cmd {
 			fmt.Sprintf("%s: %s", msg.action, msg.description),
 			widget.NotificationInfo,
 		)
+		a.invalidatePriceHistoryCache()
 		return a.reloadCurrentView()
 	}
 	return nil

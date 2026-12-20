@@ -790,55 +790,45 @@ func pc015TestApp(t *testing.T) (app *App, selectedID, otherID types.ID) {
 	return app, selectedSec.ID, otherSec.ID
 }
 
-func TestPriceViewUpdate_PriceAddedMsg_EvictsSelectedSecurityFromCache(t *testing.T) {
-	app, selectedID, otherID := pc015TestApp(t)
-
-	app.Update(priceAddedMsg{})
-
-	if _, ok := app.prices.data.historyCache.Lookup(selectedID); ok {
-		t.Errorf("priceAddedMsg should evict cache entry for selected security %v", selectedID)
+// The message names the security whose prices changed, and the cache drops
+// that one, which need not be the one the view shows: a reload can change
+// the view while the change runs (HIGH-40). Here the view shows selectedID and
+// the change is to otherID.
+func TestPriceViewUpdate_CRUDMsgEvictsTheChangedSecurityFromCache(t *testing.T) {
+	cases := map[string]func(changed types.ID) tea.Msg{
+		"added":   func(id types.ID) tea.Msg { return priceAddedMsg{securityID: id} },
+		"updated": func(id types.ID) tea.Msg { return priceUpdatedMsg{securityID: id} },
+		"deleted": func(id types.ID) tea.Msg { return priceDeletedMsg{securityID: id} },
+		"imported": func(id types.ID) tea.Msg {
+			return priceImportedMsg{total: 5, imported: 3, skipped: 2, securityIDs: []types.ID{id}}
+		},
 	}
-	if _, ok := app.prices.data.historyCache.Lookup(otherID); !ok {
-		t.Errorf("priceAddedMsg must not evict unrelated cache entry for security %v", otherID)
-	}
-}
+	for name, msg := range cases {
+		t.Run(name, func(t *testing.T) {
+			app, shownID, changedID := pc015TestApp(t)
 
-func TestPriceViewUpdate_PriceUpdatedMsg_EvictsSelectedSecurityFromCache(t *testing.T) {
-	app, selectedID, otherID := pc015TestApp(t)
+			app.Update(msg(changedID))
 
-	app.Update(priceUpdatedMsg{})
-
-	if _, ok := app.prices.data.historyCache.Lookup(selectedID); ok {
-		t.Errorf("priceUpdatedMsg should evict cache entry for selected security %v", selectedID)
-	}
-	if _, ok := app.prices.data.historyCache.Lookup(otherID); !ok {
-		t.Errorf("priceUpdatedMsg must not evict unrelated cache entry for security %v", otherID)
-	}
-}
-
-func TestPriceViewUpdate_PriceDeletedMsg_EvictsSelectedSecurityFromCache(t *testing.T) {
-	app, selectedID, otherID := pc015TestApp(t)
-
-	app.Update(priceDeletedMsg{})
-
-	if _, ok := app.prices.data.historyCache.Lookup(selectedID); ok {
-		t.Errorf("priceDeletedMsg should evict cache entry for selected security %v", selectedID)
-	}
-	if _, ok := app.prices.data.historyCache.Lookup(otherID); !ok {
-		t.Errorf("priceDeletedMsg must not evict unrelated cache entry for security %v", otherID)
+			if _, ok := app.prices.data.historyCache.Lookup(changedID); ok {
+				t.Errorf("the message should evict the cache entry of the changed security %v", changedID)
+			}
+			if _, ok := app.prices.data.historyCache.Lookup(shownID); !ok {
+				t.Errorf("the message must not evict the cache entry of the security %v that it did not change", shownID)
+			}
+		})
 	}
 }
 
-func TestPriceViewUpdate_PriceImportedMsg_EvictsSelectedSecurityFromCache(t *testing.T) {
+// An import can name many securities; each one's cache entry goes.
+func TestPriceViewUpdate_PriceImportedMsg_EvictsEachImportedSecurity(t *testing.T) {
 	app, selectedID, otherID := pc015TestApp(t)
 
-	app.Update(priceImportedMsg{total: 5, imported: 3, skipped: 2})
+	app.Update(priceImportedMsg{total: 2, imported: 2, securityIDs: []types.ID{selectedID, otherID}})
 
-	if _, ok := app.prices.data.historyCache.Lookup(selectedID); ok {
-		t.Errorf("priceImportedMsg should evict cache entry for selected security %v", selectedID)
-	}
-	if _, ok := app.prices.data.historyCache.Lookup(otherID); !ok {
-		t.Errorf("priceImportedMsg must not evict unrelated cache entry for security %v", otherID)
+	for _, id := range []types.ID{selectedID, otherID} {
+		if _, ok := app.prices.data.historyCache.Lookup(id); ok {
+			t.Errorf("priceImportedMsg should evict the cache entry of imported security %v", id)
+		}
 	}
 }
 

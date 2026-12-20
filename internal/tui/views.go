@@ -48,6 +48,11 @@ type viewEntry struct {
 	// nothing on screen to refresh yet. Every view has one.
 	reload func(*App) []tea.Cmd
 
+	// corporateActionData marks a view that shows data that a corporate
+	// action changes (shares, lots, prices, the actions): after one, its
+	// reload runs (refreshAfterCorporateAction).
+	corporateActionData bool
+
 	// focus is what switchView does on arrival, when there is a sidebar:
 	// which pane takes the cursor. Each guards the tables that are built only
 	// when data arrives.
@@ -260,9 +265,10 @@ func init() {
 			hints: func(*App) string {
 				return "↑↓ navigate  n new  enter edit  h hide/unhide  d delete  f filter hidden  u update prices  a actions  / search  esc back  " + commonKeyHints
 			},
-			shortcuts: securitiesShortcuts,
-			table:     func(a *App) *widget.Table { return a.securities.table },
-			reload:    func(a *App) []tea.Cmd { return []tea.Cmd{a.loadSecurityViewData()} },
+			shortcuts:           securitiesShortcuts,
+			table:               func(a *App) *widget.Table { return a.securities.table },
+			reload:              func(a *App) []tea.Cmd { return []tea.Cmd{a.loadSecurityViewData()} },
+			corporateActionData: true,
 			focus: func(a *App) {
 				// Securities is full-screen, no sidebar
 				a.sidebar.SetFocused(false)
@@ -295,7 +301,10 @@ func init() {
 				return a.prices.table
 			},
 			tableRowOffset: func(a *App) int { return baseTableRowOffset + a.prices.headerExtraRows() },
-			reload:         func(a *App) []tea.Cmd { return []tea.Cmd{a.prices.load(a.priceDeps())} },
+			// A reload (an undo, a redo, the return from another view) keeps
+			// the price history open: it reloads what the view asked for last.
+			reload:              func(a *App) []tea.Cmd { return []tea.Cmd{a.prices.reloadKeepingMode(a.priceDeps())} },
+			corporateActionData: true,
 			focus: func(a *App) {
 				// Prices is full-screen, no sidebar
 				a.sidebar.SetFocused(false)
@@ -323,6 +332,7 @@ func init() {
 				}
 				return nil
 			},
+			corporateActionData: true,
 			focus: func(a *App) {
 				// Start with investment table focused
 				a.sidebar.SetFocused(false)
@@ -373,6 +383,7 @@ func init() {
 				}
 				return nil
 			},
+			corporateActionData: true,
 			focus: func(a *App) {
 				// Start with portfolio table focused
 				a.sidebar.SetFocused(false)
@@ -408,6 +419,7 @@ func init() {
 			reload: func(a *App) []tea.Cmd {
 				return []tea.Cmd{a.corporateActions.load(a.corporateActionDeps())}
 			},
+			corporateActionData: true,
 			focus: func(a *App) {
 				// Corporate Actions is full-screen, no sidebar (the table is
 				// (re)built and focused by buildCorporateActionTable).
