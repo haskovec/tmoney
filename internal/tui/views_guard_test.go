@@ -45,9 +45,9 @@ func TestGuard_EveryViewHasOneEntry(t *testing.T) {
 }
 
 // maxViewSwitchCases is the most View constants a switch outside views.go may
-// name. Four is the largest feature switch (refreshAfterCorporateAction): a
-// list of which views have a feature, not a list of the views. Raise it only
-// as a visible decision.
+// name: a list of which views have a feature, not a list of the views. Four
+// was the largest feature switch (refreshAfterCorporateAction, whose views are
+// now viewEntry.corporateActionData). Raise it only as a visible decision.
 const maxViewSwitchCases = 4
 
 // TestGuard_NoViewSwitchOutsideTheTable is guard 2: outside views.go, no

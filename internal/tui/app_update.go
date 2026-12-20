@@ -227,7 +227,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case corporateActionDeletedMsg:
 		a.statusbar.AddNotification("Corporate action reversed", widget.NotificationInfo)
 		// Invalidate downstream view caches so re-entering them refetches.
+		// The reversal of a split multiplies the stored prices again.
 		a.portfolio.data = nil
+		a.invalidatePriceHistoryCache()
 		return a, a.corporateActions.load(a.corporateActionDeps())
 
 	case scheduledViewDataLoadedMsg:

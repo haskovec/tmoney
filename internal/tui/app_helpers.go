@@ -145,21 +145,11 @@ func (a *App) reloadCurrentView() tea.Cmd {
 // currently-active view after a corporate-action create or delete. The
 // action mutates lots/positions/prices, so whichever view the user is on
 // needs its data re-fetched; using a static "always reload Securities"
-// reload leaves the Portfolio (or Investment Register) stale.
+// reload leaves the Portfolio (or Investment Register) stale. The views that
+// show such data say so in the view table (viewEntry.corporateActionData).
 func (a *App) refreshAfterCorporateAction() tea.Cmd {
-	switch a.currentView {
-	case ViewPortfolio:
-		if a.portfolio.data != nil && a.portfolio.data.account != nil {
-			return a.portfolio.load(a.portfolioDeps(), a.portfolio.data.account.ID)
-		}
-	case ViewInvestmentRegister:
-		if a.investmentRegister.data != nil && a.investmentRegister.data.account != nil {
-			return a.investmentRegister.load(a.investmentRegisterDeps(), a.investmentRegister.data.account.ID)
-		}
-	case ViewCorporateActions:
-		return a.corporateActions.load(a.corporateActionDeps())
-	case ViewSecurities:
-		return a.loadSecurityViewData()
+	if e, ok := viewFor(a.currentView); ok && e.corporateActionData {
+		return tea.Batch(e.reload(a)...)
 	}
 	return a.loadSecurityViewData()
 }
@@ -245,9 +235,13 @@ func (a *App) afterInvestmentSave(savedDate types.Date, savedID types.ID, note s
 // afterCorporateActionSaved applies what the three corporate-action dialogs
 // share once the action executes: the session sticky date, the status-bar
 // note, and the reload refreshAfterCorporateAction picks for the active view.
+//
+// A split divides the stored prices of its security, and a spin-off stores a
+// price of the new security, so the chart history cache goes too.
 func (a *App) afterCorporateActionSaved(savedDate types.Date, note string) tea.Cmd {
 	a.rememberSavedDate(savedDate)
 	a.statusbar.AddNotification(note, widget.NotificationInfo)
+	a.invalidatePriceHistoryCache()
 	return a.refreshAfterCorporateAction()
 }
 

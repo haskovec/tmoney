@@ -310,3 +310,93 @@ func TestPriceDialog_LateLookupDoesNotFillTheNextDialog(t *testing.T) {
 		t.Errorf("the late Lookup changed the Edit dialog to %s %s, want 2026-03-02 20.00", fields[0].Value, fields[1].Value)
 	}
 }
+
+// Two Lookups in one dialog can end in either order: the first one, for the
+// first date, can be slow. Only the newest Lookup fills the dialog.
+func TestPriceDialog_OnlyTheNewestLookupFillsTheDialog(t *testing.T) {
+	e := newPriceReloadEnv(t)
+	press(e.a, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	lookup := func(date, quote string) tea.Cmd {
+		t.Helper()
+		e.provider.quotes[e.sec.Ticker] = quoteUSD(date, quote)
+		e.a.price.dlg.Fields()[0].Value = date
+		_, cmd := e.a.startPriceLookup()
+		if cmd == nil {
+			t.Fatal("Lookup started no fetch")
+		}
+		// The fetch reads the provider when it runs: run it now, deliver later.
+		msg := cmd()
+		return func() tea.Msg { return msg }
+	}
+	first := lookup("2026-03-02", "19.75")
+	second := lookup("2026-03-09", "21.10")
+
+	runCmd(t, e.a, second, 1)
+	runCmd(t, e.a, first, 1) // the slow first Lookup ends last
+
+	fields := e.a.price.dlg.Fields()
+	if fields[0].Value != "2026-03-09" || fields[1].Value != "21.10" {
+		t.Errorf("the dialog shows %s %s, want the newest Lookup's 2026-03-09 21.10", fields[0].Value, fields[1].Value)
+	}
+}
+
+// An undo or a redo reloads the view that is open. In the price history, the
+// history stays open.
+func TestPriceHistory_StaysOpenAfterAnUndo(t *testing.T) {
+	for _, action := range []string{"Undo", "Redo"} {
+		t.Run(action, func(t *testing.T) {
+			e := newPriceReloadEnv(t)
+			e.a.prices.data.historyCache.Put(e.sec.ID, []*price.Price{e.stored})
+			later := price.NewPrice(e.sec.ID, types.MustParseDate("2026-03-03"), types.MustNewMoney("20.50"), price.SourceManual)
+			if err := e.a.services.Price.AddPrice(later); err != nil {
+				t.Fatal(err)
+			}
+
+			_, cmd := e.a.Update(undoResultMsg{action: action, description: "Buy"})
+			runCmd(t, e.a, cmd, 2)
+
+			e.wantDetailOf(t)
+			if n := len(e.a.prices.data.prices); n != 2 {
+				t.Errorf("the reloaded history has %d prices, want 2", n)
+			}
+			if _, cached := e.a.prices.data.historyCache.Lookup(e.sec.ID); cached {
+				t.Errorf("the %s left the chart history in the cache", action)
+			}
+		})
+	}
+}
+
+// A corporate action saved while the price history is open reloads that
+// history (a split divides its prices) and drops the chart cache.
+func TestPriceHistory_ReloadsAfterACorporateAction(t *testing.T) {
+	e := newPriceReloadEnv(t)
+	e.a.prices.data.historyCache.Put(e.sec.ID, []*price.Price{e.stored})
+	later := price.NewPrice(e.sec.ID, types.MustParseDate("2026-03-03"), types.MustNewMoney("20.50"), price.SourceManual)
+	if err := e.a.services.Price.AddPrice(later); err != nil {
+		t.Fatal(err)
+	}
+
+	_, cmd := e.a.Update(stockSplitDialogSavedMsg{savedDate: types.MustParseDate("2026-03-03")})
+	runCmd(t, e.a, cmd, 2)
+
+	e.wantDetailOf(t)
+	if n := len(e.a.prices.data.prices); n != 2 {
+		t.Errorf("the history after the split has %d prices, want 2: it was not reloaded", n)
+	}
+	if _, cached := e.a.prices.data.historyCache.Lookup(e.sec.ID); cached {
+		t.Error("the split left the chart history in the cache")
+	}
+}
+
+// The reversal of a corporate action multiplies the prices of a split again,
+// so the chart cache goes.
+func TestCorporateActionReversal_DropsTheChartCache(t *testing.T) {
+	e := newPriceReloadEnv(t)
+	e.a.prices.data.historyCache.Put(e.sec.ID, []*price.Price{e.stored})
+
+	e.a.Update(corporateActionDeletedMsg{})
+
+	if _, cached := e.a.prices.data.historyCache.Lookup(e.sec.ID); cached {
+		t.Error("the reversal left the chart history in the cache")
+	}
+}
