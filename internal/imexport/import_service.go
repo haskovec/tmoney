@@ -485,7 +485,12 @@ func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*t
 	if row.Record.IsSplit() && s.categoryResolver != nil {
 		for _, importSplit := range row.Record.Splits {
 			catID, err := s.categoryResolver.ResolveCategoryByName(importSplit.Category)
-			if err != nil || catID.IsNil() {
+			if err != nil {
+				// A failed read is not a missing category: the row would be
+				// written without the split, or without its category.
+				return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)
+			}
+			if catID.IsNil() {
 				continue // Skip splits with unresolvable categories
 			}
 

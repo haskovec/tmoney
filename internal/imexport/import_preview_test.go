@@ -513,3 +513,55 @@ func TestServiceResolvers_NotFoundIsNilAndAFailedReadIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// TestExecute_SplitCategoryReadErrorFailsTheRow: Execute finds the category
+// of each split line. A category that is not on file drops the line, as
+// before. A failed read fails the row, which writes nothing: it used to drop
+// the line too, so the row was written without its splits, as a plain row
+// with no category (found in the review of HIGH-29). The other rows of the
+// import still go in.
+func TestExecute_SplitCategoryReadErrorFailsTheRow(t *testing.T) {
+	e := newImportEnv(t)
+	cat := category.NewCategory("Dining", category.TypeExpense)
+	if err := e.svc.Category.Create(cat); err != nil {
+		t.Fatal(err)
+	}
+	records := []imexport.ImportRecord{
+		{
+			Date: openDate, Payee: "Fourth Coffee", Amount: types.MustNewMoney("-4.50"), Memo: "split", SourceLine: 2,
+			Splits: []imexport.ImportSplit{
+				{Category: "Dining", Amount: types.MustNewMoney("-4.00")},
+				{Category: "Dining", Amount: types.MustNewMoney("-0.50")},
+			},
+		},
+		{Date: openDate, Payee: "Contoso Power", Amount: types.MustNewMoney("-80.00"), Memo: "plain", SourceLine: 3},
+	}
+	// The preview does not read the categories of split lines, so only
+	// Execute meets the failed read.
+	importer := imexport.NewImportService(
+		imexport.NewServiceCategoryResolver(e.svc.Category.InTx(dbtest.Closed(t))),
+		imexport.NewServicePayeeFinder(e.svc.Payee),
+		imexport.NewServiceTransactionStore(e.svc.Transaction, e.svc.Payee),
+		imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee),
+	)
+	result, err := importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+	if err != nil {
+		t.Fatalf("PreviewRecords: %v", err)
+	}
+	if err := importer.Execute(result, e.acct.ID); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if result.Created != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], "row 2:") {
+		t.Fatalf("Created = %d, Errors = %q; want the plain row and a refusal of row 2", result.Created, result.Errors)
+	}
+	txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txns) != 1 || txns[0].Memo.String != "plain" {
+		t.Fatalf("rows = %d, want only the plain row", len(txns))
+	}
+	if names := e.payeeNames(t); slices.Contains(names, "Fourth Coffee") {
+		t.Errorf("the refused split row left its new payee: %q", names)
+	}
+}
