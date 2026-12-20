@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -446,5 +448,71 @@ func TestImport_Help(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected `import --help` to mention %q; got:\n%s", want, out)
 		}
+	}
+}
+
+// TestImport_DryRunCreatesNoPayee: the dry-run writes no payee (HIGH-29). It
+// lists the payees that the import will create, once each, and --confirm then
+// creates them.
+func TestImport_DryRunCreatesNoPayee(t *testing.T) {
+	tmpDir := t.TempDir()
+	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := account.NewRepository(database).Create(acct); err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+	if err := payee.NewRepository(database).Create(payee.NewPayee("Fourth Coffee")); err != nil {
+		t.Fatalf("create payee: %v", err)
+	}
+	database.Close()
+
+	csvPath := filepath.Join(tmpDir, "import.csv")
+	csv := "Date,Amount,Payee\n" +
+		"2024-03-01,-5.00,Fourth Coffee\n" +
+		"2024-03-02,-80.00,Contoso Power\n" +
+		"2024-03-03,-12.00,Northwind Market\n" +
+		"2024-04-02,-81.00,Contoso Power\n"
+	if err := writeImportTestFile(csvPath, csv); err != nil {
+		t.Fatalf("write CSV: %v", err)
+	}
+
+	state := func() (payees []string, rows int) {
+		t.Helper()
+		reopened, err := db.Open(dbPath)
+		if err != nil {
+			t.Fatalf("reopen: %v", err)
+		}
+		defer reopened.Close()
+		list, err := payee.NewRepository(reopened).List()
+		if err != nil {
+			t.Fatalf("list payees: %v", err)
+		}
+		for _, p := range list {
+			payees = append(payees, p.Name)
+		}
+		txns, err := transaction.NewRepository(reopened).ListByAccount(acct.ID)
+		if err != nil {
+			t.Fatalf("list rows: %v", err)
+		}
+		return payees, len(txns)
+	}
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	if err := ExecuteWith([]string{"import", csvPath, "--file", dbPath, "--account", "Checking"}, stdout, stderr); err != nil {
+		t.Fatalf("import dry-run: %v\nstderr=%s", err, stderr)
+	}
+	if want := "New payees: 2 (will be created)\n  Contoso Power\n  Northwind Market\n"; !strings.Contains(stdout.String(), want) {
+		t.Errorf("dry-run output does not list the new payees %q:\n%s", want, stdout)
+	}
+	if payees, rows := state(); !slices.Equal(payees, []string{"Fourth Coffee"}) || rows != 0 {
+		t.Fatalf("after the dry-run: payees %q, %d rows; want only Fourth Coffee and no rows", payees, rows)
+	}
+
+	stdout.Reset()
+	if err := ExecuteWith([]string{"import", csvPath, "--file", dbPath, "--account", "Checking", "--confirm"}, stdout, stderr); err != nil {
+		t.Fatalf("import --confirm: %v\nstderr=%s", err, stderr)
+	}
+	if payees, rows := state(); !slices.Equal(payees, []string{"Contoso Power", "Fourth Coffee", "Northwind Market"}) || rows != 4 {
+		t.Errorf("after --confirm: payees %q, %d rows; want three payees and 4 rows", payees, rows)
 	}
 }
