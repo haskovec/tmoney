@@ -17,7 +17,11 @@ type transferSharesDialogData struct {
 	securities         []*security.Security
 	investmentAccounts []*account.Account
 	investmentIDs      []types.ID // parallel to account dropdown options (investment accounts only)
-	lots               []*investment.Lot
+	// lots, taken and lotsRead are the lots of an edit from a source account
+	// that tracks lots, as in sellDialogData.
+	lots     []*investment.Lot
+	taken    []investment.SellLotAllocation
+	lotsRead types.ID
 }
 
 // transferSharesDialogDataMsg is sent when share transfer dialog data has been loaded.
@@ -145,8 +149,9 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 
 		// Load securities
 		if svc.Security != nil {
-			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			// Hidden securities too: the form keeps the hidden security of a
+			// row in edit (securityOptionsKeeping).
+			securities, err := svc.Security.List(security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -168,21 +173,10 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 			data.investmentIDs = ids
 		}
 
-		// Load lots if source account is lot-tracking
-		if acct != nil && acct.TrackLots && svc.InvestmentValuation != nil {
-			acctID := acct.ID
-
-			if editTxnID != types.NilID && svc.InvestmentValuation != nil {
-				editTxn, err := svc.InvestmentValuation.GetTransaction(editTxnID)
-				if err == nil && editTxn.SecurityID.Valid {
-					lots, err := svc.InvestmentValuation.ListOpenLots(acctID, editTxn.SecurityID.ID)
-					if err == nil {
-						data.lots = lots
-					}
-				}
-			}
+		var err error
+		if data.lots, data.taken, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
+			return errMsg{err: err, fileOf: file}
 		}
-
 		return transferSharesDialogDataMsg{data: data, fileOf: file}
 	}
 }
@@ -204,12 +198,13 @@ func (s *transferSharesSurface) IsVisible() bool { return s != nil && s.dlg.IsVi
 // already in from the destination picker; pass NilID to keep every account.
 func (s *transferSharesSurface) applyData(data *transferSharesDialogData, seed investmentDialogSeed, excludeAccountID types.ID) {
 	s.data = data
-	secOptions, secIDs := buildSecurityOptions(data.securities)
+	secOptions, secIDs := securityOptionsKeeping(data.securities, seed.editTxn)
 	s.securityIDs = secIDs
 	acctOptions, acctIDs := buildInvestmentAccountOptions(data.investmentAccounts, excludeAccountID)
 	s.accountIDs = acctIDs
 	s.lots = data.lots
 	s.dlg = buildTransferSharesDialog(acctOptions, secOptions, seed.editTxn, acctIDs, secIDs, data.lots, seed.currency)
+	prefillLotFields(s.dlg.Fields()[4:4+len(data.lots)], data.lots, data.taken)
 	if seed.editTxn == nil {
 		s.dlg.SeedDateField(seed.stickyDate)
 		preselectSecurityCombo(s.dlg, secIDs, seed.preselect)
@@ -304,52 +299,22 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 		hasErrors = true
 	}
 
-	// Lot allocations (indices 4 through 4+numLots-1)
-	var lotAllocations []investment.SellLotAllocation
-	if numLots > 0 {
-		totalAllocated := types.ZeroQuantity
-		for i := range numLots {
-			fieldIdx := 4 + i
-			lotField := fields[fieldIdx]
-			lotVal := strings.TrimSpace(lotField.Value)
-
-			if lotVal == "" || lotVal == "0" {
-				continue
-			}
-
-			q, qErr := types.NewQuantity(lotVal)
-			if qErr != nil {
-				fields[fieldIdx].Error = "Invalid shares amount"
-				hasErrors = true
-				continue
-			}
-			if q.IsNegative() {
-				fields[fieldIdx].Error = "Shares must be positive"
-				hasErrors = true
-				continue
-			}
-			if q.IsZero() {
-				continue
-			}
-
-			lot := a.transferShares.lots[i]
-			if lot.Shares.Cmp(q) < 0 {
-				fields[fieldIdx].Error = fmt.Sprintf("Only %s shares available", lot.Shares.String())
-				hasErrors = true
-				continue
-			}
-
-			totalAllocated = totalAllocated.Add(q)
-			lotAllocations = append(lotAllocations, investment.SellLotAllocation{
-				LotID:  lot.ID,
-				Shares: q,
-			})
-		}
-
-		if !hasErrors && !shares.IsZero() && totalAllocated.Cmp(shares) != 0 {
-			fields[3].Error = fmt.Sprintf("Lot allocations total %s, need %s", totalAllocated.String(), shares.String())
-			hasErrors = true
-		}
+	// The lot fields, or FIFO from the lots open on the date
+	// (readLotAllocation). A new transfer from an account that tracks lots
+	// showed no lot fields and sent no allocation, so the service refused
+	// it: "lot allocations required" (HIGH-42).
+	lotAllocations, lotsOK := a.readLotAllocation(lotFormInput{
+		lotFields:     fields[4 : 4+numLots],
+		lots:          a.transferShares.lots,
+		lotsRead:      a.transferShares.data.lotsRead,
+		securityField: fields[1],
+		sharesField:   fields[3],
+		securityID:    securityID,
+		date:          date,
+		shares:        shares,
+	}, !hasErrors)
+	if !lotsOK {
+		hasErrors = true
 	}
 
 	if hasErrors {

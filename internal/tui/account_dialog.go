@@ -215,7 +215,7 @@ func buildEditAccountDialog(acct *account.Account) *dialog.Dialog {
 	if acct.IsClosed() {
 		d.SetMessage("Opening balance and date are locked while closed.")
 	}
-	f = d.AddTextField("Opening Balance", fmt.Sprintf("%.2f", acct.OpeningBalance.Float64()), "0.00", 12)
+	f = d.AddTextField("Opening Balance", moneyFieldValue(acct.OpeningBalance), "0.00", 12)
 	f.Required = true
 
 	dateStr := acct.OpeningDate.Time().Format("01/02/2006")
@@ -246,14 +246,14 @@ func buildEditAccountDialog(acct *account.Account) *dialog.Dialog {
 	// Credit limit (shown for credit cards)
 	creditLimit := ""
 	if acct.CreditLimit.Valid {
-		creditLimit = fmt.Sprintf("%.2f", acct.CreditLimit.Money.Float64())
+		creditLimit = moneyFieldValue(acct.CreditLimit.Money)
 	}
 	d.AddTextField("Credit Limit", creditLimit, "e.g. 5000.00", 12)
 
 	// Interest rate (shown for most account types)
 	interestRate := ""
 	if acct.InterestRate.Valid {
-		interestRate = fmt.Sprintf("%.2f", acct.InterestRate.Money.Float64())
+		interestRate = moneyFieldValue(acct.InterestRate.Money)
 	}
 	d.AddTextField("Interest Rate", interestRate, "APR, e.g. 5.25", 8)
 

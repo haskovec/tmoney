@@ -202,6 +202,13 @@ func (a *App) dispatchInvestmentTypeSelection(idx int) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 	case investment.TransactionTypeTransferShares:
+		// The save of an edit (UpdateTransferShares) edits a share transfer
+		// pair, and refuses any other row with an error that does not say
+		// what to do. So the dialog opens only for a share transfer.
+		if editTxn != nil && editTxn.Type != investment.TransactionTypeTransferShares {
+			a.statusbar.AddNotification("A row cannot change to a share transfer. Delete the row and enter a new transfer.", widget.NotificationAlert)
+			return a, nil
+		}
 		return a, a.loadTransferSharesDialogData()
 	}
 

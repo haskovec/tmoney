@@ -456,12 +456,14 @@ func TestSubmitTransferSharesDialog_WithLotAllocations(t *testing.T) {
 
 	lot1 := &investment.Lot{
 		ID:           types.NewID(),
+		SecurityID:   secIDs[0],
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("100"),
 		CostPerShare: types.MustNewMoney("150.00"),
 	}
 	lot2 := &investment.Lot{
 		ID:           types.NewID(),
+		SecurityID:   secIDs[0],
 		PurchaseDate: types.NewDate(2024, time.June, 1),
 		Shares:       types.MustNewQuantity("50"),
 		CostPerShare: types.MustNewMoney("175.00"),
@@ -515,6 +517,7 @@ func TestSubmitTransferSharesDialog_LotAllocationMismatch(t *testing.T) {
 
 	lot1 := &investment.Lot{
 		ID:           types.NewID(),
+		SecurityID:   secIDs[0],
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("100"),
 		CostPerShare: types.MustNewMoney("150.00"),
@@ -571,6 +574,7 @@ func TestSubmitTransferSharesDialog_LotExceedsAvailable(t *testing.T) {
 
 	lot1 := &investment.Lot{
 		ID:           types.NewID(),
+		SecurityID:   secIDs[0],
 		PurchaseDate: types.NewDate(2024, time.January, 15),
 		Shares:       types.MustNewQuantity("10"),
 		CostPerShare: types.MustNewMoney("150.00"),

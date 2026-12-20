@@ -97,7 +97,7 @@ func buildEditPriceDialog(sec *security.Security, p *price.Price) *dialog.Dialog
 	f := d.AddDateFieldISO("Date", dateStr)
 	f.Required = true
 
-	priceStr := fmt.Sprintf("%.2f", p.Price.Float64())
+	priceStr := moneyFieldValue(p.Price)
 	f = d.AddTextField("Price", priceStr, "e.g. 185.50", 15)
 	f.Required = true
 
@@ -193,10 +193,10 @@ func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.
 		// fields[0] is a masked FieldDate: it overwrites digits from the
 		// first one, so its cursor must stay at 0 — no prefillField here.
 		fields[0].Value = msg.date.Time().Format("2006-01-02")
-		prefillField(fields[1], fmt.Sprintf("%.2f", msg.price.Float64()))
+		prefillField(fields[1], moneyFieldValue(msg.price))
 	}
 	a.statusbar.AddNotification(
-		fmt.Sprintf("Fetched %.2f %s on %s", msg.price.Float64(), msg.currency, msg.date.String()),
+		fmt.Sprintf("Fetched %s %s on %s", moneyFieldValue(msg.price), msg.currency, msg.date.String()),
 		widget.NotificationInfo,
 	)
 	return a, nil

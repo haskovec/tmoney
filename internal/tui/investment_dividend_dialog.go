@@ -70,7 +70,7 @@ func buildDividendDialog(securityOptions []string, editTxn *investment.Transacti
 		if amt.IsNegative() {
 			amt = amt.Neg()
 		}
-		amountVal = fmt.Sprintf("%.2f", amt.Float64())
+		amountVal = moneyFieldValue(amt)
 	}
 	f = d.AddNumericField("Amount", amountVal, "50.00", 12)
 	f.Required = true
@@ -129,14 +129,14 @@ func buildReinvestDividendDialog(securityOptions []string, editTxn *investment.T
 		if amt.IsNegative() {
 			amt = amt.Neg()
 		}
-		totalVal = fmt.Sprintf("%.2f", amt.Float64())
+		totalVal = moneyFieldValue(amt)
 	}
 	d.AddNumericField("Total", totalVal, "1850.00", 12)
 
 	// Price Per Share
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = fmt.Sprintf("%.2f", editTxn.PricePerShare.Money.Float64())
+		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "185.00", 12)
 
@@ -159,8 +159,9 @@ func (a *App) loadDividendDialogData() tea.Cmd {
 		data := &dividendDialogData{}
 
 		if svc.Security != nil {
-			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			// Hidden securities too: the form keeps the hidden security of a
+			// row in edit (securityOptionsKeeping).
+			securities, err := svc.Security.List(security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -187,7 +188,7 @@ func (s *dividendSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible(
 // securities arrive, so it is read here rather than passed in.
 func (s *dividendSurface) applyData(data *dividendDialogData, seed investmentDialogSeed) {
 	s.data = data
-	secOptions, secIDs := buildSecurityOptions(data.securities)
+	secOptions, secIDs := securityOptionsKeeping(data.securities, seed.editTxn)
 	s.securityIDs = secIDs
 	if s.reinvest {
 		s.dlg = buildReinvestDividendDialog(secOptions, seed.editTxn, secIDs)

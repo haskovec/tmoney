@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 
@@ -109,7 +108,7 @@ func buildEditScheduledDialog(st *scheduled.Transaction, accountOptions []string
 	// Amount
 	amountStr := ""
 	if st.HasAmount() {
-		amountStr = fmt.Sprintf("%.2f", st.Amount.Money.Float64())
+		amountStr = moneyFieldValue(st.Amount.Money)
 	}
 	d.AddTextField("Amount", amountStr, "Empty = variable", 12).SignedAmount = true
 

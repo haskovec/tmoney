@@ -1018,7 +1018,9 @@ defaults to `unclassified`. To reference a tickerless security on the
 in place of the ticker (exactly one selector; an ambiguous name is
 rejected). `security edit` is identified by its positional ticker and
 gains an `--isin` flag to set or change the ISIN; edit a tickerless
-security from the TUI Securities view.
+security from the TUI Securities view. The Currency list of the TUI security
+dialog has the common codes, and the edit dialog of a security in another
+code also lists that code, so a Save keeps it.
 `security list` excludes hidden securities by default; pass
 `--include-hidden` to show them, and filter the list with `--type` or
 `--asset-class`. `security show <ticker>` prints the full record for a
@@ -1319,7 +1321,20 @@ In the TUI, the type selector of an edit can also change the row's type, for
 example a buy that should be a dividend. The edit takes back the shares of
 the old row (or gives them back, for a sell), and is refused when a later
 sell needs them. A transfer leg and a row that a corporate action made keep
-their type. Share-transfer edits keep the status of each side.
+their type, and no other row can change to a share transfer. Share-transfer
+edits keep the status of each side. A share transfer whose other account is
+closed cannot be edited.
+
+In an account that tracks lots, the TUI edit of a sell or a share transfer
+shows a field for each lot that the edit can take shares from, filled with
+the shares that the row took from that lot. The lots are as they are when the
+edit has given back the row's shares, so a lot that the row closed is there
+again, and a Save that changes no lot keeps the row's lots. A new sell or
+share transfer in the TUI takes its shares from the oldest lots that are open
+on its date. An edit dialog keeps the row's security when the security is
+hidden, and shows "(hidden)" after its name. Each money field of an edit
+dialog shows all 4 decimal places that tmoney keeps, so a Save that changes
+no field changes no amount.
 
 ```bash
 # Record a cash dividend (cash credited to the account, share count unchanged)

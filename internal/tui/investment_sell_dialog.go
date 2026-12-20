@@ -15,7 +15,13 @@ import (
 // sellDialogData holds the loaded data needed for the sell transaction dialog.
 type sellDialogData struct {
 	securities []*security.Security
-	lots       []*investment.Lot // nil for non-lot-tracking accounts
+	// lots are the lots that an edit in an account that tracks lots can take
+	// shares from, and taken is what the row in edit took from them
+	// (LotsForEdit). lotsRead is the security of lots, or NilID when no lots
+	// were read: a new sell, or an account that does not track lots.
+	lots     []*investment.Lot
+	taken    []investment.SellLotAllocation
+	lotsRead types.ID
 }
 
 // sellDialogDataMsg is sent when sell dialog data has been loaded.
@@ -95,21 +101,21 @@ func buildSellDialog(securityOptions []string, editTxn *investment.Transaction, 
 		if amt.IsNegative() {
 			amt = amt.Neg()
 		}
-		totalVal = fmt.Sprintf("%.2f", amt.Float64())
+		totalVal = moneyFieldValue(amt)
 	}
 	d.AddNumericField("Total", totalVal, "1850.00", 12)
 
 	// Price Per Share
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = fmt.Sprintf("%.2f", editTxn.PricePerShare.Money.Float64())
+		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "185.00", 12)
 
 	// Commission
 	commVal := ""
 	if editTxn != nil && editTxn.Commission.Valid && !editTxn.Commission.Money.IsZero() {
-		commVal = fmt.Sprintf("%.2f", editTxn.Commission.Money.Float64())
+		commVal = moneyFieldValue(editTxn.Commission.Money)
 	}
 	d.AddNumericField("Commission", commVal, "0.00", 12)
 
@@ -139,32 +145,19 @@ func (a *App) loadSellDialogData() tea.Cmd {
 		data := &sellDialogData{}
 
 		if svc.Security != nil {
-			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			// Hidden securities too: the form keeps the hidden security of a
+			// row in edit (securityOptionsKeeping).
+			securities, err := svc.Security.List(security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.securities = securities
 		}
 
-		// Load lots if the account is lot-tracking
-		if acct != nil && acct.TrackLots && svc.InvestmentValuation != nil {
-			acctID := acct.ID
-
-			// If editing, get the security from the existing transaction
-			// For new transactions, lots will be loaded after security selection
-			// For now, if editing, load lots for that security
-			if editTxnID != types.NilID && svc.InvestmentValuation != nil {
-				editTxn, err := svc.InvestmentValuation.GetTransaction(editTxnID)
-				if err == nil && editTxn.SecurityID.Valid {
-					lots, err := svc.InvestmentValuation.ListOpenLots(acctID, editTxn.SecurityID.ID)
-					if err == nil {
-						data.lots = lots
-					}
-				}
-			}
+		var err error
+		if data.lots, data.taken, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
+			return errMsg{err: err, fileOf: file}
 		}
-
 		return sellDialogDataMsg{data: data, fileOf: file}
 	}
 }
@@ -185,10 +178,11 @@ func (s *sellSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }
 // re-reads them to resolve the chosen lot rows.
 func (s *sellSurface) applyData(data *sellDialogData, seed investmentDialogSeed) {
 	s.data = data
-	secOptions, secIDs := buildSecurityOptions(data.securities)
+	secOptions, secIDs := securityOptionsKeeping(data.securities, seed.editTxn)
 	s.securityIDs = secIDs
 	s.lots = data.lots
 	s.dlg = buildSellDialog(secOptions, seed.editTxn, secIDs, data.lots, seed.currency)
+	prefillLotFields(s.dlg.Fields()[3:3+len(data.lots)], data.lots, data.taken)
 	if seed.editTxn == nil {
 		s.dlg.SeedDateField(seed.stickyDate)
 		preselectSecurityCombo(s.dlg, secIDs, seed.preselect)
@@ -269,56 +263,6 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		hasErrors = true
 	}
 
-	// Lot allocations (indices 3 through 3+numLots-1)
-	var lotAllocations []investment.SellLotAllocation
-	if numLots > 0 {
-		totalAllocated := types.ZeroQuantity
-		for i := range numLots {
-			fieldIdx := 3 + i
-			lotField := fields[fieldIdx]
-			lotVal := strings.TrimSpace(lotField.Value)
-
-			if lotVal == "" || lotVal == "0" {
-				continue
-			}
-
-			q, err := types.NewQuantity(lotVal)
-			if err != nil {
-				fields[fieldIdx].Error = "Invalid shares amount"
-				hasErrors = true
-				continue
-			}
-			if q.IsNegative() {
-				fields[fieldIdx].Error = "Shares must be positive"
-				hasErrors = true
-				continue
-			}
-			if q.IsZero() {
-				continue
-			}
-
-			// Check lot has enough shares
-			lot := a.sell.lots[i]
-			if lot.Shares.Cmp(q) < 0 {
-				fields[fieldIdx].Error = fmt.Sprintf("Only %s shares available", lot.Shares.String())
-				hasErrors = true
-				continue
-			}
-
-			totalAllocated = totalAllocated.Add(q)
-			lotAllocations = append(lotAllocations, investment.SellLotAllocation{
-				LotID:  lot.ID,
-				Shares: q,
-			})
-		}
-
-		// Validate total allocation matches sell shares (only if no other errors)
-		if !hasErrors && !shares.IsZero() && totalAllocated.Cmp(shares) != 0 {
-			fields[2].Error = fmt.Sprintf("Lot allocations total %s, need %s", totalAllocated.String(), shares.String())
-			hasErrors = true
-		}
-	}
-
 	// Total (index 3+numLots)
 	totalIdx := 3 + numLots
 	totalAmount, err := parseOptionalMoneyInput(fields[totalIdx].Value)
@@ -355,24 +299,20 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// Lot-tracked NEW sell with no per-lot fields shown: auto-allocate FIFO
-	// across the security's lots that were open on the date, oldest first. The dialog only renders
-	// per-lot allocation fields when editing an existing sell; for a new sell
-	// we default to FIFO (matching the lot-backfill default) so the sale isn't
-	// blocked with "lot allocations required".
-	if !hasErrors && numLots == 0 && a.services.InvestmentValuation != nil &&
-		a.investmentRegister.data != nil && a.investmentRegister.data.account != nil &&
-		a.investmentRegister.data.account.TrackLots {
-		openLots, lerr := a.services.InvestmentValuation.ListOpenLotsOn(a.investmentRegister.data.account.ID, securityID, date)
-		if lerr != nil {
-			fields[2].Error = "Could not load lots for allocation"
-			hasErrors = true
-		} else if allocs, aerr := fifoAllocate(openLots, shares); aerr != nil {
-			fields[2].Error = aerr.Error()
-			hasErrors = true
-		} else {
-			lotAllocations = allocs
-		}
+	// The lot fields, or FIFO from the lots open on the date
+	// (readLotAllocation).
+	lotAllocations, lotsOK := a.readLotAllocation(lotFormInput{
+		lotFields:     fields[3 : 3+numLots],
+		lots:          a.sell.lots,
+		lotsRead:      a.sell.data.lotsRead,
+		securityField: fields[1],
+		sharesField:   fields[2],
+		securityID:    securityID,
+		date:          date,
+		shares:        shares,
+	}, !hasErrors)
+	if !lotsOK {
+		hasErrors = true
 	}
 
 	if hasErrors {
@@ -457,7 +397,7 @@ func fifoAllocate(openLots []*investment.Lot, shares types.Quantity) ([]investme
 		remaining = remaining.Sub(take)
 	}
 	if remaining.IsPositive() {
-		return nil, fmt.Errorf("only %s shares available to sell", shares.Sub(remaining).String())
+		return nil, fmt.Errorf("only %s shares available in the open lots", shares.Sub(remaining).String())
 	}
 	return allocations, nil
 }

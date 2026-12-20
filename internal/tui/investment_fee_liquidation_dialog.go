@@ -73,21 +73,21 @@ func buildFeeLiquidationDialog(securityOptions []string, editTxn *investment.Tra
 		if amt.IsNegative() {
 			amt = amt.Neg()
 		}
-		totalVal = fmt.Sprintf("%.2f", amt.Float64())
+		totalVal = moneyFieldValue(amt)
 	}
 	d.AddNumericField("Total", totalVal, "5.00", 12)
 
 	// Price Per Share (index 4)
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = fmt.Sprintf("%.2f", editTxn.PricePerShare.Money.Float64())
+		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "40.65", 12)
 
 	// Commission (index 5)
 	commVal := ""
 	if editTxn != nil && editTxn.Commission.Valid && !editTxn.Commission.Money.IsZero() {
-		commVal = fmt.Sprintf("%.2f", editTxn.Commission.Money.Float64())
+		commVal = moneyFieldValue(editTxn.Commission.Money)
 	}
 	d.AddNumericField("Commission", commVal, "0.00", 12)
 
@@ -109,8 +109,9 @@ func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 	return func() tea.Msg {
 		data := &feeLiquidationDialogData{}
 		if svc.Security != nil {
-			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			// Hidden securities too: the form keeps the hidden security of a
+			// row in edit (securityOptionsKeeping).
+			securities, err := svc.Security.List(security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -134,7 +135,7 @@ func (s *feeLiquidationSurface) IsVisible() bool { return s != nil && s.dlg.IsVi
 // buySurface.applyData for what the seed supplies in each mode.
 func (s *feeLiquidationSurface) applyData(data *feeLiquidationDialogData, seed investmentDialogSeed) {
 	s.data = data
-	secOptions, secIDs := buildSecurityOptions(data.securities)
+	secOptions, secIDs := securityOptionsKeeping(data.securities, seed.editTxn)
 	s.securityIDs = secIDs
 	s.dlg = buildFeeLiquidationDialog(secOptions, seed.editTxn, secIDs)
 	if seed.editTxn == nil {

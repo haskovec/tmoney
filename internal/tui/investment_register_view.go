@@ -520,20 +520,35 @@ func lockedRowRefusal(verb string, txn *investment.Transaction) (string, bool) {
 // account, so only the sending leg can be edited here. The service refuses the
 // other rows too (UpdateTransferShares); checking first keeps the user from
 // filling in a dialog that would be rejected.
+//
+// The other account of the transfer must be open too: the service refuses an
+// edit of a transfer with a leg in a closed account. The destination picker
+// lists only open accounts, so the edit dialog of a transfer to a closed
+// account opened on another account, and its save could only fail (HIGH-42).
 func (s *investmentRegisterViewState) shareTransferEditRefusal(d investmentRegisterDeps, txn *investment.Transaction) (string, bool) {
-	if txn.Type != investment.TransactionTypeTransferShares || txn.IsShareTransferSource() {
+	if txn.Type != investment.TransactionTypeTransferShares {
 		return "", false
 	}
-	if !txn.IsShareTransferDestination() {
+	if !txn.IsShareTransferSource() && !txn.IsShareTransferDestination() {
 		return "This share transfer has no cost basis, so its direction is unknown. It cannot be edited.", true
 	}
-	source := "its source account"
+	other := "its other account"
+	var otherAcct *account.Account
 	if accounts := d.accounts(); txn.TransferAccountID.Valid && accounts != nil {
 		if acct, err := accounts.GetByID(txn.TransferAccountID.ID); err == nil {
-			source = acct.Name
+			other, otherAcct = acct.Name, acct
 		}
 	}
-	return fmt.Sprintf("Edit this share transfer from %s.", source), true
+	if otherAcct != nil && otherAcct.IsClosed() {
+		return fmt.Sprintf("The other account of this share transfer, %s, is closed. Reopen it to edit the transfer.", other), true
+	}
+	if txn.IsShareTransferSource() {
+		return "", false
+	}
+	if otherAcct == nil {
+		other = "its source account"
+	}
+	return fmt.Sprintf("Edit this share transfer from %s.", other), true
 }
 
 // investmentRegisterShortcuts returns the shortcut section for the investment register help overlay.
