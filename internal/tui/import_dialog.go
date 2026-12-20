@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -77,10 +78,12 @@ type importNeedsSourceMsg struct {
 
 // importCompletedMsg is sent when the import has been executed.
 type importCompletedMsg struct {
-	created int
-	updated int
-	skipped int
-	errors  []string
+	created   int
+	updated   int
+	unchanged int
+	skipped   int
+	failed    int
+	errors    []string
 }
 
 // buildImportOptionsDialog creates the first-step dialog asking for file
@@ -487,14 +490,19 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 		if err != nil {
 			return errMsg{err: err}
 		}
-		if err := importSvc.Execute(state.preview, state.accountID); err != nil {
+		// A row that fails does not stop the next rows, so failed rows still
+		// report the rows that went in, and the views reload to show them.
+		err = importSvc.Execute(state.preview, state.accountID)
+		if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](err); err != nil && !rowsFailed {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}
 		return importCompletedMsg{
-			created: state.preview.Created,
-			updated: state.preview.Updated,
-			skipped: state.preview.Skipped,
-			errors:  state.preview.Errors,
+			created:   state.preview.Created,
+			updated:   state.preview.Updated,
+			unchanged: state.preview.Unchanged,
+			skipped:   state.preview.Skipped,
+			failed:    state.preview.Failed,
+			errors:    state.preview.Errors,
 		}
 	}
 }
@@ -504,10 +512,14 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 // having to navigate away and back. Row-level failures are collected into
 // a.err; the rows that did import still count.
 func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
-	a.statusbar.AddNotification(
-		fmt.Sprintf("Imported: %d created, %d updated, %d skipped", msg.created, msg.updated, msg.skipped),
-		widget.NotificationInfo,
-	)
+	summary := fmt.Sprintf("Imported: %d created, %d updated, %d unchanged, %d skipped",
+		msg.created, msg.updated, msg.unchanged, msg.skipped)
+	level := widget.NotificationInfo
+	if msg.failed > 0 {
+		summary += fmt.Sprintf(", %d failed", msg.failed)
+		level = widget.NotificationAlert
+	}
+	a.statusbar.AddNotification(summary, level)
 	if len(msg.errors) > 0 {
 		a.err = fmt.Errorf("import completed with %d errors:\n%s",
 			len(msg.errors), strings.Join(msg.errors, "\n"))

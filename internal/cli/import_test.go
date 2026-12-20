@@ -12,10 +12,12 @@ import (
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/cli/clitest"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -190,7 +192,7 @@ func TestImport_CSVConfirm(t *testing.T) {
 	if !strings.Contains(output, "IMPORT COMPLETE") {
 		t.Error("output should contain IMPORT COMPLETE header")
 	}
-	if !strings.Contains(output, "Created:  2") {
+	if !strings.Contains(output, "Created:   2") {
 		t.Errorf("output should show 2 created transactions, got: %s", output)
 	}
 
@@ -598,7 +600,7 @@ func TestExportImport_SplitRoundTrip(t *testing.T) {
 	}, stdout, stderr); err != nil {
 		t.Fatalf("import: %v\n%s", err, stderr)
 	}
-	if !strings.Contains(stdout.String(), "Created:  3") {
+	if !strings.Contains(stdout.String(), "Created:   3") {
 		t.Fatalf("import output should show 3 created transactions:\n%s\nstderr:%s", stdout, stderr)
 	}
 
@@ -695,5 +697,107 @@ func TestImport_Windows1252Files(t *testing.T) {
 				t.Errorf("memo = %q, want %q", got, "€5 “tip”")
 			}
 		})
+	}
+}
+
+// TestImport_UpdateDuplicatesAndFailedRows: --confirm with --update-duplicates
+// clears the matched leg of a transfer on its own, leaves a matched reconciled
+// row as it is, and refuses a split row whose line names a category that is
+// not on file, and a split row with a transfer line. The summary counts each row once, and the command fails when a
+// row is not imported (HIGH-33). Before, the leg and the reconciled row each
+// failed the update with an error, the reconciled row also counted as
+// updated, the split rows went in with a line dropped (here the validation
+// of their splits refused them with no word of the cause), and the command
+// exited 0.
+func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
+	dbPath, checking, savings := clitest.SetupTransferAccounts(t)
+	database, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := app.NewServices(database)
+	if err := svc.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Category.Create(category.NewCategory("Dining", category.TypeExpense)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.Transfer.Create(transfer.Spec{
+		FromAccountID: checking.ID, ToAccountID: savings.ID, Date: types.NewDate(2024, time.March, 1), Amount: types.MustNewMoney("300.00"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reconciled := transaction.NewTransaction(checking.ID, types.NewDate(2024, time.March, 2), types.MustNewMoney("-20.00"))
+	reconciled.SetStatus(transaction.StatusReconciled)
+	if err := svc.Transaction.Create(reconciled); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	qifPath := filepath.Join(t.TempDir(), "bank.qif")
+	qif := "!Type:Bank\n" +
+		"D03/01/2024\nT-300.00\n^\n" + // the transfer leg in Checking
+		"D03/02/2024\nT-20.00\n^\n" + // the reconciled row
+		"D03/03/2024\nT-30.00\nPNorthwind Market\nSDining\n$-10.00\nSMissing\n$-20.00\n^\n" +
+		"D03/04/2024\nT-5.00\nPFourth Coffee\n^\n" +
+		"D03/05/2024\nT-40.00\nSDining\n$-10.00\nS[Savings]\n$-30.00\n^\n" // a transfer line
+	if err := writeImportTestFile(qifPath, qif); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	err = ExecuteWith([]string{
+		"import", qifPath, "--file", dbPath, "--account", "Checking", "--update-duplicates", "--confirm",
+	}, stdout, stderr)
+	if err == nil || !strings.Contains(err.Error(), "2 of 5 rows were not imported") {
+		t.Fatalf("import --confirm error = %v, want 2 of 5 rows not imported", err)
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"Created:   1 new transactions",
+		"Updated:   1 existing transactions",
+		"Unchanged: 1 matched transactions",
+		"Skipped:   0 duplicates",
+		"Failed:    2 transactions (not imported)",
+		`row 8: failed to build transaction: the category "Missing" of a split line is not on file`, // the line of the row in the file
+		`row 20: failed to build transaction: a split line is a transfer to "Savings"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+
+	reopened, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	txns := transaction.NewRepository(reopened)
+	status := func(id types.ID) transaction.Status {
+		t.Helper()
+		txn, err := txns.GetByID(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return txn.Status
+	}
+	if got := status(res.From.RowID); got != transaction.StatusCleared {
+		t.Errorf("Checking leg = %s, want cleared", got)
+	}
+	if got := status(res.To.RowID); got != transaction.StatusUncleared {
+		t.Errorf("Savings leg = %s, want uncleared: each side clears on its own", got)
+	}
+	if got := status(reconciled.ID); got != transaction.StatusReconciled {
+		t.Errorf("reconciled row = %s, want reconciled", got)
+	}
+	rows, err := txns.ListByAccount(checking.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Errorf("Checking has %d rows, want the leg, the reconciled row and the new plain row", len(rows))
 	}
 }

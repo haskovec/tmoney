@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -167,15 +168,21 @@ func runImport(opts *importOptions, w io.Writer) error {
 		return nil
 	}
 
-	// Execute the import
-	if err := importSvc.Execute(result, account.ID); err != nil {
-		return fmt.Errorf("import execution failed: %w", err)
+	// Execute the import. A row that fails does not stop the next rows, so
+	// when rows fail the summary still prints what was written, and the
+	// command then fails with the number of rows that were not imported.
+	execErr := importSvc.Execute(result, account.ID)
+	if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](execErr); execErr != nil && !rowsFailed {
+		return fmt.Errorf("import execution failed: %w", execErr)
 	}
 
 	// Print execution summary
 	printImportResult(w, opts.importFile, opts.account, result)
 
 	cmdutil.AutoBackupAfterModification(database)
+	if execErr != nil {
+		return fmt.Errorf("import incomplete: %w", execErr)
+	}
 	return nil
 }
 
@@ -215,9 +222,13 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 func printImportResult(w io.Writer, importFile, accountName string, result *imexport.ImportResult) {
 	fmt.Fprintf(w, "IMPORT COMPLETE: %s → %s\n", filepath.Base(importFile), accountName)
 	fmt.Fprintln(w, strings.Repeat("=", 45))
-	fmt.Fprintf(w, "Created:  %d new transactions\n", result.Created)
-	fmt.Fprintf(w, "Updated:  %d existing transactions\n", result.Updated)
-	fmt.Fprintf(w, "Skipped:  %d duplicates\n", result.Skipped)
+	fmt.Fprintf(w, "Created:   %d new transactions\n", result.Created)
+	fmt.Fprintf(w, "Updated:   %d existing transactions\n", result.Updated)
+	fmt.Fprintf(w, "Unchanged: %d matched transactions (no change needed)\n", result.Unchanged)
+	fmt.Fprintf(w, "Skipped:   %d duplicates\n", result.Skipped)
+	if result.Failed > 0 {
+		fmt.Fprintf(w, "Failed:    %d transactions (not imported)\n", result.Failed)
+	}
 
 	if len(result.Errors) > 0 {
 		fmt.Fprintf(w, "\nErrors:\n")

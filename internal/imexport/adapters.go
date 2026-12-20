@@ -158,6 +158,6 @@ func createRow(svc *transaction.Service, txn *transaction.Transaction, splits []
 	return svc.Create(txn)
 }
 
-func (c *serviceTransactionCreator) UpdateTransaction(txn *transaction.Transaction) error {
-	return c.transactions.Update(txn)
+func (c *serviceTransactionCreator) MarkMatched(id types.ID, bankReferenceID string) (bool, error) {
+	return c.transactions.MarkImportMatch(id, bankReferenceID)
 }

@@ -37,12 +37,21 @@ type ImportRow struct {
 	NewPayee bool
 }
 
-// ImportResult holds the summary of an import operation.
+// ImportResult holds the summary of an import operation. Execute sets the
+// counts: each row of Rows counts once, in Created, Updated, Unchanged, Skipped
+// or Failed.
 type ImportResult struct {
-	Rows     []ImportRow
-	Created  int
-	Updated  int
-	Skipped  int
+	Rows    []ImportRow
+	Created int
+	// Updated counts the matched rows that Execute changed (see
+	// TransactionCreator.MarkMatched).
+	Updated int
+	// Unchanged counts the matched rows that needed no change: already
+	// cleared with a bank reference ID, reconciled or void.
+	Unchanged int
+	Skipped   int
+	// Failed counts the rows that Execute could not write. Errors names each.
+	Failed   int
 	Errors   []string
 	DateFrom types.Date
 	DateTo   types.Date
@@ -178,7 +187,59 @@ type TransactionCreator interface {
 	// which it finds or creates, in the database transaction of the row: a
 	// row that is refused leaves no new payee.
 	CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error
-	UpdateTransaction(txn *transaction.Transaction) error
+	// MarkMatched marks the row on file that an imported row matched, as it
+	// is now in the database: an uncleared row becomes cleared, and a row
+	// with no bank reference ID gets bankReferenceID. It writes nothing else,
+	// and leaves a void or a reconciled row as it is. It returns true when it
+	// changed the row (see transaction.Service.MarkImportMatch).
+	MarkMatched(id types.ID, bankReferenceID string) (changed bool, err error)
+}
+
+// RowsFailedError is the error of an Execute that could not write each row
+// that it was to write. Each row is written in a database transaction of its
+// own, so the rows that it wrote stay written, and the result counts them;
+// ImportResult.Errors names each row that failed.
+type RowsFailedError struct {
+	// Failed is the number of rows that were not written.
+	Failed int
+	// Total is the number of rows that Execute was to write: each row that
+	// it did not skip.
+	Total int
+}
+
+// Error implements the error interface.
+func (e *RowsFailedError) Error() string {
+	return fmt.Sprintf("%d of %d rows were not imported", e.Failed, e.Total)
+}
+
+// MissingSplitCategoryError refuses a split row whose line names a category
+// that is not on file. Execute does not drop the line: the other lines would
+// not add up to the row's amount, and with no line left the row would go in as
+// a plain row with no category.
+type MissingSplitCategoryError struct {
+	Category string
+}
+
+// Error implements the error interface.
+func (e *MissingSplitCategoryError) Error() string {
+	if e.Category == "" {
+		return "a split line has no category"
+	}
+	return fmt.Sprintf("the category %q of a split line is not on file; create it, then import the row again", e.Category)
+}
+
+// TransferSplitLineError refuses a split row with a transfer line (a line
+// with a TransferAccount). The import does not write a transfer line, so it
+// does not write the row: without the line, the other lines would not add up
+// to the row's amount, and with no line left the row would go in as a plain
+// row with no category.
+type TransferSplitLineError struct {
+	Account string
+}
+
+// Error implements the error interface.
+func (e *TransferSplitLineError) Error() string {
+	return fmt.Sprintf("a split line is a transfer to %q, and the import cannot write a transfer line; enter the row by hand", e.Account)
 }
 
 // ImportService orchestrates the import workflow: parse, match, categorize, and apply.
@@ -314,12 +375,25 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 	return result, nil
 }
 
-// Execute applies the import actions to the database.
-// It processes all non-skipped rows: creates new transactions and updates matched ones.
+// Execute applies the import actions to the database: it creates the new and
+// the review rows, and marks the matched rows (see TransactionCreator). Each
+// row is written in a database transaction of its own, and a row that fails
+// does not stop the next rows. Each row counts once in the result: Created,
+// Updated, Unchanged, Skipped or Failed. When a row fails, Execute returns a
+// *RowsFailedError, and Errors names the row; the rows that it wrote stay
+// written.
 func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error {
 	result.Created = 0
 	result.Updated = 0
+	result.Unchanged = 0
 	result.Skipped = 0
+	result.Failed = 0
+
+	fail := func(row *ImportRow, format string, args ...any) {
+		result.Failed++
+		result.Errors = append(result.Errors,
+			fmt.Sprintf("row %d: ", row.Record.SourceLine)+fmt.Sprintf(format, args...))
+	}
 
 	for i := range result.Rows {
 		row := &result.Rows[i]
@@ -327,13 +401,11 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 		switch row.Action {
 		case ImportActionSkip:
 			result.Skipped++
-			continue
 
 		case ImportActionNew, ImportActionReview:
 			txn, splits, err := s.buildTransaction(row, accountID)
 			if err != nil {
-				result.Errors = append(result.Errors,
-					fmt.Sprintf("row %d: failed to build transaction: %v", row.Record.SourceLine, err))
+				fail(row, "failed to build transaction: %v", err)
 				continue
 			}
 
@@ -346,45 +418,35 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 				if len(splits) > 0 {
 					kind = "split transaction"
 				}
-				result.Errors = append(result.Errors,
-					fmt.Sprintf("row %d: failed to create %s: %v", row.Record.SourceLine, kind, err))
+				fail(row, "failed to create %s: %v", kind, err)
 				continue
 			}
 			result.Created++
 
 		case ImportActionMatch:
 			if row.Match.MatchedTransaction == nil {
-				result.Errors = append(result.Errors,
-					fmt.Sprintf("row %d: match action but no matched transaction", row.Record.SourceLine))
+				fail(row, "match action but no matched transaction")
 				continue
 			}
-
-			txn := row.Match.MatchedTransaction
-			updated := false
-
-			// Update status to cleared if currently uncleared
-			if txn.Status == transaction.StatusUncleared {
-				txn.SetStatus(transaction.StatusCleared)
-				updated = true
+			changed, err := s.transactionCreator.MarkMatched(row.Match.MatchedTransaction.ID, row.Record.BankReferenceID)
+			if err != nil {
+				fail(row, "failed to update matched transaction: %v", err)
+				continue
+			}
+			if changed {
+				result.Updated++
+			} else {
+				result.Unchanged++
 			}
 
-			// Add bank reference ID if available
-			if row.Record.BankReferenceID != "" && !txn.HasBankReferenceID() {
-				txn.SetBankReferenceID(row.Record.BankReferenceID)
-				updated = true
-			}
-
-			if updated {
-				if err := s.transactionCreator.UpdateTransaction(txn); err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("row %d: failed to update matched transaction: %v", row.Record.SourceLine, err))
-					continue
-				}
-			}
-			result.Updated++
+		default:
+			fail(row, "unknown import action %q", row.Action)
 		}
 	}
 
+	if result.Failed > 0 {
+		return &RowsFailedError{Failed: result.Failed, Total: len(result.Rows) - result.Skipped}
+	}
 	return nil
 }
 
@@ -480,32 +542,40 @@ func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*t
 		txn.SetStatus(status)
 	}
 
-	// Build splits if applicable
-	var splits []*transaction.Split
-	if row.Record.IsSplit() && s.categoryResolver != nil {
-		for _, importSplit := range row.Record.Splits {
-			catID, err := s.categoryResolver.ResolveCategoryByName(importSplit.Category)
-			if err != nil {
-				// A failed read is not a missing category: the row would be
-				// written without the split, or without its category.
-				return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)
-			}
-			if catID.IsNil() {
-				continue // Skip splits with unresolvable categories
-			}
-
-			split := transaction.NewSplit(txn.ID, catID, importSplit.Amount)
-			if importSplit.Memo != "" {
-				split.SetMemo(importSplit.Memo)
-			}
-			splits = append(splits, split)
-		}
-
-		// If we have splits, clear the category on the parent transaction
-		if len(splits) > 0 {
-			txn.ClearCategory()
-		}
+	if !row.Record.IsSplit() {
+		return txn, nil, nil
 	}
+
+	// Each line of a split row needs its category. A line is never dropped:
+	// the other lines would not add up to the row's amount, and with no line
+	// left the row would go in as a plain row with no category. So a line
+	// whose category is not on file refuses the row, and so does a transfer
+	// line, which the import does not write.
+	if s.categoryResolver == nil {
+		return nil, nil, fmt.Errorf("no category resolver for the split lines")
+	}
+	splits := make([]*transaction.Split, 0, len(row.Record.Splits))
+	for _, importSplit := range row.Record.Splits {
+		if importSplit.TransferAccount != "" {
+			return nil, nil, &TransferSplitLineError{Account: importSplit.TransferAccount}
+		}
+		catID, err := s.categoryResolver.ResolveCategoryByName(importSplit.Category)
+		if err != nil {
+			// A failed read is not a missing category.
+			return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)
+		}
+		if catID.IsNil() {
+			return nil, nil, &MissingSplitCategoryError{Category: importSplit.Category}
+		}
+
+		split := transaction.NewSplit(txn.ID, catID, importSplit.Amount)
+		if importSplit.Memo != "" {
+			split.SetMemo(importSplit.Memo)
+		}
+		splits = append(splits, split)
+	}
+	// The category is on the lines, not on the parent.
+	txn.ClearCategory()
 
 	return txn, splits, nil
 }

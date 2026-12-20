@@ -1859,7 +1859,7 @@ tmoney -f personal.tdb import data.txt --account "Checking" --format qif
 # Skip duplicates (matched rows are not imported)
 tmoney -f personal.tdb import file.qif --account "Checking" --confirm --skip-duplicates
 
-# Update duplicates (matched rows update existing transactions: cleared status, FITID, etc.)
+# Update duplicates (a matched uncleared row becomes cleared, and a matched row with no FITID gets the file's)
 tmoney -f personal.tdb import file.ofx --account "Checking" --confirm --update-duplicates
 
 # Multi-account CSV (e.g. Quicken Mac's "Register Transactions to CSV"):
@@ -1870,6 +1870,8 @@ tmoney -f personal.tdb import register.csv --account "BoA Checking" \
 ```
 
 The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee.
+
+`--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line is refused too, as the import does not write a transfer line: enter that row by hand. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary and then exits with an error.
 
 Supported formats: CSV, QIF (Quicken), and OFX/QFX (bank downloads). The same flow is also available in the TUI via File → Import Transactions… — when the file contains multiple source accounts, the TUI inserts a picker step between the options and confirm dialogs.
 
