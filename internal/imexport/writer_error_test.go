@@ -76,7 +76,11 @@ func randomExportRecords(rng *rand.Rand, n int) []ExportRecord {
 		}
 		if rng.IntN(4) == 0 {
 			for range 1 + rng.IntN(4) {
-				rec.Splits = append(rec.Splits, ExportSplit{Category: text(12), Amount: amount(), Memo: text(30)})
+				split := ExportSplit{Category: text(12), Amount: amount(), Memo: text(30)}
+				if rng.IntN(4) == 0 {
+					split.TransferAccount = "Brokerage " + text(4)
+				}
+				rec.Splits = append(rec.Splits, split)
 			}
 		}
 		records[i] = rec
@@ -86,20 +90,21 @@ func randomExportRecords(rng *rand.Rand, n int) []ExportRecord {
 
 // csvModelRows gives the rows that WriteCSV must write for records: the
 // header, then one row per record with no splits, or a parent row with no
-// category and one row per split.
+// category and one row per split, with the split's transfer account and S in
+// the Split column.
 func csvModelRows(records []ExportRecord) [][]string {
 	rows := [][]string{csvHeaders}
-	row := func(rec ExportRecord, category, amount, memo string) []string {
-		return []string{rec.Date, rec.Account, rec.Payee, category, amount, memo, rec.CheckNumber, rec.Status, rec.TransferAccount}
+	row := func(rec ExportRecord, category, amount, memo, transfer, split string) []string {
+		return []string{rec.Date, rec.Account, rec.Payee, category, amount, memo, rec.CheckNumber, rec.Status, transfer, split}
 	}
 	for _, rec := range records {
 		if len(rec.Splits) == 0 {
-			rows = append(rows, row(rec, rec.Category, rec.Amount, rec.Memo))
+			rows = append(rows, row(rec, rec.Category, rec.Amount, rec.Memo, rec.TransferAccount, ""))
 			continue
 		}
-		rows = append(rows, row(rec, "", rec.Amount, rec.Memo))
+		rows = append(rows, row(rec, "", rec.Amount, rec.Memo, rec.TransferAccount, ""))
 		for _, s := range rec.Splits {
-			rows = append(rows, row(rec, s.Category, s.Amount, s.Memo))
+			rows = append(rows, row(rec, s.Category, s.Amount, s.Memo, s.TransferAccount, "S"))
 		}
 	}
 	return rows

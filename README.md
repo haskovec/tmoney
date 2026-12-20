@@ -1887,6 +1887,8 @@ tmoney -f personal.tdb export checking_q1.csv --account "Checking" \
 tmoney -f personal.tdb export out.txt --format qif
 ```
 
+A CSV export has a `Split` column: `S` marks each row that is a line of a split transaction, and a line that is a transfer has its account in the `Transfer Account` column (QIF writes it as `S[Account]`). An import of the file folds the marked rows into the row before them, so a split comes back as one transaction. A CSV file with no `Split` column is folded by the shape of its rows.
+
 The export writes a new file beside the export file, and gives it the name only when all of the export is on disk. If the export fails (no transactions match the filters, or the disk is full), the command gives an error, and a file that was there before stays as it was. The export cannot write to the database file or to its WAL files.
 
 ### Link Transfers

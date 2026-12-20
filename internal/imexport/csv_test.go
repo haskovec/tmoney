@@ -497,7 +497,7 @@ func TestWriteCSV_BasicTransactions(t *testing.T) {
 		t.Fatalf("expected 3 lines, got %d", len(lines))
 	}
 
-	expectedHeader := "Date,Account,Payee,Category,Amount,Memo,Check Number,Status,Transfer Account"
+	expectedHeader := "Date,Account,Payee,Category,Amount,Memo,Check Number,Status,Transfer Account,Split"
 	if lines[0] != expectedHeader {
 		t.Errorf("header = %q, want %q", lines[0], expectedHeader)
 	}

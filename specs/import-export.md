@@ -225,7 +225,8 @@ tmoney --export checking_jan.csv --account "Checking" --from 2024-01-01 --to 202
 | `Memo` | Transaction memo | `Weekly groceries` |
 | `Check Number` | Check number if applicable | `1234` |
 | `Status` | Transaction status | `C` |
-| `Transfer Account` | Counterpart account for transfers | `Savings` |
+| `Transfer Account` | Counterpart account for transfers (on a split line row: the line's own target account) | `Savings` |
+| `Split` | `S` on each row that is a line of a split transaction; no value on other rows | `S` |
 
 ### Categorized Transfers
 
@@ -240,21 +241,37 @@ transfer.
 
 Split transactions are exported as multiple rows:
 - First row has the parent transaction fields with category blank
-- Subsequent rows have the split category, split amount, and split memo
+- Subsequent rows have the split category, split amount, split memo and the
+  split's own transfer account (a transfer line, such as a paycheck line to a
+  brokerage account, can have no category), and `S` in the `Split` column
 - Parent fields (date, payee, account) are repeated for each split row
 
-On import, a run of rows is folded back into one split transaction only when it
-has the exact shape the exporter writes: a parent row with a blank category,
-followed by **two or more** rows with the same date, account and payee that each
-carry a category, whose amounts sum to the parent's amount. A run that fails any
-of those checks is imported as separate transactions — two uncategorized ATM
-withdrawals on one day, or two same-payee purchases where the first lacks a
-category, must not be merged into one.
+On import, a file with a `Split` column folds each row marked `S` (in any case)
+into the last row before it that is not marked. Rows that are not marked are
+never folded, so the shape of a split alone does not make one. A split whose
+rows do not agree is not imported, and the import gives an error for it: a line
+with no parent row, a parent row that has a category or a transfer account, a
+line whose date, account or payee is not the parent's, a line with no category
+and no transfer account, lines whose amounts do not sum to the parent's amount,
+a row of the split with an error, or a `Split` value that is not `S`. Importing
+a parent without some of its lines, or lines without their parent, would count
+an amount twice or not at all.
 
-Known limits of this shape-based detection: a one-line split exports as two rows
-and imports as two transactions, and an uncategorized purchase followed by two
-categorized same-payee purchases that happen to sum to it is folded. Both are
-rare; a dedicated split marker column would remove the guesswork.
+A file with no `Split` column (from another program, or exported before the
+column was added) is folded by its shape: a parent row with a blank category,
+followed by rows with the same date, account and payee that each carry a
+category. The longest run of **two or more** of those rows, from the first,
+whose amounts sum to the parent's amount folds into it; the rows after that run
+are imported as separate transactions. When no such run exists, each row is
+imported as a separate transaction — two uncategorized ATM withdrawals on one
+day, or two same-payee purchases where the first lacks a category, must not be
+merged into one.
+
+Known limits of this shape-based detection: a one-line split imports as two
+transactions; an uncategorized purchase followed by two categorized same-payee
+purchases that happen to sum to it is folded; and a split exported before the
+`Split` column with a transfer line (written then with no category and no
+account) is not folded. Export the file again to get the `Split` column.
 
 ### Import CSV Parsing
 
@@ -318,7 +335,7 @@ ECleaning supplies
 
 | Code | Description |
 |------|-------------|
-| `S` | Split category |
+| `S` | Split category (or transfer line: `[Account Name]`) |
 | `$` | Split amount |
 | `E` | Split memo |
 

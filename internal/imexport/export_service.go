@@ -253,11 +253,23 @@ func (s *ExportService) buildExportRecord(
 	}
 
 	if len(splits) > 0 {
-		// Split transaction: leave Category empty on parent, add ExportSplits
+		// Split transaction: leave Category empty on parent, add ExportSplits.
+		// A transfer line names its target account; it may have no category.
 		for _, split := range splits {
-			catName, err := lookupName(s.resolveCategoryPath(split.CategoryID, categoryCache))
-			if err != nil {
-				return nil, fmt.Errorf("reading category %s of a split of transaction %s: %w", split.CategoryID, txn.ID, err)
+			catName := ""
+			if split.NullableCategoryID().Valid {
+				catName, err = lookupName(s.resolveCategoryPath(split.CategoryID, categoryCache))
+				if err != nil {
+					return nil, fmt.Errorf("reading category %s of a split of transaction %s: %w", split.CategoryID, txn.ID, err)
+				}
+			}
+
+			transferName := ""
+			if split.TransferAccountID.Valid {
+				transferName, err = lookupName(s.resolveAccountName(split.TransferAccountID.ID, accountNameCache))
+				if err != nil {
+					return nil, fmt.Errorf("reading transfer account %s of a split of transaction %s: %w", split.TransferAccountID.ID, txn.ID, err)
+				}
 			}
 
 			splitMemo := ""
@@ -266,9 +278,10 @@ func (s *ExportService) buildExportRecord(
 			}
 
 			record.Splits = append(record.Splits, ExportSplit{
-				Category: catName,
-				Amount:   fmt.Sprintf("%.2f", split.Amount.Float64()),
-				Memo:     splitMemo,
+				Category:        catName,
+				Amount:          fmt.Sprintf("%.2f", split.Amount.Float64()),
+				Memo:            splitMemo,
+				TransferAccount: transferName,
 			})
 		}
 	} else if txn.HasCategory() {
