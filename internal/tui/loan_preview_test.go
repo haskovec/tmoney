@@ -128,6 +128,7 @@ func newLoanPreviewEnv(t *testing.T, owed, apr, pi string, nextDate types.Date) 
 
 	app := &App{
 		currentView: ViewScheduled,
+		db:          database,
 		width:       120,
 		height:      30,
 		keys:        defaultKeyMap(),
