@@ -15,15 +15,17 @@ import (
 	"github.com/haskovec/tmoney/internal/undo"
 )
 
-// TestRestoreWithAFailedReopen: Restore replaced the file, but the reopen of
-// the handle failed (a share that dropped for a moment). The file is restored
-// all the same, so the session must drop what it derived from the old file:
-// the undo history above all, whose commands would write the old rows into
-// the restored data once the handle opens again.
+// TestRestoreWithAFailedReopen: Restore replaced the file, but the open of
+// the restored file on a new handle failed (a share that dropped for a
+// moment). The file is restored all the same, so the session must drop what
+// it derived from the old file: the undo history above all, whose commands
+// would write the old rows into the restored data. The input works again, and
+// File > Open of the file opens it.
 func TestRestoreWithAFailedReopen(t *testing.T) {
 	database, path := dbtest.NewFile(t, "fictional-restore.tdb")
 	t.Cleanup(func() { _ = database.Close() })
 	a := NewApp(database, &config.Config{})
+	closeAll(t, a)
 
 	acct := account.NewAccount("Alpha Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
 	if err := a.services.Account.Create(acct); err != nil {
@@ -57,14 +59,18 @@ func TestRestoreWithAFailedReopen(t *testing.T) {
 		}
 		return safety, err
 	})
-	confirmed, ok := msg.(restoreConfirmedMsg)
-	if !ok {
+	if _, ok := msg.(restoreConfirmedMsg); !ok {
 		t.Fatalf("restoreFile() = %#v, want restoreConfirmedMsg: the file was restored", msg)
 	}
-	if confirmed.reopenErr == nil {
-		t.Skip("the reopen of a file with mode 000 succeeded (running as root?)")
+	a.restoring = database // as a Yes on the restore of the open file does
+	_, reopen := a.Update(msg)
+	if reopen == nil {
+		t.Fatal("the restore of the open file did not open it again")
 	}
-	a.Update(msg)
+	runCmds(t, a, reopen, 2, true)
+	if a.db != database {
+		t.Skip("the open of a file with mode 000 succeeded (running as root?)")
+	}
 
 	if n := a.undoManager.UndoLen(); n != 0 {
 		t.Errorf("the undo history of the old file has %d commands after the restore, want 0", n)
@@ -74,6 +80,22 @@ func TestRestoreWithAFailedReopen(t *testing.T) {
 	}
 	if a.err == nil || !strings.Contains(a.err.Error(), "restored from backup") {
 		t.Errorf("a.err = %v, want a message that the restore was made but the reopen failed", a.err)
+	}
+	if a.restoring != nil {
+		t.Error("the input still waits for a restore that is over")
+	}
+
+	// The share is back: File > Open of the file opens it on a new handle.
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.err = nil
+	switchTo(t, a, path)
+	if a.db == database {
+		t.Fatal("File > Open of the restored file kept the closed handle")
+	}
+	if got, err := a.services.Account.GetByID(acct.ID); err != nil || got.Name != "Alpha Fictional" {
+		t.Errorf("after File > Open, the account is %+v (%v), want the restored name %q", got, err, "Alpha Fictional")
 	}
 }
 
@@ -104,9 +126,9 @@ func TestRestoreFailureNamesTheSafetyBackup(t *testing.T) {
 	msg := restoreFile(database, "fictional-source", func(dbPath, backupPath string) (string, error) {
 		return filepath.Join(filepath.Dir(dbPath), safety), errors.New("fictional refusal")
 	})
-	failed, ok := msg.(errMsg)
+	failed, ok := msg.(restoreFailedMsg)
 	if !ok {
-		t.Fatalf("restoreFile() = %#v, want errMsg", msg)
+		t.Fatalf("restoreFile() = %#v, want restoreFailedMsg", msg)
 	}
 	if !strings.Contains(failed.err.Error(), safety) {
 		t.Errorf("error = %q, want it to name the safety backup %s", failed.err, safety)

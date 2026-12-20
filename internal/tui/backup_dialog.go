@@ -17,16 +17,24 @@ type backupCreatedMsg struct {
 	path string
 }
 
-// restoreConfirmedMsg is sent when a restore is complete. The database handle
-// is unchanged (see db.DB.WithFileClosed); only its contents are new.
+// restoreConfirmedMsg is sent when a restore replaced a file. The handle of
+// the file is closed for good (see db.DB.ReplaceFile): the work that started
+// on it belongs to the rows before, and it cannot reach the restored rows. A
+// new handle opens the file again (see afterRestore).
 type restoreConfirmedMsg struct {
 	// db is the handle whose file was restored. File > Open can switch to
 	// another file while the restore runs.
 	db               *db.DB
 	safetyBackupPath string
-	// reopenErr is set when the restore replaced the file but the handle did
-	// not reopen on it.
-	reopenErr error
+}
+
+// restoreFailedMsg is sent when a restore did not replace its file. The
+// handle reopened on the file as it was, and err says why. Update shows err
+// as the failure of a write of that file (writeFailure), and ends the wait
+// of the input (App.restoring).
+type restoreFailedMsg struct {
+	db  *db.DB
+	err error
 }
 
 // buildRestoreBackupDialog creates a dialog for selecting a backup to restore from.
@@ -181,59 +189,46 @@ func (a *App) submitBackupDialog() (tea.Model, tea.Cmd) {
 	a.showConfirmDialog("Confirm Restore", msg, func() tea.Msg {
 		return restoreFile(database, backupPath, backup.Restore)
 	})
+	a.confirm.restores = database
 
 	return a, nil
 }
 
 // restoreFile runs restore (backup.Restore) on the file of database, with the
-// file closed and the same handle reopened after (see db.DB.WithFileClosed),
-// and reports the outcome to Update.
+// file closed (see db.DB.ReplaceFile), and reports the outcome to Update.
 //
-// A failed restore leaves the old data, and the reopened handle shows it. But
-// when restore succeeded and only the reopen failed, the file is the restored
-// one all the same: the message is restoreConfirmedMsg, so the session drops
-// what it derived from the old file (see afterRestore). A later heal or file
-// operation reopens the handle on the restored data.
+// A restore that replaced the file leaves its handle closed for good, so no
+// write that waited for the restore, or that was in flight when it started,
+// writes the rows before into the restored ones: the message is
+// restoreConfirmedMsg, and the App opens the file again on a new handle (see
+// afterRestore). A failed restore leaves the old data, the handle reopens and
+// shows it, and the message is restoreFailedMsg.
 func restoreFile(database *db.DB, backupPath string, restore func(dbPath, backupPath string) (string, error)) tea.Msg {
 	var safetyPath string
-	restored := false
-	err := database.WithFileClosed(func(path string) error {
+	err := database.ReplaceFile(func(path string) error {
 		var err error
 		safetyPath, err = restore(path, backupPath)
-		restored = err == nil
 		return err
 	})
-	if errors.Is(err, db.ErrClosedForGood) {
-		return errMsg{err: didNotStart("restore", database.Path(), "Nothing changed."), wrote: fileOf{db: database}}
+	switch {
+	case errors.Is(err, db.ErrClosedForGood):
+		err = didNotStart("restore", database.Path(), "Nothing changed.")
+	case err != nil && safetyPath != "": // Restore stopped after its safety backup
+		err = fmt.Errorf("failed to restore (a backup of the current state is %s): %w", backupFilename(safetyPath), err)
+	case err != nil:
+		err = fmt.Errorf("failed to restore: %w", err)
+	default:
+		return restoreConfirmedMsg{db: database, safetyBackupPath: safetyPath}
 	}
-	if err != nil && !restored {
-		if safetyPath != "" { // Restore stopped after its safety backup
-			return errMsg{err: fmt.Errorf("failed to restore (a backup of the current state is %s): %w", backupFilename(safetyPath), err), wrote: fileOf{db: database}}
-		}
-		return errMsg{err: fmt.Errorf("failed to restore: %w", err), wrote: fileOf{db: database}}
-	}
-	return restoreConfirmedMsg{db: database, safetyBackupPath: safetyPath, reopenErr: err}
+	return restoreFailedMsg{db: database, err: err}
 }
 
-// reloadAfterRestore discards everything derived from the old file contents —
-// the dialogs, the selection, the cached view data (forgetFileContents) and
-// the undo history, whose commands describe rows that no longer exist — and
-// reloads from the restored data. The database handle and the services stay
-// as they are.
-func (a *App) reloadAfterRestore() (tea.Model, tea.Cmd) {
-	a.undoManager.Clear()
-	a.forgetFileContents(restoreClosedADialog)
-	return a, a.reloadOnDashboard()
-}
-
-// backupFilename extracts just the filename from a backup path for display.
-func backupFilename(path string) string {
-	return filepath.Base(path)
-}
-
-// afterRestore rebuilds the app over the restored database and reports where
-// the pre-restore safety copy went. When the handle did not reopen, the views
-// cannot load: it reports that error, and the views load at the next refresh.
+// afterRestore follows a restore that replaced a file, and reports where the
+// safety copy of the rows before went. When it is the open file, the App drops
+// what it derived from the rows before — the dialogs, the selection and the
+// view data (forgetFileContents), and the undo history, whose commands
+// describe rows that are gone — and opens the file again on a new handle (see
+// reopenRestored). Until that open lands, the input waits (see restoring).
 func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 	if msg.db != a.db {
 		// The restored file is not the open one any more: nothing here
@@ -245,19 +240,45 @@ func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 		)
 		return a, nil
 	}
-	model, cmd := a.reloadAfterRestore()
-	if msg.reopenErr != nil {
-		// The loads cannot run on a closed handle, so the due count would
-		// keep the old file's count until some later reload. The sidebar is
-		// empty since forgetFileContents.
-		a.applyScheduledDueCount(0)
-		a.err = fmt.Errorf("restored from backup (safety backup: %s), but the database did not open again: %w. Restart tmoney if it does not come back",
-			backupFilename(msg.safetyBackupPath), msg.reopenErr)
-		return model, nil
-	}
+	a.undoManager.Clear()
+	a.forgetFileContents(restoreClosedADialog)
 	a.statusbar.AddNotification(
 		fmt.Sprintf("Restored from backup (safety backup: %s)", backupFilename(msg.safetyBackupPath)),
 		widget.NotificationInfo,
 	)
-	return model, cmd
+	return a, a.reopenRestored(msg.safetyBackupPath)
+}
+
+// reopenRestored opens the restored file on a new handle, as File > Open
+// does. Its fileDialogSavedMsg switches the App to that handle
+// (switchDatabase), with new services and a new undo history; the closed
+// handle of the rows before becomes prevDB. A failed open leaves the App on
+// the closed handle, and the error says to open the file with File > Open.
+func (a *App) reopenRestored(safetyBackupPath string) tea.Cmd {
+	path := a.db.Path()
+	failed := func(err error) error {
+		return fmt.Errorf("restored from backup (safety backup: %s), but the database did not open again: %w. Open it with File > Open",
+			backupFilename(safetyBackupPath), err)
+	}
+	if !a.startFileOperation(path) {
+		a.endRestore()
+		a.err = failed(errors.New("another open of the file is still running"))
+		return nil
+	}
+	kept := append(a.keptHandles(), a.db)
+	return func() tea.Msg {
+		if !settleHandlesOf(path, kept) {
+			return fileOpFailedMsg{path: path, err: failed(busyError(path))}
+		}
+		database, err := db.Open(path)
+		if err != nil {
+			return fileOpFailedMsg{path: path, err: failed(err)}
+		}
+		return fileDialogSavedMsg{db: database, path: path}
+	}
+}
+
+// backupFilename extracts just the filename from a backup path for display.
+func backupFilename(path string) string {
+	return filepath.Base(path)
 }

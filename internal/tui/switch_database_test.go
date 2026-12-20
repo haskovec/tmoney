@@ -84,7 +84,7 @@ func (staleCommand) Description() string { return "stale" }
 // Re-pointing the services is not enough: the commands already on the undo
 // and redo stacks hold the OLD services, so Undo after a switch would write to
 // the database switchDatabase just retired. The history has to go, as it does
-// in reloadAfterRestore.
+// in afterRestore.
 func TestSwitchDatabase_ClearsUndoHistory(t *testing.T) {
 	first := dbtest.New(t)
 	second := dbtest.New(t)

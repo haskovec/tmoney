@@ -73,6 +73,11 @@ type App struct {
 	// filesInFlight are the paths of the File > New and Open commands that
 	// have not reported yet; see startFileOperation.
 	filesInFlight []string
+	// restoring is the handle of the open file while a restore of it runs,
+	// from the Yes until the file is open again on a new handle, or until the
+	// restore or that open fails. The input waits meanwhile (see
+	// refusedDuringRestore).
+	restoring *db.DB
 
 	// Current view state
 	currentView  View

@@ -18,8 +18,8 @@ const (
 // open file: the dialogs that act on them, the resume in flight, the sidebar
 // selection, the pending IDs, and the state of each view. It runs when those
 // rows are gone: switchDatabase calls it when another file opens, and
-// reloadAfterRestore when a restore replaced the rows of the open file. note
-// tells the user that a dialog closed.
+// afterRestore when a restore replaced the rows of the open file. note tells
+// the user that a dialog closed.
 //
 // The two had a list each, and the lists drifted: a restore left every dialog
 // open, so its Save wrote IDs and values of the rows before the restore into

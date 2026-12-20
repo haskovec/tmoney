@@ -349,8 +349,13 @@ func (a *App) submitOpenFile(path string) tea.Cmd {
 	}
 	current, kept := a.db, a.keptHandles()
 	return func() tea.Msg {
-		if current != nil && sameFile(path, current.Path()) {
+		// A handle closed for good (a restore replaced its file and the open
+		// after it failed) does not count as open: open the file again.
+		if current != nil && !current.ClosedForGood() && sameFile(path, current.Path()) {
 			return fileAlreadyOpenMsg{path: path, db: current}
+		}
+		if current != nil && current.ClosedForGood() {
+			kept = append(kept, current)
 		}
 		if !settleHandlesOf(path, kept) {
 			return fileOpFailedMsg{path: path, err: busyError(path)}
@@ -506,7 +511,10 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	// or a Save acts on the file it was opened for.
 	a.forgetFileContents(switchClosedADialog)
 
-	// Set new database and reinitialize ALL services
+	// Set new database and reinitialize ALL services. A restore of the file
+	// we leave no longer holds the input; when it is the open after a
+	// restore (reopenRestored), the restore is over.
+	a.endRestore()
 	a.db = newDB
 	svc, prepareErr := newTUIServices(newDB)
 	a.services = *svc

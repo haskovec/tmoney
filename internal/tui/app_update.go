@@ -36,6 +36,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if supersededLoad(msg) {
 		return a, nil
 	}
+	// A restore of the open file runs: no input may start a write of the
+	// rows before.
+	if a.refusedDuringRestore(msg) {
+		return a, nil
+	}
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -381,7 +386,22 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case fileOpFailedMsg:
 		a.endFileOperation(msg.path)
+		if a.restoring != nil && a.restoring == a.db && msg.path == a.db.Path() {
+			// The open after the restore failed (reopenRestored). The App
+			// stays on the closed handle of the rows before.
+			a.endRestore()
+			a.applyScheduledDueCount(0)
+		}
 		a.err = msg.err
+		return a, nil
+
+	case restoreFailedMsg:
+		if msg.db == a.restoring {
+			a.endRestore()
+		}
+		// A restore is a write of its file: its failure names that file
+		// when it is no longer open (writeFailure).
+		a.err = a.writeFailure(errMsg{err: msg.err, wrote: fileOf{db: msg.db}})
 		return a, nil
 
 	case backupCreatedMsg:

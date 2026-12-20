@@ -342,7 +342,6 @@ func TestGuard_AFileChangeForgetsEveryViewStateAndRowID(t *testing.T) {
 	idType := reflect.TypeFor[types.ID]()
 	appType := reflect.TypeFor[App]()
 	for f := range appType.Fields() {
-		f := f
 		if f.Type == idType || (f.Type.Kind() == reflect.Struct && strings.HasSuffix(f.Type.Name(), "ViewState")) {
 			mustForget = append(mustForget, f.Name)
 		}
