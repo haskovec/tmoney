@@ -16,10 +16,10 @@ const (
 
 // forgetFileContents drops everything the App holds that names rows of the
 // open file: the dialogs that act on them, the resume in flight, the sidebar
-// selection, the pending IDs, and the state of each view. It runs when those
-// rows are gone: switchDatabase calls it when another file opens, and
-// afterRestore when a restore replaced the rows of the open file. note tells
-// the user that a dialog closed.
+// selection, the pending IDs, the load numbers, and the state of each view.
+// It runs when those rows are gone: switchDatabase calls it when another file
+// opens, and afterRestore when a restore replaced the rows of the open file.
+// note tells the user that a dialog closed.
 //
 // The two had a list each, and the lists drifted: a restore left every dialog
 // open, so its Save wrote IDs and values of the rows before the restore into
@@ -42,6 +42,11 @@ func (a *App) forgetFileContents(note string) {
 	if a.sidebar != nil {
 		a.sidebar.Reset()
 	}
+	// No load gets 0, so a sidebar load of the rows before that is still in
+	// flight is dropped (see loadOf). After a restore the App stays on the
+	// old handle until the file opens again, so the file check does not drop
+	// it then.
+	a.sidebarLoads = 0
 	a.pendingRegisterSelectID = types.NilID
 	a.investmentEditTxnID = types.NilID
 	a.investmentNewTxnSecurityID = types.NilID

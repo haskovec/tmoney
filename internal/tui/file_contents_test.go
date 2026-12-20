@@ -373,16 +373,17 @@ func TestReconciliationAfterARestoreShowsNoSessionOfTheOldRows(t *testing.T) {
 }
 
 // TestGuard_AFileChangeForgetsEveryViewStateAndRowID: forgetFileContents gives
-// each view state on App, and each row ID on App, a new value. Reflection
-// finds those fields and go/ast reads the assignments of the helper, so a
-// view state or an ID that is added to App later fails here until the helper
-// forgets it too.
+// each view state on App, each row ID on App, and each load number on App
+// (sidebarLoads) a new value. Reflection finds those fields and go/ast reads
+// the assignments of the helper, so a view state, an ID or a load number that
+// is added to App later fails here until the helper forgets it too.
 func TestGuard_AFileChangeForgetsEveryViewStateAndRowID(t *testing.T) {
 	var mustForget []string
-	idType := reflect.TypeFor[types.ID]()
+	idType, seqType := reflect.TypeFor[types.ID](), reflect.TypeFor[loadSeq]()
 	appType := reflect.TypeFor[App]()
 	for f := range appType.Fields() {
-		if f.Type == idType || (f.Type.Kind() == reflect.Struct && strings.HasSuffix(f.Type.Name(), "ViewState")) {
+		if f.Type == idType || f.Type == seqType ||
+			(f.Type.Kind() == reflect.Struct && strings.HasSuffix(f.Type.Name(), "ViewState")) {
 			mustForget = append(mustForget, f.Name)
 		}
 	}

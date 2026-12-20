@@ -241,7 +241,14 @@ func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	a.undoManager.Clear()
+	// The due count of the rows before goes; the reload after the open
+	// counts the restored rows. It clears the notes, so it comes first.
+	a.applyScheduledDueCount(0)
 	a.forgetFileContents(restoreClosedADialog)
+	// The view on screen is empty now (a full-screen Reconciliation, say):
+	// show the Dashboard while the file opens again, and if that open fails.
+	a.switchView(ViewDashboard)
+	a.updateStatusBar()
 	a.statusbar.AddNotification(
 		fmt.Sprintf("Restored from backup (safety backup: %s)", backupFilename(msg.safetyBackupPath)),
 		widget.NotificationInfo,
@@ -268,11 +275,11 @@ func (a *App) reopenRestored(safetyBackupPath string) tea.Cmd {
 	kept := append(a.keptHandles(), a.db)
 	return func() tea.Msg {
 		if !settleHandlesOf(path, kept) {
-			return fileOpFailedMsg{path: path, err: failed(busyError(path))}
+			return fileOpFailedMsg{path: path, err: failed(busyError(path)), reopen: true}
 		}
 		database, err := db.Open(path)
 		if err != nil {
-			return fileOpFailedMsg{path: path, err: failed(err)}
+			return fileOpFailedMsg{path: path, err: failed(err), reopen: true}
 		}
 		return fileDialogSavedMsg{db: database, path: path}
 	}

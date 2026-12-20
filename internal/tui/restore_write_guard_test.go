@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -251,7 +252,7 @@ var errFictionalRefusal = errors.New("fictional refusal")
 
 // TestARestoreDropsTheLoadsInFlightOfItsViews: loads of views that the
 // restore does not reload (Reconciliation, Corporate Actions, Amortization,
-// the Prices list) read the rows before the restore, and their results come
+// the Prices list), and of the sidebar, read the rows before the restore, and their results come
 // back after it. They must change nothing: not while the restored file is
 // opening again (the App is still on the old handle, so the file check lets
 // them through, and only the emptied view drops them), and not after it is
@@ -274,6 +275,7 @@ func TestARestoreDropsTheLoadsInFlightOfItsViews(t *testing.T) {
 		load  tea.Cmd
 		shown func() bool
 	}{
+		{"sidebar", a.loadSidebarData(), func() bool { return a.sidebar.SetCursorToAccount(acct.ID) }},
 		{"Reconciliation", a.loadReconciliationData(session, acct), func() bool { return a.reconciliation.data != nil }},
 		{"Corporate Actions", a.corporateActions.load(a.corporateActionDeps()), func() bool { return a.corporateActions.data != nil }},
 		{"Amortization", a.amortization.load(a.amortizationDeps(), acct.ID), func() bool { return a.amortization.data != nil }},
@@ -318,4 +320,75 @@ func TestARestoreDropsTheLoadsInFlightOfItsViews(t *testing.T) {
 		t.Fatal("setup: the restored file did not open again on a new handle")
 	}
 	check("after the restored file is open again")
+}
+
+// TestAReopenFailureEndsTheWaitAndAnOtherOpenFailureDoesNot: only the failure
+// of the open after the restore ends the wait of the input. A File > Open of
+// the same path that was in flight before the Yes, and that fails while the
+// restore runs, must not let the input through.
+func TestAReopenFailureEndsTheWaitAndAnOtherOpenFailureDoesNot(t *testing.T) {
+	a, _ := restoreGuardApp(t)
+	path := a.db.Path()
+	confirmRestore(t, a)
+
+	a.Update(fileOpFailedMsg{path: path, err: errFictionalRefusal})
+	if a.restoring == nil {
+		t.Error("the failure of another open of the file ended the wait for the restore")
+	}
+	a.err = nil
+	a.Update(fileOpFailedMsg{path: path, err: errFictionalRefusal, reopen: true})
+	if a.restoring != nil {
+		t.Error("the failure of the open after the restore did not end the wait")
+	}
+}
+
+// TestARestoreShowsTheDashboardWhileTheFileOpensAgain: a restore from a
+// full-screen view such as Reconciliation empties that view, so the App shows
+// the Dashboard at once, also while the restored file opens again and when
+// that open fails. The due count of the rows before goes.
+func TestARestoreShowsTheDashboardWhileTheFileOpensAgain(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("open fails %v", failed), func(t *testing.T) {
+			a, _ := restoreGuardApp(t)
+			a.switchView(ViewReconciliation)
+			a.applyScheduledDueCount(3)
+			restored := confirmRestore(t, a)()
+
+			_, reopen := a.Update(restored)
+			if a.currentView != ViewDashboard {
+				t.Errorf("while the restored file opens again, the view is %v, want the Dashboard", a.currentView)
+			}
+			if noteSays(a, "scheduled due") {
+				t.Error("the due count of the rows before is still in the status bar")
+			}
+			if failed {
+				a.Update(fileOpFailedMsg{path: a.db.Path(), err: errFictionalRefusal, reopen: true})
+			} else {
+				runCmds(t, a, reopen, 4, true)
+			}
+			if a.currentView != ViewDashboard {
+				t.Errorf("after the open, the view is %v, want the Dashboard", a.currentView)
+			}
+		})
+	}
+}
+
+// TestAFailureThatNamesItsFileOnAReplacedHandleIsNotWrappedAgain: a backup
+// asked for before a restore that replaced its file does not start
+// (didNotStart), and its error names the file already. It shows as it is, not
+// wrapped in the text of a write that a restore stopped.
+func TestAFailureThatNamesItsFileOnAReplacedHandleIsNotWrappedAgain(t *testing.T) {
+	a, _ := restoreGuardApp(t)
+	old := a.db
+	backup := a.createManualBackupCmd()
+	runCmds(t, a, confirmRestore(t, a), 4, true)
+	if !old.Replaced() {
+		t.Fatal("setup: the restore did not replace the file of the old handle")
+	}
+
+	deliver(a, backup)
+	want := didNotStart("backup", old.Path(), "Nothing changed.").Error()
+	if a.err == nil || a.err.Error() != want {
+		t.Errorf("a.err = %v, want %q", a.err, want)
+	}
 }

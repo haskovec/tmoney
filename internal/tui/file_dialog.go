@@ -235,6 +235,9 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 type fileOpFailedMsg struct {
 	path string
 	err  error
+	// reopen is true for the open of a file after its restore
+	// (reopenRestored): its failure ends the wait of the input.
+	reopen bool
 }
 
 // startFileOperation records that a File > New or Open of path starts. When one

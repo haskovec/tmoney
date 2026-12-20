@@ -386,11 +386,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case fileOpFailedMsg:
 		a.endFileOperation(msg.path)
-		if a.restoring != nil && a.restoring == a.db && msg.path == a.db.Path() {
+		if msg.reopen {
 			// The open after the restore failed (reopenRestored). The App
-			// stays on the closed handle of the rows before.
+			// stays on the closed handle of the rows before. The failure of
+			// another open of the same file does not end the wait.
 			a.endRestore()
-			a.applyScheduledDueCount(0)
 		}
 		a.err = msg.err
 		return a, nil
