@@ -199,7 +199,30 @@ func fillRowState(a *App) int {
 		filter:        "FABR",
 		filterEditing: true,
 	}
+	// Each view has a load in flight of the rows before (see loadOf).
+	for _, s := range []*loadSeq{
+		&a.dashboard.loads, &a.register.loads, &a.amortization.loads, &a.scheduled.loads,
+		&a.scheduled.dueCounts, &a.reports.loads, &a.reconciliation.loads, &a.reconciliation.totals,
+		&a.securities.loads, &a.prices.loads, &a.prices.charts, &a.investmentRegister.loads,
+		&a.portfolio.loads, &a.portfolio.lots, &a.corporateActions.loads,
+	} {
+		s.tag()
+	}
 	return a.reports.allocation.editRequest
+}
+
+// newLoadsOnly fails when a load number in seqs is one of the rows before:
+// not 0 (no load) and not a load tagged after before, which the reload of
+// the new rows starts. It then sets each to 0, so that the test can compare
+// the rest of the view state with the state of a view before its first load.
+func newLoadsOnly(t *testing.T, view string, before loadSeq, seqs ...*loadSeq) {
+	t.Helper()
+	for _, s := range seqs {
+		if *s != 0 && *s <= before {
+			t.Errorf("the %s view still waits for load %d of the rows before", view, *s)
+		}
+		*s = 0
+	}
 }
 
 // TestAFileChangeForgetsTheRowState: when another file opens, or a restore of
@@ -215,6 +238,7 @@ func TestAFileChangeForgetsTheRowState(t *testing.T) {
 			closeAll(t, a)
 			a.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 			editRequest := fillRowState(a)
+			before := loadSeq(loadCount.Load())
 
 			change.land(t, a)
 
@@ -233,19 +257,35 @@ func TestAFileChangeForgetsTheRowState(t *testing.T) {
 					t.Errorf("%s = %s, a row of the rows before; want none", name, id)
 				}
 			}
+			// The reload of the new rows starts loads of its own.
+			dash, reg, amort, sched := a.dashboard, a.register, a.amortization, a.scheduled
+			reps, recon, secs, prices := a.reports, a.reconciliation, a.securities, a.prices
+			inv, port, acts := a.investmentRegister, a.portfolio, a.corporateActions
+			newLoadsOnly(t, "dashboard", before, &dash.loads)
+			newLoadsOnly(t, "register", before, &reg.loads)
+			newLoadsOnly(t, "amortization", before, &amort.loads)
+			newLoadsOnly(t, "scheduled", before, &sched.loads, &sched.dueCounts)
+			newLoadsOnly(t, "reports", before, &reps.loads)
+			newLoadsOnly(t, "reconciliation", before, &recon.loads, &recon.totals)
+			newLoadsOnly(t, "securities", before, &secs.loads)
+			newLoadsOnly(t, "prices", before, &prices.loads, &prices.charts)
+			newLoadsOnly(t, "investmentRegister", before, &inv.loads)
+			newLoadsOnly(t, "portfolio", before, &port.loads, &port.lots)
+			newLoadsOnly(t, "corporateActions", before, &acts.loads)
+
 			wantReports := reportsViewState{allocation: allocationViewState{editRequest: editRequest + 1}}
 			for name, got := range map[string][2]any{
-				"dashboard":          {a.dashboard, dashboardViewState{}},
-				"register":           {a.register, registerViewState{}},
-				"amortization":       {a.amortization, amortizationViewState{}},
-				"scheduled":          {a.scheduled, scheduledViewState{}},
-				"reports":            {a.reports, wantReports},
-				"reconciliation":     {a.reconciliation, reconciliationViewState{}},
-				"securities":         {a.securities, securityViewState{}},
-				"prices":             {a.prices, priceViewState{}},
-				"investmentRegister": {a.investmentRegister, investmentRegisterViewState{}},
-				"portfolio":          {a.portfolio, portfolioViewState{}},
-				"corporateActions":   {a.corporateActions, corporateActionViewState{}},
+				"dashboard":          {dash, dashboardViewState{}},
+				"register":           {reg, registerViewState{}},
+				"amortization":       {amort, amortizationViewState{}},
+				"scheduled":          {sched, scheduledViewState{}},
+				"reports":            {reps, wantReports},
+				"reconciliation":     {recon, reconciliationViewState{}},
+				"securities":         {secs, securityViewState{}},
+				"prices":             {prices, priceViewState{}},
+				"investmentRegister": {inv, investmentRegisterViewState{}},
+				"portfolio":          {port, portfolioViewState{}},
+				"corporateActions":   {acts, corporateActionViewState{}},
 			} {
 				if !reflect.DeepEqual(got[0], got[1]) {
 					t.Errorf("the %s view keeps state of the rows before: %+v", name, got[0])
