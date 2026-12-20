@@ -1,9 +1,17 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/config"
+	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -214,5 +222,88 @@ func TestImportDuplicateFromIndex(t *testing.T) {
 		if got := importDuplicateFromIndex(c.idx); got != c.want {
 			t.Errorf("importDuplicateFromIndex(%d) = %q, want %q", c.idx, got, c.want)
 		}
+	}
+}
+
+// TestImport_PreviewThenCancelWritesNothing: the preview writes nothing
+// (HIGH-29), so a cancel at the confirm step leaves the file as it was. The
+// confirm step shows the number of new payees, and Import creates each once.
+func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
+	a := NewApp(dbtest.New(t), &config.Config{})
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := a.services.Account.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bank.csv")
+	csv := "Date,Amount,Payee\n2024-03-01,-5.00,Fourth Coffee\n2024-03-02,-6.00,Fourth Coffee\n"
+	if err := os.WriteFile(path, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payeeNames := func() []string {
+		t.Helper()
+		list, err := a.services.Payee.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, p := range list {
+			names = append(names, p.Name)
+		}
+		return names
+	}
+	rowCount := func() int {
+		t.Helper()
+		txns, err := a.services.Transaction.ListByAccount(acct.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(txns)
+	}
+	before := payeeNames()
+
+	state := &importDialogState{
+		step:              importStepOptions,
+		filePath:          path,
+		format:            imexport.FormatCSV,
+		accountID:         acct.ID,
+		accountName:       acct.Name,
+		duplicateHandling: imexport.DuplicateHandlingNone,
+	}
+	msg, ok := a.runImportPreview(state)().(importPreviewedMsg)
+	if !ok {
+		t.Fatalf("preview did not give importPreviewedMsg")
+	}
+	a.Update(msg)
+	if !a.importer.IsVisible() || state.step != importStepConfirm {
+		t.Fatal("the confirm step is not open")
+	}
+	var newPayees string
+	for _, f := range a.importer.dlg.Fields() {
+		if f.Label == "New payees" {
+			newPayees = f.Value
+		}
+	}
+	if newPayees != "1 (will be created)" {
+		t.Errorf("New payees field = %q, want \"1 (will be created)\"", newPayees)
+	}
+	if got := payeeNames(); !slices.Equal(got, before) || rowCount() != 0 {
+		t.Fatalf("the preview wrote: payees %q (were %q), %d rows", got, before, rowCount())
+	}
+
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if a.importer.IsVisible() {
+		t.Fatal("Esc did not close the confirm step")
+	}
+	if got := payeeNames(); !slices.Equal(got, before) || rowCount() != 0 {
+		t.Fatalf("the cancel wrote: payees %q (were %q), %d rows", got, before, rowCount())
+	}
+
+	done, ok := a.runImportExecute(state)().(importCompletedMsg)
+	if !ok || done.created != 2 || len(done.errors) != 0 {
+		t.Fatalf("import = %+v, want 2 rows created", done)
+	}
+	want := slices.Sorted(slices.Values(append(slices.Clone(before), "Fourth Coffee")))
+	if got := payeeNames(); !slices.Equal(got, want) {
+		t.Errorf("payees after the import = %q, want %q", got, want)
 	}
 }

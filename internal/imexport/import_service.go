@@ -31,6 +31,10 @@ type ImportRow struct {
 	Action     ImportAction
 	CategoryID types.NullableID
 	PayeeID    types.NullableID
+	// NewPayee is true when the record names a payee that is not on file (no
+	// name and no alias matches it). The preview writes nothing, so it does
+	// not create the payee: Execute creates it with the row.
+	NewPayee bool
 }
 
 // ImportResult holds the summary of an import operation.
@@ -88,6 +92,26 @@ func (r *ImportResult) SkipCount() int {
 	return count
 }
 
+// NewPayees returns the payees that Execute will create, in the order of
+// their first row: the names of the rows that it creates (new and review
+// rows) whose payee is not on file. Each name comes once, as the first row
+// that names it creates the payee and the next rows find it by its name.
+func (r *ImportResult) NewPayees() []string {
+	var names []string
+	seen := make(map[string]bool)
+	for _, row := range r.Rows {
+		if !row.NewPayee || seen[row.Record.Payee] {
+			continue
+		}
+		if row.Action != ImportActionNew && row.Action != ImportActionReview {
+			continue
+		}
+		seen[row.Record.Payee] = true
+		names = append(names, row.Record.Payee)
+	}
+	return names
+}
+
 // ReviewCount returns the number of rows requiring review.
 func (r *ImportResult) ReviewCount() int {
 	count := 0
@@ -119,15 +143,22 @@ type ImportOptions struct {
 	DuplicateHandling DuplicateHandling
 }
 
-// CategoryResolver looks up a category by its hierarchical name (e.g. "Food:Groceries").
+// CategoryResolver looks up a category by its hierarchical name (e.g.
+// "Food:Groceries"). It only reads. A name that names no category gives the
+// nil ID and no error; a failed read is an error, so that the preview does not
+// show a row with no category when the category is on file.
 type CategoryResolver interface {
 	ResolveCategoryByName(name string) (types.ID, error)
 }
 
-// PayeeResolver looks up or creates a payee by name and returns the payee ID
-// and its default category ID (if any).
-type PayeeResolver interface {
-	ResolvePayee(name string) (payeeID types.ID, defaultCategoryID types.NullableID, err error)
+// PayeeFinder finds the payee that an imported name names: by its name, then
+// by an alias pattern. It returns the payee ID and its default category ID (if
+// any). It only reads, so a preview writes nothing: Execute creates a payee
+// that it does not find (see TransactionCreator). A name that names no payee
+// gives the nil ID and no error; a failed read is an error, so that the
+// preview does not show a payee on file as a new payee.
+type PayeeFinder interface {
+	FindPayee(name string) (payeeID types.ID, defaultCategoryID types.NullableID, err error)
 }
 
 // TransactionStore provides access to existing transactions for matching.
@@ -140,16 +171,20 @@ type TransactionStore interface {
 }
 
 // TransactionCreator creates or updates transactions during import execution.
+// Only Execute calls it.
 type TransactionCreator interface {
-	CreateTransaction(txn *transaction.Transaction) error
-	CreateTransactionWithSplits(txn *transaction.Transaction, splits []*transaction.Split) error
+	// CreateTransaction writes txn with its splits (none for a plain row).
+	// When newPayee is not "", it first gives txn the payee of that name,
+	// which it finds or creates, in the database transaction of the row: a
+	// row that is refused leaves no new payee.
+	CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error
 	UpdateTransaction(txn *transaction.Transaction) error
 }
 
 // ImportService orchestrates the import workflow: parse, match, categorize, and apply.
 type ImportService struct {
 	categoryResolver   CategoryResolver
-	payeeResolver      PayeeResolver
+	payeeFinder        PayeeFinder
 	transactionStore   TransactionStore
 	transactionCreator TransactionCreator
 	matcher            *Matcher
@@ -158,13 +193,13 @@ type ImportService struct {
 // NewImportService creates a new ImportService.
 func NewImportService(
 	categoryResolver CategoryResolver,
-	payeeResolver PayeeResolver,
+	payeeFinder PayeeFinder,
 	transactionStore TransactionStore,
 	transactionCreator TransactionCreator,
 ) *ImportService {
 	return &ImportService{
 		categoryResolver:   categoryResolver,
-		payeeResolver:      payeeResolver,
+		payeeFinder:        payeeFinder,
 		transactionStore:   transactionStore,
 		transactionCreator: transactionCreator,
 		matcher:            NewDefaultMatcher(),
@@ -186,7 +221,9 @@ func (s *ImportService) Parse(r io.Reader, format Format) (*ParseResult, error) 
 }
 
 // Preview parses the file, runs matching and auto-categorization, and returns
-// the import result ready for user review. No changes are made to the database.
+// the import result ready for user review. It only reads: it writes nothing to
+// the database, so a cancel after it leaves the file as it was. A payee that
+// is not on file is marked NewPayee, and Execute creates it.
 //
 // Callers that need to inspect or filter the parsed records before running
 // the preview (e.g. picking one source account out of a multi-account CSV)
@@ -200,7 +237,8 @@ func (s *ImportService) Preview(r io.Reader, format Format, accountID types.ID, 
 }
 
 // PreviewRecords runs matching and auto-categorization against an already
-// parsed (and optionally filtered) ParseResult.
+// parsed (and optionally filtered) ParseResult. Like Preview, it writes
+// nothing. A failed read of a payee or a category is an error.
 func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types.ID, opts ImportOptions) (*ImportResult, error) {
 	if parseResult == nil {
 		return nil, fmt.Errorf("parseResult is nil")
@@ -263,7 +301,9 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		}
 
 		// Auto-categorize and resolve payee
-		s.autoCategorize(&row)
+		if err := s.autoCategorize(&row); err != nil {
+			return nil, err
+		}
 
 		result.Rows[i] = row
 	}
@@ -297,18 +337,18 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 				continue
 			}
 
-			if len(splits) > 0 {
-				if err := s.transactionCreator.CreateTransactionWithSplits(txn, splits); err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("row %d: failed to create split transaction: %v", row.Record.SourceLine, err))
-					continue
+			newPayee := ""
+			if row.NewPayee {
+				newPayee = row.Record.Payee
+			}
+			if err := s.transactionCreator.CreateTransaction(txn, splits, newPayee); err != nil {
+				kind := "transaction"
+				if len(splits) > 0 {
+					kind = "split transaction"
 				}
-			} else {
-				if err := s.transactionCreator.CreateTransaction(txn); err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("row %d: failed to create transaction: %v", row.Record.SourceLine, err))
-					continue
-				}
+				result.Errors = append(result.Errors,
+					fmt.Sprintf("row %d: failed to create %s: %v", row.Record.SourceLine, kind, err))
+				continue
 			}
 			result.Created++
 
@@ -371,12 +411,18 @@ func (s *ImportService) buildExistingTransactions(accountID types.ID) ([]Existin
 	return existing, nil
 }
 
-// autoCategorize resolves payee and category for an import row.
-func (s *ImportService) autoCategorize(row *ImportRow) {
-	// Resolve payee
-	if row.Record.Payee != "" && s.payeeResolver != nil {
-		payeeID, defaultCatID, err := s.payeeResolver.ResolvePayee(row.Record.Payee)
-		if err == nil && !payeeID.IsNil() {
+// autoCategorize finds the payee and the category of an import row. It only
+// reads: a payee that is not on file is marked NewPayee for Execute to create.
+func (s *ImportService) autoCategorize(row *ImportRow) error {
+	// Find the payee
+	if row.Record.Payee != "" && s.payeeFinder != nil {
+		payeeID, defaultCatID, err := s.payeeFinder.FindPayee(row.Record.Payee)
+		if err != nil {
+			return fmt.Errorf("row %d: failed to find payee %q: %w", row.Record.SourceLine, row.Record.Payee, err)
+		}
+		if payeeID.IsNil() {
+			row.NewPayee = true
+		} else {
 			row.PayeeID = types.NullableID{ID: payeeID, Valid: true}
 
 			// Use payee's default category if no category specified
@@ -389,10 +435,14 @@ func (s *ImportService) autoCategorize(row *ImportRow) {
 	// Resolve explicit category from import record
 	if row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
 		catID, err := s.categoryResolver.ResolveCategoryByName(row.Record.Category)
-		if err == nil && !catID.IsNil() {
+		if err != nil {
+			return fmt.Errorf("row %d: failed to find category %q: %w", row.Record.SourceLine, row.Record.Category, err)
+		}
+		if !catID.IsNil() {
 			row.CategoryID = types.NullableID{ID: catID, Valid: true}
 		}
 	}
+	return nil
 }
 
 // buildTransaction creates a transaction.Transaction from an import row.
@@ -435,7 +485,12 @@ func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*t
 	if row.Record.IsSplit() && s.categoryResolver != nil {
 		for _, importSplit := range row.Record.Splits {
 			catID, err := s.categoryResolver.ResolveCategoryByName(importSplit.Category)
-			if err != nil || catID.IsNil() {
+			if err != nil {
+				// A failed read is not a missing category: the row would be
+				// written without the split, or without its category.
+				return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)
+			}
+			if catID.IsNil() {
 				continue // Skip splits with unresolvable categories
 			}
 

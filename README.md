@@ -306,7 +306,10 @@ tmoney -f personal.tdb account balance
   maps to. Re-run once per source account.
 - Optional duplicate detection: skip or update matched rows
 - Preview-then-confirm flow shows what will be created/updated/skipped
-  before any changes are written
+  before any changes are written. The preview writes nothing, so a cancel
+  leaves the file as it was. It lists the payees that are not on file; the
+  import creates each one with the first row that names it, and a row that
+  is refused leaves no new payee
 - Export to CSV or QIF via `--export` on the CLI
 - **Link Transfers** (Transactions → Link Transfers… or
   `tmoney transfer link`): when each side of a transfer is imported as
@@ -1865,6 +1868,8 @@ tmoney -f personal.tdb import file.ofx --account "Checking" --confirm --update-d
 tmoney -f personal.tdb import register.csv --account "BoA Checking" \
   --source-account "Checking" --confirm
 ```
+
+The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee.
 
 Supported formats: CSV, QIF (Quicken), and OFX/QFX (bank downloads). The same flow is also available in the TUI via File → Import Transactions… — when the file contains multiple source accounts, the TUI inserts a picker step between the options and confirm dialogs.
 

@@ -22,14 +22,14 @@ func (m *mockCategoryResolver) ResolveCategoryByName(name string) (types.ID, err
 	return types.ID{}, nil
 }
 
-type mockPayeeResolver struct {
+type mockPayeeFinder struct {
 	payees map[string]struct {
 		id         types.ID
 		defaultCat types.NullableID
 	}
 }
 
-func (m *mockPayeeResolver) ResolvePayee(name string) (types.ID, types.NullableID, error) {
+func (m *mockPayeeFinder) FindPayee(name string) (types.ID, types.NullableID, error) {
 	if p, ok := m.payees[name]; ok {
 		return p.id, p.defaultCat, nil
 	}
@@ -65,32 +65,32 @@ func (m *mockTransactionStore) GetBankReferenceID(txn *transaction.Transaction) 
 }
 
 type mockTransactionCreator struct {
-	created []*transaction.Transaction
-	splits  map[string][]*transaction.Split // txnID -> splits
-	updated []*transaction.Transaction
-	failOn  int // fail on the Nth create (1-based, 0 = don't fail)
-	createN int
+	created   []*transaction.Transaction
+	splits    map[string][]*transaction.Split // txnID -> splits
+	newPayees map[string]string               // txnID -> new payee name
+	updated   []*transaction.Transaction
+	failOn    int // fail on the Nth create (1-based, 0 = don't fail)
+	createN   int
 }
 
-func (m *mockTransactionCreator) CreateTransaction(txn *transaction.Transaction) error {
+func (m *mockTransactionCreator) CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
 	m.createN++
 	if m.failOn > 0 && m.createN == m.failOn {
 		return &types.ValidationError{Field: "test", Message: "deliberate failure"}
 	}
 	m.created = append(m.created, txn)
-	return nil
-}
-
-func (m *mockTransactionCreator) CreateTransactionWithSplits(txn *transaction.Transaction, splits []*transaction.Split) error {
-	m.createN++
-	if m.failOn > 0 && m.createN == m.failOn {
-		return &types.ValidationError{Field: "test", Message: "deliberate failure"}
+	if len(splits) > 0 {
+		if m.splits == nil {
+			m.splits = make(map[string][]*transaction.Split)
+		}
+		m.splits[txn.ID.String()] = splits
 	}
-	m.created = append(m.created, txn)
-	if m.splits == nil {
-		m.splits = make(map[string][]*transaction.Split)
+	if newPayee != "" {
+		if m.newPayees == nil {
+			m.newPayees = make(map[string]string)
+		}
+		m.newPayees[txn.ID.String()] = newPayee
 	}
-	m.splits[txn.ID.String()] = splits
 	return nil
 }
 
@@ -112,7 +112,7 @@ func makeTestImportService(
 	bankRefs map[string]string,
 ) (*ImportService, *mockTransactionCreator) {
 	catResolver := &mockCategoryResolver{categories: categories}
-	payeeResolver := &mockPayeeResolver{payees: payees}
+	payeeFinder := &mockPayeeFinder{payees: payees}
 	store := &mockTransactionStore{
 		transactions: existingTxns,
 		payeeNames:   payeeNames,
@@ -120,7 +120,7 @@ func makeTestImportService(
 	}
 	creator := &mockTransactionCreator{}
 
-	svc := NewImportService(catResolver, payeeResolver, store, creator)
+	svc := NewImportService(catResolver, payeeFinder, store, creator)
 	return svc, creator
 }
 
@@ -267,7 +267,7 @@ func TestImportService_Preview_PayeeReadErrorIsReturned(t *testing.T) {
 		},
 		payeeErr: readErr,
 	}
-	svc := NewImportService(&mockCategoryResolver{}, &mockPayeeResolver{}, store, &mockTransactionCreator{})
+	svc := NewImportService(&mockCategoryResolver{}, &mockPayeeFinder{}, store, &mockTransactionCreator{})
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
 	result, err := svc.Preview(

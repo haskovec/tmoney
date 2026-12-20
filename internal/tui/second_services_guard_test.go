@@ -125,7 +125,8 @@ func TestImport_UsesTheServicesAppHolds(t *testing.T) {
 			t.Errorf("%s error = %v, want \"services not available\"", name, msg.err)
 		}
 	}
-	if _, err := newImportService(NewApp(dbtest.New(t), &config.Config{}).services); err != nil {
+	real := NewApp(dbtest.New(t), &config.Config{})
+	if _, err := newImportService(real.db, real.services); err != nil {
 		t.Errorf("a real App's services must assemble the import pipeline: %v", err)
 	}
 }

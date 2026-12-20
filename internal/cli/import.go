@@ -124,9 +124,9 @@ func runImport(opts *importOptions, w io.Writer) error {
 	// Create import service with adapters
 	importSvc := imexport.NewImportService(
 		imexport.NewServiceCategoryResolver(svc.Category),
-		imexport.NewServicePayeeResolver(svc.Payee),
+		imexport.NewServicePayeeFinder(svc.Payee),
 		imexport.NewServiceTransactionStore(svc.Transaction, svc.Payee),
-		imexport.NewServiceTransactionCreator(svc.Transaction),
+		imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee),
 	)
 
 	// Parse the file once, then check whether it contains rows for more
@@ -188,6 +188,13 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 	fmt.Fprintf(w, "  Matched:  %3d transactions (will be updated)\n", result.MatchCount())
 	fmt.Fprintf(w, "  Review:   %3d transactions (low-confidence match)\n", result.ReviewCount())
 	fmt.Fprintf(w, "  Skipped:  %3d transactions (duplicates)\n", result.SkipCount())
+
+	if payees := result.NewPayees(); len(payees) > 0 {
+		fmt.Fprintf(w, "\nNew payees: %d (will be created)\n", len(payees))
+		for _, name := range payees {
+			fmt.Fprintf(w, "  %s\n", name)
+		}
+	}
 
 	if len(result.Rows) > 0 {
 		fmt.Fprintf(w, "\nDate range: %s to %s\n", result.DateFrom.String(), result.DateTo.String())

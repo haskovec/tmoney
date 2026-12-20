@@ -3,12 +3,12 @@ package imexport
 import (
 	"bytes"
 	"encoding/csv"
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
@@ -39,7 +39,7 @@ func (m *mockAccountProvider) GetByID(id types.ID) (*account.Account, error) {
 			return a, nil
 		}
 	}
-	return nil, fmt.Errorf("account not found: %s", id.String())
+	return nil, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
 }
 
 type mockTransactionProvider struct {
@@ -76,7 +76,7 @@ func (m *mockPayeeProvider) GetByID(id types.ID) (*payee.Payee, error) {
 	if p, ok := m.payees[id.String()]; ok {
 		return p, nil
 	}
-	return nil, fmt.Errorf("payee not found: %s", id.String())
+	return nil, &dberrors.NotFoundError{Entity: "payee", ID: id.String()}
 }
 
 type mockCategoryProvider struct {
@@ -87,13 +87,13 @@ func (m *mockCategoryProvider) GetByID(id types.ID) (*category.Category, error) 
 	if c, ok := m.categories[id.String()]; ok {
 		return c, nil
 	}
-	return nil, fmt.Errorf("category not found: %s", id.String())
+	return nil, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
 }
 
 func (m *mockCategoryProvider) GetWithParent(id types.ID) (*category.Category, *category.Category, error) {
 	cat, ok := m.categories[id.String()]
 	if !ok {
-		return nil, nil, fmt.Errorf("category not found: %s", id.String())
+		return nil, nil, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
 	}
 	if cat.ParentID.Valid {
 		parent, ok := m.categories[cat.ParentID.ID.String()]

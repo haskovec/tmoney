@@ -9,6 +9,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/tui/widget"
@@ -165,6 +166,9 @@ func buildImportConfirmDialog(state *importDialogState) *dialog.Dialog {
 	d.AddTextField("Will skip", fmt.Sprintf("%d duplicates", r.SkipCount()), "", 0)
 	if r.ReviewCount() > 0 {
 		d.AddTextField("Needs review", fmt.Sprintf("%d (will be created)", r.ReviewCount()), "", 0)
+	}
+	if n := len(r.NewPayees()); n > 0 {
+		d.AddTextField("New payees", fmt.Sprintf("%d (will be created)", n), "", 0)
 	}
 	d.AddTextField("Date range", dateRange, "", 0)
 	if total := r.TotalAmount(); !total.IsZero() {
@@ -408,6 +412,7 @@ func (a *App) submitImportOptions() (tea.Model, tea.Cmd) {
 // cannot retarget a command already in flight. Never call app.NewServices
 // here: the constructor heals data as a side effect.
 func (a *App) runImportPreview(state *importDialogState) tea.Cmd {
+	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
 	return func() tea.Msg {
@@ -427,7 +432,7 @@ func (a *App) runImportPreview(state *importDialogState) tea.Cmd {
 		}
 		defer f.Close()
 
-		importSvc, err := newImportService(svc)
+		importSvc, err := newImportService(database, svc)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -475,9 +480,10 @@ func (a *App) submitImportConfirm() (tea.Model, tea.Cmd) {
 
 // runImportExecute applies the import to the database.
 func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
+	database := a.db
 	svc := a.services
 	return func() tea.Msg {
-		importSvc, err := newImportService(svc)
+		importSvc, err := newImportService(database, svc)
 		if err != nil {
 			return errMsg{err: err}
 		}
@@ -509,16 +515,18 @@ func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 	return a.reloadAfterBulkWrite()
 }
 
-// newImportService assembles the import pipeline over the services App holds,
-// and reports an error rather than building a registry when they are absent.
-func newImportService(svc app.Services) (*imexport.ImportService, error) {
-	if svc.Category == nil || svc.Payee == nil || svc.Transaction == nil {
+// newImportService assembles the import pipeline over the database and the
+// services App holds, and reports an error rather than building a registry
+// when they are absent. The database is for Execute: it creates a new payee in
+// one transaction with its row.
+func newImportService(database *db.DB, svc app.Services) (*imexport.ImportService, error) {
+	if database == nil || svc.Category == nil || svc.Payee == nil || svc.Transaction == nil {
 		return nil, fmt.Errorf("services not available")
 	}
 	return imexport.NewImportService(
 		imexport.NewServiceCategoryResolver(svc.Category),
-		imexport.NewServicePayeeResolver(svc.Payee),
+		imexport.NewServicePayeeFinder(svc.Payee),
 		imexport.NewServiceTransactionStore(svc.Transaction, svc.Payee),
-		imexport.NewServiceTransactionCreator(svc.Transaction),
+		imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee),
 	), nil
 }

@@ -1,11 +1,13 @@
 package imexport
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
@@ -218,10 +220,11 @@ func (s *ExportService) buildExportRecord(
 
 	// Resolve payee
 	if txn.HasPayee() {
-		name, err := s.resolvePayeeName(txn.PayeeID.ID, payeeCache)
-		if err == nil {
-			record.Payee = name
+		name, err := lookupName(s.resolvePayeeName(txn.PayeeID.ID, payeeCache))
+		if err != nil {
+			return nil, fmt.Errorf("reading payee %s of transaction %s: %w", txn.PayeeID.ID, txn.ID, err)
 		}
+		record.Payee = name
 	}
 
 	// Resolve memo
@@ -236,10 +239,11 @@ func (s *ExportService) buildExportRecord(
 
 	// Resolve transfer account
 	if txn.IsTransfer() {
-		name, err := s.resolveAccountName(txn.TransferAccountID.ID, accountNameCache)
-		if err == nil {
-			record.TransferAccount = name
+		name, err := lookupName(s.resolveAccountName(txn.TransferAccountID.ID, accountNameCache))
+		if err != nil {
+			return nil, fmt.Errorf("reading transfer account %s of transaction %s: %w", txn.TransferAccountID.ID, txn.ID, err)
 		}
+		record.TransferAccount = name
 	}
 
 	// Resolve category or splits
@@ -251,9 +255,9 @@ func (s *ExportService) buildExportRecord(
 	if len(splits) > 0 {
 		// Split transaction: leave Category empty on parent, add ExportSplits
 		for _, split := range splits {
-			catName, err := s.resolveCategoryPath(split.CategoryID, categoryCache)
+			catName, err := lookupName(s.resolveCategoryPath(split.CategoryID, categoryCache))
 			if err != nil {
-				catName = ""
+				return nil, fmt.Errorf("reading category %s of a split of transaction %s: %w", split.CategoryID, txn.ID, err)
 			}
 
 			splitMemo := ""
@@ -269,13 +273,27 @@ func (s *ExportService) buildExportRecord(
 		}
 	} else if txn.HasCategory() {
 		// Regular transaction with category
-		catName, err := s.resolveCategoryPath(txn.CategoryID.ID, categoryCache)
-		if err == nil {
-			record.Category = catName
+		catName, err := lookupName(s.resolveCategoryPath(txn.CategoryID.ID, categoryCache))
+		if err != nil {
+			return nil, fmt.Errorf("reading category %s of transaction %s: %w", txn.CategoryID.ID, txn.ID, err)
 		}
+		record.Category = catName
 	}
 
 	return record, nil
+}
+
+// lookupName gives the name that a lookup read, and "" for a row that is not
+// on file. Any other failed read is an error: an export must not write a
+// payee, a category or a transfer account as empty because a read failed.
+func lookupName(name string, err error) (string, error) {
+	if err == nil {
+		return name, nil
+	}
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
+		return "", nil
+	}
+	return "", err
 }
 
 // resolvePayeeName returns the payee name, using cache.
