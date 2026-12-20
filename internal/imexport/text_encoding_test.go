@@ -1,10 +1,14 @@
 package imexport
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -225,6 +229,34 @@ func TestParsePriceCSV_Encoding(t *testing.T) {
 			}
 			if got := result.Records[0].Ticker; got != "CAFÉ" {
 				t.Errorf("ticker = %q, want %q", got, "CAFÉ")
+			}
+		})
+	}
+}
+
+// TestParsers_ReadErrorIsReturned gives each parser a reader that fails after
+// part of a file: each must return an error that wraps the reader's error,
+// and no records.
+func TestParsers_ReadErrorIsReturned(t *testing.T) {
+	errDisk := errors.New("input/output error")
+	parsers := map[string]struct {
+		start string
+		parse func(io.Reader) (any, error)
+	}{
+		"CSV":       {"Date,Amount\n2024-01-01,1.00\n", func(r io.Reader) (any, error) { return ParseCSV(r) }},
+		"QIF":       {"!Type:Bank\nD01/01/2024\nT1.00\n^\n", func(r io.Reader) (any, error) { return ParseQIF(r) }},
+		"OFX":       {"<OFX><STMTTRN><DTPOSTED>20240101<TRNAMT>1.00</STMTTRN>", func(r io.Reader) (any, error) { return ParseOFX(r) }},
+		"price CSV": {"Date,Ticker,Price\n2024-01-01,ABC,1.00\n", func(r io.Reader) (any, error) { return ParsePriceCSV(r) }},
+	}
+	for name, p := range parsers {
+		t.Run(name, func(t *testing.T) {
+			r := io.MultiReader(strings.NewReader(p.start), iotest.ErrReader(errDisk))
+			got, err := p.parse(r)
+			if !errors.Is(err, errDisk) {
+				t.Fatalf("error = %v, want one that wraps %v", err, errDisk)
+			}
+			if !reflect.ValueOf(got).IsNil() {
+				t.Errorf("result = %+v, want nil", got)
 			}
 		})
 	}
