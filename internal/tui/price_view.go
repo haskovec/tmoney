@@ -150,14 +150,28 @@ type priceViewDataLoadedMsg struct {
 	loadOf
 }
 
-type priceAddedMsg struct{ fileOf }
-type priceUpdatedMsg struct{ fileOf }
-type priceDeletedMsg struct{ fileOf }
+// A price CRUD result names the security whose prices it changed, so that
+// the chart cache drops that security, not the one that the view shows when
+// the result lands (see afterPriceChange).
+type priceAddedMsg struct {
+	securityID types.ID
+	fileOf
+}
+type priceUpdatedMsg struct {
+	securityID types.ID
+	fileOf
+}
+type priceDeletedMsg struct {
+	securityID types.ID
+	fileOf
+}
 
 type priceImportedMsg struct {
 	total    int
 	imported int
 	skipped  int
+	// securityIDs are the securities of the file's rows, once each.
+	securityIDs []types.ID
 	fileOf
 }
 
@@ -195,20 +209,20 @@ func (s *priceViewState) load(d priceDeps) tea.Cmd {
 	}
 }
 
-// evictSelectedSecurityFromHistoryCache invalidates the chart-history
-// cache entry for the security currently being mutated by a CRUD action
-// (PC-015). The CRUD handlers all run in detail mode where
-// selectedSecurity is set, but this guards anyway so a stray dispatch
-// doesn't panic. Other entries are intentionally left alone — only the
-// modified ticker needs to re-fetch.
-func (s *priceViewState) evictSelectedSecurityFromHistoryCache() {
+// evictFromHistoryCache invalidates the chart-history cache entries of the
+// securities that a CRUD action changed (PC-015). Other entries are
+// intentionally left alone — only the modified tickers need to re-fetch.
+//
+// The IDs come from the action's result, not from the view's selected
+// security: a reload can change the view while the action runs (the end of
+// a bulk refresh, or a late load).
+func (s *priceViewState) evictFromHistoryCache(ids ...types.ID) {
 	if s.data == nil || s.data.historyCache == nil {
 		return
 	}
-	if s.data.selectedSecurity == nil {
-		return
+	for _, id := range ids {
+		s.data.historyCache.Evict(id)
 	}
-	s.data.historyCache.Evict(s.data.selectedSecurity.ID)
 }
 
 // reloadKeepingMode refreshes the prices view in the mode that it asked for
@@ -290,12 +304,13 @@ func (s *priceViewState) applyData(data *priceViewData) tea.Cmd {
 	return nil
 }
 
-// afterPriceChange notes the change, drops the affected security's cached
-// chart history, and reloads the price view in whichever mode it is in. Every
-// price CRUD result ends this way; only the note differs.
-func (a *App) afterPriceChange(note string) tea.Cmd {
+// afterPriceChange notes the change, drops the cached chart history of the
+// changed securities, and reloads the price view in whichever mode it is in.
+// Every price CRUD result ends this way; only the note and the securities
+// differ.
+func (a *App) afterPriceChange(note string, changed ...types.ID) tea.Cmd {
 	a.statusbar.AddNotification(note, widget.NotificationInfo)
-	a.prices.evictSelectedSecurityFromHistoryCache()
+	a.prices.evictFromHistoryCache(changed...)
 	return a.prices.reloadKeepingMode(a.priceDeps())
 }
 
@@ -326,8 +341,10 @@ func (a *App) applyPriceRefreshResult(msg priceRefreshCompleteMsg) tea.Cmd {
 	if a.currentView == ViewSecurities {
 		cmds = append(cmds, a.loadSecurityViewData())
 	}
+	// The Prices view stays in its mode: a refresh started from a security's
+	// history must not drop the user back on the list.
 	if a.currentView == ViewPrices {
-		cmds = append(cmds, a.prices.load(a.priceDeps()))
+		cmds = append(cmds, a.prices.reloadKeepingMode(a.priceDeps()))
 	}
 	return tea.Batch(cmds...)
 }

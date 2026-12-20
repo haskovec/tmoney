@@ -1,6 +1,8 @@
 package price
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -87,6 +89,53 @@ func (s *Service) UpdatePrice(price *Price) error {
 	}
 
 	return s.repo.CreateOrUpdate(price)
+}
+
+// EditPrice writes the date, price and source of p to the stored row p.ID, in
+// one transaction. A new date moves the row. The edit is refused with an
+// AlreadyExistsError when the security has another price on the new date, so
+// it never overwrites another row, and a row that is no longer stored gives a
+// dberrors.NotFoundError.
+//
+// An edit must not use UpdatePrice: that upsert finds its row by the security
+// and the date, so an edit to a new date wrote a second row with the edited
+// row's ID (a duplicate key), or the price of the row already on that date.
+func (s *Service) EditPrice(p *Price) error {
+	if err := s.validatePrice(p); err != nil {
+		return err
+	}
+	sec, err := s.secRepo.GetByID(p.SecurityID)
+	if err != nil {
+		return err
+	}
+	if sec.Hidden {
+		return &HiddenSecurityError{SecurityID: p.SecurityID.String()}
+	}
+
+	return s.db.WithTx(func(tx db.Queryer) error {
+		repo := s.repo.WithTx(tx)
+		stored, err := repo.GetByID(p.ID)
+		if err != nil {
+			return err
+		}
+		if stored.SecurityID != p.SecurityID {
+			return fmt.Errorf("price %s is a price of another security", p.ID)
+		}
+		if !stored.Date.Equal(p.Date) {
+			_, err := repo.GetBySecurityAndDate(p.SecurityID, p.Date)
+			if err == nil {
+				return &AlreadyExistsError{
+					SecurityID: p.SecurityID.String(),
+					Date:       p.Date.String(),
+					Detail:     "another price of the security is stored on that date",
+				}
+			}
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+				return err
+			}
+		}
+		return repo.Update(p)
+	})
 }
 
 // GetCurrentPrice returns the most recent price on or before the given date.

@@ -138,6 +138,51 @@ func (r *Repository) GetBySecurityAndDate(securityID types.ID, date types.Date) 
 	return p, nil
 }
 
+// GetByID retrieves the price row id, or a dberrors.NotFoundError.
+func (r *Repository) GetByID(id types.ID) (*Price, error) {
+	p := &Price{}
+	err := r.q().QueryRow(`
+		SELECT id, security_id, date, price, source, created_at
+		FROM security_prices
+		WHERE id = CAST(? AS UUID)
+	`, id.String()).Scan(
+		&p.ID,
+		&p.SecurityID,
+		&p.Date,
+		&p.Price,
+		&p.Source,
+		&p.CreatedAt,
+	)
+	if err == sql.ErrNoRows {
+		return nil, &dberrors.NotFoundError{Entity: "security_price", ID: id.String()}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get security price: %w", err)
+	}
+	return p, nil
+}
+
+// Update writes the date, price and source of p to the row p.ID. The
+// security of the row does not change. A row that is not stored gives a
+// dberrors.NotFoundError.
+func (r *Repository) Update(p *Price) error {
+	result, err := r.q().Exec(`
+		UPDATE security_prices SET date = ?, price = ?, source = ?
+		WHERE id = CAST(? AS UUID)
+	`, p.Date.Time(), p.Price.String(), p.Source.String(), p.ID.String())
+	if err != nil {
+		return fmt.Errorf("failed to update security price: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return &dberrors.NotFoundError{Entity: "security_price", ID: p.ID.String()}
+	}
+	return nil
+}
+
 // GetCurrentPrice retrieves the most recent price on or before the given date.
 func (r *Repository) GetCurrentPrice(securityID types.ID, asOf types.Date) (*Price, error) {
 	query := `

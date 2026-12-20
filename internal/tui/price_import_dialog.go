@@ -13,6 +13,7 @@ import (
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
+	"github.com/haskovec/tmoney/internal/types"
 )
 
 // buildImportPriceDialog builds the dialog for importing prices from CSV.
@@ -98,12 +99,18 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 
 		// Resolve tickers to security IDs
 		var prices []*price.Price
+		var securityIDs []types.ID
+		seen := make(map[types.ID]bool)
 		for _, rec := range result.Records {
 			sec, lookupErr := svc.Security.GetByTicker(rec.Ticker, "USD")
 			if lookupErr != nil {
 				return errMsg{err: fmt.Errorf("unknown ticker %q (line %d): %w", rec.Ticker, rec.SourceLine, lookupErr)}
 			}
 			prices = append(prices, price.NewPrice(sec.ID, rec.Date, rec.Price, price.SourceImport))
+			if !seen[sec.ID] {
+				seen[sec.ID] = true
+				securityIDs = append(securityIDs, sec.ID)
+			}
 		}
 
 		importResult, err := svc.Price.BulkImport(prices, overwrite)
@@ -112,10 +119,11 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 		}
 
 		return priceImportedMsg{
-			total:    importResult.Total,
-			imported: importResult.Imported,
-			skipped:  importResult.Skipped,
-			fileOf:   file,
+			total:       importResult.Total,
+			imported:    importResult.Imported,
+			skipped:     importResult.Skipped,
+			securityIDs: securityIDs,
+			fileOf:      file,
 		}
 	})
 }

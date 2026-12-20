@@ -19,10 +19,30 @@ import (
 
 // priceSurface is the Price add/edit dialog's state. mode selects add vs edit;
 // editID is meaningful only when mode is priceDialogModeEdit.
+//
+// The surface keeps the security that the dialog was opened for (securityID,
+// ticker). A save and a Lookup must not read it from the Prices view: a reload
+// of the view (the end of a bulk refresh, or a late load) can replace the
+// view's data while the dialog is open, and the list's data has no security.
 type priceSurface struct {
 	modalSurface
-	mode   priceDialogMode
-	editID types.ID
+	mode       priceDialogMode
+	editID     types.ID
+	securityID types.ID
+	ticker     string
+}
+
+// newPriceSurface returns the visible Price dialog d for sec. editID is the
+// row that an edit changes, or types.NilID for an add.
+func newPriceSurface(d *dialog.Dialog, mode priceDialogMode, sec *security.Security, editID types.ID) priceSurface {
+	d.SetVisible(true)
+	return priceSurface{
+		dlg:        d,
+		mode:       mode,
+		editID:     editID,
+		securityID: sec.ID,
+		ticker:     sec.Ticker,
+	}
 }
 
 // IsVisible must be declared here rather than promoted from modalSurface — see
@@ -101,18 +121,21 @@ func (a *App) priceDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd)
 }
 
 // priceLookupResultMsg carries the outcome of a Lookup-button provider fetch.
+// dlg is the dialog that asked: the result fills only that dialog, not one
+// that the user opened after it closed.
 type priceLookupResultMsg struct {
 	price    types.Money
 	date     types.Date
 	currency string
 	err      error
+	dlg      *dialog.Dialog
 	fileOf
 }
 
-// startPriceLookup reads the dialog's current date + selected security and
-// kicks off an async provider fetch to fill the Price field.
+// startPriceLookup reads the dialog's current date and the dialog's security,
+// and kicks off an async provider fetch to fill the Price field.
 func (a *App) startPriceLookup() (tea.Model, tea.Cmd) {
-	if a.price.dlg == nil || a.prices.data.selectedSecurity == nil {
+	if a.price.dlg == nil || a.price.ticker == "" {
 		return a, nil
 	}
 	fields := a.price.dlg.Fields()
@@ -120,38 +143,40 @@ func (a *App) startPriceLookup() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	a.price.dlg.SetErrorMsg("")
-	return a, a.lookupPriceCmd(a.prices.data.selectedSecurity.Ticker, strings.TrimSpace(fields[0].Value))
+	return a, a.lookupPriceCmd(a.price.dlg, a.price.ticker, strings.TrimSpace(fields[0].Value))
 }
 
 // lookupPriceCmd fetches the provider's close on/before the given date for the
-// ticker and delivers it as a priceLookupResultMsg.
-func (a *App) lookupPriceCmd(ticker, dateStr string) tea.Cmd {
+// ticker and delivers it as a priceLookupResultMsg for the dialog dlg. The
+// command only carries dlg back; it does not read or write it.
+func (a *App) lookupPriceCmd(dlg *dialog.Dialog, ticker, dateStr string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	return func() tea.Msg {
 		date, err := types.ParseDate(dateStr)
 		if err != nil {
-			return priceLookupResultMsg{err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), fileOf: file}
+			return priceLookupResultMsg{err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), dlg: dlg, fileOf: file}
 		}
 		if svc.Price == nil {
-			return priceLookupResultMsg{err: fmt.Errorf("price service not available"), fileOf: file}
+			return priceLookupResultMsg{err: fmt.Errorf("price service not available"), dlg: dlg, fileOf: file}
 		}
 		provider, err := svc.Price.ProviderRegistry().Get(defaultRefreshProviderName)
 		if err != nil {
-			return priceLookupResultMsg{err: err, fileOf: file}
+			return priceLookupResultMsg{err: err, dlg: dlg, fileOf: file}
 		}
 		quote, err := provider.FetchQuoteOn(ticker, date)
 		if err != nil {
-			return priceLookupResultMsg{err: err, fileOf: file}
+			return priceLookupResultMsg{err: err, dlg: dlg, fileOf: file}
 		}
-		return priceLookupResultMsg{price: quote.Price, date: quote.Date, currency: quote.Currency, fileOf: file}
+		return priceLookupResultMsg{price: quote.Price, date: quote.Date, currency: quote.Currency, dlg: dlg, fileOf: file}
 	}
 }
 
 // handlePriceLookupResult fills the Price (and resolved Date) fields from a
-// completed lookup, or surfaces the error on the still-open dialog.
+// completed lookup, or surfaces the error on the still-open dialog. A result
+// for a dialog that is no longer open is dropped.
 func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.Cmd) {
-	if a.price.dlg == nil {
+	if a.price.dlg == nil || a.price.dlg != msg.dlg {
 		return a, nil
 	}
 	if msg.err != nil {
@@ -205,7 +230,7 @@ func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	secID := a.prices.data.selectedSecurity.ID
+	secID := a.price.securityID
 	mode := a.price.mode
 	editID := a.price.editID
 
@@ -230,11 +255,12 @@ func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Mon
 		if err := svc.Price.AddPrice(p); err != nil {
 			return errMsg{err: err}
 		}
-		return priceAddedMsg{fileOf: file}
+		return priceAddedMsg{securityID: securityID, fileOf: file}
 	})
 }
 
-// updatePrice updates an existing price via the service.
+// updatePrice writes the edit to the dialog's row (id) via the service; a new
+// date moves the row.
 func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
@@ -245,9 +271,9 @@ func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
 		p.ID = id
-		if err := svc.Price.UpdatePrice(p); err != nil {
+		if err := svc.Price.EditPrice(p); err != nil {
 			return errMsg{err: err}
 		}
-		return priceUpdatedMsg{fileOf: file}
+		return priceUpdatedMsg{securityID: securityID, fileOf: file}
 	})
 }
