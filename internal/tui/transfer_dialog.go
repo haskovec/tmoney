@@ -684,7 +684,7 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 	// gone: the domain returns *transfer.CategoryNotSupportedError, and the
 	// error surface below maps it back onto the Category field.
 	file := deps.file()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		undoMgr := deps.undo()
 		if undoMgr == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
@@ -728,7 +728,7 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 		}
 
 		return transferDialogSavedMsg{savedDate: date, savedID: savedID, savedIsInvestment: savedIsInvestment, fileOf: file}
-	}
+	})
 }
 
 // transferLegForAccount and cashTransferLegForAccount lived here: one to pick a
@@ -841,7 +841,7 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 	s.close()
 
 	file := deps.file()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		svc := deps.transfers()
 		undoMgr := deps.undo()
 		if svc == nil || undoMgr == nil {
@@ -867,7 +867,7 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 			}
 		}
 		return transferDialogSavedMsg{savedDate: date, savedID: savedID, savedIsInvestment: savedIsInvestment, fileOf: file}
-	}
+	})
 }
 
 // beginCreateCategory takes the Category combo's typed query off the field,

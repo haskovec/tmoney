@@ -505,7 +505,7 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		importSvc, err := newImportService(database, svc)
 		if err != nil {
 			return errMsg{err: err}
@@ -534,7 +534,7 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 			func() tea.Msg { return completed },
 			func() tea.Msg { return failed },
 		}
-	}
+	})
 }
 
 // applyImportResult reports what the import did and reloads the sidebar,

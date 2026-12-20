@@ -597,10 +597,13 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // errMsg is a message type for errors. A load tags its failure with its file
 // (see fileOf), so that Update drops the error of a file that is no longer
-// open.
+// open. The failure of a write is never dropped: it carries the file of the
+// write in wrote (see asWrite), and when that file is no longer open, the
+// error names it (writeFailure).
 type errMsg struct {
 	err error
 	fileOf
+	wrote fileOf
 }
 
 // mouseOpenAccountMsg is sent to defer a view switch from a mouse click

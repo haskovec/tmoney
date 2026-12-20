@@ -292,7 +292,7 @@ func (a *App) applyPriceRefreshResult(msg priceRefreshCompleteMsg) tea.Cmd {
 	a.refreshNotifID = 0
 	a.refreshingPrices = false
 	if msg.err != nil {
-		a.err = msg.err
+		a.err = a.writeFailure(errMsg{err: msg.err, wrote: msg.file})
 		return nil
 	}
 	if a.fromAnotherFile(msg.file) {

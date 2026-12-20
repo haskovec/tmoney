@@ -514,7 +514,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.applyPriceRefreshResult(msg)
 
 	case errMsg:
-		a.err = msg.err
+		a.err = a.writeFailure(msg)
 		return a, nil
 	}
 

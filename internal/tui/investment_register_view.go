@@ -359,7 +359,7 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 		a.showConfirmDialog(
 			"Delete Transaction",
 			prompt,
-			func() tea.Msg {
+			asWrite(file, func() tea.Msg {
 				if svc.Investment == nil {
 					return errMsg{err: fmt.Errorf("investment service not available")}
 				}
@@ -386,7 +386,7 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 					return errMsg{err: err}
 				}
 				return investmentTransactionDeletedMsg{fileOf: file}
-			},
+			}),
 		)
 	}
 	return a, nil
@@ -429,7 +429,7 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -473,7 +473,7 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return investmentTransactionClearedMsg{fileOf: file}
-	}
+	})
 }
 
 // isCashTransferLeg reports whether an investment row is one leg of a

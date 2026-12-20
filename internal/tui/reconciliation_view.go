@@ -180,7 +180,7 @@ func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
 func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, statementBalance types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Reconciliation == nil {
 			return errMsg{err: fmt.Errorf("reconciliation service not available"), fileOf: file}
 		}
@@ -197,7 +197,7 @@ func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, 
 		}
 
 		return reconciliationStartedMsg{session: session, account: acct, fileOf: file}
-	}
+	})
 }
 
 // loadReconciliationData loads reconciliation view data for an active session.
@@ -623,7 +623,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		cmd := undo.NewFinishReconciliationCommand(
 			svc.Reconciliation, svc.Transaction, accountID, txnIDs,
 		)
@@ -631,7 +631,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
 		}
 		return reconciliationFinishedMsg{fileOf: file}
-	}
+	})
 }
 
 // cancelReconciliation cancels the current reconciliation session.
@@ -644,13 +644,13 @@ func (a *App) cancelReconciliation() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		err := svc.Reconciliation.CancelReconciliation(accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to cancel reconciliation: %w", err)}
 		}
 		return reconciliationCancelledMsg{fileOf: file}
-	}
+	})
 }
 
 // afterReconciliationFinished drops the session and returns to the register

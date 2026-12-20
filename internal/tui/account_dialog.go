@@ -507,7 +507,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 			database, transferSvc, file := a.db, a.services.Transfer, a.fileOfOpen()
 			a.closeAccountDialog()
 			a.showConfirmDialog("Move "+existingAccount.Name+" to the register?",
-				ledgerMoveMessage(plan), func() tea.Msg {
+				ledgerMoveMessage(plan), asWrite(file, func() tea.Msg {
 					backupPath, err := backupBeforeLedgerMove(database)
 					if err != nil {
 						return errMsg{err: err}
@@ -518,7 +518,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 						return errMsg{err: fmt.Errorf("failed to change the account; nothing was moved: %w", err)}
 					}
 					return ledgerMoveSavedMsg{backupPath: backupPath, fileOf: file}
-				})
+				}))
 			return a, nil
 		}
 	}
@@ -529,7 +529,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if svc.Account == nil || undoManager == nil {
 			return errMsg{err: fmt.Errorf("account service not available")}
 		}
@@ -557,7 +557,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return accountDialogSavedMsg{fileOf: file}
-	}
+	})
 }
 
 // ledgerMoveMessage renders a LedgerMovePlan for the confirm dialog.
@@ -607,7 +607,7 @@ func (a *App) deleteSelectedAccount() tea.Cmd {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Account == nil || undoManager == nil {
 			return errMsg{err: fmt.Errorf("account service not available")}
 		}
@@ -618,7 +618,7 @@ func (a *App) deleteSelectedAccount() tea.Cmd {
 		}
 
 		return accountDeletedMsg{fileOf: file}
-	}
+	})
 }
 
 // afterAccountDialogSave reloads the sidebar and dashboard, plus the register

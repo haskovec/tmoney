@@ -141,7 +141,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.showConfirmDialog(
 				"Delete Price",
 				fmt.Sprintf("Delete price for %s?", dateStr),
-				func() tea.Msg {
+				asWrite(file, func() tea.Msg {
 					if svc.Price == nil {
 						return errMsg{err: fmt.Errorf("price service not available")}
 					}
@@ -149,7 +149,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 						return errMsg{err: err}
 					}
 					return priceDeletedMsg{fileOf: file}
-				},
+				}),
 			)
 		}
 	case msg.String() == "i":

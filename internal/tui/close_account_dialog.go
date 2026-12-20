@@ -159,7 +159,7 @@ func (a *App) reopenSelectedAccount() tea.Cmd {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Account == nil || undoManager == nil {
 			return errMsg{err: fmt.Errorf("account service not available")}
 		}
@@ -168,7 +168,7 @@ func (a *App) reopenSelectedAccount() tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to reopen account: %w", err)}
 		}
 		return accountClosedMsg{fileOf: file}
-	}
+	})
 }
 
 // afterAccountClosed reloads the sidebar and dashboard, plus whichever

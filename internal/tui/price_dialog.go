@@ -221,7 +221,7 @@ func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Price == nil {
 			return errMsg{err: fmt.Errorf("price service not available")}
 		}
@@ -231,14 +231,14 @@ func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Mon
 			return errMsg{err: err}
 		}
 		return priceAddedMsg{fileOf: file}
-	}
+	})
 }
 
 // updatePrice updates an existing price via the service.
 func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Price == nil {
 			return errMsg{err: fmt.Errorf("price service not available")}
 		}
@@ -249,5 +249,5 @@ func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types
 			return errMsg{err: err}
 		}
 		return priceUpdatedMsg{fileOf: file}
-	}
+	})
 }

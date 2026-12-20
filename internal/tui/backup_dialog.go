@@ -79,7 +79,7 @@ var createManualBackup = backup.CreateManualBackup
 // db.DB.WithFileClosed), so services, undo and the current view stay valid.
 func (a *App) createManualBackupCmd() tea.Cmd {
 	database := a.db
-	return func() tea.Msg {
+	return asWrite(a.fileOfOpen(), func() tea.Msg {
 		var backupPath string
 		err := database.WithFileClosed(func(path string) error {
 			var err error
@@ -93,7 +93,7 @@ func (a *App) createManualBackupCmd() tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to create backup: %w", err)}
 		}
 		return backupCreatedMsg{path: backupPath}
-	}
+	})
 }
 
 // createAutoBackupOnQuit creates an auto-backup as the TUI exits. It closes the
@@ -204,13 +204,13 @@ func restoreFile(database *db.DB, backupPath string, restore func(dbPath, backup
 		return err
 	})
 	if errors.Is(err, db.ErrClosedForGood) {
-		return errMsg{err: didNotStart("restore", database.Path(), "Nothing changed.")}
+		return errMsg{err: didNotStart("restore", database.Path(), "Nothing changed."), wrote: fileOf{db: database}}
 	}
 	if err != nil && !restored {
 		if safetyPath != "" { // Restore stopped after its safety backup
-			return errMsg{err: fmt.Errorf("failed to restore (a backup of the current state is %s): %w", backupFilename(safetyPath), err)}
+			return errMsg{err: fmt.Errorf("failed to restore (a backup of the current state is %s): %w", backupFilename(safetyPath), err), wrote: fileOf{db: database}}
 		}
-		return errMsg{err: fmt.Errorf("failed to restore: %w", err)}
+		return errMsg{err: fmt.Errorf("failed to restore: %w", err), wrote: fileOf{db: database}}
 	}
 	return restoreConfirmedMsg{db: database, safetyBackupPath: safetyPath, reopenErr: err}
 }

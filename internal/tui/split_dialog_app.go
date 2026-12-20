@@ -161,7 +161,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 	s.close()
 
 	file := deps.file()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		// Resolve or create payee
 		var payeeID types.ID
 		if payeeSvc := deps.payees(); pending.payeeName != "" && payeeSvc != nil {
@@ -215,7 +215,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 		}
 
 		return splitDialogSavedMsg{savedID: txn.ID, fileOf: file}
-	}
+	})
 }
 
 // takeScheduledSplits validates the rows on behalf of the scheduled dialog and

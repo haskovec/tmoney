@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -507,8 +508,8 @@ func TestAnImportOfTheOldFileShowsOnlyItsFailures(t *testing.T) {
 	if len(reloads) != 0 {
 		t.Error("the import into A reloaded the views of B")
 	}
-	if a.err == nil || !strings.Contains(a.err.Error(), "row 3:") {
-		t.Errorf("a.err = %v, want the refused row 3 of the import into A", a.err)
+	if a.err == nil || !strings.Contains(a.err.Error(), "row 3:") || !strings.Contains(a.err.Error(), "fictional-a.tdb") {
+		t.Errorf("a.err = %v, want the refused row 3 of the import into A, naming fictional-a.tdb", a.err)
 	}
 }
 
@@ -927,5 +928,60 @@ func TestARegisterWriteOfTheAccountLeftReloadsNothing(t *testing.T) {
 	deliver(a, openY)
 	if d := a.register.data; d == nil || d.account.ID != y.ID {
 		t.Errorf("the register shows %v while the sidebar selects %s", d, y.Name)
+	}
+}
+
+// TestAWriteFailureOfTheOldFileNamesItsFile: a write of A fails after File >
+// Open switched to B (here a second switch closed A for good). The failure
+// showed in B, but it did not say that it was A's: the user read "database
+// is closed" in B and could not tell which change was lost. Now it names A,
+// and it changes no view of B.
+func TestAWriteFailureOfTheOldFileNamesItsFile(t *testing.T) {
+	for name, write := range map[string]func(a *App, acct *account.Account) tea.Cmd{
+		"new security": func(a *App, _ *account.Account) tea.Cmd {
+			return a.createSecurity("FICT", "Fictional Index Fund", "", security.TypeETF,
+				security.AssetClassLargeCapStock, "USD", "")
+		},
+		"account delete": func(a *App, acct *account.Account) tea.Cmd {
+			selectAccount(t, a, acct)
+			return a.deleteSelectedAccount()
+		},
+		"undo": func(a *App, _ *account.Account) tea.Cmd {
+			a.undoManager.Push(fictionalStep{fail: errors.New("fictional undo failure")})
+			return a.performUndo()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, _ := dbtest.NewFile(t, "fictional-a.tdb")
+			acct := newAccountIn(t, first)
+			a := NewApp(first, &config.Config{})
+			closeAll(t, a)
+			cmd := write(a, acct)
+			switchTo(t, a, closedFile(t, "fictional-b.tdb"))
+			switchTo(t, a, closedFile(t, "fictional-c.tdb"))
+			a.currentView = ViewDashboard
+			a.err = nil
+
+			reloads := deliver(a, cmd)
+			if a.err == nil || !strings.Contains(a.err.Error(), "fictional-a.tdb") {
+				t.Errorf("a.err = %v, want the failure of the write, naming fictional-a.tdb", a.err)
+			}
+			if len(reloads) != 0 || a.currentView != ViewDashboard || a.dashboard.data != nil {
+				t.Error("the failure of a write of A changed a view of C")
+			}
+		})
+	}
+}
+
+// TestAWriteFailureOfTheOpenFileIsAsBefore: on its own file, the failure of
+// a write shows as it is, with no file name added.
+func TestAWriteFailureOfTheOpenFileIsAsBefore(t *testing.T) {
+	a := NewApp(dbtest.New(t), &config.Config{})
+	fictional := errors.New("fictional undo failure")
+	a.undoManager.Push(fictionalStep{fail: fictional})
+
+	deliver(a, a.performUndo())
+	if a.err == nil || a.err.Error() != fictional.Error() {
+		t.Errorf("a.err = %v, want %v as it is", a.err, fictional)
 	}
 }

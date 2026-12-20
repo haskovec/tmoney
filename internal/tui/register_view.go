@@ -360,7 +360,7 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -397,7 +397,7 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
-	}
+	})
 }
 
 // showVoidConfirmation shows a confirmation dialog before voiding the selected transaction.
@@ -446,7 +446,7 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	a.showConfirmDialog("Void Transaction", msg, func() tea.Msg {
+	a.showConfirmDialog("Void Transaction", msg, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -464,7 +464,7 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
-	})
+	}))
 
 	return a, nil
 }
@@ -513,7 +513,7 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	a.showConfirmDialog("Delete Transaction", msg, func() tea.Msg {
+	a.showConfirmDialog("Delete Transaction", msg, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -528,7 +528,7 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
-	})
+	}))
 
 	return a, nil
 }

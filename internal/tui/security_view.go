@@ -330,7 +330,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.showConfirmDialog(
 				"Delete Security",
 				fmt.Sprintf("Delete %s?", label),
-				func() tea.Msg {
+				asWrite(file, func() tea.Msg {
 					if svc.Security == nil {
 						return errMsg{err: fmt.Errorf("security service not available")}
 					}
@@ -338,7 +338,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 						return errMsg{err: err}
 					}
 					return securityDeletedMsg{fileOf: file}
-				},
+				}),
 			)
 		}
 	case msg.String() == "s":
@@ -418,7 +418,7 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 	secID := sec.ID
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -432,7 +432,7 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 			return errMsg{err: err}
 		}
 		return securityHiddenMsg{hidden: !hidden, fileOf: file}
-	}
+	})
 }
 
 // Security dialog types and builders
@@ -613,7 +613,7 @@ func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 func (a *App) createSecurity(ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -628,14 +628,14 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 			return errMsg{err: err}
 		}
 		return securityAddedMsg{id: sec.ID, fileOf: file}
-	}
+	})
 }
 
 // updateSecurity updates an existing security via the service.
 func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -657,7 +657,7 @@ func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType sec
 			return errMsg{err: err}
 		}
 		return securityUpdatedMsg{fileOf: file}
-	}
+	})
 }
 
 // openEditSecurity opens the Edit Security dialog on sec. The Securities

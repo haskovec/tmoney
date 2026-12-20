@@ -396,7 +396,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -434,7 +434,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return sellDialogSavedMsg{savedDate: date, savedID: saved.ID, fileOf: file}
-	}
+	})
 }
 
 // fifoAllocate consumes `shares` across the given open lots oldest-first (the

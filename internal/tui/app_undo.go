@@ -10,8 +10,9 @@ import (
 )
 
 // undoResultMsg carries the result of an undo or redo operation. A success
-// carries the tag of its file, as the success of a write does; a failure is
-// not tagged, so that it shows also after a switch.
+// carries the tag of its file, as the success of a write does. A failure of
+// the undo or redo comes as an errMsg (see undoResult); err here is only an
+// empty stack.
 type undoResultMsg struct {
 	action      string // "Undo" or "Redo"
 	description string
@@ -43,18 +44,23 @@ func (a *App) performRedo() tea.Cmd {
 	}
 }
 
-// undoResult makes the message of an undo or redo of file.
-func undoResult(action, desc string, err error, file fileOf) undoResultMsg {
-	msg := undoResultMsg{action: action, description: desc, err: err}
-	if err == nil {
-		msg.fileOf = file
+// undoResult makes the message of an undo or redo of file. A failure of the
+// undo or redo itself is the failure of a write of file, an errMsg that
+// carries file in wrote (see asWrite); an empty stack is a note, not tagged.
+func undoResult(action, desc string, err error, file fileOf) tea.Msg {
+	switch {
+	case err == nil:
+		return undoResultMsg{action: action, description: desc, fileOf: file}
+	case errors.Is(err, undo.ErrNothingToUndo), errors.Is(err, undo.ErrNothingToRedo):
+		return undoResultMsg{action: action, description: desc, err: err}
 	}
-	return msg
+	return errMsg{err: err, wrote: file}
 }
 
 // applyUndoResult reports the outcome of an undo or redo. An empty stack is a
-// note, not an error; a real failure becomes a.err. A success reloads the
-// active view, because the reverted command may have touched anything on it.
+// note, not an error; a real failure comes as an errMsg (undoResult), and a
+// stray one here becomes a.err. A success reloads the active view, because
+// the reverted command may have touched anything on it.
 func (a *App) applyUndoResult(msg undoResultMsg) tea.Cmd {
 	switch {
 	case errors.Is(msg.err, undo.ErrNothingToUndo):

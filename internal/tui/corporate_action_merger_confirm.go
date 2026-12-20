@@ -252,7 +252,7 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
@@ -263,7 +263,7 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 		}
 
 		return mergerDialogSavedMsg{savedDate: mergerDate, fileOf: file}
-	}
+	})
 }
 
 // renderMergerConfirmation renders the merger confirmation overlay.

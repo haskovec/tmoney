@@ -55,7 +55,7 @@ func (a *App) startLinkTransfers() tea.Cmd {
 func (a *App) runLinkTransfersExecute() tea.Cmd {
 	svc := a.services.TransferLink
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
@@ -82,7 +82,7 @@ func (a *App) runLinkTransfersExecute() tea.Cmd {
 			func() tea.Msg { return completed },
 			func() tea.Msg { return failed },
 		}
-	}
+	})
 }
 
 // buildLinkTransfersDialog renders the preview summary with sample pairs

@@ -425,7 +425,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 	a.showConfirmDialog(
 		"Reverse Corporate Action",
 		msg,
-		func() tea.Msg {
+		asWrite(file, func() tea.Msg {
 			if svc.CorporateAction == nil {
 				return errMsg{err: fmt.Errorf("corporate action service not available")}
 			}
@@ -440,7 +440,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 				}
 			}
 			return corporateActionDeletedMsg{fileOf: file}
-		},
+		}),
 	)
 }
 

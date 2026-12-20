@@ -217,7 +217,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 	s.close()
 
 	file := deps.file()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		undoMgr, schedSvc := deps.undo(), deps.scheduled()
 		if undoMgr == nil || schedSvc == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
@@ -300,7 +300,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}
-	}
+	})
 }
 
 // beginCreateCategory hides the wizard and reports the line whose combo

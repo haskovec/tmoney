@@ -85,7 +85,7 @@ func (a *App) autoPostOnFileOpen() tea.Cmd {
 	}
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		summary, err := svc.Scheduled.AutoPost()
 		completed := autoPostCompletedMsg{summary: summary, fileOf: file}
 		if err == nil {
@@ -99,7 +99,7 @@ func (a *App) autoPostOnFileOpen() tea.Cmd {
 			func() tea.Msg { return completed },
 			func() tea.Msg { return failed },
 		}
-	}
+	})
 }
 
 // loadScheduledDueCount returns a command that loads the count of due scheduled transactions.
@@ -285,7 +285,7 @@ func (a *App) skipSelectedScheduled() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -294,7 +294,7 @@ func (a *App) skipSelectedScheduled() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return scheduledSkippedMsg{fileOf: file}
-	}
+	})
 }
 
 // deleteSelectedScheduled deletes the currently selected scheduled transaction.
@@ -312,7 +312,7 @@ func (a *App) deleteSelectedScheduled() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -321,7 +321,7 @@ func (a *App) deleteSelectedScheduled() (tea.Model, tea.Cmd) {
 			return errMsg{err: err}
 		}
 		return scheduledDeletedMsg{fileOf: file}
-	}
+	})
 }
 
 // renderScheduled renders the scheduled transactions view.

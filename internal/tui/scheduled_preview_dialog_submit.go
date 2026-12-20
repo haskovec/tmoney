@@ -60,7 +60,7 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -80,7 +80,7 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 			return errMsg{err: fmt.Errorf("failed to post scheduled transfer: %w", err)}
 		}
 		return scheduledPostedMsg{fileOf: file}
-	}
+	})
 }
 
 // submitSchedulePreviewDialog parses the preview dialog fields, builds
@@ -228,7 +228,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, func() tea.Msg {
+	return a, asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -269,7 +269,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 			}
 		}
 		return scheduledPostedMsg{loanPaidOff: paidOff, fileOf: file}
-	}
+	})
 }
 
 // handleSchedulePreviewLoanBlocked reports a loan-shaped schedule that cannot
