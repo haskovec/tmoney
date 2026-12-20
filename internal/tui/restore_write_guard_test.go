@@ -248,3 +248,74 @@ func TestAFailedRestoreLetsTheInputThrough(t *testing.T) {
 
 // errFictionalRefusal is the error of a restore that a test refuses.
 var errFictionalRefusal = errors.New("fictional refusal")
+
+// TestARestoreDropsTheLoadsInFlightOfItsViews: loads of views that the
+// restore does not reload (Reconciliation, Corporate Actions, Amortization,
+// the Prices list) read the rows before the restore, and their results come
+// back after it. They must change nothing: not while the restored file is
+// opening again (the App is still on the old handle, so the file check lets
+// them through, and only the emptied view drops them), and not after it is
+// open on its new handle. The restore runs through the real path: the Yes of
+// File > Restore, the restore, its message, and the open after it.
+func TestARestoreDropsTheLoadsInFlightOfItsViews(t *testing.T) {
+	a, _ := restoreGuardApp(t)
+	acct := account.NewAccount("Fictional Loads Checking", account.TypeChecking, "USD", types.ZeroMoney,
+		types.MustParseDate("2020-01-01"))
+	if err := a.services.Account.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	session, err := a.services.Reconciliation.StartReconciliation(acct.ID, types.Today(), types.ZeroMoney)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	views := []struct {
+		name  string
+		load  tea.Cmd
+		shown func() bool
+	}{
+		{"Reconciliation", a.loadReconciliationData(session, acct), func() bool { return a.reconciliation.data != nil }},
+		{"Corporate Actions", a.corporateActions.load(a.corporateActionDeps()), func() bool { return a.corporateActions.data != nil }},
+		{"Amortization", a.amortization.load(a.amortizationDeps(), acct.ID), func() bool { return a.amortization.data != nil }},
+		{"Prices", a.prices.load(a.priceDeps()), func() bool { return a.prices.data != nil || a.prices.listTable != nil }},
+	}
+	// Each load reads the rows before; its result waits for Update.
+	results := make([][]tea.Msg, len(views))
+	for i, v := range views {
+		results[i] = runBatch(v.load)
+		if len(results[i]) == 0 {
+			t.Fatalf("setup: the %s load gave no result", v.name)
+		}
+	}
+	old := a.db
+	restore := confirmRestore(t, a)
+
+	check := func(when string) {
+		t.Helper()
+		for i, v := range views {
+			for _, msg := range results[i] {
+				a.Update(msg)
+			}
+			if v.shown() {
+				t.Errorf("%s: the %s view shows the result of a load of the rows before the restore", when, v.name)
+			}
+		}
+		if a.err != nil {
+			t.Errorf("%s: a load of the rows before the restore showed an error: %v", when, a.err)
+		}
+	}
+
+	// The restore lands; the restored file opens again later.
+	restored := restore()
+	_, reopen := a.Update(restored)
+	if a.db != old {
+		t.Fatal("setup: the App left the old handle before the restored file opened again")
+	}
+	check("before the restored file is open again")
+
+	runCmds(t, a, reopen, 4, true)
+	if a.db == old {
+		t.Fatal("setup: the restored file did not open again on a new handle")
+	}
+	check("after the restored file is open again")
+}
