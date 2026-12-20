@@ -320,9 +320,12 @@ func TestTransactionAdd_ValueAdjustmentCategory(t *testing.T) {
 
 	// The resolved category must be the system one.
 	catSvc := category.NewService(category.NewRepository(database), database)
-	va, err := catSvc.GetValueAdjustmentCategory()
+	va, err := catSvc.GetByName(category.ValueAdjustmentCategoryName, nil)
 	if err != nil {
-		t.Fatalf("GetValueAdjustmentCategory: %v", err)
+		t.Fatalf("GetByName(Value Adjustment): %v", err)
+	}
+	if !va.IsSystem {
+		t.Fatal("the Value Adjustment category on file is not the system one")
 	}
 	if transactions[0].CategoryID.ID != va.ID {
 		t.Error("transaction should reference the system Value Adjustment category")

@@ -8,163 +8,6 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// DefaultCategory represents a default category to be seeded.
-type DefaultCategory struct {
-	Name     string
-	Type     Type
-	IsSystem bool
-	Children []string // Names of subcategories
-}
-
-// DefaultCategories defines the default categories to seed for new files.
-// These are based on common personal finance categories.
-var DefaultCategories = []DefaultCategory{
-	// System category for transfers between accounts
-	{
-		Name:     TransferCategoryName,
-		Type:     TypeExpense,
-		IsSystem: true,
-	},
-
-	// System category for asset revaluations (home value updates,
-	// straight-line depreciation). Excluded from spending reports like
-	// Transfer; the TUI picker surfaces it for asset accounts only.
-	{
-		Name:     ValueAdjustmentCategoryName,
-		Type:     TypeExpense,
-		IsSystem: true,
-	},
-
-	// Income categories
-	{
-		Name: "Income",
-		Type: TypeIncome,
-		Children: []string{
-			"Salary",
-			"Bonus",
-			"Interest",
-			"Dividends",
-			"Gifts Received",
-			"Other Income",
-		},
-	},
-
-	// Expense categories
-	{
-		Name: "Housing",
-		Type: TypeExpense,
-		Children: []string{
-			"Rent",
-			"Mortgage",
-			"Property Tax",
-			"Home Insurance",
-			"Repairs & Maintenance",
-		},
-	},
-	{
-		Name: "Utilities",
-		Type: TypeExpense,
-		Children: []string{
-			"Electric",
-			"Gas",
-			"Water",
-			"Internet",
-			"Phone",
-		},
-	},
-	{
-		Name: "Food",
-		Type: TypeExpense,
-		Children: []string{
-			"Groceries",
-			"Dining Out",
-			"Coffee & Snacks",
-		},
-	},
-	{
-		Name: "Transportation",
-		Type: TypeExpense,
-		Children: []string{
-			"Gas & Fuel",
-			"Auto Insurance",
-			"Auto Repairs",
-			"Parking",
-			"Public Transit",
-		},
-	},
-	{
-		Name: "Healthcare",
-		Type: TypeExpense,
-		Children: []string{
-			"Doctor",
-			"Dentist",
-			"Pharmacy",
-			"Health Insurance",
-		},
-	},
-	{
-		Name: "Personal",
-		Type: TypeExpense,
-		Children: []string{
-			"Clothing",
-			"Haircut",
-			"Gym",
-		},
-	},
-	{
-		Name: "Entertainment",
-		Type: TypeExpense,
-		Children: []string{
-			"Movies",
-			"Music & Streaming",
-			"Books & Magazines",
-			"Hobbies",
-		},
-	},
-	{
-		Name: "Shopping",
-		Type: TypeExpense,
-		Children: []string{
-			"Electronics",
-			"Home Goods",
-			"Gifts Given",
-		},
-	},
-	{
-		Name: "Financial",
-		Type: TypeExpense,
-		Children: []string{
-			"Bank Fees",
-			"Late Fees",
-			"Interest Paid",
-		},
-	},
-	// Loan payment interest expense. The loan wizard books the interest
-	// portion of a payment here (default; overridable). Non-system so
-	// users can rename/merge it; the child is get-or-created at
-	// loan-creation time for existing files.
-	{
-		Name: "Loan",
-		Type: TypeExpense,
-		Children: []string{
-			"Interest",
-		},
-	},
-	{
-		Name: "Taxes",
-		Type: TypeExpense,
-		Children: []string{
-			"Federal Tax",
-			"State Tax",
-			"Local Tax",
-		},
-	},
-	{
-		Name: "Miscellaneous",
-		Type: TypeExpense,
-	},
-}
-
 // PaycheckCategory is a (parent → child) category pair the paycheck
 // wizard expects to find in its dropdowns.
 type PaycheckCategory struct {
@@ -235,73 +78,6 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 	return s.db.WithTx(func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
-}
-
-// SeedDefaultCategories creates all default categories in the database.
-// This should be called when a new TMoney file is created.
-// It skips categories that already exist (based on name and parent).
-func (s *Service) SeedDefaultCategories() error {
-	for _, dc := range DefaultCategories {
-		if err := s.seedCategory(dc); err != nil {
-			return fmt.Errorf("failed to seed category %q: %w", dc.Name, err)
-		}
-	}
-	return nil
-}
-
-// seedCategory creates a single parent category and its children.
-func (s *Service) seedCategory(dc DefaultCategory) error {
-	// Check if parent category already exists
-	existing, err := s.repo.GetByName(dc.Name, nil)
-	if err == nil {
-		// Category exists, skip seeding children since they should already exist
-		_ = existing
-		return nil
-	}
-
-	// Check if error is "not found" - that's expected for seeding
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
-		return fmt.Errorf("failed to check existing category: %w", err)
-	}
-
-	// Create the parent category
-	var parent *Category
-	if dc.IsSystem {
-		parent = NewSystemCategory(dc.Name, dc.Type)
-	} else {
-		parent = NewCategory(dc.Name, dc.Type)
-	}
-
-	if err := s.repo.Create(parent); err != nil {
-		return fmt.Errorf("failed to create parent category: %w", err)
-	}
-
-	// Create child categories
-	for _, childName := range dc.Children {
-		child := NewSubcategory(childName, parent.ID, dc.Type)
-		if err := s.repo.Create(child); err != nil {
-			return fmt.Errorf("failed to create subcategory %q: %w", childName, err)
-		}
-	}
-
-	return nil
-}
-
-// GetTransferCategory returns the system Transfer category.
-// This category is used for transfers between accounts.
-func (s *Service) GetTransferCategory() (*Category, error) {
-	categories, err := s.repo.List()
-	if err != nil {
-		return nil, err
-	}
-
-	for _, cat := range categories {
-		if cat.IsSystem && cat.Name == TransferCategoryName {
-			return cat, nil
-		}
-	}
-
-	return nil, &dberrors.NotFoundError{Entity: "category", ID: TransferCategoryName}
 }
 
 // EnsurePaycheckCategories creates any missing (parent, child) pairs
@@ -399,24 +175,6 @@ func (s *Service) GetOrCreateLoanPrincipalCategory() (*Category, error) {
 	return child, nil
 }
 
-// GetValueAdjustmentCategory returns the system Value Adjustment
-// category used for asset revaluations. Returns a NotFoundError when it
-// has not been seeded (call EnsureValueAdjustmentCategory first).
-func (s *Service) GetValueAdjustmentCategory() (*Category, error) {
-	categories, err := s.repo.List()
-	if err != nil {
-		return nil, err
-	}
-
-	for _, cat := range categories {
-		if cat.IsSystem && cat.Name == ValueAdjustmentCategoryName {
-			return cat, nil
-		}
-	}
-
-	return nil, &dberrors.NotFoundError{Entity: "category", ID: ValueAdjustmentCategoryName}
-}
-
 // EnsureValueAdjustmentCategory creates the system Value Adjustment
 // category when no top-level category of that name exists yet. It is
 // idempotent and safe to call on every database open (the
@@ -451,15 +209,6 @@ func (s *Service) EnsureValueAdjustmentCategory() (userCollision bool, err error
 		return false, fmt.Errorf("create %q: %w", ValueAdjustmentCategoryName, err)
 	}
 	return false, nil
-}
-
-// HasDefaultCategories checks if default categories have been seeded.
-func (s *Service) HasDefaultCategories() (bool, error) {
-	categories, err := s.repo.ListTopLevel()
-	if err != nil {
-		return false, err
-	}
-	return len(categories) > 0, nil
 }
 
 // Create validates and creates a new category.
@@ -533,11 +282,6 @@ func (s *Service) Delete(id types.ID) error {
 // List returns all categories ordered by name.
 func (s *Service) List() ([]*Category, error) {
 	return s.repo.List()
-}
-
-// ListByType returns all categories of a specific type.
-func (s *Service) ListByType(categoryType Type) ([]*Category, error) {
-	return s.repo.ListByType(categoryType)
 }
 
 // ListTopLevel returns all top-level categories (those without a parent).

@@ -55,7 +55,7 @@ func newLoanWizardEnv(t *testing.T) *loanWizardEnv {
 		investment.NewRepository(database), transaction.NewSplitRepository(database), accountRepo,
 		category.NewRepository(database), database))
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	opened := types.NewDate(2020, time.January, 1)

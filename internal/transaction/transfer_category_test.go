@@ -29,7 +29,7 @@ func TestValidateTransferCategory(t *testing.T) {
 	})
 
 	t.Run("system Transfer category is rejected", func(t *testing.T) {
-		cat := category.NewSystemCategory(category.TransferCategoryName, category.TypeExpense)
+		cat := category.NewSystemCategory("Transfer", category.TypeExpense)
 		err := ValidateTransferCategory(cat)
 		if err == nil {
 			t.Fatal("system Transfer category should be rejected")

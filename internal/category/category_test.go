@@ -7,13 +7,6 @@ import (
 )
 
 func TestType(t *testing.T) {
-	t.Run("AllTypes returns all types", func(t *testing.T) {
-		allTypes := AllTypes()
-		expected := 2
-		if len(allTypes) != expected {
-			t.Errorf("Expected %d category types, got %d", expected, len(allTypes))
-		}
-	})
 
 	t.Run("String returns correct value", func(t *testing.T) {
 		if TypeIncome.String() != "income" {
@@ -321,35 +314,6 @@ func TestCategorySetParent(t *testing.T) {
 		}
 	})
 
-	t.Run("ClearParent removes parent", func(t *testing.T) {
-		parentID := types.NewID()
-		cat := NewSubcategory("Groceries", parentID, TypeExpense)
-
-		if !cat.IsSubcategory() {
-			t.Error("Category should start as subcategory")
-		}
-
-		cat.ClearParent()
-
-		if cat.IsSubcategory() {
-			t.Error("Category should be top-level after ClearParent")
-		}
-		if cat.ParentID.Valid {
-			t.Error("ParentID should not be valid after ClearParent")
-		}
-	})
-
-	t.Run("ClearParent updates UpdatedAt", func(t *testing.T) {
-		parentID := types.NewID()
-		cat := NewSubcategory("Groceries", parentID, TypeExpense)
-		original := cat.UpdatedAt
-
-		cat.ClearParent()
-
-		if !cat.UpdatedAt.After(original) && !cat.UpdatedAt.Time().Equal(original.Time()) {
-			t.Error("ClearParent should update UpdatedAt")
-		}
-	})
 }
 
 func TestCategoryValidation(t *testing.T) {
@@ -362,13 +326,6 @@ func TestCategoryValidation(t *testing.T) {
 		errs := cat.Validate()
 		if errs.HasErrors() {
 			t.Errorf("Valid category should pass validation: %v", errs)
-		}
-	})
-
-	t.Run("IsValid returns true for valid category", func(t *testing.T) {
-		cat := validCategory()
-		if !cat.IsValid() {
-			t.Error("IsValid should return true for valid category")
 		}
 	})
 
@@ -466,15 +423,6 @@ func TestCategoryValidation(t *testing.T) {
 		errs := cat.Validate()
 		if len(errs) < 2 {
 			t.Errorf("Expected at least 2 errors, got %d: %v", len(errs), errs)
-		}
-	})
-}
-
-func TestCategoryIsValid(t *testing.T) {
-	t.Run("IsValid returns false for invalid category", func(t *testing.T) {
-		cat := NewCategory("", TypeExpense) // Empty name
-		if cat.IsValid() {
-			t.Error("IsValid should return false for category with empty name")
 		}
 	})
 }

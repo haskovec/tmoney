@@ -359,7 +359,7 @@
 
 ## Low — Minor Bugs & Cleanup
 
-- [ ] **LOW-01:** `category.Service.seedCategory` skips children if parent already exists (`internal/category/category_service.go:253-288`).
+- [x] **LOW-01:** `category.Service.seedCategory` skips children if parent already exists (`internal/category/category_service.go:253-288`). *(closed on `chore/remove-dead-category-code`: the code was dead and is removed. `SeedDefaultCategories` and `seedCategory` had no caller outside tests since they were added: no production path seeds the categories of a new file. A file gets the paycheck-wizard categories and the system Value Adjustment category each time it opens (`app.Services.Prepare`). The same PR removes the other `category.Service` methods with no production caller (`GetTransferCategory`, `GetValueAdjustmentCategory`, `HasDefaultCategories`, `ListByType`), `Repository.ListByType`, `AllTypes`, `Category.ClearParent`, `Category.IsValid`, and the unused `*db.DB` parameter of `payee.NewService`)*
 - [ ] **LOW-02:** `payee.Repository.FindPayeeByPattern` matches in alphabetical `pattern` order instead of specificity (`internal/payee/payee_repository.go:403-438`).
 - [ ] **LOW-03:** `transfer.Service.Delete` allows deleting void transfers & `Void` omits `"**VOID**"` memo, diverging from `transaction.Service` (`internal/transfer/write.go:263-264,341-362`).
 - [ ] **LOW-04:** `transaction.Split.Validate` doesn't validate `PaycheckSection` enum; ~~`transferlink.Service` has unused `db` field & dead rollback code~~ *(removed with HIGH-04)*.

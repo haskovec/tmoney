@@ -1643,9 +1643,7 @@ func TestApp_SplitDialog_AddNew_AppliesToCurrentRow(t *testing.T) {
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, err := svc.List()
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)

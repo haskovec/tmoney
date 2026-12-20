@@ -10,19 +10,49 @@ import (
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 )
 
+// seedPickerCategories gives a test file a small category set through the
+// same service calls that production uses: income and expense parents with
+// children, and the system Value Adjustment category that each file open
+// makes. No production path seeds a new file's categories, so these stand
+// for categories that a user made.
+func seedPickerCategories(t *testing.T, svc *category.Service) {
+	t.Helper()
+	for _, p := range []struct {
+		name     string
+		typ      category.Type
+		children []string
+	}{
+		{"Income", category.TypeIncome, []string{"Salary", "Interest"}},
+		{"Housing", category.TypeExpense, []string{"Rent", "Repairs & Maintenance"}},
+		{"Food", category.TypeExpense, []string{"Groceries", "Dining Out"}},
+		{"Utilities", category.TypeExpense, []string{"Electric", "Water"}},
+	} {
+		parent := category.NewCategory(p.name, p.typ)
+		if err := svc.Create(parent); err != nil {
+			t.Fatalf("create category %q: %v", p.name, err)
+		}
+		for _, child := range p.children {
+			if err := svc.Create(category.NewSubcategory(child, parent.ID, p.typ)); err != nil {
+				t.Fatalf("create category %q:%q: %v", p.name, child, err)
+			}
+		}
+	}
+	if _, err := svc.EnsureValueAdjustmentCategory(); err != nil {
+		t.Fatalf("EnsureValueAdjustmentCategory: %v", err)
+	}
+}
+
 // newCategorySvcForPersistTest builds a real DuckDB-backed category service
-// seeded with the default category set so persistCategory tests exercise the
-// same wiring production uses. Returns the service plus the seeded category
-// list so callers can resolve "Food" etc. without an extra List() call.
+// with the seedPickerCategories set, so persistCategory tests exercise the
+// same wiring production uses. Returns the service plus the category list so
+// callers can resolve "Food" etc. without an extra List() call.
 func newCategorySvcForPersistTest(t *testing.T) (*category.Service, []*category.Category) {
 	t.Helper()
 	database := dbtest.New(t)
 
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
-	if err := svc.SeedDefaultCategories(); err != nil {
-		t.Fatalf("SeedDefaultCategories: %v", err)
-	}
+	seedPickerCategories(t, svc)
 	cats, err := svc.List()
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)

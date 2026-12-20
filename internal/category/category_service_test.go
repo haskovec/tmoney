@@ -1,7 +1,6 @@
 package category
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -9,337 +8,9 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-func TestDefaultCategories(t *testing.T) {
-	t.Run("contains Transfer system category", func(t *testing.T) {
-		found := false
-		for _, dc := range DefaultCategories {
-			if dc.Name == "Transfer" && dc.IsSystem {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Error("DefaultCategories should contain Transfer system category")
-		}
-	})
-
-	t.Run("contains Value Adjustment system category", func(t *testing.T) {
-		found := false
-		for _, dc := range DefaultCategories {
-			if dc.Name == ValueAdjustmentCategoryName && dc.IsSystem {
-				if dc.Type != TypeExpense {
-					t.Errorf("Value Adjustment should be expense-typed, got %q", dc.Type)
-				}
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Error("DefaultCategories should contain Value Adjustment system category")
-		}
-	})
-
-	t.Run("contains Loan:Interest as a non-system category", func(t *testing.T) {
-		found := false
-		for _, dc := range DefaultCategories {
-			if dc.Name != "Loan" {
-				continue
-			}
-			if dc.IsSystem {
-				t.Error("Loan category should not be a system category")
-			}
-			if !slices.Contains(dc.Children, "Interest") {
-				t.Errorf("Loan category should have an Interest child, got %v", dc.Children)
-			}
-			found = true
-			break
-		}
-		if !found {
-			t.Error("DefaultCategories should contain a Loan parent category")
-		}
-	})
-
-	t.Run("contains income categories", func(t *testing.T) {
-		incomeCount := 0
-		for _, dc := range DefaultCategories {
-			if dc.Type == TypeIncome {
-				incomeCount++
-			}
-		}
-		if incomeCount == 0 {
-			t.Error("DefaultCategories should contain income categories")
-		}
-	})
-
-	t.Run("contains expense categories", func(t *testing.T) {
-		expenseCount := 0
-		for _, dc := range DefaultCategories {
-			if dc.Type == TypeExpense {
-				expenseCount++
-			}
-		}
-		if expenseCount == 0 {
-			t.Error("DefaultCategories should contain expense categories")
-		}
-	})
-
-	t.Run("has no empty names", func(t *testing.T) {
-		for _, dc := range DefaultCategories {
-			if dc.Name == "" {
-				t.Error("DefaultCategories should not have empty names")
-			}
-			for _, child := range dc.Children {
-				if child == "" {
-					t.Errorf("Category %q has empty child name", dc.Name)
-				}
-			}
-		}
-	})
-}
-
 func createTestDB(t *testing.T) *db.DB {
 	t.Helper()
 	return dbtest.New(t)
-}
-
-func TestService_SeedDefaultCategories(t *testing.T) {
-	t.Run("seeds all default categories", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		// Verify categories were created
-		categories, err := repo.List()
-		if err != nil {
-			t.Fatalf("List() error = %v", err)
-		}
-
-		if len(categories) == 0 {
-			t.Error("SeedDefaultCategories should create categories")
-		}
-
-		// Count expected categories
-		expectedCount := 0
-		for _, dc := range DefaultCategories {
-			expectedCount++ // Parent
-			expectedCount += len(dc.Children)
-		}
-
-		if len(categories) != expectedCount {
-			t.Errorf("Expected %d categories, got %d", expectedCount, len(categories))
-		}
-	})
-
-	t.Run("creates Transfer as system category", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		// Find Transfer category
-		transfer, err := repo.GetByName("Transfer", nil)
-		if err != nil {
-			t.Fatalf("GetByName(Transfer) error = %v", err)
-		}
-
-		if !transfer.IsSystem {
-			t.Error("Transfer category should be a system category")
-		}
-	})
-
-	t.Run("creates income categories", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		// Verify income categories
-		incomeCategories, err := repo.ListByType(TypeIncome)
-		if err != nil {
-			t.Fatalf("ListByType(income) error = %v", err)
-		}
-
-		if len(incomeCategories) == 0 {
-			t.Error("SeedDefaultCategories should create income categories")
-		}
-	})
-
-	t.Run("creates expense categories", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		// Verify expense categories
-		expenseCategories, err := repo.ListByType(TypeExpense)
-		if err != nil {
-			t.Fatalf("ListByType(expense) error = %v", err)
-		}
-
-		if len(expenseCategories) == 0 {
-			t.Error("SeedDefaultCategories should create expense categories")
-		}
-	})
-
-	t.Run("creates parent-child relationships", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		// Find a parent with known children (e.g., Food)
-		food, err := repo.GetByName("Food", nil)
-		if err != nil {
-			t.Fatalf("GetByName(Food) error = %v", err)
-		}
-
-		children, err := repo.ListChildren(food.ID)
-		if err != nil {
-			t.Fatalf("ListChildren() error = %v", err)
-		}
-
-		// Food should have children: Groceries, Dining Out, Coffee & Snacks
-		if len(children) != 3 {
-			t.Errorf("Food should have 3 children, got %d", len(children))
-		}
-
-		// Verify children have correct type
-		for _, child := range children {
-			if child.Type != TypeExpense {
-				t.Errorf("Child %q should have expense type, got %q", child.Name, child.Type)
-			}
-		}
-	})
-
-	t.Run("is idempotent - does not duplicate categories", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		// Seed twice
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("First SeedDefaultCategories() error = %v", err)
-		}
-
-		err = svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("Second SeedDefaultCategories() error = %v", err)
-		}
-
-		// Count categories
-		categories, err := repo.List()
-		if err != nil {
-			t.Fatalf("List() error = %v", err)
-		}
-
-		// Should have same count as single seed
-		expectedCount := 0
-		for _, dc := range DefaultCategories {
-			expectedCount++
-			expectedCount += len(dc.Children)
-		}
-
-		if len(categories) != expectedCount {
-			t.Errorf("Expected %d categories after double seed, got %d", expectedCount, len(categories))
-		}
-	})
-}
-
-func TestService_GetTransferCategory(t *testing.T) {
-	t.Run("returns Transfer category after seeding", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		// Seed first
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		transfer, err := svc.GetTransferCategory()
-		if err != nil {
-			t.Fatalf("GetTransferCategory() error = %v", err)
-		}
-
-		if transfer.Name != "Transfer" {
-			t.Errorf("Expected name 'Transfer', got %q", transfer.Name)
-		}
-		if !transfer.IsSystem {
-			t.Error("Transfer should be a system category")
-		}
-	})
-
-	t.Run("returns error when Transfer not found", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		// Don't seed
-		_, err := svc.GetTransferCategory()
-		if err == nil {
-			t.Error("GetTransferCategory() expected error when Transfer not seeded")
-		}
-	})
-}
-
-func TestService_HasDefaultCategories(t *testing.T) {
-	t.Run("returns false for empty database", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		has, err := svc.HasDefaultCategories()
-		if err != nil {
-			t.Fatalf("HasDefaultCategories() error = %v", err)
-		}
-
-		if has {
-			t.Error("HasDefaultCategories() should return false for empty database")
-		}
-	})
-
-	t.Run("returns true after seeding", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		err := svc.SeedDefaultCategories()
-		if err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		has, err := svc.HasDefaultCategories()
-		if err != nil {
-			t.Fatalf("HasDefaultCategories() error = %v", err)
-		}
-
-		if !has {
-			t.Error("HasDefaultCategories() should return true after seeding")
-		}
-	})
 }
 
 func TestNewService(t *testing.T) {
@@ -353,84 +24,6 @@ func TestNewService(t *testing.T) {
 		}
 		if svc.repo != repo {
 			t.Error("NewService should store repository")
-		}
-	})
-}
-
-func TestDefaultCategoriesContent(t *testing.T) {
-	// Test specific expected categories exist
-	expectedParents := []string{
-		"Transfer",
-		"Income",
-		"Housing",
-		"Utilities",
-		"Food",
-		"Transportation",
-		"Healthcare",
-		"Personal",
-		"Entertainment",
-		"Shopping",
-		"Financial",
-		"Taxes",
-		"Miscellaneous",
-	}
-
-	t.Run("contains all expected parent categories", func(t *testing.T) {
-		for _, expected := range expectedParents {
-			found := false
-			for _, dc := range DefaultCategories {
-				if dc.Name == expected {
-					found = true
-					break
-				}
-			}
-			if !found {
-				t.Errorf("Missing expected category: %q", expected)
-			}
-		}
-	})
-
-	t.Run("Income category has expected subcategories", func(t *testing.T) {
-		var income *DefaultCategory
-		for i := range DefaultCategories {
-			if DefaultCategories[i].Name == "Income" {
-				income = &DefaultCategories[i]
-				break
-			}
-		}
-
-		if income == nil {
-			t.Fatal("Income category not found")
-		}
-
-		expectedChildren := []string{"Salary", "Bonus", "Interest", "Dividends"}
-		for _, expected := range expectedChildren {
-			found := slices.Contains(income.Children, expected)
-			if !found {
-				t.Errorf("Income missing expected subcategory: %q", expected)
-			}
-		}
-	})
-
-	t.Run("Food category has expected subcategories", func(t *testing.T) {
-		var food *DefaultCategory
-		for i := range DefaultCategories {
-			if DefaultCategories[i].Name == "Food" {
-				food = &DefaultCategories[i]
-				break
-			}
-		}
-
-		if food == nil {
-			t.Fatal("Food category not found")
-		}
-
-		expectedChildren := []string{"Groceries", "Dining Out"}
-		for _, expected := range expectedChildren {
-			found := slices.Contains(food.Children, expected)
-			if !found {
-				t.Errorf("Food missing expected subcategory: %q", expected)
-			}
 		}
 	})
 }
@@ -618,18 +211,10 @@ func TestService_Update(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		// Seed to create Transfer system category
-		if err := svc.SeedDefaultCategories(); err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		transfer, err := svc.GetTransferCategory()
-		if err != nil {
-			t.Fatalf("GetTransferCategory() error = %v", err)
-		}
+		transfer := createSystemCategory(t, repo, "Transfer")
 
 		transfer.Name = "Modified Transfer"
-		err = svc.Update(transfer)
+		err := svc.Update(transfer)
 		if err == nil {
 			t.Error("Update() expected error for system category")
 		}
@@ -665,17 +250,9 @@ func TestService_Delete(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		// Seed to create Transfer system category
-		if err := svc.SeedDefaultCategories(); err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
+		transfer := createSystemCategory(t, repo, "Transfer")
 
-		transfer, err := svc.GetTransferCategory()
-		if err != nil {
-			t.Fatalf("GetTransferCategory() error = %v", err)
-		}
-
-		err = svc.Delete(transfer.ID)
+		err := svc.Delete(transfer.ID)
 		if err == nil {
 			t.Error("Delete() expected error for system category")
 		}
@@ -729,31 +306,6 @@ func TestService_List(t *testing.T) {
 		}
 		if len(categories) != 2 {
 			t.Errorf("Expected 2 categories, got %d", len(categories))
-		}
-	})
-
-	t.Run("ListByType returns correct type", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-		svc := NewService(repo, database)
-
-		// Create categories of different types
-		if err := svc.Create(NewCategory("Expense1", TypeExpense)); err != nil {
-			t.Fatalf("Create error = %v", err)
-		}
-		if err := svc.Create(NewCategory("Income1", TypeIncome)); err != nil {
-			t.Fatalf("Create error = %v", err)
-		}
-
-		expenses, err := svc.ListByType(TypeExpense)
-		if err != nil {
-			t.Fatalf("ListByType() error = %v", err)
-		}
-		if len(expenses) != 1 {
-			t.Errorf("Expected 1 expense category, got %d", len(expenses))
-		}
-		if expenses[0].Name != "Expense1" {
-			t.Errorf("Expected 'Expense1', got %q", expenses[0].Name)
 		}
 	})
 
@@ -891,15 +443,7 @@ func TestService_MergeCategories(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		// Seed to create Transfer system category
-		if err := svc.SeedDefaultCategories(); err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-
-		transfer, err := svc.GetTransferCategory()
-		if err != nil {
-			t.Fatalf("GetTransferCategory() error = %v", err)
-		}
+		transfer := createSystemCategory(t, repo, "Transfer")
 
 		target := NewCategory("Target", TypeExpense)
 		if err := svc.Create(target); err != nil {
@@ -907,7 +451,7 @@ func TestService_MergeCategories(t *testing.T) {
 		}
 
 		// Try to merge Transfer (system) into target
-		err = svc.MergeCategories(transfer.ID, target.ID)
+		err := svc.MergeCategories(transfer.ID, target.ID)
 		if err == nil {
 			t.Error("MergeCategories() expected error for system category as source")
 		}
@@ -1054,52 +598,13 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 	})
 }
 
-func TestService_GetValueAdjustmentCategory(t *testing.T) {
-	t.Run("returns not found before seeding", func(t *testing.T) {
-		database := createTestDB(t)
-		svc := NewService(NewRepository(database), database)
-
-		if _, err := svc.GetValueAdjustmentCategory(); err == nil {
-			t.Error("expected a not-found error before seeding")
-		}
-	})
-
-	t.Run("returns the system category after seeding", func(t *testing.T) {
-		database := createTestDB(t)
-		svc := NewService(NewRepository(database), database)
-
-		if _, err := svc.EnsureValueAdjustmentCategory(); err != nil {
-			t.Fatalf("EnsureValueAdjustmentCategory() error = %v", err)
-		}
-		cat, err := svc.GetValueAdjustmentCategory()
-		if err != nil {
-			t.Fatalf("GetValueAdjustmentCategory() error = %v", err)
-		}
-		if !cat.IsSystem || cat.Name != ValueAdjustmentCategoryName {
-			t.Errorf("got %+v, want the system Value Adjustment category", cat)
-		}
-	})
-
-	t.Run("does not confuse Transfer and Value Adjustment", func(t *testing.T) {
-		database := createTestDB(t)
-		svc := NewService(NewRepository(database), database)
-
-		if err := svc.SeedDefaultCategories(); err != nil {
-			t.Fatalf("SeedDefaultCategories() error = %v", err)
-		}
-		va, err := svc.GetValueAdjustmentCategory()
-		if err != nil {
-			t.Fatalf("GetValueAdjustmentCategory() error = %v", err)
-		}
-		transfer, err := svc.GetTransferCategory()
-		if err != nil {
-			t.Fatalf("GetTransferCategory() error = %v", err)
-		}
-		if va.ID == transfer.ID {
-			t.Error("Value Adjustment and Transfer must be distinct categories")
-		}
-		if va.Name != ValueAdjustmentCategoryName || transfer.Name != TransferCategoryName {
-			t.Error("accessors returned mismatched categories")
-		}
-	})
+// createSystemCategory writes a top-level system category, as a file can
+// have one (Transfer from an older file, or Value Adjustment).
+func createSystemCategory(t *testing.T, repo *Repository, name string) *Category {
+	t.Helper()
+	cat := NewSystemCategory(name, TypeExpense)
+	if err := repo.Create(cat); err != nil {
+		t.Fatalf("create system category %q: %v", name, err)
+	}
+	return cat
 }

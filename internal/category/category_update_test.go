@@ -101,7 +101,7 @@ func TestService_Update_ReferencedCategory(t *testing.T) {
 	})
 
 	t.Run("promote referenced child to top-level", func(t *testing.T) {
-		child.ClearParent()
+		child.ParentID = types.NullableID{}
 		if err := svc.Update(child); err != nil {
 			t.Fatalf("Update(child clear parent) error = %v", err)
 		}

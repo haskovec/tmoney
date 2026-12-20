@@ -16,14 +16,6 @@ const (
 	TypeExpense Type = "expense"
 )
 
-// AllTypes returns all valid category types.
-func AllTypes() []Type {
-	return []Type{
-		TypeIncome,
-		TypeExpense,
-	}
-}
-
 // String returns the string representation of the Type.
 func (ct Type) String() string {
 	return string(ct)
@@ -82,21 +74,13 @@ func (ct *Type) Scan(value any) error {
 	return nil
 }
 
-// System category names. These are stable identifiers for the
-// engine-managed categories; code that special-cases a system category
-// (seeding, picker visibility, transfer assignment) keys off these
-// rather than repeating the literal.
-const (
-	// TransferCategoryName is the system category assigned to the
-	// engine-managed side of a linked transfer.
-	TransferCategoryName = "Transfer"
-	// ValueAdjustmentCategoryName is the system category used for asset
-	// revaluations (home value updates, straight-line depreciation).
-	// Like Transfer it is excluded from spending reports; unlike
-	// Transfer it is offered in the category picker, but only for
-	// asset-type accounts.
-	ValueAdjustmentCategoryName = "Value Adjustment"
-)
+// ValueAdjustmentCategoryName is the system category used for asset
+// revaluations (home value updates, straight-line depreciation). Like every
+// system category (an older file can also have a system Transfer category),
+// it is excluded from spending reports; unlike the others, it is offered in
+// the category picker, but only for asset-type accounts. Code that
+// special-cases it keys off this name rather than repeating the literal.
+const ValueAdjustmentCategoryName = "Value Adjustment"
 
 // Default loan-category names. Unlike the system categories above these are
 // ordinary user categories (renamable/mergeable), but their names are stable
@@ -174,12 +158,6 @@ func (c *Category) SetParent(parentID types.ID) {
 	c.Touch()
 }
 
-// ClearParent removes the parent category, making this a top-level category.
-func (c *Category) ClearParent() {
-	c.ParentID = types.NullableID{Valid: false}
-	c.Touch()
-}
-
 // Validate validates the category and returns any validation errors.
 func (c *Category) Validate() types.ValidationErrors {
 	v := types.NewValidator()
@@ -194,9 +172,4 @@ func (c *Category) Validate() types.ValidationErrors {
 	}
 
 	return v.Errors()
-}
-
-// IsValid returns true if the category passes validation.
-func (c *Category) IsValid() bool {
-	return !c.Validate().HasErrors()
 }

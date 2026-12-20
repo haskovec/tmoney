@@ -284,7 +284,7 @@ func newSchedulePreviewTestEnv(t *testing.T) *schedulePreviewTestEnv {
 		investment.NewRepository(database), transaction.NewSplitRepository(database), accountRepo,
 		category.NewRepository(database), database))
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
@@ -640,7 +640,7 @@ func newSchedulePreviewMultiLineEnv(t *testing.T) *schedulePreviewMultiLineEnv {
 		investment.NewRepository(database), transaction.NewSplitRepository(database), accountRepo,
 		category.NewRepository(database), database))
 	accountSvc := account.NewService(accountRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())

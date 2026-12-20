@@ -219,56 +219,6 @@ func TestCategoryHierarchy(t *testing.T) {
 	})
 }
 
-// TestCategoryByType tests listing categories by type.
-func TestCategoryByType(t *testing.T) {
-	database := dbtest.New(t)
-
-	repo := category.NewRepository(database)
-
-	// Create expense categories
-	groceries := category.NewCategory("Groceries", category.TypeExpense)
-	if err := repo.Create(groceries); err != nil {
-		t.Fatalf("Failed to create category: %v", err)
-	}
-
-	utilities := category.NewCategory("Utilities", category.TypeExpense)
-	if err := repo.Create(utilities); err != nil {
-		t.Fatalf("Failed to create category: %v", err)
-	}
-
-	// Create income categories
-	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := repo.Create(salary); err != nil {
-		t.Fatalf("Failed to create category: %v", err)
-	}
-
-	// Test ListByType
-	t.Run("List expense categories", func(t *testing.T) {
-		expenses, err := repo.ListByType(category.TypeExpense)
-		if err != nil {
-			t.Fatalf("Failed to list expense categories: %v", err)
-		}
-
-		if len(expenses) != 2 {
-			t.Errorf("Expected 2 expense categories, got %d", len(expenses))
-		}
-	})
-
-	t.Run("List income categories", func(t *testing.T) {
-		income, err := repo.ListByType(category.TypeIncome)
-		if err != nil {
-			t.Fatalf("Failed to list income categories: %v", err)
-		}
-
-		if len(income) != 1 {
-			t.Errorf("Expected 1 income category, got %d", len(income))
-		}
-		if income[0].Name != "Salary" {
-			t.Errorf("Expected 'Salary', got %q", income[0].Name)
-		}
-	})
-}
-
 // TestCategoryDuplicateNameValidation tests that duplicate names are rejected.
 func TestCategoryDuplicateNameValidation(t *testing.T) {
 	database := dbtest.New(t)

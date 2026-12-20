@@ -16,7 +16,7 @@ func createPayeeTestService(t *testing.T) (*payee.Service, *db.DB, *payee.Reposi
 	database := dbtest.New(t)
 
 	repo := payee.NewRepository(database)
-	svc := payee.NewService(repo, database)
+	svc := payee.NewService(repo)
 
 	cleanup := func() {}
 

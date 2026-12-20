@@ -86,7 +86,7 @@ func NewServices(database *db.DB) *Services {
 
 	// Create services (inject cross-slice repo dependencies)
 	categorySvc := category.NewService(categoryRepo, database)
-	payeeSvc := payee.NewService(payeeRepo, database)
+	payeeSvc := payee.NewService(payeeRepo)
 	securitySvc := security.NewService(securityRepo, database,
 		security.WithLotChecker(lotRepo),
 		security.WithPositionChecker(positionRepo),
