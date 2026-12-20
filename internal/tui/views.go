@@ -30,6 +30,14 @@ type viewEntry struct {
 	// view with no search.
 	searching func(*App) bool
 
+	// claimsEsc reports whether Esc goes back one level inside the view now:
+	// it closes a detail, a drill-down, a kept search or a filter, and the
+	// view stays. Then the global Esc gives the key to onKey; else Esc goes
+	// back to the view before. It is nil for a view whose Esc always goes
+	// back. A view key handler that has an Esc branch needs it, or the
+	// global Esc takes the key first (TestGuard_EveryEscBranchIsReached).
+	claimsEsc func(*App) bool
+
 	shortcuts func() shortcutSection // the view's section in the help overlay
 
 	// table is the widget the mouse and the wheel address in this view. A
@@ -104,6 +112,8 @@ func init() {
 			render:    (*App).renderRegister,
 			onKey:     (*App).handleRegisterKeys,
 			searching: func(a *App) bool { return a.register.searching },
+			// A kept search: Esc clears it and stays.
+			claimsEsc: func(a *App) bool { return a.register.searchActive() },
 			hints: func(*App) string {
 				return "↑↓ navigate  enter edit  n new  t transfer  c clear  v void  r reconcile  d delete  / search  esc back  " + commonKeyHints
 			},
@@ -184,7 +194,10 @@ func init() {
 				}
 				return a, a.reports.handleKey(a.reportsDeps(), msg, a.keys)
 			},
-			hints:     func(a *App) string { return a.reports.hints() + "  " + commonKeyHints },
+			hints: func(a *App) string { return a.reports.hints() + "  " + commonKeyHints },
+			// With a holdings row's split, or a class drill-down, open, Esc
+			// goes back one level.
+			claimsEsc: func(a *App) bool { return a.reports.claimsEsc() },
 			shortcuts: reportsShortcuts,
 			table:     func(a *App) *widget.Table { return a.reports.tableOnScreen() },
 			reload: func(a *App) []tea.Cmd {
@@ -287,6 +300,8 @@ func init() {
 			},
 			onKey:     (*App).handlePriceViewKeys,
 			searching: func(a *App) bool { return a.prices.data != nil && a.prices.data.searching },
+			// In the price history of a security, Esc goes back to the list.
+			claimsEsc: func(a *App) bool { return a.prices.data != nil && a.prices.data.mode == pricesViewDetail },
 			hints: func(a *App) string {
 				if a.prices.data != nil && a.prices.data.mode == pricesViewDetail {
 					return "↑↓ navigate  enter edit  n new  d delete  i import  / search  esc back  " + commonKeyHints
@@ -320,6 +335,8 @@ func init() {
 			render:    func(a *App) string { return a.investmentRegister.render(a.styles, a.height) },
 			onKey:     (*App).handleInvestmentRegisterKeys,
 			searching: func(a *App) bool { return a.investmentRegister.filterSearching },
+			// A locked security filter: Esc clears it and stays.
+			claimsEsc: func(a *App) bool { return a.investmentRegister.filterActive() },
 			hints: func(*App) string {
 				return "↑↓ navigate  enter edit  n new  c clear  d delete  p portfolio  esc back  " + commonKeyHints
 			},
@@ -368,7 +385,13 @@ func init() {
 				return a.portfolio.render(a.styles, a.height)
 			},
 			onKey:     (*App).handlePortfolioKeys,
-			hints:     func(*App) string { return "↑↓ navigate  enter lot detail  r register  esc back  " + commonKeyHints },
+			claimsEsc: func(a *App) bool { return a.portfolio.claimsEsc() },
+			hints: func(a *App) string {
+				if a.portfolio.claimsEsc() {
+					return "↑↓ navigate  r register  esc back to holdings  " + commonKeyHints
+				}
+				return "↑↓ navigate  enter lot detail  r register  esc back  " + commonKeyHints
+			},
 			shortcuts: portfolioShortcuts,
 			table: func(a *App) *widget.Table {
 				if a.portfolio.data != nil {
@@ -410,6 +433,8 @@ func init() {
 			},
 			onKey:     (*App).handleCorporateActionViewKeys,
 			searching: func(a *App) bool { return a.corporateActions.filterEditing },
+			// With the details panel open, Esc closes it and stays.
+			claimsEsc: func(a *App) bool { return a.corporateActions.detail != nil },
 			hints: func(*App) string {
 				return "↑↓ navigate  / filter  enter details  d delete  esc back  " + commonKeyHints
 			},

@@ -557,31 +557,11 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return a, a.prices.load(a.priceDeps())
 
 	case key.Matches(msg, a.keys.Escape):
-		// In prices detail mode, Esc returns to the prices list within the
-		// view; let the view-specific handler claim the key.
-		if a.currentView == ViewPrices && a.prices.data != nil && a.prices.data.mode == pricesViewDetail {
-			return a.handlePriceViewKeys(msg)
-		}
-		// With the investment register filter active, Esc clears the filter
-		// rather than navigating away; let the view handler claim it. (A
-		// still-typing filter is already captured by the early guard above.)
-		if a.currentView == ViewInvestmentRegister && a.investmentRegister.filterActive() {
-			return a.handleInvestmentRegisterKeys(msg)
-		}
-		// A kept search on the register: Esc clears it and stays.
-		if a.currentView == ViewRegister && a.register.searchActive() {
-			return a.handleRegisterKeys(msg)
-		}
-		// With the Corporate Actions details panel open, Esc closes the panel
-		// and stays in the view; let the view handler claim it. (A filter
-		// being typed is already captured by the early guard above.)
-		if a.currentView == ViewCorporateActions && a.corporateActions.detail != nil {
-			return a.handleCorporateActionViewKeys(msg)
-		}
-		// With a holdings row's split, or a class drill-down, open, Esc goes
-		// back one level and stays in the view.
-		if a.currentView == ViewReports && a.reports.claimsEsc() {
-			return a, a.reports.handleKey(a.reportsDeps(), msg, a.keys)
+		// A view with a level open inside it (a detail, a drill-down, a kept
+		// search or filter) takes Esc and stays: its claimsEsc says when.
+		// (A search or filter being typed took its keys above.)
+		if e, ok := viewFor(a.currentView); ok && e.claimsEsc != nil && e.claimsEsc(a) {
+			return e.onKey(a, msg)
 		}
 		// Go back to previous view or dashboard, and refresh that view's
 		// data so changes made in the view we're leaving (e.g. a new

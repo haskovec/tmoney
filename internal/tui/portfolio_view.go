@@ -541,6 +541,15 @@ func (s *portfolioViewState) selectedHolding() *investment.Holding {
 
 // handlePortfolioKeys handles key presses in the portfolio view.
 func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// Esc in the lot detail shows the holdings again, also when the sidebar
+	// has the focus (the sidebar has no Esc). The global Esc sends the key
+	// here only then (claimsEsc); on the holdings, Esc goes back to the view
+	// before, as in the other views.
+	if key.Matches(msg, a.keys.Escape) && a.portfolio.claimsEsc() {
+		a.portfolio.showHoldings(a.portfolioTableFocused())
+		return a, nil
+	}
+
 	// Handle Tab to switch focus between sidebar and table
 	if key.Matches(msg, a.keys.Tab) || key.Matches(msg, a.keys.ShiftTab) {
 		if a.sidebar.IsFocused() {
@@ -587,23 +596,6 @@ func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return a, a.portfolio.loadLotDetail(a.portfolioDeps(), a.portfolio.data.account.ID, h.SecurityID)
 			}
 		}
-	case key.Matches(msg, a.keys.Escape):
-		if a.portfolio.mode == portfolioViewLots {
-			// Go back to holdings
-			a.portfolio.mode = portfolioViewHoldings
-			a.portfolio.data.lotDetails = nil
-			a.portfolio.data.lotSecurityID = types.NilID
-			if a.portfolio.holdingsTable != nil {
-				a.portfolio.holdingsTable.SetFocused(true)
-			}
-			if a.portfolio.lotsTable != nil {
-				a.portfolio.lotsTable.SetFocused(false)
-			}
-			return a, nil
-		}
-		// Escape from holdings goes back to investment register
-		a.switchView(ViewInvestmentRegister)
-		return a, a.investmentRegister.load(a.investmentRegisterDeps(), a.portfolio.data.account.ID)
 	case msg.String() == "r":
 		// Switch to register view
 		a.switchView(ViewInvestmentRegister)
@@ -634,17 +626,47 @@ func (s *portfolioViewState) activeTable() *widget.Table {
 	return widget.NewTable(nil)
 }
 
-// setTableFocused sets focus on the appropriate portfolio table.
+// setTableFocused gives the focus to the table that takes the keys
+// (activeTable), or takes it away, and always takes it from the other table.
+// So no more than one table shows a cursor, and it is the one that the keys
+// move.
 func (s *portfolioViewState) setTableFocused(focused bool) {
-	if s.mode == portfolioViewLots {
-		if s.lotsTable != nil {
-			s.lotsTable.SetFocused(focused)
-		}
-	} else {
-		if s.holdingsTable != nil {
-			s.holdingsTable.SetFocused(focused)
+	active := s.activeTable()
+	for _, t := range []*widget.Table{s.holdingsTable, s.lotsTable} {
+		if t != nil {
+			t.SetFocused(focused && t == active)
 		}
 	}
+}
+
+// claimsEsc reports whether Esc goes back one level inside the view: in the
+// lot detail of a holding, Esc shows the holdings again. On the holdings, Esc
+// goes back to the view before.
+func (s *portfolioViewState) claimsEsc() bool {
+	return s.data != nil && s.mode == portfolioViewLots
+}
+
+// showHoldings puts the holdings on screen: it closes the lot detail, if it
+// is open, and drops its lots and their table. A lot load still in flight is
+// then dropped when it lands (applyLotDetail). With the old lots table kept,
+// the next Enter on a holding gave the keys to that table, which is not on
+// screen, until the new lots landed. tableFocused tells if the view's table
+// has the focus, not the sidebar; the holdings table takes it.
+func (s *portfolioViewState) showHoldings(tableFocused bool) {
+	s.mode = portfolioViewHoldings
+	if s.data != nil {
+		s.data.lotDetails = nil
+		s.data.lotSecurityID = types.NilID
+	}
+	s.lotsTable = nil
+	s.setTableFocused(tableFocused)
+}
+
+// portfolioTableFocused reports whether the Portfolio view's table has the
+// focus: the sidebar does not have it. An App built by a test can have no
+// sidebar; then the table has the focus.
+func (a *App) portfolioTableFocused() bool {
+	return a.sidebar == nil || !a.sidebar.IsFocused()
 }
 
 // portfolioShortcuts returns the shortcut section for the portfolio help overlay.
@@ -656,27 +678,23 @@ func portfolioShortcuts() shortcutSection {
 			{Key: "s", Description: "Stock split for selected position"},
 			{Key: "r", Description: "Switch to register"},
 			{Key: "Tab", Description: "Switch sidebar/table"},
-			{Key: "Esc", Description: "Go back"},
+			{Key: "Esc", Description: "Close lot detail, else go back"},
 		},
 	}
 }
 
-// applyLotDetail installs the loaded lots for one holding and moves
-// focus from the holdings table to the lots table. A portfolio unloaded while
-// the lots were in flight drops them, and so does a portfolio that shows its
-// holdings again (a reload of the portfolio landed first, or the user went
-// back): the lots table is not on screen then.
-func (s *portfolioViewState) applyLotDetail(securityID types.ID, lots []investment.LotDetail) {
+// applyLotDetail installs the loaded lots for one holding and moves the
+// focus from the holdings table to the lots table, when the view's table has
+// it (tableFocused): with the sidebar focused, no table takes it. A
+// portfolio unloaded while the lots were in flight drops them, and so does a
+// portfolio that shows its holdings again (a reload of the portfolio landed
+// first, or the user went back): the lots table is not on screen then.
+func (s *portfolioViewState) applyLotDetail(securityID types.ID, lots []investment.LotDetail, tableFocused bool) {
 	if s.data == nil || s.mode != portfolioViewLots {
 		return
 	}
 	s.data.lotDetails = lots
 	s.data.lotSecurityID = securityID
 	s.buildLotsTable()
-	if s.lotsTable != nil {
-		s.lotsTable.SetFocused(true)
-	}
-	if s.holdingsTable != nil {
-		s.holdingsTable.SetFocused(false)
-	}
+	s.setTableFocused(tableFocused)
 }
