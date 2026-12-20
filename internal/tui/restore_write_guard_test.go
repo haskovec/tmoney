@@ -2,11 +2,13 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/config"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/tui/widget"
@@ -113,8 +115,61 @@ func TestARedoInFlightAtARestoreDoesNotWriteIntoTheRestoredRows(t *testing.T) {
 	runCmds(t, a, landed(restored), 4, true)
 
 	wantNoGamma(t, a, gamma)
-	if a.err == nil {
-		t.Error("the Redo that the restore stopped did not say that it failed")
+	wantReplacedText(t, a)
+}
+
+// wantReplacedText fails unless a.err says that a restore replaced the file
+// of the change. The same file is open again, on a new handle, so "that file
+// is no longer open" would be wrong.
+func wantReplacedText(t *testing.T, a *App) {
+	t.Helper()
+	switch {
+	case a.err == nil:
+		t.Error("the change that the restore stopped did not say that it failed")
+	case strings.Contains(a.err.Error(), "no longer open"):
+		t.Errorf("a.err = %q; the restored file is open again, so it must not say that the file is no longer open", a.err)
+	case !strings.Contains(a.err.Error(), "the change to fictional-guard.tdb failed") ||
+		!strings.Contains(a.err.Error(), "a restore replaced"):
+		t.Errorf("a.err = %q, want one that names the file and says that a restore replaced it", a.err)
+	}
+}
+
+// TestAWriteThatARestoreStoppedSaysSo: a write in flight at a restore of the
+// open file runs after the restore and fails with db.ErrFileReplaced. Its
+// failure reaches the user after the restored file is open again, and says
+// that a restore replaced the file. Each write command of the TUI is made as
+// this one is: asWrite on a.fileOfOpen(), around a write in db.WithTx.
+func TestAWriteThatARestoreStoppedSaysSo(t *testing.T) {
+	a, _ := restoreGuardApp(t)
+	database := a.db
+	write := asWrite(a.fileOfOpen(), func() tea.Msg {
+		err := database.WithTx(func(tx db.Queryer) error {
+			_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('fictional_late', 'present')`)
+			return err
+		})
+		if err != nil {
+			return errMsg{err: err}
+		}
+		return nil
+	})
+	restored := confirmRestore(t, a)()
+
+	failed := write()
+	if m, ok := failed.(errMsg); !ok || !errors.Is(m.err, db.ErrFileReplaced) {
+		t.Fatalf("the write after the restore = %#v, want an errMsg with db.ErrFileReplaced", failed)
+	}
+	runCmds(t, a, landed(restored), 4, true)
+	if a.db == database {
+		t.Fatal("setup: the restored file did not open again on a new handle")
+	}
+	a.Update(failed)
+
+	wantReplacedText(t, a)
+	if !errors.Is(a.err, db.ErrFileReplaced) {
+		t.Errorf("a.err = %v, want it to wrap db.ErrFileReplaced", a.err)
+	}
+	if _, err := a.db.GetMetadata("fictional_late"); err == nil {
+		t.Error("the write that the restore stopped is in the restored file")
 	}
 }
 

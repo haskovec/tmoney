@@ -93,10 +93,10 @@ var ErrClosed = errors.New("database is closed")
 // not run.
 var ErrClosedForGood = fmt.Errorf("%w for good", ErrClosed)
 
-// ErrFileReplaced is the error of a write on a handle whose file ReplaceFile
-// replaced: the write belongs to the rows before, and it did not run. It wraps
-// ErrClosed.
-var ErrFileReplaced = fmt.Errorf("the file was restored from a backup, so this change was not saved: %w", ErrClosed)
+// ErrFileReplaced is the error of a write in WithTx on a handle whose file
+// ReplaceFile replaced: the write belongs to the rows before, and it did not
+// run. The handle is closed for good (see ReplaceFile).
+var ErrFileReplaced = errors.New("a restore replaced the file, so the change was not saved")
 
 // live returns the current pool. Every read of db.conn goes through it.
 //
@@ -520,6 +520,10 @@ func (db *DB) closedForGood() bool {
 	defer db.connMu.RUnlock()
 	return db.final
 }
+
+// Replaced reports whether ReplaceFile replaced the file of the handle: the
+// handle is closed for good, and the file has the rows of the restore.
+func (db *DB) Replaced() bool { return db.replaced.Load() }
 
 // ClosedForGood reports whether the handle is closed for good (CloseForGood,
 // CloseAndSettle, or a ReplaceFile that replaced its file). It does not open

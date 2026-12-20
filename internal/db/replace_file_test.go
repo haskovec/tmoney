@@ -45,7 +45,7 @@ func TestReplaceFileClosesTheHandleForGood(t *testing.T) {
 		_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('late', 'present')`)
 		return err
 	})
-	if !errors.Is(err, ErrFileReplaced) || !errors.Is(err, ErrClosed) {
+	if !errors.Is(err, ErrFileReplaced) || !database.Replaced() {
 		t.Errorf("WithTx() after the replace = %v, want ErrFileReplaced", err)
 	}
 	if _, err := database.Conn().Exec(`INSERT INTO _metadata (key, value) VALUES ('direct', 'present')`); err == nil {
@@ -120,7 +120,7 @@ func TestReplaceFileThatFailsReopens(t *testing.T) {
 	if err := database.ReplaceFile(func(string) error { return sentinel }); !errors.Is(err, sentinel) {
 		t.Fatalf("ReplaceFile() = %v, want %v", err, sentinel)
 	}
-	if database.ClosedForGood() {
+	if database.ClosedForGood() || database.Replaced() {
 		t.Error("a replace that failed closed the handle for good")
 	}
 	insertProbe(t, database, "after_failure")
