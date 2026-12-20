@@ -85,15 +85,28 @@ func wroteTo(file fileOf, msg tea.Msg) tea.Msg {
 // the error as it is when that file is open again (on a new handle, after a
 // File > Open of it), and when the error names its file already
 // (fileNamedError).
+//
+// A restore closes the handle of the file that it replaced for good
+// (db.DB.ReplaceFile), and the App opens the same file again on a new handle.
+// So the failure of a write on the replaced handle names the file and says
+// that a restore replaced it, also when that file is open again or the new
+// handle is not open yet. That case comes before the one of a file open
+// again: the error as it is would not say why the change failed.
 func (a *App) writeFailure(msg errMsg) error {
 	w := msg.wrote.loadedFrom()
-	if w == nil || w == a.db || (a.db != nil && sameFile(w.Path(), a.db.Path())) {
+	if _, named := errors.AsType[fileNamedError](msg.err); w == nil || named {
 		return msg.err
 	}
-	if _, named := errors.AsType[fileNamedError](msg.err); named {
+	base := filepath.Base(w.Path())
+	switch {
+	case w.Replaced() && errors.Is(msg.err, db.ErrFileReplaced):
+		return fmt.Errorf("the change to %s failed: %w", base, msg.err)
+	case w.Replaced():
+		return fmt.Errorf("the change to %s failed (a restore replaced that file): %w", base, msg.err)
+	case w == a.db || (a.db != nil && sameFile(w.Path(), a.db.Path())):
 		return msg.err
 	}
-	return fmt.Errorf("in %s, which is no longer open: %w", filepath.Base(w.Path()), msg.err)
+	return fmt.Errorf("in %s, which is no longer open: %w", base, msg.err)
 }
 
 // fileNamedError is an error whose text names the file that it is about

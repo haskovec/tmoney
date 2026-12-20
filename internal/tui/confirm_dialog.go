@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,8 +26,8 @@ func (a *App) showConfirmDialog(title, message string, action func() tea.Msg) {
 	d.SetMessage(lipgloss.NewStyle().Width(contentWidth).Render(message))
 	d.SetFocusIndex(len(d.Fields())) // Focus on first button (No)
 	d.SetVisible(true)
+	a.confirm = confirmSurface{action: action}
 	a.confirm.dlg = d
-	a.confirm.action = action
 }
 
 // handleConfirmDialogKey handles key input for the confirmation dialog.
@@ -39,16 +40,17 @@ func (a *App) confirmDialogAction(action dialog.DialogAction) (tea.Model, tea.Cm
 	switch action {
 	case dialog.DialogActionSubmit:
 		a.confirm.dlg.SetVisible(false)
+		if r := a.confirm.restores; r != nil && r == a.db {
+			a.restoring = r // the input waits for the restore of the open file
+		}
 		fn := a.confirm.action
-		a.confirm.dlg = nil
-		a.confirm.action = nil
+		a.confirm = confirmSurface{}
 		return a, func() tea.Msg {
 			return fn()
 		}
 	case dialog.DialogActionCancel:
 		a.confirm.dlg.SetVisible(false)
-		a.confirm.dlg = nil
-		a.confirm.action = nil
+		a.confirm = confirmSurface{}
 		return a, nil
 	}
 
@@ -60,6 +62,10 @@ func (a *App) confirmDialogAction(action dialog.DialogAction) (tea.Model, tea.Cm
 type confirmSurface struct {
 	modalSurface
 	action func() tea.Msg
+	// restores is the handle whose file the action restores, or nil when the
+	// action is no restore. A Yes on a restore of the open file sets
+	// App.restoring.
+	restores *db.DB
 }
 
 func (s *confirmSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }

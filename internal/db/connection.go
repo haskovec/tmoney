@@ -39,10 +39,14 @@ type DB struct {
 	// can block for as long as a reader holds a cursor on the old instance, so
 	// reconnect publishes its new pool only if no Close landed in the meantime.
 	closeGen uint64
-	// final records CloseAndSettle, CloseAndSettleWith or CloseForGood,
-	// guarded by connMu: the database is closed for good, so WithFileClosed
-	// refuses to run and reopen.
+	// final records CloseAndSettle, CloseAndSettleWith, CloseForGood or a
+	// ReplaceFile that replaced the file, guarded by connMu: the database is
+	// closed for good, so WithFileClosed refuses to run and reopen.
 	final bool
+	// replaced records a ReplaceFile that replaced the file. WithTx then
+	// refuses with ErrFileReplaced, so a write that waited for the replace
+	// says why it did not run.
+	replaced atomic.Bool
 	// reopenMu serializes the opens of the file. reconnect holds it from the
 	// close of the old pool to the publish of the new one, and WithFileClosed
 	// holds it across its Close, fn and reopen, so a backup or restore waits
@@ -88,6 +92,11 @@ var ErrClosed = errors.New("database is closed")
 // return it, and fn must not return it, so that the caller knows that fn did
 // not run.
 var ErrClosedForGood = fmt.Errorf("%w for good", ErrClosed)
+
+// ErrFileReplaced is the error of a write in WithTx on a handle whose file
+// ReplaceFile replaced: the write belongs to the rows before, and it did not
+// run. The handle is closed for good (see ReplaceFile).
+var ErrFileReplaced = errors.New("a restore replaced the file, so the change was not saved")
 
 // live returns the current pool. Every read of db.conn goes through it.
 //
@@ -512,6 +521,15 @@ func (db *DB) closedForGood() bool {
 	return db.final
 }
 
+// Replaced reports whether ReplaceFile replaced the file of the handle: the
+// handle is closed for good, and the file has the rows of the restore.
+func (db *DB) Replaced() bool { return db.replaced.Load() }
+
+// ClosedForGood reports whether the handle is closed for good (CloseForGood,
+// CloseAndSettle, or a ReplaceFile that replaced its file). It does not open
+// its file again, so a new handle can open that file.
+func (db *DB) ClosedForGood() bool { return db.closedForGood() }
+
 // isClosed reports whether Close was called and no reopen has followed.
 func (db *DB) isClosed() bool {
 	db.connMu.RLock()
@@ -551,6 +569,31 @@ func (db *DB) isClosed() bool {
 // nothing changes, fn does not run, and the error wraps a
 // *filegate.BusyError (ErrGateBusy).
 func (db *DB) WithFileClosed(fn func(path string) error) error {
+	return db.fileOp(fn, false)
+}
+
+// ReplaceFile is WithFileClosed for a file operation that replaces the file,
+// a restore. When fn returns nil, the handle does not reopen: it stays closed
+// for good, so no work that started on it reaches the new file. A write that
+// waited for the replace on txMu gets ErrFileReplaced, and every other use
+// gets "database is closed". The caller opens the file again on a new handle
+// for the work that comes after (the TUI switches to it as for File > Open).
+// When fn fails, nothing was replaced, and the handle reopens as after
+// WithFileClosed.
+//
+// The work on the old handle cannot know that the rows it read are gone: a
+// write of a row of the file before, with its IDs and values, would land in
+// the restored rows. On the same handle, a write that waited for the restore,
+// and a write that was in flight before it, did so (HIGH-39).
+//
+// The gate of the file is released at the end, as after WithFileClosed; the
+// open of the new handle takes it again.
+func (db *DB) ReplaceFile(fn func(path string) error) error {
+	return db.fileOp(fn, true)
+}
+
+// fileOp is WithFileClosed, and with replace ReplaceFile.
+func (db *DB) fileOp(fn func(path string) error, replace bool) error {
 	// Closed for good comes first: the waits below cannot end in a run of
 	// fn, and their errors would say "try again" or "restart tmoney".
 	if db.closedForGood() {
@@ -627,6 +670,15 @@ func (db *DB) WithFileClosed(fn func(path string) error) error {
 		return &DatabaseError{Op: "close for file operation", Err: errFileBusy}
 	}
 	fnErr := fn(db.path)
+	if replace && fnErr == nil {
+		// The file is new: this handle stays closed for good. txMu is still
+		// held, so a write that waits for it sees replaced.
+		db.replaced.Store(true)
+		db.connMu.Lock()
+		db.final = true
+		db.connMu.Unlock()
+		return nil
+	}
 	if err := db.openPool(gen); err != nil && !errors.Is(err, errReopenDropped) {
 		return errors.Join(fnErr, err)
 	}

@@ -140,8 +140,8 @@ func TestOpenAnOlderFileWaitsForItsRestore(t *testing.T) {
 	a.Update(msg)
 	close(proceed)
 	res := <-result
-	if confirmed, ok := res.(restoreConfirmedMsg); !ok || confirmed.reopenErr != nil {
-		t.Errorf("restore result = %#v, want restoreConfirmedMsg with no reopen error", res)
+	if _, ok := res.(restoreConfirmedMsg); !ok {
+		t.Errorf("restore result = %#v, want restoreConfirmedMsg", res)
 	}
 	a.Update(res)
 
@@ -176,8 +176,8 @@ func TestRestoreOfARetiredHandleDoesNotReopenIt(t *testing.T) {
 		t.Error("the confirm dialog of the restore of A is still up after File > Open of other files")
 	}
 	// A Yes that came before the dialog closed.
-	if failed, ok := action().(errMsg); !ok || !strings.Contains(failed.err.Error(), "did not start") {
-		t.Errorf("the restore of a dropped handle = %#v, want an errMsg that says it did not start", failed)
+	if failed, ok := action().(restoreFailedMsg); !ok || !strings.Contains(failed.err.Error(), "did not start") {
+		t.Errorf("the restore of a dropped handle = %#v, want a restoreFailedMsg that says it did not start", failed)
 	}
 	if err := first.Conn().Ping(); err == nil {
 		t.Error("the restore reopened a handle that the App dropped; nothing will close it")
@@ -255,7 +255,14 @@ func TestRestoreListRestoresItsOwnFile(t *testing.T) {
 	if got, err := second.GetMetadata("fictional_state"); err != nil || got != "b-own" {
 		t.Errorf("B shows fictional_state = %q (%v) after a restore picked from the backups of A, want its own %q", got, err, "b-own")
 	}
-	if got, err := first.GetMetadata("fictional_state"); err != nil || got != "restored" {
+	// The restore closed the handle of A for good (db.DB.ReplaceFile); a new
+	// handle reads the restored file.
+	reopened, err := db.Open(first.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	if got, err := reopened.GetMetadata("fictional_state"); err != nil || got != "restored" {
 		t.Errorf("A shows fictional_state = %q (%v), want %q from its backup", got, err, "restored")
 	}
 }
@@ -399,10 +406,10 @@ func TestQueuedWorkOnARetiredHandleDoesNotStart(t *testing.T) {
 				}
 
 				msg := cmd()
-				failed, ok := msg.(errMsg)
+				failed, ok := failureOf(msg)
 				const why = "did not start: fictional-a.tdb was closed or opened again after you asked for it."
-				if !ok || !strings.Contains(failed.err.Error(), why) {
-					t.Errorf("%s on a dropped handle = %#v (%v), want an errMsg that says %q", name, msg, failed.err, why)
+				if !ok || !strings.Contains(failed.Error(), why) {
+					t.Errorf("%s on a dropped handle = %#v (%v), want a failure that says %q", name, msg, failed, why)
 				}
 				if err := first.Conn().Ping(); err == nil {
 					t.Errorf("the %s reopened a handle that the App dropped", name)
@@ -434,7 +441,7 @@ func TestErrClosedOfTheWorkIsAFailure(t *testing.T) {
 			return msg.err
 		},
 		"restore": func(a *App) error {
-			msg, _ := restoreFile(a.db, "fictional.backup", func(string, string) (string, error) { return "", failure }).(errMsg)
+			msg, _ := restoreFile(a.db, "fictional.backup", func(string, string) (string, error) { return "", failure }).(restoreFailedMsg)
 			return msg.err
 		},
 		"ledger move": func(a *App) error {
@@ -541,8 +548,8 @@ func TestShutdownWaitsForARestoreOfAnOlderFile(t *testing.T) {
 	}
 	close(proceed)
 	<-done
-	if confirmed, ok := (<-result).(restoreConfirmedMsg); !ok || confirmed.reopenErr != nil {
-		t.Errorf("restore result = %#v, want restoreConfirmedMsg with no reopen error", confirmed)
+	if res := <-result; !isRestoreConfirmed(res) {
+		t.Errorf("restore result = %#v, want restoreConfirmedMsg", res)
 	}
 }
 
@@ -620,4 +627,21 @@ func TestRetiredHandleIsAskedAgainAfterItsWorkEnds(t *testing.T) {
 	if len(a.retired) != 0 {
 		t.Errorf("a.retired = %v after the backup ended, want empty", a.retired)
 	}
+}
+
+// isRestoreConfirmed reports whether msg says that a restore replaced its file.
+func isRestoreConfirmed(msg tea.Msg) bool {
+	_, ok := msg.(restoreConfirmedMsg)
+	return ok
+}
+
+// failureOf returns the error of a failed backup, restore or ledger move.
+func failureOf(msg tea.Msg) (error, bool) {
+	switch m := msg.(type) {
+	case errMsg:
+		return m.err, true
+	case restoreFailedMsg:
+		return m.err, true
+	}
+	return nil, false
 }

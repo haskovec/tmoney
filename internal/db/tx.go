@@ -40,6 +40,12 @@ func (db *DB) WithTx(fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
 
+	// A restore replaced the file while this write waited (ReplaceFile): the
+	// write belongs to the rows before, so it does not run.
+	if db.replaced.Load() {
+		return ErrFileReplaced
+	}
+
 	tx, err := db.live().Begin() // fresh pool each call — safe across reconnect()
 	if err != nil {
 		return db.healAfterFatal(&DatabaseError{Op: "begin transaction", Err: err})
