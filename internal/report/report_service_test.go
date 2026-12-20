@@ -402,8 +402,7 @@ func TestService_NetWorthAsOf(t *testing.T) {
 		txnRepo.createTransaction(t, checking.ID, futureDate, futureTxnAmount)
 
 		// Net worth as of today should only include past transaction
-		asOfDate := time.Now()
-		report, err := svc.NetWorthAsOf(asOfDate)
+		report, err := svc.NetWorthAsOf(types.Today())
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
 		}
@@ -432,7 +431,7 @@ func TestService_NetWorthAsOf(t *testing.T) {
 		txnRepo.createTransaction(t, checking.ID, txnDate, txnAmount)
 
 		// Net worth as of 10 days ago should not include the transaction
-		pastDate := types.Today().AddDays(-10).Time()
+		pastDate := types.Today().AddDays(-10)
 		report, err := svc.NetWorthAsOf(pastDate)
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
@@ -493,7 +492,7 @@ func TestService_NetWorth_ClosedAccounts(t *testing.T) {
 			t.Fatalf("Failed to create closed account: %v", err)
 		}
 
-		report, err := svc.NetWorthAsOfIncludingClosed(time.Now())
+		report, err := svc.NetWorthAsOfIncludingClosed(types.Today())
 		if err != nil {
 			t.Fatalf("NetWorthAsOfIncludingClosed() error = %v", err)
 		}
@@ -513,7 +512,7 @@ func TestService_NetWorth_ReportContainsAsOfDate(t *testing.T) {
 	t.Run("report includes the as-of date", func(t *testing.T) {
 		svc, _, _ := createTestReportService(t)
 
-		asOf := time.Date(2024, 6, 15, 0, 0, 0, 0, time.UTC)
+		asOf := types.NewDate(2024, time.June, 15)
 		report, err := svc.NetWorthAsOf(asOf)
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
@@ -772,7 +771,7 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
-		asOf := time.Date(2024, 6, 15, 0, 0, 0, 0, time.UTC)
+		asOf := types.NewDate(2024, time.June, 15)
 		_, err := svc.NetWorthAsOf(asOf)
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)

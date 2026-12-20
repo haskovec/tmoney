@@ -21,9 +21,9 @@ import (
 func printNetWorthReport(w io.Writer, rpt *reportdom.NetWorth) {
 	fmt.Fprintln(w, "NET WORTH REPORT")
 	fmt.Fprintln(w, "================")
-	fmt.Fprintf(w, "As of: %s\n", rpt.AsOfDate.Format("January 2, 2006"))
+	fmt.Fprintf(w, "As of: %s\n", rpt.AsOfDate.Time().Format("January 2, 2006"))
 	if rpt.InvestmentAsOfApproximate {
-		fmt.Fprintln(w, "Investment accounts show current cash and shares, priced as of this date.")
+		fmt.Fprintln(w, "Investment accounts show the shares that they hold today, priced as of this date. A buy or a sell after this date counts with its cash.")
 	}
 	fmt.Fprintln(w)
 

@@ -3,7 +3,6 @@ package report
 import (
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	reportdom "github.com/haskovec/tmoney/internal/report"
@@ -57,15 +56,12 @@ func runReportNetWorth(opts *reportNetWorthOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	var asOf time.Time
+	asOf := types.Today()
 	if opts.asOf != "" {
-		d, err := types.ParseDate(opts.asOf)
+		asOf, err = types.ParseDate(opts.asOf)
 		if err != nil {
 			return fmt.Errorf("invalid --as-of date: %w", err)
 		}
-		asOf = time.Time(d)
-	} else {
-		asOf = time.Now()
 	}
 
 	var rpt *reportdom.NetWorth

@@ -36,7 +36,7 @@ func TestNetWorthAsOf_LeavesOutAccountsNotYetOpen(t *testing.T) {
 	later := create("Fabrikam Checking", account.TypeChecking, "5000.00", types.NewDate(2025, time.March, 1))
 	laterBrokerage := create("Northwind Brokerage", account.TypeInvestment, "0", types.NewDate(2025, time.March, 1))
 
-	nw, err := svc.NetWorthAsOf(asOf.Time())
+	nw, err := svc.NetWorthAsOf(asOf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestNetWorthAsOf_LeavesOutAccountsNotYetOpen(t *testing.T) {
 	}
 
 	t.Run("including closed accounts", func(t *testing.T) {
-		nw, err := svc.NetWorthAsOfIncludingClosed(asOf.Time())
+		nw, err := svc.NetWorthAsOfIncludingClosed(asOf)
 		if err != nil {
 			t.Fatal(err)
 		}

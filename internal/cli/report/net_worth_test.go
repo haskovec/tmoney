@@ -265,7 +265,7 @@ func TestReportNetWorth_AsOfInvestmentNote(t *testing.T) {
 	}
 	database.Close()
 
-	const note = "Investment accounts show current cash and shares, priced as of this date."
+	const note = "Investment accounts show the shares that they hold today, priced as of this date. A buy or a sell after this date counts with its cash."
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	if err := cli.ExecuteWith([]string{"report", "net-worth", "--as-of", "2021-06-30", "--file", dbPath}, stdout, stderr); err != nil {
 		t.Fatalf("report net-worth --as-of: %v", err)

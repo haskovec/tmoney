@@ -291,7 +291,7 @@ func (s *reportsViewState) renderNetWorth(styles widget.Styles) string {
 	var sections []string
 
 	// Title row: NET WORTH REPORT + date
-	dateStr := nw.AsOfDate.Format("Jan 2, 2006")
+	dateStr := nw.AsOfDate.Time().Format("Jan 2, 2006")
 	titleText := "NET WORTH REPORT"
 	asOf := "As of: " + dateStr
 	// Measure the text that is rendered, prefix included: sizing the gap from the

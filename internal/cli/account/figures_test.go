@@ -11,6 +11,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/security"
+	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -62,6 +63,43 @@ func TestAccountFigures_BrokerageCashOnly(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("balance output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// A transfer from checking to a brokerage dated after today (as an auto-post
+// with lead days writes it) counts on neither side today, so `account list`,
+// `account balance` and `report net-worth` give the same figures (HIGH-28).
+// The net worth report counted the brokerage leg only, and the account
+// figures counted both legs, so the two commands gave two net worths.
+func TestAccountFigures_TransferAheadAgreesWithNetWorthReport(t *testing.T) {
+	database, dbPath := dbtest.NewFile(t, "test.tdb")
+	svc := app.NewServices(database)
+	checking := createAcct(t, svc, "Contoso Checking", accountdom.TypeChecking, "USD", "1000.00")
+	brokerage := createAcct(t, svc, "Northwind Brokerage", accountdom.TypeInvestment, "USD", "0")
+	if _, err := svc.Transfer.Create(transfer.Spec{
+		FromAccountID: checking.ID, ToAccountID: brokerage.ID,
+		Date: types.Today().AddDays(3), Amount: types.MustNewMoney("300.00"),
+	}); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	database.Close()
+
+	out, err := runAcct(t, "balance", "--file", dbPath)
+	if err != nil {
+		t.Fatalf("balance: %v", err)
+	}
+	for _, want := range []string{"Contoso Checking:    $1000.00", "Northwind Brokerage: $0.00", "Net Worth (USD):     $1000.00"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("balance output lacks %q:\n%s", want, out)
+		}
+	}
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	if err := cli.ExecuteWith([]string{"report", "net-worth", "--file", dbPath}, stdout, stderr); err != nil {
+		t.Fatalf("report net-worth: %v\n%s", err, stderr)
+	}
+	if want := "NET WORTH (USD):\t$1000.00"; !strings.Contains(stdout.String(), want) {
+		t.Errorf("report net-worth lacks %q:\n%s", want, stdout)
 	}
 }
 

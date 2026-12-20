@@ -27,7 +27,7 @@ func TestService_NetWorthAsOf_AccountClosedAfterAsOfDate(t *testing.T) {
 	}
 
 	// As of March 1 the account was open with 1000.
-	rpt, err := svc.NetWorthAsOf(time.Date(2024, time.March, 1, 0, 0, 0, 0, time.UTC))
+	rpt, err := svc.NetWorthAsOf(types.NewDate(2024, time.March, 1))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf(March) error = %v", err)
 	}
@@ -39,7 +39,7 @@ func TestService_NetWorthAsOf_AccountClosedAfterAsOfDate(t *testing.T) {
 	}
 
 	// As of July 1 it was closed and is excluded.
-	rpt, err = svc.NetWorthAsOf(time.Date(2024, time.July, 1, 0, 0, 0, 0, time.UTC))
+	rpt, err = svc.NetWorthAsOf(types.NewDate(2024, time.July, 1))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf(July) error = %v", err)
 	}
@@ -48,11 +48,12 @@ func TestService_NetWorthAsOf_AccountClosedAfterAsOfDate(t *testing.T) {
 	}
 }
 
-// An account closed today must be excluded from today's report at any hour and
-// in any timezone. closed_date holds the LOCAL calendar day (types.Today), but a
-// time.Time binds as a UTC instant, so a timestamp comparison put a just-closed
-// account back on the report after local midnight in zones ahead of UTC.
-func TestService_NetWorthAsOf_ClosedTodayIsExcludedAtAnyClockTime(t *testing.T) {
+// An account closed on the as-of day is excluded from that day's report.
+// closed_date holds the local calendar day (types.Today). The API took a
+// time.Time, which bound as a UTC instant, so a timestamp comparison put a
+// just-closed account back on the report after local midnight in zones ahead
+// of UTC; it now takes the calendar day (HIGH-28).
+func TestService_NetWorthAsOf_ClosedOnTheDayIsExcluded(t *testing.T) {
 	svc, accountRepo, _ := createTestReportService(t)
 
 	closeDay := types.NewDate(2024, time.March, 15)
@@ -62,12 +63,7 @@ func TestService_NetWorthAsOf_ClosedTodayIsExcludedAtAnyClockTime(t *testing.T) 
 		t.Fatalf("create account: %v", err)
 	}
 
-	// 00:30 on the close day in a zone 10 hours ahead of UTC is 14:30 UTC the
-	// day BEFORE, so a UTC-instant comparison saw closed_date > asOf.
-	ahead := time.FixedZone("UTC+10", 10*3600)
-	asOf := time.Date(2024, time.March, 15, 0, 30, 0, 0, ahead)
-
-	rpt, err := svc.NetWorthAsOf(asOf)
+	rpt, err := svc.NetWorthAsOf(closeDay)
 	if err != nil {
 		t.Fatalf("NetWorthAsOf() error = %v", err)
 	}
@@ -76,9 +72,9 @@ func TestService_NetWorthAsOf_ClosedTodayIsExcludedAtAnyClockTime(t *testing.T) 
 	}
 }
 
-// Transactions dated the as-of day must count regardless of the clock time or
-// timezone of asOf: the same DATE-vs-timestamp mismatch dropped today's rows
-// from an early-morning report in zones ahead of UTC.
+// Transactions dated the as-of day count: the same DATE-vs-timestamp mismatch
+// dropped today's rows from an early-morning report in zones ahead of UTC,
+// before the API took a calendar day.
 func TestService_NetWorthAsOf_IncludesTransactionsDatedAsOfDay(t *testing.T) {
 	svc, accountRepo, txnRepo := createTestReportService(t)
 
@@ -88,8 +84,7 @@ func TestService_NetWorthAsOf_IncludesTransactionsDatedAsOfDay(t *testing.T) {
 	}
 	txnRepo.createTransaction(t, acct.ID, types.NewDate(2024, time.March, 15), types.MustNewMoney("250.00"))
 
-	ahead := time.FixedZone("UTC+10", 10*3600)
-	rpt, err := svc.NetWorthAsOf(time.Date(2024, time.March, 15, 0, 30, 0, 0, ahead))
+	rpt, err := svc.NetWorthAsOf(types.NewDate(2024, time.March, 15))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf() error = %v", err)
 	}
@@ -110,7 +105,7 @@ func TestService_NetWorthAsOf_ClosedWithoutDateStaysExcluded(t *testing.T) {
 		t.Fatalf("create account: %v", err)
 	}
 
-	rpt, err := svc.NetWorthAsOf(time.Date(2021, time.January, 1, 0, 0, 0, 0, time.UTC))
+	rpt, err := svc.NetWorthAsOf(types.NewDate(2021, time.January, 1))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf() error = %v", err)
 	}
