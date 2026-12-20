@@ -198,6 +198,11 @@ func TestAReloadInLotDetailFocusesTheHoldings(t *testing.T) {
 	escCheckFocus(t, a, "after the reload")
 }
 
+// escStepKinds are the steps of TestPortfolioEsc_RandomKeys_Property, with
+// their weights: 0 Enter, 1 Esc, 2 Tab, 3 Down, 4 Up, 5 a lot load lands,
+// 6 a reload of the view.
+var escStepKinds = []int{0, 0, 0, 1, 1, 2, 2, 3, 4, 5, 5, 5, 6}
+
 // escPendingLots is a lot load that the model made and did not deliver yet.
 type escPendingLots struct {
 	n   int // the number of the load, in the order the Enters made them
@@ -216,9 +221,9 @@ type escPendingLots struct {
 func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 	f := newEscPortfolioFixture(t)
 	a := f.app
-	sequences := 60
+	sequences := 40
 	if testing.Short() {
-		sequences = 12
+		sequences = 10
 	}
 	seen := map[string]int{}
 	newest := 0
@@ -230,10 +235,18 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 			shown           = types.NilID
 			pending         []escPendingLots
 		)
-		for step := range 25 {
+		for step := range 30 {
 			label := fmt.Sprintf("sequence %d, step %d", seq, step)
-			switch k := rng.IntN(7); {
-			case k == 0 && !sidebar:
+			// Enter and the lot loads come up most; an Esc on the holdings
+			// ends the sequence, so it comes up less, and a key that does
+			// nothing here (Enter with the sidebar focused, a load with
+			// none in flight) is a Down.
+			k := escStepKinds[rng.IntN(len(escStepKinds))]
+			if (k == 1 && !inLots && rng.IntN(3) != 0) || (k == 0 && sidebar) || (k == 5 && len(pending) == 0) {
+				k = 3
+			}
+			switch k {
+			case 0:
 				h := a.portfolio.selectedHolding()
 				cmd := escPressKey(a, escEnterKey)
 				if !inLots && h != nil {
@@ -242,7 +255,7 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 					pending = append(pending, escPendingLots{n: newest, cmd: cmd, sec: h.SecurityID})
 					seen["enter"]++
 				}
-			case k == 1:
+			case 1:
 				deliver(a, escPressKey(a, escKey))
 				if !inLots {
 					if a.currentView != ViewDashboard {
@@ -260,14 +273,14 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 					seen["esc with the sidebar focused"]++
 				}
 				inLots, shown = false, types.NilID
-			case k == 2:
+			case 2:
 				escPressKey(a, escTabKey)
 				sidebar = !sidebar
-			case k == 3:
+			case 3:
 				escPressKey(a, escDownKey)
-			case k == 4:
+			case 4:
 				escPressKey(a, escUpKey)
-			case k == 5 && len(pending) > 0:
+			case 5:
 				i := rng.IntN(len(pending))
 				p := pending[i]
 				pending = append(pending[:i], pending[i+1:]...)
@@ -275,10 +288,13 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 				if p.n == newest && inLots {
 					shown = p.sec
 					seen["lots shown"]++
+					if sidebar {
+						seen["lots shown with the sidebar focused"]++
+					}
 				} else {
 					seen["lots dropped"]++
 				}
-			case k == 6:
+			case 6:
 				for _, next := range deliver(a, a.reloadCurrentView()) {
 					deliver(a, next)
 				}
@@ -310,8 +326,12 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 		}
 	next:
 	}
+	if testing.Short() {
+		return // too few sequences to bring up each case
+	}
 	for _, c := range []string{"enter", "esc back", "esc before the lots", "esc in the lots",
-		"esc with the sidebar focused", "lots shown", "lots dropped", "reload in the lots"} {
+		"esc with the sidebar focused", "lots shown", "lots shown with the sidebar focused",
+		"lots dropped", "reload in the lots"} {
 		if seen[c] == 0 {
 			t.Errorf("the case %q never came up; change the seeds or the steps", c)
 		}

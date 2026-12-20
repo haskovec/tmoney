@@ -455,6 +455,18 @@ the total-return header are hidden, and pressing `n` pre-selects the locked
 security in the new-transaction dialog. The filter clears when you leave the
 register.
 
+#### Portfolio
+
+The sidebar opens an investment account on its portfolio; `p` in its register opens it too.
+
+| Key | Action |
+|-----|--------|
+| `Enter` | Show the lots of the selected holding (lot-tracking accounts) |
+| `Esc` | In the lots, show the holdings again; on the holdings, go back |
+| `s` | Stock split for the selected holding |
+| `r` | Switch to the register |
+| `Tab` | Switch between sidebar and table |
+
 #### Scheduled Transactions
 
 | Key | Action |
