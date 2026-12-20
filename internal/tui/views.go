@@ -275,6 +275,8 @@ func init() {
 			render:     (*App).renderSecurityView,
 			onKey:      (*App).handleSecurityViewKeys,
 			searching:  func(a *App) bool { return a.securities.data != nil && a.securities.data.searching },
+			// A kept search: Esc clears it and stays.
+			claimsEsc: func(a *App) bool { return a.securities.data != nil && a.securities.data.searchQuery != "" },
 			hints: func(*App) string {
 				return "↑↓ navigate  n new  enter edit  h hide/unhide  d delete  f filter hidden  u update prices  a actions  / search  esc back  " + commonKeyHints
 			},
@@ -433,8 +435,10 @@ func init() {
 			},
 			onKey:     (*App).handleCorporateActionViewKeys,
 			searching: func(a *App) bool { return a.corporateActions.filterEditing },
-			// With the details panel open, Esc closes it and stays.
-			claimsEsc: func(a *App) bool { return a.corporateActions.detail != nil },
+			// With the details panel open, Esc closes it and stays; with a
+			// kept filter (typed, or set by the drill-in from Securities),
+			// Esc clears it and stays.
+			claimsEsc: func(a *App) bool { return a.corporateActions.detail != nil || a.corporateActions.filter != "" },
 			hints: func(*App) string {
 				return "↑↓ navigate  / filter  enter details  d delete  esc back  " + commonKeyHints
 			},

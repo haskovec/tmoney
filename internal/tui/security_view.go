@@ -262,6 +262,12 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if a.securities.data.searching {
 		return a.handleSecuritySearchKey(msg)
 	}
+	// Esc clears a kept search and stays, as in the register (the view's
+	// claimsEsc sends Esc here only then).
+	if key.Matches(msg, a.keys.Escape) {
+		a.clearSecuritySearch()
+		return a, nil
+	}
 
 	switch {
 	case key.Matches(msg, a.keys.Up):
@@ -394,9 +400,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, a.keys.Escape):
-		a.securities.data.searching = false
-		a.securities.data.searchQuery = ""
-		a.buildSecurityTable()
+		a.clearSecuritySearch()
 	case key.Matches(msg, a.keys.Enter):
 		a.securities.data.searching = false
 		// Keep the search query active
@@ -410,6 +414,17 @@ func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		a.buildSecurityTable()
 	}
 	return a, nil
+}
+
+// clearSecuritySearch ends the search and drops its query, so every security
+// shows again, with the cursor kept on the security that it was on.
+func (a *App) clearSecuritySearch() {
+	if sel := a.selectedSecurity(); sel != nil {
+		a.securities.pendingSelectID = sel.ID
+	}
+	a.securities.data.searching = false
+	a.securities.data.searchQuery = ""
+	a.buildSecurityTable()
 }
 
 // toggleSecurityHidden toggles the hidden status of a security.

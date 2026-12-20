@@ -504,7 +504,7 @@ The sidebar opens an investment account on its portfolio; `p` in its register op
 | `h` | Toggle hidden status |
 | `d` | Delete security |
 | `f` | Toggle show hidden |
-| `/` | Search |
+| `/` | Search (`Enter` keeps the found securities; `Esc` shows them all again) |
 | `p` | View prices for selected security |
 | `u` | Update prices for all visible securities from the default provider |
 | `s` | Stock split on selected security |
@@ -521,6 +521,7 @@ Reached via the Securities-view `a` shortcut or **Securities → Corporate Actio
 | `Enter` | View details for the selected corporate action |
 | `d` | Delete / reverse the selected corporate action |
 | `/` | Filter by ticker or type |
+| `Esc` | Close the details; clear the filter (also the one that `a` sets); else go back |
 
 Splits, reverse splits, and **spin-offs** are reversible: `d` confirms, then
 unwinds the action — for a spin-off, it removes the spun-off child lots,

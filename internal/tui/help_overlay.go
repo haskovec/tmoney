@@ -175,7 +175,7 @@ func securitiesShortcuts() shortcutSection {
 			{"/", "Search securities"},
 			{"p", "View prices"},
 			{"u", "Update prices from provider"},
-			{"Esc", "Back"},
+			{"Esc", "Clear the search, else back"},
 		},
 	}
 }

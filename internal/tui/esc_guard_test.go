@@ -66,6 +66,7 @@ var escBranchRoutes = map[string]escBranch{
 	"App.handleInvestmentRegisterKeys":            {route: escRouteView, view: ViewInvestmentRegister},
 	"App.handlePriceDetailKeys":                   {route: escRouteView, view: ViewPrices},
 	"App.handlePortfolioKeys":                     {route: escRouteView, view: ViewPortfolio},
+	"App.handleSecurityViewKeys":                  {route: escRouteView, view: ViewSecurities},
 	"App.handleCorporateActionViewKeys":           {route: escRouteView, view: ViewCorporateActions},
 	"reportsViewState.handleHoldingsKey":          {route: escRouteView, view: ViewReports},
 	"reportsViewState.handleAllocationKey":        {route: escRouteView, view: ViewReports},
