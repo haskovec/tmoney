@@ -95,10 +95,11 @@ func newSinglePostFixture(t *testing.T, e *currencyEnv) *singlePostFixture {
 	if err := e.svc.Category.Create(fx.rent); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
-	fx.withDefault = payee.NewPayeeWithCategory("Cedar Market", e.groceries.ID)
+	fx.withDefault = payee.NewPayee("Cedar Market")
+	fx.withDefault.DefaultCategoryID = types.NullableID{ID: e.groceries.ID, Valid: true}
 	fx.noDefault = payee.NewPayee("Contoso Utilities")
 	for _, p := range []*payee.Payee{fx.withDefault, fx.noDefault} {
-		if err := e.svc.Payee.Create(p); err != nil {
+		if err := payee.NewRepository(e.db).Create(p); err != nil {
 			t.Fatalf("setup: create payee: %v", err)
 		}
 	}

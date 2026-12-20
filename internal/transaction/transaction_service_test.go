@@ -109,7 +109,8 @@ func TestTransactionService_Create(t *testing.T) {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
-		py := payee.NewPayeeWithCategory("Kroger", cat.ID)
+		py := payee.NewPayee("Kroger")
+		py.DefaultCategoryID = types.NullableID{ID: cat.ID, Valid: true}
 		if err := payeeRepo.Create(py); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
