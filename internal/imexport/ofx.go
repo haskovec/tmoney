@@ -13,15 +13,13 @@ import (
 // OFX files use SGML-like markup. This parser handles both OFX 1.x (SGML)
 // and OFX 2.x (XML) formats by finding the tags in the whole file. It reads
 // the whole file, with no limit on the length of a line: an SGML file often
-// has no line breaks. The text is decoded by the character set that the file
-// declares (ofxDeclaredEncoding, decodeImportText).
+// has no line breaks. The text is UTF-8 or Windows-1252 (readImportText).
 func ParseOFX(r io.Reader) (*ParseResult, error) {
-	data, err := io.ReadAll(r)
+	content, err := readImportText(r)
 	if err != nil {
 		return nil, fmt.Errorf("reading OFX file: %w", err)
 	}
 	result := &ParseResult{}
-	content := decodeImportText(data, ofxDeclaredEncoding(data))
 
 	// Extract all STMTTRN blocks (statement transactions)
 	transactions := extractOFXBlocks(content, "STMTTRN")

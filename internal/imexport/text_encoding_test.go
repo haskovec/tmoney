@@ -75,33 +75,29 @@ func TestDecodeWindows1252_EachByte(t *testing.T) {
 	}
 }
 
-// TestDecodeImportText gives the rule of the decode: a UTF-8 BOM is removed
-// and declares UTF-8; a file that declares Windows-1252 is Windows-1252; any
-// other file is UTF-8 when it is valid UTF-8, else Windows-1252.
+// TestDecodeImportText gives the rule of the decode: a UTF-8 BOM at the
+// start is removed; text that is valid UTF-8 is UTF-8; any other text is
+// Windows-1252.
 func TestDecodeImportText(t *testing.T) {
 	tests := []struct {
-		name     string
-		data     string
-		declared importEncoding
-		want     string
+		name string
+		data string
+		want string
 	}{
-		{"ASCII", "Shop", encodingUndeclared, "Shop"},
-		{"empty", "", encodingUndeclared, ""},
-		{"UTF-8, undeclared", "Café", encodingUndeclared, "Café"},
-		{"UTF-8, declared", "Café", encodingUTF8, "Café"},
-		{"Windows-1252, undeclared", "Caf\xe9", encodingUndeclared, "Café"},
-		{"Windows-1252, declared", "Caf\xe9 \x80", encodingWindows1252, "Café €"},
-		{"Windows-1252, declared UTF-8", "Caf\xe9", encodingUTF8, "Café"},
-		{"UTF-8 bytes, declared Windows-1252", "Caf\xc3\xa9", encodingWindows1252, "CafÃ©"},
-		{"BOM, UTF-8", "\xef\xbb\xbfCafé", encodingUndeclared, "Café"},
-		{"BOM, declared Windows-1252", "\xef\xbb\xbfCafé", encodingWindows1252, "Café"},
-		{"BOM, then bytes that are not UTF-8", "\xef\xbb\xbfCaf\xe9", encodingUndeclared, "Café"},
-		{"BOM only", "\xef\xbb\xbf", encodingUndeclared, ""},
-		{"BOM not at the start", "a\xef\xbb\xbfb", encodingUndeclared, "a\ufeffb"},
+		{"ASCII", "Shop", "Shop"},
+		{"empty", "", ""},
+		{"UTF-8", "Café “ok”", "Café “ok”"},
+		{"Windows-1252", "Caf\xe9 \x80 \x93ok\x94", "Café € “ok”"},
+		{"one byte that is not UTF-8 among UTF-8", "Café \xe9", "CafÃ© é"},
+		{"BOM, UTF-8", "\xef\xbb\xbfCafé", "Café"},
+		{"BOM, then bytes that are not UTF-8", "\xef\xbb\xbfCaf\xe9", "Café"},
+		{"BOM only", "\xef\xbb\xbf", ""},
+		{"BOM not at the start", "a\xef\xbb\xbfb", "a\ufeffb"},
+		{"two BOMs", "\xef\xbb\xbf\xef\xbb\xbfa", "\ufeffa"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := decodeImportText([]byte(tt.data), tt.declared)
+			got := decodeImportText([]byte(tt.data))
 			if got != tt.want {
 				t.Errorf("decodeImportText(%q) = %q, want %q", tt.data, got, tt.want)
 			}
@@ -112,81 +108,60 @@ func TestDecodeImportText(t *testing.T) {
 	}
 }
 
-// TestOFXDeclaredEncoding reads the character set that an OFX file declares:
-// the CHARSET and ENCODING header lines of an SGML file, and the encoding of
-// the XML declaration of an XML file.
-func TestOFXDeclaredEncoding(t *testing.T) {
-	tests := []struct {
-		name string
-		data string
-		want importEncoding
-	}{
-		{"SGML CHARSET:1252", "OFXHEADER:100\nDATA:OFXSGML\nENCODING:USASCII\nCHARSET:1252\n\n<OFX>", encodingWindows1252},
-		{"SGML CHARSET:ISO-8859-1, CRLF", "OFXHEADER:100\r\nENCODING:USASCII\r\nCHARSET:ISO-8859-1\r\n\r\n<OFX>", encodingWindows1252},
-		{"SGML CHARSET 8859-1 with spaces and lower case", "ofxheader:100\ncharset : 8859-1 \n<OFX>", encodingWindows1252},
-		{"SGML CHARSET:NONE", "OFXHEADER:100\nENCODING:USASCII\nCHARSET:NONE\n<OFX>", encodingUndeclared},
-		{"SGML ENCODING:UTF-8", "OFXHEADER:100\nENCODING:UTF-8\nCHARSET:NONE\n<OFX>", encodingUTF8},
-		{"SGML ENCODING:UTF-8 wins over CHARSET:1252", "OFXHEADER:100\nENCODING:UTF-8\nCHARSET:1252\n<OFX>", encodingUTF8},
-		{"SGML CHARSET before ENCODING:UTF-8", "CHARSET:1252\nENCODING:UTF-8\n<OFX>", encodingUTF8},
-		{"SGML no header", "<OFX><STMTTRN>", encodingUndeclared},
-		{"SGML header with a BOM", "\xef\xbb\xbfOFXHEADER:100\nCHARSET:1252\n<OFX>", encodingWindows1252},
-		{"SGML CHARSET after the first tag", "<OFX>\nCHARSET:1252\n", encodingUndeclared},
-		{"SGML unknown CHARSET", "CHARSET:437\n<OFX>", encodingUndeclared},
-		{"XML windows-1252", `<?xml version="1.0" encoding="windows-1252"?><OFX>`, encodingWindows1252},
-		{"XML ISO-8859-1, single quotes", `<?xml version='1.0' encoding='ISO-8859-1'?><OFX>`, encodingWindows1252},
-		{"XML UTF-8, spaces around =", "<?xml version=\"1.0\" encoding = \"utf-8\" standalone=\"no\"?>\n<OFX>", encodingUTF8},
-		{"XML no encoding", `<?xml version="1.0"?><OFX>`, encodingUndeclared},
-		{"XML BOM and white space first", "\xef\xbb\xbf \n<?xml version=\"1.0\" encoding=\"cp1252\"?><OFX>", encodingWindows1252},
-		{"XML declaration with no end", `<?xml version="1.0" encoding="windows-1252"`, encodingUndeclared},
-		{"XML unknown encoding", `<?xml version="1.0" encoding="UTF-16"?><OFX>`, encodingUndeclared},
-		{"XML CHARSET text is not the declaration", "<?xml version=\"1.0\"?>\nCHARSET:1252\n<OFX>", encodingUndeclared},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := ofxDeclaredEncoding([]byte(tt.data)); got != tt.want {
-				t.Errorf("ofxDeclaredEncoding(%q) = %v, want %v", tt.data, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestParseOFX_DeclaredCharset parses an SGML file with CHARSET:1252 whose
-// bytes are Windows-1252 (and so not UTF-8), the same file with no CHARSET,
-// and an XML file with encoding="windows-1252": each gives "Café". Before,
-// the parse kept the byte 0xE9 as it was, and the dry-run failed with "could
+// TestParseOFX_DeclarationDoesNotChooseTheCharset parses OFX files that
+// declare a character set, with the name and the memo in UTF-8 and in
+// Windows-1252 bytes: each gives "Café Olé" and "€ 5 “tip”". The parse does
+// not read the declaration: a valid UTF-8 file is UTF-8 also under
+// CHARSET:1252 (banks often write UTF-8 under that header), and a file that
+// is not UTF-8 is Windows-1252 also under ENCODING:UTF-8. Before, the parse
+// kept the bytes of a Windows-1252 file, and the dry-run failed with "could
 // not bind parameter" (DuckDB refuses text that is not UTF-8).
-func TestParseOFX_DeclaredCharset(t *testing.T) {
-	body := "<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20240215<TRNAMT>-4.50<FITID>A1<NAME>Caf\xe9 Ol\xe9<MEMO>\x80 5 \x93tip\x94</STMTTRN></BANKTRANLIST></OFX>"
+func TestParseOFX_DeclarationDoesNotChooseTheCharset(t *testing.T) {
+	sgml := func(header, name, memo string) string {
+		return header + "\n\n<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20240215<TRNAMT>-4.50<FITID>A1<NAME>" + name + "<MEMO>" + memo + "</STMTTRN></BANKTRANLIST></OFX>"
+	}
+	xml := func(decl, name, memo string) string {
+		return decl + "\n<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20240215</DTPOSTED><TRNAMT>-4.50</TRNAMT><NAME>" + name + "</NAME><MEMO>" + memo + "</MEMO></STMTTRN></BANKTRANLIST></OFX>"
+	}
+	const (
+		utf8Name, utf8Memo = "Café Olé", "€ 5 “tip”"
+		cpName, cpMemo     = "Caf\xe9 Ol\xe9", "\x80 5 \x93tip\x94"
+		charset1252        = "OFXHEADER:100\nDATA:OFXSGML\nENCODING:USASCII\nCHARSET:1252"
+		encodingUTF8       = "OFXHEADER:100\nDATA:OFXSGML\nENCODING:UTF-8\nCHARSET:NONE"
+	)
 	for name, input := range map[string]string{
-		"SGML CHARSET:1252":                    "OFXHEADER:100\nDATA:OFXSGML\nENCODING:USASCII\nCHARSET:1252\n\n" + body,
-		"SGML no CHARSET":                      "OFXHEADER:100\nDATA:OFXSGML\n\n" + body,
-		"XML windows-1252":                     "<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n" + strings.ReplaceAll(strings.ReplaceAll(body, "<MEMO>", "</NAME><MEMO>"), "</STMTTRN>", "</MEMO></STMTTRN>"),
-		"SGML ENCODING:UTF-8, bytes not UTF-8": "OFXHEADER:100\nENCODING:UTF-8\nCHARSET:NONE\n\n" + body,
+		"CHARSET:1252, UTF-8 bytes":             sgml(charset1252, utf8Name, utf8Memo),
+		"CHARSET:1252, Windows-1252 bytes":      sgml(charset1252, cpName, cpMemo),
+		"ENCODING:UTF-8, Windows-1252 bytes":    sgml(encodingUTF8, cpName, cpMemo),
+		"no header, Windows-1252 bytes":         sgml("", cpName, cpMemo),
+		"XML windows-1252, UTF-8 bytes":         xml(`<?xml version="1.0" encoding="windows-1252"?>`, utf8Name, utf8Memo),
+		"XML windows-1252, Windows-1252 bytes":  xml(`<?xml version="1.0" encoding="windows-1252"?>`, cpName, cpMemo),
+		"XML UTF-8, Windows-1252 bytes":         xml(`<?xml version="1.0" encoding="UTF-8"?>`, cpName, cpMemo),
+		"BOM and CHARSET:1252, UTF-8 bytes":     "\xef\xbb\xbf" + sgml(charset1252, utf8Name, utf8Memo),
+		"BOM and CHARSET:1252, Windows-1252":    "\xef\xbb\xbf" + sgml(charset1252, cpName, cpMemo),
+		"XML ISO-8859-1, Windows-1252 bytes":    xml(`<?xml version="1.0" encoding="ISO-8859-1"?>`, cpName, cpMemo),
+		"CHARSET:ISO-8859-1, UTF-8 bytes":       sgml("OFXHEADER:100\nCHARSET:ISO-8859-1", utf8Name, utf8Memo),
+		"CHARSET:NONE, Windows-1252 bytes":      sgml("OFXHEADER:100\nENCODING:USASCII\nCHARSET:NONE", cpName, cpMemo),
+		"XML no encoding, Windows-1252 bytes":   xml(`<?xml version="1.0"?>`, cpName, cpMemo),
+		"XML windows-1252 in quotes ', UTF-8":   xml(`<?xml version='1.0' encoding='windows-1252'?>`, utf8Name, utf8Memo),
+		"SGML lower case CHARSET 1252, UTF-8":   sgml("ofxheader:100\ncharset:1252", utf8Name, utf8Memo),
+		"SGML CHARSET 1252 with CRLF, UTF-8":    strings.ReplaceAll(sgml(charset1252, utf8Name, utf8Memo), "\n", "\r\n"),
+		"SGML CHARSET 1252 one line, cp bytes":  strings.ReplaceAll(sgml(charset1252, cpName, cpMemo), "\n\n<OFX>", "\n<OFX>"),
+		"XML windows-1252 and OFX PI, UTF-8":    xml("<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n<?OFX OFXHEADER=\"200\" VERSION=\"220\"?>", utf8Name, utf8Memo),
+		"XML windows-1252 and OFX PI, cp bytes": xml("<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n<?OFX OFXHEADER=\"200\" VERSION=\"220\"?>", cpName, cpMemo),
 	} {
 		t.Run(name, func(t *testing.T) {
 			result := parseOFXNoPanic(t, input)
 			if result.HasErrors() || len(result.Records) != 1 {
 				t.Fatalf("ParseOFX() = %d records, errors %v; want 1 record", len(result.Records), result.Errors)
 			}
-			if got := result.Records[0].Payee; got != "Café Olé" {
-				t.Errorf("payee = %q, want %q", got, "Café Olé")
+			if got := result.Records[0].Payee; got != utf8Name {
+				t.Errorf("payee = %q, want %q", got, utf8Name)
 			}
-			if got := result.Records[0].Memo; got != "€ 5 “tip”" {
-				t.Errorf("memo = %q, want %q", got, "€ 5 “tip”")
+			if got := result.Records[0].Memo; got != utf8Memo {
+				t.Errorf("memo = %q, want %q", got, utf8Memo)
 			}
 		})
-	}
-}
-
-// TestParseOFX_CharsetHeaderWinsOverValidUTF8 parses an SGML file that
-// declares CHARSET:1252 and whose bytes are also valid UTF-8: the file is
-// Windows-1252, as it declares, so the two bytes of a UTF-8 "é" are two
-// letters.
-func TestParseOFX_CharsetHeaderWinsOverValidUTF8(t *testing.T) {
-	input := "OFXHEADER:100\nENCODING:USASCII\nCHARSET:1252\n\n<OFX><STMTTRN><DTPOSTED>20240215<TRNAMT>-1.00<NAME>Caf\xc3\xa9</STMTTRN></OFX>"
-	result := parseOFXNoPanic(t, input)
-	if len(result.Records) != 1 || result.Records[0].Payee != "CafÃ©" {
-		t.Fatalf("records = %+v, want one with payee %q", result.Records, "CafÃ©")
 	}
 }
 

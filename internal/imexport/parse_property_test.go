@@ -90,30 +90,33 @@ type ofxFileShape struct {
 	bom bool
 	// windows1252: the file is also written in Windows-1252.
 	windows1252 bool
-	// declared1252: the Windows-1252 form declares its character set.
-	declared1252 bool
-	// utf8Says1252: the UTF-8 form has ENCODING:UTF-8 and CHARSET:1252.
-	utf8Says1252 bool
+	// utf8Declares1252: the header of the UTF-8 form declares Windows-1252
+	// or ISO-8859-1, as banks often write it.
+	utf8Declares1252 bool
+	// windows1252Declares: what the header of the Windows-1252 form
+	// declares: "1252" (Windows-1252 or ISO-8859-1), "UTF-8", or "".
+	windows1252Declares string
 }
 
 // randomOFXFile gives a random OFX file written in UTF-8, the same file
 // written in Windows-1252 (nil when a letter of the file is not in
 // Windows-1252), and the records that ParseOFX must give for each.
 //
-// The file is SGML (OFX 1.x) or XML (OFX 2.x). The UTF-8 form declares UTF-8
-// or nothing (an SGML header with ENCODING:UTF-8, with ENCODING:UTF-8 and
-// CHARSET:1252, with CHARSET:NONE or with no CHARSET; an XML declaration with
-// encoding UTF-8 or with no encoding), and one in six starts with a BOM. The
-// Windows-1252 form declares Windows-1252 (CHARSET:1252, CHARSET:ISO-8859-1,
-// CHARSET 8859-1, encoding windows-1252 or ISO-8859-1) or nothing. Its tags
-// have letters of random case; its elements are on lines of their own (LF,
+// The file is SGML (OFX 1.x) or XML (OFX 2.x). Each form gets a random
+// header of its own, which the parse does not read: an SGML header with no
+// CHARSET, with ENCODING:UTF-8, with CHARSET:NONE, with CHARSET:1252 or
+// ISO-8859-1, or with ENCODING:UTF-8 and CHARSET:1252; an XML declaration
+// with no encoding, or with encoding UTF-8, windows-1252 or ISO-8859-1. So a
+// UTF-8 form can declare Windows-1252, and a Windows-1252 form can declare
+// UTF-8. One UTF-8 form in six starts with a BOM. Its tags have letters of
+// random case; its elements are on lines of their own (LF,
 // CRLF or LF and a tab) or all on one line; the elements of a transaction
 // come in random order, some with no NAME, MEMO, FITID or CHECKNUM; an SGML
 // transaction may have no </STMTTRN>. The ORG of the header, each NAME and
 // MEMO and the marketing text after the list are random texts
 // (randomParseText). A transaction of a file in UTF-8 only may have an
-// element named FITID with a dotless i, which is not a FITID. One file in six is more than 64 KiB: a
-// long memo, or many transactions.
+// element named FITID with a dotless i, which is not a FITID. One file in
+// six is more than 64 KiB: a long memo, or many transactions.
 func randomOFXFile(rng *rand.Rand) (utf8Form, windows1252Form []byte, want []ImportRecord, shape ofxFileShape) {
 	shape.xml = rng.IntN(2) == 0
 	nl := []string{"\n", "\r\n", "", "\n\t"}[rng.IntN(4)]
@@ -151,24 +154,45 @@ func randomOFXFile(rng *rand.Rand) (utf8Form, windows1252Form []byte, want []Imp
 	}
 	header := func(lines ...string) string { return strings.Join(lines, headerNL) + headerNL }
 	const ofxPI = `<?OFX OFXHEADER="200" VERSION="220"?>`
-	var utf8Header, windows1252Header string
+	var randomHeader func() string
 	if shape.xml {
-		utf8Header = header([]string{`<?xml version="1.0"?>`, `<?xml version="1.0" encoding="UTF-8"?>`, `<?xml version='1.0' encoding='utf-8' standalone='no'?>`}[rng.IntN(3)], ofxPI)
-		decl := []string{`<?xml version="1.0" encoding="windows-1252"?>`, `<?xml version="1.0" encoding='ISO-8859-1'?>`, `<?xml version="1.0"?>`}[rng.IntN(3)]
-		shape.declared1252 = strings.Contains(decl, "encoding")
-		windows1252Header = header(decl, ofxPI)
+		randomHeader = func() string {
+			decl := []string{
+				`<?xml version="1.0"?>`,
+				`<?xml version="1.0" encoding="UTF-8"?>`,
+				`<?xml version='1.0' encoding='utf-8' standalone='no'?>`,
+				`<?xml version="1.0" encoding="windows-1252"?>`,
+				`<?xml version="1.0" encoding='ISO-8859-1'?>`,
+			}[rng.IntN(5)]
+			return header(decl, ofxPI)
+		}
 	} else {
-		start := []string{"OFXHEADER:100", "DATA:OFXSGML", "VERSION:102"}
-		withStart := func(lines []string) string {
-			all := append(append(append([]string{}, start...), lines...), "")
+		randomHeader = func() string {
+			lines := [][]string{
+				nil,
+				{"ENCODING:UTF-8", "CHARSET:NONE"},
+				{"ENCODING:USASCII", "CHARSET:NONE"},
+				{"ENCODING:USASCII", "CHARSET:1252"},
+				{"ENCODING:USASCII", "CHARSET:ISO-8859-1"},
+				{"ENCODING:UTF-8", "CHARSET:1252"},
+			}[rng.IntN(6)]
+			all := append(append([]string{"OFXHEADER:100", "DATA:OFXSGML", "VERSION:102"}, lines...), "")
 			return header(all...)
 		}
-		utf8Lines := [][]string{nil, {"ENCODING:UTF-8", "CHARSET:NONE"}, {"ENCODING:USASCII", "CHARSET:NONE"}, {"ENCODING:UTF-8", "CHARSET:1252"}}[rng.IntN(4)]
-		shape.utf8Says1252 = len(utf8Lines) == 2 && utf8Lines[1] == "CHARSET:1252"
-		utf8Header = withStart(utf8Lines)
-		cpLines := [][]string{{"ENCODING:USASCII", "CHARSET:1252"}, {"ENCODING:USASCII", "CHARSET:ISO-8859-1"}, {"charset : 8859-1"}, {"ENCODING:USASCII", "CHARSET:NONE"}}[rng.IntN(4)]
-		shape.declared1252 = !strings.HasSuffix(cpLines[len(cpLines)-1], "NONE")
-		windows1252Header = withStart(cpLines)
+	}
+	declares := func(h string) string {
+		switch {
+		case strings.Contains(h, "1252") || strings.Contains(h, "8859-1"):
+			return "1252"
+		case strings.Contains(strings.ToUpper(h), "UTF-8"):
+			return "UTF-8"
+		}
+		return ""
+	}
+	utf8Header, windows1252Header := randomHeader(), randomHeader()
+	shape.utf8Declares1252 = declares(utf8Header) == "1252"
+	if shape.windows1252 {
+		shape.windows1252Declares = declares(windows1252Header)
 	}
 
 	org := text(4)
@@ -336,7 +360,8 @@ func requireParseCases(t *testing.T, seen map[string]int, names ...string) {
 // part of a tag, or the parse panicked); an element named FITID with a
 // dotless i was taken as the FITID; a line of more than 64 KiB
 // (bufio.Scanner) failed the whole file; and a Windows-1252 file kept its
-// bytes, which DuckDB refuses. The parse must never panic.
+// bytes, which DuckDB refuses. A header that declares a character set
+// changes nothing. The parse must never panic.
 func TestParseOFX_Property(t *testing.T) {
 	seen := map[string]int{}
 	for seed := range uint64(200) {
@@ -358,25 +383,28 @@ func TestParseOFX_Property(t *testing.T) {
 		})
 		text := string(utf8Form)
 		for name, ok := range map[string]bool{
-			"XML form":                            shape.xml,
-			"SGML form":                           !shape.xml,
-			"no line breaks":                      shape.oneLine,
-			"CRLF line breaks":                    shape.crlf,
-			"an SGML transaction with no close":   shape.noCloseTxn,
-			"a transaction with no NAME":          shape.noName,
-			"an element named FıTID":              shape.decoy,
-			"a file over 64 KiB":                  shape.big,
-			"a file over 64 KiB on one line":      shape.big && shape.oneLine,
-			"text whose upper case is shorter":    strings.ContainsAny(text, "ıſⱥ"),
-			"text whose upper case is longer":     strings.ContainsAny(text, "ɐɫȿ"),
-			"a UTF-8 file with a BOM":             shape.bom,
-			"ENCODING:UTF-8 with CHARSET:1252":    shape.utf8Says1252,
-			"an SGML file in Windows-1252":        shape.windows1252 && !shape.xml && shape.declared1252,
-			"an XML file in Windows-1252":         shape.windows1252 && shape.xml && shape.declared1252,
-			"a Windows-1252 file with no charset": shape.windows1252 && !shape.declared1252,
-			"a letter of the bytes 0x80-0x9F":     strings.ContainsAny(text, "‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"),
-			"a byte that Windows does not define": strings.ContainsAny(text, "\u0081\u008d\u008f\u0090\u009d"),
-			"a Windows-1252 file over 64 KiB":     shape.windows1252 && shape.big,
+			"XML form":                             shape.xml,
+			"SGML form":                            !shape.xml,
+			"no line breaks":                       shape.oneLine,
+			"CRLF line breaks":                     shape.crlf,
+			"an SGML transaction with no close":    shape.noCloseTxn,
+			"a transaction with no NAME":           shape.noName,
+			"an element named FıTID":               shape.decoy,
+			"a file over 64 KiB":                   shape.big,
+			"a file over 64 KiB on one line":       shape.big && shape.oneLine,
+			"text whose upper case is shorter":     strings.ContainsAny(text, "ıſⱥ"),
+			"text whose upper case is longer":      strings.ContainsAny(text, "ɐɫȿ"),
+			"a UTF-8 file with a BOM":              shape.bom,
+			"a UTF-8 SGML file that declares 1252": shape.utf8Declares1252 && !shape.xml,
+			"a UTF-8 XML file that declares 1252":  shape.utf8Declares1252 && shape.xml,
+			"an SGML file in Windows-1252":         shape.windows1252 && !shape.xml,
+			"an XML file in Windows-1252":          shape.windows1252 && shape.xml,
+			"a Windows-1252 file that says 1252":   shape.windows1252Declares == "1252",
+			"a Windows-1252 file that says UTF-8":  shape.windows1252 && shape.windows1252Declares == "UTF-8",
+			"a Windows-1252 file that says none":   shape.windows1252 && shape.windows1252Declares == "",
+			"a letter of the bytes 0x80-0x9F":      strings.ContainsAny(text, "‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"),
+			"a byte that Windows does not define":  strings.ContainsAny(text, "\u0081\u008d\u008f\u0090\u009d"),
+			"a Windows-1252 file over 64 KiB":      shape.windows1252 && shape.big,
 		} {
 			if ok {
 				seen[name]++
@@ -388,8 +416,10 @@ func TestParseOFX_Property(t *testing.T) {
 		"an SGML transaction with no close", "a transaction with no NAME",
 		"an element named FıTID", "a file over 64 KiB", "a file over 64 KiB on one line",
 		"text whose upper case is shorter", "text whose upper case is longer",
-		"a UTF-8 file with a BOM", "ENCODING:UTF-8 with CHARSET:1252",
-		"an SGML file in Windows-1252", "an XML file in Windows-1252", "a Windows-1252 file with no charset",
+		"a UTF-8 file with a BOM",
+		"a UTF-8 SGML file that declares 1252", "a UTF-8 XML file that declares 1252",
+		"an SGML file in Windows-1252", "an XML file in Windows-1252",
+		"a Windows-1252 file that says 1252", "a Windows-1252 file that says UTF-8", "a Windows-1252 file that says none",
 		"a letter of the bytes 0x80-0x9F", "a byte that Windows does not define",
 		"a Windows-1252 file over 64 KiB",
 	)

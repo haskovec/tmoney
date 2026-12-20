@@ -103,8 +103,8 @@ func exportStatusToQIF(s string) string {
 // prefixes on each line (D=date, T=amount, P=payee, etc.).
 func ParseQIF(r io.Reader) (*ParseResult, error) {
 	// The whole file, not a bufio.Scanner: a Scanner refuses a line longer
-	// than 64 KiB, and a QIF line (a long memo) has no limit. A QIF file
-	// declares no character set (readImportText).
+	// than 64 KiB, and a QIF line (a long memo) has no limit. The text is
+	// UTF-8 or Windows-1252 (readImportText).
 	text, err := readImportText(r)
 	if err != nil {
 		return nil, fmt.Errorf("reading QIF file: %w", err)
