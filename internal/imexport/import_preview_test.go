@@ -2,6 +2,7 @@ package imexport_test
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -73,6 +74,16 @@ func dumpRows(t *testing.T, conn *sql.DB, table string, b *strings.Builder) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("read %s: %v", table, err)
 	}
+}
+
+// isRowsFailed reports whether err is what Execute returns when failed rows
+// were not written: nil for none, else a *RowsFailedError that counts them.
+func isRowsFailed(err error, failed int) bool {
+	if failed == 0 {
+		return err == nil
+	}
+	e, ok := errors.AsType[*imexport.RowsFailedError](err)
+	return ok && e.Failed == failed
 }
 
 // importEnv is a file with one checking account that opens on openDate, and
@@ -325,8 +336,14 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 
 			// The confirm.
 			namesBefore := e.payeeNames(t)
-			if err := e.importer.Execute(result, e.acct.ID); err != nil {
-				t.Fatalf("Execute: %v", err)
+			refused := 0
+			for i, row := range result.Rows {
+				if (row.Action == imexport.ImportActionNew || row.Action == imexport.ImportActionReview) && !created[i] {
+					refused++
+				}
+			}
+			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, refused) {
+				t.Fatalf("Execute: %v, want %d rows refused", err, refused)
 			}
 			wantNames := slices.Clone(namesBefore)
 			for _, name := range wantNew {
@@ -438,8 +455,8 @@ func TestImport_RefusedRowLeavesNoNewPayee(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := e.importer.Execute(result, e.acct.ID); err != nil {
-				t.Fatal(err)
+			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+				t.Fatalf("Execute: %v, want 1 row refused", err)
 			}
 			if result.Created != 0 || len(result.Errors) != 1 {
 				t.Fatalf("Created = %d, Errors = %q; want the row refused", result.Created, result.Errors)
@@ -452,8 +469,8 @@ func TestImport_RefusedRowLeavesNoNewPayee(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := e.importer.Execute(result, e.acct.ID); err != nil {
-				t.Fatal(err)
+			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+				t.Fatalf("Execute: %v, want 1 row refused", err)
 			}
 			if result.Created != 2 || len(result.Errors) != 1 {
 				t.Fatalf("Created = %d, Errors = %q; want 2 rows and 1 refusal", result.Created, result.Errors)
@@ -515,10 +532,10 @@ func TestServiceResolvers_NotFoundIsNilAndAFailedReadIsAnError(t *testing.T) {
 }
 
 // TestExecute_SplitCategoryReadErrorFailsTheRow: Execute finds the category
-// of each split line. A category that is not on file drops the line, as
-// before. A failed read fails the row, which writes nothing: it used to drop
-// the line too, so the row was written without its splits, as a plain row
-// with no category (found in the review of HIGH-29). The other rows of the
+// of each split line. A failed read fails the row, which writes nothing: it
+// used to drop the line, so the row was written without its splits, as a
+// plain row with no category (found in the review of HIGH-29). A category
+// that is not on file also fails the row now (HIGH-33). The other rows of the
 // import still go in.
 func TestExecute_SplitCategoryReadErrorFailsTheRow(t *testing.T) {
 	e := newImportEnv(t)
@@ -548,8 +565,8 @@ func TestExecute_SplitCategoryReadErrorFailsTheRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PreviewRecords: %v", err)
 	}
-	if err := importer.Execute(result, e.acct.ID); err != nil {
-		t.Fatalf("Execute: %v", err)
+	if err := importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+		t.Fatalf("Execute: %v, want 1 row refused", err)
 	}
 	if result.Created != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], "row 2:") {
 		t.Fatalf("Created = %d, Errors = %q; want the plain row and a refusal of row 2", result.Created, result.Errors)

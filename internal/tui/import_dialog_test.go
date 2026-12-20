@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/haskovec/tmoney/internal/config"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/imexport"
+	"github.com/haskovec/tmoney/internal/tui/widget"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -305,5 +307,65 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 	want := slices.Sorted(slices.Values(append(slices.Clone(before), "Fourth Coffee")))
 	if got := payeeNames(); !slices.Equal(got, want) {
 		t.Errorf("payees after the import = %q, want %q", got, want)
+	}
+}
+
+// TestImport_FailedRowsReportTheRowsThatWentIn: Execute returns an error when
+// a row fails (HIGH-33), but the rows before and after it went in. So the
+// import still reports what it wrote and reloads the views, and the
+// notification counts the failed rows as an alert. Before, Execute returned
+// nil, and the notification said "Imported" as a plain note.
+func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
+	a := NewApp(dbtest.New(t), &config.Config{})
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := a.services.Account.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bank.csv")
+	// The second row is dated before the account opens, so it is refused.
+	csv := "Date,Amount,Payee\n2024-03-01,-5.00,Fourth Coffee\n2023-12-31,-6.00,Fourth Coffee\n"
+	if err := os.WriteFile(path, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := &importDialogState{
+		step:              importStepOptions,
+		filePath:          path,
+		format:            imexport.FormatCSV,
+		accountID:         acct.ID,
+		accountName:       acct.Name,
+		duplicateHandling: imexport.DuplicateHandlingNone,
+	}
+	preview, ok := a.runImportPreview(state)().(importPreviewedMsg)
+	if !ok {
+		t.Fatal("preview did not give importPreviewedMsg")
+	}
+	a.Update(preview)
+
+	msg := a.runImportExecute(state)()
+	done, ok := msg.(importCompletedMsg)
+	if !ok {
+		t.Fatalf("import gave %T (%v), want importCompletedMsg", msg, msg)
+	}
+	if done.created != 1 || done.failed != 1 || len(done.errors) != 1 {
+		t.Fatalf("import = %+v, want 1 created and 1 failed", done)
+	}
+	a.Update(done)
+	notes := a.statusbar.Notifications()
+	if len(notes) == 0 {
+		t.Fatal("no notification")
+	}
+	last := notes[len(notes)-1]
+	if want := "Imported: 1 created, 0 updated, 0 unchanged, 0 skipped, 1 failed"; last.Text != want || last.Level != widget.NotificationAlert {
+		t.Errorf("notification = %q (level %d), want %q as an alert", last.Text, last.Level, want)
+	}
+	if a.err == nil || !strings.Contains(a.err.Error(), "row 3:") {
+		t.Errorf("a.err = %v, want the refused row 3", a.err)
+	}
+	txns, err := a.services.Transaction.ListByAccount(acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txns) != 1 {
+		t.Errorf("rows = %d, want the row that went in", len(txns))
 	}
 }
