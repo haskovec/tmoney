@@ -77,6 +77,7 @@ func newSchedTransferCategoryEnv(t *testing.T) *schedTransferCategoryEnv {
 
 	app := &App{
 		currentView: ViewScheduled,
+		db:          database,
 		keys:        defaultKeyMap(),
 		menubar:     widget.NewMenuBar(),
 		statusbar:   widget.NewStatusBar(),

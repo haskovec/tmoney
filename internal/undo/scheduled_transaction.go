@@ -130,28 +130,28 @@ func (c *DeleteScheduledTransactionCommand) Description() string {
 
 // PostScheduledTransferCommand posts one occurrence of a single-line transfer
 // schedule from the post-time preview, using the edited date / amount and
-// applying the edited memo + status to both legs. PostWithDate creates a clean
-// linked transfer pair via the transaction service. Undo deletes the created
-// pair and restores the schedule to its previous state, and Redo writes back
-// the pair and the advanced schedule as Undo found them (see postBatch), so
-// each leg keeps its row ID and the pair its transfer_id. Redo used to post
-// again, which made a new pair: a command above this one on the stack that
-// named a leg (a status change) then failed.
+// applying the edited memo + status to both legs. The post of the pair, the
+// advance of the schedule and the amend of the legs commit together, in one
+// transaction. Undo deletes the created pair and restores the schedule to its
+// previous state, and Redo writes back the pair and the advanced schedule as
+// Undo found them (see postBatch), so each leg keeps its row ID and the pair
+// its transfer_id. Redo used to post again, which made a new pair: a command
+// above this one on the stack that named a leg (a status change) then failed.
+//
+// The transfer service of the batch owns the posted transfer. Both the amend
+// and the undo delete address it by transfer_id, so this works whichever
+// ledgers the occurrence's legs landed in — including an inv↔inv occurrence,
+// which has no regular-table row to address at all.
 type PostScheduledTransferCommand struct {
-	svc *scheduled.Service
-	// transferSvc owns the posted transfer. Both the preview-override apply and
-	// the undo delete address it by transfer_id, so this works whichever ledgers
-	// the occurrence's legs landed in — including an inv↔inv occurrence, which
-	// has no regular-table row to address at all.
-	transferSvc *transfer.Service
-	id          types.ID
-	date        types.Date
-	amount      types.Money
-	memo        string
-	cleared     bool
-	category    types.NullableID
+	id       types.ID
+	date     types.Date
+	amount   types.Money
+	memo     string
+	cleared  bool
+	category types.NullableID
 	// posted is the occurrence that the first Execute posted, as a batch of
-	// one schedule, and is empty before it. Undo and Redo go through it.
+	// one schedule, and is empty before it. Execute, Undo and Redo each run
+	// in one transaction of it.
 	posted postBatch
 	// createdTxn is the posted regular-ledger leg, exposed for the register's
 	// cursor restore. It is nil for an inv↔inv occurrence, which has no
@@ -163,7 +163,7 @@ type PostScheduledTransferCommand struct {
 // schedule occurrence on the given date for the given (positive) amount.
 // category is the one-off category applied to both posted legs (an invalid
 // categoryID leaves the posted transfer uncategorized). database runs each
-// Undo and Redo in one transaction; txnSvc removes the posted row in the
+// Execute, Undo and Redo in one transaction; txnSvc removes the posted row in the
 // undo of an occurrence that is not a transfer, and can be nil when every
 // occurrence is a transfer.
 func NewPostScheduledTransferCommand(
@@ -179,14 +179,12 @@ func NewPostScheduledTransferCommand(
 	category types.NullableID,
 ) *PostScheduledTransferCommand {
 	return &PostScheduledTransferCommand{
-		svc:         svc,
-		transferSvc: transferSvc,
-		id:          id,
-		date:        date,
-		amount:      amount,
-		memo:        memo,
-		cleared:     cleared,
-		category:    category,
+		id:       id,
+		date:     date,
+		amount:   amount,
+		memo:     memo,
+		cleared:  cleared,
+		category: category,
 		posted: postBatch{
 			db:           database,
 			txnSvc:       txnSvc,
@@ -201,69 +199,83 @@ func (c *PostScheduledTransferCommand) Execute() error {
 		return c.posted.redo()
 	}
 
-	before, err := c.svc.GetByID(c.id)
-	if err != nil {
-		return err
-	}
-
-	amount := c.amount
-	txn, transferID, err := c.svc.PostWithDateReturningTransfer(c.id, c.date, &amount)
-	if err != nil {
-		return err
-	}
-	// txn is the regular-ledger leg, and is nil for an inv↔inv occurrence whose
-	// two legs both live in investment_transactions.
-	c.createdTxn = txn
-
-	// Take the transfer id from the POSTING PATH, never off a leg. Reading it
-	// off txn.TransferID is what used to break Undo for an inv↔inv occurrence:
-	// there is no regular-ledger leg to read, so the transfer id stayed zero,
-	// Undo's guard skipped the delete, and the schedule was rewound anyway —
-	// leaving both posted legs in the ledger and re-posting them next time. The
-	// undo reported success throughout.
-	if transferID.IsNil() {
-		// Not a transfer occurrence: nothing to amend, and Undo deletes the
-		// posted row.
-		var posts []postedOccurrence
-		if txn != nil {
-			posts = []postedOccurrence{{txnID: txn.ID}}
+	// The read of the schedule, the post and the amend of the posted pair run
+	// in one transaction. The amend was a second write after the post had
+	// committed: when it failed (a one-off category that the transfer owner
+	// refuses), the pair stayed with the template's values, the schedule stayed
+	// advanced, and the command was not on the stack, so nothing could undo
+	// them. A transfer schedule is never loan-shaped, so the post never takes
+	// the paid-off path, whose completion mark a rollback would drop.
+	var (
+		posted postedSchedule
+		txn    *transaction.Transaction
+	)
+	if err := c.posted.inTx(func(b postServices) error {
+		before, err := b.schedules.GetByID(c.id)
+		if err != nil {
+			return err
 		}
-		c.posted.schedules = []postedSchedule{{before: before, posts: posts}}
-		return nil
-	}
+		amount := c.amount
+		leg, transferID, err := b.schedules.PostWithDateReturningTransfer(c.id, c.date, &amount)
+		if err != nil {
+			return err
+		}
+		// leg is the regular-ledger leg, and is nil for an inv↔inv occurrence
+		// whose two legs both live in investment_transactions.
+		txn = leg
 
-	// Apply the preview's edited memo + status to both legs. PostWithDate posts
-	// using the template memo and uncleared status; this overwrites them with the
-	// user's one-off edits.
-	//
-	// This is still a SECOND write after the posting transaction committed: if it
-	// fails, the pair exists with template values and the schedule has already
-	// advanced. Closing that needs the overrides threaded into PostWithDate so
-	// one tx covers both — a pre-existing scheduled defect, tracked as design
-	// section 13 open question 1, deliberately not folded in here.
-	status := transaction.StatusUncleared
-	if c.cleared {
-		status = transaction.StatusCleared
-	}
-	edit := transfer.Edit{
-		Date:       c.date,
-		Amount:     c.amount,
-		Memo:       c.memo,
-		FromStatus: status,
-		ToStatus:   status,
-	}
-	// Only carry the one-off category when the pair can hold one.
-	// transfer.Kind.StoresCategory() is false for exactly KindInvToInv, and an
-	// inv↔inv pair is exactly the case with no regular-ledger leg — so a nil txn
-	// is a precise proxy, and passing a category anyway would have the transfer
-	// owner refuse the amendment of a post that already committed.
-	if txn != nil {
-		edit.CategoryID = c.category
-	}
-	if _, err := c.transferSvc.Update(transferID, edit); err != nil {
+		// Take the transfer id from the POSTING PATH, never off a leg. Reading
+		// it off txn.TransferID is what used to break Undo for an inv↔inv
+		// occurrence: there is no regular-ledger leg to read, so the transfer
+		// id stayed zero, Undo's guard skipped the delete, and the schedule was
+		// rewound anyway — leaving both posted legs in the ledger and
+		// re-posting them next time. The undo reported success throughout.
+		if transferID.IsNil() {
+			// Not a transfer occurrence: nothing to amend, and Undo deletes
+			// the posted row.
+			var posts []postedOccurrence
+			if leg != nil {
+				posts = []postedOccurrence{{txnID: leg.ID}}
+			}
+			posted = postedSchedule{before: before, posts: posts}
+			return nil
+		}
+		if b.transfers == nil {
+			return errors.New("cannot post a scheduled transfer: no transfer service")
+		}
+
+		// Apply the preview's edited memo + status to both legs. The post
+		// writes the template memo and the uncleared status; this overwrites
+		// them with the user's one-off edits.
+		status := transaction.StatusUncleared
+		if c.cleared {
+			status = transaction.StatusCleared
+		}
+		edit := transfer.Edit{
+			Date:       c.date,
+			Amount:     c.amount,
+			Memo:       c.memo,
+			FromStatus: status,
+			ToStatus:   status,
+		}
+		// Only carry the one-off category when the pair can hold one.
+		// transfer.Kind.StoresCategory() is false for exactly KindInvToInv, and
+		// an inv↔inv pair is exactly the case with no regular-ledger leg — so a
+		// nil leg is a precise proxy, and passing a category anyway would have
+		// the transfer owner refuse the amend.
+		if leg != nil {
+			edit.CategoryID = c.category
+		}
+		if _, err := b.transfers.Update(transferID, edit); err != nil {
+			return err
+		}
+		posted = postedSchedule{before: before, posts: []postedOccurrence{{transferID: transferID}}}
+		return nil
+	}); err != nil {
 		return err
 	}
-	c.posted.schedules = []postedSchedule{{before: before, posts: []postedOccurrence{{transferID: transferID}}}}
+	c.createdTxn = txn
+	c.posted.schedules = []postedSchedule{posted}
 	return nil
 }
 
@@ -307,20 +319,20 @@ func (c *PostScheduledTransferCommand) CreatedTransaction() *transaction.Transac
 // line) with the desired edits already applied — see
 // scheduled.Service.PostWithEdits.
 type PostScheduledTransactionWithEditsCommand struct {
-	svc        *scheduled.Service
 	id         types.ID
 	txn        *transaction.Transaction // parent to create (with user edits)
 	splits     []*transaction.Split     // nil for single-line; non-nil for multi-line
 	createdTxn *transaction.Transaction // transaction created on Execute
 	// posted is the occurrence that the first Execute posted, as a batch of
-	// one schedule, and is empty before it. Undo and Redo go through it.
+	// one schedule, and is empty before it. Execute, Undo and Redo each run
+	// in one transaction of it.
 	posted postBatch
 }
 
 // NewPostScheduledTransactionWithEditsCommand creates a command that posts
 // a scheduled transaction with per-instance overrides. txn and splits must
 // already carry any edits the user made in the preview dialog. database runs
-// each Undo and Redo in one transaction.
+// each Execute, Undo and Redo in one transaction.
 func NewPostScheduledTransactionWithEditsCommand(
 	database *db.DB,
 	svc *scheduled.Service,
@@ -330,7 +342,6 @@ func NewPostScheduledTransactionWithEditsCommand(
 	splits []*transaction.Split,
 ) *PostScheduledTransactionWithEditsCommand {
 	return &PostScheduledTransactionWithEditsCommand{
-		svc:    svc,
 		id:     id,
 		txn:    txn,
 		splits: splits,
@@ -347,12 +358,20 @@ func (c *PostScheduledTransactionWithEditsCommand) Execute() error {
 		return c.posted.redo()
 	}
 
-	before, err := c.svc.GetByID(c.id)
-	if err != nil {
+	// The read of the schedule that Undo writes back and the post run in one
+	// transaction, so no other write can change the schedule between them.
+	var (
+		before *scheduled.Transaction
+		txn    *transaction.Transaction
+	)
+	if err := c.posted.inTx(func(b postServices) error {
+		var err error
+		if before, err = b.schedules.GetByID(c.id); err != nil {
+			return err
+		}
+		txn, err = b.schedules.PostWithEdits(c.id, c.txn, c.splits)
 		return err
-	}
-	txn, err := c.svc.PostWithEdits(c.id, c.txn, c.splits)
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	c.createdTxn = txn

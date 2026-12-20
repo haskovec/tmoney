@@ -79,66 +79,6 @@ func (c *EditPayeeCommand) Description() string {
 }
 
 // =============================================================================
-// DeletePayeeCommand
-// =============================================================================
-
-// DeletePayeeCommand deletes a payee and can undo it by recreating.
-type DeletePayeeCommand struct {
-	svc     *payee.Service
-	id      types.ID
-	before  *payee.Payee   // full entity captured on Execute for undo
-	aliases []*payee.Alias // aliases captured on Execute for undo
-}
-
-// NewDeletePayeeCommand creates a command that will delete a payee.
-// The full entity and its aliases are captured at execute time so they
-// can be recreated on undo.
-func NewDeletePayeeCommand(svc *payee.Service, id types.ID) *DeletePayeeCommand {
-	return &DeletePayeeCommand{
-		svc: svc,
-		id:  id,
-	}
-}
-
-func (c *DeletePayeeCommand) Execute() error {
-	// Capture full entity before deleting
-	py, err := c.svc.GetByID(c.id)
-	if err != nil {
-		return err
-	}
-	c.before = py
-
-	// Capture aliases before deleting (they are cascaded on payee delete)
-	aliases, err := c.svc.GetAliasesByPayee(c.id)
-	if err != nil {
-		return err
-	}
-	c.aliases = aliases
-
-	return c.svc.Delete(c.id)
-}
-
-func (c *DeletePayeeCommand) Undo() error {
-	// Recreate the payee
-	if err := c.svc.Create(c.before); err != nil {
-		return err
-	}
-
-	// Recreate aliases
-	for _, a := range c.aliases {
-		if err := c.svc.CreateAlias(a); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (c *DeletePayeeCommand) Description() string {
-	return "Delete payee"
-}
-
-// =============================================================================
 // MergePayeesCommand
 // =============================================================================
 

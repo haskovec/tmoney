@@ -321,6 +321,7 @@ func newSchedulePreviewTestEnv(t *testing.T) *schedulePreviewTestEnv {
 
 	app := &App{
 		currentView: ViewScheduled,
+		db:          database,
 		width:       120,
 		height:      30,
 		keys:        defaultKeyMap(),
@@ -679,6 +680,7 @@ func newSchedulePreviewMultiLineEnv(t *testing.T) *schedulePreviewMultiLineEnv {
 
 	app := &App{
 		currentView: ViewScheduled,
+		db:          database,
 		width:       120,
 		height:      30,
 		keys:        defaultKeyMap(),
