@@ -11,6 +11,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli/clitest"
 	"github.com/haskovec/tmoney/internal/db"
@@ -756,7 +757,11 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 		t.Fatalf("import --confirm error = %v, want 2 of 5 rows not imported", err)
 	}
 	out := stdout.String()
+	if strings.Contains(out, "IMPORT COMPLETE:") {
+		t.Errorf("the summary says IMPORT COMPLETE when rows failed:\n%s", out)
+	}
 	for _, want := range []string{
+		"IMPORT INCOMPLETE: bank.qif → Checking",
 		"Created:   1 new transactions",
 		"Updated:   1 existing transactions",
 		"Unchanged: 1 matched transactions",
@@ -799,5 +804,40 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 	}
 	if len(rows) != 3 {
 		t.Errorf("Checking has %d rows, want the leg, the reconciled row and the new plain row", len(rows))
+	}
+	// Rows were written, so the import took an auto-backup.
+	if backups, err := backup.ListBackups(dbPath); err != nil || len(backups) == 0 {
+		t.Errorf("auto-backups = %d (%v), want one after an import that wrote rows", len(backups), err)
+	}
+}
+
+// TestImport_NothingWrittenTakesNoBackup: when each row fails, the import
+// writes nothing, so it takes no auto-backup, which would only push an older
+// backup out of the retention, and the summary says IMPORT INCOMPLETE (from
+// the review of HIGH-33).
+func TestImport_NothingWrittenTakesNoBackup(t *testing.T) {
+	tmpDir := t.TempDir()
+	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := account.NewRepository(database).Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+	csvPath := filepath.Join(tmpDir, "import.csv")
+	// Both rows are dated before the account opens.
+	if err := writeImportTestFile(csvPath, "Date,Amount,Payee\n2023-12-30,-5.00,Fourth Coffee\n2023-12-31,-6.00,Fourth Coffee\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	err := ExecuteWith([]string{"import", csvPath, "--file", dbPath, "--account", "Checking", "--confirm"}, stdout, stderr)
+	if err == nil || !strings.Contains(err.Error(), "2 of 2 rows were not imported") {
+		t.Fatalf("import --confirm error = %v, want 2 of 2 rows not imported", err)
+	}
+	if out := stdout.String(); !strings.Contains(out, "IMPORT INCOMPLETE: import.csv → Checking") || !strings.Contains(out, "Created:   0") {
+		t.Errorf("summary = %s, want IMPORT INCOMPLETE and no row created", out)
+	}
+	if backups, err := backup.ListBackups(dbPath); err != nil || len(backups) != 0 {
+		t.Errorf("auto-backups = %d (%v), want none after an import that wrote nothing", len(backups), err)
 	}
 }

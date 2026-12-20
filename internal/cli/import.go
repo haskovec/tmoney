@@ -179,7 +179,12 @@ func runImport(opts *importOptions, w io.Writer) error {
 	// Print execution summary
 	printImportResult(w, opts.importFile, opts.account, result)
 
-	cmdutil.AutoBackupAfterModification(database)
+	// A failed row writes nothing, so an import that created and updated no
+	// row did not change the file: an auto-backup would only push an older
+	// backup out of the retention.
+	if result.Created > 0 || result.Updated > 0 {
+		cmdutil.AutoBackupAfterModification(database)
+	}
 	if execErr != nil {
 		return fmt.Errorf("import incomplete: %w", execErr)
 	}
@@ -218,9 +223,14 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 	fmt.Fprintln(w, "\nRun with --confirm to execute the import.")
 }
 
-// printImportResult prints the import execution summary.
+// printImportResult prints the import execution summary. Its header says
+// IMPORT INCOMPLETE when a row failed, as the command then exits with an error.
 func printImportResult(w io.Writer, importFile, accountName string, result *imexport.ImportResult) {
-	fmt.Fprintf(w, "IMPORT COMPLETE: %s → %s\n", filepath.Base(importFile), accountName)
+	header := "IMPORT COMPLETE"
+	if result.Failed > 0 {
+		header = "IMPORT INCOMPLETE"
+	}
+	fmt.Fprintf(w, "%s: %s → %s\n", header, filepath.Base(importFile), accountName)
 	fmt.Fprintln(w, strings.Repeat("=", 45))
 	fmt.Fprintf(w, "Created:   %d new transactions\n", result.Created)
 	fmt.Fprintf(w, "Updated:   %d existing transactions\n", result.Updated)
