@@ -159,6 +159,19 @@ func NewTransaction(accountID types.ID, frequency Frequency, startDate types.Dat
 	}
 }
 
+// Clone returns a deep copy of st, or nil for a nil st. Splits is a slice of
+// pointers, so a struct copy alone would share the lines with st: the copy
+// gets its own lines. A caller that edits a schedule that something else
+// still shows (a TUI view on another goroutine) edits the copy.
+func (st *Transaction) Clone() *Transaction {
+	if st == nil {
+		return nil
+	}
+	c := *st
+	c.Splits = st.Splits.Clone()
+	return &c
+}
+
 // NewTransactionWithAmount creates a new Transaction with an amount.
 func NewTransactionWithAmount(accountID types.ID, frequency Frequency, startDate types.Date, amount types.Money) *Transaction {
 	st := NewTransaction(accountID, frequency, startDate)

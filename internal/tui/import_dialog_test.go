@@ -263,20 +263,20 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 	}
 	before := payeeNames()
 
-	state := &importDialogState{
+	msg, ok := a.runImportPreview(importDialogState{
 		step:              importStepOptions,
 		filePath:          path,
 		format:            imexport.FormatCSV,
 		accountID:         acct.ID,
 		accountName:       acct.Name,
 		duplicateHandling: imexport.DuplicateHandlingNone,
-	}
-	msg, ok := a.runImportPreview(state)().(importPreviewedMsg)
+	})().(importPreviewedMsg)
 	if !ok {
 		t.Fatalf("preview did not give importPreviewedMsg")
 	}
 	a.Update(msg)
-	if !a.importer.IsVisible() || state.step != importStepConfirm {
+	state := a.importer.state
+	if !a.importer.IsVisible() || state == nil || state.step != importStepConfirm {
 		t.Fatal("the confirm step is not open")
 	}
 	var newPayees string
@@ -327,21 +327,20 @@ func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 	if err := os.WriteFile(path, []byte(csv), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	state := &importDialogState{
+	preview, ok := a.runImportPreview(importDialogState{
 		step:              importStepOptions,
 		filePath:          path,
 		format:            imexport.FormatCSV,
 		accountID:         acct.ID,
 		accountName:       acct.Name,
 		duplicateHandling: imexport.DuplicateHandlingNone,
-	}
-	preview, ok := a.runImportPreview(state)().(importPreviewedMsg)
+	})().(importPreviewedMsg)
 	if !ok {
 		t.Fatal("preview did not give importPreviewedMsg")
 	}
 	a.Update(preview)
 
-	msg := a.runImportExecute(state)()
+	msg := a.runImportExecute(a.importer.state)()
 	done, ok := msg.(importCompletedMsg)
 	if !ok {
 		t.Fatalf("import gave %T (%v), want importCompletedMsg", msg, msg)

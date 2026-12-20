@@ -362,8 +362,9 @@ func (a *App) submitImportSourcePicker() (tea.Model, tea.Cmd) {
 		d.SetErrorMsg("Pick a source account.")
 		return a, nil
 	}
-	state.sourceAccount = picked
-	return a, a.runImportPreview(state)
+	next := *state
+	next.sourceAccount = picked
+	return a, a.runImportPreview(next)
 }
 
 // submitImportOptions validates the options dialog inputs, captures them
@@ -394,15 +395,16 @@ func (a *App) submitImportOptions() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	state.filePath = path
-	state.accountID = state.accountIDs[accountIdx]
-	state.accountName = fields[1].SelectedOption()
-	state.format = importFormatFromIndex(fields[2].SelectedIndex)
-	state.duplicateHandling = importDuplicateFromIndex(fields[3].SelectedIndex)
+	next := *state
+	next.filePath = path
+	next.accountID = state.accountIDs[accountIdx]
+	next.accountName = fields[1].SelectedOption()
+	next.format = importFormatFromIndex(fields[2].SelectedIndex)
+	next.duplicateHandling = importDuplicateFromIndex(fields[3].SelectedIndex)
 
 	// Don't dismiss the dialog here — leave it on screen until the preview
 	// returns so the user has visual feedback that something is happening.
-	return a, a.runImportPreview(state)
+	return a, a.runImportPreview(next)
 }
 
 // runImportPreview reads, parses, and matches the import file.
@@ -414,7 +416,14 @@ func (a *App) submitImportOptions() (tea.Model, tea.Cmd) {
 // The services are copied before the closure so a later switchDatabase
 // cannot retarget a command already in flight. Never call app.NewServices
 // here: the constructor heals data as a side effect.
-func (a *App) runImportPreview(state *importDialogState) tea.Cmd {
+//
+// state is a copy, and the command gives it back in its message, with the
+// format that it detected. The dialog stays on screen while the preview
+// runs, so the Update loop can write the dialog's own state at the same
+// time (a second Enter); a preview that wrote that state, or read it, raced
+// with it. A preview that fails changes nothing that the dialog holds: the
+// Update loop takes the state from the message only on success (HIGH-37).
+func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
@@ -447,7 +456,7 @@ func (a *App) runImportPreview(state *importDialogState) tea.Cmd {
 
 		sources := imexport.DistinctAccounts(parseResult)
 		if len(sources) > 1 && state.sourceAccount == "" {
-			return importNeedsSourceMsg{state: state, sources: sources, fileOf: file}
+			return importNeedsSourceMsg{state: &state, sources: sources, fileOf: file}
 		}
 		if state.sourceAccount != "" {
 			parseResult = imexport.FilterByAccount(parseResult, state.sourceAccount)
@@ -460,7 +469,7 @@ func (a *App) runImportPreview(state *importDialogState) tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("import preview failed: %w", err), fileOf: file}
 		}
-		return importPreviewedMsg{state: state, result: result, fileOf: file}
+		return importPreviewedMsg{state: &state, result: result, fileOf: file}
 	}
 }
 
@@ -481,7 +490,10 @@ func (a *App) submitImportConfirm() (tea.Model, tea.Cmd) {
 	return a, a.runImportExecute(state)
 }
 
-// runImportExecute applies the import to the database.
+// runImportExecute applies the import to the database. Execute writes the
+// result of each row into state.preview, on the command's goroutine. That is
+// safe only because the Update loop no longer holds state: submitImportConfirm
+// closes the dialog, which drops it, before it returns this command.
 func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services

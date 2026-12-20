@@ -385,7 +385,10 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 	}
 
 	mode := a.sched.data.mode
-	existing := a.sched.data.scheduled
+	// The save edits a copy, made here on the Update goroutine: the schedule
+	// is the row that the Scheduled view shows, and the save runs on a
+	// goroutine of its own (HIGH-37, see submitScheduledDialog).
+	existing := a.sched.data.scheduled.Clone()
 	signedAmount := magnitude.Neg()
 
 	a.closeScheduledDialog()

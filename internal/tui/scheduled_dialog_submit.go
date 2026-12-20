@@ -203,6 +203,12 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 	demotesPaycheck := mode == scheduledDialogModeEdit && existingSched != nil &&
 		looksLikePaycheck(existingSched)
 
+	// The save edits a copy, made here on the Update goroutine. existingSched
+	// is the row that the Scheduled view shows, and the save runs on a
+	// goroutine of its own: an edit in place raced with the view, and a save
+	// that failed left the view with values that were never saved (HIGH-37).
+	edited := existingSched.Clone()
+
 	// Close dialog before async save for responsive UI
 	a.closeScheduledDialog()
 
@@ -224,9 +230,9 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
 
-		if mode == scheduledDialogModeEdit && existingSched != nil {
+		if mode == scheduledDialogModeEdit && edited != nil {
 			// Update existing scheduled transaction
-			st := existingSched
+			st := edited
 			// Clear any prior multi-line children so an un-toggled Split
 			// reverts the schedule to a legacy single-line template.
 			st.Splits = nil
@@ -356,6 +362,11 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 		looksLikePaycheck(pending.existing) &&
 		!looksLikePaycheck(&scheduled.Transaction{Splits: children})
 
+	// The save edits a copy of the schedule, made here on the Update
+	// goroutine: pending.existing is the row that the Scheduled view shows
+	// (HIGH-37, see submitScheduledDialog).
+	edited := pending.existing.Clone()
+
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
@@ -399,8 +410,8 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 			st.Splits = children
 		}
 
-		if pending.mode == scheduledDialogModeEdit && pending.existing != nil {
-			st := pending.existing
+		if pending.mode == scheduledDialogModeEdit && edited != nil {
+			st := edited
 			applyScalars(st)
 			cmd := undo.NewEditScheduledTransactionCommand(svc.Scheduled, st)
 			if err := undoManager.Execute(cmd); err != nil {
