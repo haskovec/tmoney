@@ -1873,7 +1873,7 @@ The dry-run writes nothing to the file. It shows the payees that the import will
 
 Supported formats: CSV, QIF (Quicken), and OFX/QFX (bank downloads). The same flow is also available in the TUI via File → Import Transactions… — when the file contains multiple source accounts, the TUI inserts a picker step between the options and confirm dialogs.
 
-An OFX file can be SGML (OFX 1.x) or XML (OFX 2.x), with its tags on many lines or all on one line. A line of a QIF or OFX file has no length limit. The text of the file must be UTF-8: a name with a letter in another character set (an OFX file with `CHARSET:1252` and an accented letter) makes the dry-run fail.
+An OFX file can be SGML (OFX 1.x) or XML (OFX 2.x), with its tags on many lines or all on one line. A line of a QIF or OFX file has no length limit. A file can be UTF-8 (with or without a byte order mark) or Windows-1252, as Excel and Quicken save it on Windows. An OFX file that declares its character set (`CHARSET:1252` or `ISO-8859-1` in an SGML header, or the `encoding` of an XML declaration) is read in that character set. Any other file is read as UTF-8 when it is valid UTF-8, else as Windows-1252.
 
 ### Export Transactions
 

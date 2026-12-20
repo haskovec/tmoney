@@ -12,20 +12,23 @@ import (
 // length than the text: "ı" (2 bytes) becomes "I" (1 byte), "ɐ" (2 bytes)
 // becomes "Ɐ" (3 bytes), and a byte that is not UTF-8 (0xC9, an "É" in a
 // Windows-1252 file) becomes U+FFFD (3 bytes). An SGML OFX file in
-// CHARSET:1252 gives the last case for each accented letter.
+// CHARSET:1252 gives the last case for each accented letter. Since the parse
+// decodes such a file as Windows-1252 before it finds the tags, want gives
+// the decoded text; for each other text it is the text.
 var lengthChangingTexts = []struct {
 	name string
 	text string
+	want string
 }{
-	{"dotless i (shorter)", "Kıyı Cafe"},
-	{"long s (shorter)", "Paſs Shop"},
-	{"a with stroke (shorter)", "Bⱥker"},
-	{"turned a (longer)", "Sɐle Store"},
-	{"l with middle tilde (longer)", "Caɫe Bar"},
-	{"s with swash tail (longer)", "Shoȿ Mart"},
-	{"Windows-1252 byte (longer)", "CAF\xc9 PARIS"},
-	{"many longer runes", strings.Repeat("ɐ", 40)},
-	{"many shorter runes", strings.Repeat("ı", 40)},
+	{"dotless i (shorter)", "Kıyı Cafe", ""},
+	{"long s (shorter)", "Paſs Shop", ""},
+	{"a with stroke (shorter)", "Bⱥker", ""},
+	{"turned a (longer)", "Sɐle Store", ""},
+	{"l with middle tilde (longer)", "Caɫe Bar", ""},
+	{"s with swash tail (longer)", "Shoȿ Mart", ""},
+	{"Windows-1252 byte (longer)", "CAF\xc9 PARIS", "CAFÉ PARIS"},
+	{"many longer runes", strings.Repeat("ɐ", 40), ""},
+	{"many shorter runes", strings.Repeat("ı", 40), ""},
 }
 
 // TestParseOFX_TextWhoseUpperCaseHasAnotherLength puts each length-changing
@@ -68,10 +71,14 @@ func TestParseOFX_TextWhoseUpperCaseHasAnotherLength(t *testing.T) {
 					t.Fatalf("got %d records, want 3", len(result.Records))
 				}
 				for i, rec := range result.Records {
-					if want := tc.text + fmt.Sprint(i); rec.Payee != want {
+					wantText := tc.want
+					if wantText == "" {
+						wantText = tc.text
+					}
+					if want := wantText + fmt.Sprint(i); rec.Payee != want {
 						t.Errorf("record %d payee = %q, want %q", i, rec.Payee, want)
 					}
-					if want := "memo " + tc.text; rec.Memo != want {
+					if want := "memo " + wantText; rec.Memo != want {
 						t.Errorf("record %d memo = %q, want %q", i, rec.Memo, want)
 					}
 					if want := fmt.Sprintf("FIT%d", i); rec.BankReferenceID != want {
