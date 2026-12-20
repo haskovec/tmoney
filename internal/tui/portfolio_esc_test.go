@@ -213,8 +213,8 @@ type escPendingLots struct {
 // TestPortfolioEsc_RandomKeys_Property sends random keys to the Portfolio of
 // a lot-tracking account (Enter, Esc, Tab, Up, Down), lets the lot loads land
 // in a random order or not at all, and reloads the view at random. A model
-// gives the view, the mode, the holding whose lots show and the focus after
-// each step: Esc in the lot detail shows the holdings and stays; Esc on the
+// gives the view, the mode, the holding whose lots show (from the Enter on,
+// with a loading state until they land) and the focus after each step: Esc in the lot detail shows the holdings and stays; Esc on the
 // holdings goes back to the Dashboard; only the newest lot load shows, and
 // only in the lot detail; a reload shows the holdings; and the focus is on
 // the sidebar or on the table that the keys move, never on both tables.
@@ -231,9 +231,9 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 		rng := rand.New(rand.NewPCG(uint64(seq), 41))
 		f.open(t)
 		var (
-			inLots, sidebar bool
-			shown           = types.NilID
-			pending         []escPendingLots
+			inLots, sidebar, loading bool
+			shown                    = types.NilID
+			pending                  []escPendingLots
 		)
 		for step := range 30 {
 			label := fmt.Sprintf("sequence %d, step %d", seq, step)
@@ -250,7 +250,7 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 				h := a.portfolio.selectedHolding()
 				cmd := escPressKey(a, escEnterKey)
 				if !inLots && h != nil {
-					inLots = true
+					inLots, loading, shown = true, true, h.SecurityID
 					newest++
 					pending = append(pending, escPendingLots{n: newest, cmd: cmd, sec: h.SecurityID})
 					seen["enter"]++
@@ -264,7 +264,7 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 					seen["esc back"]++
 					goto next
 				}
-				if shown.IsNil() {
+				if loading {
 					seen["esc before the lots"]++
 				} else {
 					seen["esc in the lots"]++
@@ -272,7 +272,7 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 				if sidebar {
 					seen["esc with the sidebar focused"]++
 				}
-				inLots, shown = false, types.NilID
+				inLots, loading, shown = false, false, types.NilID
 			case 2:
 				escPressKey(a, escTabKey)
 				sidebar = !sidebar
@@ -286,7 +286,7 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 				pending = append(pending[:i], pending[i+1:]...)
 				deliver(a, p.cmd)
 				if p.n == newest && inLots {
-					shown = p.sec
+					shown, loading = p.sec, false
 					seen["lots shown"]++
 					if sidebar {
 						seen["lots shown with the sidebar focused"]++
@@ -301,7 +301,7 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 				if inLots {
 					seen["reload in the lots"]++
 				}
-				inLots, shown = false, types.NilID
+				inLots, loading, shown = false, false, types.NilID
 			}
 			if a.currentView != ViewPortfolio {
 				t.Fatalf("%s: view = %v, want Portfolio", label, a.currentView)
@@ -311,6 +311,9 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 			}
 			if got := a.portfolio.data.lotSecurityID; got != shown {
 				t.Fatalf("%s: the lots of %v show, want %v", label, got, shown)
+			}
+			if a.portfolio.data.lotsLoading != loading {
+				t.Fatalf("%s: lots loading = %v, want %v", label, a.portfolio.data.lotsLoading, loading)
 			}
 			if a.sidebar.IsFocused() != sidebar {
 				t.Fatalf("%s: sidebar focused = %v, want %v", label, a.sidebar.IsFocused(), sidebar)
@@ -335,5 +338,27 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 		if seen[c] == 0 {
 			t.Errorf("the case %q never came up; change the seeds or the steps", c)
 		}
+	}
+}
+
+// TestEscLotDetailShowsTheTickerWhileItsLotsLoad: from the Enter on a
+// holding, the lot detail names the holding and says that its lots load.
+// It showed "Lots for" with no ticker and "No lots" until they landed.
+func TestEscLotDetailShowsTheTickerWhileItsLotsLoad(t *testing.T) {
+	f := newEscPortfolioFixture(t)
+	a := f.app
+	f.open(t)
+	h := a.portfolio.selectedHolding()
+	ticker := a.portfolio.data.securityNames[h.SecurityID]
+	lots := escPressKey(a, escEnterKey)
+
+	out := a.portfolio.render(a.styles, a.height)
+	if !strings.Contains(out, "Lots for "+ticker) || !strings.Contains(out, "Loading lots") || strings.Contains(out, "No lots") {
+		t.Errorf("while the lots load, the view shows:\n%s\nwant %q and %q, not %q", out, "Lots for "+ticker, "Loading lots", "No lots")
+	}
+	deliver(a, lots)
+	out = a.portfolio.render(a.styles, a.height)
+	if !strings.Contains(out, "Lots for "+ticker) || strings.Contains(out, "Loading lots") || strings.Contains(out, "No lots") {
+		t.Errorf("after the lots landed, the view shows:\n%s\nwant the lots of %s", out, ticker)
 	}
 }

@@ -36,6 +36,10 @@ type portfolioViewData struct {
 	securityNames map[types.ID]string // SecurityID -> ticker, or name when tickerless
 	lotDetails    []investment.LotDetail
 	lotSecurityID types.ID // which security's lots are showing
+	// lotsLoading is true from the Enter on a holding until its lots land:
+	// the lot detail shows the holding's ticker and that its lots load,
+	// not "No lots".
+	lotsLoading bool
 }
 
 // portfolioLoadedMsg is sent when portfolio data has been loaded.
@@ -142,6 +146,16 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 
 		return portfolioLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
+}
+
+// openLots opens the lot detail of one holding: the view shows the holding's
+// ticker and that its lots load at once, and the lots come with the command.
+func (s *portfolioViewState) openLots(d portfolioDeps, accountID, securityID types.ID) tea.Cmd {
+	s.mode = portfolioViewLots
+	s.data.lotSecurityID = securityID
+	s.data.lotDetails = nil
+	s.data.lotsLoading = true
+	return s.loadLotDetail(d, accountID, securityID)
 }
 
 // loadLotDetail returns a command that loads lot detail for a specific security.
@@ -501,6 +515,8 @@ func (s *portfolioViewState) render(styles widget.Styles, height int) string {
 			if info := s.lotsTable.ScrollInfo(tableHeight - 2); info != "" {
 				sections = append(sections, styles.Muted.Render("  "+info))
 			}
+		} else if s.data.lotsLoading {
+			sections = append(sections, styles.Muted.Render("  Loading lots..."))
 		} else {
 			sections = append(sections, styles.Muted.Render("  No lots"))
 		}
@@ -592,8 +608,7 @@ func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if a.portfolio.mode == portfolioViewHoldings {
 			h := a.portfolio.selectedHolding()
 			if h != nil && a.portfolio.data.account.TrackLots {
-				a.portfolio.mode = portfolioViewLots
-				return a, a.portfolio.loadLotDetail(a.portfolioDeps(), a.portfolio.data.account.ID, h.SecurityID)
+				return a, a.portfolio.openLots(a.portfolioDeps(), a.portfolio.data.account.ID, h.SecurityID)
 			}
 		}
 	case msg.String() == "r":
@@ -657,6 +672,7 @@ func (s *portfolioViewState) showHoldings(tableFocused bool) {
 	if s.data != nil {
 		s.data.lotDetails = nil
 		s.data.lotSecurityID = types.NilID
+		s.data.lotsLoading = false
 	}
 	s.lotsTable = nil
 	s.setTableFocused(tableFocused)
@@ -695,6 +711,7 @@ func (s *portfolioViewState) applyLotDetail(securityID types.ID, lots []investme
 	}
 	s.data.lotDetails = lots
 	s.data.lotSecurityID = securityID
+	s.data.lotsLoading = false
 	s.buildLotsTable()
 	s.setTableFocused(tableFocused)
 }
