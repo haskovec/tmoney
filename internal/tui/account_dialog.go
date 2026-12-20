@@ -38,10 +38,11 @@ type accountDialogDataMsg struct {
 type accountDialogSavedMsg struct{ fileOf }
 
 // ledgerMoveSavedMsg is sent when a confirmed ledger move has committed. It
-// carries the pre-move backup so the status bar can name it.
+// carries the pre-move backup so the status bar can name it. It is tagged with
+// the file of the move, as the success of a write is (see fileOf).
 type ledgerMoveSavedMsg struct {
 	backupPath string
-	db         *db.DB // the file of the move
+	fileOf
 }
 
 // accountDeletedMsg is sent when an account has been deleted.
@@ -503,7 +504,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 			// Both belong to the file of this edit. The command reads no App
 			// field: a File > Open can switch a.services while it runs. Update
 			// clears the undo history (ledgerMoveSavedMsg).
-			database, transferSvc := a.db, a.services.Transfer
+			database, transferSvc, file := a.db, a.services.Transfer, a.fileOfOpen()
 			a.closeAccountDialog()
 			a.showConfirmDialog("Move "+existingAccount.Name+" to the register?",
 				ledgerMoveMessage(plan), func() tea.Msg {
@@ -516,7 +517,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 					if err := transferSvc.ChangeAccountType(plan, &edited); err != nil {
 						return errMsg{err: fmt.Errorf("failed to change the account; nothing was moved: %w", err)}
 					}
-					return ledgerMoveSavedMsg{backupPath: backupPath, db: database}
+					return ledgerMoveSavedMsg{backupPath: backupPath, fileOf: file}
 				})
 			return a, nil
 		}

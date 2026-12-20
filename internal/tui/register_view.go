@@ -33,6 +33,8 @@ type registerViewState struct {
 	// keys back to the register; Esc clears it. See register_search.go.
 	searching bool
 	query     string
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // selectedTransaction returns the transaction on the cursor row, or nil.
@@ -91,12 +93,13 @@ func splitLineRefusal(verb string, p transaction.SplitLineParent) string {
 type registerLoadedMsg struct {
 	data *registerData
 	fileOf
+	loadOf
 }
 
 // loadRegisterData returns a command that loads all data needed for the register view.
 func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.register.loads.tag()
 	return func() tea.Msg {
 		if accountID.IsNil() {
 			return nil // no account selected, as after a file switch
@@ -166,7 +169,7 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 			}
 		}
 
-		return registerLoadedMsg{data: data, fileOf: file}
+		return registerLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

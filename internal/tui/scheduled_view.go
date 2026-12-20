@@ -17,6 +17,7 @@ import (
 type scheduledDueCountMsg struct {
 	count int
 	fileOf
+	loadOf
 }
 
 // scheduledViewState is everything the Scheduled view owns. Its zero value is
@@ -24,6 +25,9 @@ type scheduledDueCountMsg struct {
 type scheduledViewState struct {
 	data  *scheduledViewData
 	table *widget.Table
+	// loads orders the loads of the view, and dueCounts the loads of the
+	// count of due schedules on the status bar (see loadOf).
+	loads, dueCounts loadSeq
 }
 
 // scheduledViewData holds the loaded data for the scheduled transactions view.
@@ -45,6 +49,7 @@ type scheduledViewData struct {
 type scheduledViewDataLoadedMsg struct {
 	data *scheduledViewData
 	fileOf
+	loadOf
 }
 
 // scheduledPostedMsg is sent when a scheduled transaction has been posted.
@@ -100,7 +105,7 @@ func (a *App) autoPostOnFileOpen() tea.Cmd {
 // loadScheduledDueCount returns a command that loads the count of due scheduled transactions.
 func (a *App) loadScheduledDueCount() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.scheduled.dueCounts.tag()
 	return func() tea.Msg {
 		if svc.Scheduled == nil {
 			return nil
@@ -109,14 +114,14 @@ func (a *App) loadScheduledDueCount() tea.Cmd {
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
-		return scheduledDueCountMsg{count: len(due), fileOf: file}
+		return scheduledDueCountMsg{count: len(due), fileOf: file, loadOf: load}
 	}
 }
 
 // loadScheduledViewData returns a command that loads all data needed for the scheduled transactions view.
 func (a *App) loadScheduledViewData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.scheduled.loads.tag()
 	return func() tea.Msg {
 		data := &scheduledViewData{
 			payeeNames:        make(map[types.ID]string),
@@ -197,7 +202,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 			}
 		}
 
-		return scheduledViewDataLoadedMsg{data: data, fileOf: file}
+		return scheduledViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

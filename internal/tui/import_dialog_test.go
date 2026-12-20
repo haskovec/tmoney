@@ -301,7 +301,7 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 	}
 
 	done, ok := a.runImportExecute(state)().(importCompletedMsg)
-	if !ok || done.created != 2 || len(done.errors) != 0 {
+	if !ok || done.created != 2 || done.failed != 0 {
 		t.Fatalf("import = %+v, want 2 rows created", done)
 	}
 	want := slices.Sorted(slices.Values(append(slices.Clone(before), "Fourth Coffee")))
@@ -314,7 +314,9 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 // a row fails (HIGH-33), but the rows before and after it went in. So the
 // import still reports what it wrote and reloads the views, and the
 // notification counts the failed rows as an alert. Before, Execute returned
-// nil, and the notification said "Imported" as a plain note.
+// nil, and the notification said "Imported" as a plain note. The summary and
+// the failed rows come in two messages (HIGH-38): the summary tagged with its
+// file, the failures not.
 func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
@@ -340,15 +342,26 @@ func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 	}
 	a.Update(preview)
 
-	msg := a.runImportExecute(a.importer.state)()
-	done, ok := msg.(importCompletedMsg)
-	if !ok {
-		t.Fatalf("import gave %T (%v), want importCompletedMsg", msg, msg)
+	msgs := runBatch(a.runImportExecute(a.importer.state))
+	if len(msgs) != 2 {
+		t.Fatalf("import gave %v, want the summary and the failed rows", msgs)
 	}
-	if done.created != 1 || done.failed != 1 || len(done.errors) != 1 {
+	done, ok := msgs[0].(importCompletedMsg)
+	if !ok {
+		t.Fatalf("import gave %T (%v) first, want importCompletedMsg", msgs[0], msgs[0])
+	}
+	if done.created != 1 || done.failed != 1 {
 		t.Fatalf("import = %+v, want 1 created and 1 failed", done)
 	}
+	if done.loadedFrom() != a.db {
+		t.Error("the summary of the import is not tagged with its file")
+	}
+	failed, ok := msgs[1].(errMsg)
+	if !ok || failed.loadedFrom() != nil {
+		t.Fatalf("import gave %#v second, want an errMsg with no file", msgs[1])
+	}
 	a.Update(done)
+	a.Update(failed)
 	notes := a.statusbar.Notifications()
 	if len(notes) == 0 {
 		t.Fatal("no notification")

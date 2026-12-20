@@ -21,6 +21,8 @@ import (
 type amortizationViewState struct {
 	data  *amortizationViewData
 	table *widget.Table
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // amortizationViewData holds the live amortization projection for a loan
@@ -53,6 +55,7 @@ type amortizationViewData struct {
 type amortizationLoadedMsg struct {
 	data *amortizationViewData
 	fileOf
+	loadOf
 }
 
 // amortizationDeps is what the Amortization view needs from outside itself.
@@ -90,7 +93,12 @@ func (a *App) amortizationDeps() amortizationDeps {
 // The services are read through the deps when the command runs, where the
 // a.services reads were.
 func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea.Cmd {
-	file := d.file()
+	// The data of another loan leaves the screen at once, as in the
+	// investment register (see investmentRegisterViewState.load).
+	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
+		s.data, s.table = nil, nil
+	}
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		accounts := d.accounts()
 		if accounts == nil {
@@ -124,7 +132,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 				return errMsg{err: gerr, fileOf: file}
 			}
 			data.owed = bal.CurrentBalance.Neg()
-			return amortizationLoadedMsg{data: data, fileOf: file}
+			return amortizationLoadedMsg{data: data, fileOf: file, loadOf: load}
 		}
 
 		data.hasSchedule = true
@@ -149,7 +157,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 				data.stats = loan.RemainingStats(proj)
 			}
 		}
-		return amortizationLoadedMsg{data: data, fileOf: file}
+		return amortizationLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

@@ -104,6 +104,8 @@ type App struct {
 	sidebar   *sidebar.Sidebar
 	menubar   *widget.MenuBar
 	statusbar *widget.StatusBar
+	// sidebarLoads orders the loads of the sidebar's accounts (see loadOf).
+	sidebarLoads loadSeq
 
 	// services is every service and repository the TUI reaches, bound to the
 	// open database. It is ONE field on purpose: switchDatabase re-points it
@@ -602,9 +604,12 @@ type errMsg struct {
 }
 
 // mouseOpenAccountMsg is sent to defer a view switch from a mouse click
-// to a separate Update cycle, avoiding Bubbletea renderer issues.
+// to a separate Update cycle, avoiding Bubbletea renderer issues. It is
+// tagged with the file of the click: the account is an account of that file
+// (see fileOf).
 type mouseOpenAccountMsg struct {
 	accountID types.ID
+	fileOf
 }
 
 // Run starts the TUI application. resume is the --resume value of a program

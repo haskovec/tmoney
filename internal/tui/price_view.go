@@ -29,6 +29,9 @@ type priceViewState struct {
 	table     *widget.Table        // detail mode: history for one security
 	listTable *widget.Table        // list mode: latest price per ticker
 	clicks    *widget.ClickTracker // list-mode double-click; lazy-initialized on first click
+	// loads orders the loads of the view (the list and the history of one
+	// security), and charts the loads of the chart's history (see loadOf).
+	loads, charts loadSeq
 }
 
 // priceDeps is what the Prices view needs from outside itself. Every dep is a
@@ -130,6 +133,7 @@ func (d *priceViewData) filteredSecurities() []*security.Security {
 type priceViewDataLoadedMsg struct {
 	data *priceViewData
 	fileOf
+	loadOf
 }
 
 type priceAddedMsg struct{ fileOf }
@@ -147,7 +151,7 @@ type priceImportedMsg struct {
 // latest prices per non-hidden security with any prices. The services are read
 // through the deps when the command runs.
 func (s *priceViewState) load(d priceDeps) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		secSvc, priceSvc := d.securities(), d.prices()
 		if secSvc == nil || priceSvc == nil {
@@ -172,7 +176,7 @@ func (s *priceViewState) load(d priceDeps) tea.Cmd {
 			historyCache: newHistoryCache(),
 		}
 
-		return priceViewDataLoadedMsg{data: data, fileOf: file}
+		return priceViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -206,7 +210,7 @@ func (s *priceViewState) reloadKeepingMode(d priceDeps) tea.Cmd {
 // loadForSecurity returns a command that drills into a single security's price
 // history (detail mode).
 func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		secSvc, priceSvc := d.securities(), d.prices()
 		if secSvc == nil || priceSvc == nil {
@@ -235,7 +239,7 @@ func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) te
 			historyCache:     newHistoryCache(),
 		}
 
-		return priceViewDataLoadedMsg{data: data, fileOf: file}
+		return priceViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -276,7 +280,9 @@ func (a *App) afterPriceChange(note string) tea.Cmd {
 
 // applyPriceRefreshResult ends a bulk refresh. The in-progress notification
 // and the re-entry guard are retired whatever the outcome, so the `u` shortcut
-// becomes responsive again.
+// becomes responsive again. A failure shows also after a File > Open, as the
+// failure of a write does; the summary and the reloads of a refresh of a file
+// that is no longer open do not show (see fileOf).
 //
 // A bulk refresh can silently change any subset of tickers' prices and the
 // result does not enumerate which (PC-016), so every chart-history entry is
@@ -287,6 +293,9 @@ func (a *App) applyPriceRefreshResult(msg priceRefreshCompleteMsg) tea.Cmd {
 	a.refreshingPrices = false
 	if msg.err != nil {
 		a.err = msg.err
+		return nil
+	}
+	if a.fromAnotherFile(msg.file) {
 		return nil
 	}
 	a.statusbar.AddNotification(summarizeRefreshResult(msg.result), widget.NotificationInfo)

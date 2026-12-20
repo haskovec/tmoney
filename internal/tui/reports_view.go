@@ -31,6 +31,8 @@ type reportsViewState struct {
 	data       *reportsViewData
 	holdings   holdingsViewState
 	allocation allocationViewState
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // reportsViewData holds the loaded data for the reports view.
@@ -52,6 +54,7 @@ type reportsViewData struct {
 type reportsViewDataLoadedMsg struct {
 	data *reportsViewData
 	fileOf
+	loadOf
 }
 
 // reportsDeps is what the Reports view needs from outside itself. Every dep is
@@ -84,7 +87,7 @@ func (a *App) reportsDeps() reportsDeps {
 // load returns a command that loads report data for the reports view. The
 // service is read through the deps when the command runs.
 func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, includeTransfers bool) tea.Cmd {
-	file := d.file()
+	file, load := d.file(), s.loads.tag()
 	return func() tea.Msg {
 		data := &reportsViewData{
 			rtype:            rt,
@@ -134,7 +137,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 			}
 		}
 
-		return reportsViewDataLoadedMsg{data: data, fileOf: file}
+		return reportsViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

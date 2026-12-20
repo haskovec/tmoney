@@ -26,6 +26,8 @@ type securityViewState struct {
 	// (not position) lands on the row even though the list is sorted by ticker.
 	// NilID means "no pending selection"; the build step clears it after use.
 	pendingSelectID types.ID
+	// loads orders the loads of the view (see loadOf).
+	loads loadSeq
 }
 
 // securityViewData holds the loaded data for the security management view.
@@ -71,6 +73,7 @@ func (d *securityViewData) filteredSecurities() []*security.Security {
 type securityViewDataLoadedMsg struct {
 	data *securityViewData
 	fileOf
+	loadOf
 }
 
 // securityAddedMsg is sent when a security has been added. id carries the new
@@ -96,7 +99,7 @@ type securityHiddenMsg struct {
 // loadSecurityViewData returns a command that loads security view data.
 func (a *App) loadSecurityViewData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.securities.loads.tag()
 	return func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available"), fileOf: file}
@@ -111,7 +114,7 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 		// flip it with "f" while the load runs.
 		data := &securityViewData{securities: securities}
 
-		return securityViewDataLoadedMsg{data: data, fileOf: file}
+		return securityViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

@@ -855,16 +855,18 @@ func TestReconciliationUpdate_LoadedMsg(t *testing.T) {
 
 func TestReconciliationUpdate_ClearedTotalMsg(t *testing.T) {
 	total, _ := types.NewMoney("1234.56")
+	session := &reconciliation.Session{BaseModel: types.NewBaseModel()}
 
 	app := &App{
 		currentView: ViewReconciliation,
 		keys:        defaultKeyMap(),
 		reconciliation: reconciliationViewState{data: &reconciliationViewData{
+			session:      session,
 			clearedTotal: types.ZeroMoney,
 		}},
 	}
 
-	msg := reconciliationClearedTotalMsg{clearedTotal: total}
+	msg := reconciliationClearedTotalMsg{sessionID: session.ID, clearedTotal: total}
 	model, _ := app.Update(msg)
 
 	updatedApp := model.(*App)

@@ -280,6 +280,11 @@ func (a *App) startResume() (tea.Cmd, bool) {
 		msg := load()
 		if loaded, ok := msg.(sidebarLoadedMsg); ok {
 			loaded.resume = &target
+			// The resume opens only with this message, so a later load of
+			// the sidebar (the auto-post's reload, made while this one ran)
+			// must not drop it. It reads the file after the auto-post, as
+			// that reload does, so its accounts are as new.
+			loaded.loadOf = loadOf{}
 			return loaded
 		}
 		return resumeDroppedMsg{msg: msg, fileOf: file}
