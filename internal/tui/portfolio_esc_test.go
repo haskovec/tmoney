@@ -481,3 +481,23 @@ func TestEscLotDetailShowsTheTickerWhileItsLotsLoad(t *testing.T) {
 		t.Errorf("after the lots landed, the view shows:\n%s\nwant the lots of %s", out, ticker)
 	}
 }
+
+// TestEscOpenLotsDropsAnOldLotsTable: openLots shows no table until the new
+// lots land, also when the view still holds a lots table (no key path leaves
+// one on the holdings, so the test sets it): the keys, the mouse and the
+// focus must not reach the old lots.
+func TestEscOpenLotsDropsAnOldLotsTable(t *testing.T) {
+	f := newEscPortfolioFixture(t)
+	a := f.app
+	f.open(t)
+	old := widget.NewTable(nil)
+	a.portfolio.lotsTable = old
+
+	a.portfolio.openLots(a.portfolioDeps(), f.broker.ID, f.secs[0].ID)
+	if a.portfolio.lotsTable != nil || a.portfolio.tableOnScreen() != nil {
+		t.Error("the old lots table is still on screen while the new lots load")
+	}
+	if a.portfolio.holdingsTable.IsFocused() || old.IsFocused() {
+		t.Error("a table has the focus while the lots load")
+	}
+}
