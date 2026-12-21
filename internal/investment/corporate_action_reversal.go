@@ -21,9 +21,9 @@ import (
 // and prices) and removes its audit row. Refuses to run if any investment
 // transaction on the affected security(ies) has a date on or after the
 // action date; the returned *DownstreamEventsError names the earliest
-// blocking transaction so the caller can show a precise message. A split
-// also refuses when a merger or a spin-off of its security dated after it is
-// recorded (refuseSplitBeforeAction).
+// blocking transaction so the caller can show a precise message. It also
+// refuses when a later merger or spin-off applied to what the action gave
+// (refuseReversalBeforeAction, an *ActionBeforeLaterEventError).
 //
 // In v1, only stock-split and reverse-split actions are reversible.
 // Merger and spin-off reversals create new transactions, lots, and
@@ -38,15 +38,15 @@ func (s *CorporateActionService) DeleteAction(actionID types.ID) error {
 
 	switch ca.ActionType {
 	case ActionTypeSplit, ActionTypeReverseSplit:
-		if err := s.checkNoDownstreamEvents(ca); err != nil {
-			return err
-		}
-		if err := s.refuseSplitBeforeAction(ca.ActionType, ca.SecurityID, ca.ActionDate, true); err != nil {
-			return err
-		}
-		// The inverse lot/position/price adjustments plus the audit-row delete
-		// commit atomically.
+		// The guards, the inverse lot/position/price adjustments and the
+		// audit-row delete are one transaction.
 		return s.runInTx(func(b *CorporateActionService) error {
+			if err := b.checkNoDownstreamEvents(ca); err != nil {
+				return err
+			}
+			if err := b.refuseReversalBeforeAction(ca); err != nil {
+				return err
+			}
 			return b.reverseSplit(ca)
 		})
 	case ActionTypeSpinOff:
@@ -100,7 +100,10 @@ func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 // naming the blocker) when the parent has any transaction on/after the spin date
 // or when the child has any transaction other than the spin-off's own same-date
 // rows (isSpinOffRow) — i.e. when the spun-off shares have been sold or otherwise
-// used, since those consume the lots this reversal would delete.
+// used, since those consume the lots this reversal would delete. It also refuses
+// when a later merger or spin-off applied to the parent or the child
+// (refuseReversalBeforeAction): neither one writes a row of the security that it
+// applied to, so the rows alone do not show it.
 func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	params, err := ParseSpinOffParams(ca.Parameters)
 	if err != nil {
@@ -134,6 +137,12 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		if !isSpinOffRow(t, spinDate) {
 			return s.downstreamError(childID, spinDate, t.Date, string(t.Type))
 		}
+	}
+
+	// Guard C: no later merger or spin-off applied to the parent or the child,
+	// and no other one gave shares of the child on the spin date.
+	if err := s.refuseReversalBeforeAction(ca); err != nil {
+		return err
 	}
 
 	// Restore parent cost basis (undo the × parentAllocPct scaling) and collect
