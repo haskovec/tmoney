@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	accountdom "github.com/haskovec/tmoney/internal/account"
-	"github.com/haskovec/tmoney/internal/app"
 	categorydom "github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	loandom "github.com/haskovec/tmoney/internal/loan"
 	scheduleddom "github.com/haskovec/tmoney/internal/scheduled"
@@ -261,57 +261,9 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 	}
 	currency := fundingAcct.Currency
 
-	// Interest category (only when APR > 0): explicit path resolves an existing
-	// category; the default Loan:Interest is get-or-created.
-	interestCatID := types.NilID
-	if apr.IsPositive() {
-		if opts.interestCategory != "" {
-			interestCatID, err = getOrCreateCategoryPath(svc, opts.interestCategory)
-			if err != nil {
-				return fmt.Errorf("--interest-category: %w", err)
-			}
-		} else {
-			cat, cErr := svc.Category.GetOrCreateLoanInterestCategory()
-			if cErr != nil {
-				return fmt.Errorf("failed to resolve default interest category: %w", cErr)
-			}
-			interestCatID = cat.ID
-		}
-	}
-
-	// Principal category: omitted → default Loan:Principal (get-or-created);
-	// explicit path → resolved/created; explicit "" → left unlabeled. Applies at
-	// any APR (a 0% loan still labels its principal line).
-	principalCatID := types.NilID
-	if cmd.Flags().Changed("principal-category") {
-		if strings.TrimSpace(opts.principalCategory) != "" {
-			principalCatID, err = getOrCreateCategoryPath(svc, opts.principalCategory)
-			if err != nil {
-				return fmt.Errorf("--principal-category: %w", err)
-			}
-		}
-	} else {
-		cat, cErr := svc.Category.GetOrCreateLoanPrincipalCategory()
-		if cErr != nil {
-			return fmt.Errorf("failed to resolve default principal category: %w", cErr)
-		}
-		principalCatID = cat.ID
-	}
-
-	escrow, err := parseEscrowLines(svc, opts.escrow)
+	escrowSpecs, err := parseEscrowSpecs(opts.escrow)
 	if err != nil {
 		return err
-	}
-
-	// Payee get-or-created outside the atomic unit (a shared payee must not be
-	// rolled back), mirroring the wizard.
-	payeeID := types.NilID
-	if opts.payee != "" {
-		py, _, pErr := svc.Payee.GetOrCreate(opts.payee)
-		if pErr != nil {
-			return fmt.Errorf("failed to resolve payee: %w", pErr)
-		}
-		payeeID = py.ID
 	}
 
 	loanAcct := accountdom.NewAccount(opts.name, accountdom.TypeLoan, currency, owed.Neg(), openingDate)
@@ -319,35 +271,100 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 	if opts.institution != "" {
 		loanAcct.SetInstitution(opts.institution)
 	}
-
-	schedule, _, bErr := scheduleddom.BuildLoanSchedule(fundingAcct.ID, nextDate, payeeID, opts.autoPost, scheduleddom.LoanSnapshotInput{
-		LoanAccountID:  loanAcct.ID,
-		APR:            apr,
-		Owed:           owed,
-		PIPayment:      payment,
-		InterestCatID:  interestCatID,
-		PrincipalCatID: principalCatID,
-		Escrow:         escrow,
-	})
-	if bErr != nil {
-		return fmt.Errorf("failed to build loan schedule: %w", bErr)
-	}
-	if cmd.Flags().Changed("lead-days") {
-		schedule.SetPostLeadDays(opts.leadDays)
-	}
-
-	// Atomic creation: loan account → optional asset account → schedule. The
-	// CompoundCommand rolls back earlier steps if a later one fails, so a failure
-	// never strands an orphaned loan account swinging net worth.
-	cmds := []undo.Command{undo.NewCreateAccountCommand(svc.Account, loanAcct)}
 	var assetAcct *accountdom.Account
 	if opts.assetName != "" {
 		assetAcct = accountdom.NewAccount(opts.assetName, accountdom.TypeAsset, currency, assetValue, openingDate)
-		cmds = append(cmds, undo.NewCreateAccountCommand(svc.Account, assetAcct))
 	}
-	cmds = append(cmds, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, schedule))
 
-	if err := undo.NewCompoundCommand("Create loan", cmds...).Execute(); err != nil {
+	// One transaction: the categories and the payee that the loan needs and
+	// that are not on file, then the loan account, the optional asset account
+	// and the schedule. A refused step leaves nothing: before, the categories
+	// and the payee were created first, and a refused loan left them in the
+	// file. The steps are the undo compound of the TUI loan wizard, which runs
+	// them in the same way.
+	var schedule *scheduleddom.Transaction
+	create := undo.NewPrepareCommand(database, func(tx db.Queryer) (undo.Joinable, error) {
+		cats := svc.Category.InTx(tx)
+
+		// Interest category (only when APR > 0): an explicit path is resolved,
+		// and created when it is not on file; the default Loan:Interest is
+		// get-or-created.
+		interestCatID := types.NilID
+		if apr.IsPositive() {
+			if opts.interestCategory != "" {
+				id, err := getOrCreateCategoryPath(cats, opts.interestCategory)
+				if err != nil {
+					return nil, fmt.Errorf("--interest-category: %w", err)
+				}
+				interestCatID = id
+			} else {
+				cat, err := cats.GetOrCreateLoanInterestCategory()
+				if err != nil {
+					return nil, fmt.Errorf("failed to resolve default interest category: %w", err)
+				}
+				interestCatID = cat.ID
+			}
+		}
+
+		// Principal category: omitted → default Loan:Principal (get-or-created);
+		// explicit path → resolved/created; explicit "" → left unlabeled.
+		// Applies at any APR (a 0% loan still labels its principal line).
+		principalCatID := types.NilID
+		if cmd.Flags().Changed("principal-category") {
+			if strings.TrimSpace(opts.principalCategory) != "" {
+				id, err := getOrCreateCategoryPath(cats, opts.principalCategory)
+				if err != nil {
+					return nil, fmt.Errorf("--principal-category: %w", err)
+				}
+				principalCatID = id
+			}
+		} else {
+			cat, err := cats.GetOrCreateLoanPrincipalCategory()
+			if err != nil {
+				return nil, fmt.Errorf("failed to resolve default principal category: %w", err)
+			}
+			principalCatID = cat.ID
+		}
+
+		escrow, err := resolveEscrowLines(cats, escrowSpecs)
+		if err != nil {
+			return nil, err
+		}
+
+		payeeID := types.NilID
+		if opts.payee != "" {
+			py, _, err := svc.Payee.InTx(tx).GetOrCreate(opts.payee)
+			if err != nil {
+				return nil, fmt.Errorf("failed to resolve payee: %w", err)
+			}
+			payeeID = py.ID
+		}
+
+		built, _, err := scheduleddom.BuildLoanSchedule(fundingAcct.ID, nextDate, payeeID, opts.autoPost, scheduleddom.LoanSnapshotInput{
+			LoanAccountID:  loanAcct.ID,
+			APR:            apr,
+			Owed:           owed,
+			PIPayment:      payment,
+			InterestCatID:  interestCatID,
+			PrincipalCatID: principalCatID,
+			Escrow:         escrow,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to build loan schedule: %w", err)
+		}
+		if cmd.Flags().Changed("lead-days") {
+			built.SetPostLeadDays(opts.leadDays)
+		}
+		schedule = built
+
+		cmds := []undo.Command{undo.NewCreateAccountCommand(svc.Account, loanAcct)}
+		if assetAcct != nil {
+			cmds = append(cmds, undo.NewCreateAccountCommand(svc.Account, assetAcct))
+		}
+		cmds = append(cmds, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, schedule))
+		return undo.NewCompoundCommand("Create loan", cmds...), nil
+	})
+	if err := create.Execute(); err != nil {
 		return fmt.Errorf("failed to create loan: %w", err)
 	}
 
@@ -363,33 +380,34 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 // so escrow and custom interest categories are usable from a pure-CLI workflow.
 // The first ':' separates parent from subcategory (categories are a two-level
 // hierarchy). Real lookup errors are surfaced rather than masked by a create.
-func getOrCreateCategoryPath(svc *app.Services, path string) (types.ID, error) {
+// cats is bound to the transaction of the loan's write, so a loan that is
+// refused leaves no new category.
+func getOrCreateCategoryPath(cats *categorydom.Service, path string) (types.ID, error) {
 	parent, child, hasChild := strings.Cut(path, ":")
 	parent = strings.TrimSpace(parent)
 	if parent == "" {
 		return types.NilID, fmt.Errorf("empty category name in %q", path)
 	}
+	child = strings.TrimSpace(child)
+	if hasChild && child == "" {
+		return types.NilID, fmt.Errorf("invalid category path %q (missing subcategory name)", path)
+	}
 
-	topID, err := getOrCreateCategory(svc, parent, nil)
+	topID, err := getOrCreateCategory(cats, parent, nil)
 	if err != nil {
 		return types.NilID, err
 	}
 	if !hasChild {
 		return topID, nil
 	}
-
-	child = strings.TrimSpace(child)
-	if child == "" {
-		return types.NilID, fmt.Errorf("invalid category path %q (missing subcategory name)", path)
-	}
-	return getOrCreateCategory(svc, child, &topID)
+	return getOrCreateCategory(cats, child, &topID)
 }
 
 // getOrCreateCategory returns the ID of the category named name under parentID
 // (nil for a top-level category), creating it (expense-classified) if no such
 // category exists. A lookup failure other than not-found is surfaced.
-func getOrCreateCategory(svc *app.Services, name string, parentID *types.ID) (types.ID, error) {
-	cat, err := svc.Category.GetByName(name, parentID)
+func getOrCreateCategory(cats *categorydom.Service, name string, parentID *types.ID) (types.ID, error) {
+	cat, err := cats.GetByName(name, parentID)
 	if err == nil {
 		return cat.ID, nil
 	}
@@ -403,17 +421,24 @@ func getOrCreateCategory(svc *app.Services, name string, parentID *types.ID) (ty
 	} else {
 		newCat = categorydom.NewSubcategory(name, *parentID, categorydom.TypeExpense)
 	}
-	if cErr := svc.Category.Create(newCat); cErr != nil {
+	if cErr := cats.Create(newCat); cErr != nil {
 		return types.NilID, fmt.Errorf("failed to create category %q: %w", name, cErr)
 	}
 	return newCat.ID, nil
 }
 
-// parseEscrowLines parses repeatable --escrow "Category=Amount" specs into
-// resolved escrow lines. The amount is the tail after the last '='; the category
-// must already exist.
-func parseEscrowLines(svc *app.Services, specs []string) ([]scheduleddom.LoanEscrowLine, error) {
-	var lines []scheduleddom.LoanEscrowLine
+// escrowSpec is a parsed --escrow "Category=Amount" value.
+type escrowSpec struct {
+	raw     string
+	catPath string
+	amount  types.Money
+}
+
+// parseEscrowSpecs parses repeatable --escrow "Category=Amount" specs. The
+// amount is the tail after the last '='. It writes nothing, so a bad spec is
+// refused before any write.
+func parseEscrowSpecs(specs []string) ([]escrowSpec, error) {
+	var parsed []escrowSpec
 	for _, spec := range specs {
 		eq := strings.LastIndex(spec, "=")
 		if eq < 0 {
@@ -431,11 +456,21 @@ func parseEscrowLines(svc *app.Services, specs []string) ([]scheduleddom.LoanEsc
 		if !amt.IsPositive() {
 			return nil, fmt.Errorf("invalid --escrow amount in %q: amount must be positive", spec)
 		}
-		catID, err := getOrCreateCategoryPath(svc, catPath)
+		parsed = append(parsed, escrowSpec{raw: spec, catPath: catPath, amount: amt})
+	}
+	return parsed, nil
+}
+
+// resolveEscrowLines gives each escrow spec its category, which it creates
+// when it is not on file, through cats (bound to the loan's transaction).
+func resolveEscrowLines(cats *categorydom.Service, specs []escrowSpec) ([]scheduleddom.LoanEscrowLine, error) {
+	var lines []scheduleddom.LoanEscrowLine
+	for _, spec := range specs {
+		catID, err := getOrCreateCategoryPath(cats, spec.catPath)
 		if err != nil {
-			return nil, fmt.Errorf("--escrow %q: %w", spec, err)
+			return nil, fmt.Errorf("--escrow %q: %w", spec.raw, err)
 		}
-		lines = append(lines, scheduleddom.LoanEscrowLine{CategoryID: catID, Amount: amt})
+		lines = append(lines, scheduleddom.LoanEscrowLine{CategoryID: catID, Amount: spec.amount})
 	}
 	return lines, nil
 }

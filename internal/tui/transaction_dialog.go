@@ -751,29 +751,18 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	undoManager := a.undoManager
+	database := a.db
 	file := a.fileOfOpen()
 	return a, asWrite(file, func() tea.Msg {
-		// Resolve or create payee
-		var payeeID types.ID
-		if payeeName != "" && svc.Payee != nil {
-			py, _, err := svc.Payee.GetOrCreate(payeeName)
-			if err != nil {
-				return errMsg{err: fmt.Errorf("failed to create payee: %w", err)}
-			}
-			payeeID = py.ID
-		}
-
+		// The payee is found or created in the transaction of the write
+		// (withNewPayee), so a save that is refused leaves no new payee.
 		if editing {
 			updated := *existing
 			updated.Date = date
 			updated.Amount = amount
 			updated.Status = status
 			updated.SetMemo(memo)
-			if !payeeID.IsNil() {
-				updated.PayeeID = types.NullableID{ID: payeeID, Valid: true}
-			} else {
-				updated.PayeeID = types.NullableID{Valid: false}
-			}
+			updated.PayeeID = types.NullableID{Valid: false}
 			if !categoryID.IsNil() {
 				updated.CategoryID = types.NullableID{ID: categoryID, Valid: true}
 			} else {
@@ -785,13 +774,14 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 				// splits — this clears them as part of the same undo unit
 				// (split→plain conversion). Otherwise the plain edit command
 				// is sufficient.
-				var cmd undo.Command
+				var cmd undo.Joinable
 				if hadSplits {
 					cmd = undo.NewEditTransactionWithSplitsCommand(svc.Transaction, &updated, nil)
 				} else {
 					cmd = undo.NewEditTransactionCommand(svc.Transaction, &updated)
 				}
-				if err := undoManager.Execute(cmd); err != nil {
+				setPayee := func(id types.ID) { updated.PayeeID = types.NullableID{ID: id, Valid: true} }
+				if err := undoManager.Execute(withNewPayee(database, svc.Payee, payeeName, setPayee, cmd)); err != nil {
 					return errMsg{err: fmt.Errorf("failed to save transaction: %w", err)}
 				}
 			}
@@ -799,12 +789,12 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 		}
 
 		// Build transaction
-		txn := transaction.NewTransactionFull(accountID, date, amount, payeeID, categoryID, memo)
+		txn := transaction.NewTransactionFull(accountID, date, amount, types.NilID, categoryID, memo)
 		txn.Status = status
 
 		// Save via undo manager
 		if svc.Transaction != nil && undoManager != nil {
-			cmd := undo.NewCreateTransactionCommand(svc.Transaction, txn)
+			cmd := withNewPayee(database, svc.Payee, payeeName, txn.SetPayee, undo.NewCreateTransactionCommand(svc.Transaction, txn))
 			if err := undoManager.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to save transaction: %w", err)}
 			}

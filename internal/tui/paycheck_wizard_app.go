@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -35,6 +36,9 @@ import (
 // TestControllerDeps_KeepTheirFileAcrossASwitch and
 // TestGuard_NoSurfaceStructHoldsItsDeps.
 type paycheckDeps struct {
+	// database runs the save and the payee that it creates in one
+	// transaction (withNewPayee).
+	database   func() *db.DB
 	accounts   func() *account.Service
 	categories func() *category.Service
 	payees     func() *payee.Service
@@ -51,7 +55,9 @@ func (a *App) paycheckDeps() paycheckDeps {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
+	database := a.db
 	return paycheckDeps{
+		database:   func() *db.DB { return database },
 		accounts:   func() *account.Service { return svc.Account },
 		categories: func() *category.Service { return svc.Category },
 		payees:     func() *payee.Service { return svc.Payee },
@@ -223,14 +229,9 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
 
-		var payeeID types.ID
-		if payeeSvc := deps.payees(); employer != "" && payeeSvc != nil {
-			py, _, err := payeeSvc.GetOrCreate(employer)
-			if err != nil {
-				return errMsg{err: fmt.Errorf("failed to create payee: %w", err)}
-			}
-			payeeID = py.ID
-		}
+		// The employer payee is found or created in the transaction of the
+		// write (withNewPayee), so a save that is refused leaves no new payee.
+		database, payees := deps.database(), deps.payees()
 
 		// applyWizard writes every field the wizard owns — in both directions —
 		// and nothing else. Both the create and the edit path run it, so the
@@ -272,11 +273,8 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 			}
 
 			st.SetAmount(parentAmount)
-			if !payeeID.IsNil() {
-				st.SetPayee(payeeID)
-			} else {
-				st.ClearPayee()
-			}
+			// withNewPayee sets the employer, when the field has one.
+			st.ClearPayee()
 			// A multi-line parent carries no scalar category.
 			st.ClearCategory()
 			// SetMemo("") clears, so blanking the field is honoured.
@@ -286,7 +284,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 
 		if existing != nil {
 			applyWizard(existing)
-			cmd := undo.NewEditScheduledTransactionCommand(schedSvc, existing)
+			cmd := withNewPayee(database, payees, employer, existing.SetPayee, undo.NewEditScheduledTransactionCommand(schedSvc, existing))
 			if err := undoMgr.Execute(cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
@@ -295,7 +293,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 
 		st := scheduled.NewTransaction(accountID, freqOpt.frequency, nextDate)
 		applyWizard(st)
-		cmd := undo.NewCreateScheduledTransactionCommand(schedSvc, st)
+		cmd := withNewPayee(database, payees, employer, st.SetPayee, undo.NewCreateScheduledTransactionCommand(schedSvc, st))
 		if err := undoMgr.Execute(cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 		}

@@ -121,21 +121,38 @@ func runTransactionEdit(opts *transactionEditOptions, w io.Writer) error {
 		if err := applyFieldEdits(svc, txn, opts); err != nil {
 			return err
 		}
-		if err := svc.Transaction.Update(txn); err != nil {
-			return fmt.Errorf("failed to update transaction: %w", err)
-		}
 	}
 
+	// A new payee is created in the transaction of the edit, so an edit that is
+	// refused leaves no new payee; the status change joins it too, so the
+	// command writes all of its flags or none.
+	newPayee := ""
+	if opts.payeeChanged {
+		newPayee = opts.payee
+	}
+	if _, _, err := writeWithPayee(database, svc, newPayee, txn, func(b *transactiondom.Service) error {
+		if fieldEdit {
+			if err := b.Update(txn); err != nil {
+				return fmt.Errorf("failed to update transaction: %w", err)
+			}
+		}
+		if opts.statusChanged {
+			var err error
+			switch newStatus {
+			case transactiondom.StatusCleared:
+				err = b.ClearTransaction(txnID)
+			case transactiondom.StatusUncleared:
+				err = b.MarkTransactionUncleared(txnID)
+			}
+			if err != nil {
+				return fmt.Errorf("failed to update transaction status: %w", err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	if opts.statusChanged {
-		switch newStatus {
-		case transactiondom.StatusCleared:
-			err = svc.Transaction.ClearTransaction(txnID)
-		case transactiondom.StatusUncleared:
-			err = svc.Transaction.MarkTransactionUncleared(txnID)
-		}
-		if err != nil {
-			return fmt.Errorf("failed to update transaction status: %w", err)
-		}
 		txn.Status = newStatus
 	}
 
@@ -193,8 +210,8 @@ func guardTransactionEditable(svc *app.Services, txn *transactiondom.Transaction
 	return nil
 }
 
-// applyFieldEdits mutates txn in place with the supplied delta flags.
-// Payees auto-create (same as `transaction add`); categories must exist.
+// applyFieldEdits mutates txn in place with the supplied delta flags, all but
+// a payee name, which writeWithPayee sets. Categories must exist.
 func applyFieldEdits(svc *app.Services, txn *transactiondom.Transaction, opts *transactionEditOptions) error {
 	if opts.amountChanged {
 		amount, err := types.NewMoney(opts.amount)
@@ -212,16 +229,10 @@ func applyFieldEdits(svc *app.Services, txn *transactiondom.Transaction, opts *t
 		txn.Date = date
 		txn.Touch()
 	}
-	if opts.payeeChanged {
-		if opts.payee == "" {
-			txn.ClearPayee()
-		} else {
-			py, _, err := svc.Payee.GetOrCreate(opts.payee)
-			if err != nil {
-				return fmt.Errorf("failed to resolve payee: %w", err)
-			}
-			txn.SetPayee(py.ID)
-		}
+	// A payee name is found or created by writeWithPayee, in the transaction
+	// of the edit; an empty name clears the payee here.
+	if opts.payeeChanged && opts.payee == "" {
+		txn.ClearPayee()
 	}
 	if opts.categoryChanged {
 		if opts.category == "" {

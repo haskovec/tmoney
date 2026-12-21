@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/loan"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -206,79 +208,64 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
 
-		// Payee (get-or-create outside the atomic unit, matching the paycheck
-		// wizard: a shared payee must not be deleted on undo).
-		var payeeID types.ID
-		if payeeName != "" && payeeSvc != nil {
-			py, _, pErr := payeeSvc.GetOrCreate(payeeName)
-			if pErr != nil {
-				return errMsg{err: fmt.Errorf("failed to create payee: %w", pErr)}
+		// One transaction: the payee and the default categories that the loan
+		// needs and that are not on file, then the loan account, the optional
+		// asset account and the schedule (undo.PrepareCommand). A refused step
+		// leaves nothing: before, the payee and the categories were created
+		// first, and a refused loan left them. The undo of the loan keeps
+		// them, as before: a later row can name them.
+		create := undo.NewPrepareCommand(deps.database(), func(tx db.Queryer) (undo.Joinable, error) {
+			var payeeID types.ID
+			if payeeName != "" && payeeSvc != nil {
+				py, _, pErr := payeeSvc.InTx(tx).GetOrCreate(payeeName)
+				if pErr != nil {
+					return nil, fmt.Errorf("failed to create payee: %w", pErr)
+				}
+				payeeID = py.ID
 			}
-			payeeID = py.ID
-		}
 
-		// Interest category (also get-or-create outside the atomic unit).
-		interestCatID := interestPickedID
-		if aprPositive && interestDefault {
-			if categorySvc == nil {
-				return errMsg{err: fmt.Errorf("category service not available")}
-			}
-			cat, cErr := categorySvc.GetOrCreateLoanInterestCategory()
+			interestCatID, principalCatID, cErr := loanDefaultCategories(categorySvc, tx,
+				interestPickedID, aprPositive && interestDefault, principalPickedID, principalDefault)
 			if cErr != nil {
-				return errMsg{err: fmt.Errorf("failed to resolve interest category: %w", cErr)}
+				return nil, cErr
 			}
-			interestCatID = cat.ID
-		}
 
-		// Principal category (also get-or-create outside the atomic unit).
-		principalCatID := principalPickedID
-		if principalDefault {
-			if categorySvc == nil {
-				return errMsg{err: fmt.Errorf("category service not available")}
+			// Loan account: liabilities are stored negative.
+			loanAcct := account.NewAccount(name, account.TypeLoan, currency, owed.Neg(), openingDate)
+			loanAcct.SetInterestRate(apr)
+			if institution != "" {
+				loanAcct.SetInstitution(institution)
 			}
-			cat, cErr := categorySvc.GetOrCreateLoanPrincipalCategory()
-			if cErr != nil {
-				return errMsg{err: fmt.Errorf("failed to resolve principal category: %w", cErr)}
+
+			// Month-one snapshot + schedule assembly (mirrors ComputeLoanSplits;
+			// clamped final + zero-interest omission handled inside the shared
+			// BuildLoanSchedule, which the CLI `loan add` also uses so both
+			// create an identical loan-shaped schedule).
+			schedule, _, bErr := scheduled.BuildLoanSchedule(fromID, nextDate, payeeID, autoPost, scheduled.LoanSnapshotInput{
+				LoanAccountID:  loanAcct.ID,
+				APR:            apr,
+				Owed:           owed,
+				PIPayment:      pi,
+				InterestCatID:  interestCatID,
+				PrincipalCatID: principalCatID,
+				Escrow:         escrow,
+			})
+			if bErr != nil {
+				return nil, fmt.Errorf("failed to build loan schedule: %w", bErr)
 			}
-			principalCatID = cat.ID
-		}
 
-		// Loan account: liabilities are stored negative.
-		loanAcct := account.NewAccount(name, account.TypeLoan, currency, owed.Neg(), openingDate)
-		loanAcct.SetInterestRate(apr)
-		if institution != "" {
-			loanAcct.SetInstitution(institution)
-		}
-
-		// Month-one snapshot + schedule assembly (mirrors ComputeLoanSplits;
-		// clamped final + zero-interest omission handled inside the shared
-		// BuildLoanSchedule, which the CLI `loan add` also uses so both create an
-		// identical loan-shaped schedule).
-		schedule, _, bErr := scheduled.BuildLoanSchedule(fromID, nextDate, payeeID, autoPost, scheduled.LoanSnapshotInput{
-			LoanAccountID:  loanAcct.ID,
-			APR:            apr,
-			Owed:           owed,
-			PIPayment:      pi,
-			InterestCatID:  interestCatID,
-			PrincipalCatID: principalCatID,
-			Escrow:         escrow,
+			// The single-undo compound: loan account → optional asset account
+			// → schedule. Its first run joins this transaction; its undo and
+			// redo roll back a failed step by compensation.
+			cmds := []undo.Command{undo.NewCreateAccountCommand(accountSvc, loanAcct)}
+			if trackAsset {
+				assetAcct := account.NewAccount(assetName, account.TypeAsset, currency, assetValue, openingDate)
+				cmds = append(cmds, undo.NewCreateAccountCommand(accountSvc, assetAcct))
+			}
+			cmds = append(cmds, undo.NewCreateScheduledTransactionCommand(schedSvc, schedule))
+			return undo.NewCompoundCommand("Create loan", cmds...), nil
 		})
-		if bErr != nil {
-			return errMsg{err: fmt.Errorf("failed to build loan schedule: %w", bErr)}
-		}
-
-		// Assemble the atomic, single-undo compound: loan account → optional
-		// asset account → schedule. CompoundCommand rolls back earlier steps if
-		// a later one fails.
-		cmds := []undo.Command{undo.NewCreateAccountCommand(accountSvc, loanAcct)}
-		if trackAsset {
-			assetAcct := account.NewAccount(assetName, account.TypeAsset, currency, assetValue, openingDate)
-			cmds = append(cmds, undo.NewCreateAccountCommand(accountSvc, assetAcct))
-		}
-		cmds = append(cmds, undo.NewCreateScheduledTransactionCommand(schedSvc, schedule))
-
-		compound := undo.NewCompoundCommand("Create loan", cmds...)
-		if err := undoMgr.Execute(compound); err != nil {
+		if err := undoMgr.Execute(create); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create loan: %w", err)}
 		}
 		return loanWizardSavedMsg{fileOf: file}
@@ -397,61 +384,49 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
 
-		interestCatID := interestPickedID
-		if aprPositive && interestDefault {
-			if categorySvc == nil {
-				return errMsg{err: fmt.Errorf("category service not available")}
-			}
-			cat, cErr := categorySvc.GetOrCreateLoanInterestCategory()
+		// One transaction: the default categories that the edit needs and
+		// that are not on file, then the account edit and the template
+		// rewrite (undo.PrepareCommand), so a refused edit leaves no new
+		// category.
+		edit := undo.NewPrepareCommand(deps.database(), func(tx db.Queryer) (undo.Joinable, error) {
+			interestCatID, principalCatID, cErr := loanDefaultCategories(categorySvc, tx,
+				interestPickedID, aprPositive && interestDefault, principalPickedID, principalDefault)
 			if cErr != nil {
-				return errMsg{err: fmt.Errorf("failed to resolve interest category: %w", cErr)}
+				return nil, cErr
 			}
-			interestCatID = cat.ID
-		}
 
-		principalCatID := principalPickedID
-		if principalDefault {
-			if categorySvc == nil {
-				return errMsg{err: fmt.Errorf("category service not available")}
+			parent, splits, _, bErr := scheduled.BuildLoanSnapshot(scheduled.LoanSnapshotInput{
+				LoanAccountID:  loanAcct.ID,
+				APR:            apr,
+				Owed:           owed,
+				PIPayment:      pi,
+				InterestCatID:  interestCatID,
+				PrincipalCatID: principalCatID,
+				Escrow:         escrow,
+			})
+			if bErr != nil {
+				return nil, fmt.Errorf("failed to rebuild loan schedule: %w", bErr)
 			}
-			cat, cErr := categorySvc.GetOrCreateLoanPrincipalCategory()
-			if cErr != nil {
-				return errMsg{err: fmt.Errorf("failed to resolve principal category: %w", cErr)}
-			}
-			principalCatID = cat.ID
-		}
 
-		parent, splits, _, bErr := scheduled.BuildLoanSnapshot(scheduled.LoanSnapshotInput{
-			LoanAccountID:  loanAcct.ID,
-			APR:            apr,
-			Owed:           owed,
-			PIPayment:      pi,
-			InterestCatID:  interestCatID,
-			PrincipalCatID: principalCatID,
-			Escrow:         escrow,
+			// Apply loan-account edits.
+			loanAcct.Name = name
+			loanAcct.SetInterestRate(apr)
+			loanAcct.SetInstitution(institution)
+
+			// Rewrite the template snapshot with fresh tags; preserve cadence,
+			// routing (account/next date), payee, memo, and duration.
+			schedule.SetAmount(parent)
+			schedule.ClearCategory()
+			schedule.SetAutoPost(autoPost)
+			schedule.Splits = scheduled.SplitCollection(splits)
+
+			// One single-undo operation: account edit + template rewrite.
+			return undo.NewCompoundCommand("Edit loan",
+				undo.NewEditAccountCommand(accountSvc, loanAcct),
+				undo.NewEditScheduledTransactionCommand(schedSvc, schedule),
+			), nil
 		})
-		if bErr != nil {
-			return errMsg{err: fmt.Errorf("failed to rebuild loan schedule: %w", bErr)}
-		}
-
-		// Apply loan-account edits.
-		loanAcct.Name = name
-		loanAcct.SetInterestRate(apr)
-		loanAcct.SetInstitution(institution)
-
-		// Rewrite the template snapshot with fresh tags; preserve cadence,
-		// routing (account/next date), payee, memo, and duration.
-		schedule.SetAmount(parent)
-		schedule.ClearCategory()
-		schedule.SetAutoPost(autoPost)
-		schedule.Splits = scheduled.SplitCollection(splits)
-
-		// One atomic, single-undo operation: account edit + template rewrite.
-		compound := undo.NewCompoundCommand("Edit loan",
-			undo.NewEditAccountCommand(accountSvc, loanAcct),
-			undo.NewEditScheduledTransactionCommand(schedSvc, schedule),
-		)
-		if err := undoMgr.Execute(compound); err != nil {
+		if err := undoMgr.Execute(edit); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save loan edit: %w", err)}
 		}
 		return loanWizardSavedMsg{fileOf: file}
@@ -500,4 +475,30 @@ func (a *App) afterLoanWizardSave() tea.Cmd {
 		a.loadScheduledDueCount(),
 		widget.ClearToastCmd(),
 	)
+}
+
+// loanDefaultCategories gives the interest and the principal category of a
+// loan. A category that the user picked is used as it is. A default (useInterest
+// or usePrincipal) is found, or created when it is not on file, through
+// categorySvc bound to tx, the transaction of the loan's write, so a refused
+// write leaves no new category.
+func loanDefaultCategories(categorySvc *category.Service, tx db.Queryer, interestID types.ID, useInterest bool, principalID types.ID, usePrincipal bool) (types.ID, types.ID, error) {
+	if (useInterest || usePrincipal) && categorySvc == nil {
+		return types.NilID, types.NilID, fmt.Errorf("category service not available")
+	}
+	if useInterest {
+		cat, err := categorySvc.InTx(tx).GetOrCreateLoanInterestCategory()
+		if err != nil {
+			return types.NilID, types.NilID, fmt.Errorf("failed to resolve interest category: %w", err)
+		}
+		interestID = cat.ID
+	}
+	if usePrincipal {
+		cat, err := categorySvc.InTx(tx).GetOrCreateLoanPrincipalCategory()
+		if err != nil {
+			return types.NilID, types.NilID, fmt.Errorf("failed to resolve principal category: %w", err)
+		}
+		principalID = cat.ID
+	}
+	return interestID, principalID, nil
 }

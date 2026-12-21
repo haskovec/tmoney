@@ -11,6 +11,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	transactiondom "github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 	"github.com/spf13/cobra"
 )
 
@@ -125,22 +126,11 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	// Handle payee (auto-create if needed)
-	var payeeID types.NullableID
-	var payeeName string
-	var payeeCreated bool
-	if opts.payee != "" {
-		py, created, err := svc.Payee.GetOrCreate(opts.payee)
-		if err != nil {
-			return fmt.Errorf("failed to resolve payee: %w", err)
-		}
-		payeeID = types.NullableID{Valid: true, ID: py.ID}
-		payeeName = py.Name
-		payeeCreated = created
-	}
-
+	// The payee is found or created in the transaction of the write
+	// (writeWithPayee), after each check of the command, so a command that is
+	// refused leaves no new payee.
 	if hasSplits {
-		return addWithSplits(opts, w, database, svc, acct, date, payeeID, payeeName, payeeCreated)
+		return addWithSplits(opts, w, database, svc, acct, date)
 	}
 
 	amount := singleAmount
@@ -159,9 +149,6 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 
 	// Create transaction
 	txn := transactiondom.NewTransaction(acct.ID, date, amount)
-	if payeeID.Valid {
-		txn.SetPayee(payeeID.ID)
-	}
 	if categoryID.Valid {
 		txn.SetCategory(categoryID.ID)
 	}
@@ -170,8 +157,14 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 	}
 
 	// Save transaction
-	if err := svc.Transaction.Create(txn); err != nil {
-		return fmt.Errorf("failed to create transaction: %w", err)
+	payeeName, payeeCreated, err := writeWithPayee(database, svc, opts.payee, txn, func(b *transactiondom.Service) error {
+		if err := b.Create(txn); err != nil {
+			return fmt.Errorf("failed to create transaction: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	// Print confirmation
@@ -195,6 +188,38 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 
 	cmdutil.AutoBackupAfterModification(database)
 	return nil
+}
+
+// writeWithPayee runs write in one database transaction, with the
+// transaction service bound to it. Before write, it finds the payee named
+// payeeName, or creates it, in the same transaction, and gives it to txn; an
+// empty name gives no payee. So a write that is refused leaves no new payee.
+// It returns the payee's name and whether the write created it.
+func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, txn *transactiondom.Transaction, write func(b *transactiondom.Service) error) (string, bool, error) {
+	// A nil input is refused with an error, not a panic.
+	if err := wiring.Check("writeWithPayee", map[string]any{"database": database, "services": svc, "row": txn, "write": write}); err != nil {
+		return "", false, err
+	}
+	if err := wiring.Check("writeWithPayee", map[string]any{"payee service": svc.Payee, "transaction service": svc.Transaction}); err != nil {
+		return "", false, err
+	}
+	var name string
+	var created bool
+	err := database.WithTx(func(tx db.Queryer) error {
+		if payeeName != "" {
+			py, isNew, err := svc.Payee.InTx(tx).GetOrCreate(payeeName)
+			if err != nil {
+				return fmt.Errorf("failed to resolve payee: %w", err)
+			}
+			txn.SetPayee(py.ID)
+			name, created = py.Name, isNew
+		}
+		return write(svc.Transaction.InTx(tx))
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return name, created, nil
 }
 
 // parsedSplit is a resolved --split line: the built Split plus the amount,
@@ -281,7 +306,7 @@ func resolveSplits(opts *transactionAddOptions, svc *app.Services, acct *account
 
 // addWithSplits builds and persists a split transaction via
 // CreateWithSplits, then prints a summary listing each line.
-func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, svc *app.Services, acct *account.Account, date types.Date, payeeID types.NullableID, payeeName string, payeeCreated bool) error {
+func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, svc *app.Services, acct *account.Account, date types.Date) error {
 	parsed, lineSum, err := resolveSplits(opts, svc, acct)
 	if err != nil {
 		return err
@@ -301,9 +326,6 @@ func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, sv
 	}
 
 	txn := transactiondom.NewTransaction(acct.ID, date, amount)
-	if payeeID.Valid {
-		txn.SetPayee(payeeID.ID)
-	}
 	if opts.memo != "" {
 		txn.SetMemo(opts.memo)
 	}
@@ -314,8 +336,14 @@ func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, sv
 		splits[i] = p.split
 	}
 
-	if err := svc.Transaction.CreateWithSplits(txn, splits); err != nil {
-		return fmt.Errorf("failed to create split transaction: %w", err)
+	payeeName, payeeCreated, err := writeWithPayee(database, svc, opts.payee, txn, func(b *transactiondom.Service) error {
+		if err := b.CreateWithSplits(txn, splits); err != nil {
+			return fmt.Errorf("failed to create split transaction: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	fmt.Fprintln(w, "Split transaction created successfully!")

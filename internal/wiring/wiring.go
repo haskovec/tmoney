@@ -23,20 +23,33 @@ import (
 // message names ctor and every nil dependency, in name order, so that it is the
 // same on each run.
 func Require(ctor string, deps map[string]any) {
+	if err := Check(ctor, deps); err != nil {
+		panic(err.Error() + "; every dependency is required")
+	}
+}
+
+// Check returns an error when a value in values is nil, and nil when none is.
+// values maps each input name of fn to the value it was given, and nil has the
+// meaning of IsNil. The error names fn and every nil input, in name order. A
+// function that takes its inputs at each call, and not when it is built,
+// returns this error where a constructor uses Require.
+func Check(fn string, values map[string]any) error {
 	var missing []string
-	for name, v := range deps {
-		if isNil(v) {
+	for name, v := range values {
+		if IsNil(v) {
 			missing = append(missing, name)
 		}
 	}
 	if len(missing) == 0 {
-		return
+		return nil
 	}
 	slices.Sort(missing)
-	panic(fmt.Sprintf("%s: nil %s; every dependency is required", ctor, strings.Join(missing, ", nil ")))
+	return fmt.Errorf("%s: nil %s", fn, strings.Join(missing, ", nil "))
 }
 
-func isNil(v any) bool {
+// IsNil reports whether v is nil: a nil interface, or a nil pointer, map,
+// slice, func or chan, also when an interface holds it.
+func IsNil(v any) bool {
 	if v == nil {
 		return true
 	}

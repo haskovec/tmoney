@@ -104,3 +104,42 @@ func requirePanic(ctor string, deps map[string]any) (msg string, panicked bool) 
 	Require(ctor, deps)
 	return "", false
 }
+
+// TestCheck_Property gives Check a random set of named values, each set or nil
+// in one of nilForms, and checks that it returns an error exactly when one is
+// nil, with a message that names the function and every nil value in name
+// order, and that Require panics with the same text and its own end.
+func TestCheck_Property(t *testing.T) {
+	f := func(set []bool, form []uint8) bool {
+		if len(set) > 8 {
+			set = set[:8]
+		}
+		values := make(map[string]any, len(set))
+		var want []string
+		for i, ok := range set {
+			name := fmt.Sprintf("in%d", i)
+			if ok {
+				values[name] = &repo{}
+				continue
+			}
+			want = append(want, name)
+			var f int
+			if i < len(form) {
+				f = int(form[i]) % len(nilForms)
+			}
+			values[name] = nilForms[f]()
+		}
+		slices.Sort(want)
+
+		err := Check("pkg.write", values)
+		msg, panicked := requirePanic("pkg.write", values)
+		if len(want) == 0 {
+			return err == nil && !panicked
+		}
+		wantMsg := "pkg.write: nil " + strings.Join(want, ", nil ")
+		return err != nil && err.Error() == wantMsg && panicked && msg == wantMsg+"; every dependency is required"
+	}
+	if err := quick.Check(f, nil); err != nil {
+		t.Fatal(err)
+	}
+}

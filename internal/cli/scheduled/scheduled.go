@@ -4,8 +4,10 @@ import (
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/db"
 	scheduleddom "github.com/haskovec/tmoney/internal/scheduled"
 	xfer "github.com/haskovec/tmoney/internal/transfer"
+	"github.com/haskovec/tmoney/internal/wiring"
 	"github.com/spf13/cobra"
 )
 
@@ -57,4 +59,35 @@ func refuseUnsupportedTransferCategory(svc *app.Services, st *scheduleddom.Trans
 		return fmt.Errorf("--category is not supported for investment-to-investment transfers")
 	}
 	return nil
+}
+
+// writeWithPayee runs write in one database transaction, with the scheduled
+// service bound to it. Before write, it finds the payee named payeeName, or
+// creates it, in the same transaction, and gives it to st; an empty name gives
+// no payee. So a write that is refused leaves no new payee. It returns the
+// payee's name.
+func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, st *scheduleddom.Transaction, write func(b *scheduleddom.Service) error) (string, error) {
+	// A nil input is refused with an error, not a panic.
+	if err := wiring.Check("writeWithPayee", map[string]any{"database": database, "services": svc, "schedule": st, "write": write}); err != nil {
+		return "", err
+	}
+	if err := wiring.Check("writeWithPayee", map[string]any{"payee service": svc.Payee, "scheduled service": svc.Scheduled}); err != nil {
+		return "", err
+	}
+	var name string
+	err := database.WithTx(func(tx db.Queryer) error {
+		if payeeName != "" {
+			py, _, err := svc.Payee.InTx(tx).GetOrCreate(payeeName)
+			if err != nil {
+				return fmt.Errorf("failed to resolve payee: %w", err)
+			}
+			st.SetPayee(py.ID)
+			name = py.Name
+		}
+		return write(svc.Scheduled.InTx(tx))
+	})
+	if err != nil {
+		return "", err
+	}
+	return name, nil
 }

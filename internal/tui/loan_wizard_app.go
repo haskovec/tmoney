@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -27,6 +28,9 @@ import (
 // TestGuard_ControllerDepsAreFuncs, TestControllerDeps_KeepTheirFileAcrossASwitch
 // and TestGuard_NoSurfaceStructHoldsItsDeps.
 type loanDeps struct {
+	// database runs the save, and the payee and categories that it creates,
+	// in one transaction (undo.PrepareCommand).
+	database   func() *db.DB
 	accounts   func() *account.Service
 	categories func() *category.Service
 	payees     func() *payee.Service
@@ -43,7 +47,9 @@ func (a *App) loanDeps() loanDeps {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
+	database := a.db
 	return loanDeps{
+		database:   func() *db.DB { return database },
 		accounts:   func() *account.Service { return svc.Account },
 		categories: func() *category.Service { return svc.Category },
 		payees:     func() *payee.Service { return svc.Payee },

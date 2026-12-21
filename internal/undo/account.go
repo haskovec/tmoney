@@ -2,6 +2,7 @@ package undo
 
 import (
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -26,6 +27,11 @@ func NewCreateAccountCommand(svc *account.Service, acct *account.Account) *Creat
 
 func (c *CreateAccountCommand) Execute() error {
 	return c.svc.Create(c.acct)
+}
+
+// ExecuteIn is Execute in tx.
+func (c *CreateAccountCommand) ExecuteIn(tx db.Queryer) error {
+	return c.svc.InTx(tx).Create(c.acct)
 }
 
 func (c *CreateAccountCommand) Undo() error {
@@ -58,14 +64,23 @@ func NewEditAccountCommand(svc *account.Service, after *account.Account) *EditAc
 }
 
 func (c *EditAccountCommand) Execute() error {
-	// Capture before state from the database
-	before, err := c.svc.GetByID(c.after.ID)
+	return c.edit(c.svc)
+}
+
+// ExecuteIn is Execute in tx.
+func (c *EditAccountCommand) ExecuteIn(tx db.Queryer) error {
+	return c.edit(c.svc.InTx(tx))
+}
+
+// edit reads the state that Undo writes back and writes the edit, through svc.
+func (c *EditAccountCommand) edit(svc *account.Service) error {
+	before, err := svc.GetByID(c.after.ID)
 	if err != nil {
 		return err
 	}
 	c.before = before
 
-	return c.svc.Update(c.after)
+	return svc.Update(c.after)
 }
 
 func (c *EditAccountCommand) Undo() error {

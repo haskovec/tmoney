@@ -144,15 +144,27 @@ func (p *postBatch) inTx(fn func(b postServices) error) error {
 		return errors.New("the undo of a post needs the database and the scheduled service")
 	}
 	return p.db.WithTx(func(tx db.Queryer) error {
-		b := postServices{schedules: p.scheduledSvc.InTx(tx)}
-		if p.txnSvc != nil {
-			b.txns = p.txnSvc.InTx(tx)
-		}
-		if p.transferSvc != nil {
-			b.transfers = p.transferSvc.InTx(tx)
+		b, err := p.bind(tx)
+		if err != nil {
+			return err
 		}
 		return fn(b)
 	})
+}
+
+// bind returns the batch's services bound to tx, a transaction of the caller.
+func (p *postBatch) bind(tx db.Queryer) (postServices, error) {
+	if p.scheduledSvc == nil {
+		return postServices{}, errors.New("a post needs the scheduled service")
+	}
+	b := postServices{schedules: p.scheduledSvc.InTx(tx)}
+	if p.txnSvc != nil {
+		b.txns = p.txnSvc.InTx(tx)
+	}
+	if p.transferSvc != nil {
+		b.transfers = p.transferSvc.InTx(tx)
+	}
+	return b, nil
 }
 
 // undoSchedule deletes the occurrences of one schedule, last first, and

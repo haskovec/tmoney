@@ -34,6 +34,11 @@ func (c *CreateScheduledTransactionCommand) Execute() error {
 	return c.svc.Create(c.st)
 }
 
+// ExecuteIn is Execute in tx.
+func (c *CreateScheduledTransactionCommand) ExecuteIn(tx db.Queryer) error {
+	return c.svc.InTx(tx).Create(c.st)
+}
+
 func (c *CreateScheduledTransactionCommand) Undo() error {
 	return c.svc.Delete(c.st.ID)
 }
@@ -65,14 +70,23 @@ func NewEditScheduledTransactionCommand(svc *scheduled.Service, after *scheduled
 }
 
 func (c *EditScheduledTransactionCommand) Execute() error {
-	// Capture before state from the database
-	before, err := c.svc.GetByID(c.after.ID)
+	return c.edit(c.svc)
+}
+
+// ExecuteIn is Execute in tx.
+func (c *EditScheduledTransactionCommand) ExecuteIn(tx db.Queryer) error {
+	return c.edit(c.svc.InTx(tx))
+}
+
+// edit reads the state that Undo writes back and writes the edit, through svc.
+func (c *EditScheduledTransactionCommand) edit(svc *scheduled.Service) error {
+	before, err := svc.GetByID(c.after.ID)
 	if err != nil {
 		return err
 	}
 	c.before = before
 
-	return c.svc.Update(c.after)
+	return svc.Update(c.after)
 }
 
 func (c *EditScheduledTransactionCommand) Undo() error {
@@ -366,17 +380,51 @@ func (c *PostScheduledTransactionWithEditsCommand) Execute() error {
 	)
 	if err := c.posted.inTx(func(b postServices) error {
 		var err error
-		if before, err = b.schedules.GetByID(c.id); err != nil {
-			return err
-		}
-		txn, err = b.schedules.PostWithEdits(c.id, c.txn, c.splits)
+		before, txn, err = c.post(b)
 		return err
 	}); err != nil {
 		return err
 	}
+	c.keep(before, txn)
+	return nil
+}
+
+// ExecuteIn posts in tx. It is the first Execute only: a Redo writes back the
+// rows and the schedule that the Undo found, through Execute.
+func (c *PostScheduledTransactionWithEditsCommand) ExecuteIn(tx db.Queryer) error {
+	if len(c.posted.schedules) > 0 {
+		return errors.New("PostScheduledTransactionWithEditsCommand: ExecuteIn after a post")
+	}
+	b, err := c.posted.bind(tx)
+	if err != nil {
+		return err
+	}
+	before, txn, err := c.post(b)
+	if err != nil {
+		return err
+	}
+	c.keep(before, txn)
+	return nil
+}
+
+// post reads the schedule that Undo writes back and posts the occurrence,
+// through b.
+func (c *PostScheduledTransactionWithEditsCommand) post(b postServices) (*scheduled.Transaction, *transaction.Transaction, error) {
+	before, err := b.schedules.GetByID(c.id)
+	if err != nil {
+		return nil, nil, err
+	}
+	txn, err := b.schedules.PostWithEdits(c.id, c.txn, c.splits)
+	if err != nil {
+		return nil, nil, err
+	}
+	return before, txn, nil
+}
+
+// keep records the post for Undo and Redo.
+func (c *PostScheduledTransactionWithEditsCommand) keep(before *scheduled.Transaction, txn *transaction.Transaction) {
 	c.createdTxn = txn
 	c.posted.schedules = []postedSchedule{{before: before, posts: []postedOccurrence{{txnID: txn.ID}}}}
-	return nil
 }
 
 // Undo deletes the posted row (Delete removes its splits and the counterpart

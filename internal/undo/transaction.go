@@ -1,8 +1,10 @@
 package undo
 
 import (
+	"errors"
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -50,10 +52,24 @@ func (c *CreateTransactionCommand) Execute() error {
 		c.undone = nil
 		return nil
 	}
-	if len(c.splits) > 0 {
-		return c.svc.CreateWithSplits(c.txn, c.splits)
+	return c.create(c.svc)
+}
+
+// ExecuteIn creates the row in tx. It is the first Execute only: a Redo
+// writes back the rows that the Undo deleted, through Execute.
+func (c *CreateTransactionCommand) ExecuteIn(tx db.Queryer) error {
+	if c.undone != nil {
+		return errors.New("CreateTransactionCommand: ExecuteIn after an Undo")
 	}
-	return c.svc.Create(c.txn)
+	return c.create(c.svc.InTx(tx))
+}
+
+// create writes the row, with its splits when it has them, through svc.
+func (c *CreateTransactionCommand) create(svc *transaction.Service) error {
+	if len(c.splits) > 0 {
+		return svc.CreateWithSplits(c.txn, c.splits)
+	}
+	return svc.Create(c.txn)
 }
 
 // Undo deletes the row through a DeleteTransactionCommand, which keeps the
@@ -95,11 +111,21 @@ func NewEditTransactionCommand(svc *transaction.Service, after *transaction.Tran
 }
 
 func (c *EditTransactionCommand) Execute() error {
-	before, err := readSplitState(c.svc, c.after.ID)
+	return c.edit(c.svc)
+}
+
+// ExecuteIn is Execute in tx.
+func (c *EditTransactionCommand) ExecuteIn(tx db.Queryer) error {
+	return c.edit(c.svc.InTx(tx))
+}
+
+// edit reads the state that Undo writes back and writes the edit, through svc.
+func (c *EditTransactionCommand) edit(svc *transaction.Service) error {
+	before, err := readSplitState(svc, c.after.ID)
 	if err != nil {
 		return err
 	}
-	if err := c.svc.Update(c.after); err != nil {
+	if err := svc.Update(c.after); err != nil {
 		return err
 	}
 	c.before = before
@@ -264,7 +290,17 @@ func NewEditTransactionWithSplitsCommand(svc *transaction.Service, after *transa
 }
 
 func (c *EditTransactionWithSplitsCommand) Execute() error {
-	before, err := readSplitState(c.svc, c.after.ID)
+	return c.execute(c.svc)
+}
+
+// ExecuteIn is Execute in tx.
+func (c *EditTransactionWithSplitsCommand) ExecuteIn(tx db.Queryer) error {
+	return c.execute(c.svc.InTx(tx))
+}
+
+// execute is Execute through svc.
+func (c *EditTransactionWithSplitsCommand) execute(svc *transaction.Service) error {
+	before, err := readSplitState(svc, c.after.ID)
 	if err != nil {
 		return err
 	}
@@ -276,9 +312,9 @@ func (c *EditTransactionWithSplitsCommand) Execute() error {
 	// rows in place lets ReplaceSplits preserve each retained transfer line's
 	// counterpart instead of churning it through a clear-then-recreate cycle.
 	if c.redo != nil {
-		err = c.svc.RevertWithSplits(c.redo.txn, c.redo.splits, c.redo.counterparts)
+		err = svc.RevertWithSplits(c.redo.txn, c.redo.splits, c.redo.counterparts)
 	} else {
-		err = c.svc.UpdateWithSplits(c.after, c.afterSplits)
+		err = svc.UpdateWithSplits(c.after, c.afterSplits)
 	}
 	if err != nil {
 		return err
