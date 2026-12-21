@@ -150,7 +150,7 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 // at the 8 places that the column keeps. A FIFO sale and a merger fail on such
 // a lot (LOW-10).
 func checkScaledShares(lot *Lot, ratio SplitParams) error {
-	if ratio.ScaleShares(lot.Shares).Decimal().Round(8).IsPositive() {
+	if roundShares(ratio.ScaleShares(lot.Shares)).IsPositive() {
 		return nil
 	}
 	return &UnstorableLotSharesError{Shares: lot.Shares, Date: lot.PurchaseDate}

@@ -15,7 +15,8 @@ import (
 // into 1.9999999999999998 (MED-09).
 
 // ScaleShares returns the shares that a split of this ratio makes of q:
-// q × numerator ÷ denominator.
+// q × numerator ÷ denominator. Neither side may be 0 (Validate): a ratio with
+// a 0 divisor panics.
 func (sp SplitParams) ScaleShares(q types.Quantity) types.Quantity {
 	return types.NewQuantityFromDecimal(scaleBy(q.Decimal(), sp.Numerator, sp.Denominator))
 }
@@ -32,5 +33,8 @@ func (sp SplitParams) inverse() SplitParams {
 }
 
 func scaleBy(d alpacadecimal.Decimal, mul, div int) alpacadecimal.Decimal {
+	if div == 0 {
+		panic("investment.SplitParams: a side of the split ratio is 0")
+	}
 	return d.Mul(alpacadecimal.NewFromInt(int64(mul))).Div(alpacadecimal.NewFromInt(int64(div)))
 }

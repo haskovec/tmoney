@@ -60,6 +60,24 @@ func TestSplitParams_Scale_ExactProperty(t *testing.T) {
 	}
 }
 
+// A ratio that did not pass Validate stops with a message that names it.
+func TestSplitParams_Scale_ZeroSidePanics(t *testing.T) {
+	t.Parallel()
+	for name, scale := range map[string]func(){
+		"ScaleShares":   func() { SplitParams{Numerator: 2}.ScaleShares(bq("1")) },
+		"scalePerShare": func() { SplitParams{Denominator: 2}.scalePerShare(bm("1")) },
+	} {
+		func() {
+			defer func() {
+				if msg, _ := recover().(string); !strings.Contains(msg, "split ratio is 0") {
+					t.Errorf("%s: panic = %q, want one that names the split ratio", name, msg)
+				}
+			}()
+			scale()
+		}()
+	}
+}
+
 // 100.00000005 ÷ 6 is 16.666666675 exactly: a 6:1 split of a price or a cost,
 // and a 1:6 split of a share count, round it up. Each stored value agrees.
 func TestSplit_ExactHalfRoundsUp(t *testing.T) {

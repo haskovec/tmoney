@@ -201,7 +201,7 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 			// The ratio is num/den. Multiply before the division, so shares
 			// that the edit did not change come back exactly.
 			num, den := oldLot.OriginalShares.Decimal(), oldShares.Decimal()
-			shares = types.NewQuantityFromDecimal(lot.Shares.Decimal().Mul(num).Div(den).Round(8))
+			shares = roundShares(types.NewQuantityFromDecimal(lot.Shares.Decimal().Mul(num).Div(den)))
 			cost = oldLot.CostPerShare
 			if !oldCost.has(lot.CostPerShare) {
 				cost = types.NewMoneyFromDecimal(lot.CostPerShare.Decimal().Mul(den).Div(num).Round(types.PerSharePlaces))
