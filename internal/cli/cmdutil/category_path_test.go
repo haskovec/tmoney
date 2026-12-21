@@ -29,6 +29,7 @@ var categoryNamePool = []string{
 type pathOutcome struct {
 	id        types.ID
 	ambiguous []string
+	ids       []types.ID // of an ambiguous reference, in the order of ambiguous
 	rule      string
 }
 
@@ -78,12 +79,18 @@ func modelResolve(all []*category.Category, ref string) pathOutcome {
 		case len(m) == 1:
 			return pathOutcome{id: m[0].ID, rule: rule}
 		case len(m) > 1:
-			var paths []string
+			slices.SortFunc(m, func(a, b *category.Category) int {
+				if c := strings.Compare(path(a), path(b)); c != 0 {
+					return c
+				}
+				return strings.Compare(a.ID.String(), b.ID.String())
+			})
+			out := pathOutcome{rule: rule}
 			for _, c := range m {
-				paths = append(paths, path(c))
+				out.ambiguous = append(out.ambiguous, path(c))
+				out.ids = append(out.ids, c.ID)
 			}
-			slices.Sort(paths)
-			return pathOutcome{ambiguous: paths, rule: rule}
+			return out
 		}
 	}
 	return pathOutcome{}
@@ -161,12 +168,22 @@ func TestResolveCategory_Property(t *testing.T) {
 					if !ok {
 						t.Fatalf("ResolveCategory(%q) = %v, %v; want ambiguous %q", ref, got, err, want.ambiguous)
 					}
-					if !slices.Equal(amb.Paths, want.ambiguous) {
-						t.Errorf("ResolveCategory(%q) paths = %q, want %q", ref, amb.Paths, want.ambiguous)
+					if !slices.Equal(amb.Paths, want.ambiguous) || !slices.Equal(amb.IDs, want.ids) {
+						t.Errorf("ResolveCategory(%q) paths, IDs = %q, %v; want %q, %v", ref, amb.Paths, amb.IDs, want.ambiguous, want.ids)
 					}
-					for _, p := range want.ambiguous {
-						if !strings.Contains(err.Error(), fmt.Sprintf("%q", p)) {
-							t.Errorf("ResolveCategory(%q) error %q does not name %q", ref, err, p)
+					// A collision of full paths names the IDs, as no path
+					// tells the categories apart; else the error names the
+					// paths.
+					if amb.SamePath != (want.rule == "path") {
+						t.Errorf("ResolveCategory(%q) SamePath = %v, want %v", ref, amb.SamePath, want.rule == "path")
+					}
+					for i, p := range want.ambiguous {
+						name := fmt.Sprintf("%q", p)
+						if amb.SamePath {
+							name = want.ids[i].String()
+						}
+						if !strings.Contains(err.Error(), name) {
+							t.Errorf("ResolveCategory(%q) error %q does not name %s", ref, err, name)
 						}
 					}
 				case !want.id.IsNil():
@@ -287,6 +304,39 @@ func TestResolveCategory_ReadErrorIsNotNotFound(t *testing.T) {
 		if got := err.Error(); !strings.HasPrefix(got, fmt.Sprintf("failed to look up category %q: ", ref)) ||
 			!strings.Contains(got, dbtest.ClosedMessage) {
 			t.Errorf("ResolveCategory(%q) error = %q, want the failed lookup with the cause %q", ref, got, dbtest.ClosedMessage)
+		}
+	}
+}
+
+// TestResolveCategory_SamePathNamesTheIDs: a top-level "Travel:Air" and the
+// subcategory Air of Travel both have the path "Travel:Air", so the error
+// names both IDs and says to rename one; it does not ask for the full path
+// that the user gave (review of PR #238). A file can hold such names from
+// before a new name was refused a ':'.
+func TestResolveCategory_SamePathNamesTheIDs(t *testing.T) {
+	database := dbtest.New(t)
+	repo := category.NewRepository(database)
+	svc := category.NewService(repo, database)
+	travel := category.NewCategory("Travel", category.TypeExpense)
+	air := category.NewSubcategory("Air", travel.ID, category.TypeExpense)
+	colon := category.NewCategory("Travel:Air", category.TypeExpense)
+	for _, c := range []*category.Category{travel, air, colon} {
+		if err := repo.Create(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := []string{air.ID.String(), colon.ID.String()}
+	slices.Sort(ids)
+
+	_, err := cmdutil.ResolveCategory(svc, " Travel:Air ")
+	want := fmt.Sprintf("category path %q names 2 categories (IDs %s, %s); give the ID of one "+
+		"(see `tmoney category list --show-ids`), or rename one of them", "Travel:Air", ids[0], ids[1])
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	for _, id := range []types.ID{air.ID, colon.ID} {
+		if got, err := cmdutil.ResolveCategory(svc, id.String()); err != nil || got.ID != id {
+			t.Errorf("ResolveCategory(%s) = %v, %v; the ID names it", id, got, err)
 		}
 	}
 }

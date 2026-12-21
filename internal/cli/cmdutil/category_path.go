@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,13 +12,31 @@ import (
 
 // AmbiguousCategoryError is the error of a category reference that names more
 // than one category. Paths gives the full path of each match ("Parent" or
-// "Parent:Subcategory"), in sorted order.
+// "Parent:Subcategory"), in sorted order, and IDs the ID of each, in the same
+// order.
+//
+// SamePath is true when the reference is the full path of each match: a
+// top-level "Travel:Air" and the subcategory Air of Travel, names that a file
+// can hold from before a new name was refused a ':'. Then no path tells the
+// matches apart, so the error names their IDs and says to rename one.
 type AmbiguousCategoryError struct {
-	Ref   string
-	Paths []string
+	Ref      string
+	Paths    []string
+	IDs      []types.ID
+	SamePath bool
 }
 
 func (e *AmbiguousCategoryError) Error() string {
+	if e.SamePath {
+		ids := make([]string, len(e.IDs))
+		for i, id := range e.IDs {
+			ids[i] = id.String()
+		}
+		return fmt.Sprintf("category path %q names %d categories (IDs %s); "+
+			"give the ID of one (see `tmoney category list --show-ids`), "+
+			"or rename one of them",
+			e.Ref, len(e.IDs), strings.Join(ids, ", "))
+	}
 	quoted := make([]string, len(e.Paths))
 	for i, p := range e.Paths {
 		quoted[i] = fmt.Sprintf("%q", p)
@@ -70,7 +89,7 @@ func ResolveCategory(svc *category.Service, ref string) (*category.Category, err
 		}
 	}
 
-	for _, matches := range [][]*category.Category{category.MatchPath(all, ref), byName} {
+	for rule, matches := range [][]*category.Category{category.MatchPath(all, ref), byName} {
 		switch len(matches) {
 		case 0:
 			continue
@@ -81,12 +100,16 @@ func ResolveCategory(svc *category.Service, ref string) (*category.Category, err
 			for _, c := range all {
 				byID[c.ID] = c
 			}
-			paths := make([]string, len(matches))
-			for i, c := range matches {
-				paths[i] = category.Path(c, byID)
+			slices.SortFunc(matches, func(a, b *category.Category) int {
+				return cmp.Or(strings.Compare(category.Path(a, byID), category.Path(b, byID)),
+					strings.Compare(a.ID.String(), b.ID.String()))
+			})
+			amb := &AmbiguousCategoryError{Ref: ref, SamePath: rule == 0}
+			for _, c := range matches {
+				amb.Paths = append(amb.Paths, category.Path(c, byID))
+				amb.IDs = append(amb.IDs, c.ID)
 			}
-			slices.Sort(paths)
-			return nil, &AmbiguousCategoryError{Ref: ref, Paths: paths}
+			return nil, amb
 		}
 	}
 	return nil, fmt.Errorf("category %q not found", ref)
