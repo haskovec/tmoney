@@ -152,7 +152,6 @@ func TestInvestmentSplitLot_InvalidLotID(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSplitLot(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

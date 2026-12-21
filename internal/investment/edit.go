@@ -74,11 +74,13 @@ func (s *EditService) InTx(tx db.Queryer) *EditService {
 // through here, and the reversal goes by the old row's own type.
 //
 // securityID is the security whose shares the new row moves, and NilID for a
-// row that moves none.
+// row that moves none. create also gets taken, what the old row took from the
+// lots of accountID and securityID (takenFromLots), so that a sell or a fee
+// liquidation that names no lots can keep them (keptLotAllocations).
 func (s *EditService) replaceRow(
 	oldID, accountID, securityID types.ID,
 	date types.Date,
-	create func(b *Service, placedAt types.Timestamp) (*Transaction, error),
+	create func(b *Service, placedAt types.Timestamp, taken []SellLotAllocation) (*Transaction, error),
 ) (*Transaction, error) {
 	// The heals below commit on their own, so the checks of the row and of the
 	// account run before them: an edit that these refuse writes nothing.
@@ -103,15 +105,20 @@ func (s *EditService) replaceRow(
 	var newTxn *Transaction
 	if err := s.core.runInTx(func(b *Service) error {
 		if err := b.keepSentBases(pairs, func() error {
-			// The reversal deletes the old row's lot, so read it first.
+			// The reversal deletes the old row's lot and the record of what it
+			// took from its lots, so read them first.
 			oldLot, err := b.lotOpenedBy(old)
+			if err != nil {
+				return err
+			}
+			taken, err := b.takenFromLots(old, accountID, securityID)
 			if err != nil {
 				return err
 			}
 			if old, err = b.loadAndReverseForEdit(oldID); err != nil {
 				return err
 			}
-			if newTxn, err = create(b, editPlace(old, date, accountID, securityID)); err != nil {
+			if newTxn, err = create(b, editPlace(old, date, accountID, securityID), taken); err != nil {
 				return err
 			}
 			if err := b.carrySplits(old, oldLot, newTxn); err != nil {
@@ -142,12 +149,15 @@ func (s *EditService) UpdateBuy(
 	commission types.Money,
 	memo string,
 ) (*Transaction, error) {
-	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp, _ []SellLotAllocation) (*Transaction, error) {
 		return b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, placedAt)
 	})
 }
 
-// UpdateSell replaces the row oldID with a sell (replaceRow).
+// UpdateSell replaces the row oldID with a sell (replaceRow). With no
+// lotAllocations, on an account that tracks lots, the sell keeps the lots
+// that the old row took from as far as they go and takes any other shares
+// FIFO (lotsOrFIFO).
 func (s *EditService) UpdateSell(
 	oldID types.ID,
 	accountID, securityID types.ID,
@@ -159,15 +169,17 @@ func (s *EditService) UpdateSell(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
-		return b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, placedAt)
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp, taken []SellLotAllocation) (*Transaction, error) {
+		return b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
 	})
 }
 
 // UpdateFeeLiquidation replaces the row oldID with a fee liquidation
-// (replaceRow). feeLiquidation computes its FIFO lot allocation from the
-// post-reverse lot state: on the bound service its lookups see the uncommitted
-// reverse, so growing the share count past the pre-reverse remaining works.
+// (replaceRow). With no lotAllocations, on an account that tracks lots, it
+// keeps the old row's lots as a sell does (lotsOrFIFO). The allocation
+// comes from the post-reverse lot state: on the bound service its lookups see
+// the uncommitted reverse, so growing the share count past the pre-reverse
+// remaining works.
 func (s *EditService) UpdateFeeLiquidation(
 	oldID types.ID,
 	accountID, securityID types.ID,
@@ -179,8 +191,8 @@ func (s *EditService) UpdateFeeLiquidation(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
-		return b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, placedAt)
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp, taken []SellLotAllocation) (*Transaction, error) {
+		return b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
 	})
 }
 
@@ -195,7 +207,7 @@ func (s *EditService) UpdateReinvestDividend(
 	pricePerShare *types.Money,
 	memo string,
 ) (*Transaction, error) {
-	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+	return s.replaceRow(oldID, accountID, securityID, date, func(b *Service, placedAt types.Timestamp, _ []SellLotAllocation) (*Transaction, error) {
 		return b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, placedAt)
 	})
 }
@@ -233,13 +245,16 @@ func (s *EditService) UpdateInterest(oldID types.ID, accountID types.ID, date ty
 
 // updateCash replaces the row oldID with a cash-only row of the given type.
 func (s *EditService) updateCash(txnType TransactionType, oldID, accountID types.ID, securityID types.NullableID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	return s.replaceRow(oldID, accountID, types.NilID, date, func(b *Service, placedAt types.Timestamp) (*Transaction, error) {
+	return s.replaceRow(oldID, accountID, types.NilID, date, func(b *Service, placedAt types.Timestamp, _ []SellLotAllocation) (*Transaction, error) {
 		return b.cashOp(txnType, accountID, securityID, date, amount, memo, placedAt)
 	})
 }
 
 // UpdateTransferShares edits an existing share transfer between two
 // investment accounts. Both sides are reversed before creating the new pair.
+// With no lotAllocations, from a source that tracks lots, the new pair keeps
+// the lots that the old sending leg took from as far as they go and takes
+// any other shares FIFO (lotsOrFIFO).
 //
 // oldSourceTxnID must be the sending leg of an intact pair. The receiving leg
 // is refused with a ShareTransferDestinationLegError: callers pass the
@@ -332,6 +347,10 @@ func (s *EditService) UpdateTransferShares(
 			if err != nil {
 				return err
 			}
+			taken, err := b.takenFromLots(srcOld, sourceAccountID, securityID)
+			if err != nil {
+				return err
+			}
 			if err := b.reverseTxnEffects(srcOld); err != nil {
 				return err
 			}
@@ -345,7 +364,7 @@ func (s *EditService) UpdateTransferShares(
 				return fmt.Errorf("failed to delete source transfer for edit: %w", err)
 			}
 			var terr error
-			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, placedAt, dstOld, oldLot)
+			result, terr = b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, taken, placedAt, dstOld, oldLot)
 			if terr != nil {
 				return terr
 			}

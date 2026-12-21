@@ -142,10 +142,11 @@ func (s *Service) Sell(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, types.Now())
+	return s.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
 }
 
-// sell is Sell with the row's place in the ledger; see buy.
+// sell is Sell with the row's place in the ledger; see buy. taken is what
+// the old row of an edit took from its lots (lotsOrFIFO), nil for a new row.
 func (s *Service) sell(
 	accountID types.ID,
 	securityID types.ID,
@@ -155,7 +156,7 @@ func (s *Service) sell(
 	pricePerShare *types.Money,
 	commission types.Money,
 	memo string,
-	lotAllocations []SellLotAllocation,
+	lotAllocations, taken []SellLotAllocation,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
@@ -190,6 +191,9 @@ func (s *Service) sell(
 	}
 
 	if err := s.validateTransaction(txn); err != nil {
+		return nil, err
+	}
+	if lotAllocations, err = s.lotsOrFIFO(TransactionTypeSell, acct, securityID, date, shares, lotAllocations, taken); err != nil {
 		return nil, err
 	}
 
@@ -329,11 +333,9 @@ func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID,
 // allocation names and that was open on date, and fit in that lot's open
 // shares; together they must total shares. A lot named twice was checked once for each allocation
 // against all its shares, so two allocations could take more shares than the
-// lot held (HIGH-12).
+// lot held (HIGH-12). A caller that names no lot gets lots from lotsOrFIFO
+// first.
 func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations []SellLotAllocation) ([]*Lot, error) {
-	if len(lotAllocations) == 0 {
-		return nil, fmt.Errorf("lot allocations required for lot-tracking account")
-	}
 	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txnType, securityID, date); err != nil {
 		return nil, err
 	}
@@ -415,8 +417,8 @@ func (s *Service) lotOpenedOn(lot *Lot) (types.Date, error) {
 
 // fifoLotAllocations consumes `shares` across the given open lots oldest-first
 // (the caller passes them in purchase-date order, which is FIFO) and returns
-// the per-lot allocations. It is used to auto-allocate a fee liquidation on a
-// lot-tracked account when the caller supplies no explicit allocation. It
+// the per-lot allocations. lotsOrFIFO uses it to allocate a sell, a fee
+// liquidation or a share transfer for which the caller names no lot. It
 // returns an *InsufficientSharesError when the open lots don't cover `shares`.
 func fifoLotAllocations(securityID types.ID, openLots []*Lot, shares types.Quantity) ([]SellLotAllocation, error) {
 	var allocations []SellLotAllocation

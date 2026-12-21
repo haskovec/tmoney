@@ -637,7 +637,6 @@ func TestInvestmentPortfolio_TotalReturnPctNilRendersDash(t *testing.T) {
 }
 
 func TestInvestmentPortfolio_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -651,7 +650,6 @@ func TestInvestmentPortfolio_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsPortfolio(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

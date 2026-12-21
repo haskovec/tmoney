@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -495,8 +496,8 @@ func buildAddSecurityDialog() *dialog.Dialog {
 	}
 	d.AddSelectField("Asset Class", acOptions, len(acOptions)-1) // Default: Unclassified (last)
 
-	currencyOptions := []string{"USD", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD"}
-	d.AddSelectField("Currency", currencyOptions, 0) // Default: USD
+	currencyOptions, usd := securityCurrencyOptions("USD")
+	d.AddSelectField("Currency", currencyOptions, usd)
 
 	d.AddTextField("Exchange", "", "e.g. NASDAQ", 20)
 
@@ -506,6 +507,29 @@ func buildAddSecurityDialog() *dialog.Dialog {
 	})
 
 	return d
+}
+
+// commonSecurityCurrencies are the codes that the Currency picker of the
+// security form always lists.
+var commonSecurityCurrencies = []string{"USD", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD"}
+
+// securityCurrencyOptions gives the options of the Currency picker of the
+// security form and the index of current in them. The picker lists the common
+// codes. A security in another code (the CLI takes any 3-letter code) gets
+// its own code as one more option. Without it the edit form opened on USD, and
+// Save changed the currency of the security (HIGH-42). A code is found without
+// case, as account.CheckTransferCurrency compares codes, so "eur" selects EUR.
+func securityCurrencyOptions(current string) ([]string, int) {
+	options := slices.Clone(commonSecurityCurrencies)
+	for i, c := range options {
+		if strings.EqualFold(c, current) {
+			return options, i
+		}
+	}
+	if current == "" {
+		return options, 0
+	}
+	return append(options, current), len(options)
 }
 
 // buildEditSecurityDialog builds the dialog for editing an existing security.
@@ -545,14 +569,7 @@ func buildEditSecurityDialog(sec *security.Security) *dialog.Dialog {
 	d.AddSelectField("Asset Class", acOptions, selectedClass)
 
 	// Currency selection
-	currencyOptions := []string{"USD", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD"}
-	selectedCurrency := 0
-	for i, c := range currencyOptions {
-		if c == sec.Currency {
-			selectedCurrency = i
-			break
-		}
-	}
+	currencyOptions, selectedCurrency := securityCurrencyOptions(sec.Currency)
 	d.AddSelectField("Currency", currencyOptions, selectedCurrency)
 
 	exchange := ""
@@ -609,8 +626,9 @@ func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 	allClasses := security.AllAssetClasses()
 	assetClass := allClasses[fields[4].SelectedIndex]
 
-	currencyOptions := []string{"USD", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD"}
-	currency := currencyOptions[fields[5].SelectedIndex]
+	// The options of the field, not the common codes: an edit form also
+	// lists the security's own code (securityCurrencyOptions).
+	currency := fields[5].Options[fields[5].SelectedIndex]
 
 	exchange := strings.TrimSpace(fields[6].Value)
 

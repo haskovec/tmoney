@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
-	investmentdom "github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
 )
@@ -24,7 +23,7 @@ type investmentFeeLiquidationOptions struct {
 	commission    string
 	date          string
 	memo          string
-	lot           string
+	lots          []string
 }
 
 // newInvestmentFeeLiquidationCmd registers `tmoney investment fee-liquidation`.
@@ -44,8 +43,9 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 			"balance. Supply either --amount (the fee total) or --price-per-share, " +
 			"or both; the third value is derived. A commission comes out of the " +
 			"proceeds, so the fee is the shares times the price, less the " +
-			"commission. For lot-tracked accounts pass " +
-			"--lot to allocate against a specific open lot.",
+			"commission. An account that tracks lots takes the shares first " +
+			"in, first out from the lots open on the date; pass --lot to " +
+			"choose the lots.",
 		Example: "  tmoney investment fee-liquidation --account \"Acme 401k\" --ticker FXAIX --shares 0.123 --amount 5.00\n" +
 			"  tmoney investment fee-liquidation --account \"Acme 401k\" --ticker FXAIX --shares 0.123 --price-per-share 40.65 --memo \"Q2 recordkeeping fee\"",
 		Args:         cobra.NoArgs,
@@ -63,7 +63,7 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.commission, "commission", "", "Commission amount (default 0)")
 	cmd.Flags().StringVar(&opts.date, "date", "", "Transaction date YYYY-MM-DD (default today)")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "Free-form memo")
-	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to allocate against (lot-tracked accounts)")
+	addLotFlag(cmd, &opts.lots, lotFlagUsage)
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
 	_ = cmd.MarkFlagRequired("account")
 	_ = cmd.MarkFlagRequired("shares")
@@ -141,17 +141,11 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 	}
 
 	// Non-lot accounts: leave allocations nil (removeFromPosition ignores
-	// them). Lot-tracked accounts: --lot builds a single allocation, which
-	// feeLiquidationWithLots requires — exactly mirroring `investment sell`.
-	var lotAllocations []investmentdom.SellLotAllocation
-	if opts.lot != "" {
-		lotID, err := types.ParseID(opts.lot)
-		if err != nil {
-			return fmt.Errorf("invalid --lot: %w", err)
-		}
-		lotAllocations = []investmentdom.SellLotAllocation{
-			{LotID: lotID, Shares: shares},
-		}
+	// them). Lot-tracked accounts: --lot names the lots; with no --lot the
+	// service takes the shares FIFO, as for `investment sell`.
+	lotAllocations, err := parseLotFlags(opts.lots, shares)
+	if err != nil {
+		return err
 	}
 
 	txn, err := svc.Investment.FeeLiquidation(acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)

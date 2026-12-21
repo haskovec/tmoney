@@ -261,7 +261,6 @@ func TestInvestmentMerge_WithLotTracking(t *testing.T) {
 }
 
 func TestInvestmentMerge_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -275,7 +274,6 @@ func TestInvestmentMerge_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsMerge(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

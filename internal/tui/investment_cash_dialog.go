@@ -46,7 +46,7 @@ func buildCashOperationDialog(title string, editTxn *investment.Transaction) *di
 		if amt.IsNegative() {
 			amt = amt.Neg()
 		}
-		amountVal = fmt.Sprintf("%.2f", amt.Float64())
+		amountVal = moneyFieldValue(amt)
 	}
 	f = d.AddNumericField("Amount", amountVal, "500.00", 12)
 	f.Required = true

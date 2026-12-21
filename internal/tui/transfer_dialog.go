@@ -400,7 +400,7 @@ func (s *transferSurface) prefillFromReplacedRow(row *investment.Transaction) {
 		fields[1].SelectIndex(toIdx)
 	}
 
-	fields[2].Value = fmt.Sprintf("%.2f", row.TotalAmount.Abs().Float64())
+	fields[2].Value = moneyFieldValue(row.TotalAmount.Abs())
 	fields[2].MoveCursorEnd()
 	s.dlg.SeedDateField(row.Date)
 	if row.Memo.Valid {

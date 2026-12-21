@@ -1,6 +1,9 @@
 package investment
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -1511,7 +1514,10 @@ func TestService_Sell_LotTracking(t *testing.T) {
 		}
 	})
 
-	t.Run("sell requires lot allocations for lot-tracking account", func(t *testing.T) {
+	// A sell with no lot allocations on a lot-tracking account was refused
+	// ("lot allocations required"). From the owner's decision (HIGH-42) it
+	// takes its shares FIFO from the lots open on its date.
+	t.Run("sell with no lot allocations takes the shares FIFO", func(t *testing.T) {
 		env := createFullTestService(t)
 		acct := createLotTrackingAccount(t, env.accountRepo, "Tax Brokerage")
 		sec := createSec(t, env.secRepo, "AAPL")
@@ -1519,15 +1525,29 @@ func TestService_Sell_LotTracking(t *testing.T) {
 
 		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1850.00")
-		buyShares := types.MustNewQuantity("10")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, buyShares, &buyTotal, nil, types.ZeroMoney, "")
+		for _, d := range []types.Date{date.AddDays(-1), date} {
+			if _, err := env.svc.Buy(acct.ID, sec.ID, d, types.MustNewQuantity("4"), &buyTotal, nil, types.ZeroMoney, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
 
 		// Sell without lot allocations
 		sellTotal := types.MustNewMoney("1000.00")
 		sellShares := types.MustNewQuantity("5")
-		_, err := env.svc.Sell(acct.ID, sec.ID, date, sellShares, &sellTotal, nil, types.ZeroMoney, "", nil)
-		if err == nil {
-			t.Fatal("Sell() expected error when no lot allocations provided")
+		if _, err := env.svc.Sell(acct.ID, sec.ID, date, sellShares, &sellTotal, nil, types.ZeroMoney, "", nil); err != nil {
+			t.Fatalf("Sell() with no lot allocations: %v", err)
+		}
+		lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lots {
+			got = append(got, fmt.Sprintf("%s %s closed=%t", l.PurchaseDate, l.Shares, l.Closed))
+		}
+		slices.Sort(got)
+		if want := []string{"2024-03-14 0 closed=true", "2024-03-15 3 closed=false"}; !slices.Equal(got, want) {
+			t.Errorf("lots = %v, want %v (4 from the older lot, then 1)", got, want)
 		}
 	})
 
@@ -3820,7 +3840,11 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 		}
 	})
 
-	t.Run("lot allocations required for lot-tracking source", func(t *testing.T) {
+	// A lot-tracking source with no lot allocations was refused ("lot
+	// allocations required"). From the owner's decision (HIGH-42) it gives
+	// its shares FIFO from the lots open on the date: the oldest lot first,
+	// and no lot that was bought after the date.
+	t.Run("no lot allocations take the shares FIFO", func(t *testing.T) {
 		env := createFullTestService(t)
 		srcAcct := createLotTrackingAccount(t, env.accountRepo, "Source Tax")
 		dstAcct := createLotTrackingAccount(t, env.accountRepo, "Dest Tax")
@@ -3828,13 +3852,34 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 
 		_, _ = env.svc.Deposit(srcAcct.ID, date, types.MustNewMoney("10000.00"), "")
-		buyTotal := types.MustNewMoney("2000.00")
-		_, _ = env.svc.Buy(srcAcct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		for _, buy := range []struct {
+			date   types.Date
+			shares string
+		}{{date.AddDays(-30), "4"}, {date.AddDays(-10), "6"}, {date.AddDays(5), "8"}} {
+			buyTotal := types.MustNewMoney("600.00")
+			if _, err := env.svc.Buy(srcAcct.ID, sec.ID, buy.date, types.MustNewQuantity(buy.shares), &buyTotal, nil, types.ZeroMoney, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
 
-		// Pass nil lot allocations for lot-tracking source
-		_, err := env.svc.TransferShares(srcAcct.ID, dstAcct.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
-		if err == nil {
-			t.Fatal("Expected error for missing lot allocations")
+		if _, err := env.svc.TransferShares(srcAcct.ID, dstAcct.ID, sec.ID, date, types.MustNewQuantity("11"), "", nil); err == nil {
+			t.Fatal("transfer of 11 shares took from a lot bought after its date")
+		} else if _, ok := err.(*InsufficientSharesError); !ok {
+			t.Errorf("error = %T %v, want *InsufficientSharesError", err, err)
+		}
+		if _, err := env.svc.TransferShares(srcAcct.ID, dstAcct.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil); err != nil {
+			t.Fatalf("transfer with no lot allocations: %v", err)
+		}
+		lots, err := env.lotRepo.ListByAccountAndSecurity(srcAcct.ID, sec.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lots {
+			got = append(got, l.Shares.String())
+		}
+		if strings.Join(got, " ") != "5 8" {
+			t.Errorf("open source lots = %v, want 5 8 (4 from the oldest lot, 1 from the next)", got)
 		}
 	})
 

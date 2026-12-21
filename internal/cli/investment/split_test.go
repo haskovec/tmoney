@@ -236,7 +236,6 @@ func TestInvestmentSplit_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentSplit_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -250,7 +249,6 @@ func TestInvestmentSplit_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSplit(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

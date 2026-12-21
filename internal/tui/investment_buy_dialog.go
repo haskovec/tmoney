@@ -36,6 +36,22 @@ type buyDialogSavedMsg struct {
 // buildSecurityOptions builds parallel display name and ID slices for the security selector.
 // Non-hidden securities are listed as "TICKER - Name", sorted by ticker.
 func buildSecurityOptions(securities []*security.Security) ([]string, []types.ID) {
+	return securityOptionsKeeping(securities, nil)
+}
+
+// securityOptionsKeeping builds the security picker of an investment form as
+// buildSecurityOptions does, and also lists the security of editTxn, the row
+// in edit, when it is hidden, with "(hidden)" after its name. A user hides a
+// security after the last of its shares are sold, but its rows stay in the
+// register and can be edited. A picker cannot open with no selection, so
+// without the row's security the edit form opened on the first security of
+// the list, and Save moved the row to that security (HIGH-42). securities must
+// hold the hidden securities too. editTxn is nil for a new row.
+func securityOptionsKeeping(securities []*security.Security, editTxn *investment.Transaction) ([]string, []types.ID) {
+	keep := types.NilID
+	if editTxn != nil && editTxn.SecurityID.Valid {
+		keep = editTxn.SecurityID.ID
+	}
 	type secEntry struct {
 		display string
 		id      types.ID
@@ -43,12 +59,15 @@ func buildSecurityOptions(securities []*security.Security) ([]string, []types.ID
 	var entries []secEntry
 
 	for _, sec := range securities {
-		if sec.Hidden {
+		if sec.Hidden && sec.ID != keep {
 			continue
 		}
 		display := sec.Name
 		if sec.Ticker != "" {
 			display = fmt.Sprintf("%s - %s", sec.Ticker, sec.Name)
+		}
+		if sec.Hidden {
+			display += " (hidden)"
 		}
 		entries = append(entries, secEntry{
 			display: display,
@@ -122,21 +141,21 @@ func buildBuyDialog(securityOptions []string, editTxn *investment.Transaction, s
 		if amt.IsNegative() {
 			amt = amt.Neg()
 		}
-		totalVal = fmt.Sprintf("%.2f", amt.Float64())
+		totalVal = moneyFieldValue(amt)
 	}
 	d.AddNumericField("Total", totalVal, "1850.00", 12)
 
 	// Price Per Share
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = fmt.Sprintf("%.2f", editTxn.PricePerShare.Money.Float64())
+		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "185.00", 12)
 
 	// Commission
 	commVal := ""
 	if editTxn != nil && editTxn.Commission.Valid && !editTxn.Commission.Money.IsZero() {
-		commVal = fmt.Sprintf("%.2f", editTxn.Commission.Money.Float64())
+		commVal = moneyFieldValue(editTxn.Commission.Money)
 	}
 	d.AddNumericField("Commission", commVal, "0.00", 12)
 
@@ -159,8 +178,9 @@ func (a *App) loadBuyDialogData() tea.Cmd {
 		data := &buyDialogData{}
 
 		if svc.Security != nil {
-			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			// Hidden securities too: the form keeps the hidden security of a
+			// row in edit (securityOptionsKeeping).
+			securities, err := svc.Security.List(security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -188,7 +208,7 @@ func (s *buySurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }
 // edited supplies both, so neither seed value is read.
 func (s *buySurface) applyData(data *buyDialogData, seed investmentDialogSeed) {
 	s.data = data
-	secOptions, secIDs := buildSecurityOptions(data.securities)
+	secOptions, secIDs := securityOptionsKeeping(data.securities, seed.editTxn)
 	s.securityIDs = secIDs
 	s.dlg = buildBuyDialog(secOptions, seed.editTxn, secIDs)
 	if seed.editTxn == nil {
