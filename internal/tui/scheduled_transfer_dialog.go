@@ -350,7 +350,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		fields[schedXferFieldInterval].Error = "Must be 1 for Semi-Monthly"
 		hasErrors = true
 	}
-	if semiMonthlyDayMissing(frequency, a.sched.data.scheduled) {
+	if semiMonthlyDaysRefused(frequency, a.sched.data.scheduled) {
 		fields[schedXferFieldFrequency].Error = semiMonthlyDayError
 		hasErrors = true
 	}
@@ -417,7 +417,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			st.Splits = nil
 			st.ClearPayee()
 			st.AccountID = fromID
-			st.Frequency = frequency
+			st.SetFrequency(frequency)
 			st.Interval = interval
 			st.StartDate = startDate
 			st.SetTransfer(toID)

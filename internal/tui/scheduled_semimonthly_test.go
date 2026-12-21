@@ -25,12 +25,16 @@ func TestEditSchedule_SemiMonthlyErrorsStayInDialog(t *testing.T) {
 		for _, tc := range []struct {
 			name      string
 			day       int
+			second    int // left by an older binary, past the save checks
 			interval  string
 			wantField int // -1: saved
 		}{
-			{"interval 2", 0, "2", form.interval},
-			{"one day", 15, "1", form.frequency},
-			{"no day", 0, "1", -1},
+			{"interval 2", 0, 0, "2", form.interval},
+			{"one day", 15, 0, "1", form.frequency},
+			{"equal days", 31, -1, "1", form.frequency},
+			{"second day only", 0, 15, "1", form.frequency},
+			{"two days", 1, 15, "1", -1},
+			{"no day", 0, 0, "1", -1},
 		} {
 			t.Run(form.name+"/"+tc.name, func(t *testing.T) {
 				env := newClosedSchedEnv(t)
@@ -41,6 +45,9 @@ func TestEditSchedule_SemiMonthlyErrorsStayInDialog(t *testing.T) {
 				}
 				if tc.day != 0 {
 					st.SetDayOfMonth(tc.day)
+				}
+				if tc.second != 0 {
+					st.SetSecondaryDayOfMonth(tc.second)
 				}
 				if err := env.schedSvc.Create(st); err != nil {
 					t.Fatalf("Create: %v", err)
@@ -56,6 +63,15 @@ func TestEditSchedule_SemiMonthlyErrorsStayInDialog(t *testing.T) {
 				if tc.wantField < 0 {
 					if got.Frequency != scheduled.FrequencySemiMonthly {
 						t.Errorf("frequency = %s, want the edit saved", got.Frequency)
+					}
+					// Back to monthly: the second day must not stay.
+					env.openEdit(t)
+					fields = env.app.sched.dlg.Fields()
+					fields[form.frequency].SelectedIndex = frequencyToIndex(scheduled.FrequencyMonthly)
+					env.submit(t)
+					got = env.reload(t, st.ID)
+					if got.Frequency != scheduled.FrequencyMonthly || got.SecondaryDayOfMonth.Valid {
+						t.Errorf("stored %s with second day %v, want monthly with none", got.Frequency, got.SecondaryDayOfMonth)
 					}
 					return
 				}
