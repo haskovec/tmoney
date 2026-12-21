@@ -331,6 +331,17 @@ func (st *Transaction) SetDayOfMonth(day int) {
 	st.Touch()
 }
 
+// SetFrequency sets the frequency. Only a semimonthly schedule has a second pay
+// day, so a change to another frequency drops it: left in place, it would come
+// back, unseen, with a later change to semimonthly.
+func (st *Transaction) SetFrequency(f Frequency) {
+	st.Frequency = f
+	if f != FrequencySemiMonthly {
+		st.SecondaryDayOfMonth = types.NullableInt{}
+	}
+	st.Touch()
+}
+
 // SetSecondaryDayOfMonth sets the second pay day of a semimonthly schedule.
 // Use -1 for last day of month.
 func (st *Transaction) SetSecondaryDayOfMonth(day int) {

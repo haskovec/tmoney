@@ -214,7 +214,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 			}
 			return fmt.Errorf("invalid --frequency %q: valid values are %s", opts.frequency, strings.Join(validFreqs, ", "))
 		}
-		st.Frequency = frequency
+		st.SetFrequency(frequency)
 		if frequency == scheduleddom.FrequencySemiMonthly {
 			// A semimonthly schedule has no interval (Transaction.Validate
 			// refuses one), and this command has no flag for it.

@@ -94,13 +94,17 @@ func TestValidate_SecondDayAndEndDate(t *testing.T) {
 		if f == FrequencySemiMonthly {
 			continue
 		}
-		// A second day left from a semimonthly schedule does no harm: the
-		// dialogs keep it when the frequency changes.
+		// A second day that an older binary left on the schedule does no harm,
+		// and SetFrequency drops it.
 		st = build(f)
 		st.Interval = 3
 		st.SetSecondaryDayOfMonth(-1)
 		if errs := st.Validate(); errs.HasErrors() {
 			t.Errorf("%s with a left-over second day: %v", f, errs)
+		}
+		st.SetFrequency(f)
+		if st.SecondaryDayOfMonth.Valid {
+			t.Errorf("SetFrequency(%s) kept the second day", f)
 		}
 		st.SetSecondaryDayOfMonth(0)
 		if errs := st.Validate(); !errs.HasErrors() {

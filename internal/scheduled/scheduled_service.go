@@ -338,18 +338,19 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledSplits(st); err != nil {
 		return err
 	}
-	if checkNew {
-		if err := s.ensureNoClosedAccounts(st); err != nil {
-			return err
-		}
-		if err := s.checkPostable(st, st.NextDate); err != nil {
-			return err
-		}
-	}
 	// Persist the parent and all child splits in one transaction: a mid-flow
 	// failure rolls the whole thing back, so a parent never lands without its
-	// splits and no compensation delete is needed.
+	// splits and no compensation delete is needed. The checks read the accounts
+	// in it too, so an account cannot close between its check and the write.
 	return s.runInTx(func(b *Service) error {
+		if checkNew {
+			if err := b.ensureNoClosedAccounts(st); err != nil {
+				return err
+			}
+			if err := b.checkPostable(st, st.NextDate); err != nil {
+				return err
+			}
+		}
 		if err := b.repo.Create(st); err != nil {
 			return err
 		}
@@ -396,27 +397,28 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledSplits(st); err != nil {
 		return err
 	}
-	if checkNew {
-		if err := s.ensureNoNewClosedAccounts(st); err != nil {
-			return err
-		}
-		if err := s.checkPostable(st, updatedNextDate(st)); err != nil {
-			return err
-		}
-	}
 	// NextDate is the date of the next pending occurrence; it must never
 	// precede StartDate. When the user shifts StartDate forward past the
 	// current NextDate, advance NextDate with it so the schedule list and
 	// due-detection see the new anchor. Backward StartDate shifts leave
 	// NextDate alone — an in-progress schedule shouldn't roll back to its
 	// origin just because the user corrected the recorded anchor.
-	st.NextDate = updatedNextDate(st)
+	next := updatedNextDate(st)
 	// Replace children and the parent in one transaction so a failure mid-way
 	// can't leave the template with its old splits deleted but the new ones only
 	// half-inserted. Clear existing children first: the parent's DELETE+INSERT
 	// (under the hood of repo.Update) would otherwise trip the FK from
-	// scheduled_split_items.
+	// scheduled_split_items. The checks run in it too, as in create.
 	return s.runInTx(func(b *Service) error {
+		if checkNew {
+			if err := b.ensureNoNewClosedAccounts(st); err != nil {
+				return err
+			}
+			if err := b.checkPostable(st, next); err != nil {
+				return err
+			}
+		}
+		st.NextDate = next
 		if _, err := b.repo.SplitRepo().DeleteByScheduledTransaction(st.ID); err != nil {
 			return fmt.Errorf("failed to clear existing scheduled splits: %w", err)
 		}

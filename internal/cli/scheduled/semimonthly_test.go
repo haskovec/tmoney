@@ -95,6 +95,18 @@ func TestScheduledEdit_SecondDay(t *testing.T) {
 		t.Errorf("stored %s, interval %d, days %v and %v", got.Frequency, got.Interval, got.DayOfMonth, got.SecondaryDayOfMonth)
 	}
 
+	// Another frequency drops the second day, so it does not come back with a
+	// later change to semimonthly.
+	if err := edit("--frequency", "monthly"); err != nil {
+		t.Fatalf("scheduled edit: %v", err)
+	}
+	if got := onlySchedule(t, dbPath); got.SecondaryDayOfMonth.Valid {
+		t.Errorf("a monthly schedule keeps the second day %v", got.SecondaryDayOfMonth)
+	}
+	if err := edit("--frequency", "semimonthly"); err == nil {
+		t.Error("a change to semimonthly brought back the old second day")
+	}
+
 	// A schedule saved with one day, before the check.
 	database, repo = reopenScheduled(t, dbPath)
 	got.SecondaryDayOfMonth = types.NullableInt{}

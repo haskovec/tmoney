@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
@@ -103,6 +105,48 @@ func TestScheduleUpdate_ClosedAccount(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestScheduleSave_AccountClosesDuringSave starts a save while another
+// transaction, not yet committed, closes the account. The save must see the
+// closed account: it checks in its own transaction, after the other commits.
+func TestScheduleSave_AccountClosesDuringSave(t *testing.T) {
+	for _, writer := range []string{"Create", "Update"} {
+		t.Run(writer, func(t *testing.T) {
+			e := newCurrencyEnv(t)
+			from, to, closing := e.account(t, account.TypeChecking, "USD"),
+				e.account(t, account.TypeSavings, "USD"), e.account(t, account.TypeSavings, "USD")
+			st := transferSchedule(from, closing)
+			save := e.svc.Scheduled.Create
+			if writer == "Update" {
+				stored := transferSchedule(from, to)
+				if err := e.svc.Scheduled.Create(stored); err != nil {
+					t.Fatalf("setup: Create: %v", err)
+				}
+				st.ID = stored.ID
+				save = e.svc.Scheduled.Update
+			}
+
+			done := make(chan error, 1)
+			if err := e.db.WithTx(func(tx db.Queryer) error {
+				closing.Close(curDate)
+				if err := account.NewRepository(e.db).WithTx(tx).Update(closing); err != nil {
+					return err
+				}
+				go func() { done <- save(st) }()
+				// Time for a check outside the save's transaction to read the
+				// account as it was, still open.
+				time.Sleep(300 * time.Millisecond)
+				return nil
+			}); err != nil {
+				t.Fatalf("close the account: %v", err)
+			}
+			err := <-done
+			if _, ok := errors.AsType[*scheduled.ClosedAccountError](err); !ok {
+				t.Fatalf("%s error = %v, want *scheduled.ClosedAccountError", writer, err)
+			}
+		})
 	}
 }
 
