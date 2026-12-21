@@ -465,6 +465,71 @@ func TestChangeAccountType_RejectsNilInputs(t *testing.T) {
 	}
 }
 
+// TestChangeAccountType_RefusesEditOfGuardedFields pins that the edit that a
+// ledger move writes gets the field checks of account.Service.Update
+// (account.CheckEdit). It wrote every field with no check: it could close or
+// reopen the account, or change the opening balance of a closed account,
+// with the move. A refused edit moves no row.
+func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
+	t.Parallel()
+	closeState := func(err error) bool { _, ok := errors.AsType[*account.CloseStateEditError](err); return ok }
+	locked := func(err error) bool { _, ok := errors.AsType[*account.LockedWhileClosedError](err); return ok }
+	cases := []struct {
+		name   string
+		closed bool
+		spoil  func(a *account.Account)
+		want   func(error) bool
+	}{
+		{"close flag", false, func(a *account.Account) { a.Active = false }, closeState},
+		{"close with a date", false, func(a *account.Account) { a.Close(types.MustParseDate("2024-07-01")) }, closeState},
+		{"close date alone", false, func(a *account.Account) {
+			a.ClosedDate = types.NullableDate{Date: types.MustParseDate("2024-07-01"), Valid: true}
+		}, closeState},
+		{"reopen", true, func(a *account.Account) { a.Reopen() }, closeState},
+		{"opening balance of a closed account", true, func(a *account.Account) {
+			a.OpeningBalance = types.MustNewMoney("125.00")
+		}, locked},
+		{"opening date of a closed account", true, func(a *account.Account) {
+			a.OpeningDate = types.MustParseDate("2023-02-01")
+		}, locked},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.seedCashOnlyHSA()
+			if tc.closed {
+				hsa, err := h.accountRepo.GetByID(h.hsa.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				hsa.ClosedDate = types.NullableDate{Date: types.MustParseDate("2024-07-01"), Valid: true}
+				h.closeAccount(hsa)
+			}
+			plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := h.editedAs(h.hsa.ID, account.TypeHSA)
+			tc.spoil(edited)
+
+			if err := h.svc.ChangeAccountType(plan, edited); !tc.want(err) {
+				t.Fatalf("error = %v (%T), want the error of the guarded field", err, err)
+			}
+			got, err := h.accountRepo.GetByID(h.hsa.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Type != account.TypeHSAInvestment || got.Active == tc.closed {
+				t.Errorf("account after a refused edit: type %s, active %v", got.Type, got.Active)
+			}
+			if h.invCount(h.hsa.ID) != 7 || h.regCount(h.hsa.ID) != 0 {
+				t.Errorf("rows moved on a refused edit: inv %d reg %d", h.invCount(h.hsa.ID), h.regCount(h.hsa.ID))
+			}
+		})
+	}
+}
+
 // TestChangeAccountType_KeepsNetWorthWithOpeningBalance pins that a
 // non-zero opening balance counts the same way in both ledgers, so the move
 // does not change net worth.

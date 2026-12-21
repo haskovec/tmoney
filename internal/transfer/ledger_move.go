@@ -205,12 +205,14 @@ func (e *InvalidEditError) Error() string { return "invalid account edit: " + e.
 //
 // edited is the account as the caller wants it saved: the plan's target type
 // plus any other field the user changed in the same edit. Inside the
-// transaction the plan is made again and a stale plan is refused, a currency
-// change that would leave a transfer between two currencies is refused
-// (account.CurrencyChangeError), edited is validated, each investment row is
-// rewritten as a register row and its source deleted, and edited is written.
-// A validation failure or a duplicate
-// name therefore rolls back the row move too. Lot tracking is cleared when
+// transaction the plan is made again and a stale plan is refused, an edit of
+// a field that another operation owns is refused (account.CheckEdit: the
+// close state, the opening balance and date of a closed account, and lot
+// tracking), a currency change that would leave a transfer between two
+// currencies is refused (account.CurrencyChangeError), edited is validated,
+// each investment row is rewritten as a register row and its source deleted,
+// and edited is written. A validation failure or a duplicate name therefore
+// rolls back the row move too. Lot tracking is cleared when
 // the target type is not an investment type. Transfer ids are preserved, so
 // the partner legs need no change.
 //
@@ -244,11 +246,16 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 			return &StalePlanError{AccountID: plan.AccountID}
 		}
 
-		// The edit can change the currency too; account.Service.Update
-		// refuses the same change.
+		// The edit writes every field, so it gets the checks of
+		// account.Service.Update: it cannot change a field that another
+		// operation owns (account.CheckEdit), and it can change the currency
+		// only when no transfer then joins two currencies.
 		before, err := b.accountRepo.GetByID(plan.AccountID)
 		if err != nil {
 			return fmt.Errorf("failed to load account %s: %w", plan.AccountID.String(), err)
+		}
+		if err := account.CheckEdit(before, edited); err != nil {
+			return err
 		}
 		if err := b.accountRepo.CheckCurrencyChange(before, edited.Currency); err != nil {
 			return err

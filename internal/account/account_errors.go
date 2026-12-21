@@ -175,3 +175,45 @@ func (e *CurrencyChangeError) Error() string {
 		e.Account, e.From, e.To, e.Partner, e.PartnerCurrency,
 	)
 }
+
+// CloseStateEditError is returned when an edit (Service.Update, Service.Revert
+// or a type change through transfer.Service.ChangeAccountType) changes whether
+// the account is closed (Active) or changes its close date. Close, Reopen and
+// RestoreClosed own these two fields. Close refuses an account that is not
+// empty and a close date outside its window, and an edit would skip both
+// checks.
+type CloseStateEditError struct {
+	ID string
+}
+
+func (e *CloseStateEditError) Error() string {
+	return fmt.Sprintf("cannot close or reopen account %s, or change its close date, with an edit; use close or reopen", e.ID)
+}
+
+// LockedWhileClosedError is returned when an edit changes the opening balance
+// or the opening date of a closed account. A closed account is frozen at a
+// zero balance, and a change of its opening balance moves that balance; a
+// change of its opening date can put the date after the close date. Reopen the
+// account first. Field is "opening balance" or "opening date".
+type LockedWhileClosedError struct {
+	ID    string
+	Field string
+}
+
+func (e *LockedWhileClosedError) Error() string {
+	return fmt.Sprintf("the %s of account %s is locked while the account is closed; reopen it first", e.Field, e.ID)
+}
+
+// TrackLotsEditError is returned when an edit turns lot tracking on or off
+// while the account stays on the investment ledger. investment enable-lots
+// and disable-lots own the flag: they make or remove the lots and the
+// positions with it. A flag changed with no lots made hides every holding of
+// the account. A type change that moves the account to the other ledger can
+// change the flag, because that ledger holds no rows for the account.
+type TrackLotsEditError struct {
+	ID string
+}
+
+func (e *TrackLotsEditError) Error() string {
+	return fmt.Sprintf("cannot turn lot tracking on or off for account %s with an edit; use investment enable-lots or disable-lots", e.ID)
+}
