@@ -101,14 +101,16 @@ func TestInvestmentSplit_MissingRatio(t *testing.T) {
 func TestInvestmentSplit_InvalidRatio(t *testing.T) {
 	t.Parallel()
 	dbPath := createInvestmentSplitTestDB(t, false)
-	err := cli.ExecuteWith([]string{
-		"investment", "split",
-		"--file", dbPath,
-		"--ticker", "AAPL",
-		"--ratio", "invalid",
-	}, &bytes.Buffer{}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "invalid --ratio") {
-		t.Errorf("expected invalid ratio error, got: %v", err)
+	for _, ratio := range []string{"invalid", "4:1x", "4x:1", "4:1:1", "3:2.5", "1:1", "0:1"} {
+		err := cli.ExecuteWith([]string{
+			"investment", "split",
+			"--file", dbPath,
+			"--ticker", "AAPL",
+			"--ratio", ratio,
+		}, &bytes.Buffer{}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "invalid --ratio") {
+			t.Errorf("--ratio %s: expected invalid ratio error, got: %v", ratio, err)
+		}
 	}
 }
 

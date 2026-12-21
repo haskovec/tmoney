@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -210,8 +211,17 @@ func (sp SplitParams) Validate() types.ValidationErrors {
 	if sp.Denominator <= 0 {
 		v.AddError("denominator", "must be positive")
 	}
+	if sp.Numerator > 0 && sp.changesNothing() {
+		v.AddError("denominator", "must differ from the numerator: a split with two equal sides changes no shares")
+	}
 
 	return v.Errors()
+}
+
+// changesNothing reports whether the two sides are equal, as in 1:1. Validate
+// refuses such a split, but a file can hold one recorded before it did.
+func (sp SplitParams) changesNothing() bool {
+	return sp.Numerator == sp.Denominator
 }
 
 // ToJSON serializes SplitParams to a JSON string.
@@ -232,21 +242,25 @@ func ParseSplitParams(jsonStr string) (*SplitParams, error) {
 	return &sp, nil
 }
 
-// ParseSplitRatio parses a ratio string like "4:1" into SplitParams.
+// ParseSplitRatio parses a ratio string like "4:1" into SplitParams. Each side
+// must be one whole number and nothing else, and the ratio must be one that a
+// split can have (SplitParams.Validate).
 func ParseSplitRatio(ratio string) (*SplitParams, error) {
-	parts := strings.SplitN(ratio, ":", 2)
-	if len(parts) != 2 {
+	num, den, ok := strings.Cut(ratio, ":")
+	if !ok {
 		return nil, fmt.Errorf("invalid split ratio format: %q (expected N:D)", ratio)
 	}
 
 	var sp SplitParams
-	_, err := fmt.Sscanf(parts[0], "%d", &sp.Numerator)
-	if err != nil {
-		return nil, fmt.Errorf("invalid numerator in ratio: %q", parts[0])
+	var err error
+	if sp.Numerator, err = strconv.Atoi(strings.TrimSpace(num)); err != nil {
+		return nil, fmt.Errorf("invalid numerator in ratio: %q", num)
 	}
-	_, err = fmt.Sscanf(parts[1], "%d", &sp.Denominator)
-	if err != nil {
-		return nil, fmt.Errorf("invalid denominator in ratio: %q", parts[1])
+	if sp.Denominator, err = strconv.Atoi(strings.TrimSpace(den)); err != nil {
+		return nil, fmt.Errorf("invalid denominator in ratio: %q", den)
+	}
+	if errs := sp.Validate(); errs.HasErrors() {
+		return nil, fmt.Errorf("invalid split ratio %q: %s", ratio, errs.Error())
 	}
 
 	return &sp, nil

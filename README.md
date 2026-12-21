@@ -532,7 +532,11 @@ cash-in-lieu sale), or the parent traded on/after the action date, the
 reversal **refuses** and names the blocking transaction; nothing is
 cascade-deleted. A split dated before a recorded spin-off or merger of its
 security refuses too, because the action applied to the shares that the
-split gave: reverse the spin-off first. Mergers are not yet reversible.
+split gave: reverse the spin-off first. In the same way, a spin-off refuses
+when a later merger or spin-off applied to its parent or to its new security,
+and when another merger or spin-off gave shares of the new security on the
+same date. A later split does not refuse a reversal. Mergers are not yet
+reversible.
 
 #### Prices
 
@@ -1546,7 +1550,8 @@ tmoney -f personal.tdb investment split --ticker AAPL --ratio 1:10 \
 `investment split` requires `--ticker` and `--ratio`. The ratio is
 written as `N:D` — `4:1` means four new shares for every one held
 (forward split); `1:10` means one new share for every ten held
-(reverse split). The split changes the shares held on its date: the lots
+(reverse split). Each side is a whole number above 0, and the two sides
+must differ: a `1:1` split changes nothing and is refused. The split changes the shares held on its date: the lots
 open on that date and, in an account that does not track lots, the
 position, which tmoney rebuilds from the ledger with every recorded split.
 A row dated after a split is in the units after it. So a split dated

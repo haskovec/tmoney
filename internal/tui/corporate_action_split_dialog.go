@@ -91,7 +91,7 @@ func renderSplitDialogMessage(secIDs []types.ID, sharesMap map[types.ID][]invest
 	shares := sharesMap[secIDs[secIdx]]
 
 	params, perr := investment.ParseSplitRatio(strings.TrimSpace(ratioStr))
-	validRatio := perr == nil && params != nil && !params.Validate().HasErrors()
+	validRatio := perr == nil
 
 	if len(shares) == 0 && (!validRatio || len(affected) == 0) {
 		lines = append(lines, "", "No current positions in this security.")
@@ -299,9 +299,6 @@ func (a *App) submitStockSplitDialog() (tea.Model, tea.Cmd) {
 		splitParams, err = investment.ParseSplitRatio(ratioStr)
 		if err != nil {
 			fields[2].Error = fmt.Sprintf("Invalid ratio: %s", err.Error())
-			hasErrors = true
-		} else if errs := splitParams.Validate(); errs.HasErrors() {
-			fields[2].Error = fmt.Sprintf("Invalid ratio: %s", errs.Error())
 			hasErrors = true
 		}
 	}

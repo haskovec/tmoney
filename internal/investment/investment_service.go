@@ -153,8 +153,16 @@ func (s *Service) validateTransaction(txn *Transaction) error {
 // SetClearedStatus marks an investment transaction cleared or pending. It is the
 // service-layer chokepoint for the register's cleared toggle, so the
 // closed-account freeze gate applies here (a closed account is frozen), and so
-// does the refusal of a reconciled row.
+// does the refusal of a reconciled row. It writes only the status column
+// (Repository.UpdateStatus), in one transaction with the reads of its guards,
+// so it cannot write old values over a change of the row made after a read.
 func (s *Service) SetClearedStatus(txnID types.ID, cleared bool) error {
+	return s.runInTx(func(b *Service) error { return b.setClearedStatus(txnID, cleared) })
+}
+
+// setClearedStatus is the body of SetClearedStatus, on the service bound to its
+// transaction.
+func (s *Service) setClearedStatus(txnID types.ID, cleared bool) error {
 	txn, err := s.repo.GetByID(txnID)
 	if err != nil {
 		return err
@@ -165,10 +173,9 @@ func (s *Service) SetClearedStatus(txnID types.ID, cleared bool) error {
 	if err := refuseReconciled(txn); err != nil {
 		return err
 	}
+	status := TransactionStatusPending
 	if cleared {
-		txn.Clear()
-	} else {
-		txn.MarkPending()
+		status = TransactionStatusCleared
 	}
-	return s.repo.Update(txn)
+	return s.repo.UpdateStatus(txn.ID, status)
 }

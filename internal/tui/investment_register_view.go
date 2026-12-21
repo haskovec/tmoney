@@ -445,11 +445,9 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 		}
 
 		// A cash-transfer leg's status belongs to the transfer owner, exactly as in
-		// the regular register. Three reasons this is not just symmetry:
-		// SetClearedStatus is a second write path onto a transfer leg; it is not
-		// undoable; and it rewrites the whole row where SetLegStatus writes only the
-		// status column, which matters on DuckDB where an UPDATE touching indexed
-		// or FK columns is internally a DELETE+INSERT.
+		// the regular register. Two reasons this is not just symmetry:
+		// SetClearedStatus is a second write path onto a transfer leg, and it is not
+		// undoable.
 		//
 		// Only this leg moves — clearing your side of a transfer says your
 		// institution posted it, independent of the other account.

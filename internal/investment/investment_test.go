@@ -499,10 +499,10 @@ func TestTransactionStatusMethods(t *testing.T) {
 		}
 	})
 
-	t.Run("Clear sets status to cleared", func(t *testing.T) {
+	t.Run("SetStatus sets status to cleared", func(t *testing.T) {
 		txn := NewTransaction(types.NewID(), types.NewDate(2024, time.March, 15),
 			TransactionTypeDeposit, types.MustNewMoney("1000.00"))
-		txn.Clear()
+		txn.SetStatus(TransactionStatusCleared)
 		if !txn.IsCleared() {
 			t.Error("IsCleared should return true")
 		}

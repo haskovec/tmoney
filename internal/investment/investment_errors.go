@@ -354,9 +354,8 @@ func (e *SameSecurityError) Error() string {
 // ActionBeforeLaterEventError is returned when a merger or a spin-off would
 // be dated before a row or a corporate action that tmoney cannot give it to.
 // A merger and a spin-off apply to the shares held on their date (HIGH-17).
-// It is also returned when a split, or the reversal of one (Reverse), would
-// change the shares that a later merger or spin-off of the security applied
-// to. Event names the row or the action, such as "sell of ABC" or "stock
+// It is also returned when a split, or the reversal of a split or a spin-off
+// (Reverse), would change what a later merger or spin-off applied to. Event names the row or the action, such as "sell of ABC" or "stock
 // split of ABC", and Reason says why the action cannot be given to it.
 // Nothing is written.
 type ActionBeforeLaterEventError struct {

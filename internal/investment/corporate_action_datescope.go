@@ -115,47 +115,126 @@ func (s *CorporateActionService) refuseActionBeforeLaterAction(actionType Action
 	return nil
 }
 
-// refuseSplitBeforeAction refuses a split of securityID dated splitDate, or
-// its reversal when reverse is true, when a merger or a spin-off of the
-// security dated after it is already recorded. That action applied to the
-// shares held on its date: it gave the shares of its target or its new
-// security for them, and the split would change those shares after it ran.
-// This is refuseActionBeforeLaterAction in the other order. An action on the
-// split date ran before the split, or after its reversal, so it does not
+// refuseSplitBeforeAction refuses a split of securityID dated splitDate when a
+// merger or a spin-off of the security dated after it is already recorded.
+// That action applied to the shares held on its date: it gave the shares of
+// its target or its new security for them, and the split would change those
+// shares after it ran. This is refuseActionBeforeLaterAction in the other
+// order. An action on the split date ran before the split, so it does not
 // refuse it.
-func (s *CorporateActionService) refuseSplitBeforeAction(actionType ActionType, securityID types.ID, splitDate types.Date, reverse bool) error {
+func (s *CorporateActionService) refuseSplitBeforeAction(actionType ActionType, securityID types.ID, splitDate types.Date) error {
 	actions, err := s.caRepo.ListBySecurity(securityID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 	// ListBySecurity orders by date, so the first match is the earliest.
 	for _, ca := range actions {
-		if ca.SecurityID != securityID || !ca.ActionDate.Time().After(splitDate.Time()) {
+		if ca.SecurityID != securityID || isSplitAction(ca.ActionType) || !ca.ActionDate.Time().After(splitDate.Time()) {
 			continue
 		}
-		if ca.ActionType != ActionTypeMerger && ca.ActionType != ActionTypeSpinOff {
-			continue
+		return s.laterActionError(actionType, splitDate, ca,
+			"is already recorded, and applies to the shares held on its date, which the "+actionLabel(actionType)+" changes")
+	}
+	return nil
+}
+
+// refuseReversalBeforeAction refuses the reversal of a split or a spin-off
+// when a merger or a spin-off that came after it, by its date or in the order
+// they ran, applied to the shares or the cost that ca gave: one of the
+// security of ca or, when ca is a spin-off, of its new security. That action
+// moved shares or cost to its own target, and the reversal would not change
+// them there. Neither one writes a row of the security that it applied to, so
+// checkNoDownstreamEvents does not find it.
+//
+// A later split does not refuse a reversal. It multiplies shares and divides
+// costs and prices, so the result is the same without ca as if ca had never
+// run.
+//
+// The reversal of a spin-off deletes the exchange rows of its new security on
+// its date. Another merger or spin-off into that security on that date wrote
+// rows of the same kind, so it refuses the reversal too, whichever ran first.
+func (s *CorporateActionService) refuseReversalBeforeAction(ca *CorporateAction) error {
+	name := actionLabel(ca.ActionType)
+	sides := []types.ID{ca.SecurityID}
+	if ca.TargetSecurityID.Valid {
+		sides = append(sides, ca.TargetSecurityID.ID)
+	}
+	for _, id := range sides {
+		actions, err := s.caRepo.ListBySecurity(id)
+		if err != nil {
+			return fmt.Errorf("failed to list corporate actions: %w", err)
 		}
-		if !reverse {
-			return s.laterActionError(actionType, splitDate, ca,
-				"is already recorded, and applies to the shares held on its date, which the "+actionLabel(actionType)+" changes")
-		}
-		event := actionLabel(ca.ActionType) + " of " + s.ticker(securityID)
-		remedy := fmt.Sprintf("reverse the %s first, then the %s, then record the %s again", event, actionLabel(actionType), event)
-		if ca.ActionType == ActionTypeMerger {
-			remedy = "tmoney cannot reverse a merger, so the " + actionLabel(actionType) + " stays"
-		}
-		return &ActionBeforeLaterEventError{
-			ActionType: actionType,
-			ActionDate: splitDate,
-			Reverse:    true,
-			Event:      event,
-			EventDate:  ca.ActionDate,
-			Reason:     "is already recorded, and applied to the shares held on its date, which the " + actionLabel(actionType) + " changed",
-			Remedy:     remedy,
+		// ListBySecurity orders by date, so the first match is the earliest.
+		for _, other := range actions {
+			if other.ID == ca.ID || isSplitAction(other.ActionType) {
+				continue
+			}
+			event := actionLabel(other.ActionType) + " of " + s.ticker(other.SecurityID)
+			refusal := &ActionBeforeLaterEventError{
+				ActionType: ca.ActionType,
+				ActionDate: ca.ActionDate,
+				Reverse:    true,
+				Event:      event,
+				EventDate:  other.ActionDate,
+			}
+			if ca.TargetSecurityID.Valid && other.TargetSecurityID == ca.TargetSecurityID && other.ActionDate.Equal(ca.ActionDate) {
+				// First: no reversal of other can remove this refusal.
+				refusal.Reason = "gave shares of " + s.ticker(ca.TargetSecurityID.ID) + " on the same date"
+				refusal.Remedy = "tmoney cannot remove the shares of only one of the two, so the " + name + " stays"
+				return refusal
+			}
+			if other.SecurityID != id {
+				continue
+			}
+			applied, err := s.appliedAfter(other, ca)
+			if err != nil {
+				return err
+			}
+			if !applied {
+				continue
+			}
+			refusal.Reason = "is already recorded, and applied to the shares held on its date, which the " + name + " changed"
+			refusal.Remedy = fmt.Sprintf("reverse the %s first, then the %s, then record the %s again", event, name, event)
+			if other.ActionType == ActionTypeMerger {
+				refusal.Remedy = "tmoney cannot reverse a merger, so the " + name + " stays"
+			}
+			return refusal
 		}
 	}
 	return nil
+}
+
+// appliedAfter reports whether other, a merger or a spin-off, applied to what ca
+// gave: it is dated after ca, or it ran after ca on the same date. One dated
+// before ca that ran after it applies to the shares held before ca, so ca gave
+// it nothing. But before HIGH-17 such an action changed each lot and position
+// that was there when it ran. So it counts when it gave shares to an account:
+// today it can give none when the rows of ca are the only ones (the guards of
+// the reversal refuse other rows first).
+func (s *CorporateActionService) appliedAfter(other, ca *CorporateAction) (bool, error) {
+	if other.ActionDate.Time().After(ca.ActionDate.Time()) {
+		return true, nil
+	}
+	if byRun(other, ca) < 0 {
+		return false, nil
+	}
+	if other.ActionDate.Equal(ca.ActionDate) {
+		return true, nil
+	}
+	actions, err := s.caRepo.ListBySecurity(other.TargetSecurityID.ID)
+	if err != nil {
+		return false, fmt.Errorf("failed to list corporate actions: %w", err)
+	}
+	accounts, err := s.tradingAccounts(other.TargetSecurityID.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range accounts {
+		if gave, err := s.ledger().gaveSharesTo(other, actions, id); err != nil || gave {
+			return gave, err
+		}
+	}
+	return false, nil
 }
 
 // laterActionError is the refusal of a merger or a spin-off dated before the

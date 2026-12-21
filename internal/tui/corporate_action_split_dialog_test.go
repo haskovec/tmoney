@@ -590,6 +590,8 @@ func TestParseSplitRatio_Integration(t *testing.T) {
 		{"invalid format", "abc", true},
 		{"missing denominator", "4:", true},
 		{"missing numerator", ":1", true},
+		{"text after the ratio", "4:1x", true},
+		{"equal sides", "1:1", true},
 	}
 
 	for _, tt := range tests {

@@ -441,19 +441,9 @@ func (t *Transaction) SetStatus(status TransactionStatus) {
 	t.Touch()
 }
 
-// Clear marks the transaction as cleared.
-func (t *Transaction) Clear() {
-	t.SetStatus(TransactionStatusCleared)
-}
-
 // Reconcile marks the transaction as reconciled.
 func (t *Transaction) Reconcile() {
 	t.SetStatus(TransactionStatusReconciled)
-}
-
-// MarkPending marks the transaction as pending.
-func (t *Transaction) MarkPending() {
-	t.SetStatus(TransactionStatusPending)
 }
 
 // IsPending returns true if the transaction is pending.

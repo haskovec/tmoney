@@ -66,7 +66,7 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 			pairs = append(pairs, [2]types.ID{id, securityID})
 		}
 		return b.ledger().keepSentBases(pairs, func() error {
-			if err := b.refuseSplitBeforeAction(actionType, securityID, splitDate, false); err != nil {
+			if err := b.refuseSplitBeforeAction(actionType, securityID, splitDate); err != nil {
 				return err
 			}
 			if err := b.refuseSplitBeforeLotRow(securityID, splitDate); err != nil {
@@ -186,7 +186,8 @@ func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotReposito
 // with the splits that are recorded then: the result that the heal gives. A
 // row after the split date is in the units after it, so a sell there removes
 // the shares at the average after the split (HIGH-16). A split dated before a
-// merger or a spin-off of the security is refused (refuseSplitBeforeAction),
+// merger or a spin-off of the security is refused (refuseSplitBeforeAction,
+// and refuseReversalBeforeAction for its reversal),
 // so the shares held on the date of each such action, and with them whether a
 // replay can rebuild the position, are the same before and after write
 // (replayKept).
@@ -436,6 +437,9 @@ func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error
 		params, err := ParseSplitParams(ca.Parameters)
 		if err != nil {
 			return 0, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
+		}
+		if params.changesNothing() {
+			continue // recorded before Validate refused it
 		}
 		if _, err := s.SplitLot(lotID, *params); err != nil {
 			return 0, err
