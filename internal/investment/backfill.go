@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -605,5 +604,5 @@ func backfillTransferInPrice(t *Transaction) types.Money {
 	if t.Shares.Quantity.IsZero() {
 		return types.ZeroMoney
 	}
-	return t.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(t.Shares.Quantity.Decimal()))
+	return t.TotalAmount.Quo(t.Shares.Quantity.Decimal())
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -196,9 +195,9 @@ func (s *ValuationService) replayRealizedGain(accountID, securityID types.ID, tx
 			}
 			perShareGain := price.Sub(avgCost)
 			total = total.Add(perShareGain.Mul(t.Shares.Quantity.Decimal()))
-			if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
+			if held := pos.removableShares(); held.Cmp(t.Shares.Quantity) < 0 {
 				return types.ZeroMoney, fmt.Errorf("replayRealizedGain Sell %s: have %s shares, sold %s",
-					t.ID, pos.Shares.String(), t.Shares.Quantity.String())
+					t.ID, held.String(), t.Shares.Quantity.String())
 			}
 			if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 				return types.ZeroMoney, fmt.Errorf("replayRealizedGain Sell %s: %w", t.ID, err)
@@ -217,18 +216,18 @@ func (s *ValuationService) replayRealizedGain(accountID, securityID types.ID, tx
 			}
 			perShareGain := price.Sub(avgCost)
 			total = total.Add(perShareGain.Mul(t.Shares.Quantity.Decimal()))
-			if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
+			if held := pos.removableShares(); held.Cmp(t.Shares.Quantity) < 0 {
 				return types.ZeroMoney, fmt.Errorf("replayRealizedGain FeeLiquidation %s: have %s shares, fee %s",
-					t.ID, pos.Shares.String(), t.Shares.Quantity.String())
+					t.ID, held.String(), t.Shares.Quantity.String())
 			}
 			if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 				return types.ZeroMoney, fmt.Errorf("replayRealizedGain FeeLiquidation %s: %w", t.ID, err)
 			}
 		case TransactionTypeTransferShares:
 			if t.TotalAmount.IsNegative() {
-				if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
+				if held := pos.removableShares(); held.Cmp(t.Shares.Quantity) < 0 {
 					return types.ZeroMoney, fmt.Errorf("replayRealizedGain TransferShares %s: have %s shares, sent %s",
-						t.ID, pos.Shares.String(), t.Shares.Quantity.String())
+						t.ID, held.String(), t.Shares.Quantity.String())
 				}
 				if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 					return types.ZeroMoney, fmt.Errorf("replayRealizedGain TransferShares %s: %w", t.ID, err)
@@ -238,7 +237,7 @@ func (s *ValuationService) replayRealizedGain(accountID, securityID types.ID, tx
 				if t.PricePerShare.Valid {
 					price = t.PricePerShare.Money
 				} else if !t.Shares.Quantity.IsZero() {
-					price = t.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(t.Shares.Quantity.Decimal()))
+					price = t.TotalAmount.Quo(t.Shares.Quantity.Decimal())
 				}
 				if err := pos.AddShares(t.Shares.Quantity, price); err != nil {
 					return types.ZeroMoney, fmt.Errorf("replayRealizedGain TransferShares-in %s: %w", t.ID, err)

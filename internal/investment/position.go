@@ -3,7 +3,6 @@ package investment
 import (
 	"fmt"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -15,6 +14,12 @@ type Position struct {
 	SecurityID          types.ID       `json:"security_id"`
 	Shares              types.Quantity `json:"shares"`
 	AverageCostPerShare types.Money    `json:"average_cost_per_share"`
+
+	// dust is what sales of all the shares left, each less than a stored
+	// share, in the units of today. Only a replay has it. The position does
+	// not hold it, but a split could make a stored share of it in a file from
+	// before MED-09, and a row of that file can have sold that share.
+	dust types.Quantity
 }
 
 // NewPosition creates a new Position with zero shares.
@@ -66,24 +71,59 @@ func (p *Position) AddShares(newShares types.Quantity, pricePerShare types.Money
 	totalShares := p.Shares.Add(newShares)
 
 	p.Shares = totalShares
-	p.AverageCostPerShare = totalCost.Mul(alpacadecimal.NewFromInt(1).Div(totalShares.Decimal()))
+	p.AverageCostPerShare = totalCost.Quo(totalShares.Decimal())
 	p.Touch()
 	return nil
 }
 
+// heldShares returns the shares that the position holds at the places that a
+// share column keeps, which is what the stored position holds. A replay keeps
+// the exact count while it runs: 100 shares are 66.6666666666666667 after a
+// 2:3 split, and 66.66666667 in the column. It does not round at the split,
+// because the stored position of a file did not: 100 shares are 333.33333333
+// after 1:3 and 10:1, and a row can have sold them.
+func (p *Position) heldShares() types.Quantity {
+	return roundShares(p.Shares)
+}
+
+// removableShares returns the most shares that a recorded row can have
+// removed: heldShares, or more when the position has dust.
+func (p *Position) removableShares() types.Quantity {
+	return roundShares(p.Shares.Add(p.dust))
+}
+
 // RemoveShares reduces the share count without changing the average cost.
-// shares must be positive and not exceed current holdings.
+// shares must be positive and not exceed current holdings (removableShares).
+//
+// A sale of all the stored shares ends the position. The column rounded the
+// count, so the exact one can then be just below 0, or just above it: after a
+// 1:3 split of 100 shares, 0.0000000033333333 stays. That is dust and not a
+// share, and it must not become one in a later split.
 func (p *Position) RemoveShares(shares types.Quantity) error {
 	if !shares.IsPositive() {
 		return fmt.Errorf("shares to remove must be positive, got %s", shares)
 	}
-	remaining := p.Shares.Sub(shares)
-	if remaining.IsNegative() {
-		return fmt.Errorf("cannot remove %s shares: only %s held", shares, p.Shares)
+	if removable := p.removableShares(); removable.Cmp(shares) < 0 {
+		return fmt.Errorf("cannot remove %s shares: only %s held", shares, removable)
 	}
-	p.Shares = remaining
+	p.Shares = p.Shares.Sub(shares)
+	if !p.heldShares().IsPositive() {
+		p.dust = p.dust.Add(p.Shares)
+		if p.dust.IsNegative() {
+			p.dust = types.ZeroQuantity
+		}
+		p.Shares = types.ZeroQuantity
+	}
 	p.Touch()
 	return nil
+}
+
+// takeShares is RemoveShares for a count that does not stop at a row that
+// removes more shares than are held: the count is then negative.
+func (p *Position) takeShares(shares types.Quantity) {
+	if p.RemoveShares(shares) != nil {
+		p.Shares = p.Shares.Sub(shares)
+	}
 }
 
 // Validate checks all required fields and constraints on the Position.

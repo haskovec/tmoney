@@ -69,9 +69,7 @@ func replayEventsFor(actions []*CorporateAction, securityID types.ID) ([]replayE
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 			}
-			// The ratio that splitEventsFor gives the other replays.
-			ratio := alpacadecimal.NewFromFloat(params.Ratio())
-			apply = func(pos *Position) { applySplitToPosition(pos, ratio) }
+			apply = func(pos *Position) { applySplitToPosition(pos, *params) }
 		case ca.ActionType == ActionTypeSpinOff:
 			params, err := ParseSpinOffParams(ca.Parameters)
 			if err != nil {
@@ -99,7 +97,7 @@ func replayEventsFor(actions []*CorporateAction, securityID types.ID) ([]replayE
 // before migration 046 rounded to 4 places; its replay now gives the parent
 // an average that differs from that by less than half a unit in the 4th place.
 func applySpinOffToPosition(pos *Position, parentAllocPct alpacadecimal.Decimal) {
-	if !pos.Shares.IsPositive() {
+	if !pos.heldShares().IsPositive() {
 		return
 	}
 	avg := pos.AverageCostPerShare.Decimal().Round(types.PerSharePlaces)
@@ -194,7 +192,7 @@ func heldBeforeActions(rows []*Transaction, events []replayEvent) map[types.ID]b
 	due := func(date *types.Date) {
 		for ei < len(events) && (date == nil || events[ei].Date.Time().Before(date.Time())) {
 			if events[ei].isActionEvent() {
-				held[events[ei].action.ID] = pos.Shares.IsPositive()
+				held[events[ei].action.ID] = pos.heldShares().IsPositive()
 			}
 			events[ei].apply(&pos)
 			ei++
@@ -207,7 +205,7 @@ func heldBeforeActions(rows []*Transaction, events []replayEvent) map[types.ID]b
 		}
 		switch {
 		case t.removesShares():
-			pos.Shares = pos.Shares.Sub(t.Shares.Quantity)
+			pos.takeShares(t.Shares.Quantity)
 		case t.addsShares():
 			pos.Shares = pos.Shares.Add(t.Shares.Quantity)
 		}

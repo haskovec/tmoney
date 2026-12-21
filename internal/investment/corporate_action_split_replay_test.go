@@ -462,7 +462,7 @@ func (m *splitModel) step() {
 func (m *splitModel) splitStep(what string, d types.Date, r [2]int) {
 	m.t.Helper()
 	f := m.f
-	splits := append(m.splits(), splitEvent{Date: d, Ratio: alpacadecimal.NewFromInt(int64(r[0])).Div(alpacadecimal.NewFromInt(int64(r[1])))})
+	splits := append(m.splits(), splitEvent{Date: d, Ratio: SplitParams{Numerator: r[0], Denominator: r[1]}})
 	short := ""
 	for _, a := range m.accts[:3] {
 		if s := m.shortRow(a, splits); s != "" {
@@ -498,7 +498,7 @@ func (m *splitModel) splits() []splitEvent {
 		if err != nil {
 			m.t.Fatalf("ParseSplitParams() error = %v", err)
 		}
-		out = append(out, splitEvent{Date: ca.ActionDate, Ratio: alpacadecimal.NewFromInt(int64(p.Numerator)).Div(alpacadecimal.NewFromInt(int64(p.Denominator)))})
+		out = append(out, splitEvent{Date: ca.ActionDate, Ratio: *p})
 	}
 	slices.SortStableFunc(out, func(a, b splitEvent) int { return a.Date.Time().Compare(b.Date.Time()) })
 	return out
@@ -531,7 +531,7 @@ func heldByModel(rows []*Transaction, splits []splitEvent) alpacadecimal.Decimal
 		q := signed(t)
 		for _, s := range splits {
 			if !s.Date.Time().Before(t.Date.Time()) {
-				q = q.Mul(s.Ratio)
+				q = q.Mul(alpacadecimal.NewFromInt(int64(s.Ratio.Numerator))).Div(alpacadecimal.NewFromInt(int64(s.Ratio.Denominator)))
 			}
 		}
 		held = held.Add(q)

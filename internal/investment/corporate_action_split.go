@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/price"
@@ -38,11 +37,9 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 		return nil, fmt.Errorf("invalid split parameters: %s", errs.Error())
 	}
 
-	ratio, inverseRatio := params.multipliers()
-
 	// Create audit record
 	actionType := ActionTypeSplit
-	if params.Ratio() < 1 {
+	if params.Numerator < params.Denominator {
 		actionType = ActionTypeReverseSplit
 	}
 
@@ -75,16 +72,16 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 			// Adjust the lots that were open on the split date. Shares
 			// acquired after the split were already recorded at post-split
 			// quantities, so they must NOT be re-split.
-			if err := b.adjustLots(securityID, splitDate, ratio, inverseRatio); err != nil {
+			if err := b.adjustLots(securityID, splitDate, params); err != nil {
 				return fmt.Errorf("failed to adjust lots: %w", err)
 			}
 
 			// Adjust price history on or before split date
-			if err := b.adjustPrices(securityID, splitDate, inverseRatio); err != nil {
+			if err := b.adjustPrices(securityID, splitDate, params); err != nil {
 				return fmt.Errorf("failed to adjust prices: %w", err)
 			}
 
-			return b.splitPositions(securityID, splitDate, ratio, func() error {
+			return b.splitPositions(securityID, splitDate, params, func() error {
 				if err := b.caRepo.Create(ca); err != nil {
 					return fmt.Errorf("failed to create corporate action record: %w", err)
 				}
@@ -116,11 +113,11 @@ func (s *CorporateActionService) refuseSplitBeforeLotRow(securityID types.ID, sp
 	}
 }
 
-// adjustLots adjusts the lots that were open on the split date by the split
-// multipliers. Shares and original_shares are multiplied by shareMul;
-// cost_per_share by costMul. A lot bought after the split date, or opened by
-// a row dated after it (ListOpenOnBySecurity), is left untouched: it was
-// acquired post-split and is already at split-adjusted quantities.
+// adjustLots adjusts the lots that were open on the split date by the ratio
+// of the split. Shares and original_shares are multiplied by the ratio;
+// cost_per_share is divided by it. A lot bought after the split date, or
+// opened by a row dated after it (ListOpenOnBySecurity), is left untouched: it
+// was acquired post-split and is already at split-adjusted quantities.
 //
 // original_shares and the lot_shares of the lot's junctions are scaled in
 // lock-step with shares, so the lot keeps shares = original_shares − Σ
@@ -128,21 +125,21 @@ func (s *CorporateActionService) refuseSplitBeforeLotRow(securityID types.ID, sp
 // the shares that sell took in post-split units. The junctions' shares and
 // cost_per_share stay in the units of their transactions, so the realized gain
 // of a sell made before the split does not change (CRIT-08). reverseSplit
-// passes the inverse multipliers, so a forward-then-reverse round-trips
+// passes the inverse ratio, so a forward-then-reverse round-trips
 // original_shares exactly. Keeping original_shares aligned also means the
 // buy/reinvest edit guard (shares != original_shares ⇒ "already sold against")
 // no longer mis-fires on a freshly-split lot.
-func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types.Date, shareMul, costMul alpacadecimal.Decimal) error {
+func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types.Date, ratio SplitParams) error {
 	lots, err := s.lotRepo.ListOpenOnBySecurity(securityID, splitDate)
 	if err != nil {
 		return err
 	}
 
 	for _, lot := range lots {
-		if err := checkScaledShares(lot, shareMul); err != nil {
+		if err := checkScaledShares(lot, ratio); err != nil {
 			return err
 		}
-		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, shareMul, costMul); err != nil {
+		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, ratio); err != nil {
 			return err
 		}
 	}
@@ -152,34 +149,40 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 // checkScaledShares refuses a split that would leave an open lot with 0 shares
 // at the 8 places that the column keeps. A FIFO sale and a merger fail on such
 // a lot (LOW-10).
-func checkScaledShares(lot *Lot, shareMul alpacadecimal.Decimal) error {
-	if lot.Shares.Decimal().Mul(shareMul).Round(8).IsPositive() {
+func checkScaledShares(lot *Lot, ratio SplitParams) error {
+	if roundShares(ratio.ScaleShares(lot.Shares)).IsPositive() {
 		return nil
 	}
 	return &UnstorableLotSharesError{Shares: lot.Shares, Date: lot.PurchaseDate}
 }
 
 // scaleLot applies one split to one lot: shares, original_shares and the
-// lot_shares of its junctions are multiplied by shareMul, and cost_per_share
-// by costMul. adjustLots calls it for each open lot, and a reversal calls it
-// for a closed lot that a split skipped, before the lot opens again
+// lot_shares of its junctions are multiplied by the ratio, and cost_per_share
+// is divided by it. adjustLots calls it for each open lot, and a reversal
+// calls it for a closed lot that a split skipped, before the lot opens again
 // (catchUpClosedLot), so both give the same lot.
-func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotRepository, lot *Lot, shareMul, costMul alpacadecimal.Decimal) error {
-	lot.Shares = lot.Shares.Mul(shareMul)
-	lot.OriginalShares = lot.OriginalShares.Mul(shareMul)
-	lot.CostPerShare = lot.CostPerShare.Mul(costMul)
+func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotRepository, lot *Lot, ratio SplitParams) error {
+	scaleLotFields(lot, ratio)
 	if err := lotRepo.Update(lot); err != nil {
 		return fmt.Errorf("failed to update lot %s: %w", lot.ID.String(), err)
 	}
-	if err := transactionLotRepo.ScaleLotShares(lot.ID, shareMul); err != nil {
+	if err := transactionLotRepo.ScaleLotShares(lot.ID, ratio); err != nil {
 		return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
 	}
 	return nil
 }
 
+// scaleLotFields applies the ratio to the lot in memory.
+func scaleLotFields(lot *Lot, ratio SplitParams) {
+	lot.Shares = ratio.ScaleShares(lot.Shares)
+	lot.OriginalShares = ratio.ScaleShares(lot.OriginalShares)
+	lot.CostPerShare = ratio.scalePerShare(lot.CostPerShare)
+}
+
 // splitPositions brings the positions of the accounts that do not track lots
-// in line with a split, or with its reversal (shareMul is then the inverse
-// ratio), around write: the create, or the delete, of the split's audit row.
+// in line with a split, or with its reversal (ratio is then the inverse
+// of the split), around write: the create, or the delete, of the split's audit
+// row.
 // An account that tracks lots has no position: adjustLots did all of its part.
 //
 // A position that a replay can rebuild (replayGate) is replayed after write,
@@ -194,7 +197,7 @@ func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotReposito
 //
 // A position that no replay can rebuild has the shares held on the date
 // scaled before write (scaleUnreplayablePosition).
-func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate types.Date, shareMul alpacadecimal.Decimal, write func() error) error {
+func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate types.Date, ratio SplitParams, write func() error) error {
 	led := s.ledger()
 	accounts, err := s.tradingAccounts(securityID)
 	if err != nil {
@@ -217,7 +220,7 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 			replayed = append(replayed, acct)
 			continue
 		}
-		if err := s.scaleUnreplayablePosition(acct, securityID, splitDate, shareMul); err != nil {
+		if err := s.scaleUnreplayablePosition(acct, securityID, splitDate, ratio); err != nil {
 			return fmt.Errorf("failed to adjust positions: %w", err)
 		}
 	}
@@ -238,14 +241,13 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 // spin-off that changed its shares or cost outside the ledger. It runs before
 // the audit row is created or deleted, so sharesHeldOn gives the shares held
 // on the date in the units of the splits recorded before this one: those
-// shares are multiplied by shareMul. The total cost stays: a split does not
+// shares are multiplied by the ratio. The total cost stays: a split does not
 // change what was paid. That is exact only when no row after the date removed
 // shares, at an average that the split changes, so such a row refuses the
 // split. An account with a row of the security is checked also when a later
 // sale emptied its position: it has no stored position, but the split changes
 // it.
-func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account, securityID types.ID, splitDate types.Date, shareMul alpacadecimal.Decimal) error {
-	one := alpacadecimal.NewFromInt(1)
+func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account, securityID types.ID, splitDate types.Date, ratio SplitParams) error {
 	held, err := sharesHeldOn(s.invRepo, s.caRepo, acct.ID, securityID, splitDate)
 	if err != nil {
 		return err
@@ -267,12 +269,12 @@ func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account
 		return nil
 	}
 	cost := pos.CostBasis()
-	pos.Shares = pos.Shares.Add(held.Mul(shareMul.Sub(one)))
+	pos.Shares = pos.Shares.Sub(held).Add(ratio.ScaleShares(held))
 	if !pos.Shares.IsPositive() {
 		return fmt.Errorf("the split leaves account %q with %s shares: its position does not hold the %s shares that its ledger held on %s",
 			acct.Name, pos.Shares, held, splitDate)
 	}
-	pos.AverageCostPerShare = cost.Mul(one.Div(pos.Shares.Decimal()))
+	pos.AverageCostPerShare = cost.Quo(pos.Shares.Decimal())
 	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
 		return fmt.Errorf("failed to update position for account %q: %w", acct.Name, err)
 	}
@@ -311,14 +313,14 @@ func (s *CorporateActionService) tradingAccounts(securityID types.ID) ([]types.I
 // (types.PerSharePlaces) is
 // deleted: the table refuses it, which refused the whole split, and a trade
 // written after the split stores no such price either (autoCreatePrice).
-func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate types.Date, inverseRatio alpacadecimal.Decimal) error {
+func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate types.Date, ratio SplitParams) error {
 	prices, err := s.priceRepo.GetPriceHistory(securityID, nil, &splitDate)
 	if err != nil {
 		return err
 	}
 
 	for _, p := range prices {
-		adjustedPrice := p.Price.Mul(inverseRatio)
+		adjustedPrice := ratio.scalePerShare(p.Price)
 		if !adjustedPrice.IsPositivePerShare() {
 			if err := s.priceRepo.Delete(p.ID); err != nil {
 				return fmt.Errorf("failed to delete the price for date %s: %w", p.Date.String(), err)
@@ -369,13 +371,10 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 		return nil, fmt.Errorf("cannot split lot %s: security has no recorded split; a per-lot split is only durable alongside one — record it with `investment split` first, or enter the lot already split-adjusted", lotID)
 	}
 
-	ratio, inverseRatio := params.multipliers()
-	if err := checkScaledShares(lot, ratio); err != nil {
+	if err := checkScaledShares(lot, params); err != nil {
 		return nil, err
 	}
-	lot.Shares = lot.Shares.Mul(ratio)
-	lot.OriginalShares = lot.OriginalShares.Mul(ratio)
-	lot.CostPerShare = lot.CostPerShare.Mul(inverseRatio)
+	scaleLotFields(lot, params)
 
 	if err := s.lotRepo.Update(lot); err != nil {
 		return nil, fmt.Errorf("failed to update lot %s: %w", lotID, err)

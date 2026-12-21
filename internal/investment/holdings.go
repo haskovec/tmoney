@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
@@ -105,8 +104,7 @@ func (s *ValuationService) getHoldingsFromView(acct *account.Account, asOf types
 		costBasis := vh.TotalCostBasis
 
 		// Compute average cost per share
-		reciprocal := alpacadecimal.NewFromInt(1).Div(vh.TotalShares.Decimal())
-		avgCost := costBasis.Mul(reciprocal)
+		avgCost := costBasis.Quo(vh.TotalShares.Decimal())
 
 		var marketValue types.Money
 		if quote.ok {
@@ -227,8 +225,7 @@ func (s *ValuationService) getHoldingsFromLots(acct *account.Account, asOf types
 		}
 
 		// Compute average cost
-		reciprocal := alpacadecimal.NewFromInt(1).Div(totalShares.Decimal())
-		avgCost := totalCostBasis.Mul(reciprocal)
+		avgCost := totalCostBasis.Quo(totalShares.Decimal())
 
 		quote, err := s.latestPrice(secID, asOf)
 		if err != nil {
