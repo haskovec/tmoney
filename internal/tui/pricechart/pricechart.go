@@ -19,6 +19,7 @@ import (
 	"github.com/NimbleMarkets/ntcharts/v2/linechart/timeserieslinechart"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
+	"github.com/haskovec/tmoney/internal/types"
 )
 
 // MinContentWidth is the minimum content-area width (after
@@ -237,8 +238,10 @@ func padOrTruncateToDisplayWidth(s string, w int) string {
 // formatter places labels at whichever rows the integer-rounding
 // boundary first appears, which can clump them unevenly when the raw
 // data range straddles a half-integer (e.g. 81.49 → 83.40 puts "81" and
-// "82" on adjacent rows). Identical values get padded by ±0.5% with
-// step 1; all-zero or empty input returns a fixed ±0.5 fallback.
+// "82" on adjacent rows). Identical values get padded by ±0.5%, and the
+// padded range is snapped as distinct values are: a fixed step of 1 put no
+// label inside the range of a flat series below $1, so a flat $0.00015
+// showed only "0". All-zero or empty input returns a fixed ±0.5 fallback.
 func clampYRange(values []float64) (float64, float64, float64) {
 	if len(values) == 0 {
 		return -0.5, 0.5, 1
@@ -259,11 +262,8 @@ func clampYRange(values []float64) (float64, float64, float64) {
 		if v == 0 {
 			return -0.5, 0.5, 1
 		}
-		pad := 0.005 * v
-		if pad < 0 {
-			pad = -pad
-		}
-		return v - pad, v + pad, 1
+		pad := math.Abs(0.005 * v)
+		min, max = v-pad, v+pad
 	}
 
 	step := niceStep(max-min, 4)
@@ -301,11 +301,16 @@ func niceStep(rangeSize float64, targetTicks int) float64 {
 // decimal precision to express step exactly. ntcharts dedupes
 // consecutive identical labels, so this produces evenly-spaced labels
 // at clean step boundaries (e.g. 81.50, 82.00, 82.50) instead of the
-// uneven default placement.
+// uneven default placement. It shows at most types.PerSharePlaces
+// decimals, the places that a price keeps: a cap of 6 showed each label
+// of a series that changes in the 7th or 8th place as 0.000000.
 func niceYLabelFormatter(step float64) linechart.LabelFormatter {
 	decimals := 0
-	for s := step; s > 0 && s < 1 && decimals < 6; s *= 10 {
-		decimals++
+	if step > 0 && step < 1 {
+		// Ceil(-log10(step)) is the decimals of a 1/2/5 × 10^-n step. The
+		// small offset keeps a step such as 1e-7, which float64 holds a
+		// little below 1e-7, at 7 decimals.
+		decimals = min(int(math.Ceil(-math.Log10(step)-1e-9)), types.PerSharePlaces)
 	}
 	format := fmt.Sprintf("%%.%df", decimals)
 	return func(_ int, v float64) string {

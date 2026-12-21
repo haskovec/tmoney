@@ -194,14 +194,44 @@ func TestClampYRangeSnapsToStepBoundaries(t *testing.T) {
 func TestClampYRangeAllEqual(t *testing.T) {
 	v := 200.0
 	min, max, step := clampYRange([]float64{v, v, v})
-	// Spec: ±0.5% of value, step 1 fallback.
-	wantMin := v - 0.005*v
-	wantMax := v + 0.005*v
-	if min != wantMin || max != wantMax || step != 1 {
-		t.Errorf("clampYRange all-equal = (%v, %v, %v), want (%v, %v, 1)", min, max, step, wantMin, wantMax)
+	// ±0.5% of the value (199 to 201), snapped to the nice step of that
+	// range (niceStep(2, 4) = 0.5).
+	if min != 199 || max != 201 || step != 0.5 {
+		t.Errorf("clampYRange all-equal = (%v, %v, %v), want (199, 201, 0.5)", min, max, step)
 	}
-	if max <= min {
-		t.Errorf("clampYRange all-equal must produce non-zero spread; got min=%v max=%v", min, max)
+}
+
+// wantFlatRange checks clampYRange for a flat series at v: the range holds
+// v ± 0.5%, its ends are multiples of the step, and the step is the nice
+// step of the padded range, not 1.
+func wantFlatRange(t *testing.T, v float64) (float64, float64, float64) {
+	t.Helper()
+	min, max, step := clampYRange([]float64{v, v})
+	pad := 0.005 * v
+	if want := niceStep(2*pad, 4); step != want {
+		t.Errorf("clampYRange(flat %v) step = %v, want %v", v, step, want)
+	}
+	if min > v-pad || max < v+pad {
+		t.Errorf("clampYRange(flat %v) = (%v, %v), want a range that holds %v to %v", v, min, max, v-pad, v+pad)
+	}
+	for _, end := range []float64{min, max} {
+		if q := end / step; math.Abs(q-math.Round(q)) > 1e-6 {
+			t.Errorf("clampYRange(flat %v) end %v is not a multiple of the step %v", v, end, step)
+		}
+	}
+	return min, max, step
+}
+
+// A flat series below $1 gets labels inside its range. With step 1 a flat
+// $0.00015 showed only "0" (MED-20 review).
+func TestClampYRange_FlatSubCentSeries(t *testing.T) {
+	min, max, step := wantFlatRange(t, 0.00015)
+	f := niceYLabelFormatter(step)
+	if got := f(0, 0.00015); got != "0.0001500" {
+		t.Errorf("label of 0.00015 = %q, want 0.0001500", got)
+	}
+	if lo, hi := f(0, min+step/2), f(0, max-step/2); lo == hi || lo == "0" {
+		t.Errorf("labels of the range = %q to %q, want distinct labels that are not 0", lo, hi)
 	}
 }
 
@@ -213,12 +243,7 @@ func TestClampYRangeAllZero(t *testing.T) {
 }
 
 func TestClampYRangeSingle(t *testing.T) {
-	min, max, step := clampYRange([]float64{50})
-	wantMin := 50 - 0.005*50
-	wantMax := 50 + 0.005*50
-	if min != wantMin || max != wantMax || step != 1 {
-		t.Errorf("clampYRange single = (%v, %v, %v), want (%v, %v, 1)", min, max, step, wantMin, wantMax)
-	}
+	wantFlatRange(t, 50)
 }
 
 func TestClampYRangeEmpty(t *testing.T) {
@@ -249,6 +274,25 @@ func TestNiceStep(t *testing.T) {
 		if got := niceStep(tc.rangeSize, tc.ticks); got != tc.want {
 			t.Errorf("niceStep(%v, %d) = %v, want %v", tc.rangeSize, tc.ticks, got, tc.want)
 		}
+	}
+}
+
+// A series that changes in the 7th or 8th place gets labels with each of
+// those places. The cap of 6 decimals showed each label as 0.000000 (MED-20
+// review).
+func TestNiceYLabelFormatter_EighthPlace(t *testing.T) {
+	f := niceYLabelFormatter(2e-8)
+	for v, want := range map[float64]string{1.5e-7: "0.00000014", 2.5e-7: "0.00000024", 1.7e-7: "0.00000016"} {
+		if got := f(0, v); got != want {
+			t.Errorf("formatter(step=2e-8, %v) = %q, want %q", v, got, want)
+		}
+	}
+	if got := niceYLabelFormatter(1e-7)(0, 3.5e-7); got != "0.0000003" {
+		t.Errorf("formatter(step=1e-7, 3.5e-7) = %q, want 0.0000003 (7 decimals)", got)
+	}
+	// The decimals stop at types.PerSharePlaces, the places a price keeps.
+	if got := niceYLabelFormatter(1e-10)(0, 1e-9); len(got)-strings.IndexByte(got, '.')-1 != types.PerSharePlaces {
+		t.Errorf("formatter(step=1e-10) = %q, want %d decimals", got, types.PerSharePlaces)
 	}
 }
 
@@ -396,6 +440,26 @@ func TestPanel_FlatLineDoesNotPanic(t *testing.T) {
 	out := Panel(50, 12, sec, prices)
 	if out == "" {
 		t.Errorf("flat-line input should still produce a non-empty panel render")
+	}
+}
+
+// The chart of a flat sub-cent series and of a series that changes in the 8th
+// place shows labels with those places (MED-20 review). A flat $150 series
+// shows labels each $0.50 from 149.0 to 151.0.
+func TestPanel_SubCentSeriesShowsItsPlaces(t *testing.T) {
+	sec := newAAPL()
+	for name, c := range map[string]struct{ from, to, want string }{
+		"flat sub-cent": {"0.00015", "0.00015", "0.0001500"},
+		"8th place":     {"0.00000015", "0.00000025", "0.00000020"},
+		"flat normal":   {"150", "150", "150.5"},
+	} {
+		out := Panel(60, 14, sec, []*price.Price{
+			mkPrice(t, sec.ID, "2026-04-01", c.from),
+			mkPrice(t, sec.ID, "2026-04-08", c.to),
+		})
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%s: panel does not contain the label %q:\n%s", name, c.want, out)
+		}
 	}
 }
 
