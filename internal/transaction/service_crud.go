@@ -16,22 +16,28 @@ import (
 // Create validates and creates a new transaction.
 // If the transaction has a payee with a default category and no category is set,
 // the default category will be auto-populated.
+//
+// Like every write of the service, it reads what it checks in the database
+// transaction that writes, so an account closed between the check and the
+// write is refused.
 func (s *Service) Create(transaction *Transaction) error {
-	if err := s.validateTransaction(transaction); err != nil {
-		return err
-	}
-	if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
-		return err
-	}
-
-	// Auto-populate category from payee's default if not set
-	if !transaction.HasCategory() && transaction.HasPayee() {
-		if err := s.applyPayeeDefaultCategory(transaction); err != nil {
+	return s.runInTx(func(b *Service) error {
+		if err := b.validateTransaction(transaction); err != nil {
 			return err
 		}
-	}
+		if err := b.ensureAccountOpen(transaction.AccountID); err != nil {
+			return err
+		}
 
-	return s.txnRepo.Create(transaction)
+		// Auto-populate category from payee's default if not set
+		if !transaction.HasCategory() && transaction.HasPayee() {
+			if err := b.applyPayeeDefaultCategory(transaction); err != nil {
+				return err
+			}
+		}
+
+		return b.txnRepo.Create(transaction)
+	})
 }
 
 // GetByID retrieves a transaction by its ID.
@@ -256,7 +262,16 @@ func sameNullableID(a, b types.NullableID) bool {
 // of a whole transfer is refused with IsTransferError (transfer.Service.Delete
 // removes both legs), and the counterpart of a split's transfer line with
 // SplitLineCounterpartError.
+//
+// It reads the row and checks it in the database transaction that deletes it.
 func (s *Service) Delete(id types.ID) error {
+	return s.runInTx(func(b *Service) error {
+		return b.deleteTx(id)
+	})
+}
+
+// deleteTx is Delete on a bound service.
+func (s *Service) deleteTx(id types.ID) error {
 	txn, err := s.txnRepo.GetByID(id)
 	if err != nil {
 		return err
@@ -295,19 +310,17 @@ func (s *Service) Delete(id types.ID) error {
 
 	// Cascade to paired counter-transactions of any transfer-typed split-
 	// lines before removing the parent, then drop the splits and the parent —
-	// all in one transaction so a mid-cascade failure leaves the whole
-	// transaction (parent, splits, counterparts) intact. The parent itself is
-	// not marked as a transfer (only the split-item carries the linkage), so
-	// the legacy transfer branch above does not run.
-	return s.runInTx(func(b *Service) error {
-		if err := b.deleteTransferLinePairs(id); err != nil {
-			return err
-		}
-		if _, err := b.splitRepo.DeleteByTransaction(id); err != nil {
-			return fmt.Errorf("failed to delete splits: %w", err)
-		}
-		return b.txnRepo.Delete(id)
-	})
+	// all in the transaction of Delete so a mid-cascade failure leaves the
+	// whole transaction (parent, splits, counterparts) intact. The parent
+	// itself is not marked as a transfer (only the split-item carries the
+	// linkage), so the legacy transfer branch above does not run.
+	if err := s.deleteTransferLinePairs(id); err != nil {
+		return err
+	}
+	if _, err := s.splitRepo.DeleteByTransaction(id); err != nil {
+		return fmt.Errorf("failed to delete splits: %w", err)
+	}
+	return s.txnRepo.Delete(id)
 }
 
 // ListByAccount returns all transactions for an account.
