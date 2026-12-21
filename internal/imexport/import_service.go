@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -41,6 +42,10 @@ type ImportRow struct {
 	UnknownCategory bool
 	// Failed is true when Execute could not write the row (Errors names it).
 	Failed bool
+	// categoryErr refuses the row in Execute: its category is the path of
+	// more than one category (AmbiguousCategoryError). A split line with
+	// such a category refuses its row the same way.
+	categoryErr error
 }
 
 // UnknownCategory is a category name that rows of an import give but that is
@@ -556,9 +561,17 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 		}
 	}
 
-	// Resolve explicit category from import record
-	if row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
+	// Resolve explicit category from import record. Only a row that Execute
+	// creates (a new or a review row) is written with its category, so a
+	// skipped or matched row does not need it.
+	creates := row.Action == ImportActionNew || row.Action == ImportActionReview
+	if creates && row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
 		catID, err := s.categoryResolver.ResolveCategoryByName(row.Record.Category)
+		if _, ambiguous := errors.AsType[*AmbiguousCategoryError](err); ambiguous {
+			// The row alone is refused, in Execute, as a split row is.
+			row.categoryErr = err
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("row %d: failed to find category %q: %w", row.Record.SourceLine, row.Record.Category, err)
 		}
@@ -573,6 +586,9 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 
 // buildTransaction creates a transaction.Transaction from an import row.
 func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*transaction.Transaction, []*transaction.Split, error) {
+	if row.categoryErr != nil {
+		return nil, nil, fmt.Errorf("failed to find category %q: %w", row.Record.Category, row.categoryErr)
+	}
 	txn := transaction.NewTransaction(accountID, row.Record.Date, row.Record.Amount)
 
 	// Set payee

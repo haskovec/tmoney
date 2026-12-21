@@ -22,20 +22,33 @@ import (
 // no category gives the nil ID and no error; a name that two categories have
 // as their path (a top-level "Travel:Air" and the subcategory Air of Travel)
 // is an AmbiguousCategoryError; any other failed read is an error.
+//
+// The resolver reads the categories once, at its first call that reads them
+// with no error, and keeps them: build one for each preview or each Execute,
+// as the CLI and the TUI do. An import creates no category, so the list does
+// not go stale during a run. A failed read is not kept, so the next call
+// reads again.
 func NewServiceCategoryResolver(svc *category.Service) CategoryResolver {
 	return &serviceCategoryResolver{svc: svc}
 }
 
 type serviceCategoryResolver struct {
 	svc *category.Service
+	all []*category.Category // nil until the first read with no error
 }
 
 func (r *serviceCategoryResolver) ResolveCategoryByName(name string) (types.ID, error) {
-	all, err := r.svc.List()
-	if err != nil {
-		return types.ID{}, err
+	if r.all == nil {
+		all, err := r.svc.List()
+		if err != nil {
+			return types.ID{}, err
+		}
+		r.all = all
+		if r.all == nil {
+			r.all = []*category.Category{}
+		}
 	}
-	switch matches := category.MatchPath(all, name); len(matches) {
+	switch matches := category.MatchPath(r.all, name); len(matches) {
 	case 0:
 		return types.ID{}, nil
 	case 1:
@@ -45,9 +58,10 @@ func (r *serviceCategoryResolver) ResolveCategoryByName(name string) (types.ID, 
 	}
 }
 
-// AmbiguousCategoryError refuses an import name that is the path of more
-// than one category. Only a name that holds a ':' can do this, so the user
-// renames one of the categories.
+// AmbiguousCategoryError refuses an import row whose name is the path of
+// more than one category: Execute does not write the row, and Errors names
+// it. Only a name that holds a ':' can do this (a name from before the rule
+// that refuses one), so the user renames one of the categories.
 type AmbiguousCategoryError struct {
 	Category string
 	Count    int
