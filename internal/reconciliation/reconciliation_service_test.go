@@ -516,16 +516,16 @@ func TestService_GetReconciliationStatus(t *testing.T) {
 }
 
 // =============================================================================
-// RestoreTransactionStatuses Tests
+// restoreTransactionStatuses Tests
 // =============================================================================
 
 func TestService_RestoreTransactionStatuses(t *testing.T) {
 	t.Run("handles empty status map", func(t *testing.T) {
 		svc, _, _ := createTestReconciliationService(t)
 
-		err := svc.RestoreTransactionStatuses(map[types.ID]transaction.Status{})
+		err := svc.restoreTransactionStatuses(map[types.ID]transaction.Status{})
 		if err != nil {
-			t.Fatalf("RestoreTransactionStatuses() with empty map error = %v", err)
+			t.Fatalf("restoreTransactionStatuses() with empty map error = %v", err)
 		}
 	})
 }

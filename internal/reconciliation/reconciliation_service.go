@@ -411,6 +411,13 @@ func (s *Service) FinishReconciliationUndoable(accountID types.ID, transactionID
 		if err := b.reconRepo.UpdateStatus(session.ID, SessionStatusCompleted, completedAt); err != nil {
 			return fmt.Errorf("failed to complete reconciliation session: %w", err)
 		}
+		// A file that the reopen of a finish left with two sessions in progress
+		// (before MED-12) still holds an older one. Remove it, as a start and a
+		// cancel do, so that no session stays in progress after the finish and
+		// the undo of the finish can reopen this session.
+		if _, err := b.reconRepo.DeleteInProgressByAccountID(accountID); err != nil {
+			return fmt.Errorf("failed to remove an older reconciliation session in progress: %w", err)
+		}
 
 		done = &Finished{SessionID: session.ID, PreviousStatuses: prev}
 		return nil
@@ -534,11 +541,11 @@ func (s *Service) ReopenSession(sessionID types.ID) error {
 	})
 }
 
-// RestoreTransactionStatuses restores transactions to their previous statuses.
-// Used by the undo system to reverse transaction status changes from reconciliation.
-// Only reconciled transactions can be restored. The whole restore commits in
-// one transaction (joining the caller's when bound, as in UndoFinish).
-func (s *Service) RestoreTransactionStatuses(statuses map[types.ID]transaction.Status) error {
+// restoreTransactionStatuses restores transactions to their previous statuses,
+// for UndoFinish, which runs it after the reopen and its checks. Only
+// reconciled transactions can be restored. The whole restore commits in one
+// transaction (it joins the transaction of UndoFinish).
+func (s *Service) restoreTransactionStatuses(statuses map[types.ID]transaction.Status) error {
 	return s.runInTx(func(b *Service) error {
 		for txnID, prevStatus := range statuses {
 			txn, err := b.txnRepo.GetByID(txnID)
@@ -571,6 +578,6 @@ func (s *Service) UndoFinish(sessionID types.ID, statuses map[types.ID]transacti
 		if err := b.ReopenSession(sessionID); err != nil {
 			return err
 		}
-		return b.RestoreTransactionStatuses(statuses)
+		return b.restoreTransactionStatuses(statuses)
 	})
 }

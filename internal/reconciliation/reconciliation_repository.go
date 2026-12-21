@@ -113,7 +113,7 @@ func (r *Repository) GetByID(id types.ID) (*Session, error) {
 // An account has at most one session in progress. But before MED-12 the undo
 // of a finish could reopen a session while another one was in progress, so a
 // file can hold two. The newest is then the active session, so each read
-// gives the same one; a start or a cancel removes them all.
+// gives the same one; a start, a finish or a cancel removes them all.
 func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) {
 	query := `
 		SELECT id, account_id, statement_date, statement_balance,

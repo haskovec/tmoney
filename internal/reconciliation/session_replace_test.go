@@ -322,6 +322,43 @@ func TestStartAndCancel_ClearEverySessionInProgress(t *testing.T) {
 	}
 }
 
+// TestFinishReconciliation_ClearsAnOlderSessionInProgress finishes the active
+// session of a file with two sessions in progress, which a reopen made before
+// MED-12. The finish completes the newest and removes the older one, so no
+// session stays in progress, and the undo of the finish reopens the newest.
+// Before the fix the older session stayed in progress, and it blocked that
+// undo (SessionInProgressError).
+func TestFinishReconciliation_ClearsAnOlderSessionInProgress(t *testing.T) {
+	svc, txnSvc, accountRepo := createTestReconciliationService(t)
+	acct := createTestCheckingAccount(t, accountRepo, "Legacy Checking", "1000.00")
+	row := addClearedRow(t, txnSvc, acct.ID, types.NewDate(2024, 1, 10), "-100.00")
+
+	base := time.Date(2024, 2, 1, 12, 0, 0, 0, time.UTC)
+	addInProgressSession(t, svc, acct.ID, base)
+	newest := addInProgressSession(t, svc, acct.ID, base.Add(time.Hour))
+
+	done, err := svc.FinishReconciliationUndoable(acct.ID, []types.ID{row}, false)
+	if err != nil {
+		t.Fatalf("FinishReconciliationUndoable: %v", err)
+	}
+	if done.SessionID != newest.ID {
+		t.Fatalf("finished session %s, want the newest session %s", done.SessionID, newest.ID)
+	}
+	if got := inProgressOnFile(t, svc, acct.ID); len(got) != 0 {
+		t.Fatalf("sessions in progress after the finish = %v, want none", got)
+	}
+
+	if err := svc.UndoFinish(done.SessionID, done.PreviousStatuses); err != nil {
+		t.Fatalf("UndoFinish: %v", err)
+	}
+	if got := inProgressOnFile(t, svc, acct.ID); !slices.Equal(got, []types.ID{newest.ID}) {
+		t.Fatalf("sessions in progress after the undo = %v, want only %s", got, newest.ID)
+	}
+	if got := statusOf(t, svc, row); got != transaction.StatusCleared {
+		t.Fatalf("row status = %s after the undo, want cleared", got)
+	}
+}
+
 // lifecycleFinish is a finish that the model can undo: the session that it
 // completed and the status that each row had before it.
 type lifecycleFinish struct {
