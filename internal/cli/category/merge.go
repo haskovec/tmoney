@@ -56,13 +56,11 @@ func runCategoryMerge(opts *categoryMergeOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	resolver := categoryResolver{svc: svc.Category}
-
-	source, err := resolver.resolve(opts.from)
+	source, err := cmdutil.ResolveCategory(svc.Category, opts.from)
 	if err != nil {
 		return fmt.Errorf("--from: %w", err)
 	}
-	target, err := resolver.resolve(opts.to)
+	target, err := cmdutil.ResolveCategory(svc.Category, opts.to)
 	if err != nil {
 		return fmt.Errorf("--to: %w", err)
 	}

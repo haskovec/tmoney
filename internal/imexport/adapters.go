@@ -1,13 +1,11 @@
 package imexport
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
-	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
@@ -18,9 +16,12 @@ import (
 // place.
 
 // NewServiceCategoryResolver returns a CategoryResolver backed by a
-// category.Service. Hierarchical names like "Food:Groceries" resolve via
-// parent lookup followed by child lookup. A name that names no category gives
-// the nil ID and no error; any other failed read is an error.
+// category.Service. A name is the full path of a category, as an export
+// writes it and as the CLI takes it (category.MatchPath): "Food" for a
+// top-level category, "Food:Groceries" for a subcategory. A name that names
+// no category gives the nil ID and no error; a name that two categories have
+// as their path (a top-level "Travel:Air" and the subcategory Air of Travel)
+// is an AmbiguousCategoryError; any other failed read is an error.
 func NewServiceCategoryResolver(svc *category.Service) CategoryResolver {
 	return &serviceCategoryResolver{svc: svc}
 }
@@ -30,36 +31,31 @@ type serviceCategoryResolver struct {
 }
 
 func (r *serviceCategoryResolver) ResolveCategoryByName(name string) (types.ID, error) {
-	parts := strings.SplitN(name, ":", 2)
-
-	if len(parts) == 1 {
-		cat, err := r.svc.GetByName(name, nil)
-		if err != nil {
-			return categoryLookupError(err)
-		}
-		return cat.ID, nil
-	}
-
-	parent, err := r.svc.GetByName(parts[0], nil)
+	all, err := r.svc.List()
 	if err != nil {
-		return categoryLookupError(err)
+		return types.ID{}, err
 	}
-
-	child, err := r.svc.GetByName(parts[1], &parent.ID)
-	if err != nil {
-		return categoryLookupError(err)
+	switch matches := category.MatchPath(all, name); len(matches) {
+	case 0:
+		return types.ID{}, nil
+	case 1:
+		return matches[0].ID, nil
+	default:
+		return types.ID{}, &AmbiguousCategoryError{Category: strings.TrimSpace(name), Count: len(matches)}
 	}
-
-	return child.ID, nil
 }
 
-// categoryLookupError gives the nil ID and no error for a category that is not
-// on file, and the error for any other failed read.
-func categoryLookupError(err error) (types.ID, error) {
-	if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
-		return types.ID{}, nil
-	}
-	return types.ID{}, err
+// AmbiguousCategoryError refuses an import name that is the path of more
+// than one category. Only a name that holds a ':' can do this, so the user
+// renames one of the categories.
+type AmbiguousCategoryError struct {
+	Category string
+	Count    int
+}
+
+// Error implements the error interface.
+func (e *AmbiguousCategoryError) Error() string {
+	return fmt.Sprintf("%d categories have the path %q; rename one of them, then import the row again", e.Count, e.Category)
 }
 
 // NewServicePayeeFinder returns a PayeeFinder backed by a payee.Service. It

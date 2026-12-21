@@ -63,8 +63,6 @@ func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	resolver := categoryResolver{svc: svc.Category}
-
 	var ref string
 	if opts.id != "" {
 		id, err := types.ParseID(opts.id)
@@ -76,7 +74,7 @@ func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
 		ref = opts.name
 	}
 
-	cat, err := resolver.resolve(ref)
+	cat, err := cmdutil.ResolveCategory(svc.Category, ref)
 	if err != nil {
 		return err
 	}

@@ -863,9 +863,16 @@ tmoney category delete Food:Snacks
 tmoney category merge --from Dining --to "Dining Out"
 ```
 
-Categories form a two-level tree; a reference may be a UUID, an exact name, or a
-`Parent:Child` path (an ambiguous bare name is rejected — disambiguate with
-`Parent:Child` or `--id`). System categories (`Transfer`, `Value Adjustment`)
+Categories form a two-level tree. A category reference is the same in every
+command that takes one (the `category` commands, `--category` and the
+`--split` lines of `transaction add`, `--category` of `transaction edit`,
+`scheduled add`/`edit` and `transfer add`/`edit`): a UUID, a `Parent:Child`
+path (spaces around the `:` are ignored), the name of a top-level category,
+or the name of one subcategory. A top-level name wins over a subcategory
+name, so `Groceries` names a top-level Groceries, not `Food:Groceries`. A
+name that more than one category has (for example `Groceries` under `Food`
+and under `Shopping`) is refused, and the error names each path — give the
+`Parent:Child` path or the UUID (`category list --show-ids`). System categories (`Transfer`, `Value Adjustment`)
 are shown in `category list` but cannot be renamed, deleted, or merged.
 `category delete` refuses a category that has subcategories or is still
 referenced by transactions, split lines, or scheduled transactions; when
@@ -1956,7 +1963,7 @@ tmoney -f personal.tdb import register.csv --account "BoA Checking" \
 
 The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee.
 
-`--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line is refused too, as the import does not write a transfer line: enter that row by hand. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary with the header IMPORT INCOMPLETE and then exits with an error. The command takes an auto-backup only when it created or updated a row.
+`--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A row names its category by the full path, as an export writes it and as the CLI takes it (`Food:Groceries`, or `Food` for a top-level category; spaces around the `:` are ignored); a bare subcategory name is not a path. A row whose category is not on file is imported with no category, and a path that two categories have (a top-level `Travel:Air` and the subcategory `Air` of `Travel`) refuses the row: rename one of them. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line is refused too, as the import does not write a transfer line: enter that row by hand. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary with the header IMPORT INCOMPLETE and then exits with an error. The command takes an auto-backup only when it created or updated a row.
 
 Supported formats: CSV, QIF (Quicken), and OFX/QFX (bank downloads). The same flow is also available in the TUI via File → Import Transactions… — when the file contains multiple source accounts, the TUI inserts a picker step between the options and confirm dialogs.
 

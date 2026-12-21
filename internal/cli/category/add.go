@@ -61,13 +61,11 @@ func runCategoryAdd(opts *categoryAddOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	resolver := categoryResolver{svc: svc.Category}
-
 	var cat *categorydom.Category
 	var parent *categorydom.Category
 
 	if opts.parent != "" {
-		parent, err = resolver.resolve(opts.parent)
+		parent, err = cmdutil.ResolveCategory(svc.Category, opts.parent)
 		if err != nil {
 			return err
 		}

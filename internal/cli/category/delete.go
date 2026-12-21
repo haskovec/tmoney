@@ -58,8 +58,7 @@ func runCategoryDelete(opts *categoryDeleteOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	resolver := categoryResolver{svc: svc.Category}
-	cat, err := resolver.resolve(opts.ref)
+	cat, err := cmdutil.ResolveCategory(svc.Category, opts.ref)
 	if err != nil {
 		return err
 	}
