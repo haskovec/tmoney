@@ -318,7 +318,7 @@ func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate typ
 
 	for _, p := range prices {
 		adjustedPrice := p.Price.Mul(inverseRatio)
-		if !storablePrice(adjustedPrice) {
+		if !adjustedPrice.IsPositivePerShare() {
 			if err := s.priceRepo.Delete(p.ID); err != nil {
 				return fmt.Errorf("failed to delete the price for date %s: %w", p.Date.String(), err)
 			}

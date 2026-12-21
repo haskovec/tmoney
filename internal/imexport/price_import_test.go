@@ -241,3 +241,20 @@ func TestParsePriceCSV(t *testing.T) {
 		}
 	})
 }
+
+// A row whose price becomes 0 at the 8 places that a price keeps is a parse
+// error of its line, as a price of 0 is, and not a database error of the
+// whole import (MED-20 review).
+func TestParsePriceCSV_PriceThatRoundsToZero(t *testing.T) {
+	input := "Date,Ticker,Price\n2024-03-15,PNNY,0.000000004\n2024-03-15,DUST,0.000000005\n"
+	result, err := ParsePriceCSV(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("ParsePriceCSV() error = %v", err)
+	}
+	if len(result.Errors) != 1 || result.Errors[0].Line != 2 || !strings.Contains(result.Errors[0].Message, "at least 0.000000005") {
+		t.Errorf("Errors = %v, want one error on line 2 that names 0.000000005", result.Errors)
+	}
+	if len(result.Records) != 1 || result.Records[0].Ticker != "DUST" {
+		t.Errorf("Records = %v, want the DUST row only", result.Records)
+	}
+}

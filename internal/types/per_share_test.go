@@ -75,3 +75,24 @@ func TestMoney_FormatPerShare_Property(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// IsPositivePerShare is true exactly when the amount is at least
+// 0.000000005, the smallest amount that 8 places keep above 0 (it rounds half
+// away from zero, as DuckDB does).
+func TestMoney_IsPositivePerShare_Property(t *testing.T) {
+	edge := alpacadecimal.New(5, -(PerSharePlaces + 1))
+	prop := func(units int64, scale uint8) bool {
+		m := NewMoneyFromDecimal(alpacadecimal.New(units%1_000_000, -int32(scale%14)))
+		if want := m.Decimal().GreaterThanOrEqual(edge); m.IsPositivePerShare() != want {
+			t.Logf("IsPositivePerShare(%s) = %v, want %v", m, !want, want)
+			return false
+		}
+		return true
+	}
+	if err := quick.Check(prop, &quick.Config{MaxCount: 5000, Rand: rand.New(rand.NewSource(46))}); err != nil {
+		t.Error(err)
+	}
+	if !strings.Contains(PerShareRoundsToZeroMessage(), "at least 0.000000005") {
+		t.Errorf("PerShareRoundsToZeroMessage() = %q, want it to name 0.000000005", PerShareRoundsToZeroMessage())
+	}
+}

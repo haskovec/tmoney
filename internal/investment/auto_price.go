@@ -30,7 +30,7 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 	if err != nil {
 		return err
 	}
-	if !storablePrice(stored) {
+	if !stored.IsPositivePerShare() {
 		return nil
 	}
 
@@ -116,7 +116,7 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 		if !t.Date.Equal(date) || !t.Type.CreatesAutoPrice() || !t.PricePerShare.Valid {
 			continue
 		}
-		if stored := scaleCost(t.PricePerShare.Money, over); storablePrice(stored) {
+		if stored := scaleCost(t.PricePerShare.Money, over); stored.IsPositivePerShare() {
 			survivors = append(survivors, stored)
 		}
 	}

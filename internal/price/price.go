@@ -119,8 +119,13 @@ func (sp *Price) Validate() types.ValidationErrors {
 	v.RequiredDate("date", sp.Date)
 	v.NotFutureDate("date", sp.Date)
 
-	if sp.Price.IsZero() || !sp.Price.IsPositive() {
+	switch {
+	case !sp.Price.IsPositive():
 		v.AddError("price", "must be positive")
+	case !sp.Price.IsPositivePerShare():
+		// The column would keep the price as 0, and its CHECK (price > 0)
+		// gave a raw database error.
+		v.AddError("price", types.PerShareRoundsToZeroMessage())
 	}
 
 	if !sp.Source.IsValid() {

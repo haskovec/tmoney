@@ -216,7 +216,7 @@ func (s *CorporateActionService) applySpinOff(ca *CorporateAction, params SpinOf
 	// As for a trade (autoCreatePrice), a price that rounds to $0 is not
 	// stored: security_prices refuses it, and the spin-off with it.
 	storedPrice := types.NewMoneyFromDecimal(spinOffPrice.Decimal().Round(types.PerSharePlaces))
-	if storablePrice(storedPrice) {
+	if storedPrice.IsPositivePerShare() {
 		if err := s.writeSpinOffPrice(spinOffSecurityID, spinOffDate, storedPrice); err != nil {
 			return err
 		}

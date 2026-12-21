@@ -163,6 +163,22 @@ func (m Money) Format(currency string) string {
 // places.
 const PerSharePlaces = 8
 
+// IsPositivePerShare reports whether m is above 0 when it is rounded to
+// PerSharePlaces, the places that a per-share column keeps. A column keeps a
+// smaller positive amount as 0: security_prices refuses it (CHECK price > 0),
+// and a lot or a position with that cost loses its cost basis. It is the one
+// rule for each price and cost per share that tmoney writes.
+func (m Money) IsPositivePerShare() bool {
+	return m.value.Round(PerSharePlaces).Sign() > 0
+}
+
+// PerShareRoundsToZeroMessage is the text of the error for an amount per
+// share that is above 0 but is not IsPositivePerShare.
+func PerShareRoundsToZeroMessage() string {
+	return fmt.Sprintf("must be at least %s: tmoney keeps a price at %d decimal places, and a smaller price becomes 0",
+		alpacadecimal.New(5, -(PerSharePlaces+1)).String(), PerSharePlaces)
+}
+
 // FormatPerShare renders an amount per share for display in currency. An
 // amount of 1 or more reads as Format gives it, to the cent ("$185.12"). A
 // smaller one keeps each place that it has, up to PerSharePlaces and never
