@@ -80,7 +80,7 @@ func runInvestmentSplitLot(opts *investmentSplitLotOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Lot:        %s\n", lot.ID.String())
 	fmt.Fprintf(w, "  Ratio:      %s\n", params.RatioString())
 	fmt.Fprintf(w, "  Shares:     %s\n", lot.Shares.String())
-	fmt.Fprintf(w, "  Cost/share: %s\n", lot.CostPerShare.Decimal().Round(types.PerSharePlaces).String())
+	fmt.Fprintf(w, "  Cost/share: %s\n", lot.CostPerShare.PerShareString())
 
 	cmdutil.AutoBackupAfterModification(database)
 	return nil

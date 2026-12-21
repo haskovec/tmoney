@@ -108,7 +108,7 @@ func printRefreshResult(w io.Writer, result *pricedom.RefreshResult) {
 		}
 		priceStr := "-"
 		if !e.Price.IsZero() {
-			priceStr = e.Price.String()
+			priceStr = e.Price.PerShareString()
 		}
 		note := e.Note
 		if e.Error != nil {

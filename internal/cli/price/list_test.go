@@ -192,7 +192,7 @@ func TestPriceCmd_HelpListsList(t *testing.T) {
 
 // A price below one cent is stored and shown with each of its places
 // (MED-20). At 4 places $0.00015 was stored as $0.0002, and the list showed
-// 0.00.
+// 0.00; the line of price add showed $0.00 (MED-20 review).
 func TestPriceList_SubCentPrice(t *testing.T) {
 	dbPath, _ := clitest.CreateTestDBWithSecurity(t)
 
@@ -204,7 +204,9 @@ func TestPriceList_SubCentPrice(t *testing.T) {
 		}
 		return stdout.String()
 	}
-	run("price", "add", "--ticker", "AAPL", "--date", "2024-01-15", "--price", "0.00015")
+	if out := run("price", "add", "--ticker", "AAPL", "--date", "2024-01-15", "--price", "0.00015"); !strings.Contains(out, "$0.00015") {
+		t.Errorf("price add: want $0.00015 in output, got:\n%s", out)
+	}
 	if out := run("price", "list", "AAPL"); !strings.Contains(out, "0.00015") {
 		t.Errorf("price list: want 0.00015 in output, got:\n%s", out)
 	}

@@ -131,7 +131,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Date:     %s\n", date.String())
 	fmt.Fprintf(w, "  Share Ratio: %s\n", opts.shareRatio)
 	fmt.Fprintf(w, "  Parent Allocation: %s%%\n", opts.parentAllocation)
-	fmt.Fprintf(w, "  Spin-off Price: %s\n", cmdutil.FormatMoney(spinPrice, "USD"))
+	fmt.Fprintf(w, "  Spin-off Price: %s\n", cmdutil.FormatPerShare(spinPrice, "USD"))
 	fmt.Fprintf(w, "  Action ID: %s\n", action.ID.String())
 
 	cmdutil.AutoBackupAfterModification(database)
