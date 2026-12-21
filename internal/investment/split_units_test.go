@@ -116,6 +116,8 @@ func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
 		{"after", 2, 1, day(time.June, 4), "50", "50.0000", "50.0000"},
 		{"reverse 1:10", 1, 10, day(time.March, 1), "1.25", "12.5000", "12.5000"},
 		{"3:1 rounds", 3, 1, day(time.March, 1), "100", "33.33333333", "33.33333333"},
+		// At 4 places the price was 0.0002 before the split, and 0.0001 after.
+		{"sub-cent before 2:1", 2, 1, day(time.March, 1), "0.00015", "0.000075", "0.000075"},
 		{"rounds to $0 before the split, as the column does", 1, 10, day(time.March, 1), "0.000000004", "none", "none"},
 		{"rounds to $0 after the split", 10, 1, day(time.March, 1), "0.00000004", "none", "none"},
 	} {
@@ -733,4 +735,22 @@ func runSplitUnits(t *testing.T, env *testCAServiceEnv, lotsAcct, plainAcct type
 				i, tr.acct == lotsAcct, tr.enterAt, tr.first, tr.editAt, tr.final)
 		}
 	}
+}
+
+// An edit of a sub-cent buy that a split caught up gives the lot the new
+// price across the split. The old price is compared at the places that a
+// price keeps: at 4 places $0.00015 read as $0.0002, the edit to $0.0002
+// seemed to keep the price, and the lot kept $0.000075 (MED-20).
+func TestEdit_SubCentPriceAcrossASplit(t *testing.T) {
+	t.Parallel()
+	d := day(time.March, 1)
+	env, acct, sec := basisEnv(t)
+	runSplit(t, env, sec, day(time.June, 3), 2, 1)
+	txn := enterBuy(t, env, acct, sec, d, "10", "0.00015")
+	if n, err := env.caSvc.CatchUpSplitsForTransaction(txn.ID); err != nil || n != 1 {
+		t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 1", n, err)
+	}
+	assertLotOf(t, env, txn, "20 of 20 @ 0.000075")
+	txn = editBuy(t, env, txn, acct, sec, d, "10", "0.0002")
+	assertLotOf(t, env, txn, "20 of 20 @ 0.0001")
 }
