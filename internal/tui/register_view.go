@@ -122,7 +122,7 @@ func (a *App) afterRegisterRowChange(accountID types.ID) tea.Cmd {
 func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.register.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		if accountID.IsNil() {
 			return nil // no account selected, as after a file switch
 		}
@@ -192,7 +192,7 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 		}
 
 		return registerLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // handleRegisterKeys handles key presses in the register view.
@@ -673,7 +673,7 @@ func (a *App) renderRegister() string {
 	if a.register.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading register...")
+			Render(loadingText(a.register.loads, "register"))
 	}
 
 	contentWidth := a.styles.ContentWidth()

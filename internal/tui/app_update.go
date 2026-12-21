@@ -115,9 +115,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case portfolioLoadedMsg:
+		// A load shows the holdings, also when it lands in the lot detail
+		// (a reload after an undo or a corporate action): the holdings table
+		// takes the focus from the lots table.
 		a.portfolio.data = msg.data
-		a.portfolio.mode = portfolioViewHoldings
 		a.portfolio.buildHoldingsTable()
+		a.portfolio.showHoldings(a.portfolioTableFocused())
 		return a, nil
 
 	case amortizationLoadedMsg:
@@ -126,7 +129,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case portfolioLotDetailMsg:
-		a.portfolio.applyLotDetail(msg.securityID, msg.lots)
+		a.portfolio.applyLotDetail(msg.securityID, msg.lots, a.portfolioTableFocused())
 		return a, nil
 
 	case investmentTransactionDeletedMsg:
@@ -538,6 +541,10 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case errMsg:
 		a.err = a.writeFailure(msg)
+		// A view that waits for this load stops saying that it loads.
+		if l := msg.load; l.seq != nil {
+			l.seq.fail(l.n)
+		}
 		return a, nil
 	}
 

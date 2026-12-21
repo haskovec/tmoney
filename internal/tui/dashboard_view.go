@@ -92,7 +92,7 @@ func (a *App) dashboardDeps() dashboardDeps {
 // load returns a command that loads all data needed for the dashboard view.
 func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &dashboardData{
 			payeeNames:        make(map[types.ID]string),
 			accountCurrencies: make(map[types.ID]string),
@@ -187,7 +187,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 		}
 
 		return dashboardLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // handleDashboardKeys handles key presses in the dashboard view. Left/Right
@@ -249,7 +249,7 @@ func (s *dashboardViewState) render(styles widget.Styles) string {
 	if s.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading dashboard...")
+			Render(loadingText(s.loads, "dashboard"))
 	}
 
 	var sections []string

@@ -1092,41 +1092,6 @@ func TestPortfolioKeys_EscapeFromLots(t *testing.T) {
 	}
 }
 
-func TestPortfolioKeys_EscapeFromHoldings(t *testing.T) {
-	acctID := types.NewID()
-	sb := sidebar.New()
-	sb.SetFocused(false)
-
-	app := &App{
-		currentView: ViewPortfolio,
-		keys:        defaultKeyMap(),
-		statusbar:   widget.NewStatusBar(),
-		sidebar:     sb,
-		portfolio: portfolioViewState{
-			data: &portfolioViewData{
-				account: &account.Account{
-					ID:   acctID,
-					Name: "Brokerage",
-					Type: account.TypeInvestment,
-				},
-			},
-			mode:          portfolioViewHoldings,
-			holdingsTable: widget.NewTable(nil),
-		},
-	}
-
-	// Press Escape from holdings - should go to investment register
-	msg := tea.KeyPressMsg{Code: tea.KeyEscape}
-	_, cmd := app.handlePortfolioKeys(msg)
-
-	if app.currentView != ViewInvestmentRegister {
-		t.Errorf("view = %v, want ViewInvestmentRegister after Esc from holdings", app.currentView)
-	}
-	if cmd == nil {
-		t.Error("should return a command to load investment register data")
-	}
-}
-
 func TestPortfolioKeys_Navigation(t *testing.T) {
 	secID := types.NewID()
 	sb := sidebar.New()

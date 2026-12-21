@@ -80,7 +80,7 @@ func (a *App) corporateActionDeps() corporateActionDeps {
 // untouched so callers may pre-populate it before dispatching the load.
 func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		corporateActions, securities := d.corporateActions(), d.securities()
 		if corporateActions == nil || securities == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
@@ -105,7 +105,7 @@ func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 			fileOf: file,
 			loadOf: load,
 		}
-	}
+	})
 }
 
 // filtered returns the subset of loaded actions whose
@@ -158,6 +158,24 @@ func (s *corporateActionViewState) buildTable() {
 	}
 	s.table.SetRows(rows)
 	s.table.SetFocused(true)
+}
+
+// clearFilter ends a filter entry and drops the filter, so every action
+// shows again, with the cursor kept on the action that it was on.
+func (s *corporateActionViewState) clearFilter() {
+	sel := s.selected()
+	s.filter = ""
+	s.filterEditing = false
+	s.buildTable()
+	if sel == nil || s.table == nil {
+		return
+	}
+	for i, ca := range s.filtered() {
+		if ca.ID == sel.ID {
+			s.table.SetCursor(i)
+			return
+		}
+	}
 }
 
 // selected returns the action under the table cursor, or
@@ -236,7 +254,7 @@ func resolveSecurityTicker(id types.NullableID, secMap map[types.ID]*security.Se
 // render renders the full view (used as content body).
 func (s *corporateActionViewState) render(styles widget.Styles, height int) string {
 	if s.data == nil {
-		return lipgloss.NewStyle().Padding(1, 2).Render("Loading corporate actions...")
+		return lipgloss.NewStyle().Padding(1, 2).Render(loadingText(s.loads, "corporate actions"))
 	}
 
 	contentWidth := styles.ContentWidth()
@@ -320,7 +338,7 @@ func (s *corporateActionViewState) renderDetails(styles widget.Styles, width int
 // corporateActionShortcuts returns the shortcut section for the Corporate
 // Actions help overlay. It lists the keys handleCorporateActionViewKeys binds;
 // keep it in step with the view's status-bar hint in getKeyHints. Esc closes
-// the details panel or ends a filter entry (handleKeyPress routes those to
+// the details panel or clears the filter (handleKeyPress routes those to
 // this view), and otherwise goes back.
 func corporateActionShortcuts() shortcutSection {
 	return shortcutSection{
@@ -332,7 +350,7 @@ func corporateActionShortcuts() shortcutSection {
 			{"/", "Filter actions"},
 			{"Enter", "Show details"},
 			{"d", "Reverse and delete action (asks first)"},
-			{"Esc", "Close details or filter entry, else back"},
+			{"Esc", "Close details, clear the filter, else back"},
 		},
 	}
 }
@@ -347,11 +365,16 @@ func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (tea.Model, tea
 		return a, nil
 	}
 
+	// Esc clears the filter, while it is typed and when it is kept, and the
+	// view stays, as in the register.
+	if key.Matches(msg, a.keys.Escape) {
+		a.corporateActions.clearFilter()
+		return a, nil
+	}
+
 	// Filter-entry mode (when filter is being typed)
 	if a.corporateActions.filterEditing {
 		switch {
-		case key.Matches(msg, a.keys.Escape):
-			a.corporateActions.filterEditing = false
 		case key.Matches(msg, a.keys.Enter):
 			a.corporateActions.filterEditing = false
 		default:
@@ -368,10 +391,11 @@ func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (tea.Model, tea
 		return a, nil
 	}
 
-	// Esc on the list is not handled here: handleKeyPress's global Esc goes
-	// back (and refreshes the view it returns to), the one back path. It
-	// sends Esc here only to close the details panel, and the early guard
-	// sends every key here while the filter is typed.
+	// Esc with no filter is not handled here: handleKeyPress's global Esc
+	// goes back (and refreshes the view it returns to), the one back path.
+	// It sends Esc here only to close the details panel or to clear the
+	// filter, and the early guard sends every key here while the filter is
+	// typed.
 	switch {
 	case key.Matches(msg, a.keys.Up):
 		if a.corporateActions.table != nil {

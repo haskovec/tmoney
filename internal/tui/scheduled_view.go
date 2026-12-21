@@ -122,7 +122,7 @@ func (a *App) loadScheduledDueCount() tea.Cmd {
 func (a *App) loadScheduledViewData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.scheduled.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &scheduledViewData{
 			payeeNames:        make(map[types.ID]string),
 			accountNames:      make(map[types.ID]string),
@@ -203,7 +203,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 		}
 
 		return scheduledViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // handleScheduledKeys handles key presses in the scheduled transactions view.
@@ -329,7 +329,7 @@ func (a *App) renderScheduled() string {
 	if a.scheduled.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading scheduled transactions...")
+			Render(loadingText(a.scheduled.loads, "scheduled transactions"))
 	}
 
 	contentWidth := a.styles.ContentWidth()

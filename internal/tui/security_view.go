@@ -100,7 +100,7 @@ type securityHiddenMsg struct {
 func (a *App) loadSecurityViewData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.securities.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available"), fileOf: file}
 		}
@@ -115,7 +115,7 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 		data := &securityViewData{securities: securities}
 
 		return securityViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // buildSecurityTable creates and populates the table for the security view.
@@ -203,7 +203,7 @@ func (a *App) renderSecurityView() string {
 	if a.securities.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading securities...")
+			Render(loadingText(a.securities.loads, "securities"))
 	}
 
 	contentWidth := a.styles.ContentWidth()
@@ -261,6 +261,12 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Handle search mode
 	if a.securities.data.searching {
 		return a.handleSecuritySearchKey(msg)
+	}
+	// Esc clears a kept search and stays, as in the register (the view's
+	// claimsEsc sends Esc here only then).
+	if key.Matches(msg, a.keys.Escape) {
+		a.clearSecuritySearch()
+		return a, nil
 	}
 
 	switch {
@@ -394,9 +400,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, a.keys.Escape):
-		a.securities.data.searching = false
-		a.securities.data.searchQuery = ""
-		a.buildSecurityTable()
+		a.clearSecuritySearch()
 	case key.Matches(msg, a.keys.Enter):
 		a.securities.data.searching = false
 		// Keep the search query active
@@ -410,6 +414,17 @@ func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		a.buildSecurityTable()
 	}
 	return a, nil
+}
+
+// clearSecuritySearch ends the search and drops its query, so every security
+// shows again, with the cursor kept on the security that it was on.
+func (a *App) clearSecuritySearch() {
+	if sel := a.selectedSecurity(); sel != nil {
+		a.securities.pendingSelectID = sel.ID
+	}
+	a.securities.data.searching = false
+	a.securities.data.searchQuery = ""
+	a.buildSecurityTable()
 }
 
 // toggleSecurityHidden toggles the hidden status of a security.

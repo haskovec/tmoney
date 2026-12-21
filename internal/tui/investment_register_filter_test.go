@@ -571,3 +571,26 @@ func TestInvestmentFilter_StatusLineFitKeepsCount(t *testing.T) {
 		t.Errorf("a line that fits must not change: %q vs %q", full, app.investmentRegister.filterStatusLine())
 	}
 }
+
+// TestInvestmentFilter_EscThroughTheKeyRoutingClearsTheLockedFilter: the
+// global Esc gives the key to the register while a locked filter is on it
+// (the view's claimsEsc), with the table or the sidebar focused, so Esc
+// clears the filter and the register stays on screen.
+func TestInvestmentFilter_EscThroughTheKeyRoutingClearsTheLockedFilter(t *testing.T) {
+	for _, sidebarFocused := range []bool{false, true} {
+		app, _ := newFilterTestApp(t, 0)
+		app.previousView = ViewDashboard
+		typeFilter(app, "fx")
+		app.handleInvestmentRegisterKeys(enterKey()) // lock FXAIX
+		app.sidebar.SetFocused(sidebarFocused)
+
+		app.handleKeyPress(escapeKey())
+		if app.currentView != ViewInvestmentRegister {
+			t.Errorf("sidebar focused %v: view = %v after Esc on a locked filter, want the register",
+				sidebarFocused, app.currentView)
+		}
+		if app.investmentRegister.filterActive() {
+			t.Errorf("sidebar focused %v: Esc did not clear the locked filter", sidebarFocused)
+		}
+	}
+}
