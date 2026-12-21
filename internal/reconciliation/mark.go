@@ -128,8 +128,8 @@ func (s *Service) writeCleared(txn *transaction.Transaction, status transaction.
 // match the statement balance unless force is true (DifferenceError). It has
 // the refusals of FinishReconciliation, and it runs in one transaction, so
 // the rows that it reconciles are the rows that were cleared when it read
-// them. It returns the session (as read before the finish) and the number of
-// rows that it reconciled.
+// them. It returns the session as the finish left it (completed, with its
+// CompletedAt) and the number of rows that it reconciled.
 func (s *Service) FinishCleared(accountID types.ID, force bool) (*Session, int, error) {
 	var (
 		session    *Session
@@ -154,7 +154,12 @@ func (s *Service) FinishCleared(accountID types.ID, force bool) (*Session, int, 
 		if err := b.FinishReconciliation(accountID, ids, force); err != nil {
 			return err
 		}
-		session, reconciled = sess, len(ids)
+		// Read the session again: the finish completed it in place.
+		done, err := b.reconRepo.GetByID(sess.ID)
+		if err != nil {
+			return fmt.Errorf("failed to read the completed session: %w", err)
+		}
+		session, reconciled = done, len(ids)
 		return nil
 	})
 	if err != nil {

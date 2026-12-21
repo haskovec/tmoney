@@ -278,13 +278,15 @@ func (c *markCase) modelFinish(force bool) markOutcome {
 }
 
 // randomIDs gives the rows of a mark or an unmark. In clean mode they are the
-// candidates of the account; otherwise any row of either account, and a row
-// that is not on file, can be in the list. Either way a row can be in the
-// list twice.
-func (c *markCase) randomIDs(rng *rand.Rand, clean bool) []types.ID {
+// candidates of the account, and for a mark (withReconciled) its reconciled
+// rows too; otherwise any row of either account, and a row that is not on
+// file, can be in the list. Either way a row can be in the list twice.
+func (c *markCase) randomIDs(rng *rand.Rand, clean, withReconciled bool) []types.ID {
 	var ids []types.ID
 	for _, id := range c.order {
-		if (clean && !c.isCandidate(id)) || rng.IntN(3) > 0 {
+		allowed := c.isCandidate(id) ||
+			(withReconciled && c.rows[id].AccountID == c.acct.ID && c.status[id] == transaction.StatusReconciled)
+		if (clean && !allowed) || rng.IntN(3) > 0 {
 			continue
 		}
 		ids = append(ids, id)
@@ -433,7 +435,7 @@ func TestReconcileMark_Property(t *testing.T) {
 					if op >= 4 {
 						target, verb = transaction.StatusUncleared, "unmark"
 					}
-					ids := c.randomIDs(rng, rng.IntN(3) > 0)
+					ids := c.randomIDs(rng, rng.IntN(3) > 0, verb == "mark")
 					want := c.modelMark(ids, target)
 					var res *MarkResult
 					var err error
