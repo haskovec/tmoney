@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // Joinable is a Command whose first Execute can run in a database transaction
@@ -49,6 +50,12 @@ func (c *PrepareCommand) Execute() error {
 	if c.inner != nil {
 		return c.inner.Execute()
 	}
+	// A command built with a nil input, or a prepare step that gives no
+	// command and no error, is refused with an error, not a panic; a refusal
+	// in the transaction rolls back what prepare wrote.
+	if c.prepare == nil {
+		return errors.New("PrepareCommand: no prepare step")
+	}
 	if c.db == nil {
 		return errors.New("PrepareCommand: no database")
 	}
@@ -57,6 +64,9 @@ func (c *PrepareCommand) Execute() error {
 		cmd, err := c.prepare(tx)
 		if err != nil {
 			return err
+		}
+		if wiring.IsNil(cmd) {
+			return errors.New("PrepareCommand: the prepare step gave no command")
 		}
 		if err := cmd.ExecuteIn(tx); err != nil {
 			return err
@@ -91,9 +101,12 @@ func (c *PrepareCommand) Description() string {
 // ExecuteIn runs each step's ExecuteIn in order, in tx. A step that fails
 // stops the run, and the caller's transaction then rolls back the steps that
 // ran, so no compensation is needed, as it is in Execute. Each step must be
-// Joinable.
+// Joinable and not nil.
 func (c *CompoundCommand) ExecuteIn(tx db.Queryer) error {
-	for _, cmd := range c.commands {
+	for i, cmd := range c.commands {
+		if wiring.IsNil(cmd) {
+			return fmt.Errorf("%s: step %d is nil", c.description, i+1)
+		}
 		j, ok := cmd.(Joinable)
 		if !ok {
 			return fmt.Errorf("%s: step %q cannot join a transaction", c.description, cmd.Description())

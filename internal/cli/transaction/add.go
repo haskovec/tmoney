@@ -11,6 +11,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	transactiondom "github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/wiring"
 	"github.com/spf13/cobra"
 )
 
@@ -195,6 +196,13 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 // empty name gives no payee. So a write that is refused leaves no new payee.
 // It returns the payee's name and whether the write created it.
 func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, txn *transactiondom.Transaction, write func(b *transactiondom.Service) error) (string, bool, error) {
+	// A nil input is refused with an error, not a panic.
+	if err := wiring.Check("writeWithPayee", map[string]any{"database": database, "services": svc, "row": txn, "write": write}); err != nil {
+		return "", false, err
+	}
+	if err := wiring.Check("writeWithPayee", map[string]any{"payee service": svc.Payee, "transaction service": svc.Transaction}); err != nil {
+		return "", false, err
+	}
 	var name string
 	var created bool
 	err := database.WithTx(func(tx db.Queryer) error {

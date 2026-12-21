@@ -7,6 +7,7 @@ import (
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
+	"github.com/haskovec/tmoney/internal/wiring"
 )
 
 // withNewPayee returns the command that saves a row or a schedule with the
@@ -19,9 +20,18 @@ import (
 //
 // An empty name, or no payee service (an App that a test built without
 // services), gives cmd as it is: the row has no payee.
+//
+// A nil cmd, or a nil set with a name to set, gives a command whose Execute
+// returns an error, not a panic, and writes nothing.
 func withNewPayee(database *db.DB, payees *payee.Service, name string, set func(types.ID), cmd undo.Joinable) undo.Command {
+	if err := wiring.Check("withNewPayee", map[string]any{"command": cmd}); err != nil {
+		return refusedSave{err: err}
+	}
 	if name == "" || payees == nil {
 		return cmd
+	}
+	if err := wiring.Check("withNewPayee", map[string]any{"payee setter": set}); err != nil {
+		return refusedSave{err: err}
 	}
 	return undo.NewPrepareCommand(database, func(tx db.Queryer) (undo.Joinable, error) {
 		py, _, err := payees.InTx(tx).GetOrCreate(name)
@@ -32,3 +42,11 @@ func withNewPayee(database *db.DB, payees *payee.Service, name string, set func(
 		return cmd, nil
 	})
 }
+
+// refusedSave is a save that withNewPayee cannot build. Its Execute and its
+// Undo return err and write nothing, so the undo manager does not keep it.
+type refusedSave struct{ err error }
+
+func (r refusedSave) Execute() error      { return r.err }
+func (r refusedSave) Undo() error         { return r.err }
+func (r refusedSave) Description() string { return "Save" }

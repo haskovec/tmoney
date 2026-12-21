@@ -312,3 +312,89 @@ func TestCompoundCommand_ExecuteInRefusesAStepThatCannotJoin(t *testing.T) {
 		t.Fatal("Undo() before a write = nil, want an error")
 	}
 }
+
+// TestPrepareCommand_NilGuards: a PrepareCommand built with a nil input, or
+// whose prepare step gives no command and no error, returns an error and
+// writes nothing; it used to panic. A command that the prepare step gives as a
+// typed nil pointer is no command too. The undo manager does not keep the
+// refused command, and its Undo is refused.
+func TestPrepareCommand_NilGuards(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		want string
+		cmd  func(f prepareFixture) *undo.PrepareCommand
+	}{
+		{"no prepare step", "no prepare step", func(f prepareFixture) *undo.PrepareCommand {
+			return undo.NewPrepareCommand(f.env.database, nil)
+		}},
+		{"no database", "no database", func(f prepareFixture) *undo.PrepareCommand {
+			return undo.NewPrepareCommand(nil, func(db.Queryer) (undo.Joinable, error) {
+				return undo.NewCreateTransactionCommand(f.env.txnSvc, f.row), nil
+			})
+		}},
+		{"no command", "gave no command", func(f prepareFixture) *undo.PrepareCommand {
+			return undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
+				if _, _, err := f.payees.InTx(tx).GetOrCreate("Tailspin Toys"); err != nil {
+					return nil, err
+				}
+				return nil, nil
+			})
+		}},
+		{"typed nil command", "gave no command", func(f prepareFixture) *undo.PrepareCommand {
+			return undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
+				if _, _, err := f.payees.InTx(tx).GetOrCreate("Tailspin Toys"); err != nil {
+					return nil, err
+				}
+				return (*undo.CreateTransactionCommand)(nil), nil
+			})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newPrepareFixture(t)
+			beforeNames, beforeLedger := prepareState(t, f.env.database)
+			cmd := tc.cmd(f)
+			m := undo.NewManager()
+			err := m.Execute(cmd)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Execute() = %v, want an error with %q", err, tc.want)
+			}
+			if names, ledger := prepareState(t, f.env.database); names != beforeNames || ledger != beforeLedger {
+				t.Fatalf("the refused command changed the file:\n%s\n%s", names, ledger)
+			}
+			if m.CanUndo() {
+				t.Fatal("the refused command is on the undo stack")
+			}
+			if err := cmd.Undo(); err == nil {
+				t.Fatal("Undo() of a command that did not run = nil, want an error")
+			}
+		})
+	}
+}
+
+// TestCompoundCommand_ExecuteInRefusesANilStep: a compound in a PrepareCommand
+// with a nil step, or a step that is a typed nil pointer, returns an error and
+// writes nothing; ExecuteIn used to panic on it. The step before it rolls back
+// with the transaction.
+func TestCompoundCommand_ExecuteInRefusesANilStep(t *testing.T) {
+	t.Parallel()
+	for _, step := range []undo.Command{nil, (*undo.CreateAccountCommand)(nil)} {
+		t.Run(fmt.Sprintf("%T", step), func(t *testing.T) {
+			t.Parallel()
+			f := newPrepareFixture(t)
+			beforeNames, beforeLedger := prepareState(t, f.env.database)
+			loan := account.NewAccount("Fabrikam Loan", account.TypeLoan, "USD", types.MustNewMoney("-5000"), prepareOpening)
+			cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
+				return undo.NewCompoundCommand("Create loan", undo.NewCreateAccountCommand(f.accounts, loan), step), nil
+			})
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), "step 2 is nil") {
+				t.Fatalf("Execute() = %v, want the refusal of the nil step", err)
+			}
+			if names, ledger := prepareState(t, f.env.database); names != beforeNames || ledger != beforeLedger {
+				t.Fatalf("the refused compound changed the file:\n%s", ledger)
+			}
+		})
+	}
+}

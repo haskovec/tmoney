@@ -467,3 +467,43 @@ func TestNewPayee_SchedulePreviewRefusedPostLeavesNoPayee(t *testing.T) {
 		})
 	}
 }
+
+// TestWithNewPayee_NilGuards: withNewPayee with a nil command, or with a nil
+// setter and a payee name to set, gives a save whose Execute returns an error
+// and writes nothing; it used to panic in the undo manager or in the
+// transaction. The undo manager does not keep the refused save.
+func TestWithNewPayee_NilGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name, payee, want string
+		set               bool
+		cmd               bool
+	}{
+		{"nil command, no payee", "", "nil command", true, false},
+		{"nil command, a payee", "Tailspin Toys", "nil command", true, false},
+		{"nil setter", "Tailspin Toys", "nil payee setter", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newPayeeWriteEnv(t)
+			before := payeeWriteRows(t, e.database)
+			txn := transaction.NewTransaction(e.checking.ID, types.NewDate(2024, time.March, 2), types.MustNewMoney("-3"))
+			var cmd undo.Joinable
+			if tc.cmd {
+				cmd = undo.NewCreateTransactionCommand(e.svc.Transaction, txn)
+			}
+			var set func(types.ID)
+			if tc.set {
+				set = txn.SetPayee
+			}
+			err := e.a.undoManager.Execute(withNewPayee(e.database, e.svc.Payee, tc.payee, set, cmd))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Execute() = %v, want an error with %q", err, tc.want)
+			}
+			if after := payeeWriteRows(t, e.database); after != before {
+				t.Fatalf("a refused save changed the file:\n%s", after)
+			}
+			if e.a.undoManager.CanUndo() {
+				t.Fatal("the refused save is on the undo stack")
+			}
+		})
+	}
+}

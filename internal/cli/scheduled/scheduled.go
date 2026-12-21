@@ -7,6 +7,7 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	scheduleddom "github.com/haskovec/tmoney/internal/scheduled"
 	xfer "github.com/haskovec/tmoney/internal/transfer"
+	"github.com/haskovec/tmoney/internal/wiring"
 	"github.com/spf13/cobra"
 )
 
@@ -66,6 +67,13 @@ func refuseUnsupportedTransferCategory(svc *app.Services, st *scheduleddom.Trans
 // no payee. So a write that is refused leaves no new payee. It returns the
 // payee's name.
 func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, st *scheduleddom.Transaction, write func(b *scheduleddom.Service) error) (string, error) {
+	// A nil input is refused with an error, not a panic.
+	if err := wiring.Check("writeWithPayee", map[string]any{"database": database, "services": svc, "schedule": st, "write": write}); err != nil {
+		return "", err
+	}
+	if err := wiring.Check("writeWithPayee", map[string]any{"payee service": svc.Payee, "scheduled service": svc.Scheduled}); err != nil {
+		return "", err
+	}
 	var name string
 	err := database.WithTx(func(tx db.Queryer) error {
 		if payeeName != "" {
