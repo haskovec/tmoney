@@ -80,7 +80,7 @@ func buildFeeLiquidationDialog(securityOptions []string, editTxn *investment.Tra
 	// Price Per Share (index 4)
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
+		priceVal = perShareFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "40.65", 12)
 

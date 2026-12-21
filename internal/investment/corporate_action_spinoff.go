@@ -139,7 +139,8 @@ type spinOffPlan struct {
 // Holding i keeps parentAllocPct of its cost per share. The rest of its basis,
 // cost × (1 − parentAllocPct) × shares, goes to its part of the new shares,
 // divided over all of them, the fraction included. Both costs are rounded to
-// the 4 places a cost column keeps. A holding whose part rounds to zero
+// the places a cost column keeps, types.PerSharePlaces. A holding whose part
+// rounds to zero
 // shares gets no part: the basis it would move is the cost of less than
 // 0.00000001 of a new share.
 func planSpinOff(holdings []spinOffHolding, parentAllocPct, ratio alpacadecimal.Decimal) spinOffPlan {
@@ -155,14 +156,14 @@ func planSpinOff(holdings []spinOffHolding, parentAllocPct, ratio alpacadecimal.
 		cumNew = upTo
 
 		part := spinOffPart{
-			ParentCost:   types.NewMoneyFromDecimal(h.CostPerShare.Decimal().Mul(parentAllocPct).Round(4)),
+			ParentCost:   types.NewMoneyFromDecimal(h.CostPerShare.Decimal().Mul(parentAllocPct).Round(types.PerSharePlaces)),
 			Shares:       types.ZeroQuantity,
 			CostPerShare: types.ZeroMoney,
 		}
 		if newShares.Sign() > 0 {
 			movedBasis := h.CostPerShare.Decimal().Mul(spinOffAllocPct).Mul(h.Shares.Decimal())
 			part.Shares = types.NewQuantityFromDecimal(newShares)
-			part.CostPerShare = types.NewMoneyFromDecimal(movedBasis.Div(newShares).Round(4))
+			part.CostPerShare = types.NewMoneyFromDecimal(movedBasis.Div(newShares).Round(types.PerSharePlaces))
 		}
 		plan.Parts[i] = part
 	}
@@ -209,12 +210,12 @@ func (s *CorporateActionService) applySpinOff(ca *CorporateAction, params SpinOf
 		return fmt.Errorf("failed to process positions for spin-off: %w", err)
 	}
 
-	// Create price record for spin-off security, at the 4 places that
-	// security_prices keeps. No split of it is dated on or after the spin-off
+	// Create price record for spin-off security, at the places that
+	// security_prices keeps (types.PerSharePlaces). No split of it is dated on or after the spin-off
 	// (refuseActionBeforeLaterAction), so the price is in the units of today.
 	// As for a trade (autoCreatePrice), a price that rounds to $0 is not
 	// stored: security_prices refuses it, and the spin-off with it.
-	storedPrice := types.NewMoneyFromDecimal(spinOffPrice.Decimal().Round(4))
+	storedPrice := types.NewMoneyFromDecimal(spinOffPrice.Decimal().Round(types.PerSharePlaces))
 	if storablePrice(storedPrice) {
 		if err := s.writeSpinOffPrice(spinOffSecurityID, spinOffDate, storedPrice); err != nil {
 			return err

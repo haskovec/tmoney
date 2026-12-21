@@ -189,3 +189,26 @@ func TestPriceCmd_HelpListsList(t *testing.T) {
 		t.Errorf("expected `price --help` to list `list`; got:\n%s", stdout.String())
 	}
 }
+
+// A price below one cent is stored and shown with each of its places
+// (MED-20). At 4 places $0.00015 was stored as $0.0002, and the list showed
+// 0.00.
+func TestPriceList_SubCentPrice(t *testing.T) {
+	dbPath, _ := clitest.CreateTestDBWithSecurity(t)
+
+	run := func(args ...string) string {
+		t.Helper()
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		if err := cli.ExecuteWith(append(args, "--file", dbPath), stdout, stderr); err != nil {
+			t.Fatalf("cli.ExecuteWith(%v): %v\nstderr=%s", args, err, stderr)
+		}
+		return stdout.String()
+	}
+	run("price", "add", "--ticker", "AAPL", "--date", "2024-01-15", "--price", "0.00015")
+	if out := run("price", "list", "AAPL"); !strings.Contains(out, "0.00015") {
+		t.Errorf("price list: want 0.00015 in output, got:\n%s", out)
+	}
+	if out := run("price", "current", "AAPL"); !strings.Contains(out, "$0.00015") {
+		t.Errorf("price current: want $0.00015 in output, got:\n%s", out)
+	}
+}

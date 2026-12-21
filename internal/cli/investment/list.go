@@ -151,7 +151,7 @@ func runInvestmentList(opts *investmentListOptions, w io.Writer) error {
 		}
 		price := ""
 		if txn.PricePerShare.Valid {
-			price = cmdutil.FormatMoney(txn.PricePerShare.Money, acct.Currency)
+			price = cmdutil.FormatPerShare(txn.PricePerShare.Money, acct.Currency)
 		}
 		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s",
 			txn.Date.String(),

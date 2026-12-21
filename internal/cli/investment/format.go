@@ -75,7 +75,7 @@ func printPortfolioSummary(w io.Writer, acct *account.Account, valuation *invest
 
 			priceStr := "N/A"
 			if h.HasPricing {
-				priceStr = cmdutil.FormatMoney(h.CurrentPrice, acct.Currency)
+				priceStr = cmdutil.FormatPerShare(h.CurrentPrice, acct.Currency)
 			}
 
 			realStr := cmdutil.FormatMoney(h.RealizedGain, acct.Currency)
@@ -87,7 +87,7 @@ func printPortfolioSummary(w io.Writer, acct *account.Account, valuation *invest
 				ticker,
 				name,
 				h.Shares.String(),
-				cmdutil.FormatMoney(h.AvgCost, acct.Currency),
+				cmdutil.FormatPerShare(h.AvgCost, acct.Currency),
 				priceStr,
 				cmdutil.FormatMoney(h.CostBasis, acct.Currency),
 				cmdutil.FormatMoney(h.MarketValue, acct.Currency),
@@ -129,7 +129,7 @@ func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *inves
 			fmt.Fprintf(w, "%s - %s\n", ticker, name)
 			fmt.Fprintf(w, "  Shares: %s  Avg Cost: %s  Market Value: %s  Gain/Loss: %s\n",
 				h.Shares.String(),
-				cmdutil.FormatMoney(h.AvgCost, acct.Currency),
+				cmdutil.FormatPerShare(h.AvgCost, acct.Currency),
 				cmdutil.FormatMoney(h.MarketValue, acct.Currency),
 				formatGainLoss(h.GainLoss, h.GainPct, acct.Currency),
 			)
@@ -155,7 +155,7 @@ func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *inves
 						lotIDStr,
 						ld.PurchaseDate.String(),
 						ld.Shares.String(),
-						cmdutil.FormatMoney(ld.CostPerShare, acct.Currency),
+						cmdutil.FormatPerShare(ld.CostPerShare, acct.Currency),
 						cmdutil.FormatMoney(ld.CostBasis, acct.Currency),
 						cmdutil.FormatMoney(ld.CurrentValue, acct.Currency),
 						formatGainLoss(ld.GainLoss, ld.GainPct, acct.Currency),

@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
@@ -33,7 +35,18 @@ func storedPrice(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.D
 	if err != nil {
 		t.Fatalf("GetBySecurityAndDate() error = %v", err)
 	}
-	return p.Price.Decimal().StringFixed(4)
+	return perShareText(p.Price.Decimal())
+}
+
+// perShareText is d at the places that a per-share column keeps
+// (types.PerSharePlaces), with the zeros after the 4th place cut, so a value
+// with 4 places or fewer reads as it did when the columns kept 4.
+func perShareText(d alpacadecimal.Decimal) string {
+	s := d.StringFixed(types.PerSharePlaces)
+	for strings.HasSuffix(s, "0") && len(s)-strings.IndexByte(s, '.') > 5 {
+		s = s[:len(s)-1]
+	}
+	return s
 }
 
 func assertStoredPrice(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date, want string) {
@@ -54,7 +67,7 @@ func lotOf(t *testing.T, env *testCAServiceEnv, row *Transaction) string {
 		return fmt.Sprintf("%d lots", len(lots))
 	}
 	l := lots[0]
-	return fmt.Sprintf("%s of %s @ %s", l.Shares, l.OriginalShares, l.CostPerShare.Decimal().StringFixed(4))
+	return fmt.Sprintf("%s of %s @ %s", l.Shares, l.OriginalShares, perShareText(l.CostPerShare.Decimal()))
 }
 
 func assertLotOf(t *testing.T, env *testCAServiceEnv, row *Transaction, want string) {
@@ -102,9 +115,9 @@ func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
 		{"on the split date", 2, 1, split, "100", "50.0000", "100.0000"},
 		{"after", 2, 1, day(time.June, 4), "50", "50.0000", "50.0000"},
 		{"reverse 1:10", 1, 10, day(time.March, 1), "1.25", "12.5000", "12.5000"},
-		{"3:1 rounds", 3, 1, day(time.March, 1), "100", "33.3333", "33.3333"},
-		{"rounds to $0 before the split, as the column does", 1, 10, day(time.March, 1), "0.00004", "none", "none"},
-		{"rounds to $0 after the split", 10, 1, day(time.March, 1), "0.0004", "none", "none"},
+		{"3:1 rounds", 3, 1, day(time.March, 1), "100", "33.33333333", "33.33333333"},
+		{"rounds to $0 before the split, as the column does", 1, 10, day(time.March, 1), "0.000000004", "none", "none"},
+		{"rounds to $0 after the split", 10, 1, day(time.March, 1), "0.00000004", "none", "none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := createCATestEnv(t)
@@ -114,7 +127,7 @@ func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
 			runSplit(t, env, sec, split, tc.n, tc.d)
 
 			p := bm(tc.price)
-			if p.Decimal().Round(4).Sign() > 0 { // a buy below that is refused
+			if p.Decimal().Round(types.PerSharePlaces).Sign() > 0 { // a buy below that is refused
 				enterBuy(t, env, acct, sec, tc.date, "1", tc.price)
 				assertStoredPrice(t, env, sec, tc.date, tc.want)
 			}
@@ -193,15 +206,15 @@ func TestAutoPrice_ManualPriceBeforeASplitStays(t *testing.T) {
 	assertStoredPrice(t, env, sec, d, "51.0000")
 }
 
-// A price that rounds to $0, at the 4 places that security_prices keeps or
-// after a split, is not stored, and refuses neither the spin-off that writes
-// it nor the split that divides it. A spin-off is refused when its new
-// security has a split dated after it (HIGH-17), so its price rounds to $0
-// only at 4 places.
+// A price that rounds to $0, at the places that security_prices keeps
+// (types.PerSharePlaces) or after a split, is not stored, and refuses neither
+// the spin-off that writes it nor the split that divides it. A spin-off is
+// refused when its new security has a split dated after it (HIGH-17), so its
+// price rounds to $0 only at those places.
 func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 	t.Parallel()
 	t.Run("spin-off", func(t *testing.T) {
-		for _, p := range []string{"0.00004", "0.00001"} {
+		for _, p := range []string{"0.000000004", "0.000000001"} {
 			env := createCATestEnv(t)
 			acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
 			parent := createSec(t, env.secRepo, "ACME").ID
@@ -222,15 +235,15 @@ func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 		env := createCATestEnv(t)
 		sec := createSec(t, env.secRepo, "ACME").ID
 		dust, kept, after := day(time.March, 1), day(time.March, 2), day(time.July, 1)
-		for d, p := range map[types.Date]string{dust: "0.0004", kept: "0.0005", after: "0.0004"} {
+		for d, p := range map[types.Date]string{dust: "0.00000004", kept: "0.00000005", after: "0.00000004"} {
 			if err := env.priceRepo.Create(price.NewPrice(sec, d, bm(p), price.SourceManual)); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 		runSplit(t, env, sec, day(time.June, 3), 10, 1)
 		assertStoredPrice(t, env, sec, dust, "none")
-		assertStoredPrice(t, env, sec, kept, "0.0001")
-		assertStoredPrice(t, env, sec, after, "0.0004")
+		assertStoredPrice(t, env, sec, kept, "0.00000001")
+		assertStoredPrice(t, env, sec, after, "0.00000004")
 	})
 }
 
@@ -264,8 +277,8 @@ func TestCatchUpSplits_InTheOrderTheyRan(t *testing.T) {
 	if n, err := env.caSvc.CatchUpSplitsForTransaction(late.ID); err != nil || n != 2 {
 		t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 2", n, err)
 	}
-	assertLotOf(t, env, early, "10 of 10 @ 99.9999")
-	assertLotOf(t, env, late, "10 of 10 @ 99.9999")
+	assertLotOf(t, env, early, "10 of 10 @ 99.99999999")
+	assertLotOf(t, env, late, "10 of 10 @ 99.99999999")
 }
 
 // Two splits that ran at one moment go in the order of their IDs, as in the
@@ -406,8 +419,9 @@ func TestEdit_SplitsInTheOrderTheyRan(t *testing.T) {
 		lot, after     string // of 10 at $100, and of 20 at $200
 		price, rePrice string
 	}{
-		// 100 / 3 = 33.3333, × 3 = 99.9999. 200 / 3 = 66.6667, × 3 = 200.0001.
-		{"3:1 then 1:3", [2]int{3, 1}, [2]int{1, 3}, "10 of 10 @ 99.9999", "20 of 20 @ 200.0001", "99.9999", "200.0001"},
+		// 100 / 3 = 33.33333333, × 3 = 99.99999999. 200 / 3 = 66.66666667, × 3
+		// = 200.00000001.
+		{"3:1 then 1:3", [2]int{3, 1}, [2]int{1, 3}, "10 of 10 @ 99.99999999", "20 of 20 @ 200.00000001", "99.99999999", "200.00000001"},
 		// 10 / 3 = 3.33333333, × 3 = 9.99999999. 20 / 3 = 6.66666667, × 3 = 20.00000001.
 		{"1:3 then 3:1", [2]int{1, 3}, [2]int{3, 1}, "9.99999999 of 9.99999999 @ 100.0000", "20.00000001 of 20.00000001 @ 200.0000", "100.0000", "200.0000"},
 	} {
@@ -469,7 +483,7 @@ func TestEdit_LotKeepsItsRatio(t *testing.T) {
 				runSplit(t, env, sec, day(time.September, 2), 3, 1)
 				return txn
 			},
-			memo: "30 of 30 @ 33.3333", changed: "36 of 36 @ 33.3333", newCostly: "36 of 36 @ 43.3333",
+			memo: "30 of 30 @ 33.33333333", changed: "36 of 36 @ 33.33333333", newCostly: "36 of 36 @ 43.33333333",
 			// Moved past both splits, it is in today's units as entered.
 			moved: "12 of 12 @ 130.0000",
 		},
@@ -484,12 +498,12 @@ func TestEdit_LotKeepsItsRatio(t *testing.T) {
 				runSplit(t, env, sec, day(time.September, 3), 1, 3)
 				return txn
 			},
-			memo: "10 of 10 @ 99.9999", changed: "12 of 12 @ 99.9999", newCostly: "12 of 12 @ 130.0000",
+			memo: "10 of 10 @ 99.99999999", changed: "12 of 12 @ 99.99999999", newCostly: "12 of 12 @ 130.0000",
 			moved: "12 of 12 @ 130.0000",
 		},
 		{
 			// The shares are the same with the splits and without them: only
-			// the cost, $99.9999 with them, shows that they missed the lot.
+			// the cost, $99.99999999 with them, shows that they missed the lot.
 			name: "back-dated past two splits that cancel out",
 			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
 				runSplit(t, env, sec, day(time.June, 3), 3, 1)
@@ -531,14 +545,17 @@ func TestEdit_TransferOfLessThanAShare(t *testing.T) {
 		moved                     string // 2 shares on April 15, at another average
 		more                      string // 2 shares on the same date
 	}{
-		// 0.0002 × 33.3333 = 0.0067, and 0.0067 / 0.0002 = 33.50.
+		// 0.0002 × 33.3333 = 0.0067, and 0.0067 / 0.0002 = 33.50. On April 15
+		// the average is (333.333 + 1000) / 20 = 66.66665, × 3 = 199.99995.
 		{"total above", "0.0002", "33.3333", "100", [][2]int{{1, 3}}, false,
-			"0.00006667 of 0.00006667 @ 99.9999", "0.66666667 of 0.66666667 @ 200.0001", "0.66666667 of 0.66666667 @ 99.9999"},
+			"0.00006667 of 0.00006667 @ 99.9999", "0.66666667 of 0.66666667 @ 199.99995", "0.66666667 of 0.66666667 @ 99.9999"},
 		{"total below", "0.0002", "33.6", "100", [][2]int{{1, 3}}, false,
 			"0.00006667 of 0.00006667 @ 100.8000", "0.66666667 of 0.66666667 @ 200.4000", "0.66666667 of 0.66666667 @ 100.8000"},
-		// 0.25 × 100.0001 = 25.0000. 100.0001 / 3 = 33.3334, × 3 = 100.0002.
+		// 0.25 × 100.0001 = 25.0000. 100.0001 / 3 = 33.33336667, × 3 =
+		// 100.00010001. On April 15 the average is $100, / 3 = 33.33333333, ×
+		// 3 = 99.99999999.
 		{"splits that cancel out", "0.25", "100.0001", "99.9999", [][2]int{{3, 1}, {1, 3}}, false,
-			"0.25 of 0.25 @ 100.0002", "2 of 2 @ 99.9999", "2 of 2 @ 100.0002"},
+			"0.25 of 0.25 @ 100.00010001", "2 of 2 @ 99.99999999", "2 of 2 @ 100.00010001"},
 		// No split reached it, so it stays as entered until its cost changes.
 		// Since HIGH-49 a new transfer gets the splits after it, so a lot that
 		// no split reached is one that a transfer wrote before that fix.

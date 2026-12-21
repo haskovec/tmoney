@@ -306,7 +306,8 @@ func (s *CorporateActionService) tradingAccounts(securityID types.ID) ([]types.I
 }
 
 // adjustPrices adjusts all prices on or before the split date by dividing by the ratio.
-// A price that rounds to $0 at the 4 places that security_prices keeps is
+// A price that rounds to $0 at the places that security_prices keeps
+// (types.PerSharePlaces) is
 // deleted: the table refuses it, which refused the whole split, and a trade
 // written after the split stores no such price either (autoCreatePrice).
 func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate types.Date, inverseRatio alpacadecimal.Decimal) error {

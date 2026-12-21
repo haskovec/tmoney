@@ -180,15 +180,15 @@ func (s *Service) transferShares(
 			}
 		}
 
-		// investment_positions keeps average cost at 4 places; a replay does
-		// not round, so round as the stored position would.
-		costPerShare = types.NewMoneyFromDecimal(srcPos.AverageCostPerShare.Decimal().Round(4))
+		// investment_positions keeps average cost at types.PerSharePlaces; a
+		// replay does not round, so round as the stored position would.
+		costPerShare = types.NewMoneyFromDecimal(srcPos.AverageCostPerShare.Decimal().Round(types.PerSharePlaces))
 		totalCostBasis = costPerShare.Mul(shares.Decimal())
 	}
 
 	// The legs keep their totals at 4 places, and the sign of the total is the
 	// only record of a leg's direction.
-	if totalCostBasis.Decimal().Round(4).Sign() <= 0 {
+	if totalCostBasis.Decimal().Round(amountPlaces).Sign() <= 0 {
 		return nil, &ZeroBasisShareTransferError{SecurityID: securityID.String(), Shares: shares}
 	}
 
@@ -293,8 +293,10 @@ func (s *Service) transferShares(
 				}
 			case dstAcct.TrackLots:
 				// A non-lot source keeps no per-lot purchase dates, so open one lot
-				// at its average cost, dated the transfer: the same lot an
-				// enable-lots backfill builds from this transfer-in row.
+				// at its average cost, dated the transfer: the lot an enable-lots
+				// backfill builds from this transfer-in row. The backfill sees
+				// only the row's total, at 4 places, so its cost can differ from
+				// the average after the 4th place; both give the row's total.
 				newLot := NewLot(destAccountID, securityID, shares, costPerShare, date, dstTxn.ID)
 				if err := b.lotRepo.Create(&newLot); err != nil {
 					return fmt.Errorf("failed to create destination lot: %w", err)

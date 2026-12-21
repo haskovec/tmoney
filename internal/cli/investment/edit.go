@@ -179,7 +179,7 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Shares:   %s\n", newTxn.Shares.Quantity.String())
 	}
 	if newTxn.PricePerShare.Valid {
-		fmt.Fprintf(w, "  Price:    %s\n", cmdutil.FormatMoney(newTxn.PricePerShare.Money, currency))
+		fmt.Fprintf(w, "  Price:    %s\n", cmdutil.FormatPerShare(newTxn.PricePerShare.Money, currency))
 	}
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(newTxn.TotalAmount, currency))
 	fmt.Fprintf(w, "  Status:   %s\n", finalStatus.DisplayName())

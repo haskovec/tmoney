@@ -139,7 +139,7 @@ func (s *investmentRegisterViewState) formatRow(txn *investment.Transaction) []s
 	// Price per share
 	price := ""
 	if txn.PricePerShare.Valid {
-		price = accountMoney(txn.PricePerShare.Money, s.data.account)
+		price = accountPerShare(txn.PricePerShare.Money, s.data.account)
 	}
 
 	// Total amount

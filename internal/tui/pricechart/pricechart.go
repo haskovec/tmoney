@@ -51,7 +51,7 @@ func singlePriceMessage(p *price.Price, currency string) string {
 	}
 	return fmt.Sprintf(
 		"Only one price on file — chart needs ≥ 2 points\n%s on %s",
-		p.Price.Format(currency),
+		p.Price.FormatPerShare(currency),
 		p.Date.Time().Format("2006-01-02"),
 	)
 }

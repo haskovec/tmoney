@@ -14,3 +14,11 @@ import (
 func FormatMoney(m types.Money, currency string) string {
 	return m.Format(currency)
 }
+
+// FormatPerShare formats an amount per share (a price or a cost per share)
+// for display in currency. It is types.Money.FormatPerShare: to the cent from
+// 1 up, and with each place up to types.PerSharePlaces below 1, so a price
+// below one cent does not read as $0.00.
+func FormatPerShare(m types.Money, currency string) string {
+	return m.FormatPerShare(currency)
+}

@@ -307,9 +307,14 @@ func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, target
 	return nil
 }
 
-// costPerSharePlaces is the scale of cost_per_share, average_cost_per_share,
-// price_per_share and total_amount (DECIMAL(19,4)).
-const costPerSharePlaces = 4
+// amountPlaces is the scale of total_amount, commission and each other amount
+// that is not per share (DECIMAL(19,4)). An amount per share keeps
+// types.PerSharePlaces (DECIMAL(19,8)).
+const amountPlaces = 4
+
+// legacyPerSharePlaces is the scale that an amount per share had before
+// migration 046. A row written before it keeps its value at these places.
+const legacyPerSharePlaces = 4
 
 // sharePlaces is the scale of the share columns.
 const sharePlaces = 8
@@ -317,15 +322,16 @@ const sharePlaces = 8
 // mergerCostPerShare carries a source cost per share onto the target: the
 // same basis spread over ratio-times as many shares.
 //
-// The quotient is rounded here, once, to the four places the columns store,
-// half up as DuckDB rounds on insert. Every caller then uses this one value
-// for the new lot or position, the exchange row's price, and its total
+// The quotient is rounded here, once, to the places the per-share columns
+// store, half up as DuckDB rounds on insert. Every caller then uses this one
+// value for the new lot or position, the exchange row's price, and its total
 // (cost × new shares), so the stored rows describe one cost. Left unrounded,
-// the total was computed from 16.6666… and stored as 5000.0000 while the lot
-// stored 16.6667 × 300 = 5000.01. When old cost ÷ ratio has more than four
-// places the basis moves by that rounding; it cannot stay exact.
+// the total was computed from 16.6666… and stored as 5000.0000 while a lot at
+// 4 places stored 16.6667 × 300 = 5000.01. When old cost ÷ ratio has more
+// places than the column keeps, the basis moves by that rounding, less than
+// half a unit in the 8th place for each new share; it cannot stay exact.
 func mergerCostPerShare(sourceCost types.Money, exchangeRatio alpacadecimal.Decimal) types.Money {
-	return types.NewMoneyFromDecimal(sourceCost.Decimal().Div(exchangeRatio).Round(costPerSharePlaces))
+	return types.NewMoneyFromDecimal(sourceCost.Decimal().Div(exchangeRatio).Round(types.PerSharePlaces))
 }
 
 // mergerHideSource marks the source security as hidden after all positions are exchanged.

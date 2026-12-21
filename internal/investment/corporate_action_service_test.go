@@ -975,12 +975,13 @@ func TestCorporateActionService_Merger_RatioIsTargetPerSource(t *testing.T) {
 }
 
 // TestCorporateActionService_Merger_OneRoundedCost covers a ratio that does
-// not divide the cost to four places. Cost per share, average cost, price per
-// share and total amount are DECIMAL(19,4). The target's cost per share is
-// rounded once, half up as DuckDB rounds on insert, and every stored figure
-// uses that one value: the exchange row's price equals the lot or position
-// cost, and its total equals the reloaded basis. The basis itself moves by
-// the rounding; it cannot stay exact when old cost ÷ ratio has more places.
+// not divide the cost to the places a cost keeps. Cost per share, average
+// cost and price per share are DECIMAL(19,8), and total amount is
+// DECIMAL(19,4). The target's cost per share is rounded once, half up as
+// DuckDB rounds on insert, and every stored figure uses that one value: the
+// exchange row's price equals the lot or position cost, and its total equals
+// the reloaded basis at 4 places. The basis itself moves by the rounding; it
+// cannot stay exact when old cost ÷ ratio has more places.
 func TestCorporateActionService_Merger_OneRoundedCost(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -990,9 +991,9 @@ func TestCorporateActionService_Merger_OneRoundedCost(t *testing.T) {
 		wantCost       string
 		wantTotalBasis string
 	}{
-		{"3", "50.00", "300", "16.6667", "5000.01"},
-		{"3", "10.00", "300", "3.3333", "999.99"},
-		{"1.5", "10.00", "150", "6.6667", "1000.005"},
+		{"3", "50.00", "300", "16.66666667", "5000.000001"},
+		{"3", "10.00", "300", "3.33333333", "999.999999"},
+		{"1.5", "10.00", "150", "6.66666667", "1000.0000005"},
 	}
 	paths := []struct {
 		name    string
@@ -1055,8 +1056,8 @@ func TestCorporateActionService_Merger_OneRoundedCost(t *testing.T) {
 				if !exchange[0].PricePerShare.Money.Equal(cost) {
 					t.Errorf("exchange price per share = %s, want the stored cost %s", exchange[0].PricePerShare.Money, cost)
 				}
-				if !exchange[0].TotalAmount.Equal(basis) {
-					t.Errorf("exchange total = %s, want the reloaded basis %s", exchange[0].TotalAmount, basis)
+				if want := types.NewMoneyFromDecimal(basis.Decimal().Round(4)); !exchange[0].TotalAmount.Equal(want) {
+					t.Errorf("exchange total = %s, want the reloaded basis %s at 4 places", exchange[0].TotalAmount, basis)
 				}
 			})
 		}

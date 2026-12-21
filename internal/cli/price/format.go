@@ -26,7 +26,7 @@ func printPricesTable(w io.Writer, ticker string, prices []*pricedom.Price) {
 	for _, p := range prices {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n",
 			p.Date.String(),
-			fmt.Sprintf("%.2f", p.Price.Float64()),
+			p.Price.PerShareString(),
 			p.Source.DisplayName(),
 		)
 	}

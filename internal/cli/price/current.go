@@ -79,7 +79,7 @@ func runPriceCurrent(opts *priceCurrentOptions, w io.Writer) error {
 		fmt.Fprintf(w, "ISIN:    %s\n", sec.ISIN)
 	}
 	fmt.Fprintf(w, "Date:    %s\n", p.Date.String())
-	fmt.Fprintf(w, "Price:   %s\n", cmdutil.FormatMoney(p.Price, sec.Currency))
+	fmt.Fprintf(w, "Price:   %s\n", cmdutil.FormatPerShare(p.Price, sec.Currency))
 	fmt.Fprintf(w, "Source:  %s\n", p.Source.DisplayName())
 
 	return nil

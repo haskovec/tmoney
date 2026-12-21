@@ -70,6 +70,79 @@ func TestMoneyFieldValue_Examples(t *testing.T) {
 	}
 }
 
+// perShareFieldValue keeps each place that a per-share column keeps
+// (types.PerSharePlaces), so a price below one cent reads back as stored
+// (MED-20); it shows 2 places when the value has no more.
+func TestPerShareFieldValue_Property(t *testing.T) {
+	prop := func(units int64, scale uint8) bool {
+		places := int32(scale % 11) // 0 to 10 places
+		m := types.NewMoneyFromDecimal(types.NewMoneyFromInt(units).Decimal().Shift(-places))
+		v := perShareFieldValue(m)
+		back, err := types.NewMoney(v)
+		if err != nil {
+			t.Logf("perShareFieldValue(%s) = %q does not parse: %v", m, v, err)
+			return false
+		}
+		if want := m.Decimal().Round(types.PerSharePlaces); !back.Decimal().Equal(want) {
+			t.Logf("perShareFieldValue(%s) = %q, reads back as %s, want %s", m, v, back, want)
+			return false
+		}
+		dot := strings.IndexByte(v, '.')
+		if dot < 0 || len(v)-dot-1 < 2 || len(v)-dot-1 > types.PerSharePlaces {
+			t.Logf("perShareFieldValue(%s) = %q, want 2 to %d places", m, v, types.PerSharePlaces)
+			return false
+		}
+		return true
+	}
+	if err := quick.Check(prop, &quick.Config{MaxCount: 5000, Rand: rand.New(rand.NewSource(46))}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPerShareFieldValue_Examples(t *testing.T) {
+	for in, want := range map[string]string{
+		"185":         "185.00",
+		"185.1234":    "185.1234",
+		"0.00015":     "0.00015",
+		"0.123456789": "0.12345679",
+		"0.000000005": "0.00000001",
+	} {
+		if got := perShareFieldValue(types.MustNewMoney(in)); got != want {
+			t.Errorf("perShareFieldValue(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The price field of each edit form shows a price below one cent with each
+// of its places. At 4 places a buy at $0.00015 a share showed $0.0002, and
+// Save wrote that back (MED-20).
+func TestInvEditForms_ShowASubCentPrice(t *testing.T) {
+	tiny := types.NullableMoney{Money: types.MustNewMoney("0.00015"), Valid: true}
+	secIDs := []types.ID{types.NewID()}
+	trade := &investment.Transaction{
+		BaseModel:     types.NewBaseModel(),
+		Date:          types.NewDate(2024, time.March, 1),
+		SecurityID:    types.NullableID{ID: secIDs[0], Valid: true},
+		Shares:        types.NullableQuantity{Quantity: types.MustNewQuantity("1000000"), Valid: true},
+		TotalAmount:   types.MustNewMoney("-150"),
+		PricePerShare: tiny,
+	}
+	sec := security.NewSecurity("PNNY", "Penny Fund", security.TypeStock)
+	opts := []string{"PNNY - Penny Fund"}
+	cases := map[string]string{
+		"buy":             invEditFieldValues(buildBuyDialog(opts, trade, secIDs), 4)[0],
+		"sell":            invEditFieldValues(buildSellDialog(opts, trade, secIDs, nil, ""), 4)[0],
+		"fee liquidation": invEditFieldValues(buildFeeLiquidationDialog(opts, trade, secIDs), 4)[0],
+		"reinvest":        invEditFieldValues(buildReinvestDividendDialog(opts, trade, secIDs), 4)[0],
+		"price":           invEditFieldValues(buildEditPriceDialog(sec, price.NewPrice(sec.ID, types.NewDate(2024, time.March, 1), tiny.Money, price.SourceManual)), 1)[0],
+	}
+	for name, got := range cases {
+		if got != "0.00015" {
+			t.Errorf("%s form price = %q, want 0.00015", name, got)
+		}
+	}
+}
+
 // Each edit form shows a stored money value with each of its places. The
 // forms showed 2 places (fmt "%.2f"), and Save wrote the rounded value back:
 // an edit of a buy at 185.1234 changed its price, and an interest rate of

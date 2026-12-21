@@ -32,6 +32,22 @@ func accountMoney(m types.Money, acct *account.Account) string {
 	return formatDashboardMoneyIn(m, acct.Currency)
 }
 
+// formatPerShareIn formats an amount per share (a price or a cost per share)
+// in currency, with the rules of the CLI (types.Money.FormatPerShare): to the
+// cent from 1 up, and with each place up to types.PerSharePlaces below 1, so
+// a price below one cent does not read as $0.00.
+func formatPerShareIn(m types.Money, currency string) string {
+	return m.FormatPerShare(currency)
+}
+
+// accountPerShare is accountMoney for an amount per share.
+func accountPerShare(m types.Money, acct *account.Account) string {
+	if acct == nil {
+		return formatPerShareIn(m, "USD")
+	}
+	return formatPerShareIn(m, acct.Currency)
+}
+
 // fitWidth is the width of a column that cuts none of its cells: its usual
 // width, or its widest cell when that is wider. A money column needs more
 // than its usual width for a currency code: "JPY 1500000.00" is 14 cells.

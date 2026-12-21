@@ -148,7 +148,7 @@ func buildBuyDialog(securityOptions []string, editTxn *investment.Transaction, s
 	// Price Per Share
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
+		priceVal = perShareFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "185.00", 12)
 

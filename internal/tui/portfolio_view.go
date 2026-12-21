@@ -237,12 +237,12 @@ func (s *portfolioViewState) formatHoldingRow(h *investment.Holding) []string {
 	shares := h.Shares.String()
 
 	// Avg Cost
-	avgCost := accountMoney(h.AvgCost, s.data.account)
+	avgCost := accountPerShare(h.AvgCost, s.data.account)
 
 	// Current price
 	price := ""
 	if h.HasPricing {
-		price = accountMoney(h.CurrentPrice, s.data.account)
+		price = accountPerShare(h.CurrentPrice, s.data.account)
 	} else {
 		price = "N/A"
 	}
@@ -329,7 +329,7 @@ func (s *portfolioViewState) buildLotsTable() {
 func formatLotDetailRow(lot *investment.LotDetail, acct *account.Account) []string {
 	purchaseDate := lot.PurchaseDate.Time().Format("01/02/06")
 	shares := lot.Shares.String()
-	costPerShare := accountMoney(lot.CostPerShare, acct)
+	costPerShare := accountPerShare(lot.CostPerShare, acct)
 	costBasis := accountMoney(lot.CostBasis, acct)
 	currentValue := accountMoney(lot.CurrentValue, acct)
 	gainLoss := accountMoney(lot.GainLoss, acct)

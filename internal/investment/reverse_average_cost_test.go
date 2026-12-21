@@ -122,9 +122,9 @@ func TestDeleteShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 		{"full sell", false, "10", false, "10", "10"},
 		{"full fee liquidation", true, "10", false, "10", "10"},
 		{"part sell", false, "4", false, "10", "10"},
-		// 10 @ 10 and 5 @ 20: 15 @ 13.3333.
-		{"full sell then a later buy", false, "10", true, "15", "13.3333"},
-		{"part fee liquidation then a later buy", true, "4", true, "15", "13.3333"},
+		// 10 @ 10 and 5 @ 20: 15 @ 13.33333333.
+		{"full sell then a later buy", false, "10", true, "15", "13.33333333"},
+		{"part fee liquidation then a later buy", true, "4", true, "15", "13.33333333"},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,8 +213,8 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 
 		wantShortOfShares(t, f.env.svc.DeleteTransaction(first.ID))
 		f.wantRow(t, first.ID)
-		// 5 @ 10 and 10 @ 20: 15 @ 16.6667.
-		f.wantPosition(t, "15", "16.6667")
+		// 5 @ 10 and 10 @ 20: 15 @ 16.66666667.
+		f.wantPosition(t, "15", "16.66666667")
 	})
 
 	t.Run("a buy after a part sell leaves the exact average", func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 		if err := f.env.svc.DeleteTransaction(later.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
-		// In steps from the stored 15 @ 16.6667 this was 5 @ 10.0001.
+		// In steps from the stored 15 @ 16.66666667 this was 5 @ 10.00000001.
 		f.wantPosition(t, "5", "10")
 	})
 
@@ -238,8 +238,8 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 
 		wantShortOfShares(t, f.env.svc.DeleteTransaction(drip.ID))
 		f.wantRow(t, drip.ID)
-		// 10 @ 10 and 2 @ 12: 12 @ 10.3333, less 11.
-		f.wantPosition(t, "1", "10.3333")
+		// 10 @ 10 and 2 @ 12: 12 @ 10.33333333, less 11.
+		f.wantPosition(t, "1", "10.33333333")
 	})
 }
 
@@ -321,7 +321,7 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 		_, err := f.env.editSvc.UpdateBuy(second.ID, f.acct.ID, other.ID, avgDay(time.February, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
 		wantShortOfShares(t, err)
 		f.wantRow(t, second.ID)
-		f.wantPosition(t, "3", "13.3333")
+		f.wantPosition(t, "3", "13.33333333")
 	})
 }
 
@@ -356,9 +356,9 @@ func TestShareRemoval_AverageCost_BackDated(t *testing.T) {
 		f.buy(t, avgDay(time.March, 1), "10", "30.00")
 
 		f.sell(t, avgDay(time.February, 1), "5")
-		// 10 @ 10 less 5 is 5 @ 10; with 10 @ 30 that is 15 @ 23.3333. In
+		// 10 @ 10 less 5 is 5 @ 10; with 10 @ 30 that is 15 @ 23.33333333. In
 		// steps the sell left today's 20 @ 20 at 15 @ 20.
-		f.wantPosition(t, "15", "23.3333")
+		f.wantPosition(t, "15", "23.33333333")
 	})
 
 	t.Run("a back-dated buy leaves the later sell's average right", func(t *testing.T) {
@@ -368,7 +368,7 @@ func TestShareRemoval_AverageCost_BackDated(t *testing.T) {
 
 		f.buy(t, avgDay(time.February, 1), "10", "20.00")
 		// 10 @ 10 and 10 @ 20 is 20 @ 15, less 5. In steps the buy joined
-		// the 5 @ 10 that the sell left: 15 @ 16.6667.
+		// the 5 @ 10 that the sell left: 15 @ 16.66666667.
 		f.wantPosition(t, "15", "15")
 	})
 }

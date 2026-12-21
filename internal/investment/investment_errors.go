@@ -197,8 +197,8 @@ func (e *ZeroBasisShareTransferError) Error() string {
 }
 
 // UnstorableCostBasisError is returned when a buy or reinvest has a price per
-// share above $0 that rounds to $0 at the 4 decimal places that tmoney keeps
-// for a per-share cost. The lot or position would keep a $0 cost basis.
+// share above $0 that rounds to $0 at the decimal places that tmoney keeps
+// for a per-share cost (types.PerSharePlaces). The lot or position would keep a $0 cost basis.
 // Nothing is written.
 type UnstorableCostBasisError struct {
 	Shares        types.Quantity
@@ -206,8 +206,8 @@ type UnstorableCostBasisError struct {
 }
 
 func (e *UnstorableCostBasisError) Error() string {
-	return fmt.Sprintf("cannot record %s shares at $%s per share: tmoney keeps a cost per share to 4 decimal places, so this cost is $0 and the shares would have no cost basis",
-		e.Shares, e.PricePerShare)
+	return fmt.Sprintf("cannot record %s shares at $%s per share: tmoney keeps a cost per share to %d decimal places, so this cost is $0 and the shares would have no cost basis",
+		e.Shares, e.PricePerShare, types.PerSharePlaces)
 }
 
 // UnstorableLotSharesError is returned when a split, or an edit or a share

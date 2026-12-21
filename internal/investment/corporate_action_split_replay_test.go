@@ -589,8 +589,8 @@ func (m *splitModel) check(what string) {
 			if err != nil || !ok {
 				m.t.Fatalf("%s: replayedPosition(%s) = %v, %v", what, a.Name, ok, err)
 			}
-			// The column keeps the average at 4 places.
-			avg := types.NewMoneyFromDecimal(replayed.AverageCostPerShare.Decimal().Round(4))
+			// The column keeps the average at types.PerSharePlaces.
+			avg := types.NewMoneyFromDecimal(replayed.AverageCostPerShare.Decimal().Round(types.PerSharePlaces))
 			if !replayed.Shares.Equal(pos.Shares) || (!pos.Shares.IsZero() && !avg.Equal(pos.AverageCostPerShare)) {
 				m.t.Fatalf("%s: %s stores %s @ %s, the replay gives %s @ %s",
 					what, a.Name, pos.Shares, pos.AverageCostPerShare, replayed.Shares, replayed.AverageCostPerShare)
@@ -638,8 +638,8 @@ func (m *splitModel) checkOpenedLots(what string, rows []*Transaction, splits []
 		if want := heldByModel([]*Transaction{t}, splits); l.OriginalShares.Decimal().Sub(want).Abs().GreaterThan(alpacadecimal.New(1, -6)) {
 			m.t.Fatalf("%s: the lot of the transfer on %s has %s shares, the model %s", what, t.Date, l.OriginalShares, want)
 		}
-		// The cost per share keeps 4 places after each split, and a split
-		// can double the error that the rounding before it left.
+		// The cost per share is rounded after each split, and a split can
+		// double the error that the rounding before it left.
 		cost := l.CostPerShare.Mul(l.OriginalShares.Decimal())
 		if cost.Sub(t.TotalAmount).Decimal().Abs().GreaterThan(l.OriginalShares.Decimal().Mul(alpacadecimal.New(1, -3))) {
 			m.t.Fatalf("%s: the lot of the transfer on %s costs %s, its leg %s", what, t.Date, cost, t.TotalAmount)

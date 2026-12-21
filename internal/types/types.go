@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"strings"
 	"time"
 	"uuid"
 
@@ -150,9 +151,46 @@ func (m Money) String() string {
 // call it, so they cannot drift apart.
 func (m Money) Format(currency string) string {
 	rounded := m.value.Round(2)
-	digits := rounded.Abs().StringFixed(2)
+	return withCurrency(rounded.IsNegative(), rounded.Abs().StringFixed(2), currency)
+}
+
+// PerSharePlaces is the number of decimal places that tmoney keeps for an
+// amount per share: a price (price_per_share, security_prices.price) and a
+// cost per share (cost_per_share, average_cost_per_share). It is the scale of
+// the share columns, so a price below one cent keeps its digits: a buy of
+// 1,000,000 shares for $150 is $0.00015 a share, which 4 places kept as
+// $0.0002, a basis of $200 (MED-20, migration 046). Each other amount keeps 4
+// places.
+const PerSharePlaces = 8
+
+// FormatPerShare renders an amount per share for display in currency. An
+// amount of 1 or more reads as Format gives it, to the cent ("$185.12"). A
+// smaller one keeps each place that it has, up to PerSharePlaces and never
+// fewer than 2, so a price below one cent does not read as "$0.00":
+// "$0.00015", "$0.50".
+func (m Money) FormatPerShare(currency string) string {
+	return withCurrency(m.value.Round(PerSharePlaces).IsNegative(), m.Abs().PerShareString(), currency)
+}
+
+// PerShareString is the number of FormatPerShare, with its sign and no
+// currency: "185.12", "0.00015", "-0.50".
+func (m Money) PerShareString() string {
+	rounded := m.value.Round(PerSharePlaces)
+	if rounded.Abs().GreaterThanOrEqual(alpacadecimal.NewFromInt(1)) {
+		return rounded.Round(2).StringFixed(2)
+	}
+	digits := rounded.StringFixed(PerSharePlaces)
+	for strings.HasSuffix(digits, "0") && len(digits)-strings.IndexByte(digits, '.') > 3 {
+		digits = digits[:len(digits)-1]
+	}
+	return digits
+}
+
+// withCurrency puts the currency of Format and FormatPerShare on digits, an
+// amount with no sign.
+func withCurrency(negative bool, digits, currency string) string {
 	sign := ""
-	if rounded.IsNegative() {
+	if negative {
 		sign = "-"
 	}
 	switch currency {

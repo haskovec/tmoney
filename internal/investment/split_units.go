@@ -83,7 +83,8 @@ func splitsOver(splits []ranSplit, date types.Date) []ranSplit {
 }
 
 // priceAcrossSplits returns the price to store for a price per share on date:
-// rounded to the 4 places that security_prices keeps, and divided by each
+// rounded to the places that security_prices keeps (types.PerSharePlaces),
+// and divided by each
 // recorded split dated on or after date, as adjustPrices divides a price that
 // is already stored.
 func priceAcrossSplits(caRepo *CorporateActionRepository, securityID types.ID, date types.Date, perShare types.Money) (types.Money, error) {
@@ -96,9 +97,9 @@ func priceAcrossSplits(caRepo *CorporateActionRepository, securityID types.ID, d
 
 // scaleCost applies the splits to a price or a cost per share.
 func scaleCost(perShare types.Money, splits []ranSplit) types.Money {
-	d := perShare.Decimal().Round(4)
+	d := perShare.Decimal().Round(types.PerSharePlaces)
 	for _, sp := range splits {
-		d = d.Mul(sp.CostMul).Round(4)
+		d = d.Mul(sp.CostMul).Round(types.PerSharePlaces)
 	}
 	return types.NewMoneyFromDecimal(d)
 }
@@ -164,7 +165,7 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 			shares = types.NewQuantityFromDecimal(lot.Shares.Decimal().Mul(num).Div(den).Round(8))
 			cost = oldLot.CostPerShare
 			if !oldCost.has(lot.CostPerShare) {
-				cost = types.NewMoneyFromDecimal(lot.CostPerShare.Decimal().Mul(den).Div(num).Round(4))
+				cost = types.NewMoneyFromDecimal(lot.CostPerShare.Decimal().Mul(den).Div(num).Round(types.PerSharePlaces))
 			}
 		}
 	}
@@ -184,8 +185,8 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 	return nil
 }
 
-// costRange is the costs per share, at the 4 places that a lot keeps, that a
-// row can have opened its lot with.
+// costRange is the costs per share, at the places that a lot keeps
+// (types.PerSharePlaces), that a row can have opened its lot with.
 type costRange struct{ low, high types.Money }
 
 func (r costRange) has(cost types.Money) bool {
@@ -200,16 +201,20 @@ func (r costRange) across(splits []ranSplit) costRange {
 
 // openingCost returns the costs that the row can have opened its lot with. A
 // row with a price has one. A transfer leg has only its total, which is the
-// cost × the shares at 4 places. That gives one cost back for a share or more,
-// but not for less: 0.0002 shares at $33.3333 and at $33.60 both total $0.0067.
+// cost × the shares at 4 places (amountPlaces). The costs per share that give
+// that total are the range below, which holds the cost of the lot: one cost
+// for 10,000 shares or more, and more than one for fewer: 0.0002 shares at
+// $33.3333 and at $33.60 both total $0.0067. A lot opened before migration
+// 046 has a cost at 4 places, and that cost is in the range too.
 func openingCost(row *Transaction) costRange {
 	if row.PricePerShare.Valid {
-		cost := types.NewMoneyFromDecimal(row.PricePerShare.Money.Decimal().Round(4))
+		cost := types.NewMoneyFromDecimal(row.PricePerShare.Money.Decimal().Round(types.PerSharePlaces))
 		return costRange{cost, cost}
 	}
-	total, shares, half := row.TotalAmount.Decimal(), row.Shares.Quantity.Decimal(), alpacadecimal.New(5, -5)
+	// half is half a unit in the last place of the total.
+	total, shares, half := row.TotalAmount.Decimal(), row.Shares.Quantity.Decimal(), alpacadecimal.New(5, -(amountPlaces+1))
 	return costRange{
-		low:  types.NewMoneyFromDecimal(total.Sub(half).Div(shares).RoundCeil(4)),
-		high: types.NewMoneyFromDecimal(total.Add(half).Div(shares).RoundFloor(4)),
+		low:  types.NewMoneyFromDecimal(total.Sub(half).Div(shares).RoundCeil(types.PerSharePlaces)),
+		high: types.NewMoneyFromDecimal(total.Add(half).Div(shares).RoundFloor(types.PerSharePlaces)),
 	}
 }

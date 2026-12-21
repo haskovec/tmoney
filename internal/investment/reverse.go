@@ -131,9 +131,12 @@ func (s *Service) removeAddedShares(txn *Transaction, addedCost types.Money) err
 		return nil
 	}
 	newCost := pos.CostBasis().Sub(addedCost)
-	// The stored average keeps 4 places, so the stored cost can be short of
-	// the true cost by half a unit in the 4th place for each share.
-	if newCost.IsNegative() && newCost.Neg().Decimal().LessThanOrEqual(pos.Shares.Decimal().Mul(alpacadecimal.New(5, -5))) {
+	// The stored average is rounded, so the stored cost can be short of the
+	// true cost by half a unit in its last place for each share. An average
+	// stored before migration 046 kept 4 places, so this allows half a unit
+	// in the 4th place (legacyPerSharePlaces); an average at 8 places is
+	// short by less.
+	if newCost.IsNegative() && newCost.Neg().Decimal().LessThanOrEqual(pos.Shares.Decimal().Mul(alpacadecimal.New(5, -(legacyPerSharePlaces+1)))) {
 		newCost = types.ZeroMoney
 	}
 	if newShares.IsNegative() || newCost.IsNegative() {
