@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -232,5 +233,51 @@ func TestRecreate_RefusesWhatDeleteRefuses(t *testing.T) {
 	}
 	if n := h.legRows(created.TransferID); n != 0 {
 		t.Errorf("rows with the transfer_id after the refused Recreates = %d, want 0", n)
+	}
+}
+
+// TestRecreate_RefusesSnapshotWithNoTransferID: a nil snapshot, or one with
+// no transfer_id, names no transfer that Delete removed. A nil snapshot made
+// Recreate panic. A snapshot with the nil transfer_id passed checkGone (no
+// row has the nil UUID as its transfer_id) and wrote two legs stamped with
+// it. Both are refused with an *InvalidSnapshotError, and nothing is written.
+func TestRecreate_RefusesSnapshotWithNoTransferID(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	created, err := h.svc.Create(Spec{
+		FromAccountID: h.checking.ID, ToAccountID: h.savings.ID,
+		Date: testDate(), Amount: types.MustNewMoney("45.00"),
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	deleted, err := h.svc.Delete(created.TransferID)
+	if err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	noID := *deleted.Before
+	noID.TransferID = types.NilID
+
+	for _, tc := range []struct {
+		name string
+		snap *Transfer
+	}{{"nil snapshot", nil}, {"nil transfer_id", &noID}} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := func() (err error) {
+				defer func() {
+					if r := recover(); r != nil {
+						err = fmt.Errorf("panic: %v", r)
+					}
+				}()
+				_, err = h.svc.Recreate(tc.snap)
+				return err
+			}()
+			if _, ok := errors.AsType[*InvalidSnapshotError](err); !ok {
+				t.Fatalf("Recreate of a %s = %v (%T); want *InvalidSnapshotError", tc.name, err, err)
+			}
+			if n := h.legRows(types.NilID); n != 0 {
+				t.Errorf("rows with the nil transfer_id = %d, want 0", n)
+			}
+		})
 	}
 }

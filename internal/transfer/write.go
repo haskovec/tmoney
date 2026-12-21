@@ -372,6 +372,10 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 // Delete cannot have removed, so that it writes back only a transfer that is
 // gone:
 //
+//   - a snapshot that names no transfer (InvalidSnapshotError): a nil one,
+//     or one with the nil transfer_id. No row has the nil UUID as its
+//     transfer_id, so checkGone passed it, and the legs were written with
+//     it;
 //   - a split line (SplitLineError) or a transfer of shares
 //     (ShareTransferError): Delete refuses both, and Recreate writes two cash
 //     legs;
@@ -386,6 +390,12 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 // The checks read in the database transaction that writes, so the state that
 // they check is the state that the write changes.
 func (s *Service) Recreate(before *Transfer) (*Result, error) {
+	if before == nil {
+		return nil, &InvalidSnapshotError{Reason: "no snapshot was given"}
+	}
+	if before.TransferID.IsNil() {
+		return nil, &InvalidSnapshotError{Reason: "the snapshot has no transfer_id"}
+	}
 	if before.Shape == ShapeSplitLine {
 		return nil, &SplitLineError{TransferID: before.TransferID, ParentID: before.ParentTransactionID}
 	}

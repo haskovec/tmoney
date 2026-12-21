@@ -260,3 +260,13 @@ func (e *LiveTransferError) Error() string {
 	}
 	return fmt.Sprintf("cannot write back transfer %s: it is still there", e.TransferID.String())
 }
+
+// InvalidSnapshotError is returned by Recreate when its snapshot names no
+// transfer: it is nil, or its transfer_id is the nil UUID.
+type InvalidSnapshotError struct {
+	Reason string
+}
+
+func (e *InvalidSnapshotError) Error() string {
+	return "invalid transfer snapshot: " + e.Reason
+}

@@ -12,31 +12,41 @@ import (
 // Reconciled status is written here only as a guard to respect. It is SET by
 // internal/reconciliation, which updates the status column directly through
 // Repository.UpdateStatus for a documented DuckDB index reason.
+//
+// Each write here reads the row and checks it in the database transaction
+// that writes it, so a check passes on the state that the write changes (an
+// account closed between the check and the write is refused).
 
 // ClearTransaction marks a transaction as cleared.
 // Void and reconciled transactions cannot be cleared directly.
 func (s *Service) ClearTransaction(id types.ID) error {
+	return s.runInTx(func(b *Service) error {
+		if err := b.checkStatusToggle(id); err != nil {
+			return err
+		}
+		// Status-only change: use the narrow in-place UpdateStatus so DuckDB
+		// does not rewrite the row (and cannot trip a desynced ART index on
+		// another column). See transaction.Repository.UpdateStatus /
+		// migration 030.
+		return b.txnRepo.UpdateStatus(id, StatusCleared)
+	})
+}
+
+// checkStatusToggle refuses the cleared toggle (ClearTransaction,
+// MarkTransactionUncleared) of the row id: a void row, a reconciled row, and
+// a row of a closed account.
+func (s *Service) checkStatusToggle(id types.ID) error {
 	txn, err := s.txnRepo.GetByID(id)
 	if err != nil {
 		return err
 	}
-
 	if txn.IsVoid() {
 		return &IsVoidError{ID: id.String()}
 	}
-
 	if txn.IsReconciled() {
 		return &IsReconciledError{ID: id.String()}
 	}
-
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
-		return err
-	}
-
-	// Status-only change: use the narrow in-place UpdateStatus so DuckDB does
-	// not rewrite the row (and cannot trip a desynced ART index on another
-	// column). See transaction.Repository.UpdateStatus / migration 030.
-	return s.txnRepo.UpdateStatus(id, StatusCleared)
+	return s.ensureAccountOpen(txn.AccountID)
 }
 
 // MarkImportMatch marks the row that a row of an import file matched: an
@@ -101,25 +111,13 @@ func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, er
 // A reconciled transaction is unlocked by reconciliation.Service, which writes
 // the prior status back through Repository.UpdateStatus, not by this package.
 func (s *Service) MarkTransactionUncleared(id types.ID) error {
-	txn, err := s.txnRepo.GetByID(id)
-	if err != nil {
-		return err
-	}
-
-	if txn.IsVoid() {
-		return &IsVoidError{ID: id.String()}
-	}
-
-	if txn.IsReconciled() {
-		return &IsReconciledError{ID: id.String()}
-	}
-
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
-		return err
-	}
-
-	// Status-only change: narrow in-place update (see ClearTransaction).
-	return s.txnRepo.UpdateStatus(id, StatusUncleared)
+	return s.runInTx(func(b *Service) error {
+		if err := b.checkStatusToggle(id); err != nil {
+			return err
+		}
+		// Status-only change: narrow in-place update (see ClearTransaction).
+		return b.txnRepo.UpdateStatus(id, StatusUncleared)
+	})
 }
 
 // VoidTransaction voids a transaction by setting its amount to 0, memo to **VOID**,
@@ -134,6 +132,13 @@ func (s *Service) MarkTransactionUncleared(id types.ID) error {
 // legs), and the counterpart of a split's transfer line with
 // SplitLineCounterpartError.
 func (s *Service) VoidTransaction(id types.ID) error {
+	return s.runInTx(func(b *Service) error {
+		return b.voidTx(id)
+	})
+}
+
+// voidTx is VoidTransaction on a bound service.
+func (s *Service) voidTx(id types.ID) error {
 	txn, err := s.txnRepo.GetByID(id)
 	if err != nil {
 		return err
@@ -173,17 +178,16 @@ func (s *Service) VoidTransaction(id types.ID) error {
 	txn.Void()
 
 	// Cascade to paired counter-transactions, drop the splits, and void the
-	// parent in one transaction — otherwise a mid-cascade failure could orphan
-	// a counterpart (dangling transfer_id) or leave the parent un-voided.
-	return s.runInTx(func(b *Service) error {
-		if err := b.deleteTransferLinePairs(id); err != nil {
-			return err
-		}
-		if _, err := b.splitRepo.DeleteByTransaction(id); err != nil {
-			return fmt.Errorf("failed to delete splits for void: %w", err)
-		}
-		return b.txnRepo.Update(txn)
-	})
+	// parent in the transaction of VoidTransaction — otherwise a mid-cascade
+	// failure could orphan a counterpart (dangling transfer_id) or leave the
+	// parent un-voided.
+	if err := s.deleteTransferLinePairs(id); err != nil {
+		return err
+	}
+	if _, err := s.splitRepo.DeleteByTransaction(id); err != nil {
+		return fmt.Errorf("failed to delete splits for void: %w", err)
+	}
+	return s.txnRepo.Update(txn)
 }
 
 // RestoreVoidedTransaction restores a voided transaction to its original state.
