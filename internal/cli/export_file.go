@@ -125,7 +125,9 @@ func createPartial(target string) (string, exportFile, error) {
 // checkExportTarget refuses an export to the database file at dbPath, or to
 // one of its WAL files (db.WALSuffixes): the export would write over the data
 // that it reads. It expands a "~" in dbPath, as db.OpenWaiting does; the
-// export path is not expanded, as writeExportFile does not expand it.
+// export path is used as it is, as writeExportFile uses it. The command
+// expands a "~" in both where they come in (expandFileFlag, and the RunE of
+// export), so they reach here expanded.
 //
 // A WAL file is often not there when the check runs, and the open of the
 // database can then make it, so a file that is not there is refused too: the
@@ -133,7 +135,10 @@ func createPartial(target string) (string, exportFile, error) {
 // one of these files (sameEntry). A file that is there is also refused when
 // it is the same file by another name (os.SameFile: a link, or a hard link).
 func checkExportTarget(exportPath, dbPath string) error {
-	dbPath = db.ExpandHome(dbPath)
+	dbPath, err := db.ExpandHome(dbPath)
+	if err != nil {
+		return err
+	}
 	base := db.FilePath(dbPath) // DuckDB keeps the WAL files beside this file
 	out, outErr := os.Stat(exportPath)
 	for _, name := range append([]string{dbPath, base}, walPaths(base)...) {

@@ -84,6 +84,11 @@ func newRootCmd() *cobra.Command {
 		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		// No subcommand has a PersistentPreRunE of its own, so this one runs
+		// before each command.
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return expandFileFlag(cmd)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			file := fileFlag
 			if file == "" && len(args) > 0 {

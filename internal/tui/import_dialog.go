@@ -392,6 +392,13 @@ func (a *App) submitImportOptions() (tea.Model, tea.Cmd) {
 		fields[0].Error = "File path is required"
 		return a, nil
 	}
+	// A leading "~" is the home folder, as in File > Open; the os does not
+	// expand it, so the preview could not open "~/statement.qif".
+	path, err := db.ExpandHome(path)
+	if err != nil {
+		fields[0].Error = err.Error()
+		return a, nil
+	}
 
 	if len(state.accountIDs) == 0 {
 		d.SetErrorMsg("No accounts available; create one before importing.")

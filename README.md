@@ -2012,13 +2012,15 @@ ones.
 
 TMoney uses `.tdb` files (DuckDB databases) stored in `~/Documents/TMoney/` by default. Each file is self-contained and versioned with automatic schema migrations.
 
+A path that starts with `~` (alone, or before a `/`) is in your home folder, in each place where tmoney takes a path: `--file`, the file argument of the TUI start, `import`, `export`, `price import`, `db create` and `db restore`, `theme generate-from-wal --output`, the last file in the config, and each path field of the TUI (File > New, Open and Import Transactions, and Import Prices). The shell expands an unquoted `~` itself, but not a quoted path or `--file=~/finances.tdb`; tmoney expands those too. When the home folder is not known (no `$HOME`), tmoney refuses a `~` path and writes nothing. A path such as `~bob/finances.tdb` is a folder named `~bob` in the working folder, as for any program that is not a shell.
+
 ## Configuration
 
 TMoney stores its configuration at `~/.config/tmoney/config.json`, following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/). If `$XDG_CONFIG_HOME` is set, it uses `$XDG_CONFIG_HOME/tmoney/` instead.
 
 The config file tracks:
 - **Last opened file** — automatically reopened when you launch `tmoney` without specifying a file
-- **Recent files** — the 5 most recently opened database files (available via File > Open Recent in the TUI)
+- **Recent files** — the 5 most recently opened database files (available via File > Open Recent in the TUI). The config keeps the absolute path of each file, so a file opened with a relative path (`tmoney -f personal.tdb ...`) opens again from any folder
 - **Chart images** — `"chart_images": "auto"`, `"on"` or `"off"` (View → Chart images in the TUI). It controls the asset allocation pie, which uses the kitty graphics protocol. `auto` (the default) shows the pie when the terminal replies that it shows kitty images and tmoney is not in tmux. `on` skips those two checks, for a terminal that shows the pie but does not reply. `off` never shows it; set it if a terminal shows broken cells in place of the pie. The CLI prints the pie only when its output is a terminal
 
 This means you can simply run `tmoney` after your first session and it will reopen the last file you were working with. Specifying `-f <path>` or a positional argument always takes priority over the saved default.

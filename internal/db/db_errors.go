@@ -20,6 +20,21 @@ func (e *FileExistsError) Error() string {
 	return fmt.Sprintf("file already exists: %s", e.Path)
 }
 
+// HomeUnknownError indicates a path that starts with "~" when the home
+// folder is not known (no $HOME, or no %USERPROFILE% on Windows). The path
+// cannot be expanded, and read as it is, it names a folder "~" in the working
+// folder, which no user means.
+type HomeUnknownError struct {
+	Path string
+	Err  error
+}
+
+func (e *HomeUnknownError) Error() string {
+	return fmt.Sprintf("cannot expand %q: the home folder is not known: %v", e.Path, e.Err)
+}
+
+func (e *HomeUnknownError) Unwrap() error { return e.Err }
+
 // InvalidFileError indicates the file is not a valid TMoney database.
 type InvalidFileError struct {
 	Path   string

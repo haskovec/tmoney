@@ -51,6 +51,15 @@ func launchTUI(file, resume string) error {
 	if file == "" {
 		file = filepath.Join(db.DefaultDirectory(), "default.tdb")
 	}
+	// The file can come from the command line (a quoted "~" or "--file=~/x"
+	// reach tmoney as typed) or from the config. The os calls below, the
+	// folder that a new file gets and the recent files take the expanded
+	// path; before, a "~/x.tdb" that did not exist made a folder "~" in the
+	// working folder and a new, empty database in it.
+	file, err = db.ExpandHome(file)
+	if err != nil {
+		return err
+	}
 
 	var database *db.DB
 	if _, statErr := os.Stat(file); os.IsNotExist(statErr) {
@@ -84,8 +93,12 @@ func launchTUI(file, resume string) error {
 	cfg.AddRecentFile(file)
 	_ = cfg.Save()
 
-	return tui.Run(database, cfg, resume)
+	return runProgram(database, cfg, resume)
 }
+
+// runProgram is tui.Run. A var so tests can check the file that launchTUI
+// opens without a terminal.
+var runProgram = tui.Run
 
 // openDatabase and lockedElsewhere are db.OpenWaiting and the check of a lock
 // that another process holds; tests replace them. openDatabase waits up to
@@ -99,7 +112,11 @@ var (
 		if db.IsLockedElsewhere(err) {
 			return true
 		}
-		held, herr := db.HeldElsewhere(db.ExpandHome(path))
+		expanded, eerr := db.ExpandHome(path)
+		if eerr != nil {
+			return false
+		}
+		held, herr := db.HeldElsewhere(expanded)
 		return herr == nil && held
 	}
 )

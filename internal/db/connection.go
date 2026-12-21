@@ -172,7 +172,10 @@ func Open(path string) (*DB, error) {
 // only has the file open does not hold the gate, so DuckDB's lock error
 // still comes at once.
 func OpenWaiting(path string, wait time.Duration, waiting func()) (*DB, error) {
-	path = ExpandHome(path)
+	path, err := ExpandHome(path)
+	if err != nil {
+		return nil, err
+	}
 
 	// Check if file exists
 	info, err := os.Stat(path)
@@ -239,7 +242,10 @@ func OpenWaiting(path string, wait time.Duration, waiting func()) (*DB, error) {
 // Create creates a new TMoney database file at the specified path.
 // Returns an error if the file already exists.
 func Create(path string) (*DB, error) {
-	path = ExpandHome(path)
+	path, err := ExpandHome(path)
+	if err != nil {
+		return nil, err
+	}
 
 	// Ensure path has correct extension
 	if !strings.HasSuffix(path, FileExtension) {
@@ -318,23 +324,38 @@ func Create(path string) (*DB, error) {
 }
 
 // ExpandHome replaces a leading "~" (alone, or before a path separator) with
-// the home folder. DuckDB does that itself when it opens a path, but the os
-// calls on the path do not: the checks of Open, Create and the reopen, and
-// every backup. So the handle keeps the expanded path, and both see one file.
+// the home folder. It is the one rule for each path that a user types: the
+// --file flag and the file arguments of the CLI, a file in the config, and
+// each path field of the TUI. A shell expands an unquoted "~" before tmoney
+// sees it, but not a quoted one, one after "--file=", one in the config or
+// one typed in a dialog. DuckDB expands a "~" itself when it opens a path,
+// but the os calls on the path do not: the checks of Open, Create and the
+// reopen, every backup, the folder that a new file gets, and the open of an
+// import file. So each path is expanded where it comes in, and the handle
+// keeps the expanded path, so that DuckDB and the os see one file.
+//
+// When the home folder is not known, a "~" or "~/..." path is refused with a
+// *HomeUnknownError: read as it is, it names a folder "~" in the working
+// folder, which a new file would then make.
 //
 // DuckDB expands any leading "~", also in "~user/x", which the os reads as a
-// folder "~user" in the working folder. Such a path gets "./" in front, so
-// DuckDB opens that folder too.
-func ExpandHome(path string) string {
+// folder "~user" in the working folder, as a program that is not a shell
+// does. Such a path gets "./" in front, so DuckDB opens that folder too. A
+// path that does not start with "~" is returned as it is. The rule is
+// idempotent: an expanded path does not start with "~" (for a home folder
+// that does not start with "~" itself).
+func ExpandHome(path string) (string, error) {
 	if !strings.HasPrefix(path, "~") {
-		return path
+		return path, nil
 	}
 	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, "~"+string(filepath.Separator)) {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, path[1:])
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", &HomeUnknownError{Path: path, Err: err}
 		}
+		return filepath.Join(home, path[1:]), nil
 	}
-	return "." + string(filepath.Separator) + path
+	return "." + string(filepath.Separator) + path, nil
 }
 
 // Close closes the database connection.

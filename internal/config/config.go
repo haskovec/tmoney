@@ -143,7 +143,17 @@ func (c *Config) Save() error {
 
 // AddRecentFile adds a file path to the recent files list.
 // It prepends the path, deduplicates, caps at maxRecentFiles, and updates LastFile.
+//
+// The list keeps absolute paths. A path relative to the working folder (from
+// "tmoney -f personal.tdb ..." or a relative path typed in File > Open) names
+// another file in the next tmoney, which can start in another folder: a start
+// with no file opened LastFile there, and made a new, empty database when the
+// working folder had none. The caller expands a leading "~" first
+// (db.ExpandHome); config does not know that rule.
 func (c *Config) AddRecentFile(path string) {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 	c.LastFile = path
 
 	// Build new list with this path first

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -58,6 +59,13 @@ func (a *App) submitImportPriceDialog() (tea.Model, tea.Cmd) {
 	filePath := strings.TrimSpace(fields[0].Value)
 	if filePath == "" {
 		a.priceImportDialog.SetErrorMsg("CSV file path is required.")
+		return a, nil
+	}
+	// A leading "~" is the home folder, as in File > Open; the os does not
+	// expand it, so the import could not open "~/prices.csv".
+	filePath, err := db.ExpandHome(filePath)
+	if err != nil {
+		a.priceImportDialog.SetErrorMsg(err.Error())
 		return a, nil
 	}
 

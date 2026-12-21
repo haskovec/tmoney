@@ -313,3 +313,32 @@ func TestSaveAndLoad_ThemeRoundtrip(t *testing.T) {
 		t.Errorf("loaded.Theme = %q, want %q", loaded.Theme, "turbo-vision")
 	}
 }
+
+// TestAddRecentFile_KeepsAbsolutePaths: a relative path names another file
+// in a tmoney that starts in another folder, so the recent files and the last
+// file keep the absolute path, and a relative path and its absolute form are
+// one entry. Before, "tmoney -f personal.tdb ..." stored "personal.tdb", and a
+// later "tmoney" with no file in another folder opened (or made) a
+// personal.tdb there.
+func TestAddRecentFile_KeepsAbsolutePaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	work, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(work, "personal.tdb")
+
+	cfg := &Config{RecentFiles: []string{want}}
+	cfg.AddRecentFile("personal.tdb")
+	if cfg.LastFile != want {
+		t.Errorf("LastFile = %q, want %q", cfg.LastFile, want)
+	}
+	if len(cfg.RecentFiles) != 1 || cfg.RecentFiles[0] != want {
+		t.Errorf("RecentFiles = %q, want [%q]", cfg.RecentFiles, want)
+	}
+
+	cfg.AddRecentFile(filepath.Join("sub", "..", "other.tdb"))
+	if want := filepath.Join(work, "other.tdb"); cfg.LastFile != want {
+		t.Errorf("LastFile = %q, want %q", cfg.LastFile, want)
+	}
+}

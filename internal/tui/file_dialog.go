@@ -231,6 +231,13 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
+// failFileOp returns a command that reports err for a File > New or Open of
+// path that did not start (startFileOperation did not run), such as a path
+// with a "~" that cannot be expanded.
+func failFileOp(path string, err error) tea.Cmd {
+	return func() tea.Msg { return fileOpFailedMsg{path: path, err: err} }
+}
+
 // fileOpFailedMsg is sent when File > New or Open of path fails.
 type fileOpFailedMsg struct {
 	path string
@@ -285,8 +292,13 @@ func sameTarget(a, b string) bool {
 // The path is the text of the dialog. It names the file that db.Create makes:
 // with a leading "~" expanded (or MkdirAll made a folder named "~" in the
 // working folder) and ".tdb" added, so that the same-file checks see that file.
+// A "~" path when the home folder is not known fails (db.HomeUnknownError).
 func (a *App) submitNewFile(path string) tea.Cmd {
-	path = db.ExpandHome(path)
+	expanded, err := db.ExpandHome(path)
+	if err != nil {
+		return failFileOp(path, err)
+	}
+	path = expanded
 	if !strings.HasSuffix(path, db.FileExtension) {
 		path += db.FileExtension
 	}
@@ -346,7 +358,11 @@ type fileAlreadyOpenMsg struct {
 // The path is the text of the dialog, so a leading "~" is expanded first, as
 // db.Open does, or the same-file checks would miss the open file.
 func (a *App) submitOpenFile(path string) tea.Cmd {
-	path = db.ExpandHome(path)
+	expanded, err := db.ExpandHome(path)
+	if err != nil {
+		return failFileOp(path, err)
+	}
+	path = expanded
 	if !a.startFileOperation(path) {
 		return nil
 	}

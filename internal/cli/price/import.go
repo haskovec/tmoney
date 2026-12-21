@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/imexport"
 	pricedom "github.com/haskovec/tmoney/internal/price"
 	"github.com/spf13/cobra"
@@ -34,7 +35,11 @@ func newPriceImportCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			opts.csvPath = args[0]
+			csvPath, err := db.ExpandHome(args[0])
+			if err != nil {
+				return err
+			}
+			opts.csvPath = csvPath
 			return runPriceImport(opts, cmd.OutOrStdout())
 		},
 	}
