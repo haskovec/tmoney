@@ -391,7 +391,8 @@ func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, c
 
 // replayPosition reconstructs an aggregate (account, security) position from
 // transactions in ledger order (sortLedger), with the corporate actions of
-// the security that replayGate gives. Used by RebuildPositions.
+// the security that replayGate gives. Used by RebuildPositions. The shares of
+// the result are the ones that the stored position holds (heldShares).
 func (s *Service) replayPosition(accountID, securityID types.ID, txns []*Transaction, events []replayEvent) (*Position, error) {
 	return s.replayPositionWatching(accountID, securityID, txns, events, nil)
 }
@@ -426,8 +427,8 @@ func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []
 				return nil, fmt.Errorf("replayPosition Exchange %s: %w", t.ID, err)
 			}
 		case TransactionTypeSell, TransactionTypeFeeLiquidation:
-			if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
-				return nil, shortOfShares(t, pos.Shares)
+			if held := pos.removableShares(); held.Cmp(t.Shares.Quantity) < 0 {
+				return nil, shortOfShares(t, held)
 			}
 			if err := pos.RemoveShares(t.Shares.Quantity); err != nil {
 				return nil, fmt.Errorf("replayPosition Sell/FeeLiquidation %s: %w", t.ID, err)
@@ -435,8 +436,8 @@ func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []
 		case TransactionTypeTransferShares:
 			if t.TotalAmount.IsNegative() {
 				// outgoing transfer (shares leaving)
-				if pos.Shares.Cmp(t.Shares.Quantity) < 0 {
-					return nil, shortOfShares(t, pos.Shares)
+				if held := pos.removableShares(); held.Cmp(t.Shares.Quantity) < 0 {
+					return nil, shortOfShares(t, held)
 				}
 				if sent != nil {
 					sent(t, pos.AverageCostPerShare)
@@ -457,6 +458,7 @@ func (s *Service) replayPositionWatching(accountID, securityID types.ID, txns []
 	for ; ei < len(events); ei++ {
 		events[ei].apply(&pos)
 	}
+	pos.Shares = pos.heldShares()
 	return &pos, nil
 }
 

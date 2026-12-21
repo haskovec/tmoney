@@ -222,7 +222,8 @@ func accountsWithRows(repo *Repository, securityID types.ID) ([]types.ID, error)
 // ledger order, with every recorded split applied as a replay applies it
 // (applyDueSplits). A split dated after the date applies too, so these are the
 // shares that one more split dated on the date multiplies. The receipt of a
-// merger or a spin-off (an exchange row) adds shares.
+// merger or a spin-off (an exchange row) adds shares. The result is at the
+// places that the stored position keeps.
 //
 // A merger of the security dated on or before the date exchanged every share
 // held on its date for its target, and wrote no row of the security, so the
@@ -239,30 +240,30 @@ func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID
 		return types.ZeroQuantity, err
 	}
 	sortLedger(txns)
-	held := types.ZeroQuantity
+	pos := NewPosition(accountID, securityID)
 	ei := 0
 	for _, t := range txns {
 		// A row on an action's date comes before the action.
 		for ; ei < len(events) && events[ei].Date.Time().Before(t.Date.Time()); ei++ {
-			held = events[ei].apply(held)
+			events[ei].apply(&pos)
 		}
 		if !t.Shares.Valid {
 			continue
 		}
 		switch {
 		case t.removesShares():
-			held = held.Sub(t.Shares.Quantity)
+			pos.takeShares(t.Shares.Quantity)
 		case t.addsShares():
-			held = held.Add(t.Shares.Quantity)
+			pos.Shares = pos.Shares.Add(t.Shares.Quantity)
 		}
 	}
 	for ; ei < len(events); ei++ {
 		if events[ei].MergesAway && events[ei].Date.Time().After(on.Time()) {
 			continue // the shares were still held on the date
 		}
-		held = events[ei].apply(held)
+		events[ei].apply(&pos)
 	}
-	return held, nil
+	return pos.heldShares(), nil
 }
 
 // holdingEvent is a recorded corporate action that changes the shares held in
@@ -274,11 +275,12 @@ type holdingEvent struct {
 	MergesAway bool
 }
 
-func (e holdingEvent) apply(held types.Quantity) types.Quantity {
+func (e holdingEvent) apply(pos *Position) {
 	if e.MergesAway {
-		return types.ZeroQuantity
+		pos.Shares = types.ZeroQuantity
+		return
 	}
-	return e.Ratio.ScaleShares(held)
+	applySplitToPosition(pos, e.Ratio)
 }
 
 // holdingEventsFor returns the splits of the security and the mergers that

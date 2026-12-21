@@ -107,6 +107,7 @@ func securityHasAction(
 // ratio, average cost ÷ ratio. Total cost basis is unchanged.
 func applySplitToPosition(pos *Position, ratio SplitParams) {
 	pos.Shares = ratio.ScaleShares(pos.Shares)
+	pos.dust = ratio.ScaleShares(pos.dust)
 	pos.AverageCostPerShare = ratio.scalePerShare(pos.AverageCostPerShare)
 }
 
