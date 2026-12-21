@@ -353,6 +353,22 @@ type Finished struct {
 // row that was already reconciled is not in PreviousStatuses: the finish did
 // not change it.
 func (s *Service) FinishReconciliationUndoable(accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
+	return s.finish(accountID, types.NilID, transactionIDs, force)
+}
+
+// RedoFinish is FinishReconciliationUndoable for the redo of a finish. The
+// undo of the finish reopened sessionID, and the redo finishes only that
+// session: when the active session of the account is another one, or there
+// is none (the user cancelled the reopened session), it refuses with
+// SessionNotActiveError and writes nothing. The check reads the active
+// session in the transaction of the finish.
+func (s *Service) RedoFinish(sessionID, accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
+	return s.finish(accountID, sessionID, transactionIDs, force)
+}
+
+// finish is FinishReconciliationUndoable; with a sessionID that is not NilID
+// it is RedoFinish.
+func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
 	var done *Finished
 	// The reads, the checks and the writes run in one transaction, so the rows
 	// that are marked are the rows that were checked, and the session that is
@@ -362,6 +378,13 @@ func (s *Service) FinishReconciliationUndoable(accountID types.ID, transactionID
 		session, err := b.reconRepo.GetActiveByAccountID(accountID)
 		if err != nil {
 			return fmt.Errorf("failed to get active session: %w", err)
+		}
+		if sessionID != types.NilID && (session == nil || session.ID != sessionID) {
+			notActive := &SessionNotActiveError{AccountID: accountID.String(), SessionID: sessionID.String()}
+			if session != nil {
+				notActive.ActiveSessionID = session.ID.String()
+			}
+			return notActive
 		}
 		if session == nil {
 			return &NoActiveError{AccountID: accountID.String()}

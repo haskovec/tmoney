@@ -83,3 +83,23 @@ type SessionInProgressError struct {
 func (e *SessionInProgressError) Error() string {
 	return fmt.Sprintf("account %s has a reconciliation in progress (session %s); finish or cancel it, then try again", e.AccountID, e.SessionID)
 }
+
+// SessionNotActiveError is returned when the redo of a finish would finish a
+// session that is not the active session of the account. The undo of the
+// finish reopened that session; when the user then cancelled it (and maybe
+// started another), the checked rows of the finish do not belong to the
+// session that is active now.
+type SessionNotActiveError struct {
+	AccountID string
+	// SessionID is the session that the redo would finish.
+	SessionID string
+	// ActiveSessionID is the session in progress, or "" when there is none.
+	ActiveSessionID string
+}
+
+func (e *SessionNotActiveError) Error() string {
+	if e.ActiveSessionID == "" {
+		return fmt.Sprintf("reconciliation session %s of account %s is not in progress; a redo finishes only the session that its undo reopened", e.SessionID, e.AccountID)
+	}
+	return fmt.Sprintf("reconciliation session %s of account %s is not in progress (session %s is); a redo finishes only the session that its undo reopened", e.SessionID, e.AccountID, e.ActiveSessionID)
+}

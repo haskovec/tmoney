@@ -39,9 +39,19 @@ func NewFinishReconciliationCommand(
 // Execute finishes the active session. The service reads the session that it
 // completes and the status of each row before the finish in the transaction
 // of the finish, so the undo reopens that session and gives back those
-// statuses. A redo runs Execute again.
+// statuses. A redo runs Execute again, and it finishes only the session that
+// the undo reopened (reconciliation.Service.RedoFinish): the checked rows are
+// the rows of that session's statement.
 func (c *FinishReconciliationCommand) Execute() error {
-	done, err := c.reconSvc.FinishReconciliationUndoable(c.accountID, c.txnIDs, false)
+	var (
+		done *reconciliation.Finished
+		err  error
+	)
+	if c.sessionID == types.NilID {
+		done, err = c.reconSvc.FinishReconciliationUndoable(c.accountID, c.txnIDs, false)
+	} else {
+		done, err = c.reconSvc.RedoFinish(c.sessionID, c.accountID, c.txnIDs, false)
+	}
 	if err != nil {
 		return err
 	}

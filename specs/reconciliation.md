@@ -138,6 +138,9 @@ Pressing Esc cancels without saving. No transactions are changed.
    refused while another session of the account is in progress (finish or
    cancel that session first), and on an account that a start refuses (a
    closed account or an investment account). A refused undo changes nothing.
+6. The redo of a finish finishes only the session that its undo set back to
+   `in_progress`. When that session was cancelled (and maybe another session
+   was started), the redo is refused and changes nothing.
 
 ## Discrepancy Handling
 
