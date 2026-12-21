@@ -624,9 +624,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
 	return a, asWrite(file, func() tea.Msg {
-		cmd := undo.NewFinishReconciliationCommand(
-			svc.Reconciliation, svc.Transaction, accountID, txnIDs,
-		)
+		cmd := undo.NewFinishReconciliationCommand(svc.Reconciliation, accountID, txnIDs)
 		if err := undoManager.Execute(cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
 		}

@@ -12,7 +12,6 @@ import (
 // by restoring all transaction statuses and reopening the session.
 type FinishReconciliationCommand struct {
 	reconSvc  *reconciliation.Service
-	txnSvc    *transaction.Service
 	accountID types.ID
 	txnIDs    []types.ID
 
@@ -27,47 +26,27 @@ type FinishReconciliationCommand struct {
 // transactions to be marked as reconciled. Previous statuses are captured at execute time.
 func NewFinishReconciliationCommand(
 	reconSvc *reconciliation.Service,
-	txnSvc *transaction.Service,
 	accountID types.ID,
 	txnIDs []types.ID,
 ) *FinishReconciliationCommand {
 	return &FinishReconciliationCommand{
 		reconSvc:  reconSvc,
-		txnSvc:    txnSvc,
 		accountID: accountID,
 		txnIDs:    txnIDs,
 	}
 }
 
+// Execute finishes the active session. The service reads the session that it
+// completes and the status of each row before the finish in the transaction
+// of the finish, so the undo reopens that session and gives back those
+// statuses. A redo runs Execute again.
 func (c *FinishReconciliationCommand) Execute() error {
-	// Capture the active session ID before finishing
-	session, err := c.reconSvc.GetActiveSession(c.accountID)
+	done, err := c.reconSvc.FinishReconciliationUndoable(c.accountID, c.txnIDs, false)
 	if err != nil {
-		return fmt.Errorf("failed to get active session: %w", err)
-	}
-	if session == nil {
-		return fmt.Errorf("no active reconciliation session for account %s", c.accountID.String())
-	}
-	c.sessionID = session.ID
-
-	// Capture previous statuses of transactions that will be reconciled
-	c.previousStatuses = make(map[types.ID]transaction.Status, len(c.txnIDs))
-	for _, txnID := range c.txnIDs {
-		txn, err := c.txnSvc.GetByID(txnID)
-		if err != nil {
-			return fmt.Errorf("failed to capture transaction %s status: %w", txnID.String(), err)
-		}
-		// Only capture non-reconciled transactions (already reconciled are skipped by FinishReconciliation)
-		if !txn.IsReconciled() {
-			c.previousStatuses[txnID] = txn.Status
-		}
-	}
-
-	// Perform the reconciliation
-	if err := c.reconSvc.FinishReconciliation(c.accountID, c.txnIDs, false); err != nil {
 		return err
 	}
-
+	c.sessionID = done.SessionID
+	c.previousStatuses = done.PreviousStatuses
 	c.count = len(c.previousStatuses)
 	return nil
 }

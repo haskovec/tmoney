@@ -70,3 +70,16 @@ type RowAfterStatementError struct {
 func (e *RowAfterStatementError) Error() string {
 	return fmt.Sprintf("transaction %s is dated %s, after the statement date %s; the statement cannot hold it", e.TxnID, e.Date.String(), e.StatementDate.String())
 }
+
+// SessionInProgressError is returned when a completed session would be
+// reopened (the undo of a finish) while another session of the account is in
+// progress. An account has at most one session in progress.
+type SessionInProgressError struct {
+	AccountID string
+	// SessionID is the session that is in progress.
+	SessionID string
+}
+
+func (e *SessionInProgressError) Error() string {
+	return fmt.Sprintf("account %s has a reconciliation in progress (session %s); finish or cancel it, then try again", e.AccountID, e.SessionID)
+}

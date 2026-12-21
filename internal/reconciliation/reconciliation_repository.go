@@ -109,12 +109,19 @@ func (r *Repository) GetByID(id types.ID) (*Session, error) {
 
 // GetActiveByAccountID retrieves the in-progress reconciliation session for an account.
 // Returns nil, nil if no active session exists.
+//
+// An account has at most one session in progress. But before MED-12 the undo
+// of a finish could reopen a session while another one was in progress, so a
+// file can hold two. The newest is then the active session, so each read
+// gives the same one; a start or a cancel removes them all.
 func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) {
 	query := `
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
 		FROM reconciliation_sessions
 		WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress'
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1
 	`
 
 	session := &Session{}
@@ -213,50 +220,6 @@ func (r *Repository) ListByAccountID(accountID types.ID) ([]*Session, error) {
 	return sessions, nil
 }
 
-// Update rewrites an entire reconciliation-session row.
-//
-// For a status change (completing or reopening a session) call UpdateStatus
-// instead: this full-row UPDATE rewrites indexed columns (account_id, status),
-// so DuckDB runs it as an internal DELETE+INSERT that aborts if a secondary ART
-// index for the row is desynced on disk — the storage bug that broke
-// reconcile-finish. Update remains for a hypothetical full-field edit; no
-// production path uses it today.
-func (r *Repository) Update(session *Session) error {
-	session.Touch()
-
-	result, err := r.q().Exec(`
-		UPDATE reconciliation_sessions SET
-			account_id = CAST(? AS UUID),
-			statement_date = ?,
-			statement_balance = ?,
-			status = ?,
-			completed_at = ?,
-			updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
-	`,
-		session.AccountID.String(),
-		session.StatementDate.Time(),
-		session.StatementBalance.String(),
-		session.Status.String(),
-		dbutil.NullTimestamp(session.CompletedAt),
-		session.UpdatedAt.Time(),
-		session.ID.String(),
-	)
-	if err != nil {
-		return fmt.Errorf("failed to update reconciliation session: %w", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to check rows affected: %w", err)
-	}
-	if rowsAffected == 0 {
-		return &dberrors.NotFoundError{Entity: "reconciliation session", ID: session.ID.String()}
-	}
-
-	return nil
-}
-
 // UpdateStatus updates only the status, completed_at, and updated_at of a
 // session, in place. It is the safe path for completing and reopening a session.
 //
@@ -290,23 +253,21 @@ func (r *Repository) UpdateStatus(id types.ID, status SessionStatus, completedAt
 	return nil
 }
 
-// Delete removes a reconciliation session from the database.
-func (r *Repository) Delete(id types.ID) error {
+// DeleteInProgressByAccountID removes every session in progress of the
+// account and returns how many it removed. A session in progress changes no
+// row until it finishes, so its removal changes no row either.
+func (r *Repository) DeleteInProgressByAccountID(accountID types.ID) (int64, error) {
 	result, err := r.q().Exec(
-		`DELETE FROM reconciliation_sessions WHERE CAST(id AS VARCHAR) = ?`,
-		id.String(),
+		`DELETE FROM reconciliation_sessions
+		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress'`,
+		accountID.String(),
 	)
 	if err != nil {
-		return fmt.Errorf("failed to delete reconciliation session: %w", err)
+		return 0, fmt.Errorf("failed to delete the reconciliation sessions in progress: %w", err)
 	}
-
-	rowsAffected, err := result.RowsAffected()
+	n, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to check rows affected: %w", err)
+		return 0, fmt.Errorf("failed to check rows affected: %w", err)
 	}
-	if rowsAffected == 0 {
-		return &dberrors.NotFoundError{Entity: "reconciliation session", ID: id.String()}
-	}
-
-	return nil
+	return n, nil
 }

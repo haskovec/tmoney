@@ -129,9 +129,10 @@ func TestFinishReconciliation_HappyPathAtomic(t *testing.T) {
 	}
 }
 
-// TestUndoFinish_FaultRollsBack injects a failure on the session reopen write,
-// after the status restores ran in-tx. The undo must roll back whole: the
-// transactions stay reconciled and the session stays completed.
+// TestUndoFinish_FaultRollsBack injects a failure on a status restore, after
+// the session reopen ran in-tx (UndoFinish reopens first, so its refusals come
+// before a write). The undo must roll back whole: the transactions stay
+// reconciled and the session stays completed.
 func TestUndoFinish_FaultRollsBack(t *testing.T) {
 	database, svc, session, ids := setupFinishFixture(t)
 
@@ -145,7 +146,7 @@ func TestUndoFinish_FaultRollsBack(t *testing.T) {
 	}
 
 	err := database.WithTx(func(tx db.Queryer) error {
-		fw := &failingQueryer{inner: tx, failSubstr: "reconciliation_sessions"}
+		fw := &failingQueryer{inner: tx, failSubstr: "UPDATE transactions SET status"}
 		return svc.InTx(fw).UndoFinish(session.ID, prev)
 	})
 	if err == nil {

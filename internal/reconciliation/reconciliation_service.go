@@ -103,43 +103,39 @@ func NewService(
 // StartReconciliation creates a new reconciliation session for an account.
 // If an in-progress session already exists, it is replaced.
 // Validates that the account exists, is active, and the statement date is not in the future.
+//
+// Each check runs before the replace, and the replace and the insert run in
+// one transaction, so a refused start (a check, or an insert that the file
+// refuses) keeps the session that was in progress. The replace removes every
+// session in progress of the account (see Repository.GetActiveByAccountID).
 func (s *Service) StartReconciliation(accountID types.ID, statementDate types.Date, statementBalance types.Money) (*Session, error) {
-	// Validate account exists
-	acct, err := s.accountRepo.GetByID(accountID)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := checkReconcilable(acct); err != nil {
-		return nil, err
-	}
-
-	// Statement date must not be in the future
-	if statementDate.After(types.Today()) {
-		return nil, &StatementDateFutureError{}
-	}
-
-	// If an in-progress session exists, delete it (replace)
-	existing, err := s.reconRepo.GetActiveByAccountID(accountID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check for existing session: %w", err)
-	}
-	if existing != nil {
-		if err := s.reconRepo.Delete(existing.ID); err != nil {
-			return nil, fmt.Errorf("failed to replace existing session: %w", err)
-		}
-	}
-
-	// Create new session
 	session := NewSession(accountID, statementDate, statementBalance)
-	if errors := session.Validate(); errors.HasErrors() {
-		return nil, &types.ServiceValidationError{Errors: errors}
-	}
+	err := s.runInTx(func(b *Service) error {
+		acct, err := b.accountRepo.GetByID(accountID)
+		if err != nil {
+			return err
+		}
+		if err := checkReconcilable(acct); err != nil {
+			return err
+		}
+		if statementDate.After(types.Today()) {
+			return &StatementDateFutureError{}
+		}
+		if errs := session.Validate(); errs.HasErrors() {
+			return &types.ServiceValidationError{Errors: errs}
+		}
 
-	if err := s.reconRepo.Create(session); err != nil {
-		return nil, fmt.Errorf("failed to create reconciliation session: %w", err)
+		if _, err := b.reconRepo.DeleteInProgressByAccountID(accountID); err != nil {
+			return fmt.Errorf("failed to replace existing session: %w", err)
+		}
+		if err := b.reconRepo.Create(session); err != nil {
+			return fmt.Errorf("failed to create reconciliation session: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
 	return session, nil
 }
 
@@ -339,11 +335,30 @@ func (s *Service) CalculateClearedTotal(accountID types.ID, checkedIDs []types.I
 // of another account, a void row, a row after the statement date or a row
 // not on file. A refusal writes nothing.
 func (s *Service) FinishReconciliation(accountID types.ID, transactionIDs []types.ID, force bool) error {
+	_, err := s.FinishReconciliationUndoable(accountID, transactionIDs, force)
+	return err
+}
+
+// Finished is what a finish changed: the session that it completed, and the
+// status that each row had before the finish reconciled it. UndoFinish takes
+// both.
+type Finished struct {
+	SessionID        types.ID
+	PreviousStatuses map[types.ID]transaction.Status
+}
+
+// FinishReconciliationUndoable is FinishReconciliation, and it also returns
+// what the finish changed, for its undo. It reads both in the transaction of
+// the finish, so they are the session and the rows that the finish changed. A
+// row that was already reconciled is not in PreviousStatuses: the finish did
+// not change it.
+func (s *Service) FinishReconciliationUndoable(accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
+	var done *Finished
 	// The reads, the checks and the writes run in one transaction, so the rows
 	// that are marked are the rows that were checked, and the session that is
 	// completed is the session whose balance was compared. A mid-loop failure
 	// cannot leave some transactions reconciled with the session still open.
-	return s.runInTx(func(b *Service) error {
+	err := s.runInTx(func(b *Service) error {
 		session, err := b.reconRepo.GetActiveByAccountID(accountID)
 		if err != nil {
 			return fmt.Errorf("failed to get active session: %w", err)
@@ -374,7 +389,9 @@ func (s *Service) FinishReconciliation(accountID types.ID, transactionIDs []type
 			return &DifferenceError{Difference: difference}
 		}
 
+		prev := make(map[types.ID]transaction.Status, len(rows))
 		for _, txn := range rows {
+			prev[txn.ID] = txn.Status
 			// Status-only change: use the narrow in-place UpdateStatus so DuckDB
 			// does not rewrite the row. The full-row Update turns into an internal
 			// DELETE+INSERT (an indexed/FK column is in the SET) which aborts if any
@@ -395,26 +412,34 @@ func (s *Service) FinishReconciliation(accountID types.ID, transactionIDs []type
 			return fmt.Errorf("failed to complete reconciliation session: %w", err)
 		}
 
+		done = &Finished{SessionID: session.ID, PreviousStatuses: prev}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return done, nil
 }
 
 // CancelReconciliation cancels the active reconciliation session for an account.
-// No transactions are modified.
+// No transactions are modified. It removes every session in progress of the
+// account (see Repository.GetActiveByAccountID), in one transaction with the
+// read that finds one.
 func (s *Service) CancelReconciliation(accountID types.ID) error {
-	session, err := s.reconRepo.GetActiveByAccountID(accountID)
-	if err != nil {
-		return fmt.Errorf("failed to get active session: %w", err)
-	}
-	if session == nil {
-		return &NoActiveError{AccountID: accountID.String()}
-	}
+	return s.runInTx(func(b *Service) error {
+		session, err := b.reconRepo.GetActiveByAccountID(accountID)
+		if err != nil {
+			return fmt.Errorf("failed to get active session: %w", err)
+		}
+		if session == nil {
+			return &NoActiveError{AccountID: accountID.String()}
+		}
 
-	if err := s.reconRepo.Delete(session.ID); err != nil {
-		return fmt.Errorf("failed to cancel reconciliation session: %w", err)
-	}
-
-	return nil
+		if _, err := b.reconRepo.DeleteInProgressByAccountID(accountID); err != nil {
+			return fmt.Errorf("failed to cancel reconciliation session: %w", err)
+		}
+		return nil
+	})
 }
 
 // GetReconciliationStatus returns the reconciliation state for an account,
@@ -467,20 +492,46 @@ func (s *Service) GetLastCompletedSession(accountID types.ID) (*Session, error) 
 
 // ReopenSession reverts a completed reconciliation session back to in_progress.
 // Used by the undo system to reverse a FinishReconciliation operation.
+//
+// A reopen makes a session in progress, so it has the rules of a start: it
+// refuses an account that a start refuses (checkReconcilable), and it
+// refuses while another session of the account is in progress
+// (SessionInProgressError), because an account has at most one. It does not
+// replace that session as a start does: the undo of a finish must not remove
+// a session that the user started after the finish. The reads and the write
+// run in one transaction.
 func (s *Service) ReopenSession(sessionID types.ID) error {
-	session, err := s.reconRepo.GetByID(sessionID)
-	if err != nil {
-		return fmt.Errorf("failed to get reconciliation session: %w", err)
-	}
+	return s.runInTx(func(b *Service) error {
+		session, err := b.reconRepo.GetByID(sessionID)
+		if err != nil {
+			return fmt.Errorf("failed to get reconciliation session: %w", err)
+		}
 
-	if !session.IsCompleted() {
-		return fmt.Errorf("session %s is not completed; cannot reopen", sessionID.String())
-	}
+		if !session.IsCompleted() {
+			return fmt.Errorf("session %s is not completed; cannot reopen", sessionID.String())
+		}
 
-	// Narrow in-place status update (see FinishReconciliation): clears the
-	// completed_at and moves the session back to in_progress without rewriting
-	// the row.
-	return s.reconRepo.UpdateStatus(sessionID, SessionStatusInProgress, types.NullableTimestamp{})
+		acct, err := b.accountRepo.GetByID(session.AccountID)
+		if err != nil {
+			return err
+		}
+		if err := checkReconcilable(acct); err != nil {
+			return err
+		}
+
+		active, err := b.reconRepo.GetActiveByAccountID(session.AccountID)
+		if err != nil {
+			return fmt.Errorf("failed to get active session: %w", err)
+		}
+		if active != nil {
+			return &SessionInProgressError{AccountID: session.AccountID.String(), SessionID: active.ID.String()}
+		}
+
+		// Narrow in-place status update (see FinishReconciliation): clears the
+		// completed_at and moves the session back to in_progress without rewriting
+		// the row.
+		return b.reconRepo.UpdateStatus(sessionID, SessionStatusInProgress, types.NullableTimestamp{})
+	})
 }
 
 // RestoreTransactionStatuses restores transactions to their previous statuses.
@@ -513,12 +564,13 @@ func (s *Service) RestoreTransactionStatuses(statuses map[types.ID]transaction.S
 // transactions' previous statuses and the session reopen commit in one
 // transaction, so a mid-failure cannot leave statuses restored while the
 // session stays completed (or vice versa). Counterpart of the atomic
-// FinishReconciliation; used by the undo system.
+// FinishReconciliation; used by the undo system. The reopen runs first, so
+// its refusals (ReopenSession) come before a write.
 func (s *Service) UndoFinish(sessionID types.ID, statuses map[types.ID]transaction.Status) error {
 	return s.runInTx(func(b *Service) error {
-		if err := b.RestoreTransactionStatuses(statuses); err != nil {
+		if err := b.ReopenSession(sessionID); err != nil {
 			return err
 		}
-		return b.ReopenSession(sessionID)
+		return b.RestoreTransactionStatuses(statuses)
 	})
 }
