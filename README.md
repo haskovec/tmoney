@@ -2010,7 +2010,7 @@ ones.
 
 ## File Format
 
-TMoney uses `.tdb` files (DuckDB databases) stored in `~/Documents/TMoney/` by default. Each file is self-contained and versioned with automatic schema migrations.
+TMoney uses `.tdb` files (DuckDB databases) stored in `~/Documents/TMoney/` by default. Each file is self-contained and versioned with automatic schema migrations. A new file always gets the `.tdb` extension: `tmoney ~/finances` makes and opens `~/finances.tdb`, and opens it again on the next start. A file that is there without `.tdb` opens as it is.
 
 A path that starts with `~` (alone, or before a `/`) is in your home folder, in each place where tmoney takes a path: `--file`, the file argument of the TUI start, `import`, `export`, `price import`, `db create` and `db restore`, `theme generate-from-wal --output`, the last file in the config, and each path field of the TUI (File > New, Open and Import Transactions, and Import Prices). The shell expands an unquoted `~` itself, but not a quoted path or `--file=~/finances.tdb`; tmoney expands those too. When the home folder is not known (no `$HOME`), tmoney refuses a `~` path and writes nothing. A path such as `~bob/finances.tdb` is a folder named `~bob` in the working folder, as for any program that is not a shell.
 

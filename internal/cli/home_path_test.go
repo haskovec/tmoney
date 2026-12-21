@@ -16,6 +16,7 @@ import (
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/spf13/cobra"
 )
 
 // These tests pin HIGH-45: a path that starts with "~" names a file in the
@@ -305,6 +306,102 @@ func TestCLI_TildeWithNoHome(t *testing.T) {
 	}
 	if len(*opened) != 0 {
 		t.Errorf("the TUI opened %q", *opened)
+	}
+	assertEmptyFolder(t, work)
+}
+
+// TestFileFlag_ExpandedBeforeASubcommandHook gives a real subcommand (db) a
+// child with a persistent pre-run hook of its own, and the child's child one
+// more, and runs the deepest with --file=~/fin.tdb. The root's hook still
+// expands the flag, and runs first: each hook and the command see the
+// expanded path. Without cobra.EnableTraverseRunHooks, cobra runs only the
+// hook nearest to the command, which took the place of the root's, and the
+// command got "~/fin.tdb" as typed.
+func TestFileFlag_ExpandedBeforeASubcommandHook(t *testing.T) {
+	home, _ := isolateHome(t)
+	want := filepath.Join(home, "fin.tdb")
+
+	root := newRootCmd()
+	var dbCmd *cobra.Command
+	for _, c := range root.Commands() {
+		if c.Name() == "db" {
+			dbCmd = c
+		}
+	}
+	if dbCmd == nil {
+		t.Fatal("the root has no db command")
+	}
+	var seen []string
+	record := func(who string) func(*cobra.Command, []string) error {
+		return func(cmd *cobra.Command, _ []string) error {
+			file, err := cmd.Flags().GetString("file")
+			seen = append(seen, who+"="+file)
+			return err
+		}
+	}
+	outer := &cobra.Command{Use: "fictional-outer", PersistentPreRunE: record("outer hook")}
+	inner := &cobra.Command{Use: "fictional-inner", PersistentPreRunE: record("inner hook"), RunE: record("command")}
+	outer.AddCommand(inner)
+	dbCmd.AddCommand(outer)
+
+	root.SetArgs([]string{"--file=~/fin.tdb", "db", "fictional-outer", "fictional-inner"})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	wantSeen := []string{"outer hook=" + want, "inner hook=" + want, "command=" + want}
+	if !slices.Equal(seen, wantSeen) {
+		t.Errorf("the hooks and the command saw %q, want %q", seen, wantSeen)
+	}
+}
+
+// TestLaunchTUI_NameWithoutExtension starts the TUI on "~/finances", which
+// makes ~/finances.tdb, then with no file, then on "~/finances" again: each
+// start opens ~/finances.tdb, and the config's last file is that file. Before,
+// the config kept ~/finances, so the start with no file failed ("file already
+// exists: ~/finances.tdb"), and so did the second start on "~/finances". A
+// file on file without ".tdb" is opened as it is.
+func TestLaunchTUI_NameWithoutExtension(t *testing.T) {
+	home, work := isolateHome(t)
+	config.EnableSaveForTest(t)
+	opened := stubRunProgram(t)
+	want := filepath.Join(home, "finances.tdb")
+
+	for _, step := range []struct {
+		name string
+		args []string
+	}{
+		{"start on ~/finances", []string{"~/finances"}},
+		{"start with no file", nil},
+		{"second start on ~/finances", []string{"~/finances"}},
+	} {
+		*opened = nil
+		if err := ExecuteWith(step.args, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+			t.Errorf("%s: %v", step.name, err)
+			continue
+		}
+		if !slices.Equal(*opened, []string{want}) {
+			t.Errorf("%s opened %q, want [%q]", step.name, *opened, want)
+		}
+		if got := lastFile(t); got != want {
+			t.Errorf("%s: the config's last file = %q, want %q", step.name, got, want)
+		}
+	}
+
+	plain := filepath.Join(home, "plain")
+	if err := os.Rename(want, plain); err != nil {
+		t.Fatal(err)
+	}
+	*opened = nil
+	if err := ExecuteWith([]string{"~/plain"}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("start on ~/plain: %v", err)
+	}
+	if !slices.Equal(*opened, []string{plain}) {
+		t.Errorf("the start on ~/plain opened %q, want [%q]", *opened, plain)
+	}
+	if _, err := os.Stat(plain + ".tdb"); err == nil {
+		t.Errorf("the start on ~/plain made %s", plain+".tdb")
 	}
 	assertEmptyFolder(t, work)
 }

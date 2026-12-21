@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/haskovec/tmoney/internal/config"
@@ -60,6 +61,14 @@ func launchTUI(file, resume string) error {
 	if err != nil {
 		return err
 	}
+	// db.Create adds ".tdb" to a name without it, so "tmoney ~/finances"
+	// makes ~/finances.tdb. A name without ".tdb" that is not on file names
+	// that file, as in File > New: before, a second "tmoney ~/finances" did
+	// not find ~/finances, and the create of ~/finances.tdb failed with
+	// "file already exists". A file on file without ".tdb" is opened as it is.
+	if _, statErr := os.Stat(file); os.IsNotExist(statErr) && !strings.HasSuffix(file, db.FileExtension) {
+		file += db.FileExtension
+	}
 
 	var database *db.DB
 	if _, statErr := os.Stat(file); os.IsNotExist(statErr) {
@@ -90,7 +99,9 @@ func launchTUI(file, resume string) error {
 	}
 	defer database.Close()
 
-	cfg.AddRecentFile(file)
+	// The recent files get the path of the file that is open, as File > New
+	// and Open record it, so that the next start with no file opens it.
+	cfg.AddRecentFile(database.Path())
 	_ = cfg.Save()
 
 	return runProgram(database, cfg, resume)

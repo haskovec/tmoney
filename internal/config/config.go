@@ -150,7 +150,13 @@ func (c *Config) Save() error {
 // with no file opened LastFile there, and made a new, empty database when the
 // working folder had none. The caller expands a leading "~" first
 // (db.ExpandHome); config does not know that rule.
+//
+// An empty path is no file, and is not added: filepath.Abs("") is the working
+// folder, which would become the last file.
 func (c *Config) AddRecentFile(path string) {
+	if path == "" {
+		return
+	}
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}

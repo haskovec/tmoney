@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -340,5 +341,17 @@ func TestAddRecentFile_KeepsAbsolutePaths(t *testing.T) {
 	cfg.AddRecentFile(filepath.Join("sub", "..", "other.tdb"))
 	if want := filepath.Join(work, "other.tdb"); cfg.LastFile != want {
 		t.Errorf("LastFile = %q, want %q", cfg.LastFile, want)
+	}
+}
+
+// TestAddRecentFile_EmptyPathIsNotAdded: an empty path is no file. Before,
+// filepath.Abs("") gave the working folder, which became the last file and a
+// recent file.
+func TestAddRecentFile_EmptyPathIsNotAdded(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg := &Config{LastFile: "/data/a.tdb", RecentFiles: []string{"/data/a.tdb", "/data/b.tdb"}}
+	cfg.AddRecentFile("")
+	if cfg.LastFile != "/data/a.tdb" || !slices.Equal(cfg.RecentFiles, []string{"/data/a.tdb", "/data/b.tdb"}) {
+		t.Errorf("after AddRecentFile(\"\"): LastFile = %q, RecentFiles = %q; want them as they were", cfg.LastFile, cfg.RecentFiles)
 	}
 }

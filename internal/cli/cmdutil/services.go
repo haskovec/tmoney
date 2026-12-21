@@ -28,9 +28,10 @@ func OpenServices(file string) (*db.DB, *app.Services, error) {
 		return nil, nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	// Best-effort update recent files
+	// Best-effort update recent files, with the path of the file that is
+	// open, as launchTUI and the TUI's File > New and Open record it.
 	if cfg, err := config.Load(); err == nil {
-		cfg.AddRecentFile(file)
+		cfg.AddRecentFile(database.Path())
 		_ = cfg.Save()
 	}
 
