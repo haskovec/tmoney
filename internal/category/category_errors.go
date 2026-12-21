@@ -3,6 +3,7 @@ package category
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrMergeInTx is returned when MergeCategories is called on a service bound to
@@ -41,4 +42,28 @@ type MergeSameError struct {
 
 func (e *MergeSameError) Error() string {
 	return fmt.Sprintf("cannot merge category %s into itself", e.ID)
+}
+
+// NameSeparatorError refuses a new or changed category name that holds the
+// path separator. The separator divides a parent from a subcategory in a
+// category path ("Food:Groceries"), so such a name reads as two names on the
+// command line and in an import file. A name that is already on file keeps
+// its separator, and an edit that does not change the name is not refused.
+type NameSeparatorError struct {
+	Name string
+}
+
+func (e *NameSeparatorError) Error() string {
+	return fmt.Sprintf("category name %q must not contain %q: it separates a parent from a subcategory in a category path",
+		e.Name, PathSeparator)
+}
+
+// CheckNewName refuses a new category name that holds the path separator
+// (NameSeparatorError). Create runs it, Update runs it when the name changes,
+// and a dialog can run it to show the error on its field.
+func CheckNewName(name string) error {
+	if strings.Contains(name, PathSeparator) {
+		return &NameSeparatorError{Name: name}
+	}
+	return nil
 }

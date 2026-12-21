@@ -212,9 +212,13 @@ func (s *Service) EnsureValueAdjustmentCategory() (userCollision bool, err error
 }
 
 // Create validates and creates a new category.
-// If setting a parent, validates the parent exists and type matches.
+// If setting a parent, validates the parent exists and type matches. The name
+// must not hold the path separator (CheckNewName).
 func (s *Service) Create(category *Category) error {
 	if err := s.validateCategory(category); err != nil {
+		return err
+	}
+	if err := CheckNewName(category.Name); err != nil {
 		return err
 	}
 
@@ -240,7 +244,8 @@ func (s *Service) GetWithParent(id types.ID) (*Category, *Category, error) {
 }
 
 // Update validates and updates an existing category.
-// System categories cannot be updated (except by seeding).
+// System categories cannot be updated (except by seeding). A changed name
+// must not hold the path separator (CheckNewName).
 func (s *Service) Update(category *Category) error {
 	if err := s.validateCategory(category); err != nil {
 		return err
@@ -256,6 +261,12 @@ func (s *Service) Update(category *Category) error {
 		}
 		if category.IsSystem {
 			return fmt.Errorf("cannot mark user category %q as a system category", existing.Name)
+		}
+		// A name on file keeps its separator; only a new name is checked.
+		if category.Name != existing.Name {
+			if err := CheckNewName(category.Name); err != nil {
+				return err
+			}
 		}
 
 		return b.repo.Update(category)

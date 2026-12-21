@@ -17,9 +17,12 @@ import (
 // two categories have is refused, not given to the first one.
 func TestServiceCategoryResolver_PathRule(t *testing.T) {
 	e := newImportEnv(t)
+	// The repository writes the names with a ':', which the service now
+	// refuses: a file can hold such a name from before that rule.
+	repo := category.NewRepository(e.db)
 	create := func(c *category.Category) types.ID {
 		t.Helper()
-		if err := e.svc.Category.Create(c); err != nil {
+		if err := repo.Create(c); err != nil {
 			t.Fatalf("create %q: %v", c.Name, err)
 		}
 		return c.ID

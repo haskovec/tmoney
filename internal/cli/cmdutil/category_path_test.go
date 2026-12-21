@@ -100,11 +100,14 @@ func TestResolveCategory_Property(t *testing.T) {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 44))
 			database := dbtest.New(t)
-			svc := category.NewService(category.NewRepository(database), database)
+			repo := category.NewRepository(database)
+			svc := category.NewService(repo, database)
 			pick := func() string { return categoryNamePool[rng.IntN(len(categoryNamePool))] }
 
 			// Names are unique among the children of one parent and among the
-			// top-level categories, as the repository requires.
+			// top-level categories, as the repository requires. The repository
+			// writes them, as the service now refuses a new name with a ':';
+			// a file can hold one from before that rule.
 			var all []*category.Category
 			topNames := map[string]bool{}
 			for range 1 + rng.IntN(8) {
@@ -114,7 +117,7 @@ func TestResolveCategory_Property(t *testing.T) {
 				}
 				topNames[name] = true
 				top := category.NewCategory(name, category.TypeExpense)
-				if err := svc.Create(top); err != nil {
+				if err := repo.Create(top); err != nil {
 					t.Fatalf("create %q: %v", top.Name, err)
 				}
 				all = append(all, top)
@@ -126,7 +129,7 @@ func TestResolveCategory_Property(t *testing.T) {
 					}
 					childNames[name] = true
 					child := category.NewSubcategory(name, top.ID, category.TypeExpense)
-					if err := svc.Create(child); err != nil {
+					if err := repo.Create(child); err != nil {
 						t.Fatalf("create %q under %q: %v", child.Name, top.Name, err)
 					}
 					all = append(all, child)
@@ -209,10 +212,13 @@ func TestResolveCategory_Property(t *testing.T) {
 // TestResolveCategory_Examples gives each rule one plain case.
 func TestResolveCategory_Examples(t *testing.T) {
 	database := dbtest.New(t)
-	svc := category.NewService(category.NewRepository(database), database)
+	repo := category.NewRepository(database)
+	svc := category.NewService(repo, database)
+	// The repository writes "Travel:Air", which the service now refuses: a
+	// file can hold such a name from before that rule.
 	create := func(c *category.Category) *category.Category {
 		t.Helper()
-		if err := svc.Create(c); err != nil {
+		if err := repo.Create(c); err != nil {
 			t.Fatalf("create %q: %v", c.Name, err)
 		}
 		return c
