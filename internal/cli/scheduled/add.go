@@ -24,6 +24,7 @@ type scheduledAddOptions struct {
 	date        string
 	memo        string
 	day         int
+	secondDay   int
 	occurrences int64
 	endDate     string
 	autoPost    bool
@@ -60,6 +61,7 @@ func newScheduledAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.date, "date", "", "Start date YYYY-MM-DD (default today)")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "Free-form memo")
 	cmd.Flags().IntVar(&opts.day, "day", 0, "Day of month (1-31, or -1 for last day of month)")
+	cmd.Flags().IntVar(&opts.secondDay, "second-day", 0, "Second day of month for --frequency semimonthly (1-31, or -1 for last day of month); requires --day")
 	cmd.Flags().Int64Var(&opts.occurrences, "occurrences", 0, "Number of occurrences (omit for indefinite)")
 	cmd.Flags().StringVar(&opts.endDate, "end-date", "", "End date YYYY-MM-DD (omit for indefinite)")
 	cmd.Flags().BoolVar(&opts.autoPost, "auto-post", false, "Post automatically when due")
@@ -105,6 +107,10 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 		if opts.leadDays != 0 && opts.leadDays != 3 && opts.leadDays != 7 {
 			return fmt.Errorf("--lead-days must be 0, 3, or 7")
 		}
+	}
+
+	if cmd.Flags().Changed("second-day") && frequency != scheduleddom.FrequencySemiMonthly {
+		return fmt.Errorf("--second-day requires --frequency semimonthly")
 	}
 
 	database, svc, err := cmdutil.OpenServices(opts.file)
@@ -175,6 +181,9 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 
 	if cmd.Flags().Changed("day") {
 		st.SetDayOfMonth(opts.day)
+	}
+	if cmd.Flags().Changed("second-day") {
+		st.SetSecondaryDayOfMonth(opts.secondDay)
 	}
 
 	if cmd.Flags().Changed("occurrences") {

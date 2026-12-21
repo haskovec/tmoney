@@ -100,3 +100,21 @@ func TestLoanShow_NoScheduleHint(t *testing.T) {
 		t.Errorf("expected balance owed and APR in partial state; got:\n%s", out)
 	}
 }
+
+// A paid-off loan has no live schedule: its payoff completed the schedule. The
+// command must say that it is paid off, not ask for a new schedule.
+func TestLoanShow_PaidOff(t *testing.T) {
+	dbPath := setupLoanDB(t)
+	if _, err := runLoan(t, "account", "add", "--file", dbPath,
+		"--name", "Old Mortgage", "--type", "loan", "--interest-rate", "5",
+		"--opening-balance", "0"); err != nil {
+		t.Fatalf("account add: %v", err)
+	}
+	out, err := runLoan(t, "loan", "show", "--file", dbPath, "Old Mortgage")
+	if err != nil {
+		t.Fatalf("loan show: %v", err)
+	}
+	if !strings.Contains(out, "Loan is paid off") || strings.Contains(out, "No loan payment schedule") {
+		t.Errorf("want the paid-off message only; got:\n%s", out)
+	}
+}

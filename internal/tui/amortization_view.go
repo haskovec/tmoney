@@ -325,6 +325,10 @@ func (s *amortizationViewState) render(styles widget.Styles, width, height int) 
 		}
 	}
 	switch {
+	case !d.hasSchedule && !d.owed.IsPositive():
+		// The payoff completed the schedule, so no live one is left.
+		sections = append(sections, "")
+		note(styles.Muted, "Loan is paid off — no remaining payments.")
 	case !d.hasSchedule:
 		sections = append(sections, "")
 		note(styles.Muted, "No loan payment schedule targets this account.")

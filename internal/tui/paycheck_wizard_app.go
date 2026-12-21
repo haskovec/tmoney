@@ -238,7 +238,8 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		// two cannot drift: on a fresh record each clear is a no-op, and on an
 		// existing one each clear is the whole point.
 		//
-		// It deliberately leaves Interval, EndDate, Occurrences,
+		// It deliberately leaves Interval (but for a semimonthly schedule,
+		// which has none), EndDate, Occurrences,
 		// OccurrencesRemaining, AutoPost, PostLeadDays and AmountEstimateCount
 		// alone. The wizard has no widget for any of them, so an edit must
 		// preserve what is stored. Do not "reset them to be safe" either:
@@ -246,6 +247,11 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		applyWizard := func(st *scheduled.Transaction) {
 			st.AccountID = accountID
 			st.Frequency = freqOpt.frequency
+			if st.Frequency == scheduled.FrequencySemiMonthly {
+				// A semimonthly schedule has no interval, and the save
+				// refuses one (Transaction.Validate).
+				st.SetInterval(1)
+			}
 
 			// Set or clear, never just set: only the two semi-monthly presets
 			// carry days, so switching away from semi-monthly has to drop the

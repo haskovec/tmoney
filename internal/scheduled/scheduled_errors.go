@@ -64,14 +64,26 @@ func (e *CompletedError) Error() string {
 }
 
 // ClosedAccountError is returned when a schedule references a closed account —
-// either at creation or at post time. A schedule may not target a closed
-// account; reopen the account first.
+// at creation, at an edit that moves it onto the closed account, or at post
+// time. A schedule may not target a closed account; reopen the account first.
 type ClosedAccountError struct {
 	ID string
 }
 
 func (e *ClosedAccountError) Error() string {
 	return fmt.Sprintf("scheduled transaction references closed account %s", e.ID)
+}
+
+// TransferCategoryUnsupportedError is returned when a schedule is saved as a
+// transfer that carries a category between two accounts that cannot store one
+// (TransferPort.StoresCategory): two investment accounts. The transfer owner
+// refuses each post of it.
+type TransferCategoryUnsupportedError struct {
+	ID string
+}
+
+func (e *TransferCategoryUnsupportedError) Error() string {
+	return fmt.Sprintf("scheduled transaction %s is a transfer between two investment accounts, which cannot carry a category: clear the category", e.ID)
 }
 
 // AmountRequiredError is returned when posting a variable-amount schedule without an amount.

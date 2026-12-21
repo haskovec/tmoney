@@ -1141,7 +1141,7 @@ Show a loan's details (balance, APR, P&I payment, escrow, payments left, payoff
 date, interest remaining) followed by its remaining-payment amortization table
 (`# · Date · Payment · Interest · Principal · Escrow · Balance`). Errors if the
 named account is not a loan. Graceful partial states are shown when there is no
-loan-shaped schedule, no APR set, negative amortization, or the loan is paid off.
+live loan-shaped schedule (a completed one does not count), no APR set, negative amortization, or the loan is paid off.
 
 **Optional flags:** `--limit N` (projection rows, default 12), `--all` (show every
 remaining payment)
@@ -1572,6 +1572,7 @@ Create a new scheduled transaction. Frequencies: `daily`, `weekly`, `fortnightly
 - `--date string` — Start date `YYYY-MM-DD` (default today)
 - `--memo string` — Free-form memo
 - `--day int` — Day of month (1–31, or `-1` for last day of month)
+- `--second-day int` — Second day of month of a `semimonthly` schedule (1–31, or `-1` for last day of month). A `semimonthly` schedule with `--day` needs it, and it must be a different day
 - `--occurrences int` — Number of occurrences (omit for indefinite)
 - `--end-date string` — End date `YYYY-MM-DD` (omit for indefinite)
 - `--auto-post` — Post automatically when due
@@ -1610,6 +1611,8 @@ Edit a single-line scheduled transaction identified by its UUID (find it with `s
 - `--payee string` — New payee name, auto-created if it doesn't exist; `""` clears it. Refused on a transfer schedule (a transfer has no payee).
 - `--category string` — New category (`Parent` or `Parent:Subcategory`); `""` clears it. On a transfer schedule it must be a non-system label.
 - `--frequency string` — New frequency (`daily`, `weekly`, `fortnightly`, `semimonthly`, `monthly`, `quarterly`, `yearly`)
+- `--day int` — New day of month (1–31, or `-1` for last day of month)
+- `--second-day int` — New second day of month of a `semimonthly` schedule (1–31, or `-1` for last day of month)
 - `--next-date string` — New next occurrence date `YYYY-MM-DD`
 - `--account string` — Move the schedule to a different account (by name)
 - `--memo string` — New memo; `""` clears it

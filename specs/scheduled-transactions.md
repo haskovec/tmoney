@@ -48,6 +48,12 @@ A scheduled transaction may be **single-line** (one account, one payee, one cate
 | `quarterly` | Every N quarters | interval, day_of_month |
 | `yearly` | Every N years | interval, day_of_month |
 
+A `semimonthly` schedule has two different pay days (31 and -1 are the same
+day) and an interval of 1. A save refuses one day without the other, two equal
+days, or another interval. With no day at all it steps by 15 days: the schedule
+dialogs, which have no day fields, make such a schedule. A schedule saved before
+these checks can still be read, posted, skipped and deleted.
+
 ### Special Day Handling
 
 | day_of_month | Meaning |

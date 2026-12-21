@@ -14,9 +14,15 @@ import (
 // Validation for a scheduled transaction and its split lines, including the rule
 // that a transfer, or a transfer line, may not carry a system category.
 
-// validateScheduledTransaction validates a scheduled transaction and returns any validation errors.
-func (s *Service) validateScheduledTransaction(st *Transaction) error {
-	errors := st.Validate()
+// validateScheduledTransaction validates a scheduled transaction and returns any
+// validation errors. checkNew is false for a write of the undo, which writes
+// back a schedule saved before the later rules (Transaction.validateStored).
+func (s *Service) validateScheduledTransaction(st *Transaction, checkNew bool) error {
+	validate := st.validateStored
+	if checkNew {
+		validate = st.Validate
+	}
+	errors := validate()
 	if errors.HasErrors() {
 		return &types.ServiceValidationError{Errors: errors}
 	}

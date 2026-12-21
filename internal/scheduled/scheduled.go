@@ -331,6 +331,13 @@ func (st *Transaction) SetDayOfMonth(day int) {
 	st.Touch()
 }
 
+// SetSecondaryDayOfMonth sets the second pay day of a semimonthly schedule.
+// Use -1 for last day of month.
+func (st *Transaction) SetSecondaryDayOfMonth(day int) {
+	st.SecondaryDayOfMonth = types.NullableInt{Int64: int64(day), Valid: true}
+	st.Touch()
+}
+
 // ClearDayOfMonth removes the specific day of month.
 func (st *Transaction) ClearDayOfMonth() {
 	st.DayOfMonth = types.NullableInt{Valid: false}
@@ -674,8 +681,65 @@ func adjustDayOfMonth(t time.Time, day int) types.Date {
 	return types.Date(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
 }
 
-// Validate validates the scheduled transaction and returns any validation errors.
+// Validate validates the scheduled transaction and returns any validation errors:
+// those of validateStored, and the rules of a new save (validateCadence and an
+// end date that is not the zero date).
 func (st *Transaction) Validate() types.ValidationErrors {
+	errs := st.validateStored()
+	errs = append(errs, st.validateCadence()...)
+
+	// A zero end date is before every next date, so the schedule would be
+	// completed from the start (IsCompleted) and never post.
+	if st.EndDate.Valid && st.EndDate.Date.IsZero() {
+		errs.Add("end_date", "must be a date after start_date; leave it out for a schedule with no end")
+	}
+	return errs
+}
+
+// validateCadence checks the two pay days, and the interval of a semimonthly
+// schedule. calculateNextDate ignores the interval of a semimonthly schedule,
+// and with one of the two days missing, or both the same, it steps by a month
+// or by 15 days, so each such schedule posts on dates that it does not show.
+// With no day set at all it steps by 15 days; the schedule dialogs, which have
+// no day fields, make that schedule, so it is not refused.
+func (st *Transaction) validateCadence() types.ValidationErrors {
+	var errs types.ValidationErrors
+	first, second := st.DayOfMonth, st.SecondaryDayOfMonth
+	if second.Valid && (second.Int64 < -1 || second.Int64 == 0 || second.Int64 > 31) {
+		errs.Add("secondary_day_of_month", "must be 1-31 or -1 for last day of month")
+	}
+	if st.Frequency != FrequencySemiMonthly {
+		// Only a semimonthly schedule reads the second day.
+		return errs
+	}
+	if st.Interval > 1 {
+		errs.Add("interval", "must be 1 for a semimonthly schedule")
+	}
+	switch {
+	case first.Valid && !second.Valid:
+		errs.Add("secondary_day_of_month", "is required for a semimonthly schedule with a day_of_month")
+	case !first.Valid && second.Valid:
+		errs.Add("day_of_month", "is required for a semimonthly schedule with a secondary_day_of_month")
+	case first.Valid && lastDayAs31(first.Int64) == lastDayAs31(second.Int64):
+		errs.Add("secondary_day_of_month", "must be a different day than day_of_month")
+	}
+	return errs
+}
+
+// lastDayAs31 gives 31 for -1 (the last day of the month), which is the same
+// day in every month.
+func lastDayAs31(day int64) int64 {
+	if day == -1 {
+		return 31
+	}
+	return day
+}
+
+// validateStored runs the checks that hold for every stored schedule. It leaves
+// out the rules that came later (see Validate): a schedule saved before them
+// can still be read, posted, skipped and deleted, and the undo of its edit or
+// its delete must write it back (Service.Recreate, Service.Revert).
+func (st *Transaction) validateStored() types.ValidationErrors {
 	v := types.NewValidator()
 
 	// Required fields

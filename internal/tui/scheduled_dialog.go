@@ -173,6 +173,19 @@ func buildFrequencyOptions() []string {
 	return options
 }
 
+// semiMonthlyDayError is the Frequency error for a save that
+// semiMonthlyDayMissing refuses.
+const semiMonthlyDayError = "Needs a second day: scheduled edit --second-day"
+
+// semiMonthlyDayMissing reports whether Save would store a semimonthly schedule
+// with a day of the month but no second day, which the scheduled service
+// refuses. The schedule dialogs have no day fields, so the day comes from the
+// schedule under edit (nil for a new one), and only the CLI can set the second.
+func semiMonthlyDayMissing(f scheduled.Frequency, existing *scheduled.Transaction) bool {
+	return f == scheduled.FrequencySemiMonthly && existing != nil &&
+		existing.DayOfMonth.Valid && !existing.SecondaryDayOfMonth.Valid
+}
+
 // frequencyFromIndex returns the Frequency for a given select index.
 func frequencyFromIndex(index int) scheduled.Frequency {
 	freqs := scheduled.AllFrequencies()

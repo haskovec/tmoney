@@ -23,6 +23,8 @@ type scheduledEditOptions struct {
 	payee     string
 	category  string
 	frequency string
+	day       int
+	secondDay int
 	nextDate  string
 	account   string
 	memo      string
@@ -32,6 +34,8 @@ type scheduledEditOptions struct {
 	payeeChanged     bool
 	categoryChanged  bool
 	frequencyChanged bool
+	dayChanged       bool
+	secondDayChanged bool
 	nextDateChanged  bool
 	accountChanged   bool
 	memoChanged      bool
@@ -63,6 +67,8 @@ func newScheduledEditCmd() *cobra.Command {
 			opts.payeeChanged = cmd.Flags().Changed("payee")
 			opts.categoryChanged = cmd.Flags().Changed("category")
 			opts.frequencyChanged = cmd.Flags().Changed("frequency")
+			opts.dayChanged = cmd.Flags().Changed("day")
+			opts.secondDayChanged = cmd.Flags().Changed("second-day")
 			opts.nextDateChanged = cmd.Flags().Changed("next-date")
 			opts.accountChanged = cmd.Flags().Changed("account")
 			opts.memoChanged = cmd.Flags().Changed("memo")
@@ -76,6 +82,8 @@ func newScheduledEditCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.category, "category", "", "New category name, Parent or Parent:Subcategory (pass an empty string to clear)")
 	cmd.Flags().StringVar(&opts.frequency, "frequency", "",
 		"New frequency: daily, weekly, fortnightly, semimonthly, monthly, quarterly, yearly")
+	cmd.Flags().IntVar(&opts.day, "day", 0, "New day of month (1-31, or -1 for last day of month)")
+	cmd.Flags().IntVar(&opts.secondDay, "second-day", 0, "New second day of month of a semimonthly schedule (1-31, or -1 for last day of month)")
 	cmd.Flags().StringVar(&opts.nextDate, "next-date", "", "New next occurrence date YYYY-MM-DD")
 	cmd.Flags().StringVar(&opts.account, "account", "", "Move the schedule to a different account (by name)")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "New memo (pass an empty string to clear)")
@@ -91,9 +99,9 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 		return err
 	}
 	if !opts.amountChanged && !opts.payeeChanged && !opts.categoryChanged &&
-		!opts.frequencyChanged && !opts.nextDateChanged && !opts.accountChanged &&
+		!opts.frequencyChanged && !opts.dayChanged && !opts.secondDayChanged && !opts.nextDateChanged && !opts.accountChanged &&
 		!opts.memoChanged && !opts.autoPostChanged {
-		return fmt.Errorf("at least one editable flag is required (--amount, --payee, --category, --frequency, --next-date, --account, --memo, --auto-post)")
+		return fmt.Errorf("at least one editable flag is required (--amount, --payee, --category, --frequency, --day, --second-day, --next-date, --account, --memo, --auto-post)")
 	}
 
 	id, err := types.ParseID(opts.id)
@@ -207,7 +215,22 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 			return fmt.Errorf("invalid --frequency %q: valid values are %s", opts.frequency, strings.Join(validFreqs, ", "))
 		}
 		st.Frequency = frequency
+		if frequency == scheduleddom.FrequencySemiMonthly {
+			// A semimonthly schedule has no interval (Transaction.Validate
+			// refuses one), and this command has no flag for it.
+			st.SetInterval(1)
+		}
 		st.Touch()
+	}
+
+	if opts.dayChanged {
+		st.SetDayOfMonth(opts.day)
+	}
+	if opts.secondDayChanged {
+		if st.Frequency != scheduleddom.FrequencySemiMonthly {
+			return fmt.Errorf("--second-day requires a semimonthly schedule; pass --frequency semimonthly too")
+		}
+		st.SetSecondaryDayOfMonth(opts.secondDay)
 	}
 
 	if opts.nextDateChanged {
@@ -225,8 +248,8 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		// A closed account is frozen: it takes no new transactions, so a
-		// schedule may not be moved onto it (Service.Update does not re-run the
-		// closed-account check that Create performs).
+		// schedule may not be moved onto it. Service.Update refuses the move
+		// too; this message gives the name and the way out.
 		if acct.IsClosed() {
 			return fmt.Errorf("account %q is closed; reopen it first with `tmoney account reopen`", acct.Name)
 		}

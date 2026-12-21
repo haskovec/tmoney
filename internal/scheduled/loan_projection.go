@@ -2,16 +2,18 @@ package scheduled
 
 import "github.com/haskovec/tmoney/internal/types"
 
-// FindLoanSchedule returns the loan-shaped schedule whose principal transfer
-// line targets loanAcctID, or (nil, nil) when the loan account has no
-// loan-shaped schedule.
+// FindLoanSchedule returns the live loan-shaped schedule whose principal
+// transfer line targets loanAcctID, or (nil, nil) when the loan account has
+// none. A completed schedule is not live: it posts no more payments, so a
+// projection from it shows payments that never come, and it hid the live
+// schedule that replaced it.
 //
 // A loan payment schedule's own AccountID is the *funding* account (e.g.
 // Checking), not the loan being paid down — the loan account is the target of
 // the principal split's transfer — so callers cannot locate it with
 // ListByAccount. This scans the schedules that reference loanAcctID (source,
 // transfer destination, or transfer-line split target) and returns the first
-// that is strictly loan-shaped (IsLoanShaped) with its principal line
+// not completed one that is strictly loan-shaped (IsLoanShaped) with its principal line
 // transferring into loanAcctID.
 //
 // Used by the amortization view and the CLI loan list/show commands to attach a
@@ -22,7 +24,7 @@ func (s *Service) FindLoanSchedule(loanAcctID types.ID) (*Transaction, error) {
 		return nil, err
 	}
 	for _, st := range refs {
-		if !s.isLoanShaped(st) {
+		if st.IsCompleted() || !s.isLoanShaped(st) {
 			continue
 		}
 		if id, ok := loanAccountID(st); ok && id == loanAcctID {

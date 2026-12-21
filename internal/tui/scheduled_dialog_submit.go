@@ -84,6 +84,17 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// The service refuses both; the dialog closes before the save runs, so
+	// refuse them here, where the user can fix them.
+	if frequency == scheduled.FrequencySemiMonthly && interval > 1 {
+		fields[schedFieldInterval].Error = "Must be 1 for Semi-Monthly"
+		hasErrors = true
+	}
+	if semiMonthlyDayMissing(frequency, a.sched.data.scheduled) {
+		fields[schedFieldFrequency].Error = semiMonthlyDayError
+		hasErrors = true
+	}
+
 	// Start date
 	startDate, err := parseDateInput(fields[schedFieldStartDate].Value)
 	if err != nil {
