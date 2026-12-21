@@ -234,18 +234,19 @@ func TestInvEditBuy_SaveUnchangedKeepsEachPlace(t *testing.T) {
 	}
 }
 
-// A price lookup fills the Price field with the quote at the 4 places that a
-// price keeps, not 2: a refresh stores the same quote at 4 places.
-func TestInvEditPriceLookups_FillFourPlaces(t *testing.T) {
+// A price lookup fills the Price field with the quote at the places that a
+// price keeps (types.PerSharePlaces), not 2: a refresh stores the same quote
+// at those places.
+func TestInvEditPriceLookups_FillEachStoredPlace(t *testing.T) {
 	t.Run("price dialog", func(t *testing.T) {
 		app, fp, secs := setupRefreshTUITest(t, "LKUP")
-		fp.quotes["LKUP"] = &price.Quote{Date: types.NewDate(2024, time.July, 31), Price: types.MustNewMoney("12.34565"), Currency: "USD"}
+		fp.quotes["LKUP"] = &price.Quote{Date: types.NewDate(2024, time.July, 31), Price: types.MustNewMoney("12.345678905"), Currency: "USD"}
 		app.price = newPriceSurface(buildAddPriceDialog(secs[0]), priceDialogModeAdd, secs[0], types.NilID)
 		app.price.dlg.Fields()[0].Value = "2024-07-31"
 		_, cmd := app.startPriceLookup()
 		app.handlePriceLookupResult(cmd().(priceLookupResultMsg))
-		if got := app.price.dlg.Fields()[1].Value; got != "12.3457" {
-			t.Errorf("Price = %q, want 12.3457", got)
+		if got := app.price.dlg.Fields()[1].Value; got != "12.34567891" {
+			t.Errorf("Price = %q, want 12.34567891", got)
 		}
 	})
 	t.Run("spin-off dialog", func(t *testing.T) {
@@ -255,9 +256,9 @@ func TestInvEditPriceLookups_FillFourPlaces(t *testing.T) {
 			spinOff: spinOffSurface{modalSurface: modalSurface{dlg: buildSpinOffDialog([]string{"LKUP - Lookup Fund"}, ids, nil)},
 				securityIDs: ids},
 		}
-		a.handleSpinOffPriceLookupResult(spinOffPriceLookupMsg{price: types.MustNewMoney("5.84486"), currency: "USD"})
-		if got := a.spinOff.dlg.Fields()[5].Value; got != "5.8449" {
-			t.Errorf("Spin-Off Price = %q, want 5.8449", got)
+		a.handleSpinOffPriceLookupResult(spinOffPriceLookupMsg{price: types.MustNewMoney("5.844861235"), currency: "USD"})
+		if got := a.spinOff.dlg.Fields()[5].Value; got != "5.84486124" {
+			t.Errorf("Spin-Off Price = %q, want 5.84486124", got)
 		}
 	})
 }

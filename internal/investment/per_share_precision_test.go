@@ -377,3 +377,24 @@ func TestSentBasis_LegFromBeforeMigration046Moves(t *testing.T) {
 	}
 	wantMoney(t, "received cost basis", holdingOf(t, env, dst.ID, sec.ID, subCentLastDate).CostBasis, "105")
 }
+
+// TestBuy_PriceBelowFourPlacesIsKept: a price of $0.00004 a share rounds to
+// $0 at 4 places, so it was refused (UnstorableCostBasisError). At 8 places
+// it is kept: 1,000,000 shares for $40 hold a basis of $40.
+func TestBuy_PriceBelowFourPlacesIsKept(t *testing.T) {
+	t.Parallel()
+	accountKinds(t, func(t *testing.T, env *testServiceEnv, newAcct func(string) *account.Account) {
+		acct := newAcct("Birch Brokerage")
+		sec := createSec(t, env.secRepo, "DUST")
+		total := types.MustNewMoney("40")
+		if _, err := env.svc.Buy(acct.ID, sec.ID, subCentBuyDate, subCentShares, &total, nil, types.ZeroMoney, ""); err != nil {
+			t.Fatalf("Buy() error = %v", err)
+		}
+		p, err := env.priceRepo.GetBySecurityAndDate(sec.ID, subCentBuyDate)
+		if err != nil {
+			t.Fatalf("GetBySecurityAndDate() error = %v", err)
+		}
+		wantMoney(t, "security price", p.Price, "0.00004")
+		wantMoney(t, "cost basis", holdingOf(t, env, acct.ID, sec.ID, subCentBuyDate).CostBasis, "40")
+	})
+}
