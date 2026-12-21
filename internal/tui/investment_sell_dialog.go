@@ -299,7 +299,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// The lot fields, or FIFO from the lots open on the date
+	// The lot fields, or nil for the lots that the service chooses
 	// (readLotAllocation).
 	lotAllocations, lotsOK := a.readLotAllocation(lotFormInput{
 		lotFields:     fields[3 : 3+numLots],
@@ -375,29 +375,4 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 
 		return sellDialogSavedMsg{savedDate: date, savedID: saved.ID, fileOf: file}
 	})
-}
-
-// fifoAllocate consumes `shares` across the given open lots oldest-first (the
-// caller passes them in purchase-date order, which is FIFO) and returns the
-// per-lot sell allocations. It is used to auto-allocate a new sell on a
-// lot-tracked account, where the dialog renders no per-lot fields. It returns
-// an error if the open lots don't cover the requested shares.
-func fifoAllocate(openLots []*investment.Lot, shares types.Quantity) ([]investment.SellLotAllocation, error) {
-	var allocations []investment.SellLotAllocation
-	remaining := shares
-	for _, lot := range openLots {
-		if !remaining.IsPositive() {
-			break
-		}
-		take := lot.Shares
-		if take.Cmp(remaining) > 0 {
-			take = remaining
-		}
-		allocations = append(allocations, investment.SellLotAllocation{LotID: lot.ID, Shares: take})
-		remaining = remaining.Sub(take)
-	}
-	if remaining.IsPositive() {
-		return nil, fmt.Errorf("only %s shares available in the open lots", shares.Sub(remaining).String())
-	}
-	return allocations, nil
 }

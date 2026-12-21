@@ -122,7 +122,12 @@ func (s *Service) transferShares(
 	var srcReplayed, dstReplayed bool
 
 	if srcAcct.TrackLots {
-		// Lot-tracking source: validate lot allocations before any persistence
+		// Lot-tracking source: with no lot named, take the shares FIFO from
+		// the lots open on the date (lotsOrFIFO); then validate the lot
+		// allocations before any persistence.
+		if lotAllocations, err = s.lotsOrFIFO(srcAcct, securityID, date, shares, lotAllocations); err != nil {
+			return nil, err
+		}
 		srcLots, err = s.allocatedLots(TransactionTypeTransferShares, sourceAccountID, securityID, date, shares, lotAllocations)
 		if err != nil {
 			return nil, err

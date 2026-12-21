@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
-	investmentdom "github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
 )
@@ -21,7 +20,7 @@ type investmentTransferOptions struct {
 	shares      string
 	date        string
 	memo        string
-	lot         string
+	lots        []string
 }
 
 // newInvestmentTransferCmd registers `tmoney investment transfer`. The
@@ -35,8 +34,9 @@ func newInvestmentTransferCmd() *cobra.Command {
 		Short: "Transfer shares between investment accounts",
 		Long: "Transfer shares of a security from one investment account " +
 			"to another. No cash changes hands; the share count moves to " +
-			"the destination account. For lot-tracked source accounts, " +
-			"pass --lot to allocate against a specific open lot.",
+			"the destination account. A source that tracks lots gives the " +
+			"shares first in, first out from the lots open on the date; " +
+			"pass --lot to choose the lots.",
 		Example: "  tmoney investment transfer --from \"Source IRA\" --to \"Dest 401k\" --ticker AAPL --shares 5\n" +
 			"  tmoney investment transfer --from Brokerage --to RolloverIRA --ticker VTI --shares 100 --date 2025-04-15",
 		Args:         cobra.NoArgs,
@@ -52,7 +52,7 @@ func newInvestmentTransferCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.shares, "shares", "", "Number of shares to transfer (required)")
 	cmd.Flags().StringVar(&opts.date, "date", "", "Transaction date YYYY-MM-DD (default today)")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "Free-form memo")
-	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to allocate against (lot-tracked source accounts)")
+	addLotFlag(cmd, &opts.lots, lotFlagUsage+" (a source that does not track lots refuses --lot)")
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
 	_ = cmd.MarkFlagRequired("from")
 	_ = cmd.MarkFlagRequired("to")
@@ -106,15 +106,9 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w io.Writer) error {
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	var lotAllocations []investmentdom.SellLotAllocation
-	if opts.lot != "" {
-		lotID, err := types.ParseID(opts.lot)
-		if err != nil {
-			return fmt.Errorf("invalid --lot: %w", err)
-		}
-		lotAllocations = []investmentdom.SellLotAllocation{
-			{LotID: lotID, Shares: shares},
-		}
+	lotAllocations, err := parseLotFlags(opts.lots, shares)
+	if err != nil {
+		return err
 	}
 
 	if _, err := svc.Investment.TransferShares(fromAcct.ID, toAcct.ID, sec.ID, date, shares, opts.memo, lotAllocations); err != nil {

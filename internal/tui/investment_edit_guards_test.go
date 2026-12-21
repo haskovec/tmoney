@@ -603,7 +603,7 @@ func TestInvEditBuyToSell_NoLotAfterTheReversal(t *testing.T) {
 	if _, cmd := a.submitSellDialog(); cmd != nil {
 		t.Fatal("the sell saved with no lot to take its shares from")
 	}
-	if got := a.sell.dlg.Fields()[2].Error; !strings.Contains(got, "only 0 shares available") {
+	if got := a.sell.dlg.Fields()[2].Error; !strings.Contains(got, "Only 0 shares available in the open lots") {
 		t.Errorf("Shares error = %q, want that no shares are available", got)
 	}
 }
@@ -644,4 +644,77 @@ func TestInvEditSecurityCurrency_KeepsAnUnlistedCode(t *testing.T) {
 	if saved.Currency != "SEK" {
 		t.Errorf("currency after a save with no change = %q, want SEK", saved.Currency)
 	}
+}
+
+// From the owner's decision (HIGH-42): the TUI and the CLI share the lot
+// rules of the service. A new sell names no lot, and the service takes the
+// shares FIFO; with more shares than the lots open on its date hold, the form
+// says so on the Shares field and does not save, as the form closes before
+// the save. An edit with every lot field empty names no lot too, and keeps
+// the row's own lots as far as they go, as `investment edit` with no --lot
+// does: they gave "Lot allocations total 0". An edit that changes the shares
+// and keeps the lot fields as they were filled is still refused: the fields
+// are lots that the user names.
+func TestInvEditLots_ServiceRule(t *testing.T) {
+	t.Run("new sell", func(t *testing.T) {
+		a, acct, _, x, _ := newInvEditLotLedger(t)
+		a.investmentRegister.data = &investmentRegisterData{account: acct}
+		a.investmentEditTxnID = types.NilID
+		dispatchType(t, a, investment.TransactionTypeSell)
+		fields := a.sell.dlg.Fields()
+		fields[0].Value = "04/01/2024"
+		fields[1].SelectIndex(slices.Index(a.sell.securityIDs, x.ID))
+		fields[2].Value = "11"
+		fields[4].Value = "12.00"
+		if _, cmd := a.submitSellDialog(); cmd != nil {
+			t.Fatal("a sell of 11 shares saved, with 10 shares in the open lots")
+		}
+		if got := fields[2].Error; got != "Only 10 shares available in the open lots" {
+			t.Errorf("Shares error = %q", got)
+		}
+		fields[0].Value = "02/15/2024"
+		fields[2].Value = "6"
+		if _, cmd := a.submitSellDialog(); cmd != nil {
+			t.Fatal("a sell of 6 shares saved on a date when one lot of 5 shares was open")
+		}
+		if got := fields[2].Error; got != "Only 5 shares available in the open lots" {
+			t.Errorf("Shares error = %q", got)
+		}
+		fields[0].Value = "04/01/2024"
+		fields[2].Value = "7"
+		saveInvEditDialog(t, a, investment.TransactionTypeSell)
+		if got := invEditOpenShares(t, a, acct, x); got != "03-01:3" {
+			t.Errorf("open lots of XLOT = %q, want 03-01:3 (FIFO took 5 then 2)", got)
+		}
+	})
+
+	t.Run("edit with the lot fields empty", func(t *testing.T) {
+		a, acct, _, x, _ := newInvEditLotLedger(t)
+		lots, err := a.services.InvestmentValuation.ListOpenLots(acct.ID, x.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		price := types.MustNewMoney("12.00")
+		sale, err := a.services.Investment.Sell(acct.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("7"), nil, &price, types.ZeroMoney, "",
+			[]investment.SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("3")}, {LotID: lots[1].ID, Shares: types.MustNewQuantity("4")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		openInvEditDialog(t, a, acct, sale, investment.TransactionTypeSell)
+		fields := a.sell.dlg.Fields()
+		fields[2].Value = "5"
+		if _, cmd := a.submitSellDialog(); cmd != nil {
+			t.Fatal("the edit saved with lots of 7 shares for a sale of 5")
+		}
+		if got := fields[2].Error; got != "Lot allocations total 7, need 5" {
+			t.Errorf("Shares error = %q", got)
+		}
+		for _, f := range fields[3 : 3+len(a.sell.lots)] {
+			f.Value = ""
+		}
+		saveInvEditDialog(t, a, investment.TransactionTypeSell)
+		if got := invEditOpenShares(t, a, acct, x); got != "02-01:2 03-01:3" {
+			t.Errorf("open lots of XLOT = %q, want 02-01:2 03-01:3 (3 from the oldest lot of the sale, then 2 from the next)", got)
+		}
+	})
 }

@@ -299,10 +299,11 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 		hasErrors = true
 	}
 
-	// The lot fields, or FIFO from the lots open on the date
+	// The lot fields, or nil for the lots that the service chooses
 	// (readLotAllocation). A new transfer from an account that tracks lots
 	// showed no lot fields and sent no allocation, so the service refused
-	// it: "lot allocations required" (HIGH-42).
+	// it: "lot allocations required" (HIGH-42). The service now takes the
+	// shares FIFO.
 	lotAllocations, lotsOK := a.readLotAllocation(lotFormInput{
 		lotFields:     fields[4 : 4+numLots],
 		lots:          a.transferShares.lots,

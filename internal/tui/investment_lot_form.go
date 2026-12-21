@@ -16,8 +16,9 @@ import (
 // lots in an account that tracks lots.
 //
 // A new row shows no lot fields: it takes its shares FIFO from the lots that
-// are open on its date. An edit shows a field for each lot that the edit can
-// take shares from, filled with what the row took from it. These lots are
+// are open on its date (the service chooses them). An edit shows a field for
+// each lot that the edit can take shares from, filled with what the row took
+// from it; with all of them empty, the service chooses the lots. These lots are
 // those that are open after the edit reverses the row (LotsForEdit). The form
 // used to show the lots that are open now. A lot that the row closed was not
 // there, and a lot that the row took shares from showed only the shares left,
@@ -81,16 +82,22 @@ func (in lotFormInput) lotsOfSecurity() bool {
 //
 // The lot fields of an edit are for the security of the row in edit. When the
 // user picks another security, a value in a lot field is an error, as those
-// lots cannot give shares of the other security. With all lot fields empty,
-// the row takes its shares FIFO from the lots of the other security that are
-// open on its date, as a new row does: the reversal of the old row does not
-// change them.
+// lots cannot give shares of the other security.
+//
+// With no value in a lot field (a new row shows no lot fields), the form
+// names no lots and gives nil. The service then chooses the lots, with the
+// rules that the CLI uses too (HIGH-42, from the owner's decision): a new row
+// takes its shares first in, first out from the lots open on its date, and an
+// edit keeps the row's own lots as far as they go and takes the rest first
+// in, first out. The form closes before the save, so it checks here that the
+// lots hold the shares and puts the error on the Shares field; the service
+// makes the full check.
 func (a *App) readLotAllocation(in lotFormInput, valid bool) ([]investment.SellLotAllocation, bool) {
 	own := in.lotsOfSecurity()
-	if own && len(in.lots) > 0 {
-		return readLotFields(in, valid)
-	}
 	if slices.ContainsFunc(in.lotFields, lotFieldSet) {
+		if own {
+			return readLotFields(in, valid)
+		}
 		in.securityField.Error = "The lots below are of the row's own security: clear them to pick another"
 		return nil, false
 	}
@@ -101,10 +108,11 @@ func (a *App) readLotAllocation(in lotFormInput, valid bool) ([]investment.SellL
 	if reg == nil || reg.account == nil || !reg.account.TrackLots || a.services.InvestmentValuation == nil {
 		return nil, true
 	}
-	// An edit that read no open lot of its own security has none to take
-	// from: the lots that are open now include those that the reversal of the
-	// row removes.
-	var open []*investment.Lot
+	// The lots of an edit of the row's own security are those that are open
+	// after the reversal of the row (LotsForEdit). The lots that are open now
+	// do not have the shares that the row took, and have the lot of a buy
+	// that the type selector turns into a sell, which the edit deletes.
+	open := in.lots
 	if !own {
 		var err error
 		open, err = a.services.InvestmentValuation.ListOpenLotsOn(reg.account.ID, in.securityID, in.date)
@@ -113,16 +121,19 @@ func (a *App) readLotAllocation(in lotFormInput, valid bool) ([]investment.SellL
 			return nil, false
 		}
 	}
-	allocs, err := fifoAllocate(open, in.shares)
-	if err != nil {
-		in.sharesField.Error = err.Error()
+	available := types.ZeroQuantity
+	for _, lot := range open {
+		if !lot.PurchaseDate.After(in.date) {
+			available = available.Add(lot.Shares)
+		}
+	}
+	if available.Cmp(in.shares) < 0 {
+		in.sharesField.Error = fmt.Sprintf("Only %s shares available in the open lots", available.String())
 		return nil, false
 	}
-	return allocs, true
+	return nil, true
 }
 
-// readLotFields reads one allocation from each lot field that has a value,
-// and checks that the allocations add up to the shares of the form.
 func readLotFields(in lotFormInput, valid bool) ([]investment.SellLotAllocation, bool) {
 	ok := true
 	total := types.ZeroQuantity

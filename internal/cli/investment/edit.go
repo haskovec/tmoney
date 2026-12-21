@@ -23,7 +23,7 @@ type investmentEditOptions struct {
 	commission    string
 	memo          string
 	status        string
-	lot           string
+	lots          []string
 
 	dateChanged       bool
 	sharesChanged     bool
@@ -50,11 +50,16 @@ func newInvestmentEditCmd() *cobra.Command {
 			"the old position/lot effect and re-applies the new values — the " +
 			"same path the TUI edit dialog uses. `--status cleared|pending` is " +
 			"the scriptable register `c` key and goes through a narrow " +
-			"status-only update. Transfer legs are edited with " +
+			"status-only update. On an account that tracks lots, an edit of a " +
+			"sell or a fee-liquidation with no --lot keeps the lots that the " +
+			"row took from as far as they go (the oldest purchase first) and " +
+			"takes any other shares first in, first out; --lot, given one or " +
+			"more times, names the lots. Transfer legs are edited with " +
 			"`tmoney transfer edit`; reconciled transactions are refused.",
 		Example: "  tmoney investment edit --txn-id <uuid> --shares 1.587\n" +
 			"  tmoney investment edit --txn-id <uuid> --date 2024-01-16 --memo \"fixed date\"\n" +
-			"  tmoney investment edit --txn-id <uuid> --status cleared",
+			"  tmoney investment edit --txn-id <uuid> --status cleared\n" +
+			"  tmoney investment edit --txn-id <uuid> --shares 8 --lot <lot-id>:5 --lot <lot-id>:3",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -77,7 +82,9 @@ func newInvestmentEditCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.commission, "commission", "", "New commission amount")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "New memo (pass an empty string to clear)")
 	cmd.Flags().StringVar(&opts.status, "status", "", "New status: cleared or pending (reconciling is done with `tmoney reconcile`)")
-	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to allocate a sell/fee-liquidation against (required to edit those on lot-tracked accounts)")
+	addLotFlag(cmd, &opts.lots, "Lot of a sell or fee-liquidation to take the shares from, as <lot-id> or <lot-id>:<shares>; "+
+		"give it more than one time to take from more than one lot. "+
+		"With no --lot, the edit keeps the row's own lots as far as they go")
 	_ = cmd.MarkFlagRequired("txn-id")
 	return cmd
 }
@@ -104,9 +111,9 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 		return err
 	}
 	fieldEdit := opts.dateChanged || opts.sharesChanged || opts.amountChanged ||
-		opts.priceChanged || opts.commissionChanged || opts.memoChanged
+		opts.priceChanged || opts.commissionChanged || opts.memoChanged || len(opts.lots) > 0
 	if !fieldEdit && !opts.statusChanged {
-		return fmt.Errorf("at least one editable flag is required (--date, --shares, --amount, --price-per-share, --commission, --memo, --status)")
+		return fmt.Errorf("at least one editable flag is required (--date, --shares, --amount, --price-per-share, --commission, --memo, --lot, --status)")
 	}
 
 	txnID, err := types.ParseID(opts.txnID)
@@ -141,14 +148,8 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 			return err
 		}
 
-		if opts.lot != "" {
-			lotID, err := types.ParseID(opts.lot)
-			if err != nil {
-				return fmt.Errorf("invalid --lot: %w", err)
-			}
-			vals.lotAllocations = []investmentdom.SellLotAllocation{
-				{LotID: lotID, Shares: vals.shares},
-			}
+		if vals.lotAllocations, err = parseLotFlags(opts.lots, vals.shares); err != nil {
+			return err
 		}
 
 		newTxn, err = dispatchUpdate(svc.InvestmentEdit, old, vals)
@@ -238,7 +239,7 @@ func guardEditable(old *investmentdom.Transaction, opts *investmentEditOptions) 
 			return fmt.Errorf("--commission does not apply to a %s transaction", typeName)
 		}
 	}
-	if opts.lot != "" {
+	if len(opts.lots) > 0 {
 		switch old.Type {
 		case investmentdom.TransactionTypeSell, investmentdom.TransactionTypeFeeLiquidation:
 		default:

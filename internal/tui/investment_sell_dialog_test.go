@@ -1010,53 +1010,10 @@ func TestBuildLotLabel_SmallShares(t *testing.T) {
 	}
 }
 
-// fifoAllocate is the auto-allocation used for a new sell on a lot-tracked
-// account (no per-lot fields are rendered). It must consume the oldest lots
-// first, split the boundary lot, and error when the open lots fall short.
-func TestFifoAllocate_ConsumesOldestFirst(t *testing.T) {
-	lot1 := &investment.Lot{BaseModel: types.NewBaseModel(), Shares: types.MustNewQuantity("100")}
-	lot2 := &investment.Lot{BaseModel: types.NewBaseModel(), Shares: types.MustNewQuantity("50")}
-	// Caller passes lots in purchase-date order (oldest first = FIFO).
-	openLots := []*investment.Lot{lot1, lot2}
-
-	allocs, err := fifoAllocate(openLots, types.MustNewQuantity("120"))
-	if err != nil {
-		t.Fatalf("fifoAllocate: %v", err)
-	}
-	if len(allocs) != 2 {
-		t.Fatalf("allocations = %d, want 2", len(allocs))
-	}
-	if allocs[0].LotID != lot1.ID || allocs[0].Shares.String() != "100" {
-		t.Errorf("first allocation = %v %s, want lot1 100", allocs[0].LotID, allocs[0].Shares.String())
-	}
-	if allocs[1].LotID != lot2.ID || allocs[1].Shares.String() != "20" {
-		t.Errorf("second allocation = %v %s, want lot2 20", allocs[1].LotID, allocs[1].Shares.String())
-	}
-}
-
-func TestFifoAllocate_ExactSingleLot(t *testing.T) {
-	lot1 := &investment.Lot{BaseModel: types.NewBaseModel(), Shares: types.MustNewQuantity("138")}
-	allocs, err := fifoAllocate([]*investment.Lot{lot1}, types.MustNewQuantity("138"))
-	if err != nil {
-		t.Fatalf("fifoAllocate: %v", err)
-	}
-	if len(allocs) != 1 || allocs[0].Shares.String() != "138" {
-		t.Fatalf("allocations = %v, want one allocation of 138", allocs)
-	}
-}
-
-func TestFifoAllocate_Shortfall(t *testing.T) {
-	lot1 := &investment.Lot{BaseModel: types.NewBaseModel(), Shares: types.MustNewQuantity("100")}
-	_, err := fifoAllocate([]*investment.Lot{lot1}, types.MustNewQuantity("150"))
-	if err == nil {
-		t.Fatal("expected error when open lots don't cover requested shares")
-	}
-}
-
 // Regression: a NEW sell on a lot-tracked account renders no per-lot fields
 // (numLots == 0). submitSellDialog must not panic when no lot repo is wired —
-// the FIFO auto-allocation branch is guarded and skipped — and the sale still
-// submits. (The FIFO allocation math itself is covered by TestFifoAllocate_*.)
+// the check of the open shares is guarded and skipped — and the sale still
+// submits. (The service takes the shares FIFO: TestLotsOrFIFO_Property.)
 func TestSubmitSellDialog_NewSell_LotTracked_NoRepo_DoesNotPanic(t *testing.T) {
 	secID := types.NewID()
 	acctID := types.NewID()

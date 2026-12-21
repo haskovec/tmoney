@@ -1238,6 +1238,10 @@ tmoney -f personal.tdb investment sell --account Brokerage --ticker AAPL \
 # For lot-tracked accounts, allocate the sell against a specific open lot
 tmoney -f personal.tdb investment sell --account Brokerage --ticker AAPL \
   --shares 5 --price-per-share 160 --lot <lot-id>
+
+# Or take the shares from more than one lot
+tmoney -f personal.tdb investment sell --account Brokerage --ticker AAPL \
+  --shares 5 --price-per-share 160 --lot <lot-id>:2 --lot <lot-id>:3
 ```
 
 `investment sell` requires `--account`, `--ticker`, and `--shares`.
@@ -1246,10 +1250,15 @@ Supply either `--amount` (the proceeds after the commission),
 the cash credited is the shares times the price, less the commission, so
 `--shares 5 --amount 800 --commission 10` is a price of $162. With
 `--price-per-share`, the commission must be less than the shares times
-the price. Commission defaults to `0`; date defaults to today. For
-lot-tracked accounts, pass `--lot <id>` to allocate the sell against a
-specific open lot. A sell, fee liquidation or share transfer cannot take
-shares from a lot that was opened after its date. On an account that does not track lots, the account
+the price. Commission defaults to `0`; date defaults to today. On an
+account that tracks lots, a sell with no `--lot` takes its shares first in,
+first out (the oldest lot first) from the lots that are open on its date,
+and is refused when those lots hold fewer shares. `--lot <id>` takes all the
+shares from one lot. To take from more than one lot, give `--lot` one time
+for each lot, as `--lot <id>:<shares>`; the shares must add up to
+`--shares`. The same `--lot` rules apply to `investment fee-liquidation`,
+`investment transfer` and `investment edit`. A sell, fee liquidation or share
+transfer cannot take shares from a lot that was opened after its date. On an account that does not track lots, the account
 must hold the shares on the sell date, not only today. A back-dated sell is
 refused if a later sell or fee liquidation would then be short of
 shares. A back-dated buy, reinvest, sell or fee liquidation changes the
@@ -1314,8 +1323,24 @@ stays in the units of today. `--status
 cleared|pending` sets it explicitly via a narrow status-only update (a
 status-only edit keeps the UUID), and `--status reconciled` is rejected.
 Reconciled transactions and transfer legs are refused (use `tmoney
-reconcile` / `transfer edit`). For lot-tracked accounts, pass
-`--lot <id>` when editing a sell or fee-liquidation.
+reconcile` / `transfer edit`).
+
+On an account that tracks lots, an edit of a sell or a fee liquidation with
+no `--lot` keeps the lots that the row took from, as far as they go. It
+takes from each of them up to what the row took, the lot with the oldest
+purchase first, so an edit that keeps the shares keeps the row's lots, and an
+edit to fewer shares gives back the newest lots first. An edit to more
+shares takes the rest first in, first out from the lots that are open on
+the row's date. Only lots that are open on the row's date count, so an edit
+that moves the row before one of its lots was bought takes those shares from
+other lots. `--lot` names the lots, as for `investment sell`, and can be
+given alone:
+
+```bash
+# Take the 8 shares of a sell from two lots
+tmoney -f personal.tdb investment edit --txn-id <uuid> --shares 8 \
+  --lot <lot-id>:5 --lot <lot-id>:3
+```
 
 In the TUI, the type selector of an edit can also change the row's type, for
 example a buy that should be a dividend. The edit takes back the shares of
@@ -1329,9 +1354,11 @@ In an account that tracks lots, the TUI edit of a sell or a share transfer
 shows a field for each lot that the edit can take shares from, filled with
 the shares that the row took from that lot. The lots are as they are when the
 edit has given back the row's shares, so a lot that the row closed is there
-again, and a Save that changes no lot keeps the row's lots. A new sell or
-share transfer in the TUI takes its shares from the oldest lots that are open
-on its date. An edit dialog keeps the row's security when the security is
+again, and a Save that changes no lot keeps the row's lots. With every lot
+field empty, the edit names no lot and keeps the row's lots as far as they go,
+as `investment edit` with no `--lot` does. A new sell or share transfer in
+the TUI takes its shares first in, first out from the lots that are open on
+its date, as in the CLI. An edit dialog keeps the row's security when the security is
 hidden, and shows "(hidden)" after its name. Each money field of an edit
 dialog shows all 4 decimal places that tmoney keeps, so a Save that changes
 no field changes no amount.
@@ -1403,8 +1430,8 @@ is derived). A commission comes out of the proceeds, so the fee total is
 the shares times the price, less the commission, and the fees paid are
 the fee total plus the commission. Commission defaults to `0`; date
 defaults to today. On a lot-tracked account the shares are drawn FIFO
-(oldest lot first) from the lots open on the date by default; pass `--lot <id>` to allocate against a
-specific open lot instead. In the TUI, choose **Fee via Liquidation**
+(oldest lot first) from the lots open on the date by default; `--lot` names
+the lots instead, as for `investment sell`. In the TUI, choose **Fee via Liquidation**
 from the investment register's `n` transaction-type selector.
 
 ```bash
@@ -1442,14 +1469,16 @@ tmoney -f personal.tdb investment transfer --from "Source IRA" \
 
 # Optional date, memo, and (for lot-tracked source accounts) --lot
 tmoney -f personal.tdb investment transfer --from Brokerage --to RolloverIRA \
-  --ticker VTI --shares 100 --date 2024-04-15 --memo "rollover" --lot <lot-id>
+  --ticker VTI --shares 100 --date 2024-04-15 --memo "rollover" \
+  --lot <lot-id>:60 --lot <lot-id>:40
 ```
 
 `investment transfer` requires `--from`, `--to`, `--ticker`, and
 `--shares`. No cash changes hands; the share count moves from the
 source account to the destination account. Date defaults to today.
-For lot-tracked source accounts, pass `--lot <id>` to allocate against
-a specific open lot; `--lot` is refused when the source does not track
+A source that tracks lots gives the shares first in, first out from the
+lots that are open on the date; `--lot` names the lots instead, as for
+`investment sell`. `--lot` is refused when the source does not track
 lots. Such a source moves the shares at its average cost on the transfer
 date, so a back-dated transfer is not repriced by later buys. A change
 that moves that average does reprice it: a buy, reinvest, sell or share

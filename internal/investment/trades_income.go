@@ -170,22 +170,12 @@ func (s *Service) feeLiquidation(
 		return nil, err
 	}
 
-	// On a lot-tracked account with no explicit allocation, auto-allocate FIFO
-	// across the security's lots that were open on the date. This is computed here (not in the caller)
-	// so that UpdateFeeLiquidation — which reverses the old transaction's lot
-	// effect *before* calling this method — allocates against the restored,
-	// post-reverse lot state rather than a stale pre-reverse snapshot. Recurring
-	// fee liquidations don't warrant per-lot tax selection, so FIFO (oldest
-	// first) is the sensible default; pass explicit allocations to override.
-	if acct.TrackLots && len(lotAllocations) == 0 {
-		openLots, err := s.lotRepo.ListOpenOn(accountID, securityID, date)
-		if err != nil {
-			return nil, fmt.Errorf("FeeLiquidation: load open lots for FIFO allocation: %w", err)
-		}
-		lotAllocations, err = fifoLotAllocations(securityID, openLots, shares)
-		if err != nil {
-			return nil, err
-		}
+	// On a lot-tracked account with no explicit allocation, take the shares
+	// FIFO from the lots that are open on the date (lotsOrFIFO), as a sell and
+	// a share transfer do. An edit reverses the old row before it comes here,
+	// so it allocates against the post-reverse lots.
+	if lotAllocations, err = s.lotsOrFIFO(acct, securityID, date, shares, lotAllocations); err != nil {
+		return nil, err
 	}
 
 	// Persist the row and the lot/position changes atomically, and move the
