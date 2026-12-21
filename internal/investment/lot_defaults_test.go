@@ -21,8 +21,9 @@ import (
 // then new rows and edits that name no lot. A model of the lots, kept in the
 // test, gives what each one must take:
 //
-//   - A new row takes its shares first in, first out from the lots open on
-//     its date (lotsOrFIFO).
+//   - A new row that names no lot takes its shares first in, first out from
+//     the lots open on its date (lotsOrFIFO). Some new rows name random lots,
+//     so that the lots of a row are not always the oldest ones.
 //   - An edit gives back what the old row took, then takes from the lots that
 //     the old row took from, up to what it took from each, the oldest
 //     purchase first, then the rest FIFO, all from the lots open on its new
@@ -36,7 +37,7 @@ func TestLotDefaults_Property(t *testing.T) {
 	t.Parallel()
 	cases := uint64(16)
 	if testing.Short() {
-		cases = 4
+		cases = 8
 	}
 	var seen lotDefaultsCases
 	t.Cleanup(func() {
@@ -46,6 +47,10 @@ func TestLotDefaults_Property(t *testing.T) {
 			"edit to more shares": seen.editMore.Load(), "edit to a date before one of its lots": seen.editEarly.Load(),
 			"edit refused": seen.editShort.Load(), "row that took from two lots": seen.twoLots.Load(),
 			"sell": seen.sells.Load(), "fee liquidation": seen.fees.Load(), "share transfer": seen.transfers.Load(),
+			"new row with named lots":                                  seen.named.Load(),
+			"edit of a sell that kept other lots than FIFO":            seen.keptSell.Load(),
+			"edit of a fee liquidation that kept other lots than FIFO": seen.keptFee.Load(),
+			"edit of a share transfer that kept other lots than FIFO":  seen.keptTransfer.Load(),
 		} {
 			if n == 0 {
 				t.Errorf("no %s came up", name)
@@ -63,7 +68,8 @@ func TestLotDefaults_Property(t *testing.T) {
 // lotDefaultsCases counts the cases of TestLotDefaults_Property that came up.
 type lotDefaultsCases struct {
 	newRows, newShort, editFewer, editSame, editMore, editEarly, editShort, twoLots atomic.Int64
-	sells, fees, transfers                                                          atomic.Int64
+	sells, fees, transfers, named                                                   atomic.Int64
+	keptSell, keptFee, keptTransfer                                                 atomic.Int64
 }
 
 // ldLot is a lot of the model: a buy and the shares that it holds now.
@@ -178,7 +184,7 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 
 	// Buys on different days, so that the purchase order is one order.
 	var lots []*ldLot
-	for _, d := range rng.Perm(40)[:3+rng.IntN(3)] {
+	for _, d := range rng.Perm(40)[:4+rng.IntN(3)] {
 		shares := qty(2 * (2 + rng.IntN(8)))
 		buy, err := env.svc.Buy(src.ID, sec.ID, day(d), shares, nil, &price, types.ZeroMoney, "")
 		if err != nil {
@@ -192,12 +198,13 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 	}
 	slices.SortFunc(lots, func(a, b *ldLot) int { return a.date.Time().Compare(b.date.Time()) })
 
-	// write writes a row with no lot named: a new row when old is nil, else
-	// an edit of old. It gives the ID of the row that took the shares.
-	write := func(typ TransactionType, old *ldRow, date types.Date, shares types.Quantity) (types.ID, error) {
+	// write writes a row: a new row that names the lots allocs (nil for
+	// none) when old is nil, else an edit of old that names no lot. It gives
+	// the ID of the row that took the shares.
+	write := func(typ TransactionType, old *ldRow, date types.Date, shares types.Quantity, allocs []SellLotAllocation) (types.ID, error) {
 		switch {
 		case typ == TransactionTypeTransferShares && old == nil:
-			res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, shares, "", nil)
+			res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, shares, "", allocs)
 			if err != nil {
 				return types.NilID, err
 			}
@@ -213,11 +220,11 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 		var err error
 		switch {
 		case typ == TransactionTypeSell && old == nil:
-			row, err = env.svc.Sell(src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
+			row, err = env.svc.Sell(src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", allocs)
 		case typ == TransactionTypeSell:
 			row, err = env.editSvc.UpdateSell(old.id, src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
 		case old == nil:
-			row, err = env.svc.FeeLiquidation(src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
+			row, err = env.svc.FeeLiquidation(src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", allocs)
 		default:
 			row, err = env.editSvc.UpdateFeeLiquidation(old.id, src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
 		}
@@ -257,15 +264,35 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 
 	types3 := []TransactionType{TransactionTypeSell, TransactionTypeFeeLiquidation, TransactionTypeTransferShares}
 	var rows []*ldRow
-	for step := range 10 + rng.IntN(6) {
+	for step := range 18 + rng.IntN(8) {
 		if len(rows) == 0 || rng.IntN(2) == 0 {
 			typ := types3[rng.IntN(len(types3))]
 			date := day(10 + rng.IntN(50))
 			halves := 2 * int(ldAvailable(lots, date).Decimal().IntPart())
 			shares := qty(1 + rng.IntN(max(1, halves+2)))
-			name := fmt.Sprintf("step %d: new %s of %s on %s", step, typ, shares, date)
 			use, ok := ldTake(lots, date, shares, nil)
-			id, err := write(typ, nil, date, shares)
+			// Half of the new rows name random lots that are open on the date.
+			var allocs []SellLotAllocation
+			if rng.IntN(2) == 0 {
+				named := map[types.ID]types.Quantity{}
+				total := types.ZeroQuantity
+				for _, l := range lots {
+					lotHalves := int(l.shares.Decimal().Mul(types.MustNewQuantity("2").Decimal()).IntPart())
+					if l.date.After(date) || lotHalves == 0 || rng.IntN(3) == 0 {
+						continue
+					}
+					q := qty(1 + rng.IntN(lotHalves))
+					allocs = append(allocs, SellLotAllocation{LotID: l.id, Shares: q})
+					named[l.id] = q
+					total = total.Add(q)
+				}
+				if len(allocs) > 0 {
+					shares, use, ok = total, named, true
+					seen.named.Add(1)
+				}
+			}
+			name := fmt.Sprintf("step %d: new %s of %s on %s, lots %q", step, typ, shares, date, ldText(lots, use))
+			id, err := write(typ, nil, date, shares, allocs)
 			if !ok {
 				if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 					t.Fatalf("%s: error = %v, want *InsufficientSharesError", name, err)
@@ -297,14 +324,24 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 		case 1:
 			shares = qty(oldHalves + 1 + rng.IntN(8))
 		}
-		if rng.IntN(3) == 0 {
+		switch rng.IntN(4) {
+		case 0:
 			date = day(10 + rng.IntN(50))
+		case 1:
+			// Just before the newest lot that the row took from, so that the
+			// edit cannot keep that lot.
+			for _, l := range lots {
+				if _, own := old.took[l.id]; own {
+					date = l.date.AddDays(-1 - rng.IntN(3))
+				}
+			}
 		}
 		name := fmt.Sprintf("step %d: edit of %s %s on %s to %s on %s", step, old.typ, old.shares, old.date, shares, date)
 
 		ldMove(lots, old.took, +1)
 		use, ok := ldTake(lots, date, shares, old.took)
-		id, err := write(old.typ, old, date, shares)
+		fifo, _ := ldTake(lots, date, shares, nil)
+		id, err := write(old.typ, old, date, shares, nil)
 		if !ok {
 			if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 				t.Fatalf("%s: error = %v, want *InsufficientSharesError", name, err)
@@ -334,6 +371,16 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 			}
 		}
 		countLotDefaultsKind(seen, old.typ, use)
+		if ldText(lots, use) != ldText(lots, fifo) {
+			switch old.typ {
+			case TransactionTypeSell:
+				seen.keptSell.Add(1)
+			case TransactionTypeFeeLiquidation:
+				seen.keptFee.Add(1)
+			default:
+				seen.keptTransfer.Add(1)
+			}
+		}
 		rows[i] = &ldRow{typ: old.typ, id: id, date: date, shares: shares, took: use}
 	}
 }

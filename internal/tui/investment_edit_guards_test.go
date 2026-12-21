@@ -712,6 +712,19 @@ func TestInvEditLots_ServiceRule(t *testing.T) {
 		for _, f := range fields[3 : 3+len(a.sell.lots)] {
 			f.Value = ""
 		}
+		// The lots of the edit are those that are open once the row is
+		// reversed, of every date: on 02/15 only the lot of 02-01 is open.
+		date := fields[0].Value
+		fields[0].Value = "02/15/2024"
+		fields[2].Value = "6"
+		if _, cmd := a.submitSellDialog(); cmd != nil {
+			t.Fatal("the edit saved 6 shares on a date when one lot of 5 shares was open")
+		}
+		if got := fields[2].Error; got != "Only 5 shares available in the open lots" {
+			t.Errorf("Shares error = %q", got)
+		}
+		fields[0].Value = date
+		fields[2].Value = "5"
 		saveInvEditDialog(t, a, investment.TransactionTypeSell)
 		if got := invEditOpenShares(t, a, acct, x); got != "02-01:2 03-01:3" {
 			t.Errorf("open lots of XLOT = %q, want 02-01:2 03-01:3 (3 from the oldest lot of the sale, then 2 from the next)", got)
