@@ -169,7 +169,6 @@ func (s *CorporateActionService) refuseReversalBeforeAction(ca *CorporateAction)
 			if other.ID == ca.ID || isSplitAction(other.ActionType) {
 				continue
 			}
-			cameAfter := other.ActionDate.Time().After(ca.ActionDate.Time()) || byRun(other, ca) > 0
 			event := actionLabel(other.ActionType) + " of " + s.ticker(other.SecurityID)
 			refusal := &ActionBeforeLaterEventError{
 				ActionType: ca.ActionType,
@@ -178,23 +177,64 @@ func (s *CorporateActionService) refuseReversalBeforeAction(ca *CorporateAction)
 				Event:      event,
 				EventDate:  other.ActionDate,
 			}
-			switch {
-			case other.SecurityID == id && cameAfter:
-				refusal.Reason = "is already recorded, and applied to the shares held on its date, which the " + name + " changed"
-				refusal.Remedy = fmt.Sprintf("reverse the %s first, then the %s, then record the %s again", event, name, event)
-				if other.ActionType == ActionTypeMerger {
-					refusal.Remedy = "tmoney cannot reverse a merger, so the " + name + " stays"
-				}
-			case ca.TargetSecurityID.Valid && other.TargetSecurityID == ca.TargetSecurityID && other.ActionDate.Equal(ca.ActionDate):
+			if ca.TargetSecurityID.Valid && other.TargetSecurityID == ca.TargetSecurityID && other.ActionDate.Equal(ca.ActionDate) {
+				// First: no reversal of other can remove this refusal.
 				refusal.Reason = "gave shares of " + s.ticker(ca.TargetSecurityID.ID) + " on the same date"
 				refusal.Remedy = "tmoney cannot remove the shares of only one of the two, so the " + name + " stays"
-			default:
+				return refusal
+			}
+			if other.SecurityID != id {
 				continue
+			}
+			applied, err := s.appliedAfter(other, ca)
+			if err != nil {
+				return err
+			}
+			if !applied {
+				continue
+			}
+			refusal.Reason = "is already recorded, and applied to the shares held on its date, which the " + name + " changed"
+			refusal.Remedy = fmt.Sprintf("reverse the %s first, then the %s, then record the %s again", event, name, event)
+			if other.ActionType == ActionTypeMerger {
+				refusal.Remedy = "tmoney cannot reverse a merger, so the " + name + " stays"
 			}
 			return refusal
 		}
 	}
 	return nil
+}
+
+// appliedAfter reports whether other, a merger or a spin-off, applied to what ca
+// gave: it is dated after ca, or it ran after ca on the same date. One dated
+// before ca that ran after it applies to the shares held before ca, so ca gave
+// it nothing. But before HIGH-17 such an action changed each lot and position
+// that was there when it ran. So it counts when it gave shares to an account:
+// today it can give none when the rows of ca are the only ones (the guards of
+// the reversal refuse other rows first).
+func (s *CorporateActionService) appliedAfter(other, ca *CorporateAction) (bool, error) {
+	if other.ActionDate.Time().After(ca.ActionDate.Time()) {
+		return true, nil
+	}
+	if byRun(other, ca) < 0 {
+		return false, nil
+	}
+	if other.ActionDate.Equal(ca.ActionDate) {
+		return true, nil
+	}
+	actions, err := s.caRepo.ListBySecurity(other.TargetSecurityID.ID)
+	if err != nil {
+		return false, fmt.Errorf("failed to list corporate actions: %w", err)
+	}
+	accounts, err := s.tradingAccounts(other.TargetSecurityID.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range accounts {
+		if gave, err := s.ledger().gaveSharesTo(other, actions, id); err != nil || gave {
+			return gave, err
+		}
+	}
+	return false, nil
 }
 
 // laterActionError is the refusal of a merger or a spin-off dated before the

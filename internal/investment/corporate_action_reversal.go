@@ -29,7 +29,16 @@ import (
 // (for mergers) hide the source security; safely undoing all of that
 // requires careful per-account choreography and is deferred — those
 // types return an *UnsupportedReversalError.
+//
+// The read of the action, the guards, the reversal and the delete of the audit
+// row are one transaction.
 func (s *CorporateActionService) DeleteAction(actionID types.ID) error {
+	return s.runInTx(func(b *CorporateActionService) error { return b.deleteAction(actionID) })
+}
+
+// deleteAction is the body of DeleteAction, on the service bound to its
+// transaction.
+func (s *CorporateActionService) deleteAction(actionID types.ID) error {
 	ca, err := s.caRepo.GetByID(actionID)
 	if err != nil {
 		return err
@@ -37,25 +46,16 @@ func (s *CorporateActionService) DeleteAction(actionID types.ID) error {
 
 	switch ca.ActionType {
 	case ActionTypeSplit, ActionTypeReverseSplit:
-		// The guards, the inverse lot/position/price adjustments and the
-		// audit-row delete are one transaction.
-		return s.runInTx(func(b *CorporateActionService) error {
-			if err := b.checkNoDownstreamEvents(ca); err != nil {
-				return err
-			}
-			if err := b.refuseReversalBeforeAction(ca); err != nil {
-				return err
-			}
-			return b.reverseSplit(ca)
-		})
+		if err := s.checkNoDownstreamEvents(ca); err != nil {
+			return err
+		}
+		if err := s.refuseReversalBeforeAction(ca); err != nil {
+			return err
+		}
+		return s.reverseSplit(ca)
 	case ActionTypeSpinOff:
-		// The whole reversal — restored parent basis, deleted child
-		// lots/positions/transactions/cash-in-lieu/price, and the audit-row
-		// delete — commits atomically. The downstream-event guards live inside
-		// reverseSpinOff and short-circuit before any write.
-		return s.runInTx(func(b *CorporateActionService) error {
-			return b.reverseSpinOff(ca)
-		})
+		// The guards of a spin-off live inside reverseSpinOff, before any write.
+		return s.reverseSpinOff(ca)
 	case ActionTypeMerger:
 		return &UnsupportedReversalError{ActionType: ca.ActionType}
 	}

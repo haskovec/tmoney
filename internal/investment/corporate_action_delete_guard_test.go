@@ -99,7 +99,9 @@ func TestReverseSpinOff_RefusedByAnotherActionIntoTheSameSecurity(t *testing.T) 
 	replayBuy(t, e, 2, other, day(time.January, 10), "4", "50")
 	params := SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}
 	var actions []*CorporateAction
-	for _, parent := range []types.ID{e.parent, other} {
+	// Two of one parent, and one of another: each refusal names the rows on
+	// the same date, not a spin-off to reverse first, which is refused too.
+	for _, parent := range []types.ID{e.parent, e.parent, other} {
 		ca, err := e.env.caSvc.SpinOff(parent, e.child, dsDate, params, bm("10"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
@@ -113,6 +115,56 @@ func TestReverseSpinOff_RefusedByAnotherActionIntoTheSameSecurity(t *testing.T) 
 		if err == nil || !strings.Contains(err.Error(), "gave shares of KIDS on the same date") {
 			t.Errorf("error = %v, want the other spin-off named", err)
 		}
+	}
+}
+
+// A spin-off of the new security dated before the spin-off that gave it, and
+// recorded after it, applies to the shares held before. Nobody held any, so it
+// does not refuse the reversal. One recorded before HIGH-17 changed each lot
+// that was there when it ran, whatever its date, and it does.
+func TestReverseSpinOff_BackDatedSpinOffOfTheNewSecurity(t *testing.T) {
+	t.Parallel()
+	february := day(time.February, 1)
+	params := SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy %t", legacy), func(t *testing.T) {
+			t.Parallel()
+			e := newMergerEnv(t)
+			first, err := e.env.caSvc.SpinOff(e.parent, e.child, dsDate, params, bm("10"))
+			if err != nil {
+				t.Fatalf("SpinOff() error = %v", err)
+			}
+			date := february
+			if legacy {
+				date = day(time.April, 1)
+			}
+			grand := createSec(t, e.env.secRepo, "GRND").ID
+			if _, err := e.env.caSvc.SpinOff(e.child, grand, date, params, bm("5")); err != nil {
+				t.Fatalf("SpinOff(KIDS) error = %v", err)
+			}
+			if legacy {
+				// What a spin-off dated February 1 left before HIGH-17.
+				for _, q := range []string{
+					"UPDATE corporate_actions SET action_date = ? WHERE CAST(target_security_id AS VARCHAR) = ?",
+					"UPDATE investment_transactions SET date = ? WHERE CAST(security_id AS VARCHAR) = ?",
+				} {
+					if _, err := e.env.db.Conn().Exec(q, february.Time(), grand.String()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			before := investmentTables(t, e.env)
+			err = e.env.caSvc.DeleteAction(first.ID)
+			if legacy {
+				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "reversal", err, before)
+				return
+			}
+			if err != nil {
+				t.Fatalf("DeleteAction() error = %v", err)
+			}
+			assertLotCost(t, e.env, e.lots[0][0], "100")
+			assertPosition(t, e, "after the reversal", 2, e.parent, "10", "100")
+		})
 	}
 }
 
