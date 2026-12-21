@@ -37,8 +37,12 @@ type Service struct {
 // cash is the investment ledger's cash balance, the figure valuation reports
 // as CashBalance. hasHoldings is true while any open lot or position still has
 // shares, priced or not.
+//
+// q is the transaction to read in, and nil reads on the connection. Close
+// gives it the transaction that writes the close, so the ledger read sees the
+// rows that a caller wrote earlier in that transaction.
 type InvestmentLedger interface {
-	LedgerState(accountID types.ID) (cash types.Money, hasHoldings bool, err error)
+	LedgerState(q db.Queryer, accountID types.ID) (cash types.Money, hasHoldings bool, err error)
 }
 
 // ServiceOption configures optional dependencies for the Service.
@@ -70,7 +74,8 @@ func NewService(repo *Repository, database *db.DB, opts ...ServiceOption) *Servi
 // edits writes its account in the transaction of its schedule and of the payee
 // and categories that it creates (undo.PrepareCommand). The original service is
 // unchanged. Delete opens two transactions of its own (see Delete), so it
-// refuses on a bound copy. The investment ledger that Close reads is not bound.
+// refuses on a bound copy. Close reads the investment ledger in tx too
+// (InvestmentLedger).
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
@@ -288,12 +293,10 @@ func (s *Service) GetBalance(id types.ID) (*Balance, error) {
 // and closedDate must fall within [max(opening_date, latest transaction date on
 // either ledger), today].
 //
-// The checks read in the transaction that writes the close, so no row can
-// come between them and the close. The investment ledger (InvestmentLedger)
-// is read on the connection, not in that transaction. On a service that
-// NewService made, that transaction holds the writer lock of the database
-// (db.WithTx), so no other transaction can commit a change of that ledger
-// between the read and the close.
+// The checks, the read of the investment ledger (InvestmentLedger) too, run
+// in the transaction that writes the close, so no row can come between them
+// and the close, and a close in a caller's transaction sees the rows that the
+// caller wrote in it.
 func (s *Service) Close(id types.ID, closedDate types.Date) error {
 	return s.runInTx(func(b *Service) error {
 		account, err := b.repo.GetByID(id)
@@ -349,7 +352,7 @@ func (s *Service) requireEmpty(account *Account) error {
 	if s.invLedger == nil {
 		return fmt.Errorf("cannot close investment account %s: %w", account.ID, ErrNoInvestmentLedger)
 	}
-	cash, held, err := s.invLedger.LedgerState(account.ID)
+	cash, held, err := s.invLedger.LedgerState(s.tx, account.ID)
 	if err != nil {
 		return fmt.Errorf("failed to read investment ledger for close: %w", err)
 	}
