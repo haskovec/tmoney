@@ -314,7 +314,6 @@ func TestInvestmentSpinOff_WithLotTracking(t *testing.T) {
 }
 
 func TestInvestmentSpinOff_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -328,7 +327,6 @@ func TestInvestmentSpinOff_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSpinOff(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

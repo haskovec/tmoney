@@ -169,7 +169,6 @@ func TestInvestmentWithdraw_AllowsNegativeCash(t *testing.T) {
 }
 
 func TestInvestmentWithdraw_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -183,7 +182,6 @@ func TestInvestmentWithdraw_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsWithdraw(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

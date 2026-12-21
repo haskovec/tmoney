@@ -350,7 +350,6 @@ func TestInvestmentSell_WithLotAllocation(t *testing.T) {
 }
 
 func TestInvestmentSell_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -364,7 +363,6 @@ func TestInvestmentSell_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsSell(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

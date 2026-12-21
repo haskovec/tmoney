@@ -252,7 +252,6 @@ func TestInvestmentFeeLiquidation_WithLotAllocation(t *testing.T) {
 }
 
 func TestInvestmentFeeLiquidation_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -266,7 +265,6 @@ func TestInvestmentFeeLiquidation_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsFeeLiquidation(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

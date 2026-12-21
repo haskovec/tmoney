@@ -197,7 +197,6 @@ func TestInvestmentDividend_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentDividend_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -211,7 +210,6 @@ func TestInvestmentDividend_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsDividend(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

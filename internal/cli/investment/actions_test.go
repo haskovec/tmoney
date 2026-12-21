@@ -220,7 +220,6 @@ func TestInvestmentActions_Empty(t *testing.T) {
 }
 
 func TestInvestmentActions_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -234,7 +233,6 @@ func TestInvestmentActions_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsActions(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 

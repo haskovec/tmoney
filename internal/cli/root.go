@@ -39,7 +39,9 @@ func defaultTUILauncher(file string) error {
 // intercept TUI launches; noun subpackages drive it through their own
 // external `_test` packages instead of poking the unexported tuiLauncher
 // var directly. Calls nest correctly: each call captures the launcher in
-// effect at call time, so deferred restores unwind in LIFO order.
+// effect at call time, so deferred restores unwind in LIFO order. It changes
+// a global, so a test that calls it must not call t.Parallel
+// (TestGuard_LauncherSwapsAreNotParallel).
 func SwapTUILauncher(fn func(string) error) (restore func()) {
 	orig := tuiLauncher
 	tuiLauncher = fn

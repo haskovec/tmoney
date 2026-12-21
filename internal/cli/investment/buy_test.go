@@ -342,7 +342,6 @@ func TestInvestmentBuy_InvalidDate(t *testing.T) {
 }
 
 func TestInvestmentBuy_Help(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
@@ -356,7 +355,6 @@ func TestInvestmentBuy_Help(t *testing.T) {
 }
 
 func TestInvestmentCmd_HelpListsBuy(t *testing.T) {
-	t.Parallel()
 	restore := cli.SwapTUILauncher(func(string) error { return nil })
 	defer restore()
 
