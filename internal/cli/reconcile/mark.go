@@ -7,6 +7,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/reconciliation"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
@@ -108,6 +109,11 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer, mark bool) error 
 		if _, ok := errors.AsType[*reconciliation.NoActiveError](err); ok {
 			return fmt.Errorf("no active reconciliation session for %s; use `tmoney reconcile start` first", account.Name)
 		}
+		if nf, ok := errors.AsType[*dberrors.NotFoundError](err); ok && nf.Entity == "transaction" {
+			// A later ID that is not on file: the same message as for the
+			// first ID, with the ID as the user typed it.
+			return cmdutil.LookupError(err, "transaction %s", typedID(opts.ids, txnIDs, nf.ID))
+		}
 		return err
 	}
 
@@ -117,6 +123,17 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer, mark bool) error 
 		cmdutil.AutoBackupAfterModification(database)
 	}
 	return nil
+}
+
+// typedID gives the argument that the user typed for the ID id (the
+// service names an ID in its canonical form), or id when no argument has it.
+func typedID(args []string, ids []types.ID, id string) string {
+	for i, parsed := range ids {
+		if parsed.String() == id {
+			return args[i]
+		}
+	}
+	return id
 }
 
 func markRows(svc *app.Services, accountID types.ID, ids []types.ID, mark bool) (*reconciliation.MarkResult, error) {

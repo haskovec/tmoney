@@ -126,7 +126,7 @@ func TestReconcileMark_Flow(t *testing.T) {
 
 	// The reconciled row is left as it is, and a row given twice counts once.
 	out, err = runReconcile(t, f.path, "mark", f.pay1.String(), f.pay2.String(), f.leg.String(),
-		f.reconciled.String(), f.pay1.String())
+		f.reconciled.String(), f.pay1.String(), f.reconciled.String())
 	if err != nil {
 		t.Fatalf("reconcile mark: %v", err)
 	}
@@ -274,5 +274,32 @@ func TestReconcileCmd_HelpListsUnmark(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "unmark") {
 		t.Errorf("expected `reconcile --help` to list `unmark`; got:\n%s", stdout.String())
+	}
+}
+
+// TestReconcileMark_MissingIDMessage: an ID that is not on file gives one
+// message, "transaction <id> not found", whether it is the first ID (which
+// names the account) or a later one, for mark and unmark (PR #237 review).
+// The later one gave the service's "transaction not found: <id>".
+func TestReconcileMark_MissingIDMessage(t *testing.T) {
+	f := newMarkFlowFile(t)
+	if _, err := runReconcile(t, f.path, "start", "--account", "Checking",
+		"--statement-date", "2024-01-31", "--statement-balance", "620.00"); err != nil {
+		t.Fatalf("reconcile start: %v", err)
+	}
+	missing := "01a29930-0000-7000-8000-000000000000"
+	for _, verb := range []string{"mark", "unmark"} {
+		for _, args := range [][]string{
+			{missing, f.pay1.String()},
+			{f.pay1.String(), missing},
+		} {
+			_, err := runReconcile(t, f.path, append([]string{verb}, args...)...)
+			if want := "transaction " + missing + " not found"; err == nil || err.Error() != want {
+				t.Errorf("%s %v: err = %v, want %q", verb, args, err, want)
+			}
+		}
+	}
+	if s := readStatuses(t, f.path, f.pay1)[f.pay1]; s != transaction.StatusUncleared {
+		t.Errorf("a refused mark wrote row %s: status %s", f.pay1, s)
 	}
 }
