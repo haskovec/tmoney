@@ -242,3 +242,21 @@ const (
 	reasonReplaceReconciled = "it is reconciled"
 	reasonReplaceAccount    = "the transfer must include the account the row is in"
 )
+
+// LiveTransferError is returned by Recreate, the undo of Delete, when the
+// transfer that it is to write back is still there. RowID is the row that has
+// the row ID of a leg; it is zero when a row or a split line still has the
+// transfer_id. A second pair under one transfer_id is a transfer that Get
+// reads as malformed, so no verb can change it.
+type LiveTransferError struct {
+	TransferID types.ID
+	RowID      types.ID
+}
+
+func (e *LiveTransferError) Error() string {
+	if !e.RowID.IsNil() {
+		return fmt.Sprintf("cannot write back transfer %s: row %s is still there",
+			e.TransferID.String(), e.RowID.String())
+	}
+	return fmt.Sprintf("cannot write back transfer %s: it is still there", e.TransferID.String())
+}

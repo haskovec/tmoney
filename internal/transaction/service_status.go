@@ -189,24 +189,55 @@ func (s *Service) VoidTransaction(id types.ID) error {
 // RestoreVoidedTransaction restores a voided transaction to its original state.
 // This is used by the undo system to reverse a void operation.
 // Only void transactions can be restored.
+//
+// The restore writes a live amount back into the row's account, so it follows
+// the rules of the void that it undoes (VoidTransaction):
+//
+//   - the account must be open (account.AccountClosedError). An account
+//     closes only when it holds nothing, and the void can be the reason that
+//     it could close: a restore after the close gave it a balance again.
+//     Undo the close first (the undo of CloseAccountCommand is above the
+//     void's on the undo stack).
+//   - a leg of a whole transfer is refused with IsTransferError (the undo of
+//     transfer.Service.Void restores both legs), and the counterpart of a
+//     split's transfer line with SplitLineCounterpartError (the parent's
+//     restore writes it back with its line).
+//   - the status must be one that a void can have found: cleared or
+//     uncleared (EditStatusError). A void refuses a reconciled row and a void
+//     row, so a restore to either status makes a row that no void left.
+//   - the row must pass validateRestored, so a live row does not get a zero
+//     amount.
+//
+// It reads the row and writes it in one database transaction, so the row
+// that it writes is the row that it checked, and a refusal writes nothing.
+// A bound service (InTx) joins the caller's transaction:
+// RestoreVoidedTransactionWithSplits writes the splits back in the same one.
 func (s *Service) RestoreVoidedTransaction(id types.ID, amount types.Money, memo types.NullableString, status Status) error {
-	txn, err := s.txnRepo.GetByID(id)
-	if err != nil {
-		return err
-	}
-
-	if !txn.IsVoid() {
-		return fmt.Errorf("transaction %s is not void; cannot restore", id.String())
-	}
-
-	txn.Amount = amount
-	txn.Memo = memo
-	txn.SetStatus(status)
-
-	// A single write today, but wrapped so it composes: phase 7's void-undo
-	// command chains this with ReplaceSplits under one caller-supplied tx via
-	// InTx, and a bound service joins that tx rather than opening its own.
 	return s.runInTx(func(b *Service) error {
+		txn, err := b.txnRepo.GetByID(id)
+		if err != nil {
+			return err
+		}
+
+		if !txn.IsVoid() {
+			return fmt.Errorf("transaction %s is not void; cannot restore", id.String())
+		}
+		if txn.IsTransfer() {
+			return b.transferRowError(txn)
+		}
+		if err := b.ensureAccountOpen(txn.AccountID); err != nil {
+			return err
+		}
+		if status != StatusCleared && status != StatusUncleared {
+			return &EditStatusError{ID: id.String(), Status: status}
+		}
+
+		txn.Amount = amount
+		txn.Memo = memo
+		txn.SetStatus(status)
+		if err := validateRestored(txn); err != nil {
+			return err
+		}
 		return b.txnRepo.Update(txn)
 	})
 }

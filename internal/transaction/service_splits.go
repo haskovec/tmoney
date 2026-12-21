@@ -60,7 +60,18 @@ func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, 
 // is RecreateWithSplits: it does not run ensureLineCurrencies,
 // ensureTransferLineCategories or the category check of the row, and it
 // checks the row with validateRestored and the lines with validateSplitLines.
+//
+// It reads what it checks (the accounts, the categories) in the database
+// transaction that writes, so a check passes on the state that the write
+// changes: an account closed between the check and the write is refused.
 func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
+	return s.runInTx(func(b *Service) error {
+		return b.createWithSplitsTx(transaction, splits, counterparts, restore)
+	})
+}
+
+// createWithSplitsTx is createWithSplits on a bound service.
+func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
 	validate, checkSplits := s.validateTransaction, s.validateSplits
 	if restore {
 		validate, checkSplits = validateRestored, s.validateSplitLines
@@ -102,31 +113,30 @@ func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, co
 	}
 
 	// Persist the parent, its split rows, and every transfer-line counterpart
-	// in one transaction: a mid-flow failure rolls the whole thing back, so a
-	// parent never lands without its splits (or with only some counterparts).
-	return s.runInTx(func(b *Service) error {
-		if err := b.txnRepo.Create(transaction); err != nil {
-			return fmt.Errorf("failed to create transaction: %w", err)
+	// in the transaction of createWithSplits: a mid-flow failure rolls the
+	// whole thing back, so a parent never lands without its splits (or with
+	// only some counterparts).
+	if err := s.txnRepo.Create(transaction); err != nil {
+		return fmt.Errorf("failed to create transaction: %w", err)
+	}
+
+	for _, split := range splits {
+		split.TransactionID = transaction.ID
+		if err := s.splitRepo.Create(split); err != nil {
+			return fmt.Errorf("failed to create split: %w", err)
 		}
 
-		for _, split := range splits {
-			split.TransactionID = transaction.ID
-			if err := b.splitRepo.Create(split); err != nil {
-				return fmt.Errorf("failed to create split: %w", err)
-			}
-
-			if !split.TransferAccountID.Valid {
-				continue
-			}
-
-			saved := counterparts[split.TransferID.ID]
-			if err := b.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split, saved); err != nil {
-				return err
-			}
+		if !split.TransferAccountID.Valid {
+			continue
 		}
 
-		return nil
-	})
+		saved := counterparts[split.TransferID.ID]
+		if err := s.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split, saved); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // GetSplits returns all splits for a transaction.

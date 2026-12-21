@@ -368,8 +368,30 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 //
 // It runs every check of Create but the currency check (guardRecreate): it
 // writes back a transfer that existed, and one saved between two currencies
-// before that check existed must come back as it was.
+// before that check existed must come back as it was. It also refuses what
+// Delete cannot have removed, so that it writes back only a transfer that is
+// gone:
+//
+//   - a split line (SplitLineError) or a transfer of shares
+//     (ShareTransferError): Delete refuses both, and Recreate writes two cash
+//     legs;
+//   - a leg status other than cleared or uncleared (LegStatusError): Delete
+//     refuses a reconciled and a void transfer, and each leg has a status of
+//     its own, which guardSpec does not check;
+//   - a transfer that is still there (LiveTransferError): a row of either
+//     ledger or a split line that still has the transfer_id, or a row that has
+//     the row ID of a leg. A snapshot with other row IDs wrote a second pair
+//     under the transfer_id, which no verb can read or change.
+//
+// The checks read in the database transaction that writes, so the state that
+// they check is the state that the write changes.
 func (s *Service) Recreate(before *Transfer) (*Result, error) {
+	if before.Shape == ShapeSplitLine {
+		return nil, &SplitLineError{TransferID: before.TransferID, ParentID: before.ParentTransactionID}
+	}
+	if before.Movement == MovementShares {
+		return nil, &ShareTransferError{TransferID: before.TransferID}
+	}
 	transferID := before.TransferID
 	spec := Spec{
 		FromAccountID: before.From.AccountID,
@@ -381,20 +403,26 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 		Status:        before.Status,
 	}.withDefaults()
 
-	from, to, err := s.guardSpec(spec, guardRecreate)
-	if err != nil {
-		return nil, err
-	}
-	plans := planLegs(from, to, spec, transferID)
-	for i, leg := range before.Legs() {
-		plans[i].rowID = leg.RowID
-		if leg.Status != "" {
-			plans[i].status = leg.Status
-		}
-	}
-
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
+		from, to, err := b.guardSpec(spec, guardRecreate)
+		if err != nil {
+			return err
+		}
+		plans := planLegs(from, to, spec, transferID)
+		for i, leg := range before.Legs() {
+			plans[i].rowID = leg.RowID
+			if leg.Status != "" {
+				plans[i].status = leg.Status
+			}
+			if err := checkLegStatus(plans[i].status); err != nil {
+				return err
+			}
+		}
+		if err := b.checkGone(transferID, before.Legs()); err != nil {
+			return err
+		}
+
 		fromRef, err := b.insertLeg(transferID, plans[0])
 		if err != nil {
 			return err
@@ -417,6 +445,42 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 		return nil, err
 	}
 	return res, nil
+}
+
+// checkGone refuses, with a *LiveTransferError, a transfer that Recreate is to
+// write back when any part of it is still there: a row of either ledger or a
+// split line with transferID, or a row of either ledger with the row ID of
+// one of legs.
+func (s *Service) checkGone(transferID types.ID, legs [2]Leg) error {
+	var rows int
+	if err := s.q().QueryRow(
+		`SELECT COUNT(*) FROM (`+legSelect+`) legs WHERE legs.transfer_id = ?`, transferID.String(),
+	).Scan(&rows); err != nil {
+		return fmt.Errorf("failed to check whether transfer %s is still there: %w", transferID.String(), err)
+	}
+	if rows > 0 {
+		return &LiveTransferError{TransferID: transferID}
+	}
+	line, err := s.splitRepo.GetByTransferID(transferID)
+	if err != nil {
+		return fmt.Errorf("failed to check whether transfer %s is a split line: %w", transferID.String(), err)
+	}
+	if line != nil {
+		return &LiveTransferError{TransferID: transferID}
+	}
+	for _, leg := range legs {
+		if leg.RowID.IsNil() {
+			continue
+		}
+		exists, err := s.rowExists(leg.RowID)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return &LiveTransferError{TransferID: transferID, RowID: leg.RowID}
+		}
+	}
+	return nil
 }
 
 // LinkExisting turns two pre-existing, unlinked rows into a transfer pair by

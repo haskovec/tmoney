@@ -124,10 +124,12 @@ func (e *TransferLinkChangeError) Error() string {
 	)
 }
 
-// EditStatusError is returned when Update is asked to write a status other
-// than cleared or uncleared. VoidTransaction voids a row: it zeroes the row and
-// removes its splits and their counterparts, and an edit to void did none of
-// that. A reconciliation reconciles a row.
+// EditStatusError is returned when Update or RestoreVoidedTransaction is asked
+// to write a status other than cleared or uncleared. VoidTransaction voids a
+// row: it zeroes the row and removes its splits and their counterparts, and an
+// edit to void did none of that. A reconciliation reconciles a row. A restore
+// writes back the status that the void found, and a void refuses a void row
+// and a reconciled row.
 type EditStatusError struct {
 	ID     string
 	Status Status
