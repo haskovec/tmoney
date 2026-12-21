@@ -1,12 +1,12 @@
 package reconcile
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	"github.com/haskovec/tmoney/internal/reconciliation"
-	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
 )
 
@@ -25,10 +25,12 @@ func newReconcileFinishCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "finish",
 		Short: "Finish the active reconciliation session for an account",
-		Long: "Complete the active reconciliation session: marks every " +
-			"candidate transaction reconciled and closes the session. " +
-			"Refuses to finish when the cleared total does not match the " +
-			"statement balance unless --force is given.",
+		Long: "Complete the active reconciliation session: reconciles " +
+			"every cleared transaction dated on or before the statement " +
+			"date and closes the session. Uncleared transactions stay " +
+			"uncleared; use `tmoney reconcile mark` to mark transactions " +
+			"cleared. Refuses to finish when the cleared total does not " +
+			"match the statement balance unless --force is given.",
 		Example:      "  tmoney reconcile finish --account Checking --file personal.tdb",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -60,28 +62,13 @@ func runReconcileFinish(opts *reconcileFinishOptions, w io.Writer) error {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	session, err := svc.Reconciliation.GetActiveSession(account.ID)
+	session, reconciled, err := svc.Reconciliation.FinishCleared(account.ID, opts.force)
 	if err != nil {
-		return fmt.Errorf("failed to get reconciliation session: %w", err)
-	}
-	if session == nil {
-		return fmt.Errorf("no active reconciliation session for %s", account.Name)
-	}
-
-	candidates, err := svc.Reconciliation.GetCandidateTransactions(account.ID, session.StatementDate)
-	if err != nil {
-		return fmt.Errorf("failed to get candidate transactions: %w", err)
-	}
-
-	var txnIDs []types.ID
-	for _, txn := range candidates {
-		txnIDs = append(txnIDs, txn.ID)
-	}
-
-	err = svc.Reconciliation.FinishReconciliation(account.ID, txnIDs, opts.force)
-	if err != nil {
-		if diffErr, ok := err.(*reconciliation.DifferenceError); ok {
-			return fmt.Errorf("cannot complete reconciliation. Difference: %s\nUse `tmoney reconcile mark` to mark additional transactions, or --force to complete anyway",
+		if _, ok := errors.AsType[*reconciliation.NoActiveError](err); ok {
+			return fmt.Errorf("no active reconciliation session for %s", account.Name)
+		}
+		if diffErr, ok := errors.AsType[*reconciliation.DifferenceError](err); ok {
+			return fmt.Errorf("cannot complete reconciliation. Difference: %s\nUse `tmoney reconcile mark` to mark more transactions cleared, `tmoney reconcile unmark` to take one out, or --force to complete anyway",
 				cmdutil.FormatMoney(diffErr.Difference, account.Currency))
 		}
 		return fmt.Errorf("failed to finish reconciliation: %w", err)
@@ -89,7 +76,7 @@ func runReconcileFinish(opts *reconcileFinishOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Reconciliation completed for %s\n", account.Name)
 	fmt.Fprintf(w, "  Statement date:         %s\n", session.StatementDate.String())
-	fmt.Fprintf(w, "  Transactions reconciled: %d\n", len(txnIDs))
+	fmt.Fprintf(w, "  Transactions reconciled: %d\n", reconciled)
 	fmt.Fprintf(w, "  Balance:                %s\n", cmdutil.FormatMoney(session.StatementBalance, account.Currency))
 
 	cmdutil.AutoBackupAfterModification(database)

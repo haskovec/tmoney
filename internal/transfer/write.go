@@ -123,6 +123,14 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 // not be, because only this leg's row changes. A transfer to an account that
 // was then closed must still clear on the open side, or the open account could
 // not be reconciled.
+//
+// The counterpart of a transfer line inside a split is a leg too: it is a row
+// of its own account, and its status is its own (the line's side has the
+// status of the parent row). So it clears as any other leg does. The other
+// verbs refuse a split line (SplitLineError), because they change the line,
+// which only the parent's splits can do. A status write changes only the
+// counterpart's row. Before this, the register's cleared toggle refused the
+// counterpart, so the account that holds it could not mark it cleared.
 func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*Result, error) {
 	if err := checkLegStatus(status); err != nil {
 		return nil, err
@@ -133,9 +141,6 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 		before, err := b.Resolve(legRowID)
 		if err != nil {
 			return err
-		}
-		if before.Shape == ShapeSplitLine {
-			return &SplitLineError{TransferID: before.TransferID, ParentID: before.ParentTransactionID}
 		}
 		if before.Movement == MovementShares {
 			return &ShareTransferError{TransferID: before.TransferID}
@@ -151,6 +156,12 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 		}
 		if !found {
 			return fmt.Errorf("leg %s not found on transfer %s", legRowID.String(), before.TransferID.String())
+		}
+		if target.Ledger == LedgerSplit {
+			// The line's side has the parent's status, which is the parent
+			// row's own. Resolve reads only ledger rows, so this guard only
+			// keeps a split row from ever getting a status write.
+			return &SplitLineError{TransferID: before.TransferID, ParentID: before.ParentTransactionID}
 		}
 		if target.Status == transaction.StatusReconciled {
 			return &ReconciledLegError{TransferID: before.TransferID, RowID: target.RowID}

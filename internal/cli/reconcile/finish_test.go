@@ -85,14 +85,18 @@ func TestReconcileFinish_Success(t *testing.T) {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
+	// Finish reconciles the cleared rows only: the uncleared row is not on
+	// the statement, and it stays uncleared (HIGH-43).
 	txnRepo := transaction.NewRepository(database)
 	txn1 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-50.00"))
 	txn2 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-10"), types.MustNewMoney("-100.00"))
-	if err := txnRepo.Create(txn1); err != nil {
-		t.Fatalf("failed to create transaction: %v", err)
-	}
-	if err := txnRepo.Create(txn2); err != nil {
-		t.Fatalf("failed to create transaction: %v", err)
+	open := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-20"), types.MustNewMoney("-25.00"))
+	txn1.SetStatus(transaction.StatusCleared)
+	txn2.SetStatus(transaction.StatusCleared)
+	for _, txn := range []*transaction.Transaction{txn1, txn2, open} {
+		if err := txnRepo.Create(txn); err != nil {
+			t.Fatalf("failed to create transaction: %v", err)
+		}
 	}
 
 	reconRepo := reconciliation.NewRepository(database)
@@ -121,6 +125,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 	for _, want := range []string{
 		"Reconciliation completed for Checking",
 		"2024-01-31",
+		"Transactions reconciled: 2",
 		"$850.00",
 	} {
 		if !strings.Contains(output, want) {
@@ -143,6 +148,11 @@ func TestReconcileFinish_Success(t *testing.T) {
 		if got.Status != transaction.StatusReconciled {
 			t.Errorf("transaction %s should be reconciled, got %q", want.ID, got.Status)
 		}
+	}
+	if got, err := txnRepo2.GetByID(open.ID); err != nil {
+		t.Fatalf("failed to get transaction %s: %v", open.ID, err)
+	} else if got.Status != transaction.StatusUncleared {
+		t.Errorf("uncleared transaction %s: status %q, want uncleared", open.ID, got.Status)
 	}
 }
 

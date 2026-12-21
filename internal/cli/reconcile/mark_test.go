@@ -158,11 +158,20 @@ func TestReconcileMark_Success(t *testing.T) {
 
 	output := stdout.String()
 	for _, want := range []string{
-		"Marked 2 transaction(s) for reconciliation",
-		"Current difference",
+		"Marked 2 transaction(s) cleared",
+		"Cleared total:      $850.00",
+		"Current difference: $0.00",
 	} {
 		if !strings.Contains(output, want) {
 			t.Errorf("expected %q in output, got:\n%s", want, output)
+		}
+	}
+
+	// The mark is saved: each row is cleared on file (HIGH-43).
+	statuses := readStatuses(t, dbPath, txn1.ID, txn2.ID)
+	for _, id := range []types.ID{txn1.ID, txn2.ID} {
+		if statuses[id] != transaction.StatusCleared {
+			t.Errorf("transaction %s: status %q, want cleared", id, statuses[id])
 		}
 	}
 }
