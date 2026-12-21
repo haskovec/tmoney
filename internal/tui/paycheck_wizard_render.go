@@ -89,8 +89,7 @@ func (w *PaycheckWizard) Render(styles widget.Styles) string {
 	addLine("")
 
 	// Header rows.
-	headerFields := []*dialog.Field{w.employerField, w.frequencyField, w.nextPaydayField, w.accountField, w.memoField}
-	for _, f := range headerFields {
+	for _, f := range w.headerFields() {
 		row, zones := w.renderFieldRow(styles, fillStyle, f, focused.field == f, contentWidth, len(lines))
 		addLine(row)
 		w.hitZones = append(w.hitZones, zones...)
@@ -239,18 +238,9 @@ func (w *PaycheckWizard) renderFieldRow(styles widget.Styles, fill lipgloss.Styl
 // headerLabelWidth returns the column width to use when right-aligning
 // header field labels. Computed once from the longest label.
 func (w *PaycheckWizard) headerLabelWidth() int {
-	labels := []string{
-		w.employerField.Label,
-		w.frequencyField.Label,
-		w.nextPaydayField.Label,
-		w.accountField.Label,
-		w.memoField.Label,
-	}
 	maxLen := 0
-	for _, l := range labels {
-		if n := lipgloss.Width(l + ":"); n > maxLen {
-			maxLen = n
-		}
+	for _, f := range w.headerFields() {
+		maxLen = max(maxLen, lipgloss.Width(f.Label+":"))
 	}
 	return maxLen
 }

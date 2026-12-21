@@ -50,9 +50,21 @@ A scheduled transaction may be **single-line** (one account, one payee, one cate
 
 A `semimonthly` schedule has two different pay days (31 and -1 are the same
 day) and an interval of 1. A save refuses one day without the other, two equal
-days, or another interval. With no day at all it steps by 15 days: the schedule
-dialogs, which have no day fields, make such a schedule. A schedule saved before
-these checks can still be read, posted, skipped and deleted.
+days, or another interval. With no day at all it steps by 15 days: the CLI
+makes such a schedule without `--day`, and the schedule dialogs made one before
+they had day fields. A schedule saved before these checks can still be read,
+posted, skipped and deleted.
+
+The schedule dialogs and the paycheck wizard show a First Day and a Second Day
+field for a semimonthly schedule (the wizard only for "Semi-Monthly (other
+days)", as its two presets name their days):
+
+- A new schedule, and a change to semimonthly, starts with 1 and 15.
+- An edit shows the stored days. A missing day is an empty field, and the save
+  needs it.
+- Both fields can stay empty only on an edit of a semimonthly schedule that has
+  no days. It keeps its 15-day steps.
+- A change to another frequency removes both days.
 
 ### Special Day Handling
 

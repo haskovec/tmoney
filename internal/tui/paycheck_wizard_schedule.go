@@ -227,6 +227,7 @@ func NewPaycheckWizardFromSchedule(
 	}
 
 	w.frequencyField.SelectedIndex = paycheckFrequencyIndexFor(st)
+	w.fillDayFields(st)
 	prefillField(w.nextPaydayField, st.NextDate.Time().Format("01/02/2006"))
 
 	for i := range w.accountField.Options {

@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"slices"
-
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/payee"
@@ -23,6 +21,7 @@ type pendingSplitScheduled struct {
 	amount      types.Money
 	memo        string
 	frequency   scheduled.Frequency
+	days        semiMonthlyDays
 	interval    int
 	startDate   types.Date
 	endDate     types.NullableDate
@@ -139,14 +138,17 @@ const (
 	schedFieldAmount     = 3
 	schedFieldMemo       = 4
 	schedFieldFrequency  = 5
-	schedFieldInterval   = 6
-	schedFieldStartDate  = 7
-	schedFieldDuration   = 8
-	schedFieldEndDate    = 9
-	schedFieldOccurrence = 10
-	schedFieldAutoPost   = 11
-	schedFieldLeadDays   = 12
-	schedFieldSplit      = 13
+	schedFieldFirstDay   = 6
+	schedFieldSecondDay  = 7
+	schedFieldInterval   = 8
+	schedFieldStartDate  = 9
+	schedFieldDuration   = 10
+	schedFieldEndDate    = 11
+	schedFieldOccurrence = 12
+	schedFieldAutoPost   = 13
+	schedFieldLeadDays   = 14
+	schedFieldSplit      = 15
+	schedFieldCount      = 16
 )
 
 // accountIsAssetByID reports whether the account with the given ID in
@@ -173,26 +175,6 @@ func buildFrequencyOptions() []string {
 		options[i] = f.DisplayName()
 	}
 	return options
-}
-
-// semiMonthlyDayError is the Frequency error for a save that
-// semiMonthlyDaysRefused refuses.
-const semiMonthlyDayError = "Needs two days: scheduled edit --day --second-day"
-
-// semiMonthlyDaysRefused reports whether Save would store a semimonthly schedule
-// with days of the month that the scheduled service refuses. It asks the
-// service's own rule (Transaction.Validate). The schedule dialogs have no day
-// fields, so the days come from the schedule under edit (nil for a new one),
-// and only the CLI can change them.
-func semiMonthlyDaysRefused(f scheduled.Frequency, existing *scheduled.Transaction) bool {
-	if f != scheduled.FrequencySemiMonthly || existing == nil {
-		return false
-	}
-	st := existing.Clone()
-	st.SetFrequency(f)
-	return slices.ContainsFunc(st.Validate(), func(e types.ValidationError) bool {
-		return e.Field == "day_of_month" || e.Field == "secondary_day_of_month"
-	})
 }
 
 // frequencyFromIndex returns the Frequency for a given select index.

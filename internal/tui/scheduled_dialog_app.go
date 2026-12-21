@@ -160,6 +160,8 @@ func (a *App) handleScheduledDialogKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 
 // scheduledDialogAction dispatches a DialogAction for the scheduled dialog, from either input path.
 func (a *App) scheduledDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
+	// Any key or click can have changed the Frequency.
+	syncSemiMonthlyDayFields(a.sched.dlg)
 	switch action {
 	case dialog.DialogActionSubmit:
 		if a.sched.data != nil && a.sched.data.isTransfer {

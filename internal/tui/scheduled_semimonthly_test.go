@@ -1,88 +1,409 @@
 package tui
 
 import (
+	"fmt"
+	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/scheduled"
+	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// TestEditSchedule_SemiMonthlyErrorsStayInDialog checks that both schedule
-// dialogs refuse a semimonthly schedule that the service refuses, with the
-// error on the field and the dialog open, and save it when it is right.
-func TestEditSchedule_SemiMonthlyErrorsStayInDialog(t *testing.T) {
-	forms := []struct {
-		name                string
-		transfer            bool
-		frequency, interval int
-	}{
-		{"plain", false, schedFieldFrequency, schedFieldInterval},
-		{"transfer", true, schedXferFieldFrequency, schedXferFieldInterval},
-	}
-	for _, form := range forms {
-		for _, tc := range []struct {
-			name      string
-			day       int
-			second    int // left by an older binary, past the save checks
-			interval  string
-			wantField int // -1: saved
-		}{
-			{"interval 2", 0, 0, "2", form.interval},
-			{"one day", 15, 0, "1", form.frequency},
-			{"equal days", 31, -1, "1", form.frequency},
-			{"second day only", 0, 15, "1", form.frequency},
-			{"two days", 1, 15, "1", -1},
-			{"no day", 0, 0, "1", -1},
-		} {
-			t.Run(form.name+"/"+tc.name, func(t *testing.T) {
-				env := newClosedSchedEnv(t)
-				st := scheduled.NewTransactionWithAmount(env.checking.ID, scheduled.FrequencyMonthly,
-					types.Today(), types.MustNewMoney("-42.00"))
-				if form.transfer {
-					st.SetTransfer(env.oldBank.ID)
-				}
-				if tc.day != 0 {
-					st.SetDayOfMonth(tc.day)
-				}
-				if tc.second != 0 {
-					st.SetSecondaryDayOfMonth(tc.second)
-				}
-				if err := env.schedSvc.Create(st); err != nil {
-					t.Fatalf("Create: %v", err)
-				}
+// semiForm drives one of the three forms that edit the days of a semimonthly
+// schedule, through one set of verbs.
+type semiForm struct {
+	name string
+	// open opens the form on the only schedule of env.
+	open func(t *testing.T, env *closedSchedEnv)
+	// pick selects a frequency, as the keys do.
+	pick func(env *closedSchedEnv, f scheduled.Frequency)
+	days func(env *closedSchedEnv) (first, second *dialog.Field)
+	// save presses Save and reports whether the form closed.
+	save func(t *testing.T, env *closedSchedEnv) bool
+	// hasError reports whether the form shows an error on either day.
+	hasError func(env *closedSchedEnv) bool
+	seed     func(t *testing.T, env *closedSchedEnv) *scheduled.Transaction
+}
 
-				env.openEdit(t)
-				fields := env.app.sched.dlg.Fields()
-				fields[form.frequency].SelectedIndex = frequencyToIndex(scheduled.FrequencySemiMonthly)
-				fields[form.interval].Value = tc.interval
+func semiForms() []semiForm {
+	dialogForm := func(name string, frequency, first, second int, seed func(*testing.T, *closedSchedEnv) *scheduled.Transaction) semiForm {
+		days := func(env *closedSchedEnv) (*dialog.Field, *dialog.Field) {
+			fields := env.app.sched.dlg.Fields()
+			return fields[first], fields[second]
+		}
+		return semiForm{
+			name: name,
+			open: func(t *testing.T, env *closedSchedEnv) { env.openEdit(t) },
+			pick: func(env *closedSchedEnv, f scheduled.Frequency) {
+				env.app.sched.dlg.Fields()[frequency].SelectedIndex = frequencyToIndex(f)
+				env.app.scheduledDialogAction(dialog.DialogActionNone)
+			},
+			days: days,
+			save: func(t *testing.T, env *closedSchedEnv) bool {
 				env.submit(t)
+				return !env.app.sched.IsVisible()
+			},
+			hasError: func(env *closedSchedEnv) bool {
+				f, s := days(env)
+				return f.Error != "" || s.Error != ""
+			},
+			seed: seed,
+		}
+	}
+	plain := func(t *testing.T, env *closedSchedEnv) *scheduled.Transaction {
+		return scheduled.NewTransactionWithAmount(env.checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-42.00"))
+	}
+	return []semiForm{
+		dialogForm("plain", schedFieldFrequency, schedFieldFirstDay, schedFieldSecondDay, plain),
+		dialogForm("transfer", schedXferFieldFrequency, schedXferFieldFirstDay, schedXferFieldSecondDay,
+			func(t *testing.T, env *closedSchedEnv) *scheduled.Transaction {
+				st := plain(t, env)
+				st.SetTransfer(env.oldBank.ID)
+				return st
+			}),
+		// The split editor saves this one: its lines come with the form.
+		func() semiForm {
+			f := dialogForm("split lines", schedFieldFrequency, schedFieldFirstDay, schedFieldSecondDay, paycheckSeed)
+			f.save = func(t *testing.T, env *closedSchedEnv) bool {
+				env.submit(t)
+				if env.app.sched.IsVisible() {
+					return false
+				}
+				_, cmd := env.app.submitScheduledSplitDialog()
+				if cmd == nil {
+					t.Fatal("the split editor gave no save")
+				}
+				env.run(t, cmd)
+				return true
+			}
+			return f
+		}(),
+		{
+			name: "paycheck",
+			open: func(t *testing.T, env *closedSchedEnv) { env.openEditor(env.only(t)) },
+			pick: func(env *closedSchedEnv, f scheduled.Frequency) {
+				for i, opt := range paycheckFrequencyOptions {
+					if opt.frequency == f && (f != scheduled.FrequencySemiMonthly || opt.otherDays) {
+						env.app.paycheck.wizard.Frequency().SelectedIndex = i
+					}
+				}
+			},
+			days: func(env *closedSchedEnv) (*dialog.Field, *dialog.Field) {
+				w := env.app.paycheck.wizard
+				return w.firstDayField, w.secondDayField
+			},
+			save: func(t *testing.T, env *closedSchedEnv) bool {
+				if cmd := env.app.paycheck.submit(env.app.paycheckDeps()); cmd != nil {
+					env.run(t, cmd)
+				}
+				return !env.app.paycheck.IsVisible()
+			},
+			hasError: func(env *closedSchedEnv) bool {
+				w := env.app.paycheck.wizard
+				return strings.HasPrefix(w.errorMsg, firstDayLabel+": ") || strings.HasPrefix(w.errorMsg, secondDayLabel+": ")
+			},
+			seed: paycheckSeed,
+		},
+	}
+}
 
-				got := env.reload(t, st.ID)
-				if tc.wantField < 0 {
-					if got.Frequency != scheduled.FrequencySemiMonthly {
-						t.Errorf("frequency = %s, want the edit saved", got.Frequency)
+func paycheckSeed(t *testing.T, env *closedSchedEnv) *scheduled.Transaction {
+	st := scheduled.NewTransactionWithAmount(env.checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("5000.00"))
+	st.Splits = scheduled.SplitCollection{tagged(t, PaycheckEarnings, env.categoryID(t, "Income > Salary"), "5000.00")}
+	return st
+}
+
+// run runs a save command, and fails the test when the save fails.
+func (env *closedSchedEnv) run(t *testing.T, cmd tea.Cmd) {
+	t.Helper()
+	if e, ok := cmd().(errMsg); ok {
+		t.Fatalf("save failed: %v", e.err)
+	}
+}
+
+// storedDays is what a schedule stores of its frequency and days; 0 is no day.
+type storedDays struct {
+	frequency     scheduled.Frequency
+	first, second int
+}
+
+func storedDaysOf(st *scheduled.Transaction) storedDays {
+	return storedDays{st.Frequency, int(st.DayOfMonth.Int64), int(st.SecondaryDayOfMonth.Int64)}
+}
+
+func (d storedDays) onto(st *scheduled.Transaction) {
+	st.SetFrequency(d.frequency)
+	if d.first != 0 {
+		st.SetDayOfMonth(d.first)
+	}
+	if d.second != 0 {
+		st.SetSecondaryDayOfMonth(d.second)
+	}
+}
+
+func dayText(day int) string {
+	if day == 0 {
+		return ""
+	}
+	return strconv.Itoa(day)
+}
+
+// TestSemiMonthlyDays_EditForms_Property edits random schedules, old rows that
+// a save refuses today included, through each form: the fields open with the
+// days of the row, and a model gives what Save stores or that it is refused
+// with an error on a day. A refused save writes nothing. Undo and redo of a
+// saved one give the days back.
+func TestSemiMonthlyDays_EditForms_Property(t *testing.T) {
+	semi := scheduled.FrequencySemiMonthly
+	stored := []storedDays{
+		{semi, 0, 0}, {semi, 15, 0}, {semi, 0, 15}, {semi, 15, 15}, {semi, 5, 20}, {semi, 1, 15},
+		{semi, 15, -1}, {semi, 30, 31}, {scheduled.FrequencyMonthly, 0, 0}, {scheduled.FrequencyMonthly, 7, 0}, {scheduled.FrequencyWeekly, 0, 0},
+	}
+	texts := []string{"", "1", "15", " 28 ", "31", "-1", "0", "32", "-2", "x"}
+	day := func(s string) (int, bool) {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		return n, err == nil && n != 0 && n >= -1 && n <= 31
+	}
+	last := func(d int) int {
+		if d == -1 {
+			return 31
+		}
+		return d
+	}
+	for _, form := range semiForms() {
+		t.Run(form.name, func(t *testing.T) {
+			env := newClosedSchedEnv(t)
+			rng := rand.New(rand.NewPCG(1, 2))
+			for i := range 44 {
+				was := stored[i%len(stored)]
+				st := form.seed(t, env)
+				was.onto(st)
+				// Recreate writes an old row past the checks of a save.
+				if err := env.schedSvc.Recreate(st); err != nil {
+					t.Fatalf("seed %+v: %v", was, err)
+				}
+				next := st.NextDate
+
+				form.open(t, env)
+				first, second := form.days(env)
+				wantFirst, wantSecond := "1", "15"
+				if was.frequency == semi {
+					wantFirst, wantSecond = dayText(was.first), dayText(was.second)
+				}
+				if first.Value != wantFirst || second.Value != wantSecond {
+					t.Fatalf("%+v opened with days %q, %q; want %q, %q", was, first.Value, second.Value, wantFirst, wantSecond)
+				}
+				if n := len(first.Value); first.CursorPos() != n {
+					t.Fatalf("cursor of %q at %d: Backspace is dead", first.Value, first.CursorPos())
+				}
+
+				to := []scheduled.Frequency{semi, semi, semi, scheduled.FrequencyMonthly, scheduled.FrequencyWeekly}[rng.IntN(5)]
+				form.pick(env, to)
+				if rng.IntN(4) > 0 { // else save the days as they opened
+					first.Value, second.Value = texts[rng.IntN(len(texts))], texts[rng.IntN(len(texts))]
+				}
+
+				want, ok := storedDays{frequency: to}, true
+				switch d1, ok1 := day(first.Value); {
+				case to != semi:
+					// A monthly schedule keeps a day that only the CLI can
+					// give; the wizard has always dropped it.
+					if was.frequency != semi && form.name != "paycheck" {
+						want.first = was.first
 					}
-					// Back to monthly: the second day must not stay.
-					env.openEdit(t)
-					fields = env.app.sched.dlg.Fields()
-					fields[form.frequency].SelectedIndex = frequencyToIndex(scheduled.FrequencyMonthly)
-					env.submit(t)
-					got = env.reload(t, st.ID)
-					if got.Frequency != scheduled.FrequencyMonthly || got.SecondaryDayOfMonth.Valid {
-						t.Errorf("stored %s with second day %v, want monthly with none", got.Frequency, got.SecondaryDayOfMonth)
+				case first.Value == "" && second.Value == "" && was == storedDays{semi, 0, 0}:
+				default:
+					d2, ok2 := day(second.Value)
+					want.first, want.second = d1, d2
+					ok = ok1 && ok2 && last(d1) != last(d2)
+				}
+				desc := fmt.Sprintf("%+v to %s with %q, %q", was, to, first.Value, second.Value)
+
+				closed := form.save(t, env)
+				if closed != ok {
+					t.Fatalf("%s: form closed = %v, want %v", desc, closed, ok)
+				}
+				if !ok {
+					if !form.hasError(env) {
+						t.Fatalf("%s: refused with no error on a day", desc)
 					}
-					return
+					want = was
 				}
-				if fields[tc.wantField].Error == "" || !env.app.sched.IsVisible() {
-					t.Errorf("field error %q, dialog open %v; want an error in the open dialog",
-						fields[tc.wantField].Error, env.app.sched.IsVisible())
+				check := func(when string, want storedDays) {
+					t.Helper()
+					got := env.reload(t, st.ID)
+					if storedDaysOf(got) != want || got.NextDate != next {
+						t.Fatalf("%s, %s: stored %+v next %s, want %+v next %s", desc, when, storedDaysOf(got), got.NextDate, want, next)
+					}
 				}
-				if got.Frequency != scheduled.FrequencyMonthly {
-					t.Errorf("the refused save stored %s", got.Frequency)
+				check("saved", want)
+				if ok {
+					if _, err := env.app.undoManager.Undo(); err != nil {
+						t.Fatalf("%s: undo: %v", desc, err)
+					}
+					check("undone", was)
+					if _, err := env.app.undoManager.Redo(); err != nil {
+						t.Fatalf("%s: redo: %v", desc, err)
+					}
+					check("redone", want)
 				}
-			})
+				env.app.closeScheduledDialog()
+				env.app.paycheck.close()
+				if err := env.schedSvc.Delete(st.ID); err != nil {
+					t.Fatalf("delete: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// TestSemiMonthlyDays_NewForms makes a schedule with the keys in each new form:
+// the days show only for a semimonthly frequency, start as 1 and 15, take
+// typed text, and are saved. The schedule then stays on them, with a day that
+// a month does not have on its last day.
+func TestSemiMonthlyDays_NewForms(t *testing.T) {
+	press := func(s string) tea.KeyPressMsg {
+		switch s {
+		case "tab":
+			return tea.KeyPressMsg{Code: tea.KeyTab}
+		case "down":
+			return tea.KeyPressMsg{Code: tea.KeyDown}
+		case "backspace":
+			return tea.KeyPressMsg{Code: tea.KeyBackspace}
+		}
+		return tea.KeyPressMsg{Code: rune(s[0]), Text: s}
+	}
+	for _, name := range []string{"plain", "transfer", "paycheck"} {
+		t.Run(name, func(t *testing.T) {
+			env := newClosedSchedEnv(t)
+			a := env.app
+			var frequency, first, second *dialog.Field
+			var key func(tea.KeyPressMsg)
+			var visible func() bool
+			var isSemi func() bool
+			if name == "paycheck" {
+				w := NewPaycheckWizard(env.categoryOptions, env.categoryIDs, env.accounts)
+				a.paycheck.wizard = w
+				frequency, first, second = w.frequencyField, w.firstDayField, w.secondDayField
+				w.EarningsLines()[0].amountField.Value = "5000"
+				prefillField(w.nextPaydayField, "01/31/2027")
+				pickSchedAccount(t, w.accountField, w.accountIDs, env.checking.ID)
+				w.focusToTarget(wizardFocusTarget{kind: wizardFocusField, field: frequency})
+				key = func(k tea.KeyPressMsg) { a.handlePaycheckWizardKey(k) }
+				visible = func() bool { return strings.Contains(w.Render(a.styles), firstDayLabel) }
+				isSemi = func() bool { return paycheckFrequencyForIndex(frequency.SelectedIndex).otherDays }
+			} else {
+				load := a.loadNewScheduledDialogData()
+				if name == "transfer" {
+					load = a.loadNewScheduledTransferDialogData()
+				}
+				a.Update(load())
+				d := a.sched.dlg
+				pickSchedAccount(t, d.Fields()[0], a.sched.accountIDs, env.checking.ID)
+				if name == "transfer" {
+					pickSchedAccount(t, d.Fields()[schedXferFieldTo], a.sched.accountIDs, env.oldBank.ID)
+				}
+				d.FieldByLabel("Amount").Value = "-42"
+				d.FieldByLabel("Start Date").Value = "01/31/2027"
+				frequency, first, second = d.FieldByLabel("Frequency"), d.FieldByLabel(firstDayLabel), d.FieldByLabel(secondDayLabel)
+				frequency.SelectedIndex = 0
+				d.SetFocusIndex(schedFieldFrequency) // the same index in both
+				key = func(k tea.KeyPressMsg) { a.handleScheduledDialogKey(k) }
+				visible = func() bool { return !first.Hidden && !second.Hidden }
+				isSemi = func() bool {
+					return frequencyFromIndex(frequency.SelectedIndex) == scheduled.FrequencySemiMonthly
+				}
+			}
+			for range frequency.Options {
+				if isSemi() {
+					break
+				}
+				if visible() {
+					t.Fatalf("the days show for %s", frequency.SelectedOption())
+				}
+				key(press("down"))
+			}
+			if !isSemi() || !visible() {
+				t.Fatalf("%s: semimonthly %v, days visible %v", frequency.SelectedOption(), isSemi(), visible())
+			}
+			if first.Value != "1" || second.Value != "15" {
+				t.Fatalf("days start as %q, %q", first.Value, second.Value)
+			}
+			for _, k := range []string{"tab", "backspace", "1", "5", "tab", "backspace", "backspace", "3", "0"} {
+				key(press(k))
+			}
+			if first.Value != "15" || second.Value != "30" {
+				t.Fatalf("typed days are %q, %q, want 15, 30", first.Value, second.Value)
+			}
+			var cmd tea.Cmd
+			if name == "paycheck" {
+				_, cmd = a.paycheckWizardAction(dialog.DialogActionSubmit)
+			} else {
+				_, cmd = a.scheduledDialogAction(dialog.DialogActionSubmit)
+			}
+			if cmd == nil {
+				t.Fatal("Save was refused")
+			}
+			env.run(t, cmd)
+
+			st := env.only(t)
+			if got, want := storedDaysOf(st), (storedDays{scheduled.FrequencySemiMonthly, 15, 30}); got != want {
+				t.Fatalf("stored %+v, want %+v", got, want)
+			}
+			dates := []string{st.NextDate.String()}
+			for range 4 {
+				st.AdvanceSchedule()
+				dates = append(dates, st.NextDate.String())
+			}
+			if got, want := strings.Join(dates, " "), "2027-01-31 2027-02-15 2027-02-28 2027-03-15 2027-03-30"; got != want {
+				t.Errorf("occurrences %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// TestEditSchedule_SemiMonthlyIntervalError checks that a semimonthly schedule
+// with an interval above 1 is refused with the error on the Interval field.
+func TestEditSchedule_SemiMonthlyIntervalError(t *testing.T) {
+	for _, form := range semiForms()[:2] {
+		t.Run(form.name, func(t *testing.T) {
+			env := newClosedSchedEnv(t)
+			if err := env.schedSvc.Create(form.seed(t, env)); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			form.open(t, env)
+			form.pick(env, scheduled.FrequencySemiMonthly)
+			interval := env.app.sched.dlg.FieldByLabel("Interval")
+			interval.Value = "2"
+			if form.save(t, env) || interval.Error == "" {
+				t.Errorf("interval 2: error %q, want an error in the open dialog", interval.Error)
+			}
+		})
+	}
+}
+
+// TestPaycheckWizard_PresetDays checks that a preset pair opens on its preset,
+// and any other days on the entry with the day fields.
+func TestPaycheckWizard_PresetDays(t *testing.T) {
+	for _, tc := range []struct {
+		first, second int
+		want          string
+	}{
+		{1, 15, "Semi-Monthly (1st & 15th)"},
+		{15, -1, "Semi-Monthly (15th & last day)"},
+		{5, 20, "Semi-Monthly (other days)"},
+		{15, 0, "Semi-Monthly (other days)"},
+		{0, 0, "Semi-Monthly (other days)"},
+	} {
+		st := scheduled.NewTransaction(types.NewID(), scheduled.FrequencySemiMonthly, types.Today())
+		storedDays{scheduled.FrequencySemiMonthly, tc.first, tc.second}.onto(st)
+		if got := paycheckFrequencyForIndex(paycheckFrequencyIndexFor(st)).label; got != tc.want {
+			t.Errorf("days %d, %d open on %q, want %q", tc.first, tc.second, got, tc.want)
 		}
 	}
 }

@@ -117,8 +117,8 @@ func TestBuildNewScheduledDialog(t *testing.T) {
 	}
 
 	fields := d.Fields()
-	if len(fields) != 14 {
-		t.Fatalf("expected 14 fields, got %d", len(fields))
+	if len(fields) != schedFieldCount {
+		t.Fatalf("expected %d fields, got %d", schedFieldCount, len(fields))
 	}
 
 	if d.Width() != 62 {
@@ -143,6 +143,8 @@ func TestBuildNewScheduledDialog_FieldTypes(t *testing.T) {
 		{"Amount", dialog.FieldText},
 		{"Memo", dialog.FieldText},
 		{"Frequency", dialog.FieldSelect},
+		{"First Day", dialog.FieldText},
+		{"Second Day", dialog.FieldText},
 		{"Interval", dialog.FieldText},
 		{"Start Date", dialog.FieldDate},
 		{"Duration", dialog.FieldRadio},
@@ -1638,6 +1640,7 @@ func buildSchedDialogWithSplitToggle(t *testing.T, amountStr, startDate string, 
 	d.AddTextField("Amount", amountStr, "Empty = variable", 12)
 	d.AddTextField("Memo", "", "", 0)
 	d.AddSelectField("Frequency", buildFrequencyOptions(), frequencyToIndex(scheduled.FrequencyMonthly))
+	addSemiMonthlyDayFields(d, nil)
 	f := d.AddTextField("Interval", "1", "", 5)
 	f.Required = true
 	f = d.AddDateField("Start Date", startDate)
