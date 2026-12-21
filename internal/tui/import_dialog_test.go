@@ -381,3 +381,56 @@ func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 		t.Errorf("rows = %d, want the row that went in", len(txns))
 	}
 }
+
+// TestImport_SummaryListsCategoriesNotOnFile: the confirm step lists each
+// category that rows name but that is not on file, with its row count, and
+// the notification after the import says which rows went in with no category,
+// as an alert. The rows still go in.
+func TestImport_SummaryListsCategoriesNotOnFile(t *testing.T) {
+	a := NewApp(dbtest.New(t), &config.Config{})
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := a.services.Account.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bank.csv")
+	csv := "Date,Amount,Payee,Category\n2024-03-01,-5.00,Fourth Coffee,Fuel\n2024-03-02,-6.00,Fourth Coffee,Fuel\n2024-03-03,-7.00,Fourth Coffee,Gifts\n"
+	if err := os.WriteFile(path, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msg, ok := a.runImportPreview(importDialogState{
+		step:              importStepOptions,
+		filePath:          path,
+		format:            imexport.FormatCSV,
+		accountID:         acct.ID,
+		accountName:       acct.Name,
+		duplicateHandling: imexport.DuplicateHandlingNone,
+	})().(importPreviewedMsg)
+	if !ok {
+		t.Fatal("preview did not give importPreviewedMsg")
+	}
+	a.Update(msg)
+	var field string
+	for _, f := range a.importer.dlg.Fields() {
+		if f.Label == "No category" {
+			field = f.Value
+		}
+	}
+	if want := "not on file: Fuel (2 rows), Gifts (1 row)"; field != want {
+		t.Errorf("No category field = %q, want %q", field, want)
+	}
+
+	done, ok := a.runImportExecute(a.importer.state)().(importCompletedMsg)
+	if !ok || done.created != 3 {
+		t.Fatalf("import = %+v, want 3 rows created", done)
+	}
+	a.Update(done)
+	notes := a.statusbar.Notifications()
+	if len(notes) == 0 {
+		t.Fatal("no notification")
+	}
+	last := notes[len(notes)-1]
+	want := "Imported: 3 created, 0 updated, 0 unchanged, 0 skipped; no category (not on file): Fuel (2 rows), Gifts (1 row)"
+	if last.Text != want || last.Level != widget.NotificationAlert {
+		t.Errorf("notification = %q (level %d), want %q as an alert", last.Text, last.Level, want)
+	}
+}

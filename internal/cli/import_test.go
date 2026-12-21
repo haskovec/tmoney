@@ -841,3 +841,67 @@ func TestImport_NothingWrittenTakesNoBackup(t *testing.T) {
 		t.Errorf("auto-backups = %d (%v), want none after an import that wrote nothing", len(backups), err)
 	}
 }
+
+// TestImport_ListsCategoriesNotOnFile: a row that names a category that is
+// not on file goes in with no category, as before, but the preview and the
+// result now list each such name with its row count. Before, nothing said so.
+func TestImport_ListsCategoriesNotOnFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.NewDate(2000, time.January, 1))
+	if err := account.NewRepository(database).Create(acct); err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+	food := category.NewCategory("Food", category.TypeExpense)
+	if err := category.NewRepository(database).Create(food); err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+	database.Close()
+
+	csvPath := filepath.Join(tmpDir, "import.csv")
+	csvContent := "Date,Amount,Payee,Category\n" +
+		"2024-03-01,-50.00,Fourth Coffee,Fuel\n" +
+		"2024-03-02,-20.00,Fourth Coffee,Food\n" +
+		"2024-03-03,-30.00,Fourth Coffee,Fuel\n" +
+		"2024-03-04,-10.00,Fourth Coffee,Gifts:Cards\n"
+	if err := writeImportTestFile(csvPath, csvContent); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		args []string
+		verb string
+	}{
+		{nil, "will be created"},
+		{[]string{"--confirm"}, "were created"},
+	} {
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		args := append([]string{"import", csvPath, "--file", dbPath, "--account", "Checking"}, tc.args...)
+		if err := ExecuteWith(args, stdout, stderr); err != nil {
+			t.Fatalf("import %v: %v\nstderr=%s", tc.args, err, stderr)
+		}
+		want := "\nCategories not on file: 2 (their rows " + tc.verb + " with no category)\n" +
+			"  Fuel (2 rows)\n  Gifts:Cards (1 row)\n"
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("import %v output does not hold %q:\n%s", tc.args, want, stdout)
+		}
+	}
+
+	database, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	txns, err := transaction.NewRepository(database).ListByAccount(acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txns) != 4 {
+		t.Fatalf("rows = %d, want 4: a category not on file does not stop a row", len(txns))
+	}
+	for _, txn := range txns {
+		if wantCat := txn.Amount.Equal(types.MustNewMoney("-20.00")); txn.CategoryID.Valid != wantCat {
+			t.Errorf("row %s: category %v, want one only on the Food row", txn.Amount, txn.CategoryID)
+		}
+	}
+}

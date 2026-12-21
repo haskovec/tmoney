@@ -85,6 +85,9 @@ type importCompletedMsg struct {
 	unchanged int
 	skipped   int
 	failed    int
+	// noCategory lists the categories that rows named but that are not on
+	// file: those rows went in with no category.
+	noCategory []imexport.UnknownCategory
 	fileOf
 }
 
@@ -174,6 +177,9 @@ func buildImportConfirmDialog(state *importDialogState) *dialog.Dialog {
 	}
 	if n := len(r.NewPayees()); n > 0 {
 		d.AddTextField("New payees", fmt.Sprintf("%d (will be created)", n), "", 0)
+	}
+	if unknown := r.UnknownCategories(); len(unknown) > 0 {
+		d.AddTextField("No category", "not on file: "+imexport.UnknownCategoriesText(unknown), "", 0)
 	}
 	d.AddTextField("Date range", dateRange, "", 0)
 	if total := r.TotalAmount(); !total.IsZero() {
@@ -517,12 +523,13 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}
 		completed := importCompletedMsg{
-			created:   state.preview.Created,
-			updated:   state.preview.Updated,
-			unchanged: state.preview.Unchanged,
-			skipped:   state.preview.Skipped,
-			failed:    state.preview.Failed,
-			fileOf:    file,
+			created:    state.preview.Created,
+			updated:    state.preview.Updated,
+			unchanged:  state.preview.Unchanged,
+			skipped:    state.preview.Skipped,
+			failed:     state.preview.Failed,
+			noCategory: state.preview.UnknownCategories(),
+			fileOf:     file,
 		}
 		rowErrs := state.preview.Errors
 		if len(rowErrs) == 0 {
@@ -547,6 +554,10 @@ func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 	level := widget.NotificationInfo
 	if msg.failed > 0 {
 		summary += fmt.Sprintf(", %d failed", msg.failed)
+		level = widget.NotificationAlert
+	}
+	if len(msg.noCategory) > 0 {
+		summary += "; no category (not on file): " + imexport.UnknownCategoriesText(msg.noCategory)
 		level = widget.NotificationAlert
 	}
 	a.statusbar.AddNotification(summary, level)

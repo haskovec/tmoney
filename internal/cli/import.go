@@ -207,6 +207,7 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 			fmt.Fprintf(w, "  %s\n", name)
 		}
 	}
+	printUnknownCategories(w, result, "will be created")
 
 	if len(result.Rows) > 0 {
 		fmt.Fprintf(w, "\nDate range: %s to %s\n", result.DateFrom.String(), result.DateTo.String())
@@ -239,11 +240,26 @@ func printImportResult(w io.Writer, importFile, accountName string, result *imex
 	if result.Failed > 0 {
 		fmt.Fprintf(w, "Failed:    %d transactions (not imported)\n", result.Failed)
 	}
+	printUnknownCategories(w, result, "were created")
 
 	if len(result.Errors) > 0 {
 		fmt.Fprintf(w, "\nErrors:\n")
 		for _, e := range result.Errors {
 			fmt.Fprintf(w, "  - %s\n", e)
 		}
+	}
+}
+
+// printUnknownCategories lists each category that rows name but that is not
+// on file, with its row count: those rows go in with no category. verb says
+// when ("will be created" in the preview, "were created" after the import).
+func printUnknownCategories(w io.Writer, result *imexport.ImportResult, verb string) {
+	unknown := result.UnknownCategories()
+	if len(unknown) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nCategories not on file: %d (their rows %s with no category)\n", len(unknown), verb)
+	for _, u := range unknown {
+		fmt.Fprintf(w, "  %s\n", u)
 	}
 }
