@@ -20,6 +20,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Cobra runs only the persistent pre-run hook nearest to the command, unless
+// EnableTraverseRunHooks is set: then it runs the hook of each command from
+// the root down to it. The root's hook expands --file (expandFileFlag), so a
+// persistent hook that a subcommand gets must not take its place: with this
+// set, the subcommand's hook runs after the root's. No command has a
+// persistent post-run hook, so that part of the setting changes nothing.
+// It is set once here, not in newRootCmd, because it is a package variable
+// that tests reading it from many goroutines must not see written.
+func init() {
+	cobra.EnableTraverseRunHooks = true
+}
+
 // tuiLauncher launches the bubbletea TUI for the given file path
 // (empty file means "use the last-opened file from config or the
 // default location"). Overridden in tests.
@@ -84,6 +96,11 @@ func newRootCmd() *cobra.Command {
 		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		// It runs before each command, also one that has a persistent hook
+		// of its own (see the init of this file).
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return expandFileFlag(cmd)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			file := fileFlag
 			if file == "" && len(args) > 0 {

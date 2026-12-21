@@ -28,7 +28,11 @@ var ErrGateBusy = filegate.ErrBusy
 //
 // For the lock order, see reopenMu.
 func holdGate(path string, deadline time.Time, waiting func()) (release func(), err error) {
-	file := FilePath(ExpandHome(path))
+	expanded, err := ExpandHome(path)
+	if err != nil {
+		return nil, err
+	}
+	file := FilePath(expanded)
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs
 	}
@@ -49,7 +53,10 @@ var createWaiting func()
 // Every other path gets the gate, also one that is not a database: a restore
 // makes it one.
 func HoldGate(path string, wait time.Duration, waiting func()) (release func(), err error) {
-	path = ExpandHome(path)
+	path, err = ExpandHome(path)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return func() {}, nil
 	}

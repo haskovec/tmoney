@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/spf13/cobra"
 )
@@ -47,7 +48,11 @@ func newImportCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			opts.importFile = args[0]
+			importFile, err := db.ExpandHome(args[0])
+			if err != nil {
+				return err
+			}
+			opts.importFile = importFile
 			return runImport(opts, cmd.OutOrStdout())
 		},
 	}

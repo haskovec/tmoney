@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -311,5 +312,46 @@ func TestSaveAndLoad_ThemeRoundtrip(t *testing.T) {
 	}
 	if loaded.Theme != "turbo-vision" {
 		t.Errorf("loaded.Theme = %q, want %q", loaded.Theme, "turbo-vision")
+	}
+}
+
+// TestAddRecentFile_KeepsAbsolutePaths: a relative path names another file
+// in a tmoney that starts in another folder, so the recent files and the last
+// file keep the absolute path, and a relative path and its absolute form are
+// one entry. Before, "tmoney -f personal.tdb ..." stored "personal.tdb", and a
+// later "tmoney" with no file in another folder opened (or made) a
+// personal.tdb there.
+func TestAddRecentFile_KeepsAbsolutePaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	work, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(work, "personal.tdb")
+
+	cfg := &Config{RecentFiles: []string{want}}
+	cfg.AddRecentFile("personal.tdb")
+	if cfg.LastFile != want {
+		t.Errorf("LastFile = %q, want %q", cfg.LastFile, want)
+	}
+	if len(cfg.RecentFiles) != 1 || cfg.RecentFiles[0] != want {
+		t.Errorf("RecentFiles = %q, want [%q]", cfg.RecentFiles, want)
+	}
+
+	cfg.AddRecentFile(filepath.Join("sub", "..", "other.tdb"))
+	if want := filepath.Join(work, "other.tdb"); cfg.LastFile != want {
+		t.Errorf("LastFile = %q, want %q", cfg.LastFile, want)
+	}
+}
+
+// TestAddRecentFile_EmptyPathIsNotAdded: an empty path is no file. Before,
+// filepath.Abs("") gave the working folder, which became the last file and a
+// recent file.
+func TestAddRecentFile_EmptyPathIsNotAdded(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg := &Config{LastFile: "/data/a.tdb", RecentFiles: []string{"/data/a.tdb", "/data/b.tdb"}}
+	cfg.AddRecentFile("")
+	if cfg.LastFile != "/data/a.tdb" || !slices.Equal(cfg.RecentFiles, []string{"/data/a.tdb", "/data/b.tdb"}) {
+		t.Errorf("after AddRecentFile(\"\"): LastFile = %q, RecentFiles = %q; want them as they were", cfg.LastFile, cfg.RecentFiles)
 	}
 }

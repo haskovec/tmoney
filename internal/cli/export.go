@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/imexport"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/spf13/cobra"
@@ -43,7 +44,11 @@ func newExportCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			opts.exportFile = args[0]
+			exportFile, err := db.ExpandHome(args[0])
+			if err != nil {
+				return err
+			}
+			opts.exportFile = exportFile
 			return runExport(opts, cmd.OutOrStdout())
 		},
 	}

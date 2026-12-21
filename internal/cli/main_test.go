@@ -2,57 +2,40 @@ package cli
 
 import (
 	"bytes"
-	"os"
-	"strings"
+	"path/filepath"
+	"slices"
 	"testing"
 )
 
-// isTerminal reports whether stdin is connected to a terminal.
-// Tests that launch the TUI must be skipped in terminal environments
-// because bubbletea will take over the screen and hang waiting for input.
-func isTerminal() bool {
-	fi, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return fi.Mode()&os.ModeCharDevice != 0
-}
-
+// A run with no arguments starts the TUI on the default file in the home
+// folder. The test has its own home and config folder and does not run the
+// TUI (stubRunProgram). Before, it ran the real launch when stdin was not a
+// terminal: the launch read the user's config, so it opened the user's last
+// file (or made one in the real home folder) and ran the TUI on it.
 func TestRun_NoArgs(t *testing.T) {
-	// Running with no args launches TUI mode, which requires a TTY.
-	// Skip this test when running in a real terminal to avoid launching
-	// a full bubbletea program that hangs waiting for input.
-	if isTerminal() {
-		t.Skip("skipping TUI launch test in terminal environment")
+	home, work := isolateHome(t)
+	opened := stubRunProgram(t)
+
+	if err := ExecuteWith([]string{}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("ExecuteWith(): %v", err)
 	}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	err := ExecuteWith([]string{}, stdout, stderr)
-	// We expect an error when running TUI without a TTY
-	if err == nil {
-		t.Skip("TUI launched successfully (has TTY), skipping test")
+	if want := filepath.Join(home, "Documents", "TMoney", "default.tdb"); !slices.Equal(*opened, []string{want}) {
+		t.Errorf("the TUI opened %q, want [%q]", *opened, want)
 	}
-	// The error should be TTY-related
-	if !strings.Contains(err.Error(), "TTY") && !strings.Contains(err.Error(), "tty") {
-		t.Logf("run([]) returned expected non-TTY error: %v", err)
-	}
+	assertEmptyFolder(t, work)
 }
 
+// A file argument starts the TUI on that file, made when it is not there.
+// Before, the test made some-file.tdb in the package folder when stdin was
+// not a terminal.
 func TestRun_UnknownArgs(t *testing.T) {
-	// Running with a file argument launches TUI mode, which requires a TTY.
-	// Skip this test when running in a real terminal to avoid launching
-	// a full bubbletea program that hangs waiting for input.
-	if isTerminal() {
-		t.Skip("skipping TUI launch test in terminal environment")
+	_, work := isolateHome(t)
+	opened := stubRunProgram(t)
+
+	if err := ExecuteWith([]string{"some-file.tdb"}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("ExecuteWith(some-file.tdb): %v", err)
 	}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	err := ExecuteWith([]string{"some-file.tdb"}, stdout, stderr)
-	// We expect an error when running TUI without a TTY
-	if err == nil {
-		t.Skip("TUI launched successfully (has TTY), skipping test")
+	if want := filepath.Join(work, "some-file.tdb"); !slices.Equal(*opened, []string{want}) {
+		t.Errorf("the TUI opened %q, want [%q]", *opened, want)
 	}
-	// The error should be TTY-related or file-related
-	// (acceptable since the file doesn't exist)
-	t.Logf("run with file argument returned expected error: %v", err)
 }

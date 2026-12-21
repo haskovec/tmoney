@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/db"
 	tuitheme "github.com/haskovec/tmoney/internal/tui/theme"
 	"github.com/spf13/cobra"
 )
@@ -65,6 +66,13 @@ func newThemeGenerateFromWalCmd() *cobra.Command {
 }
 
 func runThemeGenerateFromWal(cmd *cobra.Command, output string, ts time.Time) error {
+	// A "~" in --output is expanded, as in each path that tmoney takes;
+	// before, "--output=~/wal.toml" made a folder "~" in the working folder.
+	// "-" does not start with "~", so it stays.
+	target, err := db.ExpandHome(output)
+	if err != nil {
+		return err
+	}
 	src, err := walCachePath()
 	if err != nil {
 		return err
@@ -80,7 +88,6 @@ func runThemeGenerateFromWal(cmd *cobra.Command, output string, ts time.Time) er
 		return err
 	}
 
-	target := output
 	if target == "" {
 		target, err = defaultWalThemePath()
 		if err != nil {

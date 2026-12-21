@@ -32,7 +32,11 @@ func newDBRestoreCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			opts.backupPath = args[0]
+			backupPath, err := tmoneydb.ExpandHome(args[0])
+			if err != nil {
+				return err
+			}
+			opts.backupPath = backupPath
 			return runDBRestore(opts, cmd.OutOrStdout())
 		},
 	}
