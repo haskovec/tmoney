@@ -233,15 +233,15 @@ func TestReplayKept_RefusesAChangeThatStopsTheReplay(t *testing.T) {
 		change func(e mergerEnv, at types.Timestamp) error
 	}{
 		{"a sale", func(e mergerEnv, at types.Timestamp) error {
-			_, err := e.env.invSvc.sell(e.accounts[2].ID, e.parent, april, bq("4"), nil, &p, types.ZeroMoney, "", nil, at)
+			_, err := e.env.invSvc.sell(e.accounts[2].ID, e.parent, april, bq("4"), nil, &p, types.ZeroMoney, "", nil, nil, at)
 			return err
 		}},
 		{"a share transfer out", func(e mergerEnv, at types.Timestamp) error {
-			_, err := e.env.invSvc.transferShares(e.accounts[2].ID, e.accounts[3].ID, e.parent, april, bq("4"), "", nil, at, nil, nil)
+			_, err := e.env.invSvc.transferShares(e.accounts[2].ID, e.accounts[3].ID, e.parent, april, bq("4"), "", nil, nil, at, nil, nil)
 			return err
 		}},
 		{"a share transfer in", func(e mergerEnv, at types.Timestamp) error {
-			_, err := e.env.invSvc.transferShares(e.accounts[3].ID, e.accounts[2].ID, e.parent, april, bq("4"), "", nil, at, nil, nil)
+			_, err := e.env.invSvc.transferShares(e.accounts[3].ID, e.accounts[2].ID, e.parent, april, bq("4"), "", nil, nil, at, nil, nil)
 			return err
 		}},
 		{"a split", func(e mergerEnv, at types.Timestamp) error {

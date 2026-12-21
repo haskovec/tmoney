@@ -191,7 +191,8 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 		}
 
 		before := editLotsState(t, env)
-		lots, taken, err := env.editSvc.LotsForEdit(row.ID, src.ID, sec.ID)
+		read, err := env.editSvc.LotsForEdit(row.ID, src.ID, sec.ID)
+		lots, taken := read.Lots, read.Taken
 		if err != nil {
 			t.Fatalf("LotsForEdit(%s %s) error = %v", row.Type, row.Date, err)
 		}
@@ -281,7 +282,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 
 	t.Run("the receiving leg of a share transfer", func(t *testing.T) {
 		before := editLotsState(t, env)
-		_, _, err := env.editSvc.LotsForEdit(res.DestinationTransaction.ID, dst.ID, sec.ID)
+		_, err := env.editSvc.LotsForEdit(res.DestinationTransaction.ID, dst.ID, sec.ID)
 		if _, ok := errors.AsType[*ShareTransferDestinationLegError](err); !ok {
 			t.Errorf("error = %v, want a ShareTransferDestinationLegError", err)
 		}
@@ -294,7 +295,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
 		t.Cleanup(func() { _ = env.invRepo.UpdateStatus(sell.ID, TransactionStatusPending) })
-		_, _, err := env.editSvc.LotsForEdit(sell.ID, src.ID, sec.ID)
+		_, err := env.editSvc.LotsForEdit(sell.ID, src.ID, sec.ID)
 		if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 			t.Errorf("error = %v, want a ReconciledRowError", err)
 		}
@@ -304,7 +305,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
 		t.Cleanup(func() { _ = env.invRepo.UpdateStatus(res.DestinationTransaction.ID, TransactionStatusPending) })
-		_, _, err := env.editSvc.LotsForEdit(res.SourceTransaction.ID, src.ID, sec.ID)
+		_, err := env.editSvc.LotsForEdit(res.SourceTransaction.ID, src.ID, sec.ID)
 		if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 			t.Errorf("error = %v, want a ReconciledRowError", err)
 		}
@@ -320,7 +321,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 				t.Fatalf("open the account again: %v", err)
 			}
 		})
-		_, _, err := env.editSvc.LotsForEdit(res.SourceTransaction.ID, src.ID, sec.ID)
+		_, err := env.editSvc.LotsForEdit(res.SourceTransaction.ID, src.ID, sec.ID)
 		if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 			t.Errorf("error = %v, want an AccountClosedError", err)
 		}
@@ -328,7 +329,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 	t.Run("in the transaction of a caller", func(t *testing.T) {
 		before := editLotsState(t, env)
 		err := env.svc.runInTx(func(b *Service) error {
-			_, _, err := NewEditService(b).LotsForEdit(sell.ID, src.ID, sec.ID)
+			_, err := NewEditService(b).LotsForEdit(sell.ID, src.ID, sec.ID)
 			return err
 		})
 		if err == nil || !strings.Contains(err.Error(), "transaction of a caller") {
@@ -339,7 +340,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 		}
 	})
 	t.Run("a row that is not on file", func(t *testing.T) {
-		if _, _, err := env.editSvc.LotsForEdit(types.NewID(), src.ID, sec.ID); err == nil {
+		if _, err := env.editSvc.LotsForEdit(types.NewID(), src.ID, sec.ID); err == nil {
 			t.Error("LotsForEdit of a row that is not on file gave no error")
 		}
 	})
@@ -353,7 +354,8 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		lots, taken, err := env.editSvc.LotsForEdit(second.ID, src.ID, other.ID)
+		read, err := env.editSvc.LotsForEdit(second.ID, src.ID, other.ID)
+		lots, taken := read.Lots, read.Taken
 		if err != nil {
 			t.Fatalf("LotsForEdit() error = %v", err)
 		}

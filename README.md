@@ -1355,7 +1355,7 @@ shows a field for each lot that the edit can take shares from, filled with
 the shares that the row took from that lot. The lots are as they are when the
 edit has given back the row's shares, so a lot that the row closed is there
 again, and a Save that changes no lot keeps the row's lots. With every lot
-field empty, the edit names no lot and keeps the row's lots as far as they go,
+field empty or 0 (in any spelling, such as `0.00`), the edit names no lot and keeps the row's lots as far as they go,
 as `investment edit` with no `--lot` does. A new sell or share transfer in
 the TUI takes its shares first in, first out from the lots that are open on
 its date, as in the CLI. An edit dialog keeps the row's security when the security is

@@ -216,6 +216,7 @@ func TestLotCLI_LotFlagForms(t *testing.T) {
 		"not a lot ID":                 {"6", func(lotCLIFixture) []string { return []string{"jan:6"} }, "invalid --lot"},
 		"bad shares":                   {"6", func(f lotCLIFixture) []string { return []string{f.jan.String() + ":six"} }, "invalid --lot"},
 		"shares that do not add up":    {"6", func(f lotCLIFixture) []string { return []string{f.jan.String() + ":2", f.mar.String() + ":3"} }, "lot allocation"},
+		"one lot named twice":          {"5", func(f lotCLIFixture) []string { return []string{f.jan.String() + ":2", f.jan.String() + ":3"} }, "more than once"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLotCLIFixture(t)

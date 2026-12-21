@@ -142,10 +142,11 @@ func (s *Service) Sell(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, types.Now())
+	return s.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
 }
 
-// sell is Sell with the row's place in the ledger; see buy.
+// sell is Sell with the row's place in the ledger; see buy. taken is what
+// the old row of an edit took from its lots (lotsOrFIFO), nil for a new row.
 func (s *Service) sell(
 	accountID types.ID,
 	securityID types.ID,
@@ -155,7 +156,7 @@ func (s *Service) sell(
 	pricePerShare *types.Money,
 	commission types.Money,
 	memo string,
-	lotAllocations []SellLotAllocation,
+	lotAllocations, taken []SellLotAllocation,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
@@ -192,7 +193,7 @@ func (s *Service) sell(
 	if err := s.validateTransaction(txn); err != nil {
 		return nil, err
 	}
-	if lotAllocations, err = s.lotsOrFIFO(acct, securityID, date, shares, lotAllocations); err != nil {
+	if lotAllocations, err = s.lotsOrFIFO(TransactionTypeSell, acct, securityID, date, shares, lotAllocations, taken); err != nil {
 		return nil, err
 	}
 

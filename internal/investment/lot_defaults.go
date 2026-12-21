@@ -13,19 +13,37 @@ import (
 // (HIGH-42, from the owner's decision). A caller that names lots gets those
 // lots (allocatedLots checks them).
 
-// lotsOrFIFO gives lotAllocations when the caller names lots or acct does not
-// track lots. Otherwise it gives the shares first in, first out from the lots
-// of the security that are open on date: the lot with the oldest purchase
-// first. A new row takes its shares this way; a sell and a share transfer
-// with no lot used to be refused ("lot allocations required"). It gives an
-// *InsufficientSharesError when those lots hold fewer shares.
+// lotsOrFIFO gives the lots of a sell, a fee liquidation or a share transfer
+// (txnType) of shares on date. It gives lotAllocations when the caller names
+// lots or acct does not track lots. Otherwise:
+//
+//   - A new row (taken is empty) takes the shares first in, first out from
+//     the lots of the security that are open on date: the lot with the
+//     oldest purchase first. A sell and a share transfer with no lot used to
+//     be refused ("lot allocations required").
+//   - An edit (taken is what the old row took, takenFromLots) keeps the row's
+//     own lots as far as they go (keptLotAllocations).
+//
+// It gives an *InsufficientSharesError when those lots hold fewer shares.
+// The callers run it after their checks of the input (the amounts, the
+// account's opening date, a merger or spin-off that blocks the row), so that
+// this error cannot hide the error of a bad input (HIGH-42, from the PR
+// review). For the same reason it checks a split or spin-off that the row is
+// dated before (refuseLotSaleBeforeAction) before it chooses lots, as
+// allocatedLots does for named lots.
 //
 // A bound service reads the lots in its transaction, so an edit, which
 // reverses the old row before it writes the new row, sees the shares that the
 // old row took given back.
-func (s *Service) lotsOrFIFO(acct *account.Account, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations []SellLotAllocation) ([]SellLotAllocation, error) {
+func (s *Service) lotsOrFIFO(txnType TransactionType, acct *account.Account, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations, taken []SellLotAllocation) ([]SellLotAllocation, error) {
 	if !acct.TrackLots || len(lotAllocations) > 0 {
 		return lotAllocations, nil
+	}
+	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txnType, securityID, date); err != nil {
+		return nil, err
+	}
+	if len(taken) > 0 {
+		return s.keptLotAllocations(taken, acct.ID, securityID, date, shares)
 	}
 	open, err := s.lotRepo.ListOpenOn(acct.ID, securityID, date)
 	if err != nil {
@@ -48,21 +66,15 @@ func (s *Service) lotsOrFIFO(acct *account.Account, securityID types.ID, date ty
 // Only lots that are open on date count, so an edit that moves the row before
 // one of its lots was bought takes those shares from other lots. An edit of a
 // row that took from no lot of the account and security (an edit to another
-// security, or a buy that the TUI turns into a sell) gets nil, and the write
-// takes its shares FIFO (lotsOrFIFO). It must run on a service bound to the
+// security, or a buy that the TUI turns into a sell) has no taken, and
+// lotsOrFIFO takes its shares FIFO. It must run on a service bound to the
 // edit's transaction, after the reversal of the old row, so that the lots
-// have the shares that the old row took back.
+// have the shares that the old row took back. taken has one entry for each
+// lot (takenFromLots).
 func (s *Service) keptLotAllocations(taken []SellLotAllocation, accountID, securityID types.ID, date types.Date, shares types.Quantity) ([]SellLotAllocation, error) {
-	if len(taken) == 0 {
-		return nil, nil
-	}
 	tookFrom := make(map[types.ID]types.Quantity, len(taken))
 	for _, t := range taken {
-		sum, ok := tookFrom[t.LotID]
-		if !ok {
-			sum = types.ZeroQuantity
-		}
-		tookFrom[t.LotID] = sum.Add(t.Shares)
+		tookFrom[t.LotID] = t.Shares
 	}
 	open, err := s.lotRepo.ListOpenOn(accountID, securityID, date)
 	if err != nil {
@@ -109,15 +121,4 @@ func (s *Service) keptLotAllocations(taken []SellLotAllocation, accountID, secur
 		}
 	}
 	return allocs, nil
-}
-
-// editAllocations gives the lot allocations of an edited sell, fee
-// liquidation or share transfer: lotAllocations when the caller names lots,
-// else the old row's own lots as far as they go (keptLotAllocations). nil
-// lets the write take the shares FIFO (lotsOrFIFO).
-func (s *Service) editAllocations(lotAllocations, taken []SellLotAllocation, accountID, securityID types.ID, date types.Date, shares types.Quantity) ([]SellLotAllocation, error) {
-	if len(lotAllocations) > 0 {
-		return lotAllocations, nil
-	}
-	return s.keptLotAllocations(taken, accountID, securityID, date, shares)
 }

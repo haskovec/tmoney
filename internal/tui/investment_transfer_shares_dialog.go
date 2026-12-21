@@ -17,9 +17,10 @@ type transferSharesDialogData struct {
 	securities         []*security.Security
 	investmentAccounts []*account.Account
 	investmentIDs      []types.ID // parallel to account dropdown options (investment accounts only)
-	// lots, taken and lotsRead are the lots of an edit from a source account
-	// that tracks lots, as in sellDialogData.
+	// lots, openedOn, taken and lotsRead are the lots of an edit from a
+	// source account that tracks lots, as in sellDialogData.
 	lots     []*investment.Lot
+	openedOn map[types.ID]types.Date
 	taken    []investment.SellLotAllocation
 	lotsRead types.ID
 }
@@ -174,9 +175,11 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 		}
 
 		var err error
-		if data.lots, data.taken, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
+		var edit investment.EditLots
+		if edit, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
+		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
 		return transferSharesDialogDataMsg{data: data, fileOf: file}
 	}
 }
@@ -307,6 +310,7 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 	lotAllocations, lotsOK := a.readLotAllocation(lotFormInput{
 		lotFields:     fields[4 : 4+numLots],
 		lots:          a.transferShares.lots,
+		openedOn:      a.transferShares.data.openedOn,
 		lotsRead:      a.transferShares.data.lotsRead,
 		securityField: fields[1],
 		sharesField:   fields[3],

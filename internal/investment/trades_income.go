@@ -119,11 +119,12 @@ func (s *Service) FeeLiquidation(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, types.Now())
+	return s.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
 }
 
 // feeLiquidation is FeeLiquidation with the row's place in the ledger; see
-// buy.
+// buy. taken is what the old row of an edit took from its lots (lotsOrFIFO),
+// nil for a new row.
 func (s *Service) feeLiquidation(
 	accountID types.ID,
 	securityID types.ID,
@@ -133,7 +134,7 @@ func (s *Service) feeLiquidation(
 	pricePerShare *types.Money,
 	commission types.Money,
 	memo string,
-	lotAllocations []SellLotAllocation,
+	lotAllocations, taken []SellLotAllocation,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
 	acct, err := s.getInvestmentAccount(accountID)
@@ -171,10 +172,11 @@ func (s *Service) feeLiquidation(
 	}
 
 	// On a lot-tracked account with no explicit allocation, take the shares
-	// FIFO from the lots that are open on the date (lotsOrFIFO), as a sell and
-	// a share transfer do. An edit reverses the old row before it comes here,
-	// so it allocates against the post-reverse lots.
-	if lotAllocations, err = s.lotsOrFIFO(acct, securityID, date, shares, lotAllocations); err != nil {
+	// FIFO from the lots that are open on the date, or keep the lots of the
+	// old row of an edit (lotsOrFIFO), as a sell and a share transfer do. An
+	// edit reverses the old row before it comes here, so it allocates against
+	// the post-reverse lots.
+	if lotAllocations, err = s.lotsOrFIFO(TransactionTypeFeeLiquidation, acct, securityID, date, shares, lotAllocations, taken); err != nil {
 		return nil, err
 	}
 

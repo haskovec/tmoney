@@ -12,12 +12,26 @@ import (
 // the caller: it makes db.WithTx roll back the reversal that the read needed.
 var errEditLotsRead = errors.New("investment: the lots of an edit were read")
 
+// EditLots is what LotsForEdit gives.
+type EditLots struct {
+	// Lots are the lots that the edit can take shares from: those that are
+	// open after the edit reverses the row, oldest purchase first, with their
+	// shares and cost at that point.
+	Lots []*Lot
+	// OpenedOn gives for each lot of Lots, by its ID, the first date on which
+	// the account can give up its shares (lotOpenedOn). For a lot that a share
+	// transfer, a merger or a spin-off opened, it is the date of that row,
+	// not the purchase date of the shares.
+	OpenedOn map[types.ID]types.Date
+	// Taken is what the row itself took from each lot, in the units of the
+	// row, one entry for each lot (takenFromLots), so that a form can show the
+	// row's own allocation again. It is empty when the row took no shares
+	// from lots of the account in the security.
+	Taken []SellLotAllocation
+}
+
 // LotsForEdit gives the lots that an edit of the row oldID can take shares of
-// securityID from in accountID. These are the lots that are open after the
-// edit reverses the row, oldest purchase first, with their shares and cost at
-// that point. taken is what the row itself took from each lot, in the units of
-// the row, so that a form can show the row's own allocation again. taken is
-// empty when the row took no shares from lots of accountID in securityID.
+// securityID from in accountID (EditLots).
 //
 // An edit reverses the old row before it takes shares for the new row
 // (replaceRow, UpdateTransferShares). Thus a lot that the row closed is open
@@ -30,17 +44,18 @@ var errEditLotsRead = errors.New("investment: the lots of an edit were read")
 // back, so it writes nothing. It refuses what the edit refuses before its
 // first write (editableLegs). It cannot join the transaction of a caller,
 // because its rollback would undo the work of the caller.
-func (s *EditService) LotsForEdit(oldID, accountID, securityID types.ID) (lots []*Lot, taken []SellLotAllocation, err error) {
+func (s *EditService) LotsForEdit(oldID, accountID, securityID types.ID) (EditLots, error) {
 	if s.core.tx != nil {
-		return nil, nil, errors.New("LotsForEdit cannot run in the transaction of a caller")
+		return EditLots{}, errors.New("LotsForEdit cannot run in the transaction of a caller")
 	}
-	err = s.core.db.WithTx(func(tx db.Queryer) error {
+	var out EditLots
+	err := s.core.db.WithTx(func(tx db.Queryer) error {
 		b := s.core.InTx(tx)
 		legs, err := b.editableLegs(oldID)
 		if err != nil {
 			return err
 		}
-		if taken, err = b.takenFromLots(legs[0], accountID, securityID); err != nil {
+		if out.Taken, err = b.takenFromLots(legs[0], accountID, securityID); err != nil {
 			return err
 		}
 		for _, leg := range legs {
@@ -48,15 +63,21 @@ func (s *EditService) LotsForEdit(oldID, accountID, securityID types.ID) (lots [
 				return err
 			}
 		}
-		if lots, err = b.lotRepo.ListByAccountAndSecurity(accountID, securityID, false); err != nil {
+		if out.Lots, err = b.lotRepo.ListByAccountAndSecurity(accountID, securityID, false); err != nil {
 			return err
+		}
+		out.OpenedOn = make(map[types.ID]types.Date, len(out.Lots))
+		for _, lot := range out.Lots {
+			if out.OpenedOn[lot.ID], err = b.lotOpenedOn(lot); err != nil {
+				return err
+			}
 		}
 		return errEditLotsRead
 	})
 	if errors.Is(err, errEditLotsRead) {
-		return lots, taken, nil
+		return out, nil
 	}
-	return nil, nil, err
+	return EditLots{}, err
 }
 
 // editableLegs loads the row oldID and the rows that an edit of it reverses,
@@ -95,6 +116,9 @@ func (s *Service) editableLegs(oldID types.ID) ([]*Transaction, error) {
 
 // takenFromLots gives the shares that row took from each lot, in the units of
 // row, when row is in accountID and moves shares of securityID; nil otherwise.
+// It gives one entry for each lot, with the sum of the lot's junction rows, in
+// the order in which the lots first come: each reader (the lot fields of the
+// TUI, keptLotAllocations) reads it by lot (HIGH-42, from the PR review).
 // Only a row that takes shares from lots has junction rows: a sell, a fee
 // liquidation and the sending leg of a share transfer.
 func (s *Service) takenFromLots(row *Transaction, accountID, securityID types.ID) ([]SellLotAllocation, error) {
@@ -106,7 +130,13 @@ func (s *Service) takenFromLots(row *Transaction, accountID, securityID types.ID
 		return nil, fmt.Errorf("failed to load the lots of transaction %s: %w", row.ID, err)
 	}
 	var taken []SellLotAllocation
+	at := map[types.ID]int{}
 	for _, j := range junctions {
+		if i, ok := at[j.LotID]; ok {
+			taken[i].Shares = taken[i].Shares.Add(j.Shares)
+			continue
+		}
+		at[j.LotID] = len(taken)
 		taken = append(taken, SellLotAllocation{LotID: j.LotID, Shares: j.Shares})
 	}
 	return taken, nil

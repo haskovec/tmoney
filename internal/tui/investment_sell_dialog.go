@@ -16,10 +16,12 @@ import (
 type sellDialogData struct {
 	securities []*security.Security
 	// lots are the lots that an edit in an account that tracks lots can take
-	// shares from, and taken is what the row in edit took from them
-	// (LotsForEdit). lotsRead is the security of lots, or NilID when no lots
-	// were read: a new sell, or an account that does not track lots.
+	// shares from, openedOn the first date on which each can give shares, and
+	// taken is what the row in edit took from them (LotsForEdit). lotsRead is
+	// the security of lots, or NilID when no lots were read: a new sell, or an
+	// account that does not track lots.
 	lots     []*investment.Lot
+	openedOn map[types.ID]types.Date
 	taken    []investment.SellLotAllocation
 	lotsRead types.ID
 }
@@ -155,9 +157,11 @@ func (a *App) loadSellDialogData() tea.Cmd {
 		}
 
 		var err error
-		if data.lots, data.taken, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
+		var edit investment.EditLots
+		if edit, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
+		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
 		return sellDialogDataMsg{data: data, fileOf: file}
 	}
 }
@@ -304,6 +308,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 	lotAllocations, lotsOK := a.readLotAllocation(lotFormInput{
 		lotFields:     fields[3 : 3+numLots],
 		lots:          a.sell.lots,
+		openedOn:      a.sell.data.openedOn,
 		lotsRead:      a.sell.data.lotsRead,
 		securityField: fields[1],
 		sharesField:   fields[2],

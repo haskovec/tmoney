@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -30,6 +31,10 @@ import (
 //     date (keptLotAllocations).
 //   - A row that the lots open on its date cannot cover is refused with an
 //     *InsufficientSharesError and changes nothing.
+//   - A row dated before the account opened is refused with an
+//     *account.DateBeforeOpeningError and changes nothing, whatever its
+//     shares (HIGH-42, from the PR review: an edit and a share transfer gave
+//     an *InsufficientSharesError).
 //
 // After each step every lot must hold what the model says, and the row must
 // record what the model says that it took.
@@ -51,6 +56,8 @@ func TestLotDefaults_Property(t *testing.T) {
 			"edit of a sell that kept other lots than FIFO":            seen.keptSell.Load(),
 			"edit of a fee liquidation that kept other lots than FIFO": seen.keptFee.Load(),
 			"edit of a share transfer that kept other lots than FIFO":  seen.keptTransfer.Load(),
+			"new row dated before the account opened":                  seen.badNew.Load(),
+			"edit dated before the account opened":                     seen.badEdit.Load(),
 		} {
 			if n == 0 {
 				t.Errorf("no %s came up", name)
@@ -70,6 +77,7 @@ type lotDefaultsCases struct {
 	newRows, newShort, editFewer, editSame, editMore, editEarly, editShort, twoLots atomic.Int64
 	sells, fees, transfers, named                                                   atomic.Int64
 	keptSell, keptFee, keptTransfer                                                 atomic.Int64
+	badNew, badEdit                                                                 atomic.Int64
 }
 
 // ldLot is a lot of the model: a buy and the shares that it holds now.
@@ -265,6 +273,31 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 	types3 := []TransactionType{TransactionTypeSell, TransactionTypeFeeLiquidation, TransactionTypeTransferShares}
 	var rows []*ldRow
 	for step := range 18 + rng.IntN(8) {
+		if rng.IntN(8) == 0 {
+			bad := types.NewDate(1999, time.December, 1+rng.IntN(31))
+			shares := qty(1 + rng.IntN(60))
+			var err error
+			if len(rows) > 0 && rng.IntN(2) == 0 {
+				old := rows[rng.IntN(len(rows))]
+				name := fmt.Sprintf("step %d: edit of %s %s on %s to %s on %s", step, old.typ, old.shares, old.date, shares, bad)
+				_, err = write(old.typ, old, bad, shares, nil)
+				check(name, old.id, old.took)
+				if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
+					t.Fatalf("%s: error = %v, want *account.DateBeforeOpeningError", name, err)
+				}
+				seen.badEdit.Add(1)
+			} else {
+				typ := types3[rng.IntN(len(types3))]
+				name := fmt.Sprintf("step %d: new %s of %s on %s", step, typ, shares, bad)
+				_, err = write(typ, nil, bad, shares, nil)
+				check(name, types.NilID, nil)
+				if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
+					t.Fatalf("%s: error = %v, want *account.DateBeforeOpeningError", name, err)
+				}
+				seen.badNew.Add(1)
+			}
+			continue
+		}
 		if len(rows) == 0 || rng.IntN(2) == 0 {
 			typ := types3[rng.IntN(len(types3))]
 			date := day(10 + rng.IntN(50))
@@ -398,5 +431,148 @@ func countLotDefaultsKind(seen *lotDefaultsCases, typ TransactionType, use map[t
 	}
 	if len(use) > 1 {
 		seen.twoLots.Add(1)
+	}
+}
+
+// From the PR review (HIGH-42): an edit that names no lot chose the row's
+// lots before the checks of its input (SmartCompute, validateTransaction with
+// the account's opening date), and a share transfer chose its lots before the
+// date of its legs was checked. So a bad input that also asked for more shares
+// than the lots open on its date hold gave an *InsufficientSharesError, which
+// hid the real error. The same was true of a row dated before a split of the
+// security. Now the input checks come first, and nothing is written.
+func TestLotDefaults_InputErrorsComeFirst(t *testing.T) {
+	t.Parallel()
+	env := createFullTestService(t)
+	src := createLotTrackingAccount(t, env.accountRepo, "Maple Brokerage")
+	dst := createLotTrackingAccount(t, env.accountRepo, "Cedar IRA")
+	sec := createSec(t, env.secRepo, "LDFIN")
+	day := func(month time.Month, d int) types.Date { return types.NewDate(2024, month, d) }
+	price := types.MustNewMoney("25.00")
+	if _, err := env.svc.Deposit(src.ID, day(time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.svc.Buy(src.ID, sec.ID, day(time.February, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		t.Fatal(err)
+	}
+	sale, err := env.svc.Sell(src.ID, sec.ID, day(time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fee, err := env.svc.FeeLiquidation(src.ID, sec.ID, day(time.April, 2), types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, day(time.April, 3), types.MustNewQuantity("2"), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	beforeOpening := types.NewDate(1999, time.December, 31)
+	many := types.MustNewQuantity("50")
+	dateError := func(err error) string {
+		if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
+			return fmt.Sprintf("error = %v, want *account.DateBeforeOpeningError", err)
+		}
+		return ""
+	}
+	commissionError := func(err error) string {
+		if _, short := errors.AsType[*InsufficientSharesError](err); short || err == nil || !strings.Contains(err.Error(), "commission") {
+			return fmt.Sprintf("error = %v, want the error of the commission", err)
+		}
+		return ""
+	}
+	splitError := func(err error) string {
+		if _, ok := errors.AsType[*LotSaleBeforeCorporateActionError](err); !ok {
+			return fmt.Sprintf("error = %v, want *LotSaleBeforeCorporateActionError", err)
+		}
+		return ""
+	}
+	cases := []struct {
+		name  string
+		write func() error
+		check func(error) string
+	}{
+		{"sell edit dated before the account opened", func() error {
+			_, err := env.editSvc.UpdateSell(sale.ID, src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
+			return err
+		}, dateError},
+		{"fee liquidation edit dated before the account opened", func() error {
+			_, err := env.editSvc.UpdateFeeLiquidation(fee.ID, src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
+			return err
+		}, dateError},
+		{"share transfer edit dated before the accounts opened", func() error {
+			_, err := env.editSvc.UpdateTransferShares(moved.SourceTransaction.ID, src.ID, dst.ID, beforeOpening, sec.ID, many, "", nil)
+			return err
+		}, dateError},
+		{"new share transfer dated before the accounts opened", func() error {
+			_, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, beforeOpening, many, "", nil)
+			return err
+		}, dateError},
+		{"new sell dated before the account opened", func() error {
+			_, err := env.svc.Sell(src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
+			return err
+		}, dateError},
+		{"sell edit with a commission of more than the proceeds", func() error {
+			_, err := env.editSvc.UpdateSell(sale.ID, src.ID, sec.ID, day(time.April, 1), many, nil, &price, types.MustNewMoney("5000"), "", nil)
+			return err
+		}, commissionError},
+		{"fee liquidation edit with a commission of more than the proceeds", func() error {
+			_, err := env.editSvc.UpdateFeeLiquidation(fee.ID, src.ID, sec.ID, day(time.April, 2), many, nil, &price, types.MustNewMoney("5000"), "", nil)
+			return err
+		}, commissionError},
+	}
+	for _, c := range cases {
+		before := editLotsState(t, env)
+		if msg := c.check(c.write()); msg != "" {
+			t.Errorf("%s: %s", c.name, msg)
+		}
+		if after := editLotsState(t, env); after != before {
+			t.Errorf("%s: a refused write changed the file", c.name)
+		}
+	}
+
+	// A split after the buy: a row dated before it cannot take shares from
+	// the lots, which are in the units of after it. The split is recorded
+	// before the sale that takes from its lots.
+	split := createSec(t, env.secRepo, "LDFSP")
+	if _, err := env.svc.Buy(src.ID, split.ID, day(time.February, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newCASvc(env).Split(split.ID, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+		t.Fatalf("Split() error = %v", err)
+	}
+	splitSale, err := env.svc.Sell(src.ID, split.ID, day(time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		write func() error
+	}{
+		{"new sell dated before a split", func() error {
+			_, err := env.svc.Sell(src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
+			return err
+		}},
+		{"new fee liquidation dated before a split", func() error {
+			_, err := env.svc.FeeLiquidation(src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
+			return err
+		}},
+		{"new share transfer dated before a split", func() error {
+			_, err := env.svc.TransferShares(src.ID, dst.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), "", nil)
+			return err
+		}},
+		{"sell edit dated before a split", func() error {
+			_, err := env.editSvc.UpdateSell(splitSale.ID, src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
+			return err
+		}},
+	} {
+		before := editLotsState(t, env)
+		if msg := splitError(c.write()); msg != "" {
+			t.Errorf("%s: %s", c.name, msg)
+		}
+		if after := editLotsState(t, env); after != before {
+			t.Errorf("%s: a refused write changed the file", c.name)
+		}
 	}
 }

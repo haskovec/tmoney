@@ -27,26 +27,26 @@ import (
 
 // readEditLots reads the lots of an edit of the row editTxnID in acct, an
 // account that tracks lots: the lots that the edit can take shares of the
-// row's security from, what the row took from them, and that security
-// (LotsForEdit). It reads nothing for a new row (editTxnID is NilID), for an
-// account that does not track lots, and for a row that names no security. An
-// error is one that the save of the edit gives too, so the form does not open.
-func readEditLots(svc app.Services, acct *account.Account, editTxnID types.ID) (lots []*investment.Lot, taken []investment.SellLotAllocation, read types.ID, err error) {
+// row's security from, the first date on which each can give shares, what
+// the row took from them (LotsForEdit), and that security. It reads nothing
+// for a new row (editTxnID is NilID), for an account that does not track
+// lots, and for a row that names no security. An error is one that the save
+// of the edit gives too, so the form does not open.
+func readEditLots(svc app.Services, acct *account.Account, editTxnID types.ID) (lots investment.EditLots, read types.ID, err error) {
 	if acct == nil || !acct.TrackLots || editTxnID.IsNil() || svc.InvestmentValuation == nil || svc.InvestmentEdit == nil {
-		return nil, nil, types.NilID, nil
+		return investment.EditLots{}, types.NilID, nil
 	}
 	editTxn, err := svc.InvestmentValuation.GetTransaction(editTxnID)
 	if err != nil {
-		return nil, nil, types.NilID, fmt.Errorf("failed to load transaction for editing: %w", err)
+		return investment.EditLots{}, types.NilID, fmt.Errorf("failed to load transaction for editing: %w", err)
 	}
 	if !editTxn.SecurityID.Valid {
-		return nil, nil, types.NilID, nil
+		return investment.EditLots{}, types.NilID, nil
 	}
-	lots, taken, err = svc.InvestmentEdit.LotsForEdit(editTxnID, acct.ID, editTxn.SecurityID.ID)
-	if err != nil {
-		return nil, nil, types.NilID, err
+	if lots, err = svc.InvestmentEdit.LotsForEdit(editTxnID, acct.ID, editTxn.SecurityID.ID); err != nil {
+		return investment.EditLots{}, types.NilID, err
 	}
-	return lots, taken, editTxn.SecurityID.ID, nil
+	return lots, editTxn.SecurityID.ID, nil
 }
 
 // lotFormInput is what a Sell or Transfer Shares form gives for its lot part.
@@ -55,6 +55,9 @@ type lotFormInput struct {
 	lotFields []*dialog.Field
 	// lots are the lots that the form shows a field for. A new row has none.
 	lots []*investment.Lot
+	// openedOn gives the first date on which each lot of lots can give
+	// shares (EditLots.OpenedOn).
+	openedOn map[types.ID]types.Date
 	// lotsRead is the security whose lots the form read for an edit
 	// (LotsForEdit), or NilID when it read none. It tells an edit whose
 	// security has no open lot from a new row, which reads its lots on Save.
@@ -111,19 +114,24 @@ func (a *App) readLotAllocation(in lotFormInput, valid bool) ([]investment.SellL
 	// The lots of an edit of the row's own security are those that are open
 	// after the reversal of the row (LotsForEdit). The lots that are open now
 	// do not have the shares that the row took, and have the lot of a buy
-	// that the type selector turns into a sell, which the edit deletes.
-	open := in.lots
-	if !own {
-		var err error
-		open, err = a.services.InvestmentValuation.ListOpenLotsOn(reg.account.ID, in.securityID, in.date)
+	// that the type selector turns into a sell, which the edit deletes. Of
+	// them, only those that the account has on the date count: a lot that a
+	// share transfer, a merger or a spin-off opened has an older purchase
+	// date than the row that opened it (openedOn, the rule of the service).
+	available := types.ZeroQuantity
+	if own {
+		for _, lot := range in.lots {
+			if opened, ok := in.openedOn[lot.ID]; ok && !opened.After(in.date) {
+				available = available.Add(lot.Shares)
+			}
+		}
+	} else {
+		open, err := a.services.InvestmentValuation.ListOpenLotsOn(reg.account.ID, in.securityID, in.date)
 		if err != nil {
 			in.sharesField.Error = "Could not load lots for allocation"
 			return nil, false
 		}
-	}
-	available := types.ZeroQuantity
-	for _, lot := range open {
-		if !lot.PurchaseDate.After(in.date) {
+		for _, lot := range open {
 			available = available.Add(lot.Shares)
 		}
 	}
@@ -170,10 +178,17 @@ func readLotFields(in lotFormInput, valid bool) ([]investment.SellLotAllocation,
 	return allocs, ok
 }
 
-// lotFieldSet reports whether a lot field has a value other than empty or 0.
+// lotFieldSet reports whether a lot field names shares: it has a value that
+// is not a spelling of zero ("0", "0.0", "0.00"). A value that does not parse
+// is set, so that readLotFields shows its error (HIGH-42, from the PR
+// review).
 func lotFieldSet(f *dialog.Field) bool {
 	v := strings.TrimSpace(f.Value)
-	return v != "" && v != "0"
+	if v == "" {
+		return false
+	}
+	q, err := types.NewQuantity(v)
+	return err != nil || !q.IsZero()
 }
 
 // prefillLotFields puts in each lot field what the row in edit took from its

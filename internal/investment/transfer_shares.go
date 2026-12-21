@@ -40,7 +40,7 @@ func (s *Service) TransferShares(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*ShareTransferResult, error) {
-	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, types.Now(), nil, nil)
+	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, nil, types.Now(), nil, nil)
 }
 
 // transferShares is TransferShares with the legs' CreatedAt, which orders each
@@ -49,14 +49,15 @@ func (s *Service) TransferShares(
 // after the rows of its kind already on its date; an edit that keeps the date
 // keeps the transfer's place. An edit passes the receiving leg that it
 // replaces and the lot that leg opened (replaced, replacedLot), so the new lot
-// keeps their units (carrySplits); a new transfer passes nil for both.
+// keeps their units (carrySplits), and what its sending leg took from its lots
+// (taken, lotsOrFIFO); a new transfer passes nil for each.
 func (s *Service) transferShares(
 	sourceAccountID, destAccountID types.ID,
 	securityID types.ID,
 	date types.Date,
 	shares types.Quantity,
 	memo string,
-	lotAllocations []SellLotAllocation,
+	lotAllocations, taken []SellLotAllocation,
 	placedAt types.Timestamp,
 	replaced *Transaction,
 	replacedLot *Lot,
@@ -96,6 +97,17 @@ func (s *Service) transferShares(
 		return nil, err
 	}
 
+	// The legs are checked (validateTransaction) only once the cost basis is
+	// known, after the lots or the position are read. Check their date here,
+	// so that a date before an account opened is not hidden by an error of
+	// the shares that the source has on that date (HIGH-42, from the PR
+	// review).
+	for _, acct := range []*account.Account{srcAcct, dstAcct} {
+		if err := acct.ValidateTransactionDate(date); err != nil {
+			return nil, err
+		}
+	}
+
 	// A sending leg that a recorded merger or spin-off cannot be given to is
 	// refused before its lots and position are read: those of a merged source
 	// are closed, and their error would not say why (HIGH-50).
@@ -123,9 +135,10 @@ func (s *Service) transferShares(
 
 	if srcAcct.TrackLots {
 		// Lot-tracking source: with no lot named, take the shares FIFO from
-		// the lots open on the date (lotsOrFIFO); then validate the lot
-		// allocations before any persistence.
-		if lotAllocations, err = s.lotsOrFIFO(srcAcct, securityID, date, shares, lotAllocations); err != nil {
+		// the lots open on the date, or keep the lots of the old sending leg
+		// of an edit (lotsOrFIFO); then validate the lot allocations before
+		// any persistence.
+		if lotAllocations, err = s.lotsOrFIFO(TransactionTypeTransferShares, srcAcct, securityID, date, shares, lotAllocations, taken); err != nil {
 			return nil, err
 		}
 		srcLots, err = s.allocatedLots(TransactionTypeTransferShares, sourceAccountID, securityID, date, shares, lotAllocations)

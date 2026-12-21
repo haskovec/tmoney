@@ -151,24 +151,55 @@ func invEditLotState(t *testing.T, a *App, accountID, securityID types.ID) []str
 // The property makes random ledgers: buys on random dates, then sales and
 // share transfers to a second account that take random allocations from the
 // lots open on their date, each cleared or not.
+//
+// From the PR review (HIGH-42): some rows record what they took from a lot in
+// two junction rows, as a file can have them; the lot field shows the sum
+// (it showed the last part, so the save was refused). And some Saves put a
+// spelling of zero ("", "0", "0.0", "0.00") in each lot field: that names no
+// lot, so the service keeps the row's lots (a "0.00" was a lot named, and
+// the save was refused with "Lot allocations total 0").
 func TestInvEditLotRows_SaveUnchanged_Property(t *testing.T) {
 	cases := uint64(8)
 	if testing.Short() {
 		cases = 3
 	}
-	var transfers, sales, closed int
+	var seen invEditLotRowCases
 	for seed := range cases {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
-			tr, sa, cl := runInvEditLotRows(t, seed)
-			transfers, sales, closed = transfers+tr, sales+sa, closed+cl
+			runInvEditLotRows(t, seed, &seen)
 		})
 	}
-	if transfers == 0 || sales == 0 || closed == 0 {
-		t.Errorf("a case did not come up: %d transfers, %d sales, %d rows that closed a lot", transfers, sales, closed)
+	if seen.transfers == 0 || seen.sales == 0 || seen.closed == 0 || seen.split == 0 || seen.zeroed == 0 {
+		t.Errorf("a case did not come up: %+v", seen)
 	}
 }
 
-func runInvEditLotRows(t *testing.T, seed uint64) (transfers, sales, closed int) {
+// invEditLotRowCases counts the cases of TestInvEditLotRows_SaveUnchanged_Property.
+type invEditLotRowCases struct {
+	transfers, sales, closed int
+	// split counts the rows with two junction rows for one lot, zeroed the
+	// Saves with a spelling of zero in each lot field.
+	split, zeroed int
+}
+
+// invEditSplitJunction records 0.25 of what the junction j took in a second
+// junction row of the same row and lot.
+func invEditSplitJunction(t *testing.T, a *App, j *investment.TransactionLot) {
+	t.Helper()
+	part := types.MustNewQuantity("0.25")
+	if _, err := a.db.Conn().Exec(
+		`UPDATE investment_transaction_lots SET shares = shares - 0.25, lot_shares = COALESCE(lot_shares, shares) - 0.25 WHERE id = ?`,
+		j.ID.String(),
+	); err != nil {
+		t.Fatalf("split a junction: %v", err)
+	}
+	second := investment.NewTransactionLot(j.TransactionID, j.LotID, part, j.CostPerShare.Money)
+	if err := investment.NewTransactionLotRepository(a.db).Create(&second); err != nil {
+		t.Fatalf("split a junction: %v", err)
+	}
+}
+
+func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 	rng := rand.New(rand.NewPCG(seed, 0x484947483432))
 	a := newInvEditApp(t)
 	src := newInvEditAccount(t, a, "Maple Brokerage", true)
@@ -247,13 +278,21 @@ func runInvEditLotRows(t *testing.T, seed uint64) (transfers, sales, closed int)
 		for _, j := range junctions {
 			for _, l := range lots {
 				if l.ID == j.LotID && l.Closed {
-					closed++
+					seen.closed++
 				}
 			}
 		}
+		if rng.IntN(3) == 0 {
+			invEditSplitJunction(t, a, junctions[rng.IntN(len(junctions))])
+			seen.split++
+		}
+		tookFrom := map[types.ID]types.Quantity{}
+		for _, j := range junctions {
+			tookFrom[j.LotID] = j.Shares
+		}
 		var otherStatus investment.TransactionStatus
 		if row.Type == investment.TransactionTypeTransferShares {
-			transfers++
+			seen.transfers++
 			legs, err := investment.NewRepository(a.db).ListByTransferID(row.TransferID.ID)
 			if err != nil {
 				t.Fatalf("list legs: %v", err)
@@ -264,7 +303,7 @@ func runInvEditLotRows(t *testing.T, seed uint64) (transfers, sales, closed int)
 				}
 			}
 		} else {
-			sales++
+			seen.sales++
 		}
 		srcBefore, dstBefore := invEditLotState(t, a, src.ID, sec.ID), invEditLotState(t, a, dst.ID, sec.ID)
 
@@ -282,13 +321,21 @@ func runInvEditLotRows(t *testing.T, seed uint64) (transfers, sales, closed int)
 			}
 		}
 		var took []string
-		for _, j := range junctions {
-			took = append(took, j.Shares.String())
+		for _, q := range tookFrom {
+			took = append(took, q.String())
 		}
 		slices.Sort(shown)
 		slices.Sort(took)
 		if !slices.Equal(shown, took) {
-			t.Errorf("the lot fields of the %s show %v, want what it took: %v", row.Type, shown, took)
+			t.Errorf("the lot fields of the %s show %v, want what it took from each lot: %v", row.Type, shown, took)
+		}
+		if rng.IntN(3) == 0 && len(lotFields) > 0 {
+			zeros := []string{"", "0", "0.0", "0.00", " 0.000 "}
+			for _, f := range lotFields {
+				f.Value = zeros[rng.IntN(len(zeros))]
+			}
+			lotFields[rng.IntN(len(lotFields))].Value = "0.00"
+			seen.zeroed++
 		}
 
 		savedID := saveInvEditDialog(t, a, row.Type)
@@ -317,7 +364,6 @@ func runInvEditLotRows(t *testing.T, seed uint64) (transfers, sales, closed int)
 			}
 		}
 	}
-	return transfers, sales, closed
 }
 
 // A user hides a security after the last of its shares are gone, but its rows
@@ -730,4 +776,66 @@ func TestInvEditLots_ServiceRule(t *testing.T) {
 			t.Errorf("open lots of XLOT = %q, want 02-01:2 03-01:3 (3 from the oldest lot of the sale, then 2 from the next)", got)
 		}
 	})
+}
+
+// From the PR review (HIGH-42): an edit with the lot fields empty counted the
+// shares of each of the row's lots that was bought on or before its date. A
+// lot that a share transfer (or a merger or spin-off) opened keeps the
+// purchase date of the shares, but the account has it only from the date of
+// that row, as the service rules say (ListOpenOn, lotOpenedOn). So an edit
+// moved before the transfer counted the lot, closed the form, and the save
+// failed. The form now uses the date on which the lot opened in the account.
+func TestInvEditLots_TransferredLotOpensOnItsTransfer(t *testing.T) {
+	a, acct, dst, x, _ := newInvEditLotLedger(t)
+	lots, err := a.services.InvestmentValuation.ListOpenLots(acct.ID, x.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.services.Investment.TransferShares(acct.ID, dst.ID, x.ID, types.NewDate(2024, time.March, 15), types.MustNewQuantity("4"), "",
+		[]investment.SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("4")}}); err != nil {
+		t.Fatal(err)
+	}
+	received, err := a.services.InvestmentValuation.ListOpenLots(dst.ID, x.ID)
+	if err != nil || len(received) != 1 || received[0].PurchaseDate != types.NewDate(2024, time.February, 1) {
+		t.Fatalf("lots of %s = %v, %v; want one lot bought on 02-01", dst.Name, received, err)
+	}
+	price := types.MustNewMoney("12.00")
+	sale, err := a.services.Investment.Sell(dst.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("3"), nil, &price, types.ZeroMoney, "",
+		[]investment.SellLotAllocation{{LotID: received[0].ID, Shares: types.MustNewQuantity("3")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	openInvEditDialog(t, a, dst, sale, investment.TransactionTypeSell)
+	fields := a.sell.dlg.Fields()
+	for _, f := range fields[3 : 3+len(a.sell.lots)] {
+		f.Value = ""
+	}
+	date := fields[0].Value
+	fields[0].Value = "03/01/2024"
+	if _, cmd := a.submitSellDialog(); cmd != nil {
+		t.Fatal("the edit saved on 03/01 a sale from a lot that the account received on 03/15")
+	}
+	if got := fields[2].Error; got != "Only 0 shares available in the open lots" {
+		t.Errorf("Shares error = %q", got)
+	}
+	fields[0].Value = date
+	saveInvEditDialog(t, a, investment.TransactionTypeSell)
+	if got := invEditOpenShares(t, a, dst, x); got != "02-01:1" {
+		t.Errorf("open lots of XLOT in %s = %q, want 02-01:1 (the sale keeps its lot)", dst.Name, got)
+	}
+}
+
+// From the PR review (HIGH-42): a lot field with a spelling of zero names no
+// shares; text that does not parse names shares, so that the form shows its
+// error. "0.0" and "0.00" were lots named.
+func TestLotFieldSet_ZeroSpellings(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": false, "  ": false, "0": false, "0.0": false, "0.00": false, " 0.000 ": false, "-0": false, "+0.0": false,
+		"1": true, "0.5": true, "0.00000001": true, "abc": true, "0,5": true, "-1": true,
+	} {
+		if got := lotFieldSet(&dialog.Field{Value: v}); got != want {
+			t.Errorf("lotFieldSet(%q) = %t, want %t", v, got, want)
+		}
+	}
 }
