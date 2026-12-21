@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -533,6 +534,63 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 				t.Errorf("rows moved on a refused edit: inv %d reg %d", h.invCount(h.hsa.ID), h.regCount(h.hsa.ID))
 			}
 		})
+	}
+}
+
+// TestChangeAccountType_SameLedgerKeepsTheLotTrackingRule pins that
+// ChangeAccountType clears lot tracking only for an account that leaves the
+// investment ledger, after the field checks. It cleared the flag of every
+// edit to a regular type before any check, so a same-ledger change
+// (checking to savings) with lot tracking on was saved with the flag
+// cleared, where account.Service.Update refuses it (PR #241 review).
+func TestChangeAccountType_SameLedgerKeepsTheLotTrackingRule(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	plan, err := h.svc.PlanAccountTypeChange(h.checking.ID, account.TypeSavings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := h.editedAs(h.checking.ID, account.TypeSavings)
+	edited.TrackLots = true
+
+	err = h.svc.ChangeAccountType(plan, edited)
+	_, lots := errors.AsType[*account.TrackLotsEditError](err)
+	_, invalid := errors.AsType[*types.ServiceValidationError](err)
+	if !lots && !invalid {
+		t.Fatalf("error = %v (%T), want the refusal of the lot tracking flag", err, err)
+	}
+	if got := h.accountType(h.checking.ID); got != account.TypeChecking {
+		t.Errorf("type = %s, want checking", got)
+	}
+}
+
+// TestChangeAccountType_RefusedChangeLeavesTheCallersAccount pins that
+// ChangeAccountType does not change the account that the caller gives it. It
+// cleared the lot tracking flag of that account in place before its checks,
+// so a change that it then refused (here a stale plan) left the caller with
+// an account that it never saved (PR #241 review).
+func TestChangeAccountType_RefusedChangeLeavesTheCallersAccount(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.seedCashOnlyHSA()
+	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.invSvc.Deposit(h.hsa.ID, testDate(), types.MustNewMoney("15.00"), "late deposit"); err != nil {
+		t.Fatal(err)
+	}
+	edited := h.editedAs(h.hsa.ID, account.TypeHSA)
+	edited.TrackLots = true
+	edited.SetNotes("moved to the register")
+	want := *edited
+
+	err = h.svc.ChangeAccountType(plan, edited)
+	if _, stale := errors.AsType[*StalePlanError](err); !stale {
+		t.Fatalf("error = %v (%T), want StalePlanError", err, err)
+	}
+	if !reflect.DeepEqual(*edited, want) {
+		t.Errorf("the caller's account changed:\n got %+v\nwant %+v", *edited, want)
 	}
 }
 

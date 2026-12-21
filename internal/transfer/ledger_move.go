@@ -212,17 +212,18 @@ func (e *InvalidEditError) Error() string { return "invalid account edit: " + e.
 // database transaction, so the whole edit commits or none of it does.
 //
 // edited is the account as the caller wants it saved: the plan's target type
-// plus any other field the user changed in the same edit. Inside the
-// transaction the plan is made again (it refuses a closed account) and a
-// stale plan is refused, an edit of a field that another operation owns is
-// refused (account.CheckEdit: the close state, the type, the opening balance
-// and date of a closed account, and lot tracking), a currency change that would leave a transfer between two
-// currencies is refused (account.CurrencyChangeError), edited is validated,
-// each investment row is rewritten as a register row and its source deleted,
-// and edited is written. A validation failure or a duplicate name therefore
-// rolls back the row move too. Lot tracking is cleared when
-// the target type is not an investment type. Transfer ids are preserved, so
-// the partner legs need no change.
+// plus any other field the user changed in the same edit. ChangeAccountType
+// writes a copy of it and does not change it. Inside the transaction the plan
+// is made again (it refuses a closed account) and a stale plan is refused, an
+// edit of a field that another operation owns is refused (account.CheckEdit:
+// the close state, the type, the opening balance and date of a closed
+// account, and lot tracking), lot tracking is cleared when the account leaves
+// the investment ledger, the edit is validated, a currency change that would
+// leave a transfer between two currencies is refused
+// (account.CurrencyChangeError), each investment row is rewritten as a
+// register row and its source deleted, and the edit is written. A validation
+// failure or a duplicate name therefore rolls back the row move too.
+// Transfer ids are preserved, so the partner legs need no change.
 //
 // Moved rows keep their id, date, amount, memo, status and transfer link.
 // They get no payee and no category; pending becomes uncleared.
@@ -238,12 +239,9 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 	if edited.Type != plan.To {
 		return &InvalidEditError{Reason: fmt.Sprintf("the edited type %s is not the planned type %s", edited.Type, plan.To)}
 	}
-	if !edited.Type.IsInvestmentType() {
-		edited.TrackLots = false
-	}
-	if errs := edited.Validate(); errs.HasErrors() {
-		return &types.ServiceValidationError{Errors: errs}
-	}
+	// The checks and the write use a copy: the caller's account does not
+	// change, also when the change is refused.
+	work := *edited
 
 	return s.runInTx(func(b *Service) error {
 		fresh, err := b.PlanAccountTypeChange(plan.AccountID, plan.To)
@@ -262,10 +260,21 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 		if err != nil {
 			return fmt.Errorf("failed to load account %s: %w", plan.AccountID.String(), err)
 		}
-		if err := account.CheckEdit(before, edited); err != nil {
+		if err := account.CheckEdit(before, &work); err != nil {
 			return err
 		}
-		if err := b.accountRepo.CheckCurrencyChange(before, edited.Currency); err != nil {
+		// Lot tracking is a flag of the investment ledger, so an account that
+		// leaves that ledger drops it; the plan refuses an account that still
+		// has lots or positions. It is cleared after CheckEdit and only then:
+		// any other change of the flag gets the refusal of CheckEdit or of
+		// Validate, as in account.Service.Update.
+		if before.Type.IsInvestmentType() && !work.Type.IsInvestmentType() {
+			work.TrackLots = false
+		}
+		if errs := work.Validate(); errs.HasErrors() {
+			return &types.ServiceValidationError{Errors: errs}
+		}
+		if err := b.accountRepo.CheckCurrencyChange(before, work.Currency); err != nil {
 			return err
 		}
 
@@ -284,7 +293,7 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 			}
 		}
 
-		return b.accountRepo.Update(edited)
+		return b.accountRepo.Update(&work)
 	})
 }
 
