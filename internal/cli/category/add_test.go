@@ -134,3 +134,38 @@ func TestCategoryAdd_SubcategoryTypeMismatchRefused(t *testing.T) {
 		t.Errorf("expected type-mismatch error, got: %v", err)
 	}
 }
+
+// TestCategoryAddRename_NameSeparatorRefused: `category add` and `category
+// rename` refuse a name with a ':', which separates a parent from a
+// subcategory in a path, and write nothing.
+func TestCategoryAddRename_NameSeparatorRefused(t *testing.T) {
+	database, path := newCatFile(t)
+	food := seedTopLevel(t, database, "Food", categorydom.TypeExpense)
+	database.Close()
+
+	for _, args := range [][]string{
+		{"category", "add", "--file", path, "--name", "Food:Snacks"},
+		{"category", "add", "--file", path, "--name", "Snacks:Chips", "--parent", "Food"},
+		{"category", "rename", "--file", path, "--name", "Food", "--to", "Food:Dining"},
+	} {
+		err := cli.ExecuteWith(args, &bytes.Buffer{}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), `must not contain ":"`) {
+			t.Errorf("%v: error = %v, want the ':' refusal", args[1:], err)
+		}
+	}
+
+	reDB, repo := reopenCat(t, path)
+	defer reDB.Close()
+	all, err := repo.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range all {
+		if strings.Contains(c.Name, ":") {
+			t.Errorf("category %q was written", c.Name)
+		}
+	}
+	if got, err := repo.GetByID(food); err != nil || got.Name != "Food" {
+		t.Errorf("Food after the refused rename: %v, %v", got, err)
+	}
+}

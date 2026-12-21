@@ -139,7 +139,7 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 	var categoryID types.NullableID
 	var categoryName string
 	if opts.category != "" {
-		cat, err := resolveCategoryByName(svc, opts.category)
+		cat, err := cmdutil.ResolveCategory(svc.Category, opts.category)
 		if err != nil {
 			return err
 		}
@@ -290,7 +290,7 @@ func resolveSplits(opts *transactionAddOptions, svc *app.Services, acct *account
 			sp.TransferAccountID = types.NullableID{ID: targetAcct.ID, Valid: true}
 			label = fmt.Sprintf("Transfer to %s", targetAcct.Name)
 		} else {
-			cat, err := resolveCategoryByName(svc, name)
+			cat, err := cmdutil.ResolveCategory(svc.Category, name)
 			if err != nil {
 				return nil, types.ZeroMoney, err
 			}

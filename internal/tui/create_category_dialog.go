@@ -237,8 +237,18 @@ func collectCreateCategoryRequest(d *dialog.Dialog, existingParents []string) (c
 		fields[0].Error = "Name is required"
 		return createCategoryRequest{}, false
 	}
+	// The service refuses the separator too; the check here keeps the dialog
+	// open with the error on its field.
+	if category.CheckNewName(name) != nil {
+		fields[0].Error = fmt.Sprintf("Name must not contain %q", category.PathSeparator)
+		return createCategoryRequest{}, false
+	}
 
 	parentName, newParent := readParentCombo(fields[1], existingParents)
+	if newParent && category.CheckNewName(parentName) != nil {
+		fields[1].Error = fmt.Sprintf("A new parent's name must not contain %q", category.PathSeparator)
+		return createCategoryRequest{}, false
+	}
 
 	catType := category.TypeExpense
 	if fields[2].SelectedIndex == 1 {

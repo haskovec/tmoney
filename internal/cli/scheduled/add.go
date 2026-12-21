@@ -151,7 +151,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 
 	var categoryName string
 	if opts.category != "" {
-		cat, err := resolveScheduledCategory(svc, opts.category)
+		cat, err := cmdutil.ResolveCategory(svc.Category, opts.category)
 		if err != nil {
 			return err
 		}

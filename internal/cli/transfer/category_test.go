@@ -109,3 +109,46 @@ func TestResolveTransferCategory_SystemCategoryRejected(t *testing.T) {
 		t.Errorf("error = %v (%T), want *transaction.SystemCategoryTransferError", err, err)
 	}
 }
+
+// TestResolveTransferCategory_SubcategoryName: the name of one subcategory,
+// with no parent, labels the transfer, as in every other command that takes
+// a category (HIGH-44: transfer took a bare name as a top-level name only).
+// A name that two subcategories have is refused, and the error names both
+// paths.
+func TestResolveTransferCategory_SubcategoryName(t *testing.T) {
+	dbPath, _, _ := clitest.SetupTransferAccounts(t)
+	svc := clitest.OpenSvc(t, dbPath)
+
+	ids := map[string]category.Category{}
+	for _, parentName := range []string{"Bills", "Loans"} {
+		parent := category.NewCategory(parentName, category.TypeExpense)
+		if err := svc.Category.Create(parent); err != nil {
+			t.Fatalf("create %s: %v", parentName, err)
+		}
+		for _, childName := range []string{"Card", parentName + " Fee"} {
+			child := category.NewSubcategory(childName, parent.ID, category.TypeExpense)
+			if err := svc.Category.Create(child); err != nil {
+				t.Fatalf("create %s:%s: %v", parentName, childName, err)
+			}
+			ids[parentName+":"+childName] = *child
+		}
+	}
+
+	got, err := resolveTransferCategory(svc, "Bills Fee")
+	if err != nil {
+		t.Fatalf("resolveTransferCategory(Bills Fee): %v", err)
+	}
+	if want := ids["Bills:Bills Fee"].ID; !got.Valid || got.ID != want {
+		t.Errorf("resolveTransferCategory(Bills Fee) = %+v, want %s", got, want)
+	}
+
+	_, err = resolveTransferCategory(svc, "Card")
+	if err == nil {
+		t.Fatal("resolveTransferCategory(Card): got no error, want an ambiguous category")
+	}
+	for _, want := range []string{`"Bills:Card"`, `"Loans:Card"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to name %s", err, want)
+		}
+	}
+}

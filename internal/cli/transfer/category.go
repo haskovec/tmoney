@@ -1,18 +1,17 @@
 package transfer
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/app"
-	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// resolveTransferCategory resolves a category path ("Parent" or
-// "Parent:Subcategory") to a NullableID for labeling a transfer.
+// resolveTransferCategory resolves a category reference (see
+// cmdutil.ResolveCategory: "Parent", "Parent:Subcategory", the name of one
+// subcategory, or an ID) to a NullableID for labeling a transfer.
 //
 // Unlike the loan wizard's getOrCreateCategoryPath, it looks up an existing
 // category only — `transfer add` / `transfer edit` label transfers with
@@ -22,46 +21,15 @@ import (
 // returns a cleared NullableID, meaning "no category" (the `transfer edit
 // --category ""` clear).
 func resolveTransferCategory(svc *app.Services, path string) (types.NullableID, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
+	if strings.TrimSpace(path) == "" {
 		return types.NullableID{}, nil
 	}
-
-	parentName, childName, hasChild := strings.Cut(path, ":")
-	parentName = strings.TrimSpace(parentName)
-	if parentName == "" {
-		return types.NullableID{}, fmt.Errorf("empty category name in %q", path)
-	}
-
-	cat, err := lookupCategory(svc, parentName, nil, path)
+	cat, err := cmdutil.ResolveCategory(svc.Category, path)
 	if err != nil {
 		return types.NullableID{}, err
 	}
-
-	if hasChild {
-		childName = strings.TrimSpace(childName)
-		if childName == "" {
-			return types.NullableID{}, fmt.Errorf("invalid category path %q (missing subcategory name)", path)
-		}
-		cat, err = lookupCategory(svc, childName, &cat.ID, path)
-		if err != nil {
-			return types.NullableID{}, err
-		}
-	}
-
 	if err := transaction.ValidateTransferCategory(cat); err != nil {
 		return types.NullableID{}, err
 	}
 	return types.NullableID{ID: cat.ID, Valid: true}, nil
-}
-
-// lookupCategory fetches a single category by name (and optional parent),
-// mapping a not-found result to a user-facing "category %q not found" error
-// that names the full path the user supplied.
-func lookupCategory(svc *app.Services, name string, parentID *types.ID, path string) (*category.Category, error) {
-	cat, err := svc.Category.GetByName(name, parentID)
-	if err != nil {
-		return nil, cmdutil.LookupError(err, "category %q", path)
-	}
-	return cat, nil
 }

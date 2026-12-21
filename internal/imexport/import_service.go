@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -35,6 +36,41 @@ type ImportRow struct {
 	// name and no alias matches it). The preview writes nothing, so it does
 	// not create the payee: Execute creates it with the row.
 	NewPayee bool
+	// UnknownCategory is true when the record of a row that is not a split
+	// names a category that is not on file. Execute writes the row with no
+	// category; UnknownCategories lists such names for the summary.
+	UnknownCategory bool
+	// Failed is true when Execute could not write the row (Errors names it).
+	Failed bool
+	// categoryErr refuses the row in Execute: its category is the path of
+	// more than one category (AmbiguousCategoryError). A split line with
+	// such a category refuses its row the same way.
+	categoryErr error
+}
+
+// UnknownCategory is a category name that rows of an import give but that is
+// not on file. Rows counts those rows; each goes in with no category.
+type UnknownCategory struct {
+	Name string
+	Rows int
+}
+
+// String gives the name and its row count, as "Groceries (3 rows)".
+func (u UnknownCategory) String() string {
+	if u.Rows == 1 {
+		return fmt.Sprintf("%s (1 row)", u.Name)
+	}
+	return fmt.Sprintf("%s (%d rows)", u.Name, u.Rows)
+}
+
+// UnknownCategoriesText joins the list for a one-line summary, as
+// "Groceries (3 rows), Fuel (1 row)".
+func UnknownCategoriesText(list []UnknownCategory) string {
+	parts := make([]string, len(list))
+	for i, u := range list {
+		parts[i] = u.String()
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ImportResult holds the summary of an import operation. Execute sets the
@@ -119,6 +155,33 @@ func (r *ImportResult) NewPayees() []string {
 		names = append(names, row.Record.Payee)
 	}
 	return names
+}
+
+// UnknownCategories gives each category name that is not on file, with the
+// number of rows that name it, in the order of the first such row. It counts
+// the rows that go in with no category: the rows that Execute creates (new
+// and review rows), and after Execute only the rows that did not fail. A
+// split row is not counted: a line whose category is not on file refuses it.
+func (r *ImportResult) UnknownCategories() []UnknownCategory {
+	var list []UnknownCategory
+	index := make(map[string]int)
+	for _, row := range r.Rows {
+		if !row.UnknownCategory || row.Failed {
+			continue
+		}
+		if row.Action != ImportActionNew && row.Action != ImportActionReview {
+			continue
+		}
+		name := strings.TrimSpace(row.Record.Category)
+		i, ok := index[name]
+		if !ok {
+			i = len(list)
+			index[name] = i
+			list = append(list, UnknownCategory{Name: name})
+		}
+		list[i].Rows++
+	}
+	return list
 }
 
 // ReviewCount returns the number of rows requiring review.
@@ -389,7 +452,11 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 	result.Skipped = 0
 	result.Failed = 0
 
+	for i := range result.Rows {
+		result.Rows[i].Failed = false
+	}
 	fail := func(row *ImportRow, format string, args ...any) {
+		row.Failed = true
 		result.Failed++
 		result.Errors = append(result.Errors,
 			fmt.Sprintf("row %d: ", row.Record.SourceLine)+fmt.Sprintf(format, args...))
@@ -494,13 +561,23 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 		}
 	}
 
-	// Resolve explicit category from import record
-	if row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
+	// Resolve explicit category from import record. Only a row that Execute
+	// creates (a new or a review row) is written with its category, so a
+	// skipped or matched row does not need it.
+	creates := row.Action == ImportActionNew || row.Action == ImportActionReview
+	if creates && row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
 		catID, err := s.categoryResolver.ResolveCategoryByName(row.Record.Category)
+		if _, ambiguous := errors.AsType[*AmbiguousCategoryError](err); ambiguous {
+			// The row alone is refused, in Execute, as a split row is.
+			row.categoryErr = err
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("row %d: failed to find category %q: %w", row.Record.SourceLine, row.Record.Category, err)
 		}
-		if !catID.IsNil() {
+		if catID.IsNil() {
+			row.UnknownCategory = true
+		} else {
 			row.CategoryID = types.NullableID{ID: catID, Valid: true}
 		}
 	}
@@ -509,6 +586,9 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 
 // buildTransaction creates a transaction.Transaction from an import row.
 func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*transaction.Transaction, []*transaction.Split, error) {
+	if row.categoryErr != nil {
+		return nil, nil, fmt.Errorf("failed to find category %q: %w", row.Record.Category, row.categoryErr)
+	}
 	txn := transaction.NewTransaction(accountID, row.Record.Date, row.Record.Amount)
 
 	// Set payee

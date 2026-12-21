@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -788,5 +789,43 @@ func TestApplyCreatedCategory_UnknownSourceClearsDialog(t *testing.T) {
 	}
 	if !found {
 		t.Error("'Bonsai' should be persisted even under the unknown-source branch")
+	}
+}
+
+// TestSubmitCreateCategoryDialog_NameSeparatorSetsInlineError: a name, or the
+// name of a new parent, with a ':' keeps the dialog open with the error on its
+// field, as the service refuses it (HIGH-44). An existing parent whose name
+// holds a ':' from before the rule can still be picked.
+func TestSubmitCreateCategoryDialog_NameSeparatorSetsInlineError(t *testing.T) {
+	parents := []string{"Food", "Travel:Air"}
+	for _, tc := range []struct {
+		name, parentQuery string
+		field             int
+	}{
+		{"Snacks:Chips", "Food", 0},
+		{"Donations", "Gifts:Charity", 1},
+	} {
+		d := buildCreateCategoryDialog("", "", parents, category.TypeExpense)
+		fields := d.Fields()
+		fields[0].Value = tc.name
+		fields[1].Query = tc.parentQuery
+		if cmd := submitCreateCategoryDialog(d, parents, fileOf{}); cmd != nil {
+			t.Errorf("%q under %q: got a request, want an inline error", tc.name, tc.parentQuery)
+		}
+		if !strings.Contains(fields[tc.field].Error, `must not contain ":"`) {
+			t.Errorf("%q under %q: field %d error = %q, want the ':' refusal", tc.name, tc.parentQuery, tc.field, fields[tc.field].Error)
+		}
+	}
+
+	d := buildCreateCategoryDialog("", "", parents, category.TypeExpense)
+	fields := d.Fields()
+	fields[0].Value = "Lounge"
+	fields[1].Query = "Travel:Air"
+	cmd := submitCreateCategoryDialog(d, parents, fileOf{})
+	if cmd == nil {
+		t.Fatalf("an existing parent with a ':' was refused: %q", fields[1].Error)
+	}
+	if msg := cmd().(createCategoryRequestMsg); msg.request.ParentName != "Travel:Air" || msg.request.NewParent {
+		t.Errorf("request = %+v, want the existing parent Travel:Air", msg.request)
 	}
 }

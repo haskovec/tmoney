@@ -222,3 +222,43 @@ func TestCategoryDelete_NotFound(t *testing.T) {
 		t.Errorf("expected not-found error, got: %v", err)
 	}
 }
+
+// TestCategoryDelete_NameWithAColon: a category whose name holds a ':' is
+// found by that name. The old resolver took the text before the first ':'
+// as a parent and said "parent category "Travel" not found".
+func TestCategoryDelete_NameWithAColon(t *testing.T) {
+	database, path := newCatFile(t)
+	id := seedTopLevel(t, database, "Travel:Air", categorydom.TypeExpense)
+	database.Close()
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	if err := cli.ExecuteWith([]string{"category", "delete", "--file", path, "Travel:Air"}, stdout, stderr); err != nil {
+		t.Fatalf("category delete Travel:Air: %v\nstderr=%s", err, stderr)
+	}
+	reDB, repo := reopenCat(t, path)
+	defer reDB.Close()
+	if _, err := repo.GetByID(id); err == nil {
+		t.Error("Travel:Air should be gone")
+	}
+}
+
+// TestCategoryDelete_AmbiguousNamesEachPath: the refusal of an ambiguous name
+// names the path of each match, so the user can give one.
+func TestCategoryDelete_AmbiguousNamesEachPath(t *testing.T) {
+	database, path := newCatFile(t)
+	food := seedTopLevel(t, database, "Food", categorydom.TypeExpense)
+	fun := seedTopLevel(t, database, "Fun", categorydom.TypeExpense)
+	seedChild(t, database, "Snacks", food, categorydom.TypeExpense)
+	seedChild(t, database, "Snacks", fun, categorydom.TypeExpense)
+	database.Close()
+
+	err := cli.ExecuteWith([]string{"category", "delete", "--file", path, "Snacks"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil {
+		t.Fatal("ambiguous bare name should error")
+	}
+	for _, want := range []string{`"Food:Snacks"`, `"Fun:Snacks"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to name %s", err, want)
+		}
+	}
+}

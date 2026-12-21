@@ -1,15 +1,12 @@
 package scheduled
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/app"
-	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
-	"github.com/haskovec/tmoney/internal/dberrors"
 	scheduleddom "github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
@@ -182,7 +179,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 		if opts.category == "" {
 			st.ClearCategory()
 		} else {
-			cat, err := resolveScheduledCategory(svc, opts.category)
+			cat, err := cmdutil.ResolveCategory(svc.Category, opts.category)
 			if err != nil {
 				return err
 			}
@@ -251,29 +248,6 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 	}
 
 	return nil
-}
-
-// resolveScheduledCategory finds a category by name, first as a top-level
-// category and then across all categories (so subcategory display names like
-// "Food:Groceries" resolve). Shared by the scheduled edit and add paths.
-func resolveScheduledCategory(svc *app.Services, name string) (*category.Category, error) {
-	cat, err := svc.Category.GetByName(name, nil)
-	if err == nil {
-		return cat, nil
-	}
-	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
-		return nil, cmdutil.LookupError(err, "category %q", name)
-	}
-	categories, err := svc.Category.List()
-	if err != nil {
-		return nil, fmt.Errorf("failed to list categories: %w", err)
-	}
-	for _, c := range categories {
-		if c.Name == name {
-			return c, nil
-		}
-	}
-	return nil, fmt.Errorf("category %q not found", name)
 }
 
 // printScheduledSummary prints a confirmation block for the given scheduled
