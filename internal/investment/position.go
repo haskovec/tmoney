@@ -3,7 +3,6 @@ package investment
 import (
 	"fmt"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -66,7 +65,7 @@ func (p *Position) AddShares(newShares types.Quantity, pricePerShare types.Money
 	totalShares := p.Shares.Add(newShares)
 
 	p.Shares = totalShares
-	p.AverageCostPerShare = totalCost.Mul(alpacadecimal.NewFromInt(1).Div(totalShares.Decimal()))
+	p.AverageCostPerShare = totalCost.Quo(totalShares.Decimal())
 	p.Touch()
 	return nil
 }

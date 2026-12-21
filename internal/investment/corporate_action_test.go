@@ -315,29 +315,6 @@ func TestCorporateAction_SetTargetSecurity(t *testing.T) {
 
 // --- SM-142: SplitParams ---
 
-func TestSplitParams_Ratio(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		sp   SplitParams
-		want float64
-	}{
-		{"4:1 split", SplitParams{Numerator: 4, Denominator: 1}, 4.0},
-		{"2:1 split", SplitParams{Numerator: 2, Denominator: 1}, 2.0},
-		{"1:10 reverse", SplitParams{Numerator: 1, Denominator: 10}, 0.1},
-		{"3:2 split", SplitParams{Numerator: 3, Denominator: 2}, 1.5},
-		{"zero denominator", SplitParams{Numerator: 4, Denominator: 0}, 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.sp.Ratio()
-			if got != tt.want {
-				t.Errorf("Ratio() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSplitParams_RatioString(t *testing.T) {
 	t.Parallel()
 	sp := SplitParams{Numerator: 4, Denominator: 1}

@@ -275,6 +275,17 @@ func (m Money) Div(divisor int64) Money {
 	return Money{value: m.value.Div(alpacadecimal.NewFromInt(divisor))}
 }
 
+// Quo returns the quotient of Money and a decimal divisor, such as a cost per
+// share from a total and its shares. Use it in place of a product with
+// 1 ÷ divisor: that reciprocal is rounded first, so the product loses digits,
+// more of them the larger the divisor is. A zero divisor panics, as for Div.
+func (m Money) Quo(divisor alpacadecimal.Decimal) Money {
+	if divisor.IsZero() {
+		panic("types.Money.Quo: division by zero")
+	}
+	return Money{value: m.value.Div(divisor)}
+}
+
 // Neg returns the negated Money value.
 func (m Money) Neg() Money {
 	return Money{value: m.value.Neg()}

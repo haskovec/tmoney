@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -246,7 +245,7 @@ func TestReplayKept_RefusesAChangeThatStopsTheReplay(t *testing.T) {
 		}},
 		{"a split", func(e mergerEnv, at types.Timestamp) error {
 			return e.env.caSvc.runInTx(func(b *CorporateActionService) error {
-				return b.splitPositions(e.parent, day(time.May, 1), alpacadecimal.NewFromInt(2), func() error {
+				return b.splitPositions(e.parent, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}, func() error {
 					row := NewTransactionWithSecurity(e.accounts[2].ID, april, TransactionTypeSell, bm("440"), e.parent, bq("4"))
 					row.SetPricePerShare(p)
 					row.CreatedAt = at

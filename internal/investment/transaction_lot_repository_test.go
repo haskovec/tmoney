@@ -361,7 +361,7 @@ func TestTransactionLotRepository_ScaleLotShares(t *testing.T) {
 		t.Fatalf("insert legacy junction: %v", err)
 	}
 
-	if err := tlRepo.ScaleLotShares(lot.ID, types.MustNewQuantity("2").Decimal()); err != nil {
+	if err := tlRepo.ScaleLotShares(lot.ID, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("ScaleLotShares() error = %v", err)
 	}
 

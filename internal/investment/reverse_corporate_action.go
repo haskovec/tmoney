@@ -255,8 +255,7 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 		if err != nil {
 			return false, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 		}
-		shareMul, costMul := params.multipliers()
-		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, shareMul, costMul); err != nil {
+		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, *params); err != nil {
 			return false, err
 		}
 		id := lot.ID

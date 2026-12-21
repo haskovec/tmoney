@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
@@ -469,7 +468,7 @@ func costPerShareOf(t *Transaction) types.Money {
 		return t.PricePerShare.Money
 	}
 	if t.Shares.Valid && !t.Shares.Quantity.IsZero() {
-		return t.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(t.Shares.Quantity.Decimal()))
+		return t.TotalAmount.Quo(t.Shares.Quantity.Decimal())
 	}
 	return types.ZeroMoney
 }

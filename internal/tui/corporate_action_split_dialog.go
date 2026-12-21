@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -118,16 +117,13 @@ func renderSplitDialogMessage(secIDs []types.ID, sharesMap map[types.ID][]invest
 	}
 	slices.SortStableFunc(rows, func(a, b investment.AccountShares) int { return strings.Compare(a.AccountName, b.AccountName) })
 
-	ratio := alpacadecimal.NewFromInt(int64(params.Numerator)).
-		Div(alpacadecimal.NewFromInt(int64(params.Denominator)))
-	one := alpacadecimal.NewFromInt(1)
 	lines = append(lines, "", "After split:")
 	for _, as := range rows {
 		// Only the shares held as of the split date are adjusted; shares acquired
-		// afterward keep their post-split quantity. projected = current +
-		// held × (ratio − 1). With nothing held as of the date the holding is
+		// afterward keep their post-split quantity. projected = current −
+		// held + held × ratio. With nothing held as of the date the holding is
 		// unchanged.
-		projected := as.Shares.Add(held[as.AccountID].Mul(ratio.Sub(one)))
+		projected := as.Shares.Sub(held[as.AccountID]).Add(params.ScaleShares(held[as.AccountID]))
 		lines = append(lines, fmt.Sprintf("  %s: %s → %s shares", as.AccountName, as.Shares.String(), projected.String()))
 	}
 	return strings.Join(lines, "\n")

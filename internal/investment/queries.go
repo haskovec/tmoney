@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -271,7 +270,7 @@ func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID
 // merger of the security (MergesAway) exchanges them all for its target.
 type holdingEvent struct {
 	Date       types.Date
-	Ratio      alpacadecimal.Decimal
+	Ratio      SplitParams
 	MergesAway bool
 }
 
@@ -279,7 +278,7 @@ func (e holdingEvent) apply(held types.Quantity) types.Quantity {
 	if e.MergesAway {
 		return types.ZeroQuantity
 	}
-	return held.Mul(e.Ratio)
+	return e.Ratio.ScaleShares(held)
 }
 
 // holdingEventsFor returns the splits of the security and the mergers that
@@ -298,8 +297,7 @@ func holdingEventsFor(caRepo *CorporateActionRepository, securityID types.ID) ([
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 			}
-			// The ratio that splitEventsFor gives a replay.
-			events = append(events, holdingEvent{Date: ca.ActionDate, Ratio: alpacadecimal.NewFromFloat(params.Ratio())})
+			events = append(events, holdingEvent{Date: ca.ActionDate, Ratio: *params})
 		case ca.ActionType == ActionTypeMerger && ca.SecurityID == securityID:
 			events = append(events, holdingEvent{Date: ca.ActionDate, MergesAway: true})
 		}

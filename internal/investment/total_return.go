@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -238,7 +237,7 @@ func (s *ValuationService) replayRealizedGain(accountID, securityID types.ID, tx
 				if t.PricePerShare.Valid {
 					price = t.PricePerShare.Money
 				} else if !t.Shares.Quantity.IsZero() {
-					price = t.TotalAmount.Mul(alpacadecimal.NewFromInt(1).Div(t.Shares.Quantity.Decimal()))
+					price = t.TotalAmount.Quo(t.Shares.Quantity.Decimal())
 				}
 				if err := pos.AddShares(t.Shares.Quantity, price); err != nil {
 					return types.ZeroMoney, fmt.Errorf("replayRealizedGain TransferShares-in %s: %w", t.ID, err)

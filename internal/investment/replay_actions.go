@@ -69,9 +69,7 @@ func replayEventsFor(actions []*CorporateAction, securityID types.ID) ([]replayE
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 			}
-			// The ratio that splitEventsFor gives the other replays.
-			ratio := alpacadecimal.NewFromFloat(params.Ratio())
-			apply = func(pos *Position) { applySplitToPosition(pos, ratio) }
+			apply = func(pos *Position) { applySplitToPosition(pos, *params) }
 		case ca.ActionType == ActionTypeSpinOff:
 			params, err := ParseSpinOffParams(ca.Parameters)
 			if err != nil {

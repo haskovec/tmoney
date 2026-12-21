@@ -3,7 +3,6 @@ package investment
 import (
 	"fmt"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -311,8 +310,7 @@ func (s *Service) transferShares(
 
 				if srcAcct.TrackLots {
 					// Cost per share is the weighted average from lot allocations
-					reciprocal := alpacadecimal.NewFromInt(1).Div(shares.Decimal())
-					costPerShare = totalCostBasis.Mul(reciprocal)
+					costPerShare = totalCostBasis.Quo(shares.Decimal())
 				}
 
 				if err := dstPos.AddShares(shares, costPerShare); err != nil {

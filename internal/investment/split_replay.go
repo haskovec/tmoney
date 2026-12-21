@@ -4,16 +4,15 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
 // splitEvent is a split (or reverse split) applied to a security on a date.
-// Ratio is new-shares-per-old-share: 2 for a 2:1 forward split, 0.5 for a 1:2
+// Ratio is new shares to old shares: 2:1 for a forward split, 1:2 for a
 // reverse split.
 type splitEvent struct {
 	Date  types.Date
-	Ratio alpacadecimal.Decimal
+	Ratio SplitParams
 }
 
 // splitEventsFor returns the security's split / reverse-split events sorted
@@ -43,7 +42,7 @@ func splitEventsOf(actions []*CorporateAction) ([]splitEvent, error) {
 		}
 		events = append(events, splitEvent{
 			Date:  ca.ActionDate,
-			Ratio: alpacadecimal.NewFromFloat(params.Ratio()),
+			Ratio: *params,
 		})
 	}
 	sort.SliceStable(events, func(i, j int) bool {
@@ -106,10 +105,9 @@ func securityHasAction(
 
 // applySplitToPosition scales a running position by a split ratio: shares ×
 // ratio, average cost ÷ ratio. Total cost basis is unchanged.
-func applySplitToPosition(pos *Position, ratio alpacadecimal.Decimal) {
-	pos.Shares = pos.Shares.Mul(ratio)
-	inverse := alpacadecimal.NewFromInt(1).Div(ratio)
-	pos.AverageCostPerShare = pos.AverageCostPerShare.Mul(inverse)
+func applySplitToPosition(pos *Position, ratio SplitParams) {
+	pos.Shares = ratio.ScaleShares(pos.Shares)
+	pos.AverageCostPerShare = ratio.scalePerShare(pos.AverageCostPerShare)
 }
 
 // applyDueSplits applies every split whose date falls strictly before the next

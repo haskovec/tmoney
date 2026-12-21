@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
@@ -63,26 +62,23 @@ func (s *CorporateActionService) DeleteAction(actionID types.ID) error {
 	return fmt.Errorf("unknown corporate action type: %s", ca.ActionType)
 }
 
-// reverseSplit undoes a Split or ReverseSplit by inverting the share
-// and cost-basis multipliers applied at create time, then deleting the
-// audit row.
+// reverseSplit undoes a Split or ReverseSplit by applying the inverse of its
+// ratio, then deleting the audit row.
 func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 	params, err := ParseSplitParams(ca.Parameters)
 	if err != nil {
 		return fmt.Errorf("failed to parse split params: %w", err)
 	}
 
-	// Original Split called adjust* with (ratio, inverseRatio). To undo,
-	// swap them: shares *= inverseRatio, cost *= ratio, prices *= ratio.
-	origRatio, origInverse := params.multipliers()
+	undo := params.inverse()
 
-	if err := s.adjustLots(ca.SecurityID, ca.ActionDate, origInverse, origRatio); err != nil {
+	if err := s.adjustLots(ca.SecurityID, ca.ActionDate, undo); err != nil {
 		return fmt.Errorf("failed to reverse lots: %w", err)
 	}
-	if err := s.adjustPrices(ca.SecurityID, ca.ActionDate, origRatio); err != nil {
+	if err := s.adjustPrices(ca.SecurityID, ca.ActionDate, undo); err != nil {
 		return fmt.Errorf("failed to reverse prices: %w", err)
 	}
-	if err := s.splitPositions(ca.SecurityID, ca.ActionDate, origInverse, func() error {
+	if err := s.splitPositions(ca.SecurityID, ca.ActionDate, undo, func() error {
 		if err := s.caRepo.Delete(ca.ID); err != nil {
 			return fmt.Errorf("failed to delete corporate action: %w", err)
 		}
@@ -147,8 +143,7 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 
 	// Restore parent cost basis (undo the × parentAllocPct scaling) and collect
 	// the touched accounts for cash-in-lieu cleanup.
-	parentAllocFrac := alpacadecimal.NewFromFloat(params.ParentAllocationPct).Div(alpacadecimal.NewFromInt(100))
-	inverse := alpacadecimal.NewFromInt(1).Div(parentAllocFrac)
+	parentAllocPct, _ := params.ratios()
 	touched := make(map[types.ID]bool)
 
 	parentLots, err := s.lotRepo.GetOpenLotsBySecurity(parentID)
@@ -156,7 +151,7 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		return err
 	}
 	for _, lot := range parentLots {
-		lot.CostPerShare = lot.CostPerShare.Mul(inverse)
+		lot.CostPerShare = lot.CostPerShare.Quo(parentAllocPct)
 		if err := s.lotRepo.Update(lot); err != nil {
 			return fmt.Errorf("failed to restore parent lot %s: %w", lot.ID, err)
 		}
@@ -167,7 +162,7 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 		return err
 	}
 	for _, pos := range parentPositions {
-		pos.AverageCostPerShare = pos.AverageCostPerShare.Mul(inverse)
+		pos.AverageCostPerShare = pos.AverageCostPerShare.Quo(parentAllocPct)
 		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
 			return fmt.Errorf("failed to restore parent position: %w", err)
 		}

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -335,7 +334,7 @@ func applyShareTransaction(pos *Position, t *Transaction) {
 		case t.PricePerShare.Valid:
 			p = t.PricePerShare.Money
 		case !shares.IsZero():
-			p = t.TotalAmount.Abs().Mul(alpacadecimal.NewFromInt(1).Div(shares.Decimal()))
+			p = t.TotalAmount.Abs().Quo(shares.Decimal())
 		}
 		_ = pos.AddShares(shares, p)
 	}
@@ -428,7 +427,7 @@ func (w *ledgerWalker) priceOnOrBefore(secID types.ID, date types.Date) (types.M
 	p := hist[i-1].Price
 	for _, sp := range w.splits[secID] {
 		if sp.Date.After(date) {
-			p = p.Mul(sp.Ratio)
+			p = sp.Ratio.inverse().scalePerShare(p)
 		}
 	}
 	return p, true

@@ -34,11 +34,10 @@ import (
 // lot stays as entered until `investment buy --catch-up-splits` or
 // `investment split-lot` scales it.
 
-// ranSplit is a recorded split of a security, with the multipliers that Split
-// applied.
+// ranSplit is a recorded split of a security.
 type ranSplit struct {
-	Date              types.Date
-	ShareMul, CostMul alpacadecimal.Decimal
+	Date  types.Date
+	Ratio SplitParams
 }
 
 // byRun orders corporate actions as they ran, which is not always the order of
@@ -64,8 +63,7 @@ func splitsRun(caRepo *CorporateActionRepository, securityID types.ID) ([]ranSpl
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 		}
-		shareMul, costMul := params.multipliers()
-		splits = append(splits, ranSplit{Date: ca.ActionDate, ShareMul: shareMul, CostMul: costMul})
+		splits = append(splits, ranSplit{Date: ca.ActionDate, Ratio: *params})
 	}
 	return splits, nil
 }
@@ -97,21 +95,45 @@ func priceAcrossSplits(caRepo *CorporateActionRepository, securityID types.ID, d
 
 // scaleCost applies the splits to a price or a cost per share.
 func scaleCost(perShare types.Money, splits []ranSplit) types.Money {
-	d := perShare.Decimal().Round(types.PerSharePlaces)
+	m := roundPerShare(perShare)
 	for _, sp := range splits {
-		d = d.Mul(sp.CostMul).Round(types.PerSharePlaces)
+		m = roundPerShare(sp.Ratio.scalePerShare(m))
 	}
-	return types.NewMoneyFromDecimal(d)
+	return m
 }
 
 // scaleShares applies the splits to a share count.
 func scaleShares(shares types.Quantity, splits []ranSplit) types.Quantity {
-	d := shares.Decimal().Round(8)
+	q := roundShares(shares)
 	for _, sp := range splits {
-		d = d.Mul(sp.ShareMul).Round(8)
+		q = roundShares(sp.Ratio.ScaleShares(q))
 	}
-	return types.NewQuantityFromDecimal(d)
+	return q
 }
+
+func roundPerShare(m types.Money) types.Money {
+	return types.NewMoneyFromDecimal(m.Decimal().Round(types.PerSharePlaces))
+}
+
+func roundShares(q types.Quantity) types.Quantity {
+	return types.NewQuantityFromDecimal(q.Decimal().Round(sharePlaces))
+}
+
+// roundingSlack returns how far a stored share count, and a stored cost per
+// share, can be from what the splits give now. A split that ran before MED-09
+// multiplied by a rounded ratio, so it could store a value on an exact half
+// one unit in the last place away. Each later split scales that unit, and can
+// add one.
+func roundingSlack(splits []ranSplit) (shares, cost alpacadecimal.Decimal) {
+	shares, cost = alpacadecimal.Zero, alpacadecimal.Zero
+	for _, sp := range splits {
+		shares = sp.Ratio.ScaleShares(types.NewQuantityFromDecimal(shares)).Decimal().Add(alpacadecimal.New(1, -sharePlaces))
+		cost = sp.Ratio.scalePerShare(types.NewMoneyFromDecimal(cost)).Decimal().Add(alpacadecimal.New(1, -types.PerSharePlaces))
+	}
+	return shares, cost
+}
+
+func absDiff(a, b alpacadecimal.Decimal) alpacadecimal.Decimal { return a.Sub(b).Abs() }
 
 // lotOpenedBy returns the lot that the row opened, or nil when it opened none
 // or more than one. Only a transfer between two accounts that track lots opens
@@ -158,7 +180,24 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 	if oldLot != nil && oldLot.OriginalShares.IsPositive() && old.SecurityID == row.SecurityID &&
 		len(over) == len(splitsOver(splits, old.Date)) {
 		oldShares, oldCost := old.Shares.Quantity, openingCost(old)
-		if !scaleShares(oldShares, over).Equal(oldLot.OriginalShares) || !oldCost.across(over).has(oldLot.CostPerShare) {
+		sharesSlack, costSlack := roundingSlack(over)
+		scaled, scaledCost := scaleShares(oldShares, over), oldCost.across(over)
+		exact := scaled.Equal(oldLot.OriginalShares) && scaledCost.has(oldLot.CostPerShare)
+		near := absDiff(scaled.Decimal(), oldLot.OriginalShares.Decimal()).LessThanOrEqual(sharesSlack) &&
+			scaledCost.widened(costSlack).has(oldLot.CostPerShare)
+		// Splits that cancel out, such as 3:1 and 1:3, come near to a lot
+		// that they did not reach.
+		asEntered := oldLot.OriginalShares.Equal(oldShares) && oldCost.has(oldLot.CostPerShare)
+		if exact || near && !asEntered {
+			// The splits reached the old lot. What the edit did not change
+			// stays as they stored it.
+			if oldShares.Equal(lot.Shares) {
+				shares = oldLot.OriginalShares
+			}
+			if oldCost.has(lot.CostPerShare) && absDiff(cost.Decimal(), oldLot.CostPerShare.Decimal()).LessThanOrEqual(costSlack) {
+				cost = oldLot.CostPerShare
+			}
+		} else {
 			// The ratio is num/den. Multiply before the division, so shares
 			// that the edit did not change come back exactly.
 			num, den := oldLot.OriginalShares.Decimal(), oldShares.Decimal()
@@ -197,6 +236,11 @@ func (r costRange) has(cost types.Money) bool {
 // costs, so the ends stay the ends.
 func (r costRange) across(splits []ranSplit) costRange {
 	return costRange{scaleCost(r.low, splits), scaleCost(r.high, splits)}
+}
+
+// widened returns the range with by added at each end.
+func (r costRange) widened(by alpacadecimal.Decimal) costRange {
+	return costRange{types.NewMoneyFromDecimal(r.low.Decimal().Sub(by)), types.NewMoneyFromDecimal(r.high.Decimal().Add(by))}
 }
 
 // openingCost returns the costs that the row can have opened its lot with. A

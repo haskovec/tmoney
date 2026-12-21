@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/alpacahq/alpacadecimal"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -269,12 +268,12 @@ func (r *TransactionLotRepository) FirstTakenAfter(securityID types.ID, date typ
 	return txnType, txnDate, true, nil
 }
 
-// ScaleLotShares multiplies the lot_shares of every junction on the lot by mul.
-// A split calls it with the factor by which it scales the lot's shares and
+// ScaleLotShares multiplies the lot_shares of every junction on the lot by the
+// ratio. A split calls it with the ratio by which it scales the lot's shares and
 // original_shares, so that the lot still holds original_shares − Σ lot_shares,
 // and a reversal of an earlier sell gives the lot back its shares in the
 // lot's units. shares and cost_per_share stay in the units of the transaction.
-func (r *TransactionLotRepository) ScaleLotShares(lotID types.ID, mul alpacadecimal.Decimal) error {
+func (r *TransactionLotRepository) ScaleLotShares(lotID types.ID, ratio SplitParams) error {
 	rows, err := r.q().Query(`
 		SELECT CAST(id AS VARCHAR), COALESCE(lot_shares, shares)
 		FROM investment_transaction_lots
@@ -307,7 +306,7 @@ func (r *TransactionLotRepository) ScaleLotShares(lotID types.ID, mul alpacadeci
 	for _, j := range list {
 		if _, err := r.q().Exec(`
 			UPDATE investment_transaction_lots SET lot_shares = ?
-			WHERE id = CAST(? AS UUID)`, j.shares.Mul(mul).String(), j.id); err != nil {
+			WHERE id = CAST(? AS UUID)`, ratio.ScaleShares(j.shares).String(), j.id); err != nil {
 			return fmt.Errorf("failed to scale junction %s: %w", j.id, err)
 		}
 	}
