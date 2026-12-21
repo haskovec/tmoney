@@ -3,6 +3,7 @@ package investment
 import (
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -14,18 +15,25 @@ import (
 // as CashBalance. Holdings follow the rule of the portfolio_holdings view that
 // valuation reads: open lots for a lot-tracked account, positions otherwise.
 // Prices play no part: shares with no price, or a zero price, are still held.
-func (s *ValuationService) LedgerState(accountID types.ID) (types.Money, bool, error) {
-	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
+//
+// q is the transaction to read in (account.Service.Close gives the one that
+// writes the close), and nil reads on the connection.
+func (s *ValuationService) LedgerState(q db.Queryer, accountID types.ID) (types.Money, bool, error) {
+	accountRepo, repo, lotRepo, positionRepo := s.accountRepo, s.repo, s.lotRepo, s.positionRepo
+	if q != nil {
+		accountRepo, repo, lotRepo, positionRepo = accountRepo.WithTx(q), repo.WithTx(q), lotRepo.WithTx(q), positionRepo.WithTx(q)
+	}
+	acct, err := loadInvestmentAccount(accountRepo, accountID)
 	if err != nil {
 		return types.ZeroMoney, false, err
 	}
-	cash, err := cashBalanceOf(s.repo, acct)
+	cash, err := cashBalanceOf(repo, acct)
 	if err != nil {
 		return types.ZeroMoney, false, fmt.Errorf("failed to get cash balance: %w", err)
 	}
 
 	if acct.TrackLots {
-		lots, err := s.lotRepo.ListAllByAccount(accountID)
+		lots, err := lotRepo.ListAllByAccount(accountID)
 		if err != nil {
 			return types.ZeroMoney, false, fmt.Errorf("failed to list lots: %w", err)
 		}
@@ -39,7 +47,7 @@ func (s *ValuationService) LedgerState(accountID types.ID) (types.Money, bool, e
 
 	// Not excludeZeroShares: that filter keeps shares > 0, and a negative
 	// count is not an empty account either.
-	positions, err := s.positionRepo.ListByAccount(accountID, false)
+	positions, err := positionRepo.ListByAccount(accountID, false)
 	if err != nil {
 		return types.ZeroMoney, false, fmt.Errorf("failed to list positions: %w", err)
 	}

@@ -243,9 +243,9 @@ the departing ledger has rows, positions or lots, so no other path can
 strand them.
 
 Passing an empty string to `--institution`, `--account-number`, `--notes`,
-`--credit-limit`, or `--interest-rate` **clears** that field. Opening balance and
-opening date are **locked while the account is closed** — reopen it first
-(`account reopen`); metadata edits are still allowed on a closed account.
+`--credit-limit`, or `--interest-rate` **clears** that field. Type, opening
+balance and opening date are **locked while the account is closed** — reopen it
+first (`account reopen`); metadata edits are still allowed on a closed account.
 Changing `--type` clears fields the new type doesn't support: credit limit
 outside `credit_card`; interest rate outside
 `checking`/`savings`/`credit_card`/`investment`/`hsa`/`loan`; and lot tracking

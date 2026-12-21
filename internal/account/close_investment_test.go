@@ -4,20 +4,23 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// fakeLedger is an InvestmentLedger that returns fixed values and counts
-// its calls.
+// fakeLedger is an InvestmentLedger that returns fixed values, counts its
+// calls and keeps the Queryer of the last one.
 type fakeLedger struct {
 	cash  types.Money
 	held  bool
 	err   error
 	calls int
+	q     db.Queryer
 }
 
-func (f *fakeLedger) LedgerState(types.ID) (types.Money, bool, error) {
+func (f *fakeLedger) LedgerState(q db.Queryer, _ types.ID) (types.Money, bool, error) {
 	f.calls++
+	f.q = q
 	return f.cash, f.held, f.err
 }
 
@@ -140,4 +143,35 @@ func TestHasBalanceError_NamesTheCause(t *testing.T) {
 			t.Errorf("Error() = %q, want %q", got, tc.want)
 		}
 	}
+}
+
+// TestService_Close_ReadsTheLedgerInItsTransaction pins that Close gives the
+// investment ledger the transaction that writes the close, on a service that
+// NewService made and on a copy bound to a caller's transaction, so the
+// ledger read sees the rows of that transaction (PR #241 review).
+func TestService_Close_ReadsTheLedgerInItsTransaction(t *testing.T) {
+	t.Run("own transaction", func(t *testing.T) {
+		ledger := &fakeLedger{cash: types.ZeroMoney}
+		svc, acct := newCloseEnv(t, TypeInvestment, ledger)
+		if err := svc.Close(acct.ID, types.Today()); err != nil {
+			t.Fatal(err)
+		}
+		if ledger.q == nil {
+			t.Error("Close read the investment ledger on the connection, not in its transaction")
+		}
+	})
+	t.Run("caller's transaction", func(t *testing.T) {
+		ledger := &fakeLedger{cash: types.ZeroMoney}
+		svc, acct := newCloseEnv(t, TypeInvestment, ledger)
+		var tx db.Queryer
+		if err := svc.db.WithTx(func(q db.Queryer) error {
+			tx = q
+			return svc.InTx(q).Close(acct.ID, types.Today())
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if ledger.q != tx {
+			t.Errorf("the ledger read in %v, want the caller's transaction %v", ledger.q, tx)
+		}
+	})
 }

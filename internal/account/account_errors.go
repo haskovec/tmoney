@@ -190,11 +190,13 @@ func (e *CloseStateEditError) Error() string {
 	return fmt.Sprintf("cannot close or reopen account %s, or change its close date, with an edit; use close or reopen", e.ID)
 }
 
-// LockedWhileClosedError is returned when an edit changes the opening balance
-// or the opening date of a closed account. A closed account is frozen at a
-// zero balance, and a change of its opening balance moves that balance; a
-// change of its opening date can put the date after the close date. Reopen the
-// account first. Field is "opening balance" or "opening date".
+// LockedWhileClosedError is returned when an edit changes the type, the
+// opening balance or the opening date of a closed account. A closed account
+// is frozen at a zero balance: a change of its opening balance moves that
+// balance, a change of its opening date can put the date after the close
+// date, and a change of its type can move its rows to the other ledger.
+// Reopen the account first. Field is "type", "opening balance" or "opening
+// date".
 type LockedWhileClosedError struct {
 	ID    string
 	Field string

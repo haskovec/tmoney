@@ -701,7 +701,8 @@ tmoney account close "Old Savings" --date 2024-03-14
 tmoney account reopen "Old Savings"
 
 # Edit an account (only the supplied flags change; empty string clears a
-# nullable field). Opening balance/date are locked while the account is closed.
+# nullable field). Type and opening balance/date are locked while the account
+# is closed.
 tmoney account edit --name "Checking" --new-name "Main Checking"
 tmoney account edit --name "Checking" --institution "Acme Bank" --notes ""
 
