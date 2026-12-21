@@ -17,7 +17,7 @@ type editRule int
 
 const (
 	ruleCloseState editRule = iota // Active or ClosedDate changed
-	ruleLocked                     // opening balance or date of a closed account changed
+	ruleLocked                     // type, opening balance or opening date of a closed account changed
 	ruleTrackLots                  // TrackLots changed on one ledger
 )
 
@@ -103,7 +103,7 @@ func randomEdit(rng *rand.Rand, a *Account) (*Account, []editRule) {
 	if e.Active != a.Active || e.ClosedDate.Valid != a.ClosedDate.Valid || e.ClosedDate.Date.String() != a.ClosedDate.Date.String() {
 		broken = append(broken, ruleCloseState)
 	}
-	if a.IsClosed() && (!e.OpeningBalance.Equal(a.OpeningBalance) || e.OpeningDate.String() != a.OpeningDate.String()) {
+	if a.IsClosed() && (!e.OpeningBalance.Equal(a.OpeningBalance) || e.OpeningDate.String() != a.OpeningDate.String() || e.Type != a.Type) {
 		broken = append(broken, ruleLocked)
 	}
 	if e.TrackLots != a.TrackLots && e.Type.IsInvestmentType() == a.Type.IsInvestmentType() {
@@ -132,8 +132,8 @@ func randomAccount(rng *rand.Rand, n int) *Account {
 //
 //   - an edit cannot close or reopen the account, or change its close date
 //     (Close, Reopen and RestoreClosed own them);
-//   - an edit of a closed account cannot change its opening balance or its
-//     opening date;
+//   - an edit of a closed account cannot change its type, its opening
+//     balance or its opening date;
 //   - an edit cannot turn lot tracking on or off while the account stays on
 //     one ledger (enable-lots and disable-lots own it).
 //

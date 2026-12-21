@@ -135,8 +135,8 @@ func (s *Service) GetByName(name string) (*Account, error) {
 //
 // An edit cannot change a field that another operation owns (CheckEdit): it
 // cannot close or reopen the account or change its close date, change the
-// opening balance or the opening date of a closed account, or turn lot
-// tracking on or off while the account stays on one ledger.
+// type, the opening balance or the opening date of a closed account, or turn
+// lot tracking on or off while the account stays on one ledger.
 //
 // The checks read the stored account and the ledger in the transaction that
 // writes the edit.

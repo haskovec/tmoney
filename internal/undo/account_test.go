@@ -183,6 +183,58 @@ func TestEditAccountCommand_ExecuteAndUndo(t *testing.T) {
 	})
 }
 
+// TestEditAccountCommand_UndoTypeChangeAfterClose pins that the undo of a
+// type change is not stuck when the account was closed after the change. The
+// type of a closed account is locked, but the close is above the edit on the
+// stack, so its undo reopens the account first, and the undo of the edit then
+// writes the old type back. The redo runs in the other order.
+func TestEditAccountCommand_UndoTypeChangeAfterClose(t *testing.T) {
+	t.Parallel()
+	env := createAccountTestEnv(t)
+	acct := account.NewAccount("Maple Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2024-01-10"))
+	if err := env.accountSvc.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	edited := *acct
+	edited.Type = account.TypeSavings
+
+	mgr := undo.NewManager()
+	if err := mgr.Execute(undo.NewEditAccountCommand(env.accountSvc, &edited)); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	if err := mgr.Execute(undo.NewCloseAccountCommand(env.accountSvc, acct.ID, types.Today())); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	state := func() (account.Type, bool) {
+		t.Helper()
+		got, err := env.accountSvc.GetByID(acct.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Type, got.Active
+	}
+	for i, want := range []struct {
+		typ    account.Type
+		active bool
+	}{{account.TypeSavings, true}, {account.TypeChecking, true}} {
+		if _, err := mgr.Undo(); err != nil {
+			t.Fatalf("undo %d: %v", i+1, err)
+		}
+		if typ, active := state(); typ != want.typ || active != want.active {
+			t.Errorf("after undo %d: type %s, active %v; want %s, %v", i+1, typ, active, want.typ, want.active)
+		}
+	}
+	for i := range 2 {
+		if _, err := mgr.Redo(); err != nil {
+			t.Fatalf("redo %d: %v", i+1, err)
+		}
+	}
+	if typ, active := state(); typ != account.TypeSavings || active {
+		t.Errorf("after both redos: type %s, active %v; want savings, closed", typ, active)
+	}
+}
+
 func TestEditAccountCommand_Description(t *testing.T) {
 	t.Parallel()
 	cmd := undo.NewEditAccountCommand(nil, nil)

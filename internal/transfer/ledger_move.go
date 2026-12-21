@@ -112,6 +112,11 @@ func (e *StalePlanError) Error() string {
 // change. Regular → investment is allowed only when the account has no
 // transactions and no scheduled transactions, because register rows carry
 // payees, categories and splits that the investment ledger cannot hold.
+//
+// The type of a closed account is locked: a change to another type is
+// refused with an account.LockedWhileClosedError (Field "type"), on the same
+// ledger or across. A move would rewrite the rows of a frozen account.
+// Reopen the account first.
 func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*LedgerMovePlan, error) {
 	if !to.IsValid() {
 		return nil, fmt.Errorf("invalid account type: %q", to)
@@ -119,6 +124,9 @@ func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*Ledg
 	acct, err := s.accountRepo.GetByID(acctID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load account: %w", err)
+	}
+	if acct.IsClosed() && to != acct.Type {
+		return nil, &account.LockedWhileClosedError{ID: acct.ID.String(), Field: "type"}
 	}
 	plan := &LedgerMovePlan{
 		AccountID:      acct.ID,
@@ -205,10 +213,10 @@ func (e *InvalidEditError) Error() string { return "invalid account edit: " + e.
 //
 // edited is the account as the caller wants it saved: the plan's target type
 // plus any other field the user changed in the same edit. Inside the
-// transaction the plan is made again and a stale plan is refused, an edit of
-// a field that another operation owns is refused (account.CheckEdit: the
-// close state, the opening balance and date of a closed account, and lot
-// tracking), a currency change that would leave a transfer between two
+// transaction the plan is made again (it refuses a closed account) and a
+// stale plan is refused, an edit of a field that another operation owns is
+// refused (account.CheckEdit: the close state, the type, the opening balance
+// and date of a closed account, and lot tracking), a currency change that would leave a transfer between two
 // currencies is refused (account.CurrencyChangeError), edited is validated,
 // each investment row is rewritten as a register row and its source deleted,
 // and edited is written. A validation failure or a duplicate name therefore

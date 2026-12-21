@@ -470,6 +470,11 @@ func TestChangeAccountType_RejectsNilInputs(t *testing.T) {
 // (account.CheckEdit). It wrote every field with no check: it could close or
 // reopen the account, or change the opening balance of a closed account,
 // with the move. A refused edit moves no row.
+//
+// The plan is made while the account is open, and the account is closed
+// after it, so the cases of a closed account get to ChangeAccountType. Its
+// own plan, made again in its transaction, refuses the type change of a
+// closed account first.
 func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 	t.Parallel()
 	closeState := func(err error) bool { _, ok := errors.AsType[*account.CloseStateEditError](err); return ok }
@@ -485,7 +490,8 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 		{"close date alone", false, func(a *account.Account) {
 			a.ClosedDate = types.NullableDate{Date: types.MustParseDate("2024-07-01"), Valid: true}
 		}, closeState},
-		{"reopen", true, func(a *account.Account) { a.Reopen() }, closeState},
+		{"type of a closed account", true, func(*account.Account) {}, locked},
+		{"reopen", true, func(a *account.Account) { a.Reopen() }, locked},
 		{"opening balance of a closed account", true, func(a *account.Account) {
 			a.OpeningBalance = types.MustNewMoney("125.00")
 		}, locked},
@@ -498,6 +504,10 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.seedCashOnlyHSA()
+			plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if tc.closed {
 				hsa, err := h.accountRepo.GetByID(h.hsa.ID)
 				if err != nil {
@@ -505,10 +515,6 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 				}
 				hsa.ClosedDate = types.NullableDate{Date: types.MustParseDate("2024-07-01"), Valid: true}
 				h.closeAccount(hsa)
-			}
-			plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
-			if err != nil {
-				t.Fatal(err)
 			}
 			edited := h.editedAs(h.hsa.ID, account.TypeHSA)
 			tc.spoil(edited)
@@ -528,6 +534,63 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPlanAccountTypeChange_RefusesClosedAccount pins that the type of a
+// closed account is locked, as its opening balance and opening date are
+// (account.LockedWhileClosedError with Field "type"). A ledger move of a
+// closed account rewrote the rows of a frozen account into the other
+// register. A same-ledger change is refused too, so the rule is one rule for
+// every type change. Reopen the account first.
+func TestPlanAccountTypeChange_RefusesClosedAccount(t *testing.T) {
+	t.Parallel()
+	for _, to := range []account.Type{account.TypeHSA, account.TypeInvestment} {
+		t.Run(string(to), func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.seedCashOnlyHSA()
+			hsa, err := h.accountRepo.GetByID(h.hsa.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.closeAccount(hsa)
+
+			_, err = h.svc.PlanAccountTypeChange(h.hsa.ID, to)
+			locked, ok := errors.AsType[*account.LockedWhileClosedError](err)
+			if !ok || locked.Field != "type" {
+				t.Fatalf("plan error = %v (%T), want LockedWhileClosedError for the type", err, err)
+			}
+
+			edited := *hsa
+			edited.Type = to
+			err = account.NewService(h.accountRepo, h.db).Update(&edited)
+			if locked, ok := errors.AsType[*account.LockedWhileClosedError](err); !ok || locked.Field != "type" {
+				t.Fatalf("Update error = %v (%T), want LockedWhileClosedError for the type", err, err)
+			}
+			if h.accountType(h.hsa.ID) != account.TypeHSAInvestment || h.invCount(h.hsa.ID) != 7 {
+				t.Error("a refused type change wrote the type or moved rows")
+			}
+		})
+	}
+
+	// A plan to the type that the account has is no type change, so the
+	// lock does not refuse it.
+	t.Run("same type", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		hsa, err := h.accountRepo.GetByID(h.hsa.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.closeAccount(hsa)
+		plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSAInvestment)
+		if err != nil {
+			t.Fatalf("plan to the same type: %v", err)
+		}
+		if plan.CrossesLedger() || plan.MovesRows() {
+			t.Errorf("plan to the same type = %+v, want an empty plan", plan)
+		}
+	})
 }
 
 // TestChangeAccountType_KeepsNetWorthWithOpeningBalance pins that a
