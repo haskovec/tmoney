@@ -111,7 +111,7 @@ Custom types with database serialization (`sql.Scanner`/`driver.Valuer`):
 | Type | Purpose | Precision |
 |------|---------|-----------|
 | `ID` | UUID v7 identifiers | — |
-| `Money` | Financial amounts via `alpacadecimal` | 4 decimal places |
+| `Money` | Financial amounts via `alpacadecimal` | 4 decimal places; 8 for an amount per share (`PerSharePlaces`) |
 | `Quantity` | Share counts for investments | 8 decimal places |
 | `Date` | Calendar dates without time | Day |
 | `Timestamp` | Points in time (UTC) | RFC3339 |

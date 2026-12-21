@@ -12,7 +12,8 @@ import (
 //
 // A share transfer from an account that does not track lots stores the basis
 // of its shares on both legs when it is written: the average cost at its place
-// in the ledger, at 4 places, × the shares. The account that receives the
+// in the ledger, at types.PerSharePlaces, × the shares, at 4 places. The
+// account that receives the
 // shares holds that basis from then on. A later change to the sending account
 // can move the average at the transfer: a back-dated buy, an edit or a delete
 // of a row before it, or a sell that empties the position before a later buy.
@@ -67,10 +68,13 @@ func (e *SentBasisMoveError) Error() string {
 }
 
 // sentLeg is the sending leg of a share transfer and the average cost per
-// share, at 4 places, at which a replay of its account takes the shares out.
+// share, at types.PerSharePlaces, at which a replay of its account takes the
+// shares out. legacy is that average at the 4 places that a leg written
+// before migration 046 was given.
 type sentLeg struct {
-	txn *Transaction
-	cps types.Money
+	txn    *Transaction
+	cps    types.Money
+	legacy types.Money
 }
 
 // basis is the cost basis the leg carries at cps.
@@ -78,10 +82,20 @@ func (l sentLeg) basis() types.Money {
 	return transferBasis(l.cps, l.txn.Shares.Quantity)
 }
 
-// transferBasis is cps × shares at 4 places, which is what TransferShares
-// stores on the legs: the store rounds half away from zero, as Round does.
+// carriesReplay reports whether the leg's stored basis is the one that the
+// replay's average gives it. A leg written before migration 046 got the
+// average at 4 places, so its basis can be the one that the 4-place average
+// gives.
+func (l sentLeg) carriesReplay() bool {
+	stored := l.txn.TotalAmount.Neg()
+	return stored.Equal(l.basis()) || stored.Equal(transferBasis(l.legacy, l.txn.Shares.Quantity))
+}
+
+// transferBasis is cps × shares at 4 places (amountPlaces), which is what
+// TransferShares stores on the legs: the store rounds half away from zero, as
+// Round does.
 func transferBasis(cps types.Money, shares types.Quantity) types.Money {
-	return types.NewMoneyFromDecimal(cps.Mul(shares.Decimal()).Decimal().Round(4))
+	return types.NewMoneyFromDecimal(cps.Mul(shares.Decimal()).Decimal().Round(amountPlaces))
 }
 
 // replayedSentLegs replays the account's ledger for the security and returns
@@ -109,7 +123,11 @@ func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, e
 	sortLedger(txns)
 	var legs []sentLeg
 	if _, err := s.replayPositionWatching(accountID, securityID, txns, events, func(t *Transaction, avg types.Money) {
-		legs = append(legs, sentLeg{txn: t, cps: types.NewMoneyFromDecimal(avg.Decimal().Round(4))})
+		legs = append(legs, sentLeg{
+			txn:    t,
+			cps:    types.NewMoneyFromDecimal(avg.Decimal().Round(types.PerSharePlaces)),
+			legacy: types.NewMoneyFromDecimal(avg.Decimal().Round(legacyPerSharePlaces)),
+		})
 	}); err != nil {
 		return legs, err
 	}
@@ -201,7 +219,7 @@ func (r *sentBasisRun) note(key [2]types.ID) error {
 			continue
 		}
 		r.seen[l.txn.ID] = true
-		if l.txn.TotalAmount.Neg().Equal(l.basis()) {
+		if l.carriesReplay() {
 			r.carried[l.txn.ID] = l.cps
 		}
 	}

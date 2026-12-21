@@ -26,7 +26,7 @@ func (s *priceViewState) buildListTable() {
 		rows[i] = []string{
 			lp.Ticker,
 			lp.Name,
-			formatDashboardMoneyIn(lp.Price, lp.Currency),
+			formatPerShareIn(lp.Price, lp.Currency),
 			lp.Date.Time().Format("2006-01-02"),
 		}
 	}
@@ -83,7 +83,7 @@ func formatPriceRow(p *price.Price, sec *security.Security) []string {
 	}
 	return []string{
 		p.Date.Time().Format("2006-01-02"),
-		formatDashboardMoneyIn(p.Price, currency),
+		formatPerShareIn(p.Price, currency),
 		p.Source.DisplayName(),
 	}
 }

@@ -222,7 +222,7 @@ func formatCorporateActionDetails(ca *investment.CorporateAction, secMap map[typ
 		targetTicker := resolveSecurityTicker(ca.TargetSecurityID, secMap)
 		if params.HasCashConsideration() {
 			return fmt.Sprintf("→ %s, ratio %s, cash $%s/sh", targetTicker,
-				params.ExchangeRatio.Decimal().StringFixed(2), params.CashPerShare.Decimal().StringFixed(2))
+				params.ExchangeRatio.Decimal().StringFixed(2), types.NewMoneyFromDecimal(params.CashPerShare.Decimal()).PerShareString())
 		}
 		return fmt.Sprintf("→ %s, ratio %s", targetTicker, params.ExchangeRatio.Decimal().StringFixed(2))
 

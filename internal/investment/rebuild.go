@@ -506,7 +506,7 @@ func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Po
 		return err
 	}
 	if stored.Shares.Decimal().Equal(pos.Shares.Decimal().Round(sharePlaces)) &&
-		stored.AverageCostPerShare.Decimal().Equal(pos.AverageCostPerShare.Decimal().Round(costPerSharePlaces)) {
+		stored.AverageCostPerShare.Decimal().Equal(pos.AverageCostPerShare.Decimal().Round(types.PerSharePlaces)) {
 		return nil
 	}
 	return s.positionRepo.CreateOrUpdate(pos)

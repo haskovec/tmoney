@@ -123,7 +123,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Date:     %s\n", date.String())
 	fmt.Fprintf(w, "  Exchange Ratio: %s\n", opts.exchangeRatio)
 	if params.HasCashConsideration() {
-		fmt.Fprintf(w, "  Cash/Share: $%s\n", cashPerShare.Decimal().StringFixed(2))
+		fmt.Fprintf(w, "  Cash/Share: $%s\n", types.NewMoneyFromDecimal(cashPerShare.Decimal()).PerShareString())
 	}
 	fmt.Fprintf(w, "  Action ID: %s\n", action.ID.String())
 

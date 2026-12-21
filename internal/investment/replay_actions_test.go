@@ -537,10 +537,10 @@ func TestSplit_PositionThatDisagreesWithASpinOff(t *testing.T) {
 	if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}); err != nil {
 		t.Fatal(err)
 	}
-	legacyRowBeforeSpinOff(t, e, 2, false) // 15 @ 83.3333
+	legacyRowBeforeSpinOff(t, e, 2, false) // 15 @ 83.33333333
 	runSplit(t, e.env, e.parent, day(time.May, 1), 2, 1)
-	// The stored cost, 15 × 83.3333, over 30 shares.
-	assertPosition(t, e, "after the split", 2, e.parent, "30", "41.6666")
+	// The stored cost, 15 × 83.33333333, over 30 shares.
+	assertPosition(t, e, "after the split", 2, e.parent, "30", "41.6667")
 
 	replaySell(t, e, 2, e.parent, day(time.June, 1), "30", "50")
 	before := investmentTables(t, e.env)
@@ -627,21 +627,33 @@ func TestReverseSpinOff_ReplaysTheParent(t *testing.T) {
 }
 
 // The replay gives a spin-off the parent cost that the spin-off gave: the
-// stored average, at 4 places, times the parent's part, at 4 places
-// (planSpinOff). Average Two holds 1 share at $10.0001 and 1 at $10: the
-// average is $10.00005, stored as $10.0001, and a spin-off that keeps 50%
-// gives $5.0001. Half of the unrounded average would be $5.0000.
+// stored average, at types.PerSharePlaces, times the parent's part, at those
+// places (planSpinOff). Average Two holds 10,000 shares at $10.00000001 and
+// 10,000 at $10: the average is $10.000000005, stored as $10.00000001, and a
+// spin-off that keeps 50% gives $5.00000001. Half of the unrounded average
+// would be $5.00000000.
 func TestSpinOffReplay_RoundsTheParentAsTheSpinOff(t *testing.T) {
 	t.Parallel()
 	e := newMergerEnv(t)
-	replayBuy(t, e, 3, e.parent, day(time.January, 15), "1", "10.0001")
-	replayBuy(t, e, 3, e.parent, day(time.January, 16), "1", "10")
+	replayBuy(t, e, 3, e.parent, day(time.January, 15), "10000", "10.00000001")
+	replayBuy(t, e, 3, e.parent, day(time.January, 16), "10000", "10")
 	if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 50}); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
-	assertPosition(t, e, "after the spin-off", 3, e.parent, "2", "5.0001")
+	// assertPosition compares at 4 places; this rounding is in the 8th.
+	exact := func(what string) {
+		t.Helper()
+		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[3].ID, e.parent)
+		if err != nil {
+			t.Fatalf("%s: GetByAccountAndSecurity() error = %v", what, err)
+		}
+		if !pos.Shares.Equal(bq("20000")) || !pos.AverageCostPerShare.Equal(bm("5.00000001")) {
+			t.Errorf("%s: position = %s @ %s, want 20000 @ 5.00000001", what, pos.Shares, pos.AverageCostPerShare)
+		}
+	}
+	exact("after the spin-off")
 	if _, err := e.env.invSvc.RebuildPositions(e.accounts[3].ID); err != nil {
 		t.Fatal(err)
 	}
-	assertPosition(t, e, "after the heal", 3, e.parent, "2", "5.0001")
+	exact("after the heal")
 }

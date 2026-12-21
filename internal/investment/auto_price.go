@@ -22,15 +22,15 @@ import (
 // It runs inside the trade's transaction. DuckDB discards the whole
 // transaction when one statement fails, so this step cannot be best-effort: it
 // returns every error. The price gets the splits dated on or after the trade
-// that already ran (priceAcrossSplits). One that rounds to $0 at the 4 places
-// that security_prices keeps is skipped, because CHECK (price > 0) refuses it,
+// that already ran (priceAcrossSplits). One that rounds to $0 at the places
+// that security_prices keeps (types.PerSharePlaces) is skipped, because CHECK (price > 0) refuses it,
 // and a trade at a fraction of a cent per share is still a valid trade.
 func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePerShare types.Money) error {
 	stored, err := priceAcrossSplits(s.corporateActionRepo, securityID, date, pricePerShare)
 	if err != nil {
 		return err
 	}
-	if !storablePrice(stored) {
+	if !stored.IsPositivePerShare() {
 		return nil
 	}
 
@@ -70,7 +70,8 @@ func (s *Service) cleanupAutoPriceOf(txn *Transaction) error {
 //     orphan and is removed. (This prevents the classic "fixed a buy's year
 //     from 0018 to 2018 but the 0018 price row stayed behind" bug, which
 //     stretched the price chart across ~2000 years.) A transaction whose
-//     price rounds to $0 at 4 places does not count: it cannot seed a price.
+//     price rounds to $0 at types.PerSharePlaces does not count: it cannot
+//     seed a price.
 //   - If one or more remain — e.g. two same-day lots and only one was edited or
 //     deleted — the row is kept and re-pointed to a surviving transaction's
 //     price, so the stored daily price always reflects a transaction that
@@ -115,7 +116,7 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 		if !t.Date.Equal(date) || !t.Type.CreatesAutoPrice() || !t.PricePerShare.Valid {
 			continue
 		}
-		if stored := scaleCost(t.PricePerShare.Money, over); storablePrice(stored) {
+		if stored := scaleCost(t.PricePerShare.Money, over); stored.IsPositivePerShare() {
 			survivors = append(survivors, stored)
 		}
 	}

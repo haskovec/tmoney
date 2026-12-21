@@ -124,7 +124,7 @@ func printCleanupPlan(w io.Writer, candidates []cleanupCandidate, refetch bool) 
 	for _, c := range candidates {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
 			cmdutil.SecurityRef(c.sec.Ticker, c.sec.Name),
-			c.item.Price.Date.String(), cmdutil.FormatMoney(c.item.Price.Price, c.sec.Currency),
+			c.item.Price.Date.String(), cmdutil.FormatPerShare(c.item.Price.Price, c.sec.Currency),
 			plannedAction(c, refetch))
 	}
 	_ = tw.Flush()
@@ -148,7 +148,7 @@ func plannedAction(c cleanupCandidate, refetch bool) string {
 		return "refetch provider close"
 	}
 	if c.item.Fallback != nil {
-		return fmt.Sprintf("delete (falls back to %s @ %s)", cmdutil.FormatMoney(c.item.Fallback.Price, c.sec.Currency), c.item.Fallback.Date.String())
+		return fmt.Sprintf("delete (falls back to %s @ %s)", cmdutil.FormatPerShare(c.item.Fallback.Price, c.sec.Currency), c.item.Fallback.Date.String())
 	}
 	return "delete (no prior price — leaves a gap)"
 }
@@ -175,7 +175,7 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 	for _, c := range candidates {
 		ref := cmdutil.SecurityRef(c.sec.Ticker, c.sec.Name)
 		date := c.item.Price.Date
-		old := cmdutil.FormatMoney(c.item.Price.Price, c.sec.Currency)
+		old := cmdutil.FormatPerShare(c.item.Price.Price, c.sec.Currency)
 
 		if opts.refetch {
 			action, detail, err := refetchOne(svc, provider, c)
@@ -197,7 +197,7 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 		}
 		detail := "no prior price (gap)"
 		if c.item.Fallback != nil {
-			detail = fmt.Sprintf("falls back to %s @ %s", cmdutil.FormatMoney(c.item.Fallback.Price, c.sec.Currency), c.item.Fallback.Date.String())
+			detail = fmt.Sprintf("falls back to %s @ %s", cmdutil.FormatPerShare(c.item.Fallback.Price, c.sec.Currency), c.item.Fallback.Date.String())
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", ref, date.String(), old, "deleted", detail)
 		deleted++
@@ -231,5 +231,5 @@ func refetchOne(svc *app.Services, provider pricedom.Provider, c cleanupCandidat
 	if upErr := svc.Price.UpdatePrice(updated); upErr != nil {
 		return "", "", fmt.Errorf("update %s @ %s: %w", c.sec.Ticker, c.item.Price.Date.String(), upErr)
 	}
-	return "refetched", cmdutil.FormatMoney(quote.Price, c.sec.Currency), nil
+	return "refetched", cmdutil.FormatPerShare(quote.Price, c.sec.Currency), nil
 }

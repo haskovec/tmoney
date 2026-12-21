@@ -124,7 +124,7 @@ func runPriceAdd(opts *priceAddOptions, w io.Writer) error {
 		return fmt.Errorf("failed to add price: %w", err)
 	}
 
-	fmt.Fprintf(w, "Price added for %s on %s: %s (source %s)\n", cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String(), cmdutil.FormatMoney(priceAmount, sec.Currency), source)
+	fmt.Fprintf(w, "Price added for %s on %s: %s (source %s)\n", cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String(), cmdutil.FormatPerShare(priceAmount, sec.Currency), source)
 
 	cmdutil.AutoBackupAfterModification(database)
 	return nil

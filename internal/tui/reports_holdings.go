@@ -303,7 +303,7 @@ func holdingsCells(cols []holdingsColumn, sec report.HoldingsSection, row report
 			case row.Estimated:
 				cells[i] = "N/A"
 			default:
-				cells[i] = money(row.Price)
+				cells[i] = formatPerShareIn(row.Price, sec.Currency)
 			}
 		case holdingsColValue:
 			cells[i] = money(row.Value)

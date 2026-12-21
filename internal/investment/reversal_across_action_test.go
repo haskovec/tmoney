@@ -449,9 +449,9 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 	refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), before)
 	refused(t, env, "delete of a share transfer before the spin-off", env.invSvc.DeleteTransaction(transfer.SourceTransaction.ID), before)
 
-	// 15 @ 106.6667 before the spin-off, which keeps 80% of the cost: 10 @
-	// 85.3334 after the sale and the transfer, and 20 @ 42.6667 after the
-	// split.
+	// 15 @ 106.66666667 before the spin-off, which keeps 80% of the cost: 10
+	// @ 85.33333334 after the sale and the transfer, and 20 @ 42.66666667
+	// after the split.
 	wantPos := func(what, shares, avg string) {
 		t.Helper()
 		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, parent)
@@ -474,7 +474,7 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 		if err := env.invSvc.DeleteTransaction(step.row.ID); err != nil {
 			t.Fatalf("%s: error = %v", step.what, err)
 		}
-		wantPos(step.what, step.shares, "42.6667")
+		wantPos(step.what, step.shares, "42.66666667")
 	}
 }
 
@@ -562,7 +562,7 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		if err := env.invSvc.DeleteTransaction(early.ID); err != nil {
 			t.Fatalf("DeleteTransaction(before the spin-off) error = %v", err)
 		}
-		wantPos(t, env, acct, child, "15", "33.3333")
+		wantPos(t, env, acct, child, "15", "33.33333333")
 	})
 
 	// A merger or a spin-off changes only the accounts that held its

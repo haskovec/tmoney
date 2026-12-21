@@ -1388,8 +1388,8 @@ as `investment edit` with no `--lot` does. A new sell or share transfer in
 the TUI takes its shares first in, first out from the lots that are open on
 its date, as in the CLI. An edit dialog keeps the row's security when the security is
 hidden, and shows "(hidden)" after its name. Each money field of an edit
-dialog shows all 4 decimal places that tmoney keeps, so a Save that changes
-no field changes no amount.
+dialog shows all the decimal places that tmoney keeps (4 for an amount, 8
+for a price per share), so a Save that changes no field changes no amount.
 
 ```bash
 # Record a cash dividend (cash credited to the account, share count unchanged)
@@ -1521,8 +1521,9 @@ same shares back and forth and the basis does not settle. A transfer whose basis
 source's average before the change (one made while the source tracked
 lots, for example) keeps its basis. A source that does not track lots
 keeps no per-lot purchase dates, so a lot-tracked destination receives one lot at
-that average cost, dated the transfer — the same lot `enable-lots` builds
-from that inbound row. A transfer dated before a recorded split gives that
+that average cost, dated the transfer — the lot `enable-lots` builds from
+that inbound row (`enable-lots` sees only the row's total, so its cost per
+share can differ after the 4th decimal place). A transfer dated before a recorded split gives that
 lot the split, as the source's average gets it. A transfer whose cost basis is $0 (at 4 decimal
 places) is refused: the ledger records a share transfer's direction by the
 sign of its basis.

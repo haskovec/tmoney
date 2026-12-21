@@ -298,7 +298,7 @@ func (a *App) renderMergerConfirmation() string {
 	sections = append(sections, fmt.Sprintf("  Date:    %s", data.date))
 	sections = append(sections, fmt.Sprintf("  Ratio:   %s", data.exchangeRatio.Decimal().StringFixed(4)))
 	if data.cashPerShare.Decimal().Sign() > 0 {
-		sections = append(sections, fmt.Sprintf("  Cash:    $%s/share", data.cashPerShare.Decimal().StringFixed(2)))
+		sections = append(sections, fmt.Sprintf("  Cash:    $%s/share", types.NewMoneyFromDecimal(data.cashPerShare.Decimal()).PerShareString()))
 	}
 
 	// Separator
@@ -319,13 +319,13 @@ func (a *App) renderMergerConfirmation() string {
 					sections = append(sections, fmt.Sprintf("    Lot %s: %s shares @ $%s",
 						lot.PurchaseDate.Time().Format("2006-01-02"),
 						lot.Shares.String(),
-						lot.CostPerShare.String(),
+						lot.CostPerShare.PerShareString(),
 					))
 				}
 			} else if !acct.trackLots && acct.position != nil {
 				sections = append(sections, fmt.Sprintf("    Position: %s shares @ $%s avg",
 					acct.position.Shares.String(),
-					acct.position.AverageCostPerShare.String(),
+					acct.position.AverageCostPerShare.PerShareString(),
 				))
 			}
 		}

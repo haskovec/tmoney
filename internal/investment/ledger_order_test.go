@@ -144,8 +144,8 @@ func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
 		if _, err := f.env.editSvc.UpdateReinvestDividend(reinvested.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("2"), nil, &price, ""); err != nil {
 			t.Fatalf("UpdateReinvestDividend() error = %v (the moved reinvest replayed after the same-day fee liquidation)", err)
 		}
-		// 10 @ 10 and 2 @ 20 is 12 @ 11.6667; the fee liquidation takes 11.
-		f.wantPosition(t, "1", "11.6667")
+		// 10 @ 10 and 2 @ 20 is 12 @ 11.66666667; the fee liquidation takes 11.
+		f.wantPosition(t, "1", "11.66666667")
 	})
 
 	t.Run("a buy moved to the date of the share transfer that needs it", func(t *testing.T) {

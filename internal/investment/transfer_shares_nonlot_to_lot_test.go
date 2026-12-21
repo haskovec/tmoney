@@ -269,12 +269,20 @@ func TestService_TransferShares_NonLotToLot_Conserves(t *testing.T) {
 			if len(plan.Lots) != len(lots) {
 				t.Fatalf("backfill plans %d lots, transfer wrote %d", len(plan.Lots), len(lots))
 			}
+			leg, err := f.env.invRepo.GetByID(result.DestinationTransaction.ID)
+			if err != nil {
+				t.Fatalf("GetByID(leg) error = %v", err)
+			}
 			for j, want := range plan.Lots {
 				got := lots[j]
-				// The plan is not yet written; investment_lots keeps cost at
-				// DECIMAL(19, 4), so compare at that scale.
-				wantCost := want.CostPerShare.Decimal().Round(4)
-				if got.Shares.Cmp(want.Shares) != 0 || !got.CostPerShare.Decimal().Equal(wantCost) ||
+				// The backfill sees only the leg's total, at 4 places, so it
+				// gives the lot the cost total / shares. The transfer gives
+				// the lot the source's average at 8 places, which the total
+				// cannot give back. Both costs give the leg's total (MED-20).
+				gives := func(cost types.Money) bool {
+					return transferBasis(cost, got.Shares).Equal(leg.TotalAmount)
+				}
+				if got.Shares.Cmp(want.Shares) != 0 || !gives(got.CostPerShare) || !gives(want.CostPerShare) ||
 					!got.PurchaseDate.Time().Equal(want.PurchaseDate.Time()) || got.SourceTransactionID != want.SourceTransactionID {
 					t.Errorf("written lot {%s @ %s on %s from %s} differs from backfill lot {%s @ %s on %s from %s}",
 						got.Shares, got.CostPerShare, got.PurchaseDate, got.SourceTransactionID,
@@ -405,8 +413,8 @@ func assertPositionMatchesReplay(t *testing.T, env *testServiceEnv, accountID, s
 	if want.Shares.IsZero() {
 		want.AverageCostPerShare = types.ZeroMoney
 	}
-	// positions keep average cost at DECIMAL(19, 4).
-	wantCost := want.AverageCostPerShare.Decimal().Round(4)
+	// positions keep average cost at types.PerSharePlaces.
+	wantCost := want.AverageCostPerShare.Decimal().Round(types.PerSharePlaces)
 	if got.Shares.Cmp(want.Shares) != 0 || !got.AverageCostPerShare.Decimal().Equal(wantCost) {
 		t.Errorf("%s position = %s @ %s, replay of its ledger gives %s @ %s",
 			acct.Name, got.Shares, got.AverageCostPerShare, want.Shares, wantCost)
@@ -463,13 +471,13 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 		if len(lots) != 1 || lots[0].CostPerShare.String() != "75" {
 			t.Fatalf("destination lots = %+v, want one lot at 75", lots)
 		}
-		// 25 @ 75 then 10 @ 100: 35 @ 82.1429.
+		// 25 @ 75 then 10 @ 100: 35 @ 82.14285714.
 		pos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 		}
-		if pos.Shares.String() != "35" || pos.AverageCostPerShare.String() != "82.1429" {
-			t.Errorf("source position = %s @ %s, want 35 @ 82.1429", pos.Shares, pos.AverageCostPerShare)
+		if pos.Shares.String() != "35" || pos.AverageCostPerShare.String() != "82.14285714" {
+			t.Errorf("source position = %s @ %s, want 35 @ 82.14285714", pos.Shares, pos.AverageCostPerShare)
 		}
 		assertPositionMatchesReplay(t, env, src.ID, sec.ID)
 	})

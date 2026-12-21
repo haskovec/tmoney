@@ -159,7 +159,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 	fmt.Fprintf(w, "  Date:     %s\n", date.String())
 	fmt.Fprintf(w, "  Shares:   %s\n", shares.String())
 	if txn.PricePerShare.Valid {
-		fmt.Fprintf(w, "  Price:    %s\n", cmdutil.FormatMoney(txn.PricePerShare.Money, acct.Currency))
+		fmt.Fprintf(w, "  Price:    %s\n", cmdutil.FormatPerShare(txn.PricePerShare.Money, acct.Currency))
 	}
 	if txn.Commission.Valid {
 		fmt.Fprintf(w, "  Commission: %s\n", cmdutil.FormatMoney(txn.Commission.Money, acct.Currency))

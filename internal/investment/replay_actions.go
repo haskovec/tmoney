@@ -94,14 +94,16 @@ func replayEventsFor(actions []*CorporateAction, securityID types.ID) ([]replayE
 
 // applySpinOffToPosition gives a position the spin-off of its security: it
 // keeps parentAllocPct of its cost per share. The spin-off takes the stored
-// average, which keeps 4 places, times parentAllocPct, to 4 places
-// (planSpinOff), so the replay rounds the same way.
+// average, which keeps types.PerSharePlaces, times parentAllocPct, to the same
+// places (planSpinOff), so the replay rounds the same way. A spin-off that ran
+// before migration 046 rounded to 4 places; its replay now gives the parent
+// an average that differs from that by less than half a unit in the 4th place.
 func applySpinOffToPosition(pos *Position, parentAllocPct alpacadecimal.Decimal) {
 	if !pos.Shares.IsPositive() {
 		return
 	}
-	avg := pos.AverageCostPerShare.Decimal().Round(costPerSharePlaces)
-	pos.AverageCostPerShare = types.NewMoneyFromDecimal(avg.Mul(parentAllocPct).Round(costPerSharePlaces))
+	avg := pos.AverageCostPerShare.Decimal().Round(types.PerSharePlaces)
+	pos.AverageCostPerShare = types.NewMoneyFromDecimal(avg.Mul(parentAllocPct).Round(types.PerSharePlaces))
 }
 
 // applyDueEvents applies every event dated before the next row's date, and

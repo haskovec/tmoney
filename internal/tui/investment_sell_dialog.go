@@ -49,7 +49,7 @@ func buildLotLabel(lot *investment.Lot, currency string) string {
 	return fmt.Sprintf("Lot: %s - %s shares @ %s",
 		lot.PurchaseDate.Time().Format("01/02/2006"),
 		lot.Shares.String(),
-		formatDashboardMoneyIn(lot.CostPerShare, currency),
+		formatPerShareIn(lot.CostPerShare, currency),
 	)
 }
 
@@ -110,7 +110,7 @@ func buildSellDialog(securityOptions []string, editTxn *investment.Transaction, 
 	// Price Per Share
 	priceVal := ""
 	if editTxn != nil && editTxn.PricePerShare.Valid {
-		priceVal = moneyFieldValue(editTxn.PricePerShare.Money)
+		priceVal = perShareFieldValue(editTxn.PricePerShare.Money)
 	}
 	d.AddNumericField("Price/Share", priceVal, "185.00", 12)
 

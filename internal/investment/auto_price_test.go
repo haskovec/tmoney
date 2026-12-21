@@ -9,9 +9,9 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// tinyPrice is above $0 but rounds to $0 at the 4 places that tmoney keeps
-// for a per-share amount.
-var tinyPrice = types.MustNewMoney("0.00001")
+// tinyPrice is above $0 but rounds to $0 at the places that tmoney keeps for
+// a per-share amount (types.PerSharePlaces).
+var tinyPrice = types.MustNewMoney("0.000000001")
 
 // assertNoPrice fails unless security_prices has no row for (sec, date).
 func assertNoPrice(t *testing.T, env *testServiceEnv, securityID types.ID, date types.Date) {
@@ -23,9 +23,10 @@ func assertNoPrice(t *testing.T, env *testServiceEnv, securityID types.ID, date 
 }
 
 // TestTrade_PriceBelowStoredPrecision pins the trade half of CRIT-16.
-// security_prices keeps 4 places and has CHECK (price > 0), so the auto price
-// for a trade at $0.00001 per share failed. That aborted the trade's
-// transaction, and the trade returned with no error but was not saved.
+// security_prices keeps types.PerSharePlaces and has CHECK (price > 0), so
+// the auto price for a trade at $0.000000001 per share failed. That aborted
+// the trade's transaction, and the trade returned with no error but was not
+// saved.
 func TestTrade_PriceBelowStoredPrecision(t *testing.T) {
 	t.Parallel()
 	for _, trackLots := range []bool{false, true} {

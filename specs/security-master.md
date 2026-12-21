@@ -155,7 +155,7 @@ Only `buy` and `sell` auto-create prices — they are real executions at the mar
 
 Auto-created prices use `source = 'transaction'`. If a price already exists for that security+date from a manual or import source, the transaction-derived price does **not** overwrite it (manual/import data is considered more authoritative).
 
-Stored prices are in the share units of today: a split divides every price dated on or before it when it runs. So a trade, or a spin-off's price, written after a split but dated on or before it is divided by that split when it is written (`priceAcrossSplits`), in the order the splits ran and rounded to 4 places after each one. An edit or a delete of a trade writes the price of the date by the same rule. Migration 044 corrects the prices stored before this rule.
+Stored prices are in the share units of today: a split divides every price dated on or before it when it runs. So a trade, or a spin-off's price, written after a split but dated on or before it is divided by that split when it is written (`priceAcrossSplits`), in the order the splits ran and rounded to 8 places (`types.PerSharePlaces`) after each one. An edit or a delete of a trade writes the price of the date by the same rule. Migration 044 corrects the prices stored before this rule.
 
 ### Price Operations
 
@@ -542,7 +542,7 @@ Adjusts share count and cost basis across all lots (or positions) for a security
 **Effect:**
 - For each lot (or position) held on or before the split date: `shares = shares × ratio`, `cost_per_share = cost_per_share / ratio`
 - `original_shares` on lots is scaled by the same ratio (`original_shares = original_shares × ratio`), in lock-step with `shares`. This keeps the `remaining = original_shares − consumed` invariant intact across a split and prevents the buy/reinvest edit guard (`shares != original_shares` ⇒ "already sold against") from mis-firing on a freshly split lot. Reversing the split (deleting the action) applies the inverse ratio and restores `original_shares` exactly.
-- A price adjustment is applied: all prices on or before the split date are divided by the ratio. A price that rounds to $0 at 4 places is deleted
+- A price adjustment is applied: all prices on or before the split date are divided by the ratio. A price that rounds to $0 at 8 places (`types.PerSharePlaces`) is deleted
 - A record of the split is stored for audit purposes
 
 #### Per-lot split repair
@@ -882,7 +882,7 @@ CREATE TABLE security_prices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     security_id UUID NOT NULL REFERENCES securities(id),
     date DATE NOT NULL,
-    price DECIMAL(19, 4) NOT NULL CHECK (price > 0),
+    price DECIMAL(19, 8) NOT NULL CHECK (price > 0),
     source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN (
         'manual', 'transaction', 'import', 'api'
     )),
@@ -906,7 +906,7 @@ CREATE TABLE investment_lots (
     security_id UUID NOT NULL REFERENCES securities(id),
     shares DECIMAL(19, 8) NOT NULL,
     original_shares DECIMAL(19, 8) NOT NULL,
-    cost_per_share DECIMAL(19, 4) NOT NULL,
+    cost_per_share DECIMAL(19, 8) NOT NULL,
     purchase_date DATE NOT NULL,
     source_transaction_id UUID NOT NULL,
     closed BOOLEAN NOT NULL DEFAULT FALSE,
@@ -933,7 +933,7 @@ CREATE TABLE investment_positions (
     account_id UUID NOT NULL REFERENCES accounts(id),
     security_id UUID NOT NULL REFERENCES securities(id),
     shares DECIMAL(19, 8) NOT NULL DEFAULT 0,
-    average_cost_per_share DECIMAL(19, 4) NOT NULL DEFAULT 0,
+    average_cost_per_share DECIMAL(19, 8) NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (account_id, security_id)
@@ -957,7 +957,7 @@ CREATE TABLE investment_transactions (
     )),
     security_id UUID REFERENCES securities(id),
     shares DECIMAL(19, 8),
-    price_per_share DECIMAL(19, 4),
+    price_per_share DECIMAL(19, 8),
     total_amount DECIMAL(19, 4) NOT NULL,
     commission DECIMAL(19, 4) DEFAULT 0,
     memo TEXT,
@@ -987,7 +987,9 @@ CREATE TABLE investment_transaction_lots (
     transaction_id UUID NOT NULL,
     lot_id UUID NOT NULL,
     shares DECIMAL(19, 8) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    lot_shares DECIMAL(19, 8),      -- migration 041
+    cost_per_share DECIMAL(19, 8)   -- migration 041; 8 places since 046
 );
 
 CREATE INDEX idx_tx_lots_transaction ON investment_transaction_lots(transaction_id);

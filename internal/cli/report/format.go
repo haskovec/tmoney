@@ -232,7 +232,7 @@ func printHoldingsSection(w io.Writer, sec reportdom.HoldingsSection) {
 			shares, price, gain = row.Shares.String(), "N/A", "N/A"
 		default:
 			shares = row.Shares.String()
-			price = cmdutil.FormatMoney(row.Price, sec.Currency)
+			price = cmdutil.FormatPerShare(row.Price, sec.Currency)
 			gain = cmdutil.FormatMoney(row.Gain, sec.Currency)
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%.1f%%\t%s\t%s\t%s\n",

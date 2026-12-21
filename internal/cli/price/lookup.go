@@ -79,6 +79,6 @@ func runPriceLookup(opts *priceLookupOptions, w io.Writer) error {
 	}
 
 	fmt.Fprintf(w, "%s closed at %s on %s (%s, provider %s)\n",
-		opts.ticker, cmdutil.FormatMoney(quote.Price, quote.Currency), quote.Date.String(), quote.Currency, providerName)
+		opts.ticker, cmdutil.FormatPerShare(quote.Price, quote.Currency), quote.Date.String(), quote.Currency, providerName)
 	return nil
 }

@@ -84,7 +84,7 @@ func runPriceDelete(opts *priceDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Price deleted for %s on %s: %s (source %s)\n",
 		cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String(),
-		cmdutil.FormatMoney(p.Price, sec.Currency), p.Source)
+		cmdutil.FormatPerShare(p.Price, sec.Currency), p.Source)
 
 	cmdutil.AutoBackupAfterModification(database)
 	return nil

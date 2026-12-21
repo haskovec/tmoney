@@ -281,6 +281,15 @@ All monetary values use `DECIMAL(19, 4)`:
 
 Investment quantities use `DECIMAL(19, 8)` for fractional shares.
 
+An amount per share uses `DECIMAL(19, 8)`, the scale of the shares, since
+migration 046 (MED-20): `investment_transactions.price_per_share`,
+`investment_lots.cost_per_share`, `investment_transaction_lots.cost_per_share`,
+`investment_positions.average_cost_per_share` and `security_prices.price`. At 4
+places a price below one cent lost its digits: a buy of 1,000,000 shares for
+$150 ($0.00015 a share) kept $0.0002 a share, a basis of $200. A value stored
+before migration 046 keeps the 4 places that it had. In Go the scale is
+`types.PerSharePlaces`.
+
 ## UUID Generation
 
 DuckDB supports UUID generation via `gen_random_uuid()`.

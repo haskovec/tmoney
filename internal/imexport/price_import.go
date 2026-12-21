@@ -133,6 +133,9 @@ func parsePriceCSVRow(cm columnMap, row []string, lineNum int) (*PriceRecord, *P
 	if amount.IsZero() || !amount.IsPositive() {
 		return nil, &ParseError{Line: lineNum, Message: fmt.Sprintf("price must be positive, got %q", priceStr)}
 	}
+	if !amount.IsPositivePerShare() {
+		return nil, &ParseError{Line: lineNum, Message: fmt.Sprintf("price %s, got %q", types.PerShareRoundsToZeroMessage(), priceStr)}
+	}
 
 	return &PriceRecord{
 		Date:       date,

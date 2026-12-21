@@ -136,6 +136,14 @@ func TestFormatPriceRow_Sources(t *testing.T) {
 	}
 }
 
+// A price below one cent shows each of its places, not $0.00 (MED-20).
+func TestFormatPriceRow_SubCentPrice(t *testing.T) {
+	p := price.NewPrice(types.NewID(), types.NewDate(2025, time.March, 15), types.MustNewMoney("0.00015"), price.SourceManual)
+	if got := formatPriceRow(p, nil)[1]; got != "$0.00015" {
+		t.Errorf("price = %q, want $0.00015", got)
+	}
+}
+
 func TestBuildPriceTable(t *testing.T) {
 	secID := types.NewID()
 	d1 := types.NewDate(2025, time.March, 15)

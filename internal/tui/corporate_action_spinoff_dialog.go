@@ -217,9 +217,9 @@ func (a *App) handleSpinOffPriceLookupResult(msg spinOffPriceLookupMsg) (tea.Mod
 	}
 	fields := a.spinOff.dlg.Fields()
 	if len(fields) >= 6 {
-		prefillField(fields[5], moneyFieldValue(msg.price))
+		prefillField(fields[5], perShareFieldValue(msg.price))
 	}
-	a.statusbar.AddNotification(fmt.Sprintf("Fetched %s %s", moneyFieldValue(msg.price), msg.currency), widget.NotificationInfo)
+	a.statusbar.AddNotification(fmt.Sprintf("Fetched %s %s", perShareFieldValue(msg.price), msg.currency), widget.NotificationInfo)
 	return a, nil
 }
 

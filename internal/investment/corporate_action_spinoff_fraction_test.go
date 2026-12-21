@@ -19,7 +19,11 @@ func dec(s string) alpacadecimal.Decimal { return alpacadecimal.RequireFromStrin
 
 var (
 	oneShareUnit = dec("0.00000001")
-	halfCostUnit = dec("0.00005")
+	// halfCostUnit is half a unit in the last place of a cost per share
+	// (types.PerSharePlaces), and halfAmountUnit half a unit in the last
+	// place of a total (4 places).
+	halfCostUnit   = dec("0.000000005")
+	halfAmountUnit = dec("0.00005")
 )
 
 // spinOffChildRows returns the spun-off security's exchange receipts and
@@ -73,8 +77,8 @@ func cashOf(t *testing.T, env *testCAServiceEnv, acct types.ID) types.Money {
 }
 
 // The moved basis is divided over 3.3 shares, not over the 3 whole ones: the
-// 3 shares keep 3 × 60.6061, and the 0.3 sold for cash takes 0.3 × 60.6061
-// into a realized loss of (25 − 60.6061) × 0.3.
+// 3 shares keep 3 × 60.60606061, and the 0.3 sold for cash takes 0.3 ×
+// 60.60606061 into a realized loss of (25 − 60.60606061) × 0.3.
 func TestSpinOff_FractionKeepsItsBasis(t *testing.T) {
 	t.Parallel()
 	env, acct, parent := basisEnv(t)
@@ -92,8 +96,8 @@ func TestSpinOff_FractionKeepsItsBasis(t *testing.T) {
 		t.Fatalf("child lots = %v, %v; want 1", lots, err)
 	}
 	assertLot(t, env, lots[0].ID, "3", "3.3", false)
-	if !lots[0].CostPerShare.Equal(bm("60.6061")) {
-		t.Errorf("child cost per share = %s, want 60.6061 (200 / 3.3)", lots[0].CostPerShare)
+	if !lots[0].CostPerShare.Equal(bm("60.60606061")) {
+		t.Errorf("child cost per share = %s, want 60.60606061 (200 / 3.3)", lots[0].CostPerShare)
 	}
 	assertLotBalances(t, env, lots[0].ID)
 
@@ -110,7 +114,7 @@ func TestSpinOff_FractionKeepsItsBasis(t *testing.T) {
 	if got, want := cashOf(t, env, acct), cashBefore.Add(bm("7.5")); !got.Equal(want) {
 		t.Errorf("cash = %s, want %s (0.3 × 25 cash-in-lieu)", got, want)
 	}
-	assertRealizedGain(t, env, acct, child, "-10.68183")
+	assertRealizedGain(t, env, acct, child, "-10.681818183")
 }
 
 // An account that gets less than one share of the new security sells all of
@@ -364,7 +368,7 @@ func TestPlanSpinOff_Property(t *testing.T) {
 			if part.Shares.Decimal().Sub(exact).Abs().GreaterThan(oneShareUnit) {
 				t.Fatalf("%s: part %d has %s shares, want within 0.00000001 of %s", desc, i, part.Shares, exact)
 			}
-			if !part.ParentCost.Equal(types.NewMoneyFromDecimal(h.CostPerShare.Decimal().Mul(pct).Round(4))) {
+			if !part.ParentCost.Equal(types.NewMoneyFromDecimal(h.CostPerShare.Decimal().Mul(pct).Round(types.PerSharePlaces))) {
 				t.Fatalf("%s: part %d parent cost %s, want %s × %s", desc, i, part.ParentCost, h.CostPerShare, pct)
 			}
 			if !part.Shares.IsPositive() {
@@ -374,7 +378,7 @@ func TestPlanSpinOff_Property(t *testing.T) {
 				continue
 			}
 			// The basis before is the basis after, but for the rounding of
-			// the two costs to 4 places.
+			// the two costs to types.PerSharePlaces.
 			before := h.CostPerShare.Decimal().Mul(h.Shares.Decimal())
 			after := part.ParentCost.Decimal().Mul(h.Shares.Decimal()).Add(part.CostPerShare.Decimal().Mul(part.Shares.Decimal()))
 			slack := halfCostUnit.Mul(h.Shares.Decimal().Add(part.Shares.Decimal()))
@@ -516,7 +520,7 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 				t.Fatalf("%s: account %d cash-in-lieu sales %v, want one of %s at %s", desc, a, sales, fraction, spinPrice)
 			}
 			wantCash = wantCash.Add(sales[0].TotalAmount)
-			if diff := sales[0].TotalAmount.Decimal().Sub(spinPrice.Decimal().Mul(fraction.Decimal())).Abs(); diff.GreaterThan(halfCostUnit) {
+			if diff := sales[0].TotalAmount.Decimal().Sub(spinPrice.Decimal().Mul(fraction.Decimal())).Abs(); diff.GreaterThan(halfAmountUnit) {
 				t.Errorf("%s: account %d sale total %s, want %s × %s", desc, a, sales[0].TotalAmount, spinPrice, fraction)
 			}
 		} else if len(sales) != 0 {
@@ -528,9 +532,10 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 
 		// No basis is lost: the parent's part and the child's part, which
 		// includes the part the cash-in-lieu sale realized, add up to the
-		// basis before, but for the rounding of costs to 4 places.
+		// basis before, but for the rounding of costs to
+		// types.PerSharePlaces and of the sale's total to 4 places.
 		_, parentBasis := parentHolding(t, env, m, parent)
-		slack := halfCostUnit.Mul(m.shares.Add(got.Decimal())).Add(halfCostUnit)
+		slack := halfCostUnit.Mul(m.shares.Add(got.Decimal())).Add(halfAmountUnit)
 		if diff := parentBasis.Add(childBasis).Sub(m.basis).Abs(); diff.GreaterThan(slack) {
 			t.Errorf("%s: account %d basis %s + %s after, want %s ± %s", desc, a, parentBasis, childBasis, m.basis, slack)
 		}
@@ -550,8 +555,8 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 		if got := cashOf(t, env, m.id); !got.Equal(m.cash) {
 			t.Errorf("after the reversal: account %d cash %s, want %s", a, got, m.cash)
 		}
-		// The parent's cost was rounded to 4 places at × pct, and the
-		// reversal divides that by pct.
+		// The parent's cost was rounded to types.PerSharePlaces at × pct,
+		// and the reversal divides that by pct.
 		shares, basis := parentHolding(t, env, m, parent)
 		slack := halfCostUnit.Div(pct).Add(halfCostUnit).Mul(shares)
 		if diff := basis.Sub(m.basis).Abs(); diff.GreaterThan(slack) {
