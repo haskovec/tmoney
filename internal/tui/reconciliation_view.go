@@ -204,7 +204,7 @@ func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, 
 func (a *App) loadReconciliationData(session *reconciliation.Session, account *account.Account) tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.reconciliation.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		candidates, err := svc.Reconciliation.GetCandidateTransactions(
 			session.AccountID, session.StatementDate,
 		)
@@ -263,7 +263,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		}
 
 		return reconciliationLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // reloadReconciliationData reloads the session on screen. Its message is
@@ -431,7 +431,7 @@ func (a *App) renderReconciliation() string {
 	if a.reconciliation.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading reconciliation...")
+			Render(loadingText(a.reconciliation.loads, "reconciliation"))
 	}
 
 	// Reconciliation is full-screen: it takes the whole width, not

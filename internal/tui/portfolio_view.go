@@ -37,8 +37,10 @@ type portfolioViewData struct {
 	lotDetails    []investment.LotDetail
 	lotSecurityID types.ID // which security's lots are showing
 	// lotsLoading is true from the Enter on a holding until its lots land:
-	// the lot detail shows the holding's ticker and that its lots load,
-	// not "No lots".
+	// the lot detail shows the holding's ticker and that its lots load, not
+	// "No lots". When the load fails, the error shows and the lot detail
+	// says that it could not load the lots (loadingText); Esc goes back to
+	// the holdings, and Enter on the holding loads them again.
 	lotsLoading bool
 }
 
@@ -110,7 +112,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		s.lots = 0 // no load is numbered 0 (see loadOf)
 	}
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &portfolioViewData{
 			securityNames: make(map[types.ID]string),
 		}
@@ -145,23 +147,27 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		}
 
 		return portfolioLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // openLots opens the lot detail of one holding: the view shows the holding's
 // ticker and that its lots load at once, and the lots come with the command.
+// No table is on screen until they land, so the holdings table gives up the
+// focus.
 func (s *portfolioViewState) openLots(d portfolioDeps, accountID, securityID types.ID) tea.Cmd {
 	s.mode = portfolioViewLots
 	s.data.lotSecurityID = securityID
 	s.data.lotDetails = nil
 	s.data.lotsLoading = true
+	s.lotsTable = nil
+	s.setTableFocused(false)
 	return s.loadLotDetail(d, accountID, securityID)
 }
 
 // loadLotDetail returns a command that loads lot detail for a specific security.
 func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityID types.ID) tea.Cmd {
 	file, load := d.file(), s.lots.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		valuations := d.valuations()
 		if valuations == nil {
 			return errMsg{err: fmt.Errorf("valuation service not available"), fileOf: file}
@@ -174,7 +180,7 @@ func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityI
 		}
 
 		return portfolioLotDetailMsg{lots: lots, securityID: securityID, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // buildHoldingsTable creates and populates the holdings table.
@@ -467,7 +473,7 @@ func (s *portfolioViewState) render(styles widget.Styles, height int) string {
 	if s.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading portfolio...")
+			Render(loadingText(s.loads, "portfolio"))
 	}
 
 	contentWidth := styles.ContentWidth()
@@ -516,7 +522,7 @@ func (s *portfolioViewState) render(styles widget.Styles, height int) string {
 				sections = append(sections, styles.Muted.Render("  "+info))
 			}
 		} else if s.data.lotsLoading {
-			sections = append(sections, styles.Muted.Render("  Loading lots..."))
+			sections = append(sections, styles.Muted.Render("  "+loadingText(s.lots, "lots")))
 		} else {
 			sections = append(sections, styles.Muted.Render("  No lots"))
 		}
@@ -629,27 +635,37 @@ func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-// activeTable returns whichever portfolio table is currently active.
-func (s *portfolioViewState) activeTable() *widget.Table {
-	if s.mode == portfolioViewLots && s.lotsTable != nil {
+// tableOnScreen returns the table that the view shows: the holdings, or in
+// the lot detail the lots. It is nil when the view shows no table: before the
+// holdings land, and in the lot detail until its lots land. The lot detail
+// never gives the holdings table, which is not on screen then: the keys, the
+// mouse and the focus moved its cursor while the lots loaded.
+func (s *portfolioViewState) tableOnScreen() *widget.Table {
+	if s.mode == portfolioViewLots {
 		return s.lotsTable
 	}
-	if s.holdingsTable != nil {
-		return s.holdingsTable
+	return s.holdingsTable
+}
+
+// activeTable returns the table that the keys move: the table on screen, or,
+// when there is none, a new empty table that no one sees, so a key moves
+// nothing and no caller gets nil.
+func (s *portfolioViewState) activeTable() *widget.Table {
+	if t := s.tableOnScreen(); t != nil {
+		return t
 	}
-	// Return a placeholder to avoid nil panics
 	return widget.NewTable(nil)
 }
 
-// setTableFocused gives the focus to the table that takes the keys
-// (activeTable), or takes it away, and always takes it from the other table.
-// So no more than one table shows a cursor, and it is the one that the keys
-// move.
+// setTableFocused gives the focus to the table on screen, or takes it away,
+// and always takes it from the other table. So no more than one table shows
+// a cursor, it is the one that the keys move, and no table has the focus
+// while the view shows none.
 func (s *portfolioViewState) setTableFocused(focused bool) {
-	active := s.activeTable()
+	onScreen := s.tableOnScreen()
 	for _, t := range []*widget.Table{s.holdingsTable, s.lotsTable} {
 		if t != nil {
-			t.SetFocused(focused && t == active)
+			t.SetFocused(focused && t == onScreen)
 		}
 	}
 }

@@ -541,6 +541,10 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case errMsg:
 		a.err = a.writeFailure(msg)
+		// A view that waits for this load stops saying that it loads.
+		if l := msg.load; l.seq != nil {
+			l.seq.fail(l.n)
+		}
 		return a, nil
 	}
 

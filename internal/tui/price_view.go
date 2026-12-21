@@ -181,7 +181,7 @@ type priceImportedMsg struct {
 func (s *priceViewState) load(d priceDeps) tea.Cmd {
 	s.asked = &priceRequest{}
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		secSvc, priceSvc := d.securities(), d.prices()
 		if secSvc == nil || priceSvc == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
@@ -206,7 +206,7 @@ func (s *priceViewState) load(d priceDeps) tea.Cmd {
 		}
 
 		return priceViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // evictFromHistoryCache invalidates the chart-history cache entries of the
@@ -246,7 +246,7 @@ func (s *priceViewState) reloadKeepingMode(d priceDeps) tea.Cmd {
 func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) tea.Cmd {
 	s.asked = &priceRequest{detail: true, sec: sec}
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		secSvc, priceSvc := d.securities(), d.prices()
 		if secSvc == nil || priceSvc == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
@@ -275,7 +275,7 @@ func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) te
 		}
 
 		return priceViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // applyData installs a freshly loaded price view and builds the table its mode

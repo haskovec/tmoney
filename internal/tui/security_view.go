@@ -100,7 +100,7 @@ type securityHiddenMsg struct {
 func (a *App) loadSecurityViewData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.securities.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available"), fileOf: file}
 		}
@@ -115,7 +115,7 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 		data := &securityViewData{securities: securities}
 
 		return securityViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // buildSecurityTable creates and populates the table for the security view.
@@ -203,7 +203,7 @@ func (a *App) renderSecurityView() string {
 	if a.securities.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading securities...")
+			Render(loadingText(a.securities.loads, "securities"))
 	}
 
 	contentWidth := a.styles.ContentWidth()

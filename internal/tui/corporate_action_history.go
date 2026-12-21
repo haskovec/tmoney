@@ -80,7 +80,7 @@ func (a *App) corporateActionDeps() corporateActionDeps {
 // untouched so callers may pre-populate it before dispatching the load.
 func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		corporateActions, securities := d.corporateActions(), d.securities()
 		if corporateActions == nil || securities == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
@@ -105,7 +105,7 @@ func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 			fileOf: file,
 			loadOf: load,
 		}
-	}
+	})
 }
 
 // filtered returns the subset of loaded actions whose
@@ -254,7 +254,7 @@ func resolveSecurityTicker(id types.NullableID, secMap map[types.ID]*security.Se
 // render renders the full view (used as content body).
 func (s *corporateActionViewState) render(styles widget.Styles, height int) string {
 	if s.data == nil {
-		return lipgloss.NewStyle().Padding(1, 2).Render("Loading corporate actions...")
+		return lipgloss.NewStyle().Padding(1, 2).Render(loadingText(s.loads, "corporate actions"))
 	}
 
 	contentWidth := styles.ContentWidth()

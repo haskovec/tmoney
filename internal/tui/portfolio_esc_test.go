@@ -28,7 +28,7 @@ type escPortfolioFixture struct {
 func newEscPortfolioFixture(t *testing.T) *escPortfolioFixture {
 	t.Helper()
 	a := NewApp(dbtest.New(t), &config.Config{})
-	a.width, a.height = 120, 40
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 40}) // a layout for the mouse
 	f := &escPortfolioFixture{app: a}
 	opened := types.MustParseDate("2020-01-01")
 	f.broker = account.NewAccount("Larch Fictional Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
@@ -198,26 +198,63 @@ func TestAReloadInLotDetailFocusesTheHoldings(t *testing.T) {
 	escCheckFocus(t, a, "after the reload")
 }
 
-// escStepKinds are the steps of TestPortfolioEsc_RandomKeys_Property, with
-// their weights: 0 Enter, 1 Esc, 2 Tab, 3 Down, 4 Up, 5 a lot load lands,
-// 6 a reload of the view.
-var escStepKinds = []int{0, 0, 0, 1, 1, 2, 2, 3, 4, 5, 5, 5, 6}
+// The steps of TestPortfolioEsc_RandomKeys_Property.
+const (
+	escStepEnter = iota
+	escStepEsc
+	escStepTab
+	escStepDown
+	escStepUp
+	escStepLand // a lot load in flight lands
+	escStepReload
+	escStepTop    // g
+	escStepBottom // G
+	escStepPageUp
+	escStepPageDown
+	escStepWheel
+	escStepClick       // a click on a row of the content
+	escStepEnterFailed // an Enter whose lot load fails
+)
+
+// escStepKinds gives the steps their weights.
+var escStepKinds = []int{
+	escStepEnter, escStepEnter, escStepEnter, escStepEsc, escStepEsc, escStepTab, escStepTab,
+	escStepDown, escStepUp, escStepLand, escStepLand, escStepLand, escStepReload,
+	escStepTop, escStepBottom, escStepPageUp, escStepPageDown, escStepWheel, escStepClick,
+	escStepEnterFailed,
+}
+
+// escMoveKeys are the keys of the steps that move a cursor.
+var escMoveKeys = map[int]tea.KeyPressMsg{
+	escStepDown:     escDownKey,
+	escStepUp:       escUpKey,
+	escStepTop:      {Code: 'g', Text: "g"},
+	escStepBottom:   {Code: 'G', Text: "G"},
+	escStepPageUp:   {Code: tea.KeyPgUp},
+	escStepPageDown: {Code: tea.KeyPgDown},
+}
 
 // escPendingLots is a lot load that the model made and did not deliver yet.
 type escPendingLots struct {
-	n   int // the number of the load, in the order the Enters made them
-	cmd tea.Cmd
-	sec types.ID
+	n     int // the number of the load, in the order the Enters made them
+	cmd   tea.Cmd
+	sec   types.ID
+	fails bool // the load finds no valuation service
 }
 
-// TestPortfolioEsc_RandomKeys_Property sends random keys to the Portfolio of
-// a lot-tracking account (Enter, Esc, Tab, Up, Down), lets the lot loads land
-// in a random order or not at all, and reloads the view at random. A model
-// gives the view, the mode, the holding whose lots show (from the Enter on,
-// with a loading state until they land) and the focus after each step: Esc in the lot detail shows the holdings and stays; Esc on the
+// TestPortfolioEsc_RandomKeys_Property sends random keys and mouse events to
+// the Portfolio of a lot-tracking account (Enter, Esc, Tab, the keys that
+// move a cursor, the wheel and a click on the content), lets the lot loads
+// land or fail in a random order or not at all, and reloads the view at
+// random. A model gives the view, the mode, the holding whose lots show (from
+// the Enter on), whether its lots load, landed or failed, and the focus after
+// each step: Esc in the lot detail shows the holdings and stays; Esc on the
 // holdings goes back to the Dashboard; only the newest lot load shows, and
-// only in the lot detail; a reload shows the holdings; and the focus is on
-// the sidebar or on the table that the keys move, never on both tables.
+// only in the lot detail; a failed load ends the loading state; a reload shows
+// the holdings; the focus is on the sidebar or on the table on screen, never
+// on both tables; and nothing in the lot detail moves the holdings cursor,
+// also while the lots load. An error on screen takes the next key, as in the
+// program.
 func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 	f := newEscPortfolioFixture(t)
 	a := f.app
@@ -231,31 +268,51 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 		rng := rand.New(rand.NewPCG(uint64(seq), 41))
 		f.open(t)
 		var (
-			inLots, sidebar, loading bool
-			shown                    = types.NilID
-			pending                  []escPendingLots
+			inLots, sidebar bool
+			landed, failed  bool // the newest lot load landed, or failed
+			errShown        bool // an error is on screen
+			shown           = types.NilID
+			pending         []escPendingLots
+			holdingsCursor  int
 		)
 		for step := range 30 {
 			label := fmt.Sprintf("sequence %d, step %d", seq, step)
 			// Enter and the lot loads come up most; an Esc on the holdings
-			// ends the sequence, so it comes up less, and a key that does
+			// ends the sequence, so it comes up less, and a step that does
 			// nothing here (Enter with the sidebar focused, a load with
 			// none in flight) is a Down.
 			k := escStepKinds[rng.IntN(len(escStepKinds))]
-			if (k == 1 && !inLots && rng.IntN(3) != 0) || (k == 0 && sidebar) || (k == 5 && len(pending) == 0) {
-				k = 3
+			if (k == escStepEsc && !inLots && rng.IntN(3) != 0) ||
+				((k == escStepEnter || k == escStepEnterFailed) && sidebar) ||
+				(k == escStepLand && len(pending) == 0) {
+				k = escStepDown
+			}
+			isKey := k != escStepLand && k != escStepReload && k != escStepWheel && k != escStepClick
+			if isKey && errShown {
+				// Any key dismisses the error, and does nothing else.
+				escPressKey(a, escEnterKey)
+				errShown = false
+				seen["key that dismisses an error"]++
+				k = -1
 			}
 			switch k {
-			case 0:
+			case escStepEnter, escStepEnterFailed:
 				h := a.portfolio.selectedHolding()
+				valuations := a.services.InvestmentValuation
+				if k == escStepEnterFailed {
+					// The lot load of this Enter finds no valuation service.
+					a.services.InvestmentValuation = nil
+				}
 				cmd := escPressKey(a, escEnterKey)
+				a.services.InvestmentValuation = valuations
 				if !inLots && h != nil {
-					inLots, loading, shown = true, true, h.SecurityID
+					inLots, landed, failed, shown = true, false, false, h.SecurityID
+					holdingsCursor = a.portfolio.holdingsTable.Cursor()
 					newest++
-					pending = append(pending, escPendingLots{n: newest, cmd: cmd, sec: h.SecurityID})
+					pending = append(pending, escPendingLots{n: newest, cmd: cmd, sec: h.SecurityID, fails: k == escStepEnterFailed})
 					seen["enter"]++
 				}
-			case 1:
+			case escStepEsc:
 				deliver(a, escPressKey(a, escKey))
 				if !inLots {
 					if a.currentView != ViewDashboard {
@@ -264,44 +321,75 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 					seen["esc back"]++
 					goto next
 				}
-				if loading {
-					seen["esc before the lots"]++
-				} else {
+				switch {
+				case landed:
 					seen["esc in the lots"]++
+				case failed:
+					seen["esc after a failed load"]++
+				default:
+					seen["esc before the lots"]++
 				}
 				if sidebar {
 					seen["esc with the sidebar focused"]++
 				}
-				inLots, loading, shown = false, false, types.NilID
-			case 2:
+				if got := a.portfolio.holdingsTable.Cursor(); got != holdingsCursor {
+					t.Fatalf("%s: the holdings cursor is at %d after the lot detail, want %d: a step in the lot detail moved it",
+						label, got, holdingsCursor)
+				}
+				inLots, landed, failed, shown = false, false, false, types.NilID
+			case escStepTab:
 				escPressKey(a, escTabKey)
 				sidebar = !sidebar
-			case 3:
-				escPressKey(a, escDownKey)
-			case 4:
-				escPressKey(a, escUpKey)
-			case 5:
+			case escStepDown, escStepUp, escStepTop, escStepBottom, escStepPageUp, escStepPageDown:
+				escPressKey(a, escMoveKeys[k])
+				if inLots && !landed && !sidebar {
+					seen["move key while the lots load"]++
+				}
+			case escStepWheel:
+				a.Update(tea.MouseWheelMsg{X: a.styles.SidebarWidth() + 10, Y: 8, Button: tea.MouseWheelDown})
+				if inLots && !landed && !sidebar {
+					seen["wheel while the lots load"]++
+				}
+			case escStepClick:
+				// A click on the content gives it the focus.
+				a.Update(tea.MouseClickMsg{X: a.styles.SidebarWidth() + 10, Y: 1 + a.tableContentRowOffset() + 1 + rng.IntN(3), Button: tea.MouseLeft})
+				sidebar = false
+				if inLots && !landed {
+					seen["click while the lots load"]++
+				}
+			case escStepLand:
 				i := rng.IntN(len(pending))
 				p := pending[i]
 				pending = append(pending[:i], pending[i+1:]...)
 				deliver(a, p.cmd)
-				if p.n == newest && inLots {
-					shown, loading = p.sec, false
+				switch {
+				case p.fails:
+					// The error always shows; only the newest load ends the
+					// loading state.
+					errShown = true
+					if p.n == newest {
+						failed = true
+						seen["newest load failed"]++
+					} else {
+						seen["older load failed"]++
+					}
+				case p.n == newest && inLots:
+					landed = true
 					seen["lots shown"]++
 					if sidebar {
 						seen["lots shown with the sidebar focused"]++
 					}
-				} else {
+				default:
 					seen["lots dropped"]++
 				}
-			case 6:
+			case escStepReload:
 				for _, next := range deliver(a, a.reloadCurrentView()) {
 					deliver(a, next)
 				}
 				if inLots {
 					seen["reload in the lots"]++
 				}
-				inLots, loading, shown = false, false, types.NilID
+				inLots, landed, shown = false, false, types.NilID
 			}
 			if a.currentView != ViewPortfolio {
 				t.Fatalf("%s: view = %v, want Portfolio", label, a.currentView)
@@ -312,13 +400,39 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 			if got := a.portfolio.data.lotSecurityID; got != shown {
 				t.Fatalf("%s: the lots of %v show, want %v", label, got, shown)
 			}
-			if a.portfolio.data.lotsLoading != loading {
-				t.Fatalf("%s: lots loading = %v, want %v", label, a.portfolio.data.lotsLoading, loading)
+			if want := inLots && !landed; a.portfolio.data.lotsLoading != want {
+				t.Fatalf("%s: lots asked for and not landed = %v, want %v", label, a.portfolio.data.lotsLoading, want)
 			}
 			if a.sidebar.IsFocused() != sidebar {
 				t.Fatalf("%s: sidebar focused = %v, want %v", label, a.sidebar.IsFocused(), sidebar)
 			}
+			if (a.err != nil) != errShown {
+				t.Fatalf("%s: error on screen = %v, want %v", label, a.err != nil, errShown)
+			}
 			escCheckFocus(t, a, label)
+			if inLots {
+				if got := a.portfolio.holdingsTable.Cursor(); got != holdingsCursor {
+					t.Fatalf("%s: the holdings cursor moved from %d to %d in the lot detail", label, holdingsCursor, got)
+				}
+				out := a.portfolio.render(a.styles, a.height)
+				switch {
+				case landed:
+					if tbl := a.activeTable(); tbl == nil || tbl != a.portfolio.lotsTable {
+						t.Fatalf("%s: the mouse addresses %p, want the lots table %p", label, tbl, a.portfolio.lotsTable)
+					}
+				case failed:
+					if !strings.Contains(out, "Could not load lots.") || strings.Contains(out, "Loading lots") {
+						t.Fatalf("%s: after the lot load failed, the view shows:\n%s", label, out)
+					}
+				default:
+					if !strings.Contains(out, "Loading lots...") {
+						t.Fatalf("%s: while the lots load, the view shows:\n%s", label, out)
+					}
+				}
+				if !landed && a.activeTable() != nil {
+					t.Fatalf("%s: the mouse addresses a table while the lot detail shows none", label)
+				}
+			}
 			want := "enter lot detail"
 			if inLots {
 				want = "esc back to holdings"
@@ -328,13 +442,18 @@ func TestPortfolioEsc_RandomKeys_Property(t *testing.T) {
 			}
 		}
 	next:
+		if errShown {
+			escPressKey(a, escEnterKey) // dismiss it for the next sequence
+		}
 	}
 	if testing.Short() {
 		return // too few sequences to bring up each case
 	}
 	for _, c := range []string{"enter", "esc back", "esc before the lots", "esc in the lots",
-		"esc with the sidebar focused", "lots shown", "lots shown with the sidebar focused",
-		"lots dropped", "reload in the lots"} {
+		"esc after a failed load", "esc with the sidebar focused", "lots shown",
+		"lots shown with the sidebar focused", "lots dropped", "reload in the lots",
+		"move key while the lots load", "wheel while the lots load", "click while the lots load",
+		"newest load failed", "older load failed", "key that dismisses an error"} {
 		if seen[c] == 0 {
 			t.Errorf("the case %q never came up; change the seeds or the steps", c)
 		}

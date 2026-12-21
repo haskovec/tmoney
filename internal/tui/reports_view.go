@@ -101,7 +101,7 @@ func (a *App) reportsDeps() reportsDeps {
 func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, includeTransfers bool) tea.Cmd {
 	s.asked = &reportRequest{rtype: rt, year: year, month: month, includeTransfers: includeTransfers}
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &reportsViewData{
 			rtype:            rt,
 			year:             year,
@@ -151,7 +151,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 		}
 
 		return reportsViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // handleKey handles key presses in the reports view.
@@ -298,7 +298,7 @@ func (s *reportsViewState) render(styles widget.Styles, height int, look reports
 	if s.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading reports...")
+			Render(loadingText(s.loads, "reports"))
 	}
 
 	switch s.data.rtype {
