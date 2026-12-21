@@ -153,7 +153,7 @@ func (s *investmentRegisterViewState) render(styles widget.Styles, height int) s
 	if s.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading investment register...")
+			Render(loadingText(s.loads, "investment register"))
 	}
 
 	contentWidth := styles.ContentWidth()

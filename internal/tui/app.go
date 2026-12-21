@@ -585,10 +585,16 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // open. The failure of a write is never dropped: it carries the file of the
 // write in wrote (see asWrite), and when that file is no longer open, the
 // error names it (writeFailure).
+//
+// load is the load that failed, for a view that shows that it loads until
+// its data lands (see loadOf.failing). It is a named field, not embedded, so
+// the failure is not dropped as a superseded load: it shows also when a later
+// load replaced the load that failed.
 type errMsg struct {
 	err error
 	fileOf
 	wrote fileOf
+	load  loadOf
 }
 
 // mouseOpenAccountMsg is sent to defer a view switch from a mouse click

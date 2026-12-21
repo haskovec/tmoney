@@ -395,9 +395,11 @@ func init() {
 				return "↑↓ navigate  enter lot detail  r register  esc back  " + commonKeyHints
 			},
 			shortcuts: portfolioShortcuts,
+			// The mouse and the wheel address only the table on screen: none
+			// while the lots of a holding load.
 			table: func(a *App) *widget.Table {
 				if a.portfolio.data != nil {
-					return a.portfolio.activeTable()
+					return a.portfolio.tableOnScreen()
 				}
 				return nil
 			},

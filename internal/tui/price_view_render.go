@@ -107,7 +107,7 @@ func (s *priceViewState) render(styles widget.Styles, width, height int) string 
 	if s.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render("Loading prices...")
+			Render(loadingText(s.loads, "prices"))
 	}
 
 	if s.data.mode == pricesViewDetail {

@@ -34,16 +34,25 @@ import (
 // screen until the new load lands reloads what it asked for last instead
 // (see reportsViewState.asked and priceViewState.asked).
 //
-// The failure of a load (errMsg) is not tagged: a failure shows also when a
-// later load replaced the load that failed.
+// The failure of a load (errMsg) is not dropped: a failure shows also when a
+// later load replaced the load that failed. But a view with no data shows that
+// it loads until its data lands, and a failed load never lands. So a load
+// that the view waits for tags its failure with itself (loadOf.failing), and
+// Update marks the newest load of the view as failed (loadSeq.fail); the view
+// then says that it could not load (loadingText), not that it loads.
 type loadOf struct {
 	seq *loadSeq
 	n   loadSeq
 }
 
 // loadSeq is the number of the newest load of one kind that a view has made,
-// or 0 when it has made none since it was last emptied.
+// or 0 when it has made none since it was last emptied. Its top bit is set
+// when that load failed (see fail); the next load clears it.
 type loadSeq uint64
+
+// loadFailed is the bit of a loadSeq that marks its newest load as failed.
+// The count of loads never reaches it.
+const loadFailed loadSeq = 1 << 63
 
 // loadCount numbers the loads of all views. A view state belongs to one App,
 // and a test can make many Apps, so the count is atomic.
@@ -54,6 +63,42 @@ var loadCount atomic.Uint64
 func (s *loadSeq) tag() loadOf {
 	*s = loadSeq(loadCount.Add(1))
 	return loadOf{seq: s, n: *s}
+}
+
+// fail marks the load numbered n as failed, when it is the newest load of
+// the view. The failure of a load that a later load replaced changes nothing:
+// the later load still runs.
+func (s *loadSeq) fail(n loadSeq) {
+	if *s == n {
+		*s |= loadFailed
+	}
+}
+
+// failed reports whether the newest load of the view failed.
+func (s loadSeq) failed() bool { return s&loadFailed != 0 }
+
+// failing returns cmd with its failure tagged with this load: when cmd gives
+// an errMsg, Update marks the load as failed (loadSeq.fail), so a view that
+// waits for its data stops saying that it loads (loadingText).
+func (l loadOf) failing(cmd tea.Cmd) tea.Cmd {
+	return func() tea.Msg {
+		msg := cmd()
+		if e, ok := msg.(errMsg); ok {
+			e.load = l
+			return e
+		}
+		return msg
+	}
+}
+
+// loadingText is the text of a view, or of a part of one, that has no data to
+// show yet: that its newest load runs, or that it failed. what names the data.
+// The error of a failure shows on its own.
+func loadingText(s loadSeq, what string) string {
+	if s.failed() {
+		return "Could not load " + what + "."
+	}
+	return "Loading " + what + "..."
 }
 
 // superseded reports whether the view made a later load of the same kind

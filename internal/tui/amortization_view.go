@@ -99,7 +99,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 		s.data, s.table = nil, nil
 	}
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		accounts := d.accounts()
 		if accounts == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
@@ -158,7 +158,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 			}
 		}
 		return amortizationLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // buildTable (re)builds the projection table. It is cleared when there is no
@@ -294,7 +294,7 @@ func (s *amortizationViewState) statsLine(styles widget.Styles, width int) strin
 // screen size.
 func (s *amortizationViewState) render(styles widget.Styles, width, height int) string {
 	if s.data == nil {
-		return lipgloss.NewStyle().Padding(1, 2).Render("Loading amortization…")
+		return lipgloss.NewStyle().Padding(1, 2).Render(loadingText(s.loads, "amortization"))
 	}
 	d := s.data
 	contentWidth := max(width-4, 1)

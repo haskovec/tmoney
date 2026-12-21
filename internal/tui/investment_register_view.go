@@ -127,7 +127,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 		s.data, s.table = nil, nil
 	}
 	file, load := d.file(), s.loads.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &investmentRegisterData{
 			securityNames:     make(map[types.ID]string),
 			securityFullNames: make(map[types.ID]string),
@@ -187,7 +187,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 		}
 
 		return investmentRegisterLoadedMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // selectedTransaction returns the currently selected investment transaction based on table cursor.
