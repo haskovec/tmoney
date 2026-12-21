@@ -188,8 +188,10 @@ func assertPreMoveBackup(t *testing.T, path string, acctID types.ID, invRows int
 // the dialog, which has no Track Lots control.
 func TestSubmitAccountDialog_EmptyLotTrackedAccountChangesType(t *testing.T) {
 	a, acct, _, _ := newLedgerMoveApp(t)
+	// An edit cannot turn lot tracking on (enable-lots owns the flag), so the
+	// setup writes the flag through the repository.
 	acct.TrackLots = true
-	if err := a.services.Account.Update(acct); err != nil {
+	if err := account.NewRepository(a.db).Update(acct); err != nil {
 		t.Fatal(err)
 	}
 

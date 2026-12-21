@@ -247,6 +247,19 @@ func TestAccountEdit_OpeningDateRefusedWhenClosed(t *testing.T) {
 	}
 }
 
+func TestAccountEdit_TypeRefusedWhenClosed(t *testing.T) {
+	acct := newChecking("Checking")
+	acct.Close(types.MustParseDate("2021-01-01"))
+	dbPath := seedAccount(t, acct)
+	_, err := runEdit(t, "--file", dbPath, "--name", "Checking", "--type", "savings")
+	if err == nil || !strings.Contains(err.Error(), "type is locked while the account is closed") {
+		t.Fatalf("expected closed-lock error, got %v", err)
+	}
+	if got := reloadAccount(t, dbPath, "Checking").Type; got != accountdom.TypeChecking {
+		t.Errorf("type = %q, want checking", got)
+	}
+}
+
 func TestAccountEdit_MetadataAllowedWhenClosed(t *testing.T) {
 	acct := newChecking("Checking")
 	acct.Close(types.MustParseDate("2021-01-01"))

@@ -67,8 +67,8 @@ func newAccountEditCmd() *cobra.Command {
 			"`--confirm`: investment→regular moves cash-only rows into the register " +
 			"and is refused when any security row exists; regular→investment is " +
 			"refused when the account has any rows. " +
-			"Opening balance and opening date are locked while the account is closed " +
-			"— reopen it first (`tmoney account reopen`). Lot tracking is not editable " +
+			"Type, opening balance and opening date are locked while the account is " +
+			"closed — reopen it first (`tmoney account reopen`). Lot tracking is not editable " +
 			"here; use `tmoney investment enable-lots` / `disable-lots`.",
 		Example: "  tmoney account edit --name Checking --new-name \"Main Checking\"\n" +
 			"  tmoney account edit --name Checking --institution \"Acme Bank\" --notes \"\"",
@@ -92,7 +92,7 @@ func newAccountEditCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the account to edit (required)")
 	cmd.Flags().StringVar(&opts.newName, "new-name", "", "Rename the account")
-	cmd.Flags().StringVar(&opts.accountType, "type", "", "New account type: checking, savings, credit_card, investment, hsa, hsa_investment, cash, loan, asset")
+	cmd.Flags().StringVar(&opts.accountType, "type", "", "New account type: checking, savings, credit_card, investment, hsa, hsa_investment, cash, loan, asset (locked while closed)")
 	cmd.Flags().StringVar(&opts.currency, "currency", "", "New currency code")
 	cmd.Flags().StringVar(&opts.openingBal, "opening-balance", "", "New opening balance (locked while closed)")
 	cmd.Flags().StringVar(&opts.openingDate, "opening-date", "", "New opening date YYYY-MM-DD (locked while closed)")
@@ -237,7 +237,10 @@ func applyAccountEdits(acct *accountdom.Account, opts *accountEditOptions) error
 		return fmt.Errorf("--interest-rate is only valid for checking, savings, credit_card, investment, hsa, hsa_investment, or loan accounts")
 	}
 
-	// Opening balance/date are locked while the account is closed.
+	// Type and opening balance/date are locked while the account is closed.
+	if opts.typeChanged && finalType != acct.Type && acct.IsClosed() {
+		return fmt.Errorf("type is locked while the account is closed; reopen it first (tmoney account reopen)")
+	}
 	if opts.openingBalChanged && acct.IsClosed() {
 		return fmt.Errorf("opening balance is locked while the account is closed; reopen it first (tmoney account reopen)")
 	}

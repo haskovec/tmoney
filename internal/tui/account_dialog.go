@@ -208,12 +208,14 @@ func buildEditAccountDialog(acct *account.Account) *dialog.Dialog {
 	f = d.AddTextField("Currency", acct.Currency, "ISO 4217", 5)
 	f.Required = true
 
-	// Opening balance / date. These are locked while the account is closed
-	// (a message line signals it); submitAccountDialog skips writing them.
-	// The hint is not put in the labels: the widest label sets the label
-	// column, and a long one squeezes every input until values wrap.
+	// Type, opening balance and opening date. These are locked while the
+	// account is closed (a message line signals it): accountDialogAction
+	// keeps the stored type in the Type field, and submitAccountDialog writes
+	// the stored values. The hint is not put in the labels: the widest label
+	// sets the label column, and a long one squeezes every input until values
+	// wrap.
 	if acct.IsClosed() {
-		d.SetMessage("Opening balance and date are locked while closed.")
+		d.SetMessage("Type, opening balance and date are locked while closed.")
 	}
 	f = d.AddTextField("Opening Balance", moneyFieldValue(acct.OpeningBalance), "0.00", 12)
 	f.Required = true
@@ -345,6 +347,13 @@ func (a *App) accountDialogAction(action dialog.DialogAction) (tea.Model, tea.Cm
 		return a, nil
 	}
 
+	// The type of a closed account is locked: a key on the Type field does
+	// not change it, so the fields that the type shows stay as they are.
+	if data := a.acct.data; data != nil && data.mode == accountDialogModeEdit &&
+		data.account != nil && data.account.IsClosed() {
+		a.acct.dlg.Fields()[acctFieldType].SelectedIndex = accountTypeToIndex(data.account.Type)
+	}
+
 	// Update field visibility when account type changes
 	updateAccountFieldVisibility(a.acct.dlg)
 
@@ -372,8 +381,12 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 		hasErrors = true
 	}
 
-	// Type
+	// Type. The type of a closed account is locked
+	// (account.LockedWhileClosedError), so its save writes the stored type.
 	accountType := accountTypeFromIndex(fields[acctFieldType].SelectedIndex)
+	if d := a.acct.data; d.mode == accountDialogModeEdit && d.account != nil && d.account.IsClosed() {
+		accountType = d.account.Type
+	}
 
 	// Currency
 	currency := strings.TrimSpace(fields[acctFieldCurrency].Value)
