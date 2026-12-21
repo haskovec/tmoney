@@ -344,6 +344,17 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// The service refuses both; the dialog closes before the save runs, so
+	// refuse them here, where the user can fix them.
+	if frequency == scheduled.FrequencySemiMonthly && interval > 1 {
+		fields[schedXferFieldInterval].Error = "Must be 1 for Semi-Monthly"
+		hasErrors = true
+	}
+	if semiMonthlyDaysRefused(frequency, a.sched.data.scheduled) {
+		fields[schedXferFieldFrequency].Error = semiMonthlyDayError
+		hasErrors = true
+	}
+
 	startDate, err := parseDateInput(fields[schedXferFieldStartDate].Value)
 	if err != nil {
 		fields[schedXferFieldStartDate].Error = "Invalid date (MM/DD/YYYY)"
@@ -406,7 +417,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			st.Splits = nil
 			st.ClearPayee()
 			st.AccountID = fromID
-			st.Frequency = frequency
+			st.SetFrequency(frequency)
 			st.Interval = interval
 			st.StartDate = startDate
 			st.SetTransfer(toID)

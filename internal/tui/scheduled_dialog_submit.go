@@ -84,6 +84,17 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// The service refuses both; the dialog closes before the save runs, so
+	// refuse them here, where the user can fix them.
+	if frequency == scheduled.FrequencySemiMonthly && interval > 1 {
+		fields[schedFieldInterval].Error = "Must be 1 for Semi-Monthly"
+		hasErrors = true
+	}
+	if semiMonthlyDaysRefused(frequency, a.sched.data.scheduled) {
+		fields[schedFieldFrequency].Error = semiMonthlyDayError
+		hasErrors = true
+	}
+
 	// Start date
 	startDate, err := parseDateInput(fields[schedFieldStartDate].Value)
 	if err != nil {
@@ -230,7 +241,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			// reverts the schedule to a legacy single-line template.
 			st.Splits = nil
 			st.AccountID = accountID
-			st.Frequency = frequency
+			st.SetFrequency(frequency)
 			st.Interval = interval
 			st.StartDate = startDate
 
@@ -364,7 +375,7 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 
 		applyScalars := func(st *scheduled.Transaction) {
 			st.AccountID = pending.accountID
-			st.Frequency = pending.frequency
+			st.SetFrequency(pending.frequency)
 			st.Interval = pending.interval
 			st.StartDate = pending.startDate
 			// withNewPayee sets a typed name.

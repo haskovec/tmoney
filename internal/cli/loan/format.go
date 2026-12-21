@@ -115,6 +115,11 @@ func printLoanShow(w io.Writer, info *loanInfo, limit int, all bool) {
 
 	// Non-projecting states: explain and stop.
 	switch {
+	case !info.hasSchedule && !info.owed.IsPositive():
+		// The payoff completed the schedule, so no live one is left.
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "  Loan is paid off — no remaining payments.")
+		return
 	case !info.hasSchedule:
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "  No loan payment schedule targets this account.")

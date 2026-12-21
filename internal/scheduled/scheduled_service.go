@@ -139,6 +139,54 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 	return nil
 }
 
+// ensureNoNewClosedAccounts refuses an edit that puts st on a closed account,
+// with a *ClosedAccountError. An account that the stored schedule already has
+// in the same role (its own account, the other side of its transfer, the
+// target of a transfer line) may stay: closing an account keeps its schedules,
+// and the user must be able to edit such a schedule, or redirect only one of
+// its accounts. A post of it is still refused.
+func (s *Service) ensureNoNewClosedAccounts(st *Transaction) error {
+	stored, err := s.repo.GetByID(st.ID)
+	if err != nil {
+		return err
+	}
+	check := func(id types.ID, kept bool) error {
+		if kept {
+			return nil
+		}
+		acct, err := s.accountRepo.GetByID(id)
+		if err != nil {
+			return fmt.Errorf("failed to load account for closed check: %w", err)
+		}
+		if acct.IsClosed() {
+			return &ClosedAccountError{ID: id.String()}
+		}
+		return nil
+	}
+
+	if err := check(st.AccountID, st.AccountID == stored.AccountID); err != nil {
+		return err
+	}
+	if st.IsTransfer() {
+		to := st.TransferAccountID.ID
+		if err := check(to, stored.IsTransfer() && stored.TransferAccountID.ID == to); err != nil {
+			return err
+		}
+	}
+	for _, sp := range st.Splits {
+		if !sp.TransferAccountID.Valid {
+			continue
+		}
+		kept := slices.ContainsFunc(stored.Splits, func(old *Split) bool {
+			return old.TransferAccountID.Valid && old.TransferAccountID.ID == sp.TransferAccountID.ID
+		})
+		if err := check(sp.TransferAccountID.ID, kept); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensureNextNotBeforeOpening refuses a schedule whose next occurrence is
 // dated before the opening date of an account that a post of it writes to:
 // its own account, the other side of its transfer, and the target of each
@@ -230,9 +278,10 @@ func (s *Service) ensureNonZeroAmount(st *Transaction) error {
 
 // checkPostable runs the checks that refuse a schedule that could never post:
 // ensureRegisterAccount, ensureNonZeroAmount, ensureOneCurrency,
-// validateTransferCategories and ensureNextNotBeforeOpening (with next, the
-// next date as the write stores it). Create and Update run it; Recreate and
-// Revert, the undo, do not (see Recreate).
+// validateTransferCategories, ensureTransferStoresCategory and
+// ensureNextNotBeforeOpening (with next, the next date as the write stores
+// it). Create and Update run it; Recreate and Revert, the undo, do not (see
+// Recreate).
 func (s *Service) checkPostable(st *Transaction, next types.Date) error {
 	if err := s.ensureRegisterAccount(st); err != nil {
 		return err
@@ -246,6 +295,9 @@ func (s *Service) checkPostable(st *Transaction, next types.Date) error {
 	if err := s.validateTransferCategories(st); err != nil {
 		return err
 	}
+	if err := s.ensureTransferStoresCategory(st); err != nil {
+		return err
+	}
 	return s.ensureNextNotBeforeOpening(st, next)
 }
 
@@ -255,46 +307,50 @@ func (s *Service) checkPostable(st *Transaction, next types.Date) error {
 // schedule that could never post is refused (checkPostable): one that writes
 // a register row in an investment account, one with a fixed amount of $0,
 // one that joins two currencies, one whose transfer carries a system
-// category, and one whose next occurrence is before an account's opening
-// date.
+// category or a category that its accounts cannot store, and one whose next
+// occurrence is before an account's opening date.
 func (s *Service) Create(st *Transaction) error {
 	return s.create(st, true)
 }
 
 // Recreate writes back a schedule that Delete removed: the undo of Delete. It
-// runs every check of Create but those of checkPostable: the ledger of its
+// runs every check of Create but the closed-account check
+// (ensureNoClosedAccounts) and those of checkPostable: the ledger of its
 // own account (ensureRegisterAccount), its fixed amount (ensureNonZeroAmount),
 // the currency check (ensureOneCurrency), the category check of its transfer
-// or its transfer lines (validateTransferCategories), and the check of its
-// next date against the opening dates of its accounts
+// or its transfer lines (validateTransferCategories,
+// ensureTransferStoresCategory), the later rules of Transaction.Validate (the
+// days and the interval of a semimonthly schedule, a zero end date), and the
+// check of its next date against the opening dates of its accounts
 // (ensureNextNotBeforeOpening). A schedule saved before those checks existed,
-// or whose account's opening date moved later, can still be deleted, and the
-// undo of that delete must write it back, or the undo stays on top of the
-// undo stack and stops every undo under it.
+// or whose account was closed or got a later opening date, can still be
+// deleted, and the undo of that delete must write it back, or the undo stays
+// on top of the undo stack and stops every undo under it.
 func (s *Service) Recreate(st *Transaction) error {
 	return s.create(st, false)
 }
 
-// create is Create; checkNew runs checkPostable.
+// create is Create; checkNew runs ensureNoClosedAccounts and checkPostable.
 func (s *Service) create(st *Transaction, checkNew bool) error {
-	if err := s.validateScheduledTransaction(st); err != nil {
+	if err := s.validateScheduledTransaction(st, checkNew); err != nil {
 		return err
 	}
 	if err := s.validateScheduledSplits(st); err != nil {
 		return err
 	}
-	if err := s.ensureNoClosedAccounts(st); err != nil {
-		return err
-	}
-	if checkNew {
-		if err := s.checkPostable(st, st.NextDate); err != nil {
-			return err
-		}
-	}
 	// Persist the parent and all child splits in one transaction: a mid-flow
 	// failure rolls the whole thing back, so a parent never lands without its
-	// splits and no compensation delete is needed.
+	// splits and no compensation delete is needed. The checks read the accounts
+	// in it too, so an account cannot close between its check and the write.
 	return s.runInTx(func(b *Service) error {
+		if checkNew {
+			if err := b.ensureNoClosedAccounts(st); err != nil {
+				return err
+			}
+			if err := b.checkPostable(st, st.NextDate); err != nil {
+				return err
+			}
+		}
 		if err := b.repo.Create(st); err != nil {
 			return err
 		}
@@ -316,9 +372,10 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // Update validates and updates an existing scheduled transaction. If st
 // carries Splits, the existing child rows are replaced (DELETE + INSERT) so
 // the persisted template matches st.Splits exactly. It refuses what Create
-// refuses, but not a closed account (MED-13); a skip (Skip) does not run these
-// checks, so a schedule whose next date is before an account's opening date
-// can be skipped past it.
+// refuses, but a closed account only when the edit puts the schedule on it
+// (ensureNoNewClosedAccounts); a skip (Skip) does not run these checks, so a
+// schedule whose next date is before an account's opening date can be skipped
+// past it.
 func (s *Service) Update(st *Transaction) error {
 	return s.update(st, true)
 }
@@ -332,18 +389,13 @@ func (s *Service) Revert(st *Transaction) error {
 	return s.update(st, false)
 }
 
-// update is Update; checkNew runs checkPostable.
+// update is Update; checkNew runs ensureNoNewClosedAccounts and checkPostable.
 func (s *Service) update(st *Transaction, checkNew bool) error {
-	if err := s.validateScheduledTransaction(st); err != nil {
+	if err := s.validateScheduledTransaction(st, checkNew); err != nil {
 		return err
 	}
 	if err := s.validateScheduledSplits(st); err != nil {
 		return err
-	}
-	if checkNew {
-		if err := s.checkPostable(st, updatedNextDate(st)); err != nil {
-			return err
-		}
 	}
 	// NextDate is the date of the next pending occurrence; it must never
 	// precede StartDate. When the user shifts StartDate forward past the
@@ -351,13 +403,22 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 	// due-detection see the new anchor. Backward StartDate shifts leave
 	// NextDate alone — an in-progress schedule shouldn't roll back to its
 	// origin just because the user corrected the recorded anchor.
-	st.NextDate = updatedNextDate(st)
+	next := updatedNextDate(st)
 	// Replace children and the parent in one transaction so a failure mid-way
 	// can't leave the template with its old splits deleted but the new ones only
 	// half-inserted. Clear existing children first: the parent's DELETE+INSERT
 	// (under the hood of repo.Update) would otherwise trip the FK from
-	// scheduled_split_items.
+	// scheduled_split_items. The checks run in it too, as in create.
 	return s.runInTx(func(b *Service) error {
+		if checkNew {
+			if err := b.ensureNoNewClosedAccounts(st); err != nil {
+				return err
+			}
+			if err := b.checkPostable(st, next); err != nil {
+				return err
+			}
+		}
+		st.NextDate = next
 		if _, err := b.repo.SplitRepo().DeleteByScheduledTransaction(st.ID); err != nil {
 			return fmt.Errorf("failed to clear existing scheduled splits: %w", err)
 		}
@@ -383,9 +444,12 @@ func updatedNextDate(st *Transaction) types.Date {
 	return st.NextDate
 }
 
-// Delete removes a scheduled transaction.
+// Delete removes a scheduled transaction and its lines in one transaction: a
+// delete that fails leaves the schedule with all of its lines.
 func (s *Service) Delete(id types.ID) error {
-	return s.repo.Delete(id)
+	return s.runInTx(func(b *Service) error {
+		return b.repo.Delete(id)
+	})
 }
 
 // HealNextDates corrects rows whose NextDate precedes StartDate. Older
@@ -444,27 +508,31 @@ func (s *Service) HealTransferCategories() (int, error) {
 	return healed, nil
 }
 
-// transferCategoryUnsupported reports whether st is a transfer schedule carrying
-// a category its pair cannot store. Posting such a schedule can only fail, so
-// auto-post treats it as a skip rather than letting one bad row abort the batch
-// — which is what happened before, since the transfer owner's refusal is neither
-// a closed-account nor a loan error.
+// ensureTransferStoresCategory refuses a transfer schedule that carries a
+// category its pair of accounts cannot store, with a
+// *TransferCategoryUnsupportedError. The transfer owner refuses each post of
+// it, so the schedule could never post. Create and Update refuse it; AutoPost
+// skips one that exists rather than letting one bad row abort the batch.
 //
-// HealTransferCategories removes the cause on file open; this guards the window
-// in which `account edit --type investment` creates a fresh one mid-session.
-func (s *Service) transferCategoryUnsupported(st *Transaction) bool {
+// HealTransferCategories removes the cause on file open; the skip guards the
+// window in which `account edit --type investment` creates a fresh one
+// mid-session. With no transfer port, nothing is refused.
+func (s *Service) ensureTransferStoresCategory(st *Transaction) error {
 	if !st.IsTransfer() || !st.HasCategory() || s.transferPort == nil {
-		return false
+		return nil
 	}
 	from, err := s.accountRepo.GetByID(st.AccountID)
 	if err != nil {
-		return false
+		return fmt.Errorf("failed to load account for category check: %w", err)
 	}
 	to, err := s.accountRepo.GetByID(st.TransferAccountID.ID)
 	if err != nil {
-		return false
+		return fmt.Errorf("failed to load account for category check: %w", err)
 	}
-	return !s.transferPort.StoresCategory(from.Type, to.Type)
+	if !s.transferPort.StoresCategory(from.Type, to.Type) {
+		return &TransferCategoryUnsupportedError{ID: st.ID.String()}
+	}
+	return nil
 }
 
 // List returns all scheduled transactions ordered by next_date ascending.

@@ -247,9 +247,9 @@ func TestNewPayee_RefusedSaveLeavesNoPayee(t *testing.T) {
 		{name: "schedule edit", ownRefusal: true, save: func(t *testing.T, e *payeeWriteEnv, payeeName string, refused bool) tea.Cmd {
 			e.payeeWriteSchedDialog(t, payeeName, false, true)
 			if refused {
-				// scheduled.Service.Update does not refuse a closed account
-				// (MED-13), but it refuses a fixed amount of $0, which can
-				// never post (checkPostable).
+				// scheduled.Service.Update lets a schedule stay on its own
+				// closed account, but it refuses a fixed amount of $0, which
+				// can never post (checkPostable).
 				e.a.sched.dlg.Fields()[3].Value = "0.00"
 			}
 			_, cmd := e.a.submitScheduledDialog()

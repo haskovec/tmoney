@@ -216,9 +216,14 @@ func (s *Service) autoPostCandidate(st *Transaction, today types.Date) (AutoPost
 	// other schedule from posting that day. HealTransferCategories clears the
 	// cause on file open; this guards the window in which changing an account's
 	// type creates a fresh one mid-session.
-	if !result.Skipped && s.transferCategoryUnsupported(st) {
-		result.Skipped = true
-		result.SkipReason = "investment-to-investment transfer cannot carry a category"
+	if !result.Skipped {
+		if cerr := s.ensureTransferStoresCategory(st); cerr != nil {
+			if _, ok := errors.AsType[*TransferCategoryUnsupportedError](cerr); !ok {
+				return result, 0, cerr
+			}
+			result.Skipped = true
+			result.SkipReason = "investment-to-investment transfer cannot carry a category"
+		}
 	}
 
 	// One transaction per candidate: every overdue occurrence's posted rows

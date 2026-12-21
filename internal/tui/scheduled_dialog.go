@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/payee"
@@ -171,6 +173,26 @@ func buildFrequencyOptions() []string {
 		options[i] = f.DisplayName()
 	}
 	return options
+}
+
+// semiMonthlyDayError is the Frequency error for a save that
+// semiMonthlyDaysRefused refuses.
+const semiMonthlyDayError = "Needs two days: scheduled edit --day --second-day"
+
+// semiMonthlyDaysRefused reports whether Save would store a semimonthly schedule
+// with days of the month that the scheduled service refuses. It asks the
+// service's own rule (Transaction.Validate). The schedule dialogs have no day
+// fields, so the days come from the schedule under edit (nil for a new one),
+// and only the CLI can change them.
+func semiMonthlyDaysRefused(f scheduled.Frequency, existing *scheduled.Transaction) bool {
+	if f != scheduled.FrequencySemiMonthly || existing == nil {
+		return false
+	}
+	st := existing.Clone()
+	st.SetFrequency(f)
+	return slices.ContainsFunc(st.Validate(), func(e types.ValidationError) bool {
+		return e.Field == "day_of_month" || e.Field == "secondary_day_of_month"
+	})
 }
 
 // frequencyFromIndex returns the Frequency for a given select index.
