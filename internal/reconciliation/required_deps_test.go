@@ -16,6 +16,8 @@ func TestNewService_RequiresEachDependency(t *testing.T) {
 		reconRepo := NewRepository(database)
 		txnRepo := transaction.NewRepository(database)
 		accountRepo := account.NewRepository(database)
+		full, _ := newTestServices(database)
+		txnSvc, transferSvc := full.txnSvc, full.transferSvc
 		db := database
 		switch omit {
 		case "reconRepo":
@@ -24,12 +26,16 @@ func TestNewService_RequiresEachDependency(t *testing.T) {
 			txnRepo = nil
 		case "accountRepo":
 			accountRepo = nil
+		case "txnSvc":
+			txnSvc = nil
+		case "transferSvc":
+			transferSvc = nil
 		case "database":
 			db = nil
 		}
-		NewService(reconRepo, txnRepo, accountRepo, db)
+		NewService(reconRepo, txnRepo, accountRepo, txnSvc, transferSvc, db)
 	}
 
 	wiringtest.AssertRequires(t, "reconciliation.NewService",
-		[]string{"reconRepo", "txnRepo", "accountRepo", "database"}, build)
+		[]string{"reconRepo", "txnRepo", "accountRepo", "txnSvc", "transferSvc", "database"}, build)
 }

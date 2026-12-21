@@ -936,11 +936,14 @@ Auto-post runs each time tmoney opens a file, and posts each auto-post schedule 
 tmoney -f personal.tdb reconcile start --account "Checking" \
   --statement-date 2024-01-31 --statement-balance 850.00
 
-# Mark one or more transactions against the active session
+# Mark one or more transactions cleared (the status is saved)
 tmoney -f personal.tdb reconcile mark <id> [<id> ...]
 
-# Finish the active session (refuses to close with a non-zero diff
-# unless --force is given)
+# Set marked transactions back to uncleared
+tmoney -f personal.tdb reconcile unmark <id> [<id> ...]
+
+# Finish the active session: reconcile the cleared transactions
+# (refuses to close with a non-zero diff unless --force is given)
 tmoney -f personal.tdb reconcile finish --account "Checking"
 tmoney -f personal.tdb reconcile finish --account "Checking" --force
 
@@ -953,14 +956,31 @@ the count of unreconciled transactions on or before the statement
 date. For liability accounts (credit card, loan), enter the statement
 balance **negated**: servicer statements print a positive amount owed,
 but liability balances are stored negative — a card statement showing
-$850.00 owed is entered as `--statement-balance -850.00`. `reconcile mark` marks transactions against the active session
-and reports the running difference between the cleared total and the
-statement balance. It refuses a transaction of another account, a void
-one, or one dated after the statement date. `reconcile finish` marks every candidate
-transaction reconciled and closes the session — it refuses to finish
-if the cleared total still differs from the statement balance, unless
+$850.00 owed is entered as `--statement-balance -850.00`.
+
+The CLI reconciles with the cleared status of each transaction.
+`reconcile mark` sets each transaction that you give to cleared, and
+the status is saved, so you can mark the rows of a statement in more
+than one command; the registers show it too. A transaction that is
+already cleared stays cleared, and a reconciled one is left as it is
+(the cleared total counts it already). `reconcile unmark` sets cleared
+transactions back to uncleared, and refuses a reconciled one. Each
+command reports the cleared total and the difference from the
+statement balance. They need an active session for the account, and
+they refuse a transaction of another account, a void one, or one dated
+after the statement date; when one transaction is refused, none is
+changed. A leg of a transfer, or the counterpart of a split's transfer
+line, clears on its own: the other side does not change.
+
+`reconcile finish` reconciles every cleared transaction dated on or
+before the statement date and closes the session. Uncleared
+transactions stay uncleared, for a later statement. It refuses to
+finish if the cleared total differs from the statement balance, unless
 `--force` is supplied. `reconcile status` shows the last completed
-reconciliation and any active session for the account.
+reconciliation and any active session for the account, with the count
+of cleared transactions, the cleared total and the difference. The TUI
+reconcile view keeps its own check marks and reconciles the checked
+transactions.
 
 ### Securities
 

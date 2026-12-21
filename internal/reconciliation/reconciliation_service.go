@@ -7,15 +7,18 @@ import (
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/wiring"
 )
 
-// Status holds the reconciliation state for an account.
+// Status holds the reconciliation state for an account. Progress is set only
+// when ActiveSession is set.
 type Status struct {
 	ActiveSession        *Session
 	LastCompletedSession *Session
 	CandidateCount       int
+	Progress             Progress
 }
 
 // Service provides business logic for reconciliation operations.
@@ -23,6 +26,10 @@ type Service struct {
 	reconRepo   *Repository
 	txnRepo     *transaction.Repository
 	accountRepo *account.Repository
+	// txnSvc and transferSvc write the cleared status of one row, with the
+	// rules of the register's cleared toggle (MarkCleared, UnmarkCleared).
+	txnSvc      *transaction.Service
+	transferSvc *transfer.Service
 	db          *db.DB
 	tx          db.Queryer // nil outside a transaction
 }
@@ -36,6 +43,8 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 	c.reconRepo = s.reconRepo.WithTx(tx)
 	c.txnRepo = s.txnRepo.WithTx(tx)
 	c.accountRepo = s.accountRepo.WithTx(tx)
+	c.txnSvc = s.txnSvc.InTx(tx)
+	c.transferSvc = s.transferSvc.InTx(tx)
 	return &c
 }
 
@@ -69,18 +78,24 @@ func NewService(
 	reconRepo *Repository,
 	txnRepo *transaction.Repository,
 	accountRepo *account.Repository,
+	txnSvc *transaction.Service,
+	transferSvc *transfer.Service,
 	database *db.DB,
 ) *Service {
 	wiring.Require("reconciliation.NewService", map[string]any{
 		"reconRepo":   reconRepo,
 		"txnRepo":     txnRepo,
 		"accountRepo": accountRepo,
+		"txnSvc":      txnSvc,
+		"transferSvc": transferSvc,
 		"database":    database,
 	})
 	return &Service{
 		reconRepo:   reconRepo,
 		txnRepo:     txnRepo,
 		accountRepo: accountRepo,
+		txnSvc:      txnSvc,
+		transferSvc: transferSvc,
 		db:          database,
 	}
 }
@@ -197,55 +212,71 @@ func checkReconcilable(acct *account.Account) error {
 
 // checkedRows reads the rows that the user checked and refuses one that the
 // session cannot reconcile. It returns each row that a finish marks
-// reconciled, once, in the order of the list. The rules, for each row in
+// reconciled, once, in the order of the list. The rules are those of
+// sessionRows, with a reconciled row skipped (the reconciled sum counts it).
+func (s *Service) checkedRows(accountID types.ID, session *Session, ids []types.ID) ([]*transaction.Transaction, error) {
+	rows, _, err := s.sessionRows(accountID, session, ids, false)
+	return rows, err
+}
+
+// sessionRows reads the rows of a list and refuses one that the session
+// cannot reconcile. It returns the rows that are not reconciled and the rows
+// that are, each once, in the order of the list. The rules, for each row in
 // the order of the list, are:
 //
 //   - a row that is not on file: dberrors.NotFoundError;
 //   - a row of another account: RowInOtherAccountError;
-//   - a row that is already reconciled: skipped (the reconciled sum counts it);
+//   - a row that is already reconciled: transaction.IsReconciledError when
+//     refuseReconciled is set, else it goes in the second list;
 //   - a void row: transaction.IsVoidError;
 //   - a row dated after the statement date: RowAfterStatementError.
 //
 // These are the rules of GetCandidateTransactions, so every row that the
 // session offers passes, and no other row does. A row given twice counts once.
-func (s *Service) checkedRows(accountID types.ID, session *Session, ids []types.ID) ([]*transaction.Transaction, error) {
+func (s *Service) sessionRows(accountID types.ID, session *Session, ids []types.ID, refuseReconciled bool) (open, reconciled []*transaction.Transaction, err error) {
 	// One read for the whole list: the TUI sums the checked rows again on each
 	// check mark.
 	found, err := s.txnRepo.ListByIDs(ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byID := make(map[types.ID]*transaction.Transaction, len(found))
 	for _, txn := range found {
 		byID[txn.ID] = txn
 	}
 
-	var rows []*transaction.Transaction
 	seen := make(map[types.ID]bool, len(ids))
 	for _, id := range ids {
 		txn, ok := byID[id]
 		if !ok {
-			return nil, &dberrors.NotFoundError{Entity: "transaction", ID: id.String()}
+			return nil, nil, &dberrors.NotFoundError{Entity: "transaction", ID: id.String()}
 		}
 		if txn.AccountID != accountID {
-			return nil, &RowInOtherAccountError{TxnID: id.String(), AccountID: accountID.String()}
+			return nil, nil, &RowInOtherAccountError{TxnID: id.String(), AccountID: accountID.String()}
 		}
 		if txn.IsReconciled() {
+			if refuseReconciled {
+				return nil, nil, &transaction.IsReconciledError{ID: id.String()}
+			}
+			if !seen[txn.ID] {
+				seen[txn.ID] = true
+				reconciled = append(reconciled, txn)
+			}
 			continue
 		}
 		if txn.IsVoid() {
-			return nil, &transaction.IsVoidError{ID: id.String()}
+			return nil, nil, &transaction.IsVoidError{ID: id.String()}
 		}
 		if txn.Date.After(session.StatementDate) {
-			return nil, &RowAfterStatementError{TxnID: id.String(), Date: txn.Date, StatementDate: session.StatementDate}
+			return nil, nil, &RowAfterStatementError{TxnID: id.String(), Date: txn.Date, StatementDate: session.StatementDate}
 		}
 		if seen[txn.ID] {
 			continue
 		}
 		seen[txn.ID] = true
-		rows = append(rows, txn)
+		open = append(open, txn)
 	}
-	return rows, nil
+	return open, reconciled, nil
 }
 
 // clearedTotal is opening_balance + sum(reconciled rows) + sum(rows), where
@@ -387,7 +418,9 @@ func (s *Service) CancelReconciliation(accountID types.ID) error {
 }
 
 // GetReconciliationStatus returns the reconciliation state for an account,
-// including any active session and the last completed session.
+// including any active session and the last completed session. With an
+// active session it also gives the session's Progress: the cleared rows that
+// it offers and their total against the statement balance.
 func (s *Service) GetReconciliationStatus(accountID types.ID) (*Status, error) {
 	activeSession, err := s.reconRepo.GetActiveByAccountID(accountID)
 	if err != nil {
@@ -399,20 +432,27 @@ func (s *Service) GetReconciliationStatus(accountID types.ID) (*Status, error) {
 		return nil, fmt.Errorf("failed to get last completed session: %w", err)
 	}
 
-	candidateCount := 0
+	status := &Status{
+		ActiveSession:        activeSession,
+		LastCompletedSession: lastCompleted,
+	}
 	if activeSession != nil {
 		candidates, err := s.GetCandidateTransactions(accountID, activeSession.StatementDate)
 		if err != nil {
 			return nil, fmt.Errorf("failed to count candidate transactions: %w", err)
 		}
-		candidateCount = len(candidates)
-	}
+		status.CandidateCount = len(candidates)
 
-	return &Status{
-		ActiveSession:        activeSession,
-		LastCompletedSession: lastCompleted,
-		CandidateCount:       candidateCount,
-	}, nil
+		acct, err := s.accountRepo.GetByID(accountID)
+		if err != nil {
+			return nil, err
+		}
+		status.Progress, err = s.progressOf(acct, activeSession, onlyCleared(candidates))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return status, nil
 }
 
 // GetActiveSession returns the active reconciliation session for an account, or nil if none.

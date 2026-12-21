@@ -12,8 +12,10 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// TestRun_FullReconciliationWorkflow exercises start → status → finish → status
-// across multiple verbs to confirm reconcile state survives between invocations.
+// TestRun_FullReconciliationWorkflow exercises start → status → mark → status →
+// finish → status across multiple verbs to confirm reconcile state survives
+// between invocations: a mark is the row's saved cleared status, and finish
+// reconciles the cleared rows (HIGH-43).
 func TestRun_FullReconciliationWorkflow(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 
@@ -68,6 +70,28 @@ func TestRun_FullReconciliationWorkflow(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "In progress") {
 		t.Error("status should show in progress")
+	}
+
+	stdout.Reset()
+	err = ExecuteWith([]string{
+		"reconcile", "mark", txn1.ID.String(), txn2.ID.String(),
+		"--file", dbPath,
+	}, stdout, stderr)
+	if err != nil {
+		t.Fatalf("reconcile mark failed: %v", err)
+	}
+
+	stdout.Reset()
+	err = ExecuteWith([]string{
+		"reconcile", "status",
+		"--file", dbPath,
+		"--account", "Checking",
+	}, stdout, stderr)
+	if err != nil {
+		t.Fatalf("reconcile status after mark failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "Difference:        $0.00") {
+		t.Errorf("status should show no difference after the mark, got:\n%s", stdout.String())
 	}
 
 	stdout.Reset()

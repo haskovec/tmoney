@@ -126,10 +126,13 @@ func NewServices(database *db.DB) *Services {
 	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo,
 		investment.NewCounterpartService(investmentRepo, accountRepo), database)
 	scheduledSvc := scheduled.NewService(scheduledRepo, txnRepo, txnSvc, database, accountRepo)
-	reconciliationSvc := reconciliation.NewService(reconciliationRepo, txnRepo, accountRepo, database)
 	reportSvc := report.NewService(accountRepo, database, report.WithInvestmentValuer(&investmentValuerAdapter{svc: investmentValuationSvc}))
 	corporateActionSvc := investment.NewCorporateActionService(corporateActionRepo, lotRepo, transactionLotRepo, positionRepo, priceRepo, investmentRepo, securityRepo, accountRepo, database)
 	transferSvc := transfer.NewService(txnRepo, investmentRepo, splitRepo, accountRepo, categoryRepo, database)
+	// Reconcile writes a row's cleared status (`reconcile mark`) as the
+	// register's cleared toggle does: a transfer leg through the transfer
+	// owner, any other row through the transaction service.
+	reconciliationSvc := reconciliation.NewService(reconciliationRepo, txnRepo, accountRepo, txnSvc, transferSvc, database)
 	// transferlink decides what to link; the transfer owner performs the link,
 	// so there is one place that stamps a transfer_id and mutual
 	// transfer_account_ids.

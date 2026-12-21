@@ -4,10 +4,13 @@ import (
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/reconciliation"
 	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
 )
@@ -30,7 +33,9 @@ func createReconTestEnv(t *testing.T) *reconTestEnv {
 	reconRepo := reconciliation.NewRepository(database)
 
 	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, nil, database)
-	reconSvc := reconciliation.NewService(reconRepo, txnRepo, accountRepo, database)
+	transferSvc := transfer.NewService(txnRepo, investment.NewRepository(database), splitRepo, accountRepo,
+		category.NewRepository(database), database)
+	reconSvc := reconciliation.NewService(reconRepo, txnRepo, accountRepo, txnSvc, transferSvc, database)
 
 	return &reconTestEnv{
 		reconSvc:    reconSvc,

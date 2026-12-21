@@ -5,23 +5,31 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
 func createTestReconciliationService(t *testing.T) (*Service, *transaction.Service, *account.Repository) {
 	t.Helper()
-	database := createTestDB(t)
-	reconRepo := NewRepository(database)
+	reconSvc, txnSvc := newTestServices(createTestDB(t))
+	return reconSvc, txnSvc, reconSvc.accountRepo
+}
+
+// newTestServices builds the reconciliation service on database, with the
+// transaction and transfer services that it writes a row's status through,
+// as app.NewServices wires them. It also gives the transaction service.
+func newTestServices(database *db.DB) (*Service, *transaction.Service) {
 	txnRepo := transaction.NewRepository(database)
 	splitRepo := transaction.NewSplitRepository(database)
-	payeeRepo := payee.NewRepository(database)
 	accountRepo := account.NewRepository(database)
-
-	reconSvc := NewService(reconRepo, txnRepo, accountRepo, database)
-	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, nil, database)
-	return reconSvc, txnSvc, accountRepo
+	txnSvc := transaction.NewService(txnRepo, splitRepo, payee.NewRepository(database), accountRepo, nil, database)
+	transferSvc := transfer.NewService(txnRepo, investment.NewRepository(database), splitRepo, accountRepo,
+		category.NewRepository(database), database)
+	return NewService(NewRepository(database), txnRepo, accountRepo, txnSvc, transferSvc, database), txnSvc
 }
 
 func createTestCheckingAccount(t *testing.T, repo *account.Repository, name string, openingBalance string) *account.Account {
@@ -379,15 +387,10 @@ func TestService_FinishReconciliation(t *testing.T) {
 // transaction.Repository.Update fix it.
 func TestService_FinishReconciliation_SplitTransaction(t *testing.T) {
 	database := createTestDB(t)
-	reconRepo := NewRepository(database)
-	txnRepo := transaction.NewRepository(database)
-	splitRepo := transaction.NewSplitRepository(database)
-	payeeRepo := payee.NewRepository(database)
 	accountRepo := account.NewRepository(database)
 	categoryRepo := category.NewRepository(database)
 
-	svc := NewService(reconRepo, txnRepo, accountRepo, database)
-	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, nil, database)
+	svc, txnSvc := newTestServices(database)
 
 	acct := createTestCheckingAccount(t, accountRepo, "Northwind Checking", "1000.00")
 

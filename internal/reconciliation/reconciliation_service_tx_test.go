@@ -8,7 +8,6 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
-	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -43,14 +42,9 @@ func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
 func setupFinishFixture(t *testing.T) (*db.DB, *Service, *Session, []types.ID) {
 	t.Helper()
 	database := createTestDB(t)
-	reconRepo := NewRepository(database)
-	txnRepo := transaction.NewRepository(database)
-	splitRepo := transaction.NewSplitRepository(database)
-	payeeRepo := payee.NewRepository(database)
 	accountRepo := account.NewRepository(database)
 
-	svc := NewService(reconRepo, txnRepo, accountRepo, database)
-	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, nil, database)
+	svc, txnSvc := newTestServices(database)
 
 	acct := createTestCheckingAccount(t, accountRepo, "TxChecking", "1000.00")
 

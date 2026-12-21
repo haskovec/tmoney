@@ -696,12 +696,12 @@ func TestLinkExisting_RefusesSameAccountAndSelf(t *testing.T) {
 // Refusals shared by every verb
 // =============================================================================
 
-// TestVerbs_RefuseSplitLines pins that every mutating verb refuses a transfer
-// line inside a multi-line split, naming the parent. Reads still succeed.
+// TestVerbs_RefuseSplitLines pins that every verb that changes a transfer line
+// inside a multi-line split refuses it, naming the parent. Reads still succeed.
 func TestVerbs_RefuseSplitLines(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	transferID, counterpartLeg, parentID := h.seedSplitTransferLine()
+	transferID, _, parentID := h.seedSplitTransferLine()
 
 	assertSplitRefusal := func(t *testing.T, name string, err error) {
 		t.Helper()
@@ -724,8 +724,93 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 	_, err = h.svc.Void(transferID)
 	assertSplitRefusal(t, "Void", err)
 
-	_, err = h.svc.SetLegStatus(counterpartLeg, transaction.StatusCleared)
-	assertSplitRefusal(t, "SetLegStatus", err)
+	// SetLegStatus changes only the counterpart's own row, so it does not
+	// refuse a split line (TestSetLegStatus_SplitLineCounterpart).
+}
+
+// TestSetLegStatus_SplitLineCounterpart pins that the counterpart of a split's
+// transfer line clears and unclears as any other leg (HIGH-43): its status is
+// its own, as the status of each leg of a transfer is. The write changes only
+// the counterpart's row: the parent and its splits stay as they are. A
+// reconciled parent or a closed parent account does not block it, and a
+// reconciled counterpart or a closed counterpart account does. Before the fix
+// every status write was refused with SplitLineError, so the register's
+// cleared toggle and `reconcile mark` could not clear the counterpart.
+func TestSetLegStatus_SplitLineCounterpart(t *testing.T) {
+	t.Parallel()
+
+	status := func(h *harness, id types.ID) transaction.Status {
+		t.Helper()
+		row, err := h.txnRepo.GetByID(id)
+		if err != nil {
+			t.Fatalf("read row %s: %v", id, err)
+		}
+		return row.Status
+	}
+	splitsOf := func(h *harness, parentID types.ID) string {
+		t.Helper()
+		splits, err := h.txnSvc.GetSplits(parentID)
+		if err != nil {
+			t.Fatalf("GetSplits: %v", err)
+		}
+		out := ""
+		for _, s := range splits {
+			out += fmt.Sprintf("%s %s %v %v|", s.ID, s.Amount, s.TransferID, s.TransferAccountID)
+		}
+		return out
+	}
+
+	t.Run("clears and unclears only the counterpart", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		_, counterpart, parentID := h.seedSplitTransferLine()
+		h.forceLegStatus(LedgerRegular, parentID, transaction.StatusReconciled)
+		h.closeAccount(h.checking) // the parent's account
+		splitsBefore := splitsOf(h, parentID)
+
+		for _, want := range []transaction.Status{transaction.StatusCleared, transaction.StatusUncleared} {
+			if _, err := h.svc.SetLegStatus(counterpart, want); err != nil {
+				t.Fatalf("SetLegStatus(%s): %v", want, err)
+			}
+			if got := status(h, counterpart); got != want {
+				t.Errorf("counterpart status %s, want %s", got, want)
+			}
+			if got := status(h, parentID); got != transaction.StatusReconciled {
+				t.Errorf("parent status %s, want reconciled (unchanged)", got)
+			}
+			if got := splitsOf(h, parentID); got != splitsBefore {
+				t.Errorf("splits changed:\n got %s\nwant %s", got, splitsBefore)
+			}
+		}
+	})
+
+	t.Run("reconciled counterpart refused", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		_, counterpart, _ := h.seedSplitTransferLine()
+		h.forceLegStatus(LedgerRegular, counterpart, transaction.StatusReconciled)
+		_, err := h.svc.SetLegStatus(counterpart, transaction.StatusCleared)
+		if _, ok := errors.AsType[*ReconciledLegError](err); !ok {
+			t.Fatalf("SetLegStatus error = %T (%v), want *ReconciledLegError", err, err)
+		}
+		if got := status(h, counterpart); got != transaction.StatusReconciled {
+			t.Errorf("counterpart status %s, want reconciled", got)
+		}
+	})
+
+	t.Run("closed counterpart account refused", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		_, counterpart, _ := h.seedSplitTransferLine()
+		h.closeAccount(h.savings) // the counterpart's account
+		_, err := h.svc.SetLegStatus(counterpart, transaction.StatusCleared)
+		if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
+			t.Fatalf("SetLegStatus error = %T (%v), want *account.AccountClosedError", err, err)
+		}
+		if got := status(h, counterpart); got != transaction.StatusUncleared {
+			t.Errorf("counterpart status %s, want uncleared", got)
+		}
+	})
 }
 
 // TestVerbs_RefuseShareTransfers closes the corruption hole: today

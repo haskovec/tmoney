@@ -11,7 +11,9 @@ func NewCmd() *cobra.Command {
 		Use:   "reconcile",
 		Short: "Reconcile an account against a statement",
 		Long: "Subcommands for starting, marking, finishing, and inspecting " +
-			"reconciliation sessions for an account.",
+			"reconciliation sessions for an account. `mark` and `unmark` " +
+			"set the cleared status of transactions, and `finish` " +
+			"reconciles the cleared ones.",
 		Example: "  tmoney reconcile start --account Checking --statement-date 2024-01-31 --statement-balance 850.00",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -21,6 +23,7 @@ func NewCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newReconcileStartCmd())
 	cmd.AddCommand(newReconcileMarkCmd())
+	cmd.AddCommand(newReconcileUnmarkCmd())
 	cmd.AddCommand(newReconcileFinishCmd())
 	cmd.AddCommand(newReconcileStatusCmd())
 	return cmd
