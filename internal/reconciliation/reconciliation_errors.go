@@ -70,3 +70,36 @@ type RowAfterStatementError struct {
 func (e *RowAfterStatementError) Error() string {
 	return fmt.Sprintf("transaction %s is dated %s, after the statement date %s; the statement cannot hold it", e.TxnID, e.Date.String(), e.StatementDate.String())
 }
+
+// SessionInProgressError is returned when a completed session would be
+// reopened (the undo of a finish) while another session of the account is in
+// progress. An account has at most one session in progress.
+type SessionInProgressError struct {
+	AccountID string
+	// SessionID is the session that is in progress.
+	SessionID string
+}
+
+func (e *SessionInProgressError) Error() string {
+	return fmt.Sprintf("account %s has a reconciliation in progress (session %s); finish or cancel it, then try again", e.AccountID, e.SessionID)
+}
+
+// SessionNotActiveError is returned when the redo of a finish would finish a
+// session that is not the active session of the account. The undo of the
+// finish reopened that session; when the user then cancelled it (and maybe
+// started another), the checked rows of the finish do not belong to the
+// session that is active now.
+type SessionNotActiveError struct {
+	AccountID string
+	// SessionID is the session that the redo would finish.
+	SessionID string
+	// ActiveSessionID is the session in progress, or "" when there is none.
+	ActiveSessionID string
+}
+
+func (e *SessionNotActiveError) Error() string {
+	if e.ActiveSessionID == "" {
+		return fmt.Sprintf("reconciliation session %s of account %s is not in progress; a redo finishes only the session that its undo reopened", e.SessionID, e.AccountID)
+	}
+	return fmt.Sprintf("reconciliation session %s of account %s is not in progress (session %s is); a redo finishes only the session that its undo reopened", e.SessionID, e.AccountID, e.ActiveSessionID)
+}

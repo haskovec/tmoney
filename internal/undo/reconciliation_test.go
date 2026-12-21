@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -83,7 +84,7 @@ func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		cmd := undo.NewFinishReconciliationCommand(
-			env.reconSvc, env.txnSvc, acct.ID, []types.ID{txn1.ID, txn2.ID},
+			env.reconSvc, acct.ID, []types.ID{txn1.ID, txn2.ID},
 		)
 
 		// Execute: both transactions should be reconciled
@@ -155,7 +156,7 @@ func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		cmd := undo.NewFinishReconciliationCommand(
-			env.reconSvc, env.txnSvc, acct.ID, []types.ID{txnUncleared.ID, txnCleared.ID},
+			env.reconSvc, acct.ID, []types.ID{txnUncleared.ID, txnCleared.ID},
 		)
 
 		if err := cmd.Execute(); err != nil {
@@ -201,7 +202,7 @@ func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		cmd := undo.NewFinishReconciliationCommand(
-			env.reconSvc, env.txnSvc, acct.ID, []types.ID{txn.ID},
+			env.reconSvc, acct.ID, []types.ID{txn.ID},
 		)
 
 		if err := cmd.Execute(); err != nil {
@@ -231,7 +232,7 @@ func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
 
 		manager := undo.NewManager()
 		cmd := undo.NewFinishReconciliationCommand(
-			env.reconSvc, env.txnSvc, acct.ID, []types.ID{txn.ID},
+			env.reconSvc, acct.ID, []types.ID{txn.ID},
 		)
 
 		// Execute via manager
@@ -302,7 +303,7 @@ func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		cmd := undo.NewFinishReconciliationCommand(
-			env.reconSvc, env.txnSvc, acct.ID, []types.ID{txnRecon.ID, txnNew.ID},
+			env.reconSvc, acct.ID, []types.ID{txnRecon.ID, txnNew.ID},
 		)
 
 		if err := cmd.Execute(); err != nil {
@@ -326,4 +327,158 @@ func TestFinishReconciliationCommand_ExecuteAndUndo(t *testing.T) {
 			t.Errorf("New transaction status = %s, want uncleared after Undo", r2.Status)
 		}
 	})
+}
+
+// TestFinishReconciliationCommand_UndoRefusedWhileAnotherSessionIsInProgress
+// finishes a session through the manager and starts the next one. Before
+// MED-12 the undo of the finish reopened the first session, so the account
+// had two sessions in progress. The undo is now refused, writes nothing and
+// stays on the undo stack; after a cancel of the new session it works, and a
+// redo finishes the reopened session again.
+func TestFinishReconciliationCommand_UndoRefusedWhileAnotherSessionIsInProgress(t *testing.T) {
+	t.Parallel()
+	env := createReconTestEnv(t)
+	acct := createReconTestAccount(t, env.accountRepo, "Undo Checking", "1000.00")
+	txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 5), types.MustNewMoney("-100.00"))
+	if err := env.txnSvc.Create(txn); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	first, err := env.reconSvc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
+	if err != nil {
+		t.Fatalf("StartReconciliation: %v", err)
+	}
+	manager := undo.NewManager()
+	if err := manager.Execute(undo.NewFinishReconciliationCommand(env.reconSvc, acct.ID, []types.ID{txn.ID})); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	second, err := env.reconSvc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 29), types.MustNewMoney("900.00"))
+	if err != nil {
+		t.Fatalf("StartReconciliation: %v", err)
+	}
+
+	_, err = manager.Undo()
+	var inProgress *reconciliation.SessionInProgressError
+	if !errors.As(err, &inProgress) || inProgress.SessionID != second.ID.String() {
+		t.Fatalf("Undo error = %v, want SessionInProgressError for session %s", err, second.ID)
+	}
+	if !manager.CanUndo() || manager.UndoDescription() != "Reconcile 1 transactions" {
+		t.Fatalf("after the refusal: CanUndo %v, UndoDescription %q; want the finish on the undo stack",
+			manager.CanUndo(), manager.UndoDescription())
+	}
+	if got, _ := env.txnSvc.GetByID(txn.ID); !got.IsReconciled() {
+		t.Fatalf("row status = %s after the refusal, want reconciled", got.Status)
+	}
+	if active, _ := env.reconSvc.GetActiveSession(acct.ID); active == nil || active.ID != second.ID {
+		t.Fatalf("active session = %v after the refusal, want the second session", active)
+	}
+
+	if err := env.reconSvc.CancelReconciliation(acct.ID); err != nil {
+		t.Fatalf("CancelReconciliation: %v", err)
+	}
+	if _, err := manager.Undo(); err != nil {
+		t.Fatalf("Undo after the cancel: %v", err)
+	}
+	if active, _ := env.reconSvc.GetActiveSession(acct.ID); active == nil || active.ID != first.ID {
+		t.Fatalf("active session = %v after the undo, want the first session", active)
+	}
+	if got, _ := env.txnSvc.GetByID(txn.ID); got.Status != transaction.StatusUncleared {
+		t.Fatalf("row status = %s after the undo, want uncleared", got.Status)
+	}
+
+	if _, err := manager.Redo(); err != nil {
+		t.Fatalf("Redo: %v", err)
+	}
+	if last, _ := env.reconSvc.GetLastCompletedSession(acct.ID); last == nil || last.ID != first.ID {
+		t.Fatalf("last completed session = %v after the redo, want the first session", last)
+	}
+}
+
+// TestFinishReconciliationCommand_RedoFinishesOnlyTheReopenedSession finishes
+// a session, undoes the finish (which reopens the session) and cancels the
+// session. Before the fix a redo then finished whatever session was active:
+// a new session for another statement was finished with the rows that the
+// user had checked for the first one. A redo now finishes only the session
+// that its undo reopened. Else it refuses with SessionNotActiveError, writes
+// nothing and stays on the redo stack.
+func TestFinishReconciliationCommand_RedoFinishesOnlyTheReopenedSession(t *testing.T) {
+	t.Parallel()
+	for _, startAnother := range []bool{true, false} {
+		name := "no session in progress"
+		if startAnother {
+			name = "another session in progress"
+		}
+		t.Run(name, func(t *testing.T) {
+			env := createReconTestEnv(t)
+			acct := createReconTestAccount(t, env.accountRepo, "Redo Checking", "1000.00")
+			first := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 5), types.MustNewMoney("-100.00"))
+			second := transaction.NewTransaction(acct.ID, types.NewDate(2024, 2, 10), types.MustNewMoney("-50.00"))
+			for _, txn := range []*transaction.Transaction{first, second} {
+				if err := env.txnSvc.Create(txn); err != nil {
+					t.Fatalf("Create: %v", err)
+				}
+			}
+
+			session, err := env.reconSvc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
+			if err != nil {
+				t.Fatalf("StartReconciliation: %v", err)
+			}
+			manager := undo.NewManager()
+			if err := manager.Execute(undo.NewFinishReconciliationCommand(env.reconSvc, acct.ID, []types.ID{first.ID})); err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if _, err := manager.Undo(); err != nil {
+				t.Fatalf("Undo: %v", err)
+			}
+			if err := env.reconSvc.CancelReconciliation(acct.ID); err != nil {
+				t.Fatalf("CancelReconciliation: %v", err)
+			}
+			var other *reconciliation.Session
+			if startAnother {
+				// Its balance matches the first row alone, so a finish of it
+				// with the rows of the first session would pass the difference
+				// check.
+				other, err = env.reconSvc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 29), types.MustNewMoney("900.00"))
+				if err != nil {
+					t.Fatalf("StartReconciliation: %v", err)
+				}
+			}
+
+			_, err = manager.Redo()
+			var notActive *reconciliation.SessionNotActiveError
+			if !errors.As(err, &notActive) || notActive.SessionID != session.ID.String() {
+				t.Fatalf("Redo error = %v, want SessionNotActiveError for session %s", err, session.ID)
+			}
+			wantActive := ""
+			if other != nil {
+				wantActive = other.ID.String()
+			}
+			if notActive.ActiveSessionID != wantActive {
+				t.Errorf("error names active session %q, want %q", notActive.ActiveSessionID, wantActive)
+			}
+			if !manager.CanRedo() {
+				t.Error("the refused redo left the redo stack; want it kept")
+			}
+
+			active, err := env.reconSvc.GetActiveSession(acct.ID)
+			if err != nil {
+				t.Fatalf("GetActiveSession: %v", err)
+			}
+			switch {
+			case other == nil && active != nil:
+				t.Fatalf("active session = %v after the refused redo, want none", active)
+			case other != nil && (active == nil || active.ID != other.ID || !active.IsInProgress() ||
+				!active.StatementDate.Equal(other.StatementDate) || !active.StatementBalance.Equal(other.StatementBalance)):
+				t.Fatalf("active session = %+v after the refused redo, want the other session unchanged %+v", active, other)
+			}
+			if last, _ := env.reconSvc.GetLastCompletedSession(acct.ID); last != nil {
+				t.Fatalf("completed session %s after the refused redo, want none", last.ID)
+			}
+			for _, txn := range []*transaction.Transaction{first, second} {
+				if got, _ := env.txnSvc.GetByID(txn.ID); got.Status != transaction.StatusUncleared {
+					t.Fatalf("row %s status = %s after the refused redo, want uncleared", txn.ID, got.Status)
+				}
+			}
+		})
+	}
 }
