@@ -76,32 +76,49 @@ func TestRecreate_RefusesLiveTransfer(t *testing.T) {
 // TestRecreate_RefusesTransferIDOfSplitLine: a transfer_id that a split's
 // transfer line still names belongs to that line and its counterpart. A
 // Recreate under it wrote two more rows, and the line then had three rows
-// where it needs one.
+// where it needs one. The line names the transfer_id also when its
+// counterpart is missing (a damaged file), and Recreate refuses it then too.
 func TestRecreate_RefusesTransferIDOfSplitLine(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t)
-	lineID, _, _ := h.seedSplitTransferLine()
+	for _, tc := range []struct {
+		name            string
+		dropCounterpart bool
+		wantRows        int
+	}{
+		{"line with its counterpart", false, 1},
+		{"line with no counterpart", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			lineID, counterpartID, _ := h.seedSplitTransferLine()
+			if tc.dropCounterpart {
+				if err := h.txnRepo.Delete(counterpartID); err != nil {
+					t.Fatalf("setup: delete the line's counterpart: %v", err)
+				}
+			}
 
-	created, err := h.svc.Create(Spec{
-		FromAccountID: h.checking.ID, ToAccountID: h.savings.ID,
-		Date: testDate(), Amount: types.MustNewMoney("60.00"),
-	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	deleted, err := h.svc.Delete(created.TransferID)
-	if err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-	snap := *deleted.Before
-	snap.TransferID = lineID
+			created, err := h.svc.Create(Spec{
+				FromAccountID: h.checking.ID, ToAccountID: h.savings.ID,
+				Date: testDate(), Amount: types.MustNewMoney("60.00"),
+			})
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			deleted, err := h.svc.Delete(created.TransferID)
+			if err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+			snap := *deleted.Before
+			snap.TransferID = lineID
 
-	_, err = h.svc.Recreate(&snap)
-	if _, ok := errors.AsType[*LiveTransferError](err); !ok {
-		t.Fatalf("Recreate under the transfer_id of a split line = %v (%T); want *LiveTransferError", err, err)
-	}
-	if n := h.legRows(lineID); n != 1 {
-		t.Errorf("rows with the split line's transfer_id = %d, want 1 (its counterpart)", n)
+			_, err = h.svc.Recreate(&snap)
+			if _, ok := errors.AsType[*LiveTransferError](err); !ok {
+				t.Fatalf("Recreate under the transfer_id of a split line = %v (%T); want *LiveTransferError", err, err)
+			}
+			if n := h.legRows(lineID); n != tc.wantRows {
+				t.Errorf("rows with the split line's transfer_id = %d, want %d", n, tc.wantRows)
+			}
+		})
 	}
 }
 
