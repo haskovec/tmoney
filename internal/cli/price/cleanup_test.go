@@ -2,6 +2,7 @@ package price
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +10,9 @@ import (
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/cli/clitest"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/investment"
 	pricedom "github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
@@ -199,5 +202,104 @@ func TestPriceCleanup_TickerScoped(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "VSIAX") || !strings.Contains(stdout.String(), "1 candidate") {
 		t.Errorf("expected the VSIAX candidate when scoped by --ticker, got:\n%s", stdout.String())
+	}
+}
+
+// openCleanup opens the file of seedCleanupDB and gives its one candidate.
+func openCleanup(t *testing.T) (*db.DB, *app.Services, cleanupCandidate) {
+	t.Helper()
+	database, err := db.Open(seedCleanupDB(t))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	svc := app.NewServices(database)
+	sec, err := svc.Security.Resolve("VSIAX", "", "")
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	items, err := svc.Investment.ListIncomeOnlyTransactionPrices(sec.ID)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("candidates = %d, error = %v, want 1", len(items), err)
+	}
+	return database, svc, cleanupCandidate{sec: sec, item: items[0]}
+}
+
+// TestApplyCleanup_FailedWriteChangesNothing: when the write for the second
+// candidate fails, the row of the first one must stay as it was.
+func TestApplyCleanup_FailedWriteChangesNothing(t *testing.T) {
+	for _, refetch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("refetch=%v", refetch), func(t *testing.T) {
+			defer withStubProvider(t, types.MustNewMoney("70.50"))()
+			database, svc, good := openCleanup(t)
+
+			// Neither the security nor the price of this candidate is stored.
+			gone := security.NewSecurity("GONE", "Gone Inc.", security.TypeStock)
+			bad := cleanupCandidate{sec: gone, item: investment.IncomeOnlyPrice{
+				Price: pricedom.NewPrice(gone.ID, good.item.Price.Date, types.MustNewMoney("1"), pricedom.SourceTransaction),
+			}}
+
+			out := &bytes.Buffer{}
+			opts := &priceCleanupOptions{confirm: true, refetch: refetch}
+			if err := applyCleanup(out, database, svc, opts, []cleanupCandidate{good, bad}); err == nil {
+				t.Fatal("applyCleanup gave no error for a row that is not stored")
+			}
+			if out.Len() != 0 {
+				t.Errorf("output of a failed cleanup = %q, want none", out)
+			}
+			got, err := svc.Price.GetBySecurityAndDate(good.sec.ID, good.item.Price.Date)
+			if err != nil {
+				t.Fatalf("the first row is gone: %v", err)
+			}
+			if got.ID != good.item.Price.ID || !got.Price.Equal(good.item.Price.Price) || got.Source != pricedom.SourceTransaction {
+				t.Errorf("the first row = %+v, want %+v", got, good.item.Price)
+			}
+		})
+	}
+}
+
+// TestPriceCleanup_RefetchKeepsWhatItCannotReplace: a hidden security takes no
+// new price, and a quote can be too small to store. Such a row is kept with the
+// reason, and does not stop the cleanup of the other rows.
+func TestPriceCleanup_RefetchKeepsWhatItCannotReplace(t *testing.T) {
+	for _, tc := range []struct {
+		name, quote, reason string
+		hide                bool
+	}{
+		{"hidden security", "70.50", "hidden", true},
+		{"quote that rounds to zero", "0.000000001", "invalid quote", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer withStubProvider(t, types.MustNewMoney(tc.quote))()
+			database, svc, c := openCleanup(t)
+			if tc.hide {
+				// Only a security with no open position can be hidden.
+				total := types.MustNewMoney("700")
+				accounts, err := svc.Account.List(true)
+				if err != nil || len(accounts) != 1 {
+					t.Fatalf("accounts = %d, error = %v, want 1", len(accounts), err)
+				}
+				if _, err := svc.Investment.Sell(accounts[0].ID, c.sec.ID, types.NewDate(2023, time.July, 3), types.MustNewQuantity("10.004"), &total, nil, types.ZeroMoney, "", nil); err != nil {
+					t.Fatalf("sell: %v", err)
+				}
+				if err := svc.Security.Hide(c.sec.ID); err != nil {
+					t.Fatalf("hide: %v", err)
+				}
+				c.sec.Hidden = true
+				plan := &bytes.Buffer{}
+				printCleanupPlan(plan, []cleanupCandidate{c}, true)
+				if !strings.Contains(plan.String(), "keep (hidden") {
+					t.Errorf("plan = %q, want the row kept", plan)
+				}
+			}
+			out := &bytes.Buffer{}
+			opts := &priceCleanupOptions{confirm: true, refetch: true}
+			if err := applyCleanup(out, database, svc, opts, []cleanupCandidate{c}); err != nil {
+				t.Fatalf("applyCleanup: %v", err)
+			}
+			if !strings.Contains(out.String(), tc.reason) || !strings.Contains(out.String(), "0 refetched, 1 kept") {
+				t.Errorf("output = %q, want the row kept because of %q", out, tc.reason)
+			}
+		})
 	}
 }

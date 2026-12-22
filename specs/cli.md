@@ -1179,7 +1179,7 @@ tmoney price add --ticker AAPL --date 2024-01-15 --fetch
 
 `Use: price cleanup` · `Args: NoArgs`
 
-Remove transaction-sourced prices justified only by a reinvested dividend or fee liquidation (no buy or sell on that date) — the rows the buy/sell-only auto-price policy no longer creates. Prints a dry-run plan by default; pass `--confirm` to apply. With `--refetch`, tickered securities are replaced by the provider's close for that date instead of deleted (tickerless securities and fetch failures are left in place). Run `tmoney db backup` first.
+Remove transaction-sourced prices justified only by a reinvested dividend or fee liquidation (no buy or sell on that date) — the rows the buy/sell-only auto-price policy no longer creates. Prints a dry-run plan by default; pass `--confirm` to apply. With `--refetch`, tickered securities are replaced by the provider's close for that date instead of deleted (tickerless and hidden securities and fetch failures are left in place). The rows are written in one transaction: if one write fails, nothing changes. Run `tmoney db backup` first.
 
 **Optional flags:**
 - `--confirm` — Apply the cleanup (default: dry-run preview only)

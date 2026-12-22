@@ -1145,7 +1145,8 @@ only by a reinvested dividend or fee liquidation (no buy or sell on that
 date) — the rows the buy/sell-only auto-price policy no longer creates. It
 prints a dry-run plan by default; pass `--confirm` to apply. With `--refetch`,
 tickered securities are replaced by the provider's close for that date instead
-of deleted (tickerless securities and fetch failures are left in place). Limit
+of deleted (tickerless and hidden securities and fetch failures are left in
+place). The rows are written together: if one write fails, nothing changes. Limit
 to one security with `--ticker` / `--isin` / `--name`. Run `tmoney db backup`
 first.
 

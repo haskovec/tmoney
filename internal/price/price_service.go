@@ -73,31 +73,13 @@ func (s *Service) AddPrice(price *Price) error {
 	return nil
 }
 
-// UpdatePrice validates and updates an existing security price (upsert by security+date).
-func (s *Service) UpdatePrice(price *Price) error {
-	if err := s.validatePrice(price); err != nil {
-		return err
-	}
-
-	// Verify the security exists and is not hidden
-	sec, err := s.secRepo.GetByID(price.SecurityID)
-	if err != nil {
-		return err
-	}
-	if sec.Hidden {
-		return &HiddenSecurityError{SecurityID: price.SecurityID.String()}
-	}
-
-	return s.repo.CreateOrUpdate(price)
-}
-
 // EditPrice writes the date, price and source of p to the stored row p.ID, in
 // one transaction. A new date moves the row. The edit is refused with an
 // AlreadyExistsError when the security has another price on the new date, so
 // it never overwrites another row, and a row that is no longer stored gives a
 // dberrors.NotFoundError.
 //
-// An edit must not use UpdatePrice: that upsert finds its row by the security
+// An edit must not use CreateOrUpdate: that upsert finds its row by the security
 // and the date, so an edit to a new date wrote a second row with the edited
 // row's ID (a duplicate key), or the price of the row already on that date.
 func (s *Service) EditPrice(p *Price) error {
@@ -165,6 +147,20 @@ func (s *Service) GetLatestPrices() ([]*LatestPrice, error) {
 // DeletePrice removes a security price by its ID.
 func (s *Service) DeletePrice(id types.ID) error {
 	return s.repo.Delete(id)
+}
+
+// DeletePrices removes the prices with the given IDs, in one transaction: when
+// one of them is not stored or cannot be deleted, none is.
+func (s *Service) DeletePrices(ids []types.ID) error {
+	return s.db.WithTx(func(tx db.Queryer) error {
+		repo := s.repo.WithTx(tx)
+		for _, id := range ids {
+			if err := repo.Delete(id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // BulkImport imports multiple prices with optional overwrite behavior, in one
