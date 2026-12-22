@@ -447,7 +447,9 @@ func TestImportPreview_WorksOnACopy(t *testing.T) {
 				}
 				return
 			}
-			a.Update(msgs[0])
+			// Only the newest preview opens the next step.
+			_, newest := a.submitImportDialog()
+			a.Update(newest())
 			if a.importer.state.step != importStepConfirm || a.importer.state.format != imexport.FormatCSV {
 				t.Errorf("confirm step = %v with format %q, want the confirm step with %q",
 					a.importer.state.step, a.importer.state.format, imexport.FormatCSV)

@@ -226,6 +226,7 @@ var viewControllers = []controllerSurface{
 				func() any { return d.reports() },
 				func() any { return d.securities() },
 				func() any { return d.file() },
+				func() any { return d.opening().seq },
 			}
 		},
 	},

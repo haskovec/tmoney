@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -333,5 +335,92 @@ func TestMergerConfirm_DoesNotOpenOverAnother(t *testing.T) {
 	a.Update(reply(t, load))
 	if got := frontName(a); got != "spinOff" {
 		t.Errorf("the modal in front is %q, want spinOff", got)
+	}
+}
+
+// importStep is a step of the import that a preview opens, and a file that
+// brings it.
+type importStep struct {
+	name string
+	step importDialogStep
+	csv  string
+}
+
+func importPreviewSteps() []importStep {
+	return []importStep{
+		{"confirm", importStepConfirm, "Date,Amount,Payee\n2024-03-01,-5.00,Fictional Coffee\n"},
+		{"source picker", importStepSourcePicker,
+			"Date,Account,Amount,Payee\n2024-03-01,Cedar,-5.00,Fictional Coffee\n2024-03-02,Juniper,-6.00,Fictional Tea\n"},
+	}
+}
+
+// openImportOptions opens the import options with a file of csv filled in and
+// the focus on Preview.
+func openImportOptions(t *testing.T, a *App, csv string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fictional.csv")
+	if err := os.WriteFile(path, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Update(reply(t, pickMenu(t, a, widget.MenuActionImportTransactions)))
+	if !a.importer.IsVisible() {
+		t.Fatal("the import options did not open")
+	}
+	fields := a.importer.dlg.Fields()
+	fields[0].Value = path
+	for range fields {
+		pressKey(a, tea.KeyPressMsg{Code: tea.KeyTab})
+	}
+}
+
+// The import options stay open while a preview runs. When the user closes them
+// before it lands, the next step must not open: Enter there runs the import.
+func TestImportPreview_DoesNotOpenAfterEsc(t *testing.T) {
+	for _, tc := range importPreviewSteps() {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newOpeningFixture(t, ViewRegister).app
+			openImportOptions(t, a, tc.csv)
+			preview := pressKey(a, enterKey())
+			pressKey(a, escKey)
+			a.Update(reply(t, preview))
+			if got := frontName(a); got != "" {
+				t.Errorf("the %s dialog opened after Esc", got)
+			}
+
+			// Nor over the options of a new import.
+			openImportOptions(t, a, tc.csv)
+			a.Update(reply(t, preview))
+			if got := a.importer.state.step; got != importStepOptions {
+				t.Errorf("the import is at step %v, want the options of the new import", got)
+			}
+		})
+	}
+}
+
+// Enter pressed twice starts two previews. In each order of the replies the
+// next step opens once, and the second reply does not replace it.
+func TestImportPreview_ASecondOneDoesNotReplaceTheNextStep(t *testing.T) {
+	for _, tc := range importPreviewSteps() {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newOpeningFixture(t, ViewRegister).app
+			for _, order := range permutations(2) {
+				openImportOptions(t, a, tc.csv)
+				options := a.importer.dlg
+				cmds := []tea.Cmd{pressKey(a, enterKey()), pressKey(a, enterKey())}
+				msgs := []tea.Msg{reply(t, cmds[0]), reply(t, cmds[1])}
+				next := options
+				for _, i := range order {
+					a.Update(msgs[i])
+					if next != options && a.importer.dlg != next {
+						t.Errorf("order %v: reply %d replaced the open step", order, i+1)
+					}
+					next = a.importer.dlg
+				}
+				if got := a.importer.state.step; got != tc.step {
+					t.Errorf("order %v: the import is at step %v, want %v", order, got, tc.step)
+				}
+				a.closeImportDialog()
+			}
+		})
 	}
 }
