@@ -85,6 +85,7 @@ func TestParseQIF_Sections(t *testing.T) {
 		"!Account\nNBroker\nTInvst\n^\n!Type:Invst\n"+
 		"D01/18/2024\nNBuy\nYContoso\nI10.00\nQ5\nT50.00\n^\n"+
 		"D01/19/2024\nNXIn\nT5.00\n^\n"+
+		"D01/19/2024\nYContoso\nT6.00\n^\n"+
 		"D01/20/2024\nT4.00\nPInterest\n^\n")
 	want := []string{
 		`2024-01-15|Checking|"Shop"|""|-1.00|""||U|""`,
@@ -95,13 +96,16 @@ func TestParseQIF_Sections(t *testing.T) {
 	if !slices.Equal(records, want) {
 		t.Errorf("records\n got %q\nwant %q", records, want)
 	}
-	if len(errs) != 2 || !strings.Contains(errs[0], "investment transaction") || !strings.Contains(errs[1], "investment transaction") {
+	if len(errs) != 3 || slices.ContainsFunc(errs, func(e string) bool { return !strings.Contains(e, "investment transaction") }) {
 		t.Errorf("errors = %q, want one for each investment action", errs)
 	}
 
-	_, errs = parseQIFText(t, "!Type:Newthing\nD01/15/2024\nT-1.00\n^\n")
-	if len(errs) != 1 || !strings.Contains(errs[0], `line 1: unknown section "!Type:Newthing"`) {
+	records, errs = parseQIFText(t, "!Type:Bank\nD01/15/2024\nT-1.00\n^\n!Type:Newthing\nD01/16/2024\nT-2.00\n^\n")
+	if len(errs) != 1 || !strings.Contains(errs[0], `line 5: unknown section "!Type:Newthing"`) {
 		t.Errorf("errors = %q, want one for the unknown section", errs)
+	}
+	if len(records) != 1 || !strings.HasPrefix(records[0], "2024-01-15|") {
+		t.Errorf("records = %q, want only the one before the unknown section", records)
 	}
 }
 

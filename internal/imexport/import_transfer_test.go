@@ -287,7 +287,7 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 			saw["a linked pair"]++
 		case 4, 5: // a split, with or without a transfer line
 			parent := transaction.NewTransaction(e.id(splitAccount), openDate.AddDays(day), money("-"+amount))
-			first := money("-1.25")
+			first := money("-1.2525") // an export must not round it
 			lines := []*transaction.Split{transaction.NewSplit(parent.ID, e.cats["Dining"], first)}
 			line := transaction.NewSplit(parent.ID, e.cats["Moving"], parent.Amount.Sub(first))
 			if r.IntN(3) > 0 {
@@ -474,6 +474,8 @@ func TestImport_TransferIsNotADuplicateOfAnother(t *testing.T) {
 		rec.Splits = []imexport.ImportSplit{{Category: "Dining", Amount: money("-1.25")}, {TransferAccount: other, Amount: money("-48.75")}}
 		return rec
 	}
+	splitOfTwo := row("")
+	splitOfTwo.Splits = []imexport.ImportSplit{{TransferAccount: "Savings", Amount: money("-1.25")}, {TransferAccount: "Brokerage", Amount: money("-48.75")}}
 	transfer := func(day int) func(*testing.T, *transferEnv) {
 		return func(t *testing.T, e *transferEnv) { e.addTransfer(t, "Checking", "Brokerage", day, "50.00", "") }
 	}
@@ -486,10 +488,23 @@ func TestImport_TransferIsNotADuplicateOfAnother(t *testing.T) {
 		rec    imexport.ImportRecord
 		want   string
 	}{
-		"a transfer, a transfer to another account":         {transfer(10), row("Savings"), created},
-		"a transfer, a split to another account":            {splitOnFile, row("Savings"), created},
-		"a split line, a transfer to another account":       {transfer(10), split("Savings"), created},
-		"a split line, a split to another account":          {splitOnFile, split("Savings"), created},
+		"a transfer, a transfer to another account":       {transfer(10), row("Savings"), created},
+		"a transfer, a split to another account":          {splitOnFile, row("Savings"), created},
+		"a split line, a transfer to another account":     {transfer(10), split("Savings"), created},
+		"a split line, a split to another account":        {splitOnFile, split("Savings"), created},
+		"a split to two accounts, a split to one of them": {splitOnFile, splitOfTwo, created},
+		"a transfer, a split to its account and another": {func(t *testing.T, e *transferEnv) {
+			parent := transaction.NewTransaction(e.acct.ID, openDate.AddDays(10), money("-50.00"))
+			var lines []*transaction.Split
+			for name, amount := range map[string]string{"Savings": "-1.25", "Brokerage": "-48.75"} {
+				line := transaction.NewSplit(parent.ID, types.NilID, money(amount))
+				line.TransferAccountID = types.NullableID{ID: e.id(name), Valid: true}
+				lines = append(lines, line)
+			}
+			if err := e.svc.Transaction.CreateWithSplits(parent, lines); err != nil {
+				t.Fatal(err)
+			}
+		}, row("Brokerage"), created},
 		"an unknown account, a transfer":                    {transfer(10), row("Old Bank"), created},
 		"a split line to an unknown account, a split":       {splitOnFile, split("Old Bank"), refused},
 		"a transfer, the same one":                          {transfer(10), row("Brokerage"), duplicate},
