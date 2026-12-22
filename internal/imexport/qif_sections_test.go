@@ -31,6 +31,7 @@ func TestParseQIF_BadSplitRefusesTheRecord(t *testing.T) {
 	for name, tt := range map[string]struct{ lines, want string }{
 		"a wrong amount":                     {"SFood\n$-4.00\nSRent\n$-6.x0\n", `line 2: the split line at line 6 has an invalid amount "-6.x0"`},
 		"no amount":                          {"SFood\n$-10.00\nSRent\nEnote\n", "line 2: the split line at line 6 has no amount"},
+		"a second memo with no amount":       {"SFood\n$-10.00\nEa\nEb\n", "line 2: the split line at line 7 has no amount"},
 		"a wrong amount with no S before it": {"$abc\n", `line 2: the split line at line 4 has an invalid amount "abc"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -40,6 +41,28 @@ func TestParseQIF_BadSplitRefusesTheRecord(t *testing.T) {
 			}
 			if len(records) != 1 || !strings.HasPrefix(records[0], "2024-01-16|") {
 				t.Errorf("records = %q, want only the good one", records)
+			}
+		})
+	}
+}
+
+// TestParseQIF_SplitLinesWithoutS: a split field that the last split line
+// already has starts a new line, so no amount is lost. Before, a second $
+// replaced the first one (MED-16).
+func TestParseQIF_SplitLinesWithoutS(t *testing.T) {
+	for name, tt := range map[string]struct{ lines, want string }{
+		"a second amount":              {"SFood\n$-30.00\n$-20.00\n", `{"Food" -30.00 "" ""} {"" -20.00 "" ""}`},
+		"three amounts":                {"SFood\n$-30.00\n$-15.00\n$-5.00\n", `{"Food" -30.00 "" ""} {"" -15.00 "" ""} {"" -5.00 "" ""}`},
+		"an amount before the first S": {"$-20.00\nSFood\n$-30.00\n", `{"" -20.00 "" ""} {"Food" -30.00 "" ""}`},
+		"amounts before the first S":   {"$-20.00\n$-10.00\nSFood\n$-20.00\n", `{"" -20.00 "" ""} {"" -10.00 "" ""} {"Food" -20.00 "" ""}`},
+		"a second memo and amount":     {"SFood\nEa\n$-30.00\nEb\n$-20.00\n", `{"Food" -30.00 "a" ""} {"" -20.00 "b" ""}`},
+		"a memo after its amount":      {"SFood\n$-30.00\nEa\n$-20.00\nEb\n", `{"Food" -30.00 "a" ""} {"" -20.00 "b" ""}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			records, errs := parseQIFText(t, "!Type:Bank\nD01/15/2024\nT-50.00\n"+tt.lines+"^\n")
+			want := `2024-01-15||""|""|-50.00|""||U|"" ` + tt.want
+			if len(errs) > 0 || !slices.Equal(records, []string{want}) {
+				t.Errorf("records = %q, errors %q\nwant %q", records, errs, want)
 			}
 		})
 	}

@@ -233,13 +233,15 @@ func (p *qifParser) field(line string, lineNum int) {
 		p.rec = &qifRecord{line: lineNum}
 	}
 	rec := p.rec
-	// split gives the last split line. A $ or an E before the first S starts
-	// a line of its own: a line that is dropped would hide an amount.
-	split := func() *qifSplit {
-		if len(rec.splits) == 0 {
+	// setSplit sets a field of the last split line. A line with no category can
+	// come without its S, so a $ or an E before the first S, or one that the
+	// last line already has, starts a line of its own: a value that is replaced
+	// would hide an amount.
+	setSplit := func(field func(*qifSplit) *string, value string) {
+		if n := len(rec.splits); n == 0 || *field(&rec.splits[n-1]) != "" {
 			rec.splits = append(rec.splits, qifSplit{line: lineNum})
 		}
-		return &rec.splits[len(rec.splits)-1]
+		*field(&rec.splits[len(rec.splits)-1]) = value
 	}
 	switch code {
 	case qifFieldDate:
@@ -260,9 +262,9 @@ func (p *qifParser) field(line string, lineNum int) {
 	case qifFieldSplitCat:
 		rec.splits = append(rec.splits, qifSplit{line: lineNum, category: value})
 	case qifFieldSplitAmt:
-		split().amount = strings.ReplaceAll(value, ",", "")
+		setSplit(func(s *qifSplit) *string { return &s.amount }, strings.ReplaceAll(value, ",", ""))
 	case qifFieldSplitMemo:
-		split().memo = value
+		setSplit(func(s *qifSplit) *string { return &s.memo }, value)
 	case qifFieldSecurity, qifFieldPrice, qifFieldQuantity:
 		rec.security = true
 	}

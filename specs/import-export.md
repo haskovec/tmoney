@@ -409,6 +409,8 @@ ECleaning supplies
 | `E` | Split memo |
 
 A split line with a wrong amount, or with no amount, refuses its whole record.
+A line with no category can come without its `S`: a `$` or an `E` that the last
+line already has starts a new line.
 
 ### QIF Account Types
 
