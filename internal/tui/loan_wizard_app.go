@@ -38,6 +38,9 @@ type loanDeps struct {
 	undo       func() *undo.Manager
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
+	// opening tags the load that opens the dialog (see App.opening). Unlike the
+	// other deps it must be called on the Update loop.
+	opening func() loadOf
 }
 
 // loanDeps binds the loan surface to the services App owns. Every accessor may
@@ -56,6 +59,7 @@ func (a *App) loanDeps() loanDeps {
 		scheduled:  func() *scheduled.Service { return svc.Scheduled },
 		undo:       func() *undo.Manager { return undoManager },
 		file:       func() fileOf { return file },
+		opening:    a.opening.tag,
 	}
 }
 
@@ -68,6 +72,7 @@ type loanWizardDataMsg struct {
 	editSchedule *scheduled.Transaction
 	editOwed     types.Money
 	fileOf
+	loadOf
 }
 
 // loanWizardSavedMsg is emitted after a successful save so the app reloads the
@@ -80,13 +85,13 @@ type loanWizardSavedMsg struct{ fileOf }
 // goes unread — open is a method because opening is the surface's operation,
 // not App's.
 func (s *loanSurface) open(deps loanDeps) tea.Cmd {
-	file := deps.file()
+	file, load := deps.file(), deps.opening()
 	return func() tea.Msg {
 		accounts, categories, err := loadLoanAccountsAndCategories(deps)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
-		return loanWizardDataMsg{accounts: accounts, categories: categories, fileOf: file}
+		return loanWizardDataMsg{accounts: accounts, categories: categories, fileOf: file, loadOf: load}
 	}
 }
 
@@ -95,7 +100,7 @@ func (s *loanSurface) open(deps loanDeps) tea.Cmd {
 // loanWizardDataMsg carrying the schedule so applyData builds the wizard in
 // edit mode.
 func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.Cmd {
-	file := deps.file()
+	file, load := deps.file(), deps.opening()
 	return func() tea.Msg {
 		accounts, categories, err := loadLoanAccountsAndCategories(deps)
 		if err != nil {
@@ -115,7 +120,7 @@ func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.
 				break
 			}
 		}
-		return loanWizardDataMsg{accounts: accounts, categories: categories, editSchedule: st, editOwed: owed, fileOf: file}
+		return loanWizardDataMsg{accounts: accounts, categories: categories, editSchedule: st, editOwed: owed, fileOf: file, loadOf: load}
 	}
 }
 

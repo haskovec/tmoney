@@ -65,7 +65,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	load := a.mergerConfirm.loads.tag()
+	load := a.opening.tag()
 	return func() tea.Msg {
 		data := &mergerConfirmData{
 			exchangeRatio: exchangeRatio,
@@ -118,13 +118,12 @@ func resolveAccountName(accounts *account.Service, accountID types.ID) string {
 // dialog.Dialog of its own: mergerConfirmModal adapts it for the registry. Its
 // zero value is closed; closeMergerConfirmation resets it to that.
 //
-// loads numbers the loads of data (see loadOf): only the data of the newest
-// one shows, so the overlay never shows another merger than params, which is
-// the one that Merge executes.
+// Only the data of the load asked for last shows (see App.opening), so the
+// overlay never shows another merger than params, which is the one that Merge
+// executes.
 type mergerConfirmSurface struct {
 	data   *mergerConfirmData
 	params *mergerConfirmParams
-	loads  loadSeq
 }
 
 // closeMergerConfirmation clears the merger confirmation state.

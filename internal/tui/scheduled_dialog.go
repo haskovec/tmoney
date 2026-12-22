@@ -117,6 +117,7 @@ type scheduledDialogData struct {
 type scheduledDialogDataMsg struct {
 	data *scheduledDialogData
 	fileOf
+	loadOf
 }
 
 // scheduledDialogSavedMsg is sent when a scheduled transaction has been saved.

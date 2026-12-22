@@ -81,6 +81,9 @@ type reportsDeps struct {
 	securities func() *security.Service
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
+	// opening tags the load that opens the dialog (see App.opening). Unlike the
+	// other deps it must be called on the Update loop.
+	opening func() loadOf
 }
 
 // reportsDeps binds the Reports view to the services App owns. The accessor
@@ -93,6 +96,7 @@ func (a *App) reportsDeps() reportsDeps {
 		reports:    func() *report.Service { return svc.Report },
 		securities: func() *security.Service { return svc.Security },
 		file:       func() fileOf { return file },
+		opening:    a.opening.tag,
 	}
 }
 

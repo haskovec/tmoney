@@ -20,6 +20,7 @@ type buyDialogData struct {
 type buyDialogDataMsg struct {
 	data *buyDialogData
 	fileOf
+	loadOf
 }
 
 // buyDialogSavedMsg is sent when a buy transaction has been saved.
@@ -173,7 +174,7 @@ func buildBuyDialog(securityOptions []string, editTxn *investment.Transaction, s
 // loadBuyDialogData returns a command that loads securities for the buy dialog.
 func (a *App) loadBuyDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &buyDialogData{}
 
@@ -187,7 +188,7 @@ func (a *App) loadBuyDialogData() tea.Cmd {
 			data.securities = securities
 		}
 
-		return buyDialogDataMsg{data: data, fileOf: file}
+		return buyDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

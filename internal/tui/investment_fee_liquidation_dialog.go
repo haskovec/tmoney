@@ -20,6 +20,7 @@ type feeLiquidationDialogData struct {
 type feeLiquidationDialogDataMsg struct {
 	data *feeLiquidationDialogData
 	fileOf
+	loadOf
 }
 
 // feeLiquidationDialogSavedMsg is sent when a fee-liquidation transaction is saved.
@@ -105,7 +106,7 @@ func buildFeeLiquidationDialog(securityOptions []string, editTxn *investment.Tra
 // loadFeeLiquidationDialogData returns a command that loads securities for the dialog.
 func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &feeLiquidationDialogData{}
 		if svc.Security != nil {
@@ -117,7 +118,7 @@ func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 			}
 			data.securities = securities
 		}
-		return feeLiquidationDialogDataMsg{data: data, fileOf: file}
+		return feeLiquidationDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

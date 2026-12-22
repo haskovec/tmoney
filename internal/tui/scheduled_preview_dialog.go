@@ -418,6 +418,7 @@ type schedulePreviewDataMsg struct {
 	// recompute succeeded — the preview seeds its lines from it.
 	loanSplits *scheduled.LoanSplits
 	fileOf
+	loadOf
 }
 
 // schedulePreviewLoanBlockedMsg is emitted instead of schedulePreviewDataMsg

@@ -26,6 +26,7 @@ type stockSplitDialogData struct {
 type stockSplitDialogDataMsg struct {
 	data *stockSplitDialogData
 	fileOf
+	loadOf
 }
 
 // stockSplitDialogSavedMsg is sent when a stock split has been executed.
@@ -168,7 +169,7 @@ func (a *App) refreshStockSplitDialogMessage() {
 // per-account share totals for the stock split dialog.
 func (a *App) loadStockSplitDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &stockSplitDialogData{
 			sharesMap: make(map[types.ID][]investment.AccountShares),
@@ -195,7 +196,7 @@ func (a *App) loadStockSplitDialogData() tea.Cmd {
 			}
 		}
 
-		return stockSplitDialogDataMsg{data: data, fileOf: file}
+		return stockSplitDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

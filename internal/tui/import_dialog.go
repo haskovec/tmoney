@@ -65,6 +65,7 @@ type importPreviewedMsg struct {
 	state  *importDialogState
 	result *imexport.ImportResult
 	fileOf
+	loadOf
 }
 
 // importNeedsSourceMsg is sent when the parsed file contains rows for more
@@ -74,6 +75,7 @@ type importNeedsSourceMsg struct {
 	state   *importDialogState
 	sources []string
 	fileOf
+	loadOf
 }
 
 // importCompletedMsg is sent when the import has been executed. It is tagged
@@ -252,7 +254,7 @@ func (a *App) startImport() tea.Cmd {
 	if a.sidebar != nil {
 		defaultID = a.sidebar.SelectedAccountID()
 	}
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
@@ -261,7 +263,7 @@ func (a *App) startImport() tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to list accounts: %w", err), fileOf: file}
 		}
-		return importDialogOpenMsg{accounts: accounts, defaultAccountID: defaultID, fileOf: file}
+		return importDialogOpenMsg{accounts: accounts, defaultAccountID: defaultID, fileOf: file, loadOf: load}
 	}
 }
 
@@ -271,13 +273,20 @@ type importDialogOpenMsg struct {
 	accounts         []*account.Account
 	defaultAccountID types.ID
 	fileOf
+	loadOf
 }
 
 // importSurface is the import workflow's state. One dialog handle serves all
 // three steps; state carries the parse and preview results between them.
+//
+// previews numbers the previews (see loadOf): only the newest one moves the
+// dialog to its next step, and never one of a dialog that is closed or that
+// moved on. App.opening cannot do this, because the dialog stays open while a
+// preview runs.
 type importSurface struct {
 	modalSurface
-	state *importDialogState
+	state    *importDialogState
+	previews loadSeq
 }
 
 // IsVisible must be declared here rather than promoted from modalSurface — see
@@ -447,7 +456,7 @@ func (a *App) submitImportOptions() (tea.Model, tea.Cmd) {
 func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.importer.previews.tag()
 	return func() tea.Msg {
 		format := state.format
 		if format == "" {
@@ -477,7 +486,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 
 		sources := imexport.DistinctAccounts(parseResult)
 		if len(sources) > 1 && state.sourceAccount == "" {
-			return importNeedsSourceMsg{state: &state, sources: sources, fileOf: file}
+			return importNeedsSourceMsg{state: &state, sources: sources, fileOf: file, loadOf: load}
 		}
 		if state.sourceAccount != "" {
 			parseResult = imexport.FilterByAccount(parseResult, state.sourceAccount)
@@ -490,7 +499,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("import preview failed: %w", err), fileOf: file}
 		}
-		return importPreviewedMsg{state: &state, result: result, fileOf: file}
+		return importPreviewedMsg{state: &state, result: result, fileOf: file, loadOf: load}
 	}
 }
 

@@ -486,6 +486,7 @@ type reportsEditSecurityMsg struct {
 	sec     *security.Security
 	request int // the editRequest of the e press
 	fileOf
+	loadOf
 }
 
 // editDrillSecurity loads the security under the drill-down cursor for the
@@ -496,7 +497,7 @@ func (s *reportsViewState) editDrillSecurity(d reportsDeps) tea.Cmd {
 		return nil
 	}
 	id := row.SecurityID
-	file := d.file()
+	file, load := d.file(), d.opening()
 	s.allocation.editRequest++
 	request := s.allocation.editRequest
 	return func() tea.Msg {
@@ -508,7 +509,7 @@ func (s *reportsViewState) editDrillSecurity(d reportsDeps) tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load security: %w", err), fileOf: file}
 		}
-		return reportsEditSecurityMsg{sec: sec, request: request, fileOf: file}
+		return reportsEditSecurityMsg{sec: sec, request: request, fileOf: file, loadOf: load}
 	}
 }
 

@@ -111,6 +111,8 @@ type App struct {
 	statusbar *widget.StatusBar
 	// sidebarLoads orders the loads of the sidebar's accounts (see loadOf).
 	sidebarLoads loadSeq
+	// opening orders the loads that open a dialog (see dialog_opening.go).
+	opening loadSeq
 
 	// services is every service and repository the TUI reaches, bound to the
 	// open database. It is ONE field on purpose: switchDatabase re-points it

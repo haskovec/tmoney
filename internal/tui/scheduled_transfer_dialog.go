@@ -226,7 +226,7 @@ func indexOfID(ids []types.ID, id types.ID) int {
 // the data handler builds the transfer-shaped dialog.
 func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &scheduledDialogData{
 			mode:       scheduledDialogModeNew,
@@ -246,7 +246,7 @@ func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 			}
 			data.categories = categories
 		}
-		return scheduledDialogDataMsg{data: data, fileOf: file}
+		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

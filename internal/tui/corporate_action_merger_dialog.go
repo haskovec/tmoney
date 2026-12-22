@@ -19,6 +19,7 @@ type mergerDialogData struct {
 type mergerDialogDataMsg struct {
 	data *mergerDialogData
 	fileOf
+	loadOf
 }
 
 // mergerDialogSavedMsg is sent when a merger has been executed. savedDate
@@ -72,7 +73,7 @@ func buildMergerDialog(securityOptions []string, securityIDs []types.ID, preSele
 // loadMergerDialogData returns a command that loads securities for the merger dialog.
 func (a *App) loadMergerDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &mergerDialogData{}
 
@@ -85,7 +86,7 @@ func (a *App) loadMergerDialogData() tea.Cmd {
 			data.securities = securities
 		}
 
-		return mergerDialogDataMsg{data: data, fileOf: file}
+		return mergerDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

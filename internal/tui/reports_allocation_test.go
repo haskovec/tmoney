@@ -652,6 +652,20 @@ func TestAllocation_StaleEditReply(t *testing.T) {
 	}
 	app.showHelp = false
 
+	// Only the dialog asked for last opens, in each order of the replies.
+	for _, order := range permutations(2) {
+		msgs := []tea.Msg{pressE(), pickMenu(t, app, widget.MenuActionNewLoan)()}
+		for _, i := range order {
+			app.Update(msgs[i])
+		}
+		if app.security.IsVisible() || !app.loan.IsVisible() {
+			t.Errorf("order %v: Edit Security open = %t, loan wizard open = %t, want only the loan wizard",
+				order, app.security.IsVisible(), app.loan.IsVisible())
+		}
+		app.security = securitySurface{}
+		app.loan.close()
+	}
+
 	// A reply opens its dialog once.
 	reply = pressE()
 	app.Update(reply)

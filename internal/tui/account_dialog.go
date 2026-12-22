@@ -32,6 +32,7 @@ type accountDialogData struct {
 type accountDialogDataMsg struct {
 	data *accountDialogData
 	fileOf
+	loadOf
 }
 
 // accountDialogSavedMsg is sent when an account has been saved.
@@ -268,13 +269,14 @@ func buildEditAccountDialog(acct *account.Account) *dialog.Dialog {
 // dialog. It reads no data, but it is tagged: a New Account asked for on the
 // screen of one file does not open on the screen of the next.
 func (a *App) loadNewAccountDialogData() tea.Cmd {
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		return accountDialogDataMsg{
 			data: &accountDialogData{
 				mode: accountDialogModeNew,
 			},
 			fileOf: file,
+			loadOf: load,
 		}
 	}
 }
@@ -283,7 +285,7 @@ func (a *App) loadNewAccountDialogData() tea.Cmd {
 func (a *App) loadEditAccountDialogData() tea.Cmd {
 	accountID := a.sidebar.SelectedAccountID()
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
@@ -300,6 +302,7 @@ func (a *App) loadEditAccountDialogData() tea.Cmd {
 				account: account,
 			},
 			fileOf: file,
+			loadOf: load,
 		}
 	}
 }

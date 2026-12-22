@@ -20,7 +20,7 @@ import (
 // loadNewScheduledDialogData returns a command that loads data for a new scheduled dialog.
 func (a *App) loadNewScheduledDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &scheduledDialogData{mode: scheduledDialogModeNew}
 
@@ -47,7 +47,7 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 			data.categories = categories
 		}
 
-		return scheduledDialogDataMsg{data: data, fileOf: file}
+		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -64,7 +64,7 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 
 	st := a.scheduled.data.allTxns[cursor]
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &scheduledDialogData{
 			mode:       scheduledDialogModeEdit,
@@ -99,7 +99,7 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 			data.categories = categories
 		}
 
-		return scheduledDialogDataMsg{data: data, fileOf: file}
+		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

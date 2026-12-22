@@ -99,6 +99,7 @@ func (d *transferDialogData) editLeg() transfer.Leg {
 type transferDialogDataMsg struct {
 	data *transferDialogData
 	fileOf
+	loadOf
 }
 
 // transferDialogSavedMsg is sent when a transfer has been saved.
@@ -274,6 +275,9 @@ type transferDeps struct {
 	undo       func() *undo.Manager
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
+	// opening tags the load that opens the dialog (see App.opening). Unlike the
+	// other deps it must be called on the Update loop.
+	opening func() loadOf
 }
 
 // transferDeps binds the transfer surface to the services App owns. Every
@@ -289,6 +293,7 @@ func (a *App) transferDeps() transferDeps {
 		transfers:  func() *transfer.Service { return svc.Transfer },
 		undo:       func() *undo.Manager { return undoManager },
 		file:       func() fileOf { return file },
+		opening:    a.opening.tag,
 	}
 }
 
@@ -431,13 +436,13 @@ func (s *transferSurface) categoryFieldIndex() int {
 // receiver goes unread — open is a method because opening is the surface's
 // operation, not App's.
 func (s *transferSurface) open(deps transferDeps) tea.Cmd {
-	file := deps.file()
+	file, load := deps.file(), deps.opening()
 	return func() tea.Msg {
 		data := &transferDialogData{}
 		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
-		return transferDialogDataMsg{data: data, fileOf: file}
+		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -446,13 +451,13 @@ func (s *transferSurface) open(deps transferDeps) tea.Cmd {
 // form is pre-filled from the row, and submit replaces the row with the
 // transfer in one step.
 func (s *transferSurface) openToReplace(deps transferDeps, row *investment.Transaction) tea.Cmd {
-	file := deps.file()
+	file, load := deps.file(), deps.opening()
 	return func() tea.Msg {
 		data := &transferDialogData{replaces: row}
 		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
-		return transferDialogDataMsg{data: data, fileOf: file}
+		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -476,7 +481,7 @@ func (s *transferSurface) openToReplace(deps transferDeps, row *investment.Trans
 // inv↔reg transfer whose investment counterpart had been closed was misrouted to
 // GetTransferPair and failed. transfer.Resolve reads account rows directly.
 func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.Cmd {
-	file := deps.file()
+	file, load := deps.file(), deps.opening()
 	return func() tea.Msg {
 		data := &transferDialogData{mode: transferDialogModeEdit}
 		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
@@ -485,7 +490,7 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 
 		svc := deps.transfers()
 		if svc == nil {
-			return transferDialogDataMsg{data: data, fileOf: file}
+			return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
 		}
 
 		t, err := svc.Resolve(legRowID)
@@ -518,7 +523,7 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 
 		data.existing = t
 		data.editLegID = legRowID
-		return transferDialogDataMsg{data: data, fileOf: file}
+		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

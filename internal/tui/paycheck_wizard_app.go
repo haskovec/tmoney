@@ -46,6 +46,9 @@ type paycheckDeps struct {
 	undo       func() *undo.Manager
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
+	// opening tags the load that opens the dialog (see App.opening). Unlike the
+	// other deps it must be called on the Update loop.
+	opening func() loadOf
 }
 
 // paycheckDeps binds the paycheck surface to the services App owns. Every
@@ -64,6 +67,7 @@ func (a *App) paycheckDeps() paycheckDeps {
 		scheduled:  func() *scheduled.Service { return svc.Scheduled },
 		undo:       func() *undo.Manager { return undoManager },
 		file:       func() fileOf { return file },
+		opening:    a.opening.tag,
 	}
 }
 
@@ -90,6 +94,7 @@ type paycheckWizardDataMsg struct {
 	categoryOptions []string
 	categoryIDs     []types.ID
 	fileOf
+	loadOf
 }
 
 // open returns the command that loads the accounts and categories a new
@@ -98,7 +103,7 @@ type paycheckWizardDataMsg struct {
 // goes unread — open is a method because opening is the surface's operation,
 // not App's.
 func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
-	file := deps.file()
+	file, load := deps.file(), deps.opening()
 	return func() tea.Msg {
 		var accounts []*account.Account
 		if svc := deps.accounts(); svc != nil {
@@ -124,6 +129,7 @@ func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 			categoryOptions: categoryOptions,
 			categoryIDs:     categoryIDs,
 			fileOf:          file,
+			loadOf:          load,
 		}
 	}
 }
