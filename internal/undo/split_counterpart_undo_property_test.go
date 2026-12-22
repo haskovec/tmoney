@@ -396,3 +396,66 @@ func TestVoidTransactionCommand_RefusedVoidKeepsNoState(t *testing.T) {
 	}
 	assertLedgerTables(t, env.database, before, "after the refused void and its undo")
 }
+
+// TestEditTransactionWithSplitsCommand_UndoKeepsCounterpartCategory gives the
+// counterpart of a transfer line a category that is not the line's, and then
+// changes the line's category. The change goes to the counterpart; the undo
+// must give the counterpart back its own category, not the line's old one, and
+// the redo the line's new one. The random stacks of the property test above
+// seldom reach this.
+func TestEditTransactionWithSplitsCommand_UndoKeepsCounterpartCategory(t *testing.T) {
+	t.Parallel()
+	env := createScheduledTestEnv(t)
+	f := newAutoPostFixture(t, env)
+	own := createTestCategory(t, env.categoryRepo, "Own label").ID
+	changed := createTestCategory(t, env.categoryRepo, "New label").ID
+
+	for _, tc := range []struct {
+		name string
+		own  types.NullableID
+	}{
+		{"another category", types.NullableID{ID: own, Valid: true}},
+		{"no category", types.NullableID{}},
+	} {
+		parent := transaction.NewTransaction(f.checking, types.Today(), types.MustNewMoney("-25.00"))
+		line := transferLineSplit(parent.ID, f.savings, types.MustNewMoney("-25.00"))
+		line.CategoryID = f.groceries
+		if err := env.txnSvc.CreateWithSplits(parent, []*transaction.Split{line}); err != nil {
+			t.Fatalf("%s: CreateWithSplits: %v", tc.name, err)
+		}
+		kept, err := env.txnSvc.TransferLineCounterparts([]*transaction.Split{line})
+		if err != nil {
+			t.Fatalf("%s: TransferLineCounterparts: %v", tc.name, err)
+		}
+		counterpart := kept[line.TransferID.ID].Bank
+		counterpart.CategoryID = tc.own
+		if err := env.txnSvc.Update(counterpart); err != nil {
+			t.Fatalf("%s: edit the counterpart: %v", tc.name, err)
+		}
+		before := ledgerTables(t, env.database)
+
+		edited := *line
+		edited.CategoryID = changed
+		mgr := undo.NewManager()
+		if err := mgr.Execute(undo.NewEditTransactionWithSplitsCommand(env.txnSvc, parent, []*transaction.Split{&edited})); err != nil {
+			t.Fatalf("%s: Execute: %v", tc.name, err)
+		}
+		row, err := env.txnSvc.GetByID(counterpart.ID)
+		if err != nil {
+			t.Fatalf("%s: read the counterpart: %v", tc.name, err)
+		}
+		if want := (types.NullableID{ID: changed, Valid: true}); row.CategoryID != want {
+			t.Errorf("%s: counterpart category after the edit = %v, want %v", tc.name, row.CategoryID, want)
+		}
+		after := ledgerTables(t, env.database)
+
+		if _, err := mgr.Undo(); err != nil {
+			t.Fatalf("%s: Undo: %v", tc.name, err)
+		}
+		assertLedgerTables(t, env.database, before, tc.name+": after the undo")
+		if _, err := mgr.Redo(); err != nil {
+			t.Fatalf("%s: Redo: %v", tc.name, err)
+		}
+		assertLedgerTables(t, env.database, after, tc.name+": after the redo")
+	}
+}
