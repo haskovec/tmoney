@@ -113,6 +113,8 @@ type App struct {
 	sidebarLoads loadSeq
 	// opening orders the loads that open a dialog (see dialog_opening.go).
 	opening loadSeq
+	// saving is the save that the open dialog waits for (see dialog_save.go).
+	saving dialogSave
 
 	// services is every service and repository the TUI reaches, bound to the
 	// open database. It is ONE field on purpose: switchDatabase re-points it
@@ -454,6 +456,9 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// in priority order, so this replaces a 31-arm cascade that spelled that
 	// order out by hand. See modal.go.
 	if e := a.frontmostModal(); e != nil {
+		if a.waitsForSave(e) {
+			return a.handleKeyWhileSaving(e, msg)
+		}
 		return e.onKey(a, msg)
 	}
 

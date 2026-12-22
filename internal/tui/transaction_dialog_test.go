@@ -763,7 +763,7 @@ func TestApp_SubmitTransactionDialog_PassesSavedDateInMessage(t *testing.T) {
 		t.Fatal("expected non-nil cmd")
 	}
 
-	msg := cmd()
+	msg := savedReply(cmd())
 	saved, ok := msg.(transactionDialogSavedMsg)
 	if !ok {
 		t.Fatalf("expected transactionDialogSavedMsg, got %T", msg)
@@ -1048,13 +1048,17 @@ func TestApp_SubmitTransactionDialog_ValidNonSplit(t *testing.T) {
 	updatedApp := model.(*App)
 
 	if cmd == nil {
-		t.Error("valid transaction should return a non-nil cmd")
+		t.Fatal("valid transaction should return a non-nil cmd")
 	}
+	if !updatedApp.txn.IsVisible() {
+		t.Error("dialog should stay open until the reply of its save")
+	}
+	updatedApp.Update(cmd())
 	if updatedApp.txn.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+		t.Error("dialog should be closed after the save")
 	}
 	if updatedApp.txn.data != nil {
-		t.Error("dialog data should be nil after submit")
+		t.Error("dialog data should be nil after the save")
 	}
 }
 

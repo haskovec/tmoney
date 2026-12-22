@@ -302,7 +302,7 @@ func TestNewPayee_RefusedSaveLeavesNoPayee(t *testing.T) {
 				if cmd == nil {
 					t.Fatal("the save returned no command")
 				}
-				assertPayeeWrite(t, e.database, cmd(), refused, before, payeeName)
+				assertPayeeWrite(t, e.database, savedReply(cmd()), refused, before, payeeName)
 			})
 		}
 	}

@@ -18,6 +18,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	at := a.place()
 	m, cmd := a.update(msg)
 	a.cancelStaleOpening(at)
+	a.forgetClosedSave()
 	// Any message can change what the screen needs of the pie image.
 	return m, a.syncPie(cmd)
 }
@@ -295,6 +296,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case transactionDialogDataMsg:
 		a.txn.applyData(msg.data, a.sidebar.SelectedAccount(), a.txnDialogLastSavedDate)
 		return a, nil
+
+	case dialogSaveMsg:
+		return a.applyDialogSave(msg)
 
 	case transactionDialogSavedMsg:
 		a.rememberSavedDate(msg.savedDate)

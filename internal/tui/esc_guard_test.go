@@ -52,6 +52,7 @@ var escBranchRoutes = map[string]escBranch{
 	"App.handleMenuKeys":                          {route: escRouteRouting},
 	"App.handleReconciliationKeys":                {route: escRouteRouting},
 	"App.handleHelpOverlayKey":                    {route: escRouteModal},
+	"App.handleKeyWhileSaving":                    {route: escRouteModal},
 	"App.handleMergerConfirmKey":                  {route: escRouteModal},
 	"App.handleSchedulePreviewMultiLineKey":       {route: escRouteModal},
 	"PaycheckWizard.HandleKey":                    {route: escRouteModal},

@@ -270,6 +270,9 @@ func (a *App) handleDialogMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	}
+	if a.waitsForSave(e) {
+		return a, nil
+	}
 	if e.onMouse != nil {
 		return e.onMouse(a, msg)
 	}

@@ -747,14 +747,11 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	// Close dialog before async save for responsive UI
-	a.closeTransactionDialog()
-
 	svc := a.services
 	undoManager := a.undoManager
 	database := a.db
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		// The payee is found or created in the transaction of the write
 		// (withNewPayee), so a save that is refused leaves no new payee.
 		if editing {
@@ -802,5 +799,5 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return transactionDialogSavedMsg{savedDate: date, savedID: txn.ID, fileOf: file}
-	})
+	}))
 }

@@ -48,6 +48,7 @@ func (a *App) forgetFileContents(note string) {
 	// it then.
 	a.sidebarLoads = 0
 	a.opening = 0
+	a.saving = dialogSave{}
 	a.pendingRegisterSelectID = types.NilID
 	a.investmentEditTxnID = types.NilID
 	a.investmentNewTxnSecurityID = types.NilID
