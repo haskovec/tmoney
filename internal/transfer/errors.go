@@ -261,8 +261,10 @@ func (e *LiveTransferError) Error() string {
 	return fmt.Sprintf("cannot write back transfer %s: it is still there", e.TransferID.String())
 }
 
-// InvalidSnapshotError is returned by Recreate when its snapshot names no
-// transfer: it is nil, or its transfer_id is the nil UUID.
+// InvalidSnapshotError is returned by Recreate and Revert when the snapshot is
+// not one that Delete or Update returned: it is nil, or a leg has no date. For
+// Recreate, also when its transfer_id is the nil UUID; for Revert, also when it
+// names other rows or accounts than the transfer has.
 type InvalidSnapshotError struct {
 	Reason string
 }

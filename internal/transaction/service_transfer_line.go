@@ -47,11 +47,12 @@ func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLinePa
 // RestoreVoidedTransactionWithSplits) gives it back, so that the counterpart
 // comes back as it was: under its own row ID, so that another command on the
 // undo or redo stack that names the row still finds it, and with the values
-// that a user can change on it (a bank counterpart's memo, payee, status,
-// date; an investment counterpart's status). Its date also comes back when
-// the line stays: a date edit of the parent moves every counterpart to the
-// new date, and the undo of the edit (Revert, RevertWithSplits) gives each
-// one back its own date. The zero value is no counterpart: the line gets a
+// that a user can change on it (a bank counterpart's memo, payee, category,
+// status, date; an investment counterpart's status). Its date also comes back
+// when the line stays: a date edit of the parent moves every counterpart to
+// the new date, and the undo of the edit (Revert, RevertWithSplits) gives each
+// one back its own date. So does a bank counterpart's category: an edit of the
+// line can write over it (see mirrorToPairedCounterpart). The zero value is no counterpart: the line gets a
 // new one.
 type LineCounterpart struct {
 	// Bank is the counterpart on the transactions table, every column of it.
@@ -347,7 +348,7 @@ const (
 	// void of the parent, or an edit that removes or moves the line.
 	deleteCounterpart counterpartWrite = iota
 	// mirrorAmount writes the line's new amount onto the counterpart, and on
-	// the bank side the line's category too.
+	// the bank side the line's new category too, when that changed.
 	mirrorAmount
 	// mirrorCategory writes only the line's new category. A bank counterpart
 	// takes it. An investment counterpart has no category column, so it is not
@@ -420,10 +421,18 @@ func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write
 
 // mirrorToPairedCounterpart syncs the counterpart of a retained transfer line
 // to the line's new amount and category, after guardCounterpartWrite lets it.
-// A bank counterpart takes both: its amount is the line's amount, negated, and
-// its category the line's (an unset category clears it). An investment
-// counterpart has no category column, so it takes only an amount change.
-func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange) error {
+// Its amount is the line's amount, negated.
+//
+// A bank counterpart takes the line's category (an unset one clears it) only
+// when the line's category changed. A counterpart can have a category of its
+// own, from an edit of that row, and a change of the line's amount does not
+// write over it. An investment counterpart has no category column, so it takes
+// only an amount change.
+//
+// saved is the counterpart as an undo kept it, and the zero value for an edit.
+// A bank counterpart gets back the category that saved has, which can be
+// another than the line's.
+func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange, saved LineCounterpart) error {
 	row, err := s.guardCounterpartWrite(change.transferID, change.targetAcctID, change.write())
 	if err != nil || !row.found {
 		return err
@@ -431,7 +440,12 @@ func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange) error
 	newAmount := change.newAmount.Neg()
 	if row.bank != nil {
 		row.bank.Amount = newAmount
-		row.bank.CategoryID = change.newCategory
+		switch {
+		case saved.Bank != nil:
+			row.bank.CategoryID = saved.Bank.CategoryID
+		case change.categoryChanged:
+			row.bank.CategoryID = change.newCategory
+		}
 		return s.txnRepo.Update(row.bank)
 	}
 	return s.investmentCounterpart.UpdateCounterpartAmount(s.q(), row.invID, newAmount)

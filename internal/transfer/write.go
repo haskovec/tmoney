@@ -106,6 +106,61 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 	return res, nil
 }
 
+// Revert writes back a transfer as it was before an edit: the undo of Update.
+// before is the snapshot that Update returned as Result.Before.
+//
+// Each leg gets back its own date, memo, category and status. Update writes
+// one date and one memo onto both legs, but the legs of a linked pair
+// (LinkExisting) can have had their own, and a second Update could not give
+// them back.
+//
+// It runs the checks of Update but those that guardRestore leaves out: the
+// transfer was as before says, so the undo must be able to write it back, or
+// it stays on top of the undo stack and stops every undo under it.
+func (s *Service) Revert(before *Transfer) (*Result, error) {
+	if before == nil {
+		return nil, &InvalidSnapshotError{Reason: "no snapshot was given"}
+	}
+	var res *Result
+	if err := s.runInTx(func(b *Service) error {
+		current, err := b.Get(before.TransferID)
+		if err != nil {
+			return err
+		}
+		if err := checkMutable(current); err != nil {
+			return err
+		}
+		if current.From.RowID != before.From.RowID || current.To.RowID != before.To.RowID {
+			return &InvalidSnapshotError{Reason: "the snapshot names other rows than the transfer has"}
+		}
+		// Update never moves a transfer between accounts, so the accounts are
+		// the same too. guardSpec checks the accounts of the snapshot, and the
+		// write goes to the current legs: they must be the same accounts.
+		if current.From.AccountID != before.From.AccountID || current.To.AccountID != before.To.AccountID {
+			return &InvalidSnapshotError{Reason: "the snapshot names other accounts than the transfer has"}
+		}
+		spec := restoreSpec(before)
+		from, to, err := b.guardSpec(spec, guardRestore)
+		if err != nil {
+			return err
+		}
+		plans, err := planRestoredLegs(from, to, spec, before)
+		if err != nil {
+			return err
+		}
+		for i, leg := range current.Legs() {
+			if err := b.updateLeg(leg, plans[i]); err != nil {
+				return err
+			}
+		}
+		res = resultFrom(current)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // SetLegStatus sets the status of ONE leg, leaving the other alone.
 //
 // This is what the register's cleared toggle needs: clearing your side of a
@@ -344,8 +399,11 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 		if err := checkMutable(before); err != nil {
 			return err
 		}
-		for _, leg := range before.Legs() {
-			if err := b.deleteLeg(leg); err != nil {
+		for _, leg := range []*Leg{&before.From, &before.To} {
+			if err := b.keepColumns(leg); err != nil {
+				return err
+			}
+			if err := b.deleteLeg(*leg); err != nil {
 				return err
 			}
 		}
@@ -359,16 +417,16 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 
 // Recreate re-creates a deleted transfer from before, the snapshot that Delete
 // returned as Result.Before. The pair gets back its transfer_id, and each leg
-// its row ID and its own status, so undo history and anything that names the
+// every column that it had (its row ID, date, memo, category, status, payee,
+// check number and bank reference), so undo history and anything that names the
 // transfer or one of its legs stay valid. A later undo step that clears one leg
 // names that leg's row: with a new row ID, its redo found nothing and stuck.
 //
 // transaction.Service.RecreateTransferPair routes through Service.Create per leg
 // today and therefore skips pair validation entirely; this runs validatePair.
 //
-// It runs every check of Create but the currency check (guardRecreate): it
-// writes back a transfer that existed, and one saved between two currencies
-// before that check existed must come back as it was. It also refuses what
+// It runs the checks of Create but those that guardRestore leaves out: it
+// writes back a transfer that existed. It also refuses what
 // Delete cannot have removed, so that it writes back only a transfer that is
 // gone:
 //
@@ -403,31 +461,17 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 		return nil, &ShareTransferError{TransferID: before.TransferID}
 	}
 	transferID := before.TransferID
-	spec := Spec{
-		FromAccountID: before.From.AccountID,
-		ToAccountID:   before.To.AccountID,
-		Date:          before.Date,
-		Amount:        before.Amount,
-		Memo:          before.Memo,
-		CategoryID:    before.CategoryID,
-		Status:        before.Status,
-	}.withDefaults()
+	spec := restoreSpec(before)
 
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
-		from, to, err := b.guardSpec(spec, guardRecreate)
+		from, to, err := b.guardSpec(spec, guardRestore)
 		if err != nil {
 			return err
 		}
-		plans := planLegs(from, to, spec, transferID)
-		for i, leg := range before.Legs() {
-			plans[i].rowID = leg.RowID
-			if leg.Status != "" {
-				plans[i].status = leg.Status
-			}
-			if err := checkLegStatus(plans[i].status); err != nil {
-				return err
-			}
+		plans, err := planRestoredLegs(from, to, spec, before)
+		if err != nil {
+			return err
 		}
 		if err := b.checkGone(transferID, before.Legs()); err != nil {
 			return err

@@ -33,6 +33,21 @@ type Leg struct {
 	// InvType is the investment_transactions.transaction_type of an investment
 	// leg, and empty for a regular leg. It is what Movement is derived from.
 	InvType string
+
+	// kept is what the other fields do not give of the row that Delete
+	// removed, and the zero value on a leg that did not come from Delete.
+	// Recreate writes it back.
+	kept keptColumns
+}
+
+// keptColumns is the columns of a leg's row that no transfer verb writes. A
+// row that was imported and then linked (LinkExisting) can have all of them;
+// an investment leg has only createdAt.
+type keptColumns struct {
+	createdAt       types.Timestamp
+	payeeID         types.NullableID
+	checkNumber     types.NullableString
+	bankReferenceID types.NullableString
 }
 
 // IsFrom reports whether this leg is the sending side. Orientation is carried
