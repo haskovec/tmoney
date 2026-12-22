@@ -2,6 +2,7 @@ package imexport
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/transfer"
@@ -27,6 +28,10 @@ type recordTransfers struct {
 	// lines is the target account of each split line; a line that is not a
 	// transfer, or whose account is not on file, has none.
 	lines [][]types.NullableID
+	// named is the accounts that a record names, whole or in its split lines,
+	// with the nil ID for one that is not on file. It is empty for a record that
+	// is not a transfer and has no transfer line.
+	named [][]types.ID
 }
 
 // any reports whether a record is a transfer, or has a transfer line.
@@ -55,6 +60,7 @@ func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types
 		other:   make([]types.NullableID, len(records)),
 		unknown: make([]bool, len(records)),
 		lines:   make([][]types.NullableID, len(records)),
+		named:   make([][]types.ID, len(records)),
 	}
 	for i := range records {
 		rec := &records[i]
@@ -69,6 +75,7 @@ func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types
 					return t, fmt.Errorf("row %d: %w", rec.SourceLine, err)
 				}
 				t.lines[i][j] = id
+				t.named[i] = append(t.named[i], id.ID)
 			}
 			continue
 		}
@@ -82,8 +89,10 @@ func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types
 		switch {
 		case !id.Valid:
 			t.unknown[i] = true
+			t.named[i] = []types.ID{types.NilID}
 		case id.ID != accountID:
 			t.other[i] = id
+			t.named[i] = []types.ID{id.ID}
 		}
 	}
 	return t, nil
@@ -106,7 +115,13 @@ func (s *ImportService) resolveTransferAccount(name string) (types.NullableID, e
 // is on file matches that leg, and onFile marks it (matchTransferLegs). The
 // other records go to the matcher, with the rows that are left, unless there
 // is no duplicate detection.
-func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction, handling DuplicateHandling) (results []MatchResult, onFile []bool) {
+//
+// A record that names a transfer account does not match a row that names
+// different ones (sameOtherAccounts): the two are two transfers, and a match
+// would drop the one in the file with no message. A record or a row that names
+// no account matches as before: the statement of a bank gives a transfer as a
+// plain row.
+func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction, handling DuplicateHandling) (results []MatchResult, onFile []bool, err error) {
 	results = make([]MatchResult, len(records))
 	onFile = make([]bool, len(records))
 	legs := matchTransferLegs(records, transfers, existing)
@@ -128,20 +143,78 @@ func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTra
 		restOf = append(restOf, i)
 	}
 	if handling == DuplicateHandlingNone {
-		return results, onFile
+		return results, onFile, nil
 	}
 
+	others, err := s.otherAccounts(records, transfers, existing)
+	if err != nil {
+		return nil, nil, err
+	}
 	var free []ExistingTransaction
+	var freeOf []int // freeOf[k] is the index in existing of free[k]
 	for e := range existing {
 		if !used[e] {
 			free = append(free, existing[e])
+			freeOf = append(freeOf, e)
 		}
 	}
-	for k, result := range s.matcher.MatchAll(rest, free) {
+	canMatch := func(record, row int) bool {
+		i := restOf[record]
+		return len(transfers.named[i]) == 0 || sameOtherAccounts(transfers.named[i], others[freeOf[row]])
+	}
+	for k, result := range s.matcher.MatchAll(rest, free, canMatch) {
 		result.ImportRecord = &records[restOf[k]]
 		results[restOf[k]] = result
 	}
-	return results, onFile
+	return results, onFile, nil
+}
+
+// otherAccounts gives, for each row of existing, the accounts on the other
+// side: the one of a transfer leg, or those of the transfer lines of a split.
+// It reads the lines only of a row with the amount of a record that names a
+// transfer account, as no other row is compared.
+func (s *ImportService) otherAccounts(records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction) ([][]types.ID, error) {
+	var amounts []types.Money
+	for i := range records {
+		if len(transfers.named[i]) > 0 {
+			amounts = append(amounts, records[i].Amount)
+		}
+	}
+	others := make([][]types.ID, len(existing))
+	for e := range existing {
+		txn := existing[e].Transaction
+		if txn.TransferAccountID.Valid {
+			others[e] = []types.ID{txn.TransferAccountID.ID}
+			continue
+		}
+		if !slices.ContainsFunc(amounts, txn.Amount.Equal) {
+			continue
+		}
+		splits, err := s.transactionStore.GetSplits(txn.ID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load the splits of transaction %s: %w", txn.ID, err)
+		}
+		for _, split := range splits {
+			if split.TransferAccountID.Valid {
+				others[e] = append(others[e], split.TransferAccountID.ID)
+			}
+		}
+	}
+	return others, nil
+}
+
+// sameOtherAccounts reports whether a record with the other accounts named can
+// be a row on file with the other accounts onFile. A row with none can be: it
+// is a transfer that is not linked. An account in named that is not on file is
+// the nil ID, which is different from each account of a row.
+func sameOtherAccounts(named, onFile []types.ID) bool {
+	if len(onFile) == 0 {
+		return true
+	}
+	notIn := func(list []types.ID) func(types.ID) bool {
+		return func(id types.ID) bool { return !slices.Contains(list, id) }
+	}
+	return !slices.ContainsFunc(named, notIn(onFile)) && !slices.ContainsFunc(onFile, notIn(named))
 }
 
 // matchTransferLegs gives, for each record that is a transfer on file, the

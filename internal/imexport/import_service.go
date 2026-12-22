@@ -297,6 +297,7 @@ type TransactionStore interface {
 	// read is an error: an empty name could hide a duplicate from the matcher.
 	GetPayeeName(payeeID types.ID) (string, error)
 	GetBankReferenceID(txn *transaction.Transaction) string
+	GetSplits(transactionID types.ID) ([]*transaction.Split, error)
 }
 
 // TransactionCreator creates or updates transactions during import execution.
@@ -488,7 +489,10 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 			return nil, fmt.Errorf("failed to load existing transactions: %w", err)
 		}
 	}
-	matchResults, onFile := s.matchRecords(parseResult.Records, transfers, existing, opts.DuplicateHandling)
+	matchResults, onFile, err := s.matchRecords(parseResult.Records, transfers, existing, opts.DuplicateHandling)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build import rows with actions and auto-categorization
 	result.Rows = make([]ImportRow, len(matchResults))

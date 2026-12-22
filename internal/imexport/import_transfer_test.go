@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -191,10 +192,27 @@ func (e *transferEnv) addTransfer(t *testing.T, from, to string, day int, amount
 	return res
 }
 
+// addSplit puts a split of Dining -1.25 and a line to the account other on
+// file, with the total amount.
+func (e *transferEnv) addSplit(t *testing.T, acct, other string, day int, amount string) {
+	t.Helper()
+	parent := transaction.NewTransaction(e.id(acct), openDate.AddDays(day), money(amount))
+	line := transaction.NewSplit(parent.ID, types.NilID, parent.Amount.Sub(money("-1.25")))
+	line.TransferAccountID = types.NullableID{ID: e.id(other), Valid: true}
+	if err := e.svc.Transaction.CreateWithSplits(parent, []*transaction.Split{
+		transaction.NewSplit(parent.ID, e.cats["Dining"], money("-1.25")), line,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // randomTransferLedger puts a random ledger on file. Splits are in one account
 // only, splitAccount: see TestImport_SplitLineAfterItsOtherSide for the
 // reason.
-func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[string]int) (splitAccount string) {
+//
+// twins put rows on another file that look like rows of the ledger, with the
+// same day and amount, but whose other side is a different account.
+func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[string]int) (splitAccount string, twins []func(*transferEnv)) {
 	t.Helper()
 	banks := []string{"Checking", "Savings", "Card"}
 	splitAccount = banks[r.IntN(len(banks))]
@@ -211,7 +229,15 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 	for n := range 4 + r.IntN(8) {
 		day := 10 + r.IntN(4)
 		amount := fmt.Sprintf("%d.%02d", 10+n, r.IntN(100)) // one amount for each case
-		switch r.IntN(6) {
+		switch r.IntN(7) {
+		case 6: // transfers on one day with one amount, to different accounts
+			from := pick(banks...)
+			others := slices.DeleteFunc([]string{"Checking", "Savings", "Card", "Brokerage"}, func(n string) bool { return n == from })
+			r.Shuffle(len(others), func(i, j int) { others[i], others[j] = others[j], others[i] })
+			e.addTransfer(t, from, others[0], day, amount, "")
+			e.addTransfer(t, from, others[1], day, amount, "")
+			twins = append(twins, func(e *transferEnv) { e.addTransfer(t, from, others[2], day, amount, "") })
+			saw["transfers to different accounts"]++
 		case 0: // a plain row
 			txn := transaction.NewTransaction(e.id(pick(banks...)), openDate.AddDays(day), money(pick("", "-")+amount))
 			txn.CategoryID = category()
@@ -266,8 +292,13 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 			line := transaction.NewSplit(parent.ID, e.cats["Moving"], parent.Amount.Sub(first))
 			if r.IntN(3) > 0 {
 				line.CategoryID = category().ID
-				line.TransferAccountID = types.NullableID{ID: e.id(other(splitAccount)), Valid: true}
+				target := other(splitAccount)
+				line.TransferAccountID = types.NullableID{ID: e.id(target), Valid: true}
 				saw["a transfer line"]++
+				if twin := other(splitAccount); twin != target {
+					twins = append(twins, func(e *transferEnv) { e.addSplit(t, splitAccount, twin, day, "-"+amount) })
+					saw["a split with a line to a different account"]++
+				}
 			}
 			line.SetMemo("line")
 			if err := e.svc.Transaction.CreateWithSplits(parent, append(lines, line)); err != nil {
@@ -285,8 +316,21 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 			setRowField(t, e.importEnv, row.ID, "status", status.String())
 		}
 	}
-	return splitAccount
+	return splitAccount, twins
 }
+
+// moneyOnly removes the payee, the category, the memo, the check number and
+// the status from the rows of flatLedger.
+func moneyOnly(ledger []string) []string {
+	out := make([]string, len(ledger))
+	for i, row := range ledger {
+		out[i] = rowDetails.ReplaceAllString(row, "")
+	}
+	slices.Sort(out)
+	return out
+}
+
+var rowDetails = regexp.MustCompile(` payee=.*? (uncleared|cleared|reconciled)`)
 
 // TestExportImport_LedgerRoundTrip_Property exports random ledgers of all
 // accounts to CSV or QIF, and imports the file into an empty file, one account
@@ -295,6 +339,12 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 // status, and each split with its transfer lines and their counterparts. The
 // CSV brings back everything; the QIF loses only the category of a transfer.
 // A second import of the file with skipped duplicates must change nothing.
+//
+// The empty file can have twins of the rows first: transfers with the same day
+// and amount, but with a different account. They must stay as they are, and
+// must not stop a row of the file. Half of the cases import with skipped
+// duplicates; the second side of a transfer is then skipped with its own
+// payee and status, so only the money is compared.
 // Before MED-16 a transfer came back as two rows that no transfer held, and a
 // split with a transfer line did not come back.
 func TestExportImport_LedgerRoundTrip_Property(t *testing.T) {
@@ -302,13 +352,13 @@ func TestExportImport_LedgerRoundTrip_Property(t *testing.T) {
 	saw := map[string]int{}
 	// The group ends when its parallel cases end, before the check of saw.
 	t.Run("cases", func(t *testing.T) {
-		for seed := range uint64(24) {
+		for seed := range uint64(32) {
 			t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 				t.Parallel()
 				r := rand.New(rand.NewPCG(seed, 16))
 				from := newTransferEnv(t)
 				shapes := map[string]int{}
-				splitAccount := randomTransferLedger(t, from, r, shapes)
+				splitAccount, twins := randomTransferLedger(t, from, r, shapes)
 				mu.Lock()
 				for name, n := range shapes {
 					saw[name] += n
@@ -320,6 +370,17 @@ func TestExportImport_LedgerRoundTrip_Property(t *testing.T) {
 				want := from.flatLedger(t, keepCategory)
 
 				to := newTransferEnv(t)
+				handling, project := imexport.DuplicateHandlingNone, slices.Clone[[]string]
+				if seed%4 >= 2 {
+					handling, project = imexport.DuplicateHandlingSkip, moneyOnly
+				}
+				if r.IntN(3) > 0 {
+					for _, add := range twins {
+						add(to)
+					}
+					want = append(want, to.flatLedger(t, keepCategory)...)
+					slices.Sort(want)
+				}
 				order := []string{"Checking", "Savings", "Card"}
 				r.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 				slices.SortStableFunc(order, func(a, b string) int {
@@ -332,11 +393,12 @@ func TestExportImport_LedgerRoundTrip_Property(t *testing.T) {
 					return 0
 				})
 				for _, name := range order {
-					if result, err := to.importInto(t, name, file, format, imexport.DuplicateHandlingNone); err != nil {
+					if result, err := to.importInto(t, name, file, format, handling); err != nil {
 						t.Fatalf("import of %s: %v %q\n%s", name, err, result.Errors, file)
 					}
 				}
-				if got := to.flatLedger(t, keepCategory); !slices.Equal(got, want) {
+				after := to.flatLedger(t, keepCategory)
+				if got, want := project(after), project(want); !slices.Equal(got, want) {
 					t.Fatalf("order %v\n got  %s\n want %s\nfile:\n%s", order, strings.Join(got, "\n      "), strings.Join(want, "\n      "), file)
 				}
 
@@ -346,13 +408,14 @@ func TestExportImport_LedgerRoundTrip_Property(t *testing.T) {
 						t.Fatalf("second import of %s created %d rows, error %v", name, result.Created, err)
 					}
 				}
-				if got := to.flatLedger(t, keepCategory); !slices.Equal(got, want) {
+				if got := to.flatLedger(t, keepCategory); !slices.Equal(got, after) {
 					t.Fatalf("a second import that skips duplicates changed the ledger:\n%s", strings.Join(got, "\n"))
 				}
 			})
 		}
 	})
-	for _, name := range []string{"a transfer", "an investment transfer", "a linked pair", "a transfer line"} {
+	for _, name := range []string{"a transfer", "an investment transfer", "a linked pair", "a transfer line",
+		"transfers to different accounts", "a split with a line to a different account"} {
 		if saw[name] == 0 {
 			t.Errorf("no case had %s", name)
 		}
@@ -393,6 +456,89 @@ func TestImport_TransferOnFile(t *testing.T) {
 				t.Errorf("the transfer on file is gone: %v", err)
 			}
 		})
+	}
+}
+
+// TestImport_TransferIsNotADuplicateOfAnother: with skipped or updated
+// duplicates, a row that names a transfer account does not match a row on file
+// whose other side is a different account, or a split with other transfer
+// accounts. Before, it did, and the transfer of the file was lost with no
+// message. An account that is not on file is different from each one that is.
+// Every other duplicate stays one.
+func TestImport_TransferIsNotADuplicateOfAnother(t *testing.T) {
+	row := func(other string) imexport.ImportRecord {
+		return imexport.ImportRecord{Date: openDate.AddDays(10), Amount: money("-50.00"), TransferAccount: other}
+	}
+	split := func(other string) imexport.ImportRecord {
+		rec := row("")
+		rec.Splits = []imexport.ImportSplit{{Category: "Dining", Amount: money("-1.25")}, {TransferAccount: other, Amount: money("-48.75")}}
+		return rec
+	}
+	transfer := func(day int) func(*testing.T, *transferEnv) {
+		return func(t *testing.T, e *transferEnv) { e.addTransfer(t, "Checking", "Brokerage", day, "50.00", "") }
+	}
+	splitOnFile := func(t *testing.T, e *transferEnv) { e.addSplit(t, "Checking", "Brokerage", 10, "-50.00") }
+	plain := func(t *testing.T, e *transferEnv) { e.addRow(t, "Checking", 10, "-50.00") }
+
+	const created, duplicate, refused = "created", "duplicate", "refused"
+	for name, tt := range map[string]struct {
+		onFile func(*testing.T, *transferEnv)
+		rec    imexport.ImportRecord
+		want   string
+	}{
+		"a transfer, a transfer to another account":         {transfer(10), row("Savings"), created},
+		"a transfer, a split to another account":            {splitOnFile, row("Savings"), created},
+		"a split line, a transfer to another account":       {transfer(10), split("Savings"), created},
+		"a split line, a split to another account":          {splitOnFile, split("Savings"), created},
+		"an unknown account, a transfer":                    {transfer(10), row("Old Bank"), created},
+		"a split line to an unknown account, a split":       {splitOnFile, split("Old Bank"), refused},
+		"a transfer, the same one":                          {transfer(10), row("Brokerage"), duplicate},
+		"a transfer, one to the same account the day after": {transfer(11), row("Brokerage"), duplicate},
+		"a split line, the same split":                      {splitOnFile, split("Brokerage"), duplicate},
+		"a transfer, a plain row":                           {plain, row("Savings"), duplicate},
+		"an unknown account, a plain row":                   {plain, row("Old Bank"), duplicate},
+		"a plain row, a transfer":                           {transfer(10), row(""), duplicate},
+		"a plain row, a split":                              {splitOnFile, row(""), duplicate},
+	} {
+		for _, handling := range []imexport.DuplicateHandling{imexport.DuplicateHandlingSkip, imexport.DuplicateHandlingUpdate} {
+			t.Run(name+"/"+string(handling), func(t *testing.T) {
+				t.Parallel()
+				e := newTransferEnv(t)
+				tt.onFile(t, e)
+				before := e.flatLedger(t, true)
+				result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{tt.rec}}, e.acct.ID,
+					imexport.ImportOptions{DuplicateHandling: handling})
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = e.importer.Execute(result, e.acct.ID)
+				got := duplicate
+				switch {
+				case err != nil:
+					got = refused
+				case result.Created == 1:
+					got = created
+				}
+				if got != tt.want {
+					t.Fatalf("the row is %s, want %s (error %v %q)", got, tt.want, err, result.Errors)
+				}
+				after := e.flatLedger(t, true)
+				if tt.want == duplicate {
+					before, after = moneyOnly(before), moneyOnly(after) // an update marks the row as cleared
+				}
+				for _, line := range before {
+					if !slices.Contains(after, line) {
+						t.Errorf("the import changed %s, got\n%s", line, strings.Join(after, "\n"))
+					}
+				}
+				if (len(after) > len(before)) != (tt.want == created) {
+					t.Errorf("%d rows before and %d after a %s row", len(before), len(after), tt.want)
+				}
+				if tt.rec.TransferAccount == "Old Bank" && tt.want == created && len(result.UnknownTransferAccounts()) != 1 {
+					t.Error("the summary does not list Old Bank")
+				}
+			})
+		}
 	}
 }
 

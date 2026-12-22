@@ -417,7 +417,7 @@ func TestMatch_OutsideDateWindow(t *testing.T) {
 
 func TestMatchAll_Empty(t *testing.T) {
 	m := NewDefaultMatcher()
-	results := m.MatchAll(nil, nil)
+	results := m.MatchAll(nil, nil, nil)
 	if len(results) != 0 {
 		t.Errorf("expected 0 results, got %d", len(results))
 	}
@@ -430,7 +430,7 @@ func TestMatchAll_NoExisting(t *testing.T) {
 		makeImportRecord("2024-01-16", "-25.00", "Amazon"),
 	}
 
-	results := m.MatchAll(records, nil)
+	results := m.MatchAll(records, nil, nil)
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))
 	}
@@ -455,7 +455,7 @@ func TestMatchAll_OneToOneMatch(t *testing.T) {
 		makeTransaction(accountID, "2024-01-16", "-25.00", "Amazon"),
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))
 	}
@@ -485,7 +485,7 @@ func TestMatchAll_NoDoubleMatching(t *testing.T) {
 		makeTransaction(accountID, "2024-01-15", "-50.00", "Kroger"),
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	matchCount := 0
 	for _, r := range results {
 		if r.Confidence != MatchConfidenceNone {
@@ -530,7 +530,7 @@ func TestMatchAll_FITID_Matching(t *testing.T) {
 		},
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	for i, r := range results {
 		if !r.MatchedByFITID {
 			t.Errorf("result[%d]: expected FITID match", i)
@@ -556,7 +556,7 @@ func TestMatchAll_MixedMatching(t *testing.T) {
 		makeTransaction(accountID, "2024-01-17", "-25.00", "Amazon"),
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	if results[0].Confidence == MatchConfidenceNone {
 		t.Error("first record should match")
 	}
@@ -688,7 +688,7 @@ func TestMatcher_VoidRow(t *testing.T) {
 		if got := m.Match(&record, existing).Confidence; got != want {
 			t.Errorf("Match with reference %q = %s, want %s", ref, got, want)
 		}
-		if got := m.MatchAll([]ImportRecord{record}, existing)[0].Confidence; got != want {
+		if got := m.MatchAll([]ImportRecord{record}, existing, nil)[0].Confidence; got != want {
 			t.Errorf("MatchAll with reference %q = %s, want %s", ref, got, want)
 		}
 	}

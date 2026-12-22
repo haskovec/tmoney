@@ -197,7 +197,11 @@ type matchCandidate struct {
 // MatchAll finds the best match for each import record against existing
 // transactions. Each existing transaction can only be matched once (greedy,
 // best-score-first assignment).
-func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransaction) []MatchResult {
+//
+// canMatch, if it is not nil, reports whether the record and the existing
+// transaction of these indexes can be the same one. It has no effect on a match
+// by the bank reference ID.
+func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransaction, canMatch func(record, existing int) bool) []MatchResult {
 	results := make([]MatchResult, len(records))
 	used := make(map[int]bool) // index into existing that has been matched
 
@@ -239,7 +243,7 @@ func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransactio
 			if used[ei] {
 				continue
 			}
-			if !fuzzyCandidate(record, existing[ei]) {
+			if !fuzzyCandidate(record, existing[ei]) || (canMatch != nil && !canMatch(ri, ei)) {
 				continue
 			}
 

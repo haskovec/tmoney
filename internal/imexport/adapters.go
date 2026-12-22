@@ -150,6 +150,10 @@ func (s *serviceTransactionStore) GetPayeeName(payeeID types.ID) (string, error)
 	return p.Name, nil
 }
 
+func (s *serviceTransactionStore) GetSplits(transactionID types.ID) ([]*transaction.Split, error) {
+	return s.transactions.GetSplits(transactionID)
+}
+
 func (s *serviceTransactionStore) GetBankReferenceID(txn *transaction.Transaction) string {
 	if txn.HasBankReferenceID() {
 		return txn.BankReferenceID.String

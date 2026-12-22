@@ -55,6 +55,10 @@ func (m *mockTransactionStore) GetPayeeName(payeeID types.ID) (string, error) {
 	return m.payeeNames[payeeID.String()], nil
 }
 
+func (m *mockTransactionStore) GetSplits(types.ID) ([]*transaction.Split, error) {
+	return nil, nil
+}
+
 func (m *mockTransactionStore) GetBankReferenceID(txn *transaction.Transaction) string {
 	if ref, ok := m.bankRefs[txn.ID.String()]; ok {
 		return ref
@@ -441,7 +445,7 @@ func TestImportService_Preview_FITIDMatching(t *testing.T) {
 	}
 
 	matcher := NewDefaultMatcher()
-	results := matcher.MatchAll(records, existing)
+	results := matcher.MatchAll(records, existing, nil)
 
 	if len(results) != 1 {
 		t.Fatalf("MatchAll() got %d results, want 1", len(results))

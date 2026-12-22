@@ -256,6 +256,12 @@ QIF (`L[Account]`, `S[Account]`).
   detection, the leg gets the row's payee, memo, check number and bank reference
   ID where it has none, and an uncleared leg gets the row's status. Skip and
   update treat it as any other duplicate.
+- **Not a duplicate:** a row that names a transfer account, or a split with
+  transfer lines, does not match a row on file whose other accounts are
+  different ones. An account that is not on file is different from each one that
+  is. A match would skip a different transfer with no message. A row on file that
+  is not a transfer can still be its duplicate, and so can a transfer on file
+  for a row that names no transfer account (a bank statement).
 - **New transfer:** the row keeps all its fields, also a reconciled status. The
   other leg is a new uncleared row with the same memo and category. The payee's
   default category does not apply. The rules of a transfer apply: a closed
