@@ -437,13 +437,13 @@ func (s *transferSurface) categoryFieldIndex() int {
 // operation, not App's.
 func (s *transferSurface) open(deps transferDeps) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &transferDialogData{}
 		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // openToReplace returns the command that opens a new-transfer dialog to
@@ -452,13 +452,13 @@ func (s *transferSurface) open(deps transferDeps) tea.Cmd {
 // transfer in one step.
 func (s *transferSurface) openToReplace(deps transferDeps, row *investment.Transaction) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &transferDialogData{replaces: row}
 		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // openForEdit returns the command that loads the dialog's accounts and
@@ -482,7 +482,7 @@ func (s *transferSurface) openToReplace(deps transferDeps, row *investment.Trans
 // GetTransferPair and failed. transfer.Resolve reads account rows directly.
 func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &transferDialogData{mode: transferDialogModeEdit}
 		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
@@ -524,7 +524,7 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 		data.existing = t
 		data.editLegID = legRowID
 		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // loadTransferAccountsAndCategories fills the account and category halves of
@@ -655,8 +655,7 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 	}
 
 	// Inline field error for a category the transfer cannot store, so the user
-	// sees it on the Category field with the dialog still open rather than as a
-	// notification after the dialog closes.
+	// sees it on the Category field before the save runs.
 	//
 	// This CALLS the domain predicate rather than restating the rule — Kind.
 	// StoresCategory is the same function transfer.Service's guard uses, so
@@ -672,11 +671,10 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 		}
 	}
 
-	// Close dialog before async save for responsive UI. Everything the save
-	// needs is already a local, so the closure never reads the surface it has
-	// just dropped.
+	// The dialog stays open until the reply of the save (see dialog_save.go).
+	// Everything the save needs is a local, so the closure never reads the
+	// surface, which Update changes while the save runs.
 	replaces := s.data.replaces
-	s.close()
 
 	// No dispatch. One service call handles every (From, To) combination: the
 	// transfer service derives each leg's sign from its side and each leg's
@@ -843,8 +841,6 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 		edit.FromStatus = status
 	}
 
-	s.close()
-
 	file := deps.file()
 	return asWrite(file, func() tea.Msg {
 		svc := deps.transfers()
@@ -968,7 +964,7 @@ func (a *App) handleTransferDialogKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 func (a *App) transferDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
 	switch action {
 	case dialog.DialogActionSubmit:
-		return a, a.transfer.submit(a.transferDeps(), a.currentRegisterAccountID())
+		return a, a.saveOpenDialog(a.transfer.submit(a.transferDeps(), a.currentRegisterAccountID()))
 	case dialog.DialogActionCancel:
 		a.transfer.close()
 	case dialog.DialogActionAddNew:

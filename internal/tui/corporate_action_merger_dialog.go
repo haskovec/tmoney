@@ -74,7 +74,7 @@ func buildMergerDialog(securityOptions []string, securityIDs []types.ID, preSele
 func (a *App) loadMergerDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &mergerDialogData{}
 
 		if svc.Security != nil {
@@ -87,7 +87,7 @@ func (a *App) loadMergerDialogData() tea.Cmd {
 		}
 
 		return mergerDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // mergerSurface is the Merger dialog together with the form state that

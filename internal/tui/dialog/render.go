@@ -104,6 +104,10 @@ func (d *Dialog) isScrolling() bool {
 	return mc > 0 && d.ContentHeight() > mc
 }
 
+// Scrolls reports whether only a part of the fields shows, so that the error of
+// a field can be off the screen.
+func (d *Dialog) Scrolls() bool { return d.isScrolling() }
+
 // scrollPinnedTopRows is the number of content rows pinned above the scrollable
 // body when a dialog scrolls: the title and its separator. Everything else
 // (the message block and the fields) lives in the scrollable body so even a

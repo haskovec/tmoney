@@ -204,6 +204,10 @@ func showSaveError(d *dialog.Dialog, err error) {
 	for i, e := range named {
 		fields[i].Error = e.Message
 	}
+	if d.Scrolls() {
+		// The focus is on Save, so a named field can be out of sight.
+		d.SetErrorMsg(err.Error())
+	}
 }
 
 // fieldErrors returns the fields that the error of a save names, each with

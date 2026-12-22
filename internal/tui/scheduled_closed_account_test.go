@@ -62,17 +62,13 @@ func (env *closedSchedEnv) openEdit(t *testing.T) {
 	}
 }
 
-// submit presses Save and runs the save command, if Save gave one.
+// submit presses Save, and if Save gave a command, runs it and hands its reply
+// to the app.
 func (env *closedSchedEnv) submit(t *testing.T) {
 	t.Helper()
 	_, cmd := env.app.scheduledDialogAction(dialog.DialogActionSubmit)
-	if cmd == nil {
-		return
-	}
-	if msg := cmd(); msg != nil {
-		if e, ok := msg.(errMsg); ok {
-			t.Fatalf("save failed: %v", e.err)
-		}
+	if cmd != nil {
+		env.run(t, cmd)
 	}
 }
 

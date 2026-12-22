@@ -146,7 +146,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 	}
 	editTxnID := a.investmentEditTxnID
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &transferSharesDialogData{}
 
 		// Load securities
@@ -182,7 +182,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 		}
 		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
 		return transferSharesDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // transferSharesSurface is the Transfer Shares dialog together with the form state that

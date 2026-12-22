@@ -325,7 +325,7 @@ func buildTransactionDialog(data *transactionDialogData, categoryOptions []strin
 func (a *App) loadTransactionDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &transactionDialogData{
 			payeeMap: make(map[string]*payee.Payee),
 		}
@@ -358,7 +358,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 		}
 
 		return transactionDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // loadEditTransactionDialogData returns a command that loads payees,
@@ -368,7 +368,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &transactionDialogData{
 			payeeMap: make(map[string]*payee.Payee),
 			mode:     transactionDialogModeEdit,
@@ -416,7 +416,7 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 		}
 
 		return transactionDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // txnSurface is the Transaction dialog together with the form state that

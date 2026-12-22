@@ -91,8 +91,8 @@ func TestApp_SubmitTransferDialog_DispatchesInvToInv(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("inv↔inv transfer should return a non-nil cmd")
 	}
-	if app.transfer.dlg != nil {
-		t.Error("transfer dialog should be closed after a valid submit")
+	if app.transfer.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 }
 
@@ -130,8 +130,8 @@ func TestApp_SubmitTransferDialog_DispatchesInvToReg(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("inv→reg transfer should return a non-nil cmd")
 	}
-	if app.transfer.dlg != nil {
-		t.Error("transfer dialog should be closed after a valid submit")
+	if app.transfer.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 }
 
@@ -169,8 +169,8 @@ func TestApp_SubmitTransferDialog_DispatchesRegToInv(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("reg→inv transfer should return a non-nil cmd")
 	}
-	if app.transfer.dlg != nil {
-		t.Error("transfer dialog should be closed after a valid submit")
+	if app.transfer.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 }
 
@@ -948,12 +948,11 @@ func TestApp_SubmitTransferDialog_ValidTransfer(t *testing.T) {
 		t.Error("valid transfer should return a non-nil cmd")
 	}
 
-	// dialog.Dialog should be closed
-	if app.transfer.dlg != nil {
-		t.Error("transfer dialog should be nil after submit")
+	if app.transfer.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
-	if app.transfer.data != nil {
-		t.Error("transfer dialog data should be nil after submit")
+	if app.transfer.data == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 
 	// No immediate error

@@ -107,7 +107,7 @@ func buildFeeLiquidationDialog(securityOptions []string, editTxn *investment.Tra
 func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &feeLiquidationDialogData{}
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
@@ -119,7 +119,7 @@ func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 			data.securities = securities
 		}
 		return feeLiquidationDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // feeLiquidationSurface is the Fee via Liquidation dialog together with the form state that

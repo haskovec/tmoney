@@ -41,14 +41,16 @@ func runCmd(t *testing.T, a *App, cmd tea.Cmd, depth int) {
 	if cmd == nil || depth == 0 {
 		return
 	}
-	switch msg := cmd().(type) {
+	msg := cmd()
+	if m, ok := savedReply(msg).(errMsg); ok {
+		t.Fatalf("command failed: %v", m.err)
+	}
+	switch msg := msg.(type) {
 	case nil:
 	case tea.BatchMsg:
 		for _, c := range msg {
 			runCmd(t, a, c, depth)
 		}
-	case errMsg:
-		t.Fatalf("command failed: %v", msg.err)
 	default:
 		_, next := a.Update(msg)
 		runCmd(t, a, next, depth-1)

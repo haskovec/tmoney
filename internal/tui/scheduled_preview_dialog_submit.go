@@ -54,13 +54,12 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 	}
 
 	templateID := template.ID
-	a.closeSchedulePreviewDialog()
 
 	undoManager := a.undoManager
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -80,7 +79,7 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 			return errMsg{err: fmt.Errorf("failed to post scheduled transfer: %w", err)}
 		}
 		return scheduledPostedMsg{fileOf: file}
-	})
+	}))
 }
 
 // submitSchedulePreviewDialog parses the preview dialog fields, builds
@@ -92,8 +91,8 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 // the schedule.
 //
 // Validation errors keep the dialog open and surface a per-field
-// error. On success the dialog closes synchronously and a
-// scheduledPostedMsg fires after the async save completes.
+// error. The dialog closes when the post succeeds (see dialog_save.go), and
+// a scheduledPostedMsg reloads the views.
 func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 	if a.schedPreviewDialog == nil {
 		return a, nil
@@ -222,13 +221,12 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 
 	templateID := template.ID
 	loanShaped := a.schedPreviewDialog.loanShaped
-	a.closeSchedulePreviewDialog()
 
 	undoManager := a.undoManager
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -265,7 +263,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 			}
 		}
 		return scheduledPostedMsg{loanPaidOff: paidOff, fileOf: file}
-	})
+	}))
 }
 
 // handleSchedulePreviewLoanBlocked reports a loan-shaped schedule that cannot

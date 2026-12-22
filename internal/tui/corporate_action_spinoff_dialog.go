@@ -87,7 +87,7 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	load := a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &spinOffDialogData{}
 
 		if svc.Security != nil {
@@ -100,7 +100,7 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 		}
 
 		return spinOffDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // spinOffSurface is the Spin-Off dialog together with the form state that

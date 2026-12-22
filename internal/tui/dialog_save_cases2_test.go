@@ -117,13 +117,27 @@ func pickSecurity(t *testing.T, d *dialog.Dialog, label string, ids []types.ID, 
 	fieldOf(t, d, label).SelectedIndex = i
 }
 
-// setDate gives a set that puts the date bad in the field label for a save
-// that the service refuses, and good for one that it takes.
-func setDate(d func(a *App) *dialog.Dialog, label, bad, good string) func(a *App, value string) {
-	return func(a *App, value string) {
-		f := d(a).FieldByLabel(label)
-		if f.Value = good; value == tooLong {
-			f.Value = bad
+// refusedWhen returns d with a refuse and an accept (see savedDialog) that call
+// set. shows is a part of the error.
+func refusedWhen(d savedDialog, shows string, set func(t *testing.T, a *App, bad bool)) savedDialog {
+	d.shows = shows
+	d.refuse = func(t *testing.T, f *raceFixture) { t.Helper(); set(t, f.app, true) }
+	d.accept = func(t *testing.T, f *raceFixture) { t.Helper(); set(t, f.app, false) }
+	return d
+}
+
+// setDate gives a set that puts the date refused in the field label for a save
+// that the service refuses, and good for one that it takes. It does nothing
+// when the dialog is closed.
+func setDate(d func(a *App) *dialog.Dialog, label, refused, good string) func(t *testing.T, a *App, bad bool) {
+	return func(t *testing.T, a *App, bad bool) {
+		t.Helper()
+		if d(a) == nil {
+			return
+		}
+		f := fieldOf(t, d(a), label)
+		if f.Value = good; bad {
+			f.Value = refused
 		}
 	}
 }
@@ -200,27 +214,18 @@ func openImportConfirm(csv string) func(t *testing.T, f *raceFixture) {
 	}
 }
 
-// setSQL gives a set that runs bad for a save that must fail, and good for one
-// that works.
-func setSQL(bad, good string) func(a *App, value string) {
-	return func(a *App, value string) {
+// setSQL gives a set that runs refused for a save that must fail, and good for
+// one that works.
+func setSQL(refused, good string) func(t *testing.T, a *App, bad bool) {
+	return func(t *testing.T, a *App, bad bool) {
+		t.Helper()
 		query := good
-		if value == tooLong {
-			query = bad
+		if bad {
+			query = refused
 		}
 		if _, err := a.db.Conn().Exec(query); err != nil {
-			panic(err)
+			t.Fatal(err)
 		}
-	}
-}
-
-// opened is open after the change that good makes, for a dialog that opens a
-// second time in one test.
-func opened(good func(a *App, value string), open func(t *testing.T, f *raceFixture)) func(t *testing.T, f *raceFixture) {
-	return func(t *testing.T, f *raceFixture) {
-		t.Helper()
-		good(f.app, "")
-		open(t, f)
 	}
 }
 
@@ -300,8 +305,8 @@ func savedDialogs2() []savedDialog {
 				openInvestmentEdit(t, f, txn)
 			},
 		},
-		{
-			name: "stock split", want: "stockSplit", view: ViewSecurities, adds: 1, says: "split",
+		refusedWhen(savedDialog{
+			name: "stock split", want: "stockSplit", view: ViewSecurities, adds: 1,
 			open: func(t *testing.T, f *raceFixture) {
 				// A split dated before the sale of a lot is refused.
 				hold(t, f)
@@ -315,11 +320,10 @@ func savedDialogs2() []savedDialog {
 				pickSecurity(t, s.dlg, "Security", s.securityIDs, f.sec.ID)
 				fillIn(t, s.dlg, map[string]string{"Date": "07/01/2024", "Ratio": "2:1"})
 			},
-			set: setDate(func(a *App) *dialog.Dialog { return a.stockSplit.dlg }, "Date", "03/01/2024", "07/01/2024"),
-		},
-		{
+		}, "split", setDate(func(a *App) *dialog.Dialog { return a.stockSplit.dlg }, "Date", "03/01/2024", "07/01/2024")),
+		refusedWhen(savedDialog{
 			name: "spin-off", want: "spinOff", view: ViewSecurities, adds: 3, // the row, the price and the action
-			says: "no shares",
+
 			open: func(t *testing.T, f *raceFixture) {
 				spun := secondSecurity(t, f)
 				hold(t, f)
@@ -331,13 +335,11 @@ func savedDialogs2() []savedDialog {
 					"Date": "06/03/2024", "Resulting Shares": "5", "Parent Allocation %": "80", "Spin-Off Price": "4.00",
 				})
 			},
-			set: setDate(func(a *App) *dialog.Dialog { return a.spinOff.dlg }, "Date", "03/01/2023", "06/03/2024"),
-		},
-		{
+		}, "no shares", setDate(func(a *App) *dialog.Dialog { return a.spinOff.dlg }, "Date", "03/01/2023", "06/03/2024")),
+		refusedWhen(savedDialog{
 			name: "merger", want: "merger", view: ViewSecurities, adds: 2, // the exchange and the action
-			says: "merger", open: openMerger, next: confirmMerger,
-			set: setDate(func(a *App) *dialog.Dialog { return a.merger.dlg }, "Date", "03/01/2023", "06/03/2024"),
-		},
+			open: openMerger, next: confirmMerger,
+		}, "merger", setDate(func(a *App) *dialog.Dialog { return a.merger.dlg }, "Date", "03/01/2023", "06/03/2024")),
 		{
 			name: "new security", want: "security", view: ViewSecurities, adds: 1, text: ticker,
 			open: func(t *testing.T, f *raceFixture) {
@@ -349,44 +351,39 @@ func savedDialogs2() []savedDialog {
 			name: "edit security", want: "security", view: ViewSecurities, text: ticker,
 			open: func(_ *testing.T, f *raceFixture) { pressKey(f.app, enterKey()) },
 		},
-		{
-			name: "new price", want: "price", view: ViewPrices, adds: 1, says: "exists", open: openPriceDialog(false),
-			set: setDate(func(a *App) *dialog.Dialog { return a.price.dlg }, "Date", "2024-01-02", "2024-07-01"),
-		},
-		{
-			name: "edit price", want: "price", view: ViewPrices, says: "exists", open: openPriceDialog(true),
-			set: setDate(func(a *App) *dialog.Dialog { return a.price.dlg }, "Date", "2024-01-02", "2024-07-01"),
-		},
-		{
-			name: "price import", want: "priceImport", view: ViewPrices, adds: 1, says: "unknown ticker",
-			open: opened(currency, openPriceImport), set: currency,
-		},
-		{
+		refusedWhen(savedDialog{
+			name: "new price", want: "price", view: ViewPrices, adds: 1, open: openPriceDialog(false),
+		}, "exists", setDate(func(a *App) *dialog.Dialog { return a.price.dlg }, "Date", "2024-01-02", "2024-07-01")),
+		refusedWhen(savedDialog{
+			name: "edit price", want: "price", view: ViewPrices, open: openPriceDialog(true),
+		}, "exists", setDate(func(a *App) *dialog.Dialog { return a.price.dlg }, "Date", "2024-01-02", "2024-07-01")),
+		refusedWhen(savedDialog{
+			name: "price import", want: "priceImport", view: ViewPrices, adds: 1,
+			open: openPriceImport,
+		}, "unknown ticker", currency),
+		refusedWhen(savedDialog{
 			// The new session replaces the one of the fixture.
-			name: "start reconciliation", want: "reconciliation", view: ViewRegister, says: "future",
+			name: "start reconciliation", want: "reconciliation", view: ViewRegister,
 			open: func(t *testing.T, f *raceFixture) {
 				pickMenu(t, f.app, widget.MenuActionReconcileAccount)
 				closeMenu(f.app)
 				fillIn(t, f.app.reconDialog, map[string]string{"Statement Date": "06/03/2024", "Statement Balance": "0"})
 			},
-			set: setDate(func(a *App) *dialog.Dialog { return a.reconDialog }, "Statement Date", "01/01/2099", "06/03/2024"),
-		},
-		{
-			name: "import", want: "import", view: ViewRegister, adds: 1, says: "row 2",
-			open: opened(opening, openImportConfirm("Date,Amount,Payee\n2024-03-01,-5.00,Fictional Coffee\n")),
-			set:  opening,
-		},
-		{
-			name: "link transfers", want: "linkTransfers", view: ViewRegister, says: "link Cedar Fictional",
+		}, "future", setDate(func(a *App) *dialog.Dialog { return a.reconDialog }, "Statement Date", "01/01/2099", "06/03/2024")),
+		refusedWhen(savedDialog{
+			name: "import", want: "import", view: ViewRegister, adds: 1,
+			open: openImportConfirm("Date,Amount,Payee\n2024-03-01,-5.00,Fictional Coffee\n"),
+		}, "row 2", opening),
+		refusedWhen(savedDialog{
+			name: "link transfers", want: "linkTransfers", view: ViewRegister,
 			open: openLoaded("link transfers"),
-			set: func(a *App, value string) {
-				n := 0
-				if value == tooLong {
-					n = 1
-				}
-				refuseLinks(a, n)
-			},
-		},
+		}, "link Cedar Fictional", func(_ *testing.T, a *App, bad bool) {
+			n := 0
+			if bad {
+				n = 1
+			}
+			refuseLinks(a, n)
+		}),
 	}
 	for _, typ := range []investment.TransactionType{
 		investment.TransactionTypeDeposit, investment.TransactionTypeWithdrawal,

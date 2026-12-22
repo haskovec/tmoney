@@ -270,7 +270,7 @@ func buildEditAccountDialog(acct *account.Account) *dialog.Dialog {
 // screen of one file does not open on the screen of the next.
 func (a *App) loadNewAccountDialogData() tea.Cmd {
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		return accountDialogDataMsg{
 			data: &accountDialogData{
 				mode: accountDialogModeNew,
@@ -278,7 +278,7 @@ func (a *App) loadNewAccountDialogData() tea.Cmd {
 			fileOf: file,
 			loadOf: load,
 		}
-	}
+	})
 }
 
 // loadEditAccountDialogData returns a command that loads the selected account for editing.
@@ -286,7 +286,7 @@ func (a *App) loadEditAccountDialogData() tea.Cmd {
 	accountID := a.sidebar.SelectedAccountID()
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
@@ -304,7 +304,7 @@ func (a *App) loadEditAccountDialogData() tea.Cmd {
 			fileOf: file,
 			loadOf: load,
 		}
-	}
+	})
 }
 
 // acctSurface is the Account dialog together with the form state that
@@ -521,8 +521,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 			// field: a File > Open can switch a.services while it runs. Update
 			// clears the undo history (ledgerMoveSavedMsg).
 			database, transferSvc, file := a.db, a.services.Transfer, a.fileOfOpen()
-			a.closeAccountDialog()
-			a.showConfirmDialog("Move "+existingAccount.Name+" to the register?",
+			a.confirmSave("Move "+existingAccount.Name+" to the register?",
 				ledgerMoveMessage(plan), asWrite(file, func() tea.Msg {
 					backupPath, err := backupBeforeLedgerMove(database)
 					if err != nil {
@@ -539,20 +538,20 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// Close dialog before async save for responsive UI
-	a.closeAccountDialog()
-
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Account == nil || undoManager == nil {
 			return errMsg{err: fmt.Errorf("account service not available")}
 		}
 
 		var acct *account.Account
 		if mode == accountDialogModeEdit && existingAccount != nil {
-			acct = existingAccount
+			// A copy: the sidebar shows this account, and a save that fails
+			// must not change it.
+			edited := *existingAccount
+			acct = &edited
 			applyFields(acct)
 		} else {
 			acct = account.NewAccount(name, accountType, currency, openingBalance, openingDate)
@@ -573,7 +572,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return accountDialogSavedMsg{fileOf: file}
-	})
+	}))
 }
 
 // ledgerMoveMessage renders a LedgerMovePlan for the confirm dialog.

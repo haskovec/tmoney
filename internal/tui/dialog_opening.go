@@ -12,7 +12,9 @@ import "github.com/haskovec/tmoney/internal/types"
 // So the loads of all these dialogs take their tags from one loadSeq,
 // App.opening. A later load of any of them supersedes the one before, and
 // cancelStaleOpening cancels a load that waits when what the user asked for it
-// from is gone. A new dialog that opens from a load must tag it too.
+// from is gone. A new dialog that opens from a load must tag it too, and wrap
+// the load in loadOf.failing, so that its error is dropped with it
+// (cancelledOpening).
 
 // openingPlace is where the user is: the view, and the account selected in the
 // sidebar. waits is the load of a dialog that waits there, 0 for none.
@@ -45,4 +47,14 @@ func (a *App) cancelStaleOpening(at openingPlace) {
 	if moved || a.frontmostModal() != nil {
 		a.opening = 0
 	}
+}
+
+// cancelledOpening reports whether msg is the failure of a load that no dialog
+// waits for any more: the load of a dialog, or an import preview, that was
+// cancelled or replaced. The user no longer asks for it, so its error is not
+// news. The failure of a write that such a load made (the preview of a loan
+// payment can complete the schedule) always shows.
+func (a *App) cancelledOpening(msg errMsg) bool {
+	forDialog := msg.load.seq == &a.opening || msg.load.seq == &a.importer.previews
+	return forDialog && msg.load.superseded() && msg.wrote.loadedFrom() == nil
 }
