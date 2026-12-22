@@ -29,6 +29,12 @@ type CreateTransferCommand struct {
 	spec transfer.Spec
 
 	result *transfer.Result // populated after Execute
+	// undone is the delete that the last Undo ran, and nil before an Undo and
+	// after a Redo. Redo is its undo: the transfer comes back as the delete
+	// found it, under its own transfer_id and row IDs. A redo that ran Create
+	// again minted new ones, so a command higher on the redo stack that names
+	// the transfer or one of its legs did not find it.
+	undone *DeleteTransferCommand
 }
 
 // NewCreateTransferCommand creates a command that will create a transfer of any
@@ -38,6 +44,13 @@ func NewCreateTransferCommand(svc *transfer.Service, spec transfer.Spec) *Create
 }
 
 func (c *CreateTransferCommand) Execute() error {
+	if c.undone != nil {
+		if err := c.undone.Undo(); err != nil {
+			return err
+		}
+		c.undone = nil
+		return nil
+	}
 	res, err := c.svc.Create(c.spec)
 	if err != nil {
 		return err
@@ -50,8 +63,12 @@ func (c *CreateTransferCommand) Undo() error {
 	if c.result == nil {
 		return fmt.Errorf("cannot undo a transfer create that did not run")
 	}
-	_, err := c.svc.Delete(c.result.TransferID)
-	return err
+	del := NewDeleteTransferCommand(c.svc, c.result.TransferID)
+	if err := del.Execute(); err != nil {
+		return err
+	}
+	c.undone = del
+	return nil
 }
 
 func (c *CreateTransferCommand) Description() string { return "Create transfer" }
@@ -99,16 +116,10 @@ func (c *EditTransferCommand) Undo() error {
 	if c.before == nil {
 		return fmt.Errorf("cannot undo a transfer edit that did not run")
 	}
-	// Each leg gets its own status back: the two sides clear independently,
-	// so the pre-edit pair can be cleared on one side only.
-	_, err := c.svc.Update(c.transferID, transfer.Edit{
-		Date:       c.before.Date,
-		Amount:     c.before.Amount,
-		Memo:       c.before.Memo,
-		CategoryID: c.before.CategoryID,
-		FromStatus: c.before.From.Status,
-		ToStatus:   c.before.To.Status,
-	})
+	// Revert, not Update: each leg gets back its own values. The two sides
+	// clear independently, and the legs of a linked pair can have their own
+	// dates and memos.
+	_, err := c.svc.Revert(c.before)
 	return err
 }
 

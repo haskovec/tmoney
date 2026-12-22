@@ -182,7 +182,7 @@ func (g postCommandGen) editRow(id types.ID) undo.Command {
 // editableRows returns the rows that an edit of one row accepts: a row that is
 // not a transfer leg, and a transfer line's counterpart.
 func (g postCommandGen) editableRows() []types.ID {
-	gen := splitCommandGen(g)
+	gen := splitCommandGen{t: g.t, rng: g.rng, env: g.env, f: g.f}
 	return gen.ids(`SELECT CAST(t.id AS VARCHAR) FROM transactions t
 		WHERE t.status NOT IN ('void', 'reconciled')
 		  AND (t.transfer_id IS NULL

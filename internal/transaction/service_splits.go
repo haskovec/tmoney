@@ -154,8 +154,9 @@ func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 // the current ones rather than blindly dropping and recreating every row:
 //
 //   - a retained transfer line (an old line on the same target, matched by
-//     transfer_id, else by target account) keeps its counterpart; an amount or
-//     category change mirrors onto it;
+//     transfer_id, else by target account) keeps its counterpart; a change of
+//     its amount or of its category mirrors that value onto it (see
+//     mirrorToPairedCounterpart);
 //   - a removed transfer line's counterpart is deleted;
 //   - an added transfer line mints a transfer_id and creates a counterpart
 //     (carrying the line's category onto a regular-side counterpart).
@@ -187,7 +188,8 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 
 // replaceSplits is ReplaceSplits. counterparts gives the counterparts of the
 // lines that the replacement adds, by transfer_id, as an undo kept them (see
-// LineCounterpart); nil mints them all.
+// LineCounterpart); nil mints them all. On a restore it also gives the
+// category of the counterpart of each line that the replacement keeps.
 //
 // restore is an undo that writes back the split set as it was (a void's or an
 // edit's). It does not run four checks, for the reason RecreateWithSplits
@@ -289,7 +291,11 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 		}
 	}
 	for _, change := range plan.retainedChanged {
-		if err := s.mirrorToPairedCounterpart(change); err != nil {
+		var saved LineCounterpart
+		if restore {
+			saved = counterparts[change.transferID]
+		}
+		if err := s.mirrorToPairedCounterpart(change, saved); err != nil {
 			return err
 		}
 	}
@@ -349,7 +355,8 @@ func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) er
 //
 // A counterpart of a line that the change kept gets back its date from
 // counterparts, not the parent's date: a date edit of the parent moved it,
-// and it can have had a date of its own.
+// and it can have had a date of its own. It gets back its category from
+// counterparts too, when the line's amount or category changed.
 func (s *Service) RevertWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
 	return s.updateWithSplits(transaction, splits, counterparts, true)
 }
