@@ -426,6 +426,17 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.afterRestore(msg)
 
 	case reconciliationStartedMsg:
+		a.reconDialogLastStatementDate = msg.session.StatementDate
+		// Esc closed the dialog while the session started, and another dialog
+		// is open now: the full-screen view must not open behind it. A new
+		// start for the account replaces the session.
+		if a.frontmostModal() != nil {
+			a.statusbar.AddNotification(
+				fmt.Sprintf("Reconciliation of %s started. Start it again to work in it.", msg.account.Name),
+				widget.NotificationInfo,
+			)
+			return a, nil
+		}
 		// Session started, switch to reconciliation view and load data. The
 		// last session leaves the view first: a reload of the view made
 		// while the new session loads would reload it, and be the newest load

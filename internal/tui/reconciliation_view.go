@@ -169,11 +169,7 @@ func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	a.reconDialog.SetVisible(false)
-	a.reconDialog = nil
-	a.reconDialogLastStatementDate = statementDate
-
-	return a, a.startReconciliation(accountID, statementDate, balance)
+	return a, a.saveOpenDialog(a.startReconciliation(accountID, statementDate, balance))
 }
 
 // startReconciliation starts a reconciliation session and loads view data.

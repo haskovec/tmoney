@@ -71,10 +71,7 @@ func (a *App) submitImportPriceDialog() (tea.Model, tea.Cmd) {
 
 	overwrite := fields[1].Checked
 
-	a.priceImportDialog.SetVisible(false)
-	a.priceImportDialog = nil
-
-	return a, a.importPrices(filePath, overwrite)
+	return a, a.saveOpenDialog(a.importPrices(filePath, overwrite))
 }
 
 // importPrices imports prices from a CSV file.

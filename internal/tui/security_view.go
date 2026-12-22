@@ -632,14 +632,10 @@ func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 
 	exchange := strings.TrimSpace(fields[6].Value)
 
-	// Read the surface's mode and target BEFORE dropping it.
-	mode, editID := a.security.mode, a.security.editID
-	a.security = securitySurface{}
-
-	if mode == securityDialogModeAdd {
-		return a, a.createSecurity(ticker, name, isin, secType, assetClass, currency, exchange)
+	if a.security.mode == securityDialogModeAdd {
+		return a, a.saveOpenDialog(a.createSecurity(ticker, name, isin, secType, assetClass, currency, exchange))
 	}
-	return a, a.updateSecurity(editID, ticker, name, isin, secType, assetClass, currency, exchange)
+	return a, a.saveOpenDialog(a.updateSecurity(a.security.editID, ticker, name, isin, secType, assetClass, currency, exchange))
 }
 
 // createSecurity creates a new security via the service.
