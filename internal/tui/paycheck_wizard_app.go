@@ -92,6 +92,12 @@ func (s *paycheckSurface) showSaveError(err error) {
 	}
 }
 
+func (s *paycheckSurface) clearErrors() {
+	if s.wizard != nil {
+		s.wizard.errorMsg = ""
+	}
+}
+
 func (s *paycheckSurface) TextFocus() *dialog.Field { return s.wizard.TextFocus() }
 
 // paycheckWizardDataMsg carries the dependencies needed to construct

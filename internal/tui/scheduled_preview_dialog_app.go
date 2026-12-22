@@ -249,6 +249,11 @@ func (a *App) schedulePreviewAction(action dialog.DialogAction) (tea.Model, tea.
 // freezes loan reseeding so the user's values win.
 func (a *App) schedulePreviewSplitAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
 	a.freezeLoanSeedIfEdited()
+	// The editor checks its lines before the header sees a Save, so its error
+	// is newer than one that the header still shows of a post that failed.
+	if p := a.schedPreviewDialog; p != nil && p.splitDialog != nil && p.splitDialog.errorMsg != "" {
+		p.headerDialog.ClearErrors()
+	}
 	switch action {
 	case dialog.DialogActionCancel:
 		a.closeSchedulePreviewDialog()

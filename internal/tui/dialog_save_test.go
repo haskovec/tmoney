@@ -470,6 +470,7 @@ func TestShowSaveError(t *testing.T) {
 		{"a hidden field", validation("credit_limit"), map[string]string{"": validation("credit_limit").Error()}},
 		{"a duplicate name", duplicate("Cedar"), map[string]string{"Name": `account with name "Cedar" already exists`}},
 		{"a duplicate of another value", duplicate("Juniper"), map[string]string{"": duplicate("Juniper").Error()}},
+		{"a duplicate in another case", duplicate("CEDAR"), map[string]string{"Name": `account with name "CEDAR" already exists`}},
 		{"a locked field", &account.LockedWhileClosedError{Field: "opening date"},
 			map[string]string{"Opening Date": (&account.LockedWhileClosedError{Field: "opening date"}).Error()}},
 		{"no field", errors.New("the disk is full"), map[string]string{"": "the disk is full"}},
@@ -558,5 +559,143 @@ func TestDialogSave_TheSameDialogAgainDoesNotWait(t *testing.T) {
 	a.Update(goodReply(t, second))
 	if got := frontName(a); got != "" {
 		t.Errorf("the %s dialog is open after its save", got)
+	}
+}
+
+// shownErrors returns the errors that the surface of the dialog name shows.
+func shownErrors(t *testing.T, a *App, name string) []string {
+	t.Helper()
+	var out []string
+	add := func(errs ...string) {
+		for _, e := range errs {
+			if e != "" {
+				out = append(out, e)
+			}
+		}
+	}
+	base := func(d *dialog.Dialog) {
+		add(d.ErrorMsg())
+		for _, f := range d.Fields() {
+			add(f.Error)
+		}
+	}
+	entries := a.modals()
+	i := slices.IndexFunc(entries, func(e modalEntry) bool { return e.name == name })
+	if i < 0 {
+		t.Fatalf("no dialog %q", name)
+	}
+	switch m := entries[i].modal.(type) {
+	case *splitSurface:
+		add(m.editor.errorMsg)
+	case *SchedulePreviewDialog:
+		base(m.headerDialog)
+		if m.splitDialog != nil {
+			add(m.splitDialog.errorMsg)
+		}
+	case *paycheckSurface:
+		add(m.wizard.errorMsg)
+	case interface{ Dialog() *dialog.Dialog }:
+		base(m.Dialog())
+	default:
+		t.Fatalf("no errors for the dialog %q", name)
+	}
+	return out
+}
+
+// The error of a save goes away when the next save starts, and when its
+// confirmation opens. A No then returns to a dialog with no old error. A form
+// that does not pass its validation gives no save, and keeps its errors.
+func TestDialogSave_ANewSaveClearsTheOldError(t *testing.T) {
+	eachSavedDialog(t, func(t *testing.T, f *raceFixture, d savedDialog) {
+		a := f.app
+		refuseSave(t, f, d)
+		a.Update(failedReply(t, pressSave(t, a, d)))
+		old := shownErrors(t, a, d.want)
+		if len(old) == 0 {
+			t.Fatal("the dialog does not show the error of the save")
+		}
+
+		if a.saveOpenDialog(nil) != nil {
+			t.Fatal("a form that is not valid gave a save")
+		}
+		if got := shownErrors(t, a, d.want); !slices.Equal(got, old) {
+			t.Errorf("with no save the dialog shows %q, want %q", got, old)
+		}
+
+		failure := failedReplyOf(old[0])
+		a.Update(a.saveOpenDialog(func() tea.Msg { return failure })())
+		if len(shownErrors(t, a, d.want)) == 0 {
+			t.Fatal("the dialog does not show the second error")
+		}
+		a.confirmSave("Fictional?", "Fictional", func() tea.Msg { return failure })
+		if got := shownErrors(t, a, d.want); len(got) > 0 {
+			t.Errorf("under the confirmation the dialog shows %q", got)
+		}
+		pressKey(a, enterKey()) // No has the focus
+		if got := frontName(a); got != d.want {
+			t.Fatalf("after No the modal in front is %q, want %q", got, d.want)
+		}
+		if got := shownErrors(t, a, d.want); len(got) > 0 {
+			t.Errorf("after No the dialog shows %q", got)
+		}
+
+		a.Update(a.saveOpenDialog(func() tea.Msg { return failure })())
+		if a.saveOpenDialog(func() tea.Msg { return failure }) == nil {
+			t.Fatal("no save")
+		}
+		if got := shownErrors(t, a, d.want); len(got) > 0 {
+			t.Errorf("while the next save runs the dialog shows %q", got)
+		}
+	})
+}
+
+func failedReplyOf(text string) tea.Msg { return errMsg{err: errors.New(text)} }
+
+// A key in the paycheck wizard removes its error, but a click on Save does not
+// go through the keys.
+func TestDialogSave_AClickOnSaveClearsTheOldErrorOfThePaycheckWizard(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	f := newOpeningFixture(t, ViewRegister)
+	a := f.app
+	i := slices.IndexFunc(savedDialogs(), func(d savedDialog) bool { return d.want == "paycheckWizard" })
+	d := savedDialogs()[i]
+	d.open(t, f)
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 80})
+	refuseSave(t, f, d)
+	a.Update(failedReply(t, pressSave(t, a, d)))
+	acceptSave(t, f, d)
+
+	overlay := a.paycheck.Render(a.styles)
+	col, row := widget.OverlayTopLeft(overlay, a.width, a.height)
+	x, y := findRenderedText(t, overlay, "[ Save ]", col, row)
+	_, save := a.Update(tea.MouseClickMsg{X: x + 2, Y: y, Button: tea.MouseLeft})
+	if save == nil {
+		t.Fatal("the click on Save started no save")
+	}
+	if got := shownErrors(t, a, d.want); len(got) > 0 {
+		t.Errorf("while the save runs the wizard shows %q", got)
+	}
+	a.Update(goodReply(t, save))
+}
+
+// A post fails, and the next Save does not pass the check of the lines. Only
+// the new error shows.
+func TestDialogSave_ANewLineErrorReplacesTheErrorOfThePost(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	f := newOpeningFixture(t, ViewScheduled)
+	a := f.app
+	i := slices.IndexFunc(savedDialogs(), func(d savedDialog) bool { return d.name == "schedule preview with lines" })
+	d := savedDialogs()[i]
+	d.open(t, f)
+	refuseSave(t, f, d)
+	a.Update(failedReply(t, pressSave(t, a, d)))
+
+	a.schedPreviewDialog.splitDialog.rows[0].amountField.Value = "1.00"
+	focusSave(t, a)
+	if cmd := pressKey(a, enterKey()); cmd != nil {
+		t.Fatal("lines that do not add up started a save")
+	}
+	if got, want := shownErrors(t, a, d.want), a.schedPreviewDialog.splitDialog.errorMsg; len(got) != 1 || got[0] != want || want == "" {
+		t.Errorf("the preview shows %q, want only the error of the lines %q", got, want)
 	}
 }

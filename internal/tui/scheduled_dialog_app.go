@@ -175,6 +175,7 @@ func (a *App) scheduledDialogAction(action dialog.DialogAction) (tea.Model, tea.
 		// rule, because Save never changes the sign.
 		a.sched.syncCategorySign(false)
 		if dropped {
+			a.sched.dlg.ClearErrors()
 			a.sched.dlg.Fields()[schedFieldCategory].Error = "Value Adjustment is only for asset accounts"
 			return a, nil
 		}

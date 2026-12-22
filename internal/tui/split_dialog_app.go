@@ -244,6 +244,12 @@ func (s *splitSurface) showSaveError(err error) {
 	}
 }
 
+func (s *splitSurface) clearErrors() {
+	if s.editor != nil {
+		s.editor.errorMsg = ""
+	}
+}
+
 // beginCreateCategory hides the editor and reports the focused row, the query
 // typed into its picker, and the category type the row's amount implies (see
 // SplitDialog.beginCreateCategory). The editor is kept alive (hidden) so its
