@@ -180,8 +180,14 @@ func TestACommandOnAFileOpenInAnotherTmoneyFailsAtOnce(t *testing.T) {
 	if err == nil || !db.IsLockedElsewhere(errors.New(string(out))) {
 		t.Errorf("account list on a file open elsewhere: %v; output:\n%s\nwant DuckDB's lock error", err, out)
 	}
-	if took > time.Second {
-		t.Errorf("account list on a file open elsewhere took %v, want less than 1 s", took)
+	// Each wait of an open says so on stderr, and lasts up to db.GateWait or
+	// resumeLockWait. The time limit is far above the start of a process on a
+	// busy computer, and finds a wait that does not say so.
+	if strings.Contains(string(out), "Waiting for another tmoney") {
+		t.Errorf("account list on a file open elsewhere waited; output:\n%s", out)
+	}
+	if limit := min(db.GateWait, resumeLockWait) / 2; took > limit {
+		t.Errorf("account list on a file open elsewhere took %v, want less than %v", took, limit)
 	}
 
 	out, err = cliChild(t, "-f", path, "db", "backup").CombinedOutput()

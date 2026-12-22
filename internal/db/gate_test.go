@@ -150,6 +150,10 @@ func openElsewhere(t *testing.T, path string) (string, time.Duration) {
 	return word, time.Duration(n) * time.Millisecond
 }
 
+// failsAtOnce is the limit for an open that must not wait. It is far below the
+// wait for the gate, and far above the open itself on a busy computer.
+var failsAtOnce = GateWait / 2
+
 // holdGateElsewhere makes another process hold the gate of path, and returns
 // when it holds it. let makes the child release the gate and waits for its
 // end.
@@ -204,7 +208,7 @@ func newGateDB(t *testing.T, rows int) (*DB, string) {
 // gate is free while a tmoney only has the file open.
 func TestAnOpenOfAFileOpenElsewhereFailsAtOnce(t *testing.T) {
 	_, path := newGateDB(t, 1)
-	if word, took := openElsewhere(t, path); word != "locked" || took > time.Second {
+	if word, took := openElsewhere(t, path); word != "locked" || took > failsAtOnce {
 		t.Errorf("open in another process: %s after %v, want locked at once", word, took)
 	}
 }
@@ -240,7 +244,7 @@ func TestWithFileClosedHoldsTheGateAcrossFn(t *testing.T) {
 		t.Errorf("open in another process during fn: %s, want busy", during)
 	}
 	// Reopened: DuckDB's lock is back, and the gate is free.
-	if after, took := openElsewhere(t, path); after != "locked" || took > time.Second {
+	if after, took := openElsewhere(t, path); after != "locked" || took > failsAtOnce {
 		t.Errorf("open in another process after WithFileClosed: %s after %v, want locked at once", after, took)
 	}
 }
