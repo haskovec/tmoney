@@ -26,6 +26,8 @@ import (
 //   - While the save runs, the dialog takes no input but Esc: a second Enter
 //     saves nothing twice, and the values on the screen are the ones that are
 //     saved (see waitsForSave).
+//   - The error of a save before goes away when the next save, or its
+//     confirmation, starts.
 //   - On success, the dialog closes, and Update handles the reply as before.
 //   - On failure, the dialog shows the error and keeps its input and its
 //     focus.
@@ -52,7 +54,23 @@ type dialogSaveMsg struct {
 }
 
 // saveErrorSurface is a surface that can show the error of its save.
-type saveErrorSurface interface{ showSaveError(err error) }
+type saveErrorSurface interface {
+	showSaveError(err error)
+	// clearErrors removes each error that the surface shows, of a save or of
+	// the validation.
+	clearErrors()
+}
+
+// clearOldErrors removes the errors of the dialog e. Its form passed the
+// validation, so what it still shows is the error of a save before.
+func clearOldErrors(e *modalEntry) {
+	if e == nil {
+		return
+	}
+	if s, ok := e.modal.(saveErrorSurface); ok {
+		s.clearErrors()
+	}
+}
 
 // saveOpenDialog returns the command that runs save for the dialog in front,
 // which waits for its reply. A nil save is a form that did not pass its
@@ -66,6 +84,7 @@ func (a *App) saveOpenDialog(save tea.Cmd) tea.Cmd {
 	if e == nil {
 		return save
 	}
+	clearOldErrors(e)
 	a.saving.dialog = e.name
 	of := a.saving.seq.tag()
 	return func() tea.Msg { return dialogSaveMsg{save: of, reply: save()} }
@@ -127,6 +146,12 @@ func (a *App) applyDialogSave(msg dialogSaveMsg) (tea.Model, tea.Cmd) {
 // them.
 func (m *modalSurface) showSaveError(err error) { showSaveError(m.dlg, err) }
 
+func (m *modalSurface) clearErrors() {
+	if m.dlg != nil {
+		m.dlg.ClearErrors()
+	}
+}
+
 // showSaveError shows the error of a save in d: on the fields that the error
 // names, or as the error of the dialog when it names none, or one that d does
 // not show.
@@ -143,9 +168,10 @@ func showSaveError(d *dialog.Dialog, err error) {
 			break
 		}
 	}
-	// The name that exists can be the name of another record of the save.
+	// The name that exists can be the name of another record of the save. A
+	// service can change the case of a value (a ticker).
 	if e, ok := errors.AsType[*dberrors.DuplicateError](err); ok && len(named) == 1 &&
-		strings.TrimSpace(fields[0].Value) != e.Value {
+		!strings.EqualFold(strings.TrimSpace(fields[0].Value), e.Value) {
 		named = nil
 	}
 	if len(named) == 0 {

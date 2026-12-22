@@ -11,6 +11,7 @@ import (
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/scheduled"
+	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/tui/sidebar"
 	"github.com/haskovec/tmoney/internal/tui/widget"
 	"github.com/haskovec/tmoney/internal/types"
@@ -104,8 +105,18 @@ func TestRefreshSchedCategoryOptions_UsesTheLoadedCategories(t *testing.T) {
 	}
 	fields[schedFieldAccount].SelectIndex(checkingIdx)
 
-	if !a.refreshSchedCategoryOptionsForAccount() {
-		t.Error("dropped = false, want true: Value Adjustment was selected")
+	// A click on Save sees the new account first here. It drops the category
+	// and says so, and an error of a save before does not stay beside that.
+	fields[schedFieldAmount].Error = "an old error"
+	a.sched.dlg.SetErrorMsg("an old error")
+	if _, cmd := a.scheduledDialogAction(dialog.DialogActionSubmit); cmd != nil {
+		t.Error("Save ran with a category that the account cannot have")
+	}
+	if fields[schedFieldCategory].Error == "" {
+		t.Error("Save does not say that it dropped Value Adjustment")
+	}
+	if fields[schedFieldAmount].Error != "" || a.sched.dlg.ErrorMsg() != "" {
+		t.Errorf("the old errors stay: %q, %q", fields[schedFieldAmount].Error, a.sched.dlg.ErrorMsg())
 	}
 	if slices.Contains(a.sched.categoryOptions, category.ValueAdjustmentCategoryName) {
 		t.Errorf("Value Adjustment is still offered for a non-asset account: %v", a.sched.categoryOptions)

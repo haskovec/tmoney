@@ -34,6 +34,7 @@ func (a *App) showConfirmDialog(title, message string, action func() tea.Msg) {
 // That dialog stays open under the confirmation: a No returns to it, and
 // after a Yes it waits for the save (see dialog_save.go).
 func (a *App) confirmSave(title, message string, save tea.Cmd) {
+	clearOldErrors(a.frontmostModal())
 	a.showConfirmDialog(title, message, save)
 	a.confirm.saves = true
 }

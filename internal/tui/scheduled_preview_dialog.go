@@ -282,6 +282,18 @@ func (p *SchedulePreviewDialog) showSaveError(err error) {
 	}
 }
 
+func (p *SchedulePreviewDialog) clearErrors() {
+	if p == nil {
+		return
+	}
+	if p.headerDialog != nil {
+		p.headerDialog.ClearErrors()
+	}
+	if p.splitDialog != nil {
+		p.splitDialog.errorMsg = ""
+	}
+}
+
 // Render draws the preview. For a multi-line preview the header dialog and the
 // embedded split editor stack vertically; Tab transitions focus between the two
 // surfaces (header → split editor, Shift+Tab from split editor → header).
