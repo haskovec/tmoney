@@ -37,12 +37,6 @@ type MatchResult struct {
 	// Confidence is not MatchConfidenceNone.
 	Score float64
 
-	// DateScore is the date closeness component (0.0 to 1.0).
-	DateScore float64
-
-	// PayeeScore is the payee similarity component (0.0 to 1.0).
-	PayeeScore float64
-
 	// MatchedByFITID indicates the match was made via bank reference ID (FITID),
 	// which overrides fuzzy matching.
 	MatchedByFITID bool
@@ -94,89 +88,6 @@ func NewDefaultMatcher() *Matcher {
 	return NewMatcher(DefaultMatcherConfig())
 }
 
-// Match finds the best match for an import record among existing transactions.
-func (m *Matcher) Match(record *ImportRecord, existing []ExistingTransaction) MatchResult {
-	result := MatchResult{
-		ImportRecord: record,
-		Confidence:   MatchConfidenceNone,
-	}
-
-	if len(existing) == 0 {
-		return result
-	}
-
-	// Phase 1: FITID matching (overrides fuzzy matching)
-	if record.BankReferenceID != "" {
-		for i := range existing {
-			if existing[i].BankReferenceID != "" && existing[i].BankReferenceID == record.BankReferenceID {
-				result.MatchedTransaction = existing[i].Transaction
-				result.Confidence = MatchConfidenceHigh
-				result.Score = 1.0
-				result.DateScore = 1.0
-				result.PayeeScore = 1.0
-				result.MatchedByFITID = true
-				return result
-			}
-		}
-	}
-
-	// Phase 2: Amount-exact matching (required first pass)
-	var candidates []ExistingTransaction
-	for i := range existing {
-		if fuzzyCandidate(record, existing[i]) {
-			candidates = append(candidates, existing[i])
-		}
-	}
-
-	if len(candidates) == 0 {
-		return result
-	}
-
-	// Phase 3: Score candidates by date closeness and payee similarity
-	var bestScore float64
-	var bestCandidate *ExistingTransaction
-	var bestDateScore, bestPayeeScore float64
-
-	for i := range candidates {
-		dateScore := m.dateScore(record.Date, candidates[i].Transaction.Date)
-		if dateScore == 0 {
-			// Outside date window, skip
-			continue
-		}
-
-		payeeScore := m.payeeScore(record.Payee, candidates[i].PayeeName)
-
-		// Combined score: date is weighted 60%, payee 40%
-		combined := dateScore*0.6 + payeeScore*0.4
-
-		if combined > bestScore {
-			bestScore = combined
-			bestCandidate = &candidates[i]
-			bestDateScore = dateScore
-			bestPayeeScore = payeeScore
-		}
-	}
-
-	if bestCandidate == nil {
-		return result
-	}
-
-	result.MatchedTransaction = bestCandidate.Transaction
-	result.Score = bestScore
-	result.DateScore = bestDateScore
-	result.PayeeScore = bestPayeeScore
-
-	// Determine confidence level
-	daysDiff := absDaysDiff(record.Date, bestCandidate.Transaction.Date)
-	if daysDiff <= m.config.HighConfidenceDateDays && bestPayeeScore >= m.config.HighConfidencePayeeThreshold {
-		result.Confidence = MatchConfidenceHigh
-	} else {
-		result.Confidence = MatchConfidenceLow
-	}
-
-	return result
-}
-
 // fuzzyCandidate reports whether the row e can match record by its amount. A
 // void row cannot: it is a record of a transaction that did not happen, and
 // its amount is 0, so it took each row of the file with the amount 0. A void
@@ -225,8 +136,6 @@ func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransactio
 					result.MatchedTransaction = existing[ei].Transaction
 					result.Confidence = MatchConfidenceHigh
 					result.Score = 1.0
-					result.DateScore = 1.0
-					result.PayeeScore = 1.0
 					result.MatchedByFITID = true
 					results[ri] = result
 					used[ei] = true
@@ -259,8 +168,6 @@ func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransactio
 				ImportRecord:       record,
 				MatchedTransaction: existing[ei].Transaction,
 				Score:              combined,
-				DateScore:          dateScore,
-				PayeeScore:         payeeScore,
 			}
 
 			daysDiff := absDaysDiff(record.Date, existing[ei].Transaction.Date)

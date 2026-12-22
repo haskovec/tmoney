@@ -136,7 +136,7 @@ func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTra
 			onFile[i] = true
 			results[i].MatchedTransaction = existing[e].Transaction
 			results[i].Confidence = MatchConfidenceHigh
-			results[i].Score, results[i].DateScore, results[i].PayeeScore = 1, 1, 1
+			results[i].Score = 1
 			continue
 		}
 		rest = append(rest, records[i])
