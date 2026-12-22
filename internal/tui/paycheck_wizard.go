@@ -241,7 +241,7 @@ func (w *PaycheckWizard) frequencyOption() paycheckFrequencyOption {
 // no entry gives exactly (another frequency, an interval above 1, or a day of
 // the month) gets an entry of its own, which a save leaves as it is.
 func (w *PaycheckWizard) openFrequency(st *scheduled.Transaction) {
-	first, second := int(st.DayOfMonth.Int64), int(st.SecondaryDayOfMonth.Int64) // 0 when not set
+	first, second := dayOrZero(st.DayOfMonth), dayOrZero(st.SecondaryDayOfMonth)
 	for i, opt := range paycheckFrequencyOptions {
 		if opt.frequency != st.Frequency {
 			continue
@@ -261,6 +261,14 @@ func (w *PaycheckWizard) openFrequency(st *scheduled.Transaction) {
 		label: storedCadenceLabel(st), frequency: st.Frequency, stored: true,
 	})
 	w.setFrequencyOptions(options, len(options)-1)
+}
+
+// dayOrZero gives day, or 0 (not a day) when it is not set.
+func dayOrZero(day types.NullableInt) int {
+	if !day.Valid {
+		return 0
+	}
+	return int(day.Int64)
 }
 
 // storedCadenceLabel names the cadence of st, for example "Quarterly" or

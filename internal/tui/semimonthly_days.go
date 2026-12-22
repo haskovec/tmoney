@@ -87,17 +87,28 @@ func readSemiMonthlyDays(existing *scheduled.Transaction, first, second *dialog.
 	}
 
 	ok := true
-	read := func(f *dialog.Field, text string) int {
+	read := func(f *dialog.Field, text string) (day int, isNumber bool) {
 		day, err := strconv.Atoi(text)
 		if err != nil {
 			f.Error = dayOfMonthMissing
 			ok = false
 		}
-		return day
+		return day, err == nil
 	}
-	days := semiMonthlyDays{first: read(first, firstText), second: read(second, secondText)}
-	if !ok {
+	var days semiMonthlyDays
+	var firstRead, secondRead bool
+	days.first, firstRead = read(first, firstText)
+	days.second, secondRead = read(second, secondText)
+	// Check a day also when the other one is not a number, so that one save
+	// shows both errors. A correct day that differs takes the place of the
+	// other one, so that no rule on the pair puts an error on this field.
+	switch {
+	case !firstRead && !secondRead:
 		return semiMonthlyDays{}, false
+	case !firstRead:
+		days.first = dayOtherThan(days.second)
+	case !secondRead:
+		days.second = dayOtherThan(days.first)
 	}
 
 	probe := scheduled.NewTransaction(types.NilID, scheduled.FrequencySemiMonthly, types.Date{})
@@ -119,7 +130,18 @@ func readSemiMonthlyDays(existing *scheduled.Transaction, first, second *dialog.
 			f.Error = strings.ToUpper(message[:1]) + message[1:]
 		}
 	}
-	return days, ok
+	if !ok {
+		return semiMonthlyDays{}, false
+	}
+	return days, true
+}
+
+// dayOtherThan gives a correct day of the month that is not day.
+func dayOtherThan(day int) int {
+	if day == 1 {
+		return 2
+	}
+	return 1
 }
 
 // applyTo writes the frequency and, for a semimonthly one, the days onto st. A

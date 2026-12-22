@@ -462,3 +462,52 @@ func TestAmortizationView_CompletedSchedule(t *testing.T) {
 		}
 	}
 }
+
+// One save shows the error of each wrong day, also when one of them is not a
+// number, and puts no error on a correct day.
+func TestReadSemiMonthlyDays_ShowsEachError(t *testing.T) {
+	for _, tc := range []struct {
+		first, second       string
+		firstErr, secondErr bool
+	}{
+		{"1", "15", false, false},
+		{"", "99", true, true},
+		{"99", "", true, true},
+		{"x", "0", true, true},
+		{"-2", "x", true, true},
+		{"", "", true, true},
+		{"99", "98", true, true},
+		{"", "15", true, false},
+		{"15", "", false, true},
+		{"", "1", true, false},
+		{"1", "x", false, true},
+		{"", "-1", true, false},
+	} {
+		t.Run(tc.first+"/"+tc.second, func(t *testing.T) {
+			first, second := &dialog.Field{Value: tc.first}, &dialog.Field{Value: tc.second}
+			days, ok := readSemiMonthlyDays(nil, first, second)
+			if want := !tc.firstErr && !tc.secondErr; ok != want {
+				t.Errorf("ok = %v, want %v", ok, want)
+			}
+			if !ok && days != (semiMonthlyDays{}) {
+				t.Errorf("days = %+v on an error, want none", days)
+			}
+			if (first.Error != "") != tc.firstErr || (second.Error != "") != tc.secondErr {
+				t.Errorf("errors = %q, %q; want an error: %v, %v", first.Error, second.Error, tc.firstErr, tc.secondErr)
+			}
+		})
+	}
+}
+
+// openFrequency reads a day only when it is set: a number in a day that is not
+// set must not select a preset.
+func TestPaycheckWizard_OpenFrequencyIgnoresAnUnsetDay(t *testing.T) {
+	st := scheduled.NewTransaction(types.NewID(), scheduled.FrequencySemiMonthly, types.Date{})
+	st.DayOfMonth = types.NullableInt{Int64: 1}
+	st.SecondaryDayOfMonth = types.NullableInt{Int64: 15}
+	w := NewPaycheckWizard(nil, nil, nil)
+	w.openFrequency(st)
+	if opt := w.frequencyOption(); !opt.otherDays {
+		t.Errorf("a schedule with no days opened on %q, want the entry with the day fields", opt.label)
+	}
+}
