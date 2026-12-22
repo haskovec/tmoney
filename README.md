@@ -1154,7 +1154,8 @@ provider (Yahoo by default; override with `--provider`) instead of
 requiring `--price`, and stores it with `source = api`. Exactly one of
 `--price` or `--fetch` is given. The provider returns the close *on or
 before* `--date`, so a weekend or holiday date resolves to the prior
-trading day.
+trading day, and so does today's date while the market is open. The price
+is stored on the date of the session that it is from.
 
 `price lookup --ticker X --date YYYY-MM-DD` fetches and prints the
 provider's closing price on or before that date — it does **not** store
@@ -1180,7 +1181,8 @@ today for a security, including the date and source.
 `price import <file>` bulk-loads prices from a CSV file containing
 `Date`, `Ticker`, and `Price` columns. Imported rows are stored with
 `source = import`. Existing prices on matching dates are skipped
-unless `--overwrite` is passed.
+unless `--overwrite` is passed. The prices are stored together: when one
+of them cannot be stored, none is.
 
 ### Update Prices
 

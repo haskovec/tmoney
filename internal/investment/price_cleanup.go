@@ -17,9 +17,10 @@ import (
 type IncomeOnlyPrice struct {
 	// Price is the security_prices row to clean up.
 	Price *price.Price
-	// Fallback is the latest recorded price strictly before Price.Date — the
-	// price that would value the security on Price.Date once Price is deleted.
-	// nil means there is no earlier price, so deletion leaves a gap.
+	// Fallback is the latest recorded price before Price.Date that is not itself
+	// an income-only price — the price that would value the security on
+	// Price.Date once the cleanup has deleted every income-only price. nil means
+	// there is no such price, so deletion leaves a gap.
 	Fallback *price.Price
 }
 
@@ -55,19 +56,14 @@ func (s *Service) ListIncomeOnlyTransactionPrices(securityID types.ID) ([]Income
 	})
 
 	var out []IncomeOnlyPrice
-	for i, p := range history {
-		if p.Source != price.SourceTransaction {
-			continue
-		}
+	// The latest price so far that the cleanup keeps. Of two income-only prices
+	// in a row, the first is deleted too, so the second cannot fall back to it.
+	var fallback *price.Price
+	for _, p := range history {
 		d := p.Date.String()
-		if !hasIncome[d] || hasExecution[d] {
+		if p.Source != price.SourceTransaction || !hasIncome[d] || hasExecution[d] {
+			fallback = p
 			continue
-		}
-		// Prices have one row per (security, date), so the immediately preceding
-		// history entry is the price valuation falls back to after this row goes.
-		var fallback *price.Price
-		if i > 0 {
-			fallback = history[i-1]
 		}
 		out = append(out, IncomeOnlyPrice{Price: p, Fallback: fallback})
 	}

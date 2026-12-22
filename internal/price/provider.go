@@ -25,7 +25,10 @@ type Provider interface {
 	FetchQuote(ticker string) (*Quote, error)
 
 	// FetchQuoteOn returns the closing quote for ticker on or before the given
-	// date, resolving a weekend/holiday date to the prior trading day.
+	// date, resolving a weekend/holiday date to the prior trading day. As with
+	// FetchQuote, it must never return an in-progress (intraday) price: for a
+	// date whose session is not closed, it gives the previous closed session.
+	// Quote.Date is the date of the session that the price is from.
 	FetchQuoteOn(ticker string, date types.Date) (*Quote, error)
 
 	// Name returns the provider's identifier (e.g., "yahoo", "manual").

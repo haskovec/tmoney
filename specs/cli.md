@@ -1162,7 +1162,7 @@ Manage and refresh security prices.
 
 `Use: price add` · `Args: NoArgs`
 
-Record a price for a security on a specific date. The source is set to `manual`. Pass `--fetch` to look the price up from a provider for the given date instead of supplying it by hand (stored with `source = api`).
+Record a price for a security on a specific date. The source is set to `manual`. Pass `--fetch` to look the price up from a provider for the given date instead of supplying it by hand (stored with `source = api`, on the date of the session that the price is from: the last closed session on or before `--date`).
 
 **Required flags:** `--ticker`, `--date`, and `--price` (omit `--price` when using `--fetch`)
 
@@ -1220,7 +1220,7 @@ tmoney price delete --name "MFS Mid Cap Value CT" --date 2024-01-15
 
 `Use: price import <file>` · `Args: ExactArgs(1)`
 
-Bulk-import prices from a CSV file. The CSV must have `Date`, `Ticker`, and `Price` columns.
+Bulk-import prices from a CSV file. The CSV must have `Date`, `Ticker`, and `Price` columns. The prices are stored in one transaction: when one of them cannot be stored, none is.
 
 **Optional flags:**
 - `--overwrite` — Overwrite existing prices on matching dates
@@ -1249,7 +1249,7 @@ tmoney price list AAPL --from 2024-01-01 --to 2024-06-30
 
 `Use: price lookup` · `Args: NoArgs`
 
-Fetch the closing price for a security on a specific date from a provider and print it, without recording anything. The provider returns the close on or before the requested date, so weekends and holidays resolve to the prior trading day. Use this to sanity-check a value before recording it with `price add --fetch`.
+Fetch the closing price for a security on a specific date from a provider and print it, without recording anything. The provider returns the close on or before the requested date, so weekends, holidays, and today while the market is open resolve to the prior trading day. Use this to sanity-check a value before recording it with `price add --fetch`.
 
 **Required flags:** `--ticker`, `--date`
 

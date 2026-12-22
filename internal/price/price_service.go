@@ -167,22 +167,35 @@ func (s *Service) DeletePrice(id types.ID) error {
 	return s.repo.Delete(id)
 }
 
-// BulkImport imports multiple prices with optional overwrite behavior.
+// BulkImport imports multiple prices with optional overwrite behavior, in one
+// transaction: when one price is refused or cannot be stored, none is.
 func (s *Service) BulkImport(prices []*Price, overwrite bool) (*BulkImportResult, error) {
-	// Validate all prices and check for hidden securities before importing
 	for _, p := range prices {
 		if err := s.validatePrice(p); err != nil {
 			return nil, err
 		}
-		sec, err := s.secRepo.GetByID(p.SecurityID)
-		if err != nil {
-			return nil, err
-		}
-		if sec.Hidden {
-			return nil, &HiddenSecurityError{SecurityID: p.SecurityID.String()}
-		}
 	}
-	return s.repo.BulkCreate(prices, overwrite)
+
+	var result *BulkImportResult
+	err := s.db.WithTx(func(tx db.Queryer) error {
+		secRepo := s.secRepo.WithTx(tx)
+		for _, p := range prices {
+			sec, err := secRepo.GetByID(p.SecurityID)
+			if err != nil {
+				return err
+			}
+			if sec.Hidden {
+				return &HiddenSecurityError{SecurityID: p.SecurityID.String()}
+			}
+		}
+		var err error
+		result, err = s.repo.WithTx(tx).BulkCreate(prices, overwrite)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // =============================================================================

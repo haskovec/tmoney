@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -111,13 +112,35 @@ func NewPrice(securityID types.ID, date types.Date, price types.Money, source So
 	}
 }
 
+// firstTimeZone is UTC+14, the zone where each calendar date starts first.
+var firstTimeZone = time.FixedZone("UTC+14", 14*60*60)
+
+// latestDate returns the latest date that a price of this source can have at
+// now. A price that the user enters is limited to the user's own date. A
+// provider's price has the date of the exchange, which can be the user's
+// tomorrow: a session in Tokyo or Sydney can close when it is still the evening
+// before in California. So an API price is limited to the latest date anywhere.
+func (ps Source) latestDate(now time.Time) types.Date {
+	if ps == SourceAPI {
+		now = now.In(firstTimeZone)
+	}
+	return types.NewDate(now.Date())
+}
+
 // Validate validates the Price and returns any validation errors.
 func (sp *Price) Validate() types.ValidationErrors {
+	return sp.validateAt(time.Now())
+}
+
+// validateAt is Validate with the clock at now.
+func (sp *Price) validateAt(now time.Time) types.ValidationErrors {
 	v := types.NewValidator()
 
 	v.RequiredID("security_id", sp.SecurityID)
 	v.RequiredDate("date", sp.Date)
-	v.NotFutureDate("date", sp.Date)
+	if sp.Date.After(sp.Source.latestDate(now)) {
+		v.AddError("date", "cannot be in the future")
+	}
 
 	switch {
 	case !sp.Price.IsPositive():

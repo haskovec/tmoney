@@ -74,3 +74,26 @@ func TestPriceAdd_FetchAndPriceConflict(t *testing.T) {
 		t.Fatalf("expected conflict error, got %v", err)
 	}
 }
+
+// TestPriceAdd_FetchStoresSessionDate: the close goes on the date of its
+// session, so the requested date stays free for its own close.
+func TestPriceAdd_FetchStoresSessionDate(t *testing.T) {
+	dbPath := setupUpdatePricesDB(t, "GBTC")
+	srv := serveYahoo(t, yahooFixture(t, "GBTC", "2024-08-02", 52.07)) // a Friday
+	defer withYahooAt(t, srv.URL, time.Now())()
+
+	stdout := &bytes.Buffer{}
+	if err := execPrice([]string{"price", "add", "--ticker", "GBTC", "--date", "2024-08-04", "--fetch", "--file", dbPath}, stdout, &bytes.Buffer{}); err != nil {
+		t.Fatalf("price add --fetch: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "2024-08-02") {
+		t.Errorf("output = %q, want the session date 2024-08-02", stdout.String())
+	}
+	stdout.Reset()
+	if err := execPrice([]string{"price", "list", "GBTC", "--file", dbPath}, stdout, &bytes.Buffer{}); err != nil {
+		t.Fatalf("price list: %v", err)
+	}
+	if out := stdout.String(); !strings.Contains(out, "2024-08-02") || strings.Contains(out, "2024-08-04") {
+		t.Errorf("price list = %q, want the price on 2024-08-02 only", out)
+	}
+}
