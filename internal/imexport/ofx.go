@@ -3,8 +3,11 @@ package imexport
 import (
 	"fmt"
 	"io"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -43,10 +46,12 @@ func ParseOFX(r io.Reader) (*ParseResult, error) {
 func parseOFXTransaction(block string, index int) (*ImportRecord, *ParseError) {
 	dtPosted := extractOFXValue(block, "DTPOSTED")
 	trnAmt := extractOFXValue(block, "TRNAMT")
-	name := extractOFXValue(block, "NAME")
-	memo := extractOFXValue(block, "MEMO")
+	name := unescapeOFX(extractOFXValue(block, "NAME"))
+	memo := unescapeOFX(extractOFXValue(block, "MEMO"))
+	// The FITID is a key, not text: it stays as the file writes it, so it
+	// still matches the one that an earlier import put on file.
 	fitID := extractOFXValue(block, "FITID")
-	checkNum := extractOFXValue(block, "CHECKNUM")
+	checkNum := unescapeOFX(extractOFXValue(block, "CHECKNUM"))
 
 	// Date is required
 	if dtPosted == "" {
@@ -189,6 +194,52 @@ func extractOFXValue(block, tag string) string {
 	value = strings.ReplaceAll(value, "\r", "")
 
 	return value
+}
+
+// ofxEntity finds the entities that unescapeOFX reads: the five of XML, the
+// &nbsp; that OFX adds, and a character number.
+var ofxEntity = regexp.MustCompile(`&(?:amp|lt|gt|quot|apos|nbsp|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});`)
+
+// unescapeOFX replaces the entities in the text of an OFX value, so that
+// "AT&amp;T" becomes "AT&T". It reads each entity once ("&amp;lt;" becomes
+// "&lt;"), and leaves any other "&" as it is: many banks write a plain "&" in
+// an SGML file. html.UnescapeString is not used, because it also reads names
+// with no ";", and would change the plain "&" of "A&copy". A control character
+// or a space other than " " becomes a space.
+func unescapeOFX(s string) string {
+	if !strings.Contains(s, "&") {
+		return s
+	}
+	s = ofxEntity.ReplaceAllStringFunc(s, func(entity string) string {
+		switch name := entity[1 : len(entity)-1]; name {
+		case "amp":
+			return "&"
+		case "lt":
+			return "<"
+		case "gt":
+			return ">"
+		case "quot":
+			return `"`
+		case "apos":
+			return "'"
+		case "nbsp":
+			return " "
+		default:
+			digits, base := name[1:], 10
+			if digits[0] == 'x' || digits[0] == 'X' {
+				digits, base = digits[1:], 16
+			}
+			n, err := strconv.ParseInt(digits, base, 32)
+			if err != nil || !utf8.ValidRune(rune(n)) {
+				return entity // not a character
+			}
+			if n < 0x20 || (n >= 0x7f && n <= 0xa0) {
+				return " "
+			}
+			return string(rune(n))
+		}
+	})
+	return strings.TrimSpace(s)
 }
 
 // asciiUpper returns s with each ASCII letter a-z in upper case and each other
