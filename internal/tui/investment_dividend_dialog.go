@@ -156,7 +156,7 @@ func buildReinvestDividendDialog(securityOptions []string, editTxn *investment.T
 func (a *App) loadDividendDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &dividendDialogData{}
 
 		if svc.Security != nil {
@@ -170,7 +170,7 @@ func (a *App) loadDividendDialogData() tea.Cmd {
 		}
 
 		return dividendDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // dividendSurface is the Dividend and Reinvest Dividend dialog together with the form state that

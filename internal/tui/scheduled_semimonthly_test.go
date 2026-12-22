@@ -98,7 +98,7 @@ func semiForms() []semiForm {
 				return w.firstDayField, w.secondDayField
 			},
 			save: func(t *testing.T, env *closedSchedEnv) bool {
-				if cmd := env.app.paycheck.submit(env.app.paycheckDeps()); cmd != nil {
+				if _, cmd := env.app.paycheckWizardAction(dialog.DialogActionSubmit); cmd != nil {
 					env.run(t, cmd)
 				}
 				return !env.app.paycheck.IsVisible()
@@ -118,12 +118,15 @@ func paycheckSeed(t *testing.T, env *closedSchedEnv) *scheduled.Transaction {
 	return st
 }
 
-// run runs a save command, and fails the test when the save fails.
+// run runs a save command and hands its reply to the app, and fails the test
+// when the save fails.
 func (env *closedSchedEnv) run(t *testing.T, cmd tea.Cmd) {
 	t.Helper()
-	if e, ok := cmd().(errMsg); ok {
+	msg := cmd()
+	if e, ok := savedReply(msg).(errMsg); ok {
 		t.Fatalf("save failed: %v", e.err)
 	}
+	env.app.Update(msg)
 }
 
 // storedDays is what a schedule stores of its frequency and days; 0 is no day.

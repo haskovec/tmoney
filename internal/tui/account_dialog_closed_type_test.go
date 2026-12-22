@@ -78,7 +78,7 @@ func TestSubmitAccountDialog_ClosedAccountKeepsType(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected the save command")
 	}
-	if msg, ok := cmd().(errMsg); ok {
+	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("save: %v", msg.err)
 	}
 

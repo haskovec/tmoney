@@ -1423,7 +1423,7 @@ func TestApp_TxnDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should produce a tea.Cmd that emits createCategoryRequestMsg")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	model, _ = app.Update(msg)
 	app = model.(*App)
 

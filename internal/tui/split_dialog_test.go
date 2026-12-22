@@ -1682,7 +1682,7 @@ func TestApp_SplitDialog_AddNew_AppliesToCurrentRow(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should produce a tea.Cmd")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	model, _ = app.Update(msg)
 	app = model.(*App)
 

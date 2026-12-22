@@ -170,7 +170,7 @@ func (a *App) refreshStockSplitDialogMessage() {
 func (a *App) loadStockSplitDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &stockSplitDialogData{
 			sharesMap: make(map[types.ID][]investment.AccountShares),
 		}
@@ -197,7 +197,7 @@ func (a *App) loadStockSplitDialogData() tea.Cmd {
 		}
 
 		return stockSplitDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // stockSplitSurface is the Stock Split dialog together with the form state that

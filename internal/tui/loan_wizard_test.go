@@ -148,7 +148,7 @@ func (env *loanWizardEnv) submit(t *testing.T) any {
 	if cmd == nil {
 		return nil
 	}
-	return cmd()
+	return savedReply(cmd())
 }
 
 // loanFirstPayment is day of next month in the wizard's MM/DD/YYYY form: a

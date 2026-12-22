@@ -175,7 +175,7 @@ func buildBuyDialog(securityOptions []string, editTxn *investment.Transaction, s
 func (a *App) loadBuyDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &buyDialogData{}
 
 		if svc.Security != nil {
@@ -189,7 +189,7 @@ func (a *App) loadBuyDialogData() tea.Cmd {
 		}
 
 		return buyDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // buySurface is the Buy dialog's state: the form, the loaded securities, and

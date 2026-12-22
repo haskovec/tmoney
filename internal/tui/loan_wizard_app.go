@@ -86,13 +86,13 @@ type loanWizardSavedMsg struct{ fileOf }
 // not App's.
 func (s *loanSurface) open(deps loanDeps) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		accounts, categories, err := loadLoanAccountsAndCategories(deps)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return loanWizardDataMsg{accounts: accounts, categories: categories, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // openForEdit returns the command that loads the accounts and categories and
@@ -101,7 +101,7 @@ func (s *loanSurface) open(deps loanDeps) tea.Cmd {
 // edit mode.
 func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		accounts, categories, err := loadLoanAccountsAndCategories(deps)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
@@ -121,7 +121,7 @@ func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.
 			}
 		}
 		return loanWizardDataMsg{accounts: accounts, categories: categories, editSchedule: st, editOwed: owed, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // loadLoanAccountsAndCategories fetches what both open paths need identically.
@@ -160,6 +160,15 @@ func (s *loanSurface) handleKey(msg tea.KeyPressMsg) dialog.DialogAction {
 // whole of it — and it stays that way only because the deps are a call
 // parameter rather than a field.
 func (s *loanSurface) close() { *s = loanSurface{} }
+
+// showSaveError shows the error of a save for the whole wizard. The save
+// writes a loan account, an asset account, a payee and a schedule, so a field
+// that the error names is not always a field of the form.
+func (s *loanSurface) showSaveError(err error) {
+	if s.dlg != nil {
+		s.dlg.SetErrorMsg(err.Error())
+	}
+}
 
 // beginCreateCategory takes the typed query off whichever category combo
 // (interest, principal or an escrow row) activated [+ Add new category…],
@@ -313,7 +322,7 @@ func (a *App) handleLoanWizardKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (a *App) loanWizardAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
 	switch action {
 	case dialog.DialogActionSubmit:
-		return a, a.loan.submit(a.loanDeps())
+		return a, a.saveOpenDialog(a.loan.submit(a.loanDeps()))
 	case dialog.DialogActionCancel:
 		a.loan.close()
 		return a, nil

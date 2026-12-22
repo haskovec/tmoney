@@ -157,7 +157,7 @@ func TestSchedPreviewLine_AddNew_AppliesToTheLineAndPosts(t *testing.T) {
 		t.Fatalf("Save returned no command; header error %q, split error %q",
 			p.HeaderDialog().ErrorMsg(), sd.errorMsg)
 	}
-	if msg, ok := cmd().(errMsg); ok {
+	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("post failed: %v", msg.err)
 	}
 	txns, err := env.txnRepo.ListByAccount(env.acct.ID)
@@ -226,7 +226,7 @@ func TestSchedPreviewLine_AddNew_LoanLineKeepsTheCategory(t *testing.T) {
 			if cmd == nil {
 				t.Fatalf("Save returned no command; split error %q", sd.errorMsg)
 			}
-			if msg, ok := cmd().(errMsg); ok {
+			if msg, ok := savedReply(cmd()).(errMsg); ok {
 				t.Fatalf("post failed: %v", msg.err)
 			}
 			txns, err := env.txnRepo.ListByAccount(env.funding.ID)

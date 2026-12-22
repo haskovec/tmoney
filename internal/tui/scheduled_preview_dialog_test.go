@@ -408,16 +408,14 @@ func TestSchedulePreview_SaveCreatesTransactionAndAdvances(t *testing.T) {
 		t.Fatalf("submitSchedulePreviewDialog returned %T, want *App", model)
 	}
 
-	// dialog.Dialog must close synchronously so the UI returns to the
-	// scheduled view immediately; the actual save happens in the tea.Cmd.
-	if updated.schedPreviewDialog != nil {
-		t.Error("preview dialog should be cleared on Save")
+	if updated.schedPreviewDialog == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if cmd == nil {
 		t.Fatal("Save must return a tea.Cmd that performs the create+advance")
 	}
 
-	msg := cmd()
+	msg := savedReply(cmd())
 	if errM, ok := msg.(errMsg); ok {
 		t.Fatalf("Save command produced an error: %v", errM.err)
 	}
@@ -550,13 +548,13 @@ func TestSchedulePreview_EditDate_OneOff(t *testing.T) {
 	if !ok {
 		t.Fatalf("submitSchedulePreviewDialog returned %T, want *App", model)
 	}
-	if updated.schedPreviewDialog != nil {
-		t.Error("preview dialog should be cleared on Save")
+	if updated.schedPreviewDialog == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if cmd == nil {
 		t.Fatal("Save must return a tea.Cmd")
 	}
-	if msg := cmd(); msg != nil {
+	if msg := savedReply(cmd()); msg != nil {
 		if e, ok := msg.(errMsg); ok {
 			t.Fatalf("Save command produced an error: %v", e.err)
 		}
@@ -859,13 +857,13 @@ func TestSchedulePreview_EditLineAmount_OneOff(t *testing.T) {
 	if !ok {
 		t.Fatalf("submitSchedulePreviewDialog returned %T, want *App", model)
 	}
-	if updated.schedPreviewDialog != nil {
-		t.Error("preview dialog should be cleared on Save")
+	if updated.schedPreviewDialog == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if cmd == nil {
 		t.Fatal("Save must return a tea.Cmd")
 	}
-	if msg := cmd(); msg != nil {
+	if msg := savedReply(cmd()); msg != nil {
 		if e, ok := msg.(errMsg); ok {
 			t.Fatalf("Save command produced an error: %v", e.err)
 		}
@@ -1029,7 +1027,7 @@ func TestSchedulePreview_EditParentAmount_OneOff(t *testing.T) {
 	if cmd == nil {
 		t.Fatalf("Save must return a tea.Cmd (header error %q)", header.ErrorMsg())
 	}
-	if msg, ok := cmd().(errMsg); ok {
+	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("Save command produced an error: %v", msg.err)
 	}
 
@@ -1233,7 +1231,7 @@ func TestApp_SchedPreview_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should produce a tea.Cmd that emits createCategoryRequestMsg")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	model, _ = app.Update(msg)
 	app = model.(*App)
 

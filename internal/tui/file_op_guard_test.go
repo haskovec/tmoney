@@ -405,7 +405,7 @@ func TestQueuedWorkOnARetiredHandleDoesNotStart(t *testing.T) {
 					switchTo(t, a, closedFile(t, "fictional-c.tdb"))
 				}
 
-				msg := cmd()
+				msg := savedReply(cmd())
 				failed, ok := failureOf(msg)
 				const why = "did not start: fictional-a.tdb was closed or opened again after you asked for it."
 				if !ok || !strings.Contains(failed.Error(), why) {
@@ -507,7 +507,7 @@ func TestLedgerMoveAfterASwitchStaysOnItsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msg := cmd()
+	msg := savedReply(cmd())
 	if _, ok := msg.(ledgerMoveSavedMsg); !ok {
 		t.Fatalf("ledger move after a switch = %#v, want ledgerMoveSavedMsg", msg)
 	}

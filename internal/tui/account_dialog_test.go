@@ -781,11 +781,11 @@ func TestApp_SubmitAccountDialog_ValidNew(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid new account should return a non-nil cmd")
 	}
-	if updatedApp.acct.dlg != nil {
-		t.Error("dialog should be closed after submit")
+	if updatedApp.acct.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
-	if updatedApp.acct.data != nil {
-		t.Error("dialog data should be nil after submit")
+	if updatedApp.acct.data == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if updatedApp.err != nil {
 		t.Errorf("unexpected error: %v", updatedApp.err)
@@ -819,8 +819,8 @@ func TestApp_SubmitAccountDialog_ValidEdit(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid edit should return a non-nil cmd")
 	}
-	if updatedApp.acct.dlg != nil {
-		t.Error("dialog should be closed after submit")
+	if updatedApp.acct.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if updatedApp.err != nil {
 		t.Errorf("unexpected error: %v", updatedApp.err)

@@ -29,6 +29,11 @@ type savedDialog struct {
 	open func(t *testing.T, f *raceFixture)
 	// text is a field whose value the service refuses when it is too long.
 	text func(a *App) *dialog.Field
+	// refuse, when set, changes the file so that the service refuses the save,
+	// and accept undoes that, for a save that takes any text.
+	refuse, accept func(t *testing.T, f *raceFixture)
+	// shows is a part of the error that refuse brings.
+	shows string
 	// adds is the number of rows that the save adds (see countRows).
 	adds int
 	// confirms is true when the save asks the user to confirm it first.
@@ -127,6 +132,11 @@ func focusSave(t *testing.T, a *App) {
 	case *splitSurface:
 		m.editor.focus = splitFocusSaveBtn
 	case *SchedulePreviewDialog:
+		if m.splitDialog != nil {
+			m.setSplitFocus(true)
+			m.splitDialog.focus = splitFocusSaveBtn
+			return
+		}
 		focusPrimary(t, m.headerDialog)
 	case *paycheckSurface:
 		m.wizard.focusToTarget(wizardFocusTarget{kind: wizardFocusSave})
@@ -185,11 +195,26 @@ func goodReply(t *testing.T, cmd tea.Cmd) tea.Msg {
 	return msg
 }
 
-// setText puts value in the field that the case can refuse.
-func setText(a *App, d savedDialog, value string) {
-	f := d.text(a)
-	f.Value = value
-	f.MoveCursorEnd()
+// refuseSave makes the next save of the dialog fail, and returns a part of the
+// error.
+func refuseSave(t *testing.T, f *raceFixture, d savedDialog) string {
+	t.Helper()
+	if d.refuse != nil {
+		d.refuse(t, f)
+		return d.shows
+	}
+	d.text(f.app).Value = tooLong
+	return "characters"
+}
+
+// acceptSave undoes refuseSave, as the user does when they correct the value.
+func acceptSave(t *testing.T, f *raceFixture, d savedDialog) {
+	t.Helper()
+	if d.accept != nil {
+		d.accept(t, f)
+		return
+	}
+	d.text(f.app).Value = "Corrected"
 }
 
 // eachSavedDialog runs test for each dialog, open and filled in.
@@ -214,7 +239,7 @@ func TestDialogSave_AFailureKeepsTheInput(t *testing.T) {
 	eachSavedDialog(t, func(t *testing.T, f *raceFixture, d savedDialog) {
 		a := f.app
 		before := countRows(t, a)
-		setText(a, d, tooLong)
+		shows := refuseSave(t, f, d)
 		save := pressSave(t, a, d)
 		if got := frontName(a); got != d.want {
 			t.Fatalf("the modal in front while the save runs is %q, want %q", got, d.want)
@@ -230,14 +255,14 @@ func TestDialogSave_AFailureKeepsTheInput(t *testing.T) {
 		if a.err != nil {
 			t.Errorf("the error shows in the status bar too: %v", a.err)
 		}
-		if !strings.Contains(a.View().Content, "characters") {
+		if !strings.Contains(a.View().Content, shows) {
 			t.Errorf("the dialog does not show the error:\n%s", a.View().Content)
 		}
 		if got := countRows(t, a); got != before {
 			t.Errorf("the failed save wrote %d rows", got-before)
 		}
 
-		setText(a, d, "Corrected")
+		acceptSave(t, f, d)
 		a.Update(goodReply(t, pressSave(t, a, d)))
 		if got := frontName(a); got != "" {
 			t.Errorf("the %s dialog is open after the save", got)
@@ -319,7 +344,7 @@ func TestDialogSave_EscThenTheReply(t *testing.T) {
 func TestDialogSave_EscThenTheFailure(t *testing.T) {
 	eachSavedDialog(t, func(t *testing.T, f *raceFixture, d savedDialog) {
 		a := f.app
-		setText(a, d, tooLong)
+		refuseSave(t, f, d)
 		save := pressSave(t, a, d)
 		pressKey(a, escKey)
 		a.Update(failedReply(t, save))
@@ -344,7 +369,7 @@ func TestDialogSave_TheReplyLeavesAnotherDialogAlone(t *testing.T) {
 		}
 		for _, fails := range []bool{true, false} {
 			if fails {
-				setText(a, d, tooLong)
+				refuseSave(t, f, d)
 			}
 			save := pressSave(t, a, d)
 			pressKey(a, escKey)
@@ -378,6 +403,9 @@ func TestDialogSave_TheReplyLeavesAnotherDialogAlone(t *testing.T) {
 			}
 			if fails {
 				// The same dialog again, for the save that works.
+				if d.accept != nil {
+					d.accept(t, f)
+				}
 				d.open(t, f)
 			}
 		}
@@ -388,7 +416,7 @@ func TestDialogSave_TheReplyLeavesAnotherDialogAlone(t *testing.T) {
 func TestDialogSave_TheReplyAfterAnotherFileOpened(t *testing.T) {
 	eachSavedDialog(t, func(t *testing.T, f *raceFixture, d savedDialog) {
 		a := f.app
-		setText(a, d, tooLong)
+		refuseSave(t, f, d)
 		save := pressSave(t, a, d)
 		msg := failedReply(t, save)
 		old := a.db
@@ -456,5 +484,19 @@ func TestShowSaveError(t *testing.T) {
 				t.Errorf("errors = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The focus is on Save when a save fails, so in a form that scrolls the field
+// of the error can be out of sight. The error then shows at the buttons too.
+func TestShowSaveError_AFormThatScrolls(t *testing.T) {
+	d := dialog.NewDialog("Fictional")
+	for _, label := range []string{"Name", "Notes", "Memo", "Payee"} {
+		d.AddTextField(label, "", "", 20)
+	}
+	d.SetMaxHeight(9)
+	showSaveError(d, &types.ServiceValidationError{Errors: types.ValidationErrors{{Field: "name", Message: "too long"}}})
+	if d.Fields()[0].Error != "too long" || !strings.Contains(d.ErrorMsg(), "too long") {
+		t.Errorf("the field shows %q and the form %q, want the error on both", d.Fields()[0].Error, d.ErrorMsg())
 	}
 }

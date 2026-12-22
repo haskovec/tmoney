@@ -424,3 +424,86 @@ func TestImportPreview_ASecondOneDoesNotReplaceTheNextStep(t *testing.T) {
 		})
 	}
 }
+
+// The load of a dialog fails after the user left the place that they asked for
+// it from. They wait for that dialog no more, so its error does not show. The
+// error of a load that they still wait for does.
+func TestLoadedDialog_TheErrorOfACancelledLoadDoesNotShow(t *testing.T) {
+	eachLoadedDialog(t, func(t *testing.T, f *raceFixture, d loadedDialog) {
+		if d.name == "new account" {
+			t.Skip("the load reads nothing, so it cannot fail")
+		}
+		a := f.app
+		cancelled := d.open(t, a)
+		closeMenu(a)
+		again := d.open(t, a)
+		closeMenu(a)
+		if err := a.db.CloseForGood(); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			load  tea.Cmd
+			shows bool
+		}{{cancelled, false}, {again, true}} {
+			msg := tc.load()
+			if _, ok := msg.(errMsg); !ok {
+				t.Fatalf("the load on a closed file gave %T, want an errMsg", msg)
+			}
+			a.Update(msg)
+			if got := a.err != nil; got != tc.shows {
+				t.Errorf("the error shows = %v (%v), want %v", got, a.err, tc.shows)
+			}
+			a.err = nil
+		}
+	})
+}
+
+// A load for a dialog that also writes, and fails to, shows its error always.
+func TestCancelledOpening_AFailedWriteShows(t *testing.T) {
+	a := newRaceFixture(t).app
+	load := a.opening.tag()
+	a.opening = 0
+	a.Update(errMsg{err: os.ErrPermission, wrote: a.fileOfOpen(), load: load})
+	if a.err == nil {
+		t.Error("the error of the write does not show")
+	}
+}
+
+// A loan payment that cannot be computed gives a notice in place of the
+// preview. When the user no longer waits for the preview, there is no notice.
+// A schedule that the load completed (paid off) always gives one.
+func TestSchedulePreviewLoanBlocked_AfterACancel(t *testing.T) {
+	for _, paidOff := range []bool{false, true} {
+		a := newRaceFixture(t).app
+		load := a.opening.tag()
+		a.opening = 0
+		msg := schedulePreviewLoanBlockedMsg{paidOff: true, fileOf: a.fileOfOpen()}
+		if !paidOff {
+			msg = schedulePreviewLoanBlockedMsg{err: os.ErrInvalid, fileOf: a.fileOfOpen(), loadOf: load}
+		}
+		a.Update(msg)
+		if got := a.statusbar.Toast() != nil; got != paidOff {
+			t.Errorf("paidOff = %v: a notice shows = %v", paidOff, got)
+		}
+	}
+}
+
+func TestImportPreview_TheErrorOfACancelledOneDoesNotShow(t *testing.T) {
+	a := newOpeningFixture(t, ViewRegister).app
+	for _, cancel := range []bool{true, false} {
+		openImportOptions(t, a, "Date,Amount\n")
+		a.importer.dlg.Fields()[0].Value = filepath.Join(t.TempDir(), "gone.csv")
+		preview := pressKey(a, enterKey())
+		if cancel {
+			pressKey(a, escKey)
+		}
+		msg := preview()
+		if _, ok := msg.(errMsg); !ok {
+			t.Fatalf("the preview of a missing file gave %T, want an errMsg", msg)
+		}
+		a.Update(msg)
+		if got := a.err == nil; got != cancel {
+			t.Errorf("cancel = %v: the error is %v", cancel, a.err)
+		}
+	}
+}

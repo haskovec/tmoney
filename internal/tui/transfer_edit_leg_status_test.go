@@ -105,7 +105,7 @@ func TestTransferEdit_StatusIsTheOpenedLegs(t *testing.T) {
 				if cmd == nil {
 					t.Fatal("submit refused the dialog")
 				}
-				if e, isErr := cmd().(errMsg); isErr {
+				if e, isErr := savedReply(cmd()).(errMsg); isErr {
 					t.Fatalf("save failed: %v", e.err)
 				}
 

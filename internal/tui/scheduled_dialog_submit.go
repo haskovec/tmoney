@@ -84,8 +84,8 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// The service refuses an interval and wrong days; the dialog closes before
-	// the save runs, so refuse them here, where the user can fix them.
+	// The service refuses an interval and wrong days. Refuse them here first,
+	// with the message on the field.
 	var days semiMonthlyDays
 	if frequency == scheduled.FrequencySemiMonthly {
 		if interval > 1 {
@@ -224,9 +224,6 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 	// that failed left the view with values that were never saved (HIGH-37).
 	edited := existingSched.Clone()
 
-	// Close dialog before async save for responsive UI
-	a.closeScheduledDialog()
-
 	undoManager := a.undoManager
 	svc := a.services
 	database := a.db
@@ -327,13 +324,13 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 
 	switch {
 	case demotesLoan:
-		a.showConfirmDialog("Convert loan schedule?", loanDemotionWarning, save)
+		a.confirmSave("Convert loan schedule?", loanDemotionWarning, save)
 		return a, nil
 	case demotesPaycheck:
-		a.showConfirmDialog("Drop paycheck sections?", paycheckDemotionWarning, save)
+		a.confirmSave("Drop paycheck sections?", paycheckDemotionWarning, save)
 		return a, nil
 	}
-	return a, save
+	return a, a.saveOpenDialog(save)
 }
 
 // submitScheduledSplitDialog finalizes a multi-line scheduled transaction
@@ -342,7 +339,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 // this handler translates them to scheduled.Split children and dispatches
 // the appropriate undo command.
 func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
-	pending, splits, ok := a.split.takeScheduledSplits()
+	pending, splits, ok := a.split.scheduledSplits()
 	if !ok {
 		return a, nil
 	}
@@ -422,11 +419,11 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 
 	switch {
 	case demotesLoan:
-		a.showConfirmDialog("Convert loan schedule?", loanDemotionWarning, save)
+		a.confirmSave("Convert loan schedule?", loanDemotionWarning, save)
 		return a, nil
 	case demotesPaycheck:
-		a.showConfirmDialog("Drop paycheck sections?", paycheckDemotionWarning, save)
+		a.confirmSave("Drop paycheck sections?", paycheckDemotionWarning, save)
 		return a, nil
 	}
-	return a, save
+	return a, a.saveOpenDialog(save)
 }

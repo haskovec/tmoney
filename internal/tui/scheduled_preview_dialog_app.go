@@ -44,7 +44,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		// All accounts, closed included, so the names and the currency of a
 		// closed account's schedule show; buildSplitTransferAccountOptions
 		// offers only the active ones as transfer targets.
@@ -113,7 +113,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 				}
 				return schedulePreviewLoanBlockedMsg{paidOff: true, fileOf: file}
 			default:
-				return schedulePreviewLoanBlockedMsg{err: err, fileOf: file}
+				return schedulePreviewLoanBlockedMsg{err: err, fileOf: file, loadOf: load}
 			}
 		}
 
@@ -128,7 +128,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 			fileOf:          file,
 			loadOf:          load,
 		}
-	}
+	})
 }
 
 // closeSchedulePreviewDialog clears preview dialog state.

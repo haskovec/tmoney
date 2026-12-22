@@ -35,7 +35,8 @@ import (
 // (see reportsViewState.asked and priceViewState.asked).
 //
 // The failure of a load (errMsg) is not dropped: a failure shows also when a
-// later load replaced the load that failed. But a view with no data shows that
+// later load replaced the load that failed. The loads that open a dialog are
+// the exception (see cancelledOpening). But a view with no data shows that
 // it loads until its data lands, and a failed load never lands. So a load
 // that the view waits for tags its failure with itself (loadOf.failing), and
 // Update marks the newest load of the view as failed (loadSeq.fail); the view

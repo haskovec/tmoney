@@ -255,7 +255,7 @@ func (a *App) startImport() tea.Cmd {
 		defaultID = a.sidebar.SelectedAccountID()
 	}
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
@@ -264,7 +264,7 @@ func (a *App) startImport() tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to list accounts: %w", err), fileOf: file}
 		}
 		return importDialogOpenMsg{accounts: accounts, defaultAccountID: defaultID, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // importDialogOpenMsg carries the loaded account list back to the Update
@@ -457,7 +457,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
 	file, load := a.fileOfOpen(), a.importer.previews.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		format := state.format
 		if format == "" {
 			detected, err := imexport.DetectFormat(state.filePath)
@@ -500,7 +500,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 			return errMsg{err: fmt.Errorf("import preview failed: %w", err), fileOf: file}
 		}
 		return importPreviewedMsg{state: &state, result: result, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // submitImportConfirm executes the import after the user has reviewed the

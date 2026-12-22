@@ -269,6 +269,19 @@ func (p *SchedulePreviewDialog) TextFocus() *dialog.Field {
 	return p.headerDialog.TextFocus()
 }
 
+// showSaveError shows the error of a post in the header. For a multi-line
+// preview it shows for the whole preview: the error can name a field of a
+// line, and the header has fields of the same names.
+func (p *SchedulePreviewDialog) showSaveError(err error) {
+	switch {
+	case p == nil || p.headerDialog == nil:
+	case p.IsMultiLine():
+		p.headerDialog.SetErrorMsg(err.Error())
+	default:
+		showSaveError(p.headerDialog, err)
+	}
+}
+
 // Render draws the preview. For a multi-line preview the header dialog and the
 // embedded split editor stack vertically; Tab transitions focus between the two
 // surfaces (header → split editor, Shift+Tab from split editor → header).
@@ -433,4 +446,7 @@ type schedulePreviewLoanBlockedMsg struct {
 	paidOff bool
 	err     error
 	fileOf
+	// loadOf is set with err only: a schedule that was completed (paidOff)
+	// changed the file, so that reply counts also after a cancel.
+	loadOf
 }

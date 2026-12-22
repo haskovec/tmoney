@@ -22,7 +22,7 @@ import (
 // Two parents open this surface — the transaction dialog and the scheduled
 // dialog — and the second also owns its own save path, because a scheduled
 // save may first ask the user to confirm a demotion. So the surface offers
-// submit for the transaction case and takeScheduledSplits for the scheduled
+// submit for the transaction case and scheduledSplits for the scheduled
 // one, and never reaches into either parent.
 
 // splitDeps is what the split surface needs from outside itself. Every dep is
@@ -89,7 +89,7 @@ func (s *splitSurface) openForTransaction(pending *pendingSplitTransaction, o sp
 }
 
 // openForSchedule builds the editor over a scheduled transaction's pending
-// scalar fields. The scheduled dialog saves it, through takeScheduledSplits.
+// scalar fields. The scheduled dialog saves it, through scheduledSplits.
 func (s *splitSurface) openForSchedule(pending *pendingSplitScheduled, o splitOpen) {
 	*s = splitSurface{pendingScheduled: pending, editor: newSplitEditor(o)}
 }
@@ -149,9 +149,9 @@ func (s *splitSurface) close() { *s = splitSurface{} }
 // submit validates the rows and returns the command that saves the regular
 // transaction they belong to, creating it or replacing an existing one's
 // splits in one undo unit. A nil command means validation failed: the editor
-// stays open carrying its inline error. On success the surface is closed
-// before the command runs. A surface opened for a schedule has no transaction
-// to save; its parent calls takeScheduledSplits instead.
+// carries its inline error. The surface stays open: it closes when the save
+// succeeds (see dialog_save.go). A surface opened for a schedule has no
+// transaction to save; its parent calls scheduledSplits instead.
 func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 	if s.editor == nil || s.pendingTxn == nil {
 		return nil
@@ -164,8 +164,6 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 	}
 
 	pending := s.pendingTxn
-	s.close()
-
 	file := deps.file()
 	return asWrite(file, func() tea.Msg {
 		// The payee is found or created in the transaction of the write
@@ -220,13 +218,13 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 	})
 }
 
-// takeScheduledSplits validates the rows on behalf of the scheduled dialog and
+// scheduledSplits validates the rows on behalf of the scheduled dialog and
 // hands back the pending schedule with the rows it should save. ok is false
 // when nothing is open for a schedule or validation failed; in the second case
-// the editor stays open carrying its inline error. On success the surface is
-// closed: what follows — a demotion confirm, then the save — is the scheduled
-// dialog's, and the editor has no further part in it.
-func (s *splitSurface) takeScheduledSplits() (pending *pendingSplitScheduled, splits []*transaction.Split, ok bool) {
+// the editor carries its inline error. What follows — a demotion confirm, then
+// the save — is the scheduled dialog's. The editor stays open under it, with
+// its rows, until the save succeeds.
+func (s *splitSurface) scheduledSplits() (pending *pendingSplitScheduled, splits []*transaction.Split, ok bool) {
 	if s.editor == nil || s.pendingScheduled == nil {
 		return nil, nil, false
 	}
@@ -235,9 +233,15 @@ func (s *splitSurface) takeScheduledSplits() (pending *pendingSplitScheduled, sp
 		s.editor.errorMsg = err.Error()
 		return nil, nil, false
 	}
-	pending = s.pendingScheduled
-	s.close()
-	return pending, splits, true
+	return s.pendingScheduled, splits, true
+}
+
+// showSaveError shows the error of a save under the rows. The editor has one
+// error line and no field for the values of the parent.
+func (s *splitSurface) showSaveError(err error) {
+	if s.editor != nil {
+		s.editor.errorMsg = err.Error()
+	}
 }
 
 // beginCreateCategory hides the editor and reports the focused row, the query
@@ -302,7 +306,7 @@ func (a *App) splitDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd)
 		if a.split.editsSchedule() {
 			return a.submitScheduledSplitDialog()
 		}
-		return a, a.split.submit(a.splitDeps())
+		return a, a.saveOpenDialog(a.split.submit(a.splitDeps()))
 	case dialog.DialogActionCancel:
 		a.split.close()
 	case dialog.DialogActionAddNew:

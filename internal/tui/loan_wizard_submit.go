@@ -198,8 +198,6 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	// Principal category (independent of APR; the principal line always exists).
 	principalDefault, principalPickedID := resolveLoanPrincipalSelection(st, fields[loanFieldPrincipalCategory])
 
-	s.close()
-
 	file := deps.file()
 	return asWrite(file, func() tea.Msg {
 		accountSvc, categorySvc, payeeSvc, schedSvc, undoMgr :=
@@ -373,8 +371,6 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 	schedule := st.existingSchedule.Clone()
 	acct := *st.loanAccount
 	loanAcct := &acct
-
-	s.close()
 
 	file := deps.file()
 	return asWrite(file, func() tea.Msg {
