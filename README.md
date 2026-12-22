@@ -1145,16 +1145,18 @@ only by a reinvested dividend or fee liquidation (no buy or sell on that
 date) — the rows the buy/sell-only auto-price policy no longer creates. It
 prints a dry-run plan by default; pass `--confirm` to apply. With `--refetch`,
 tickered securities are replaced by the provider's close for that date instead
-of deleted (tickerless securities and fetch failures are left in place). Limit
-to one security with `--ticker` / `--isin` / `--name`. Run `tmoney db backup`
-first.
+of deleted (tickerless and hidden securities, fetch failures, and a date
+whose session can still close are left in place). The rows are written
+together: if one write fails, nothing changes. Limit to one security with
+`--ticker` / `--isin` / `--name`. Run `tmoney db backup` first.
 
 `price add --fetch` fetches the closing price for `--date` from the
 provider (Yahoo by default; override with `--provider`) instead of
 requiring `--price`, and stores it with `source = api`. Exactly one of
 `--price` or `--fetch` is given. The provider returns the close *on or
 before* `--date`, so a weekend or holiday date resolves to the prior
-trading day.
+trading day, and so does today's date while the market is open. The price
+is stored on the date of the session that it is from.
 
 `price lookup --ticker X --date YYYY-MM-DD` fetches and prints the
 provider's closing price on or before that date — it does **not** store
@@ -1180,7 +1182,8 @@ today for a security, including the date and source.
 `price import <file>` bulk-loads prices from a CSV file containing
 `Date`, `Ticker`, and `Price` columns. Imported rows are stored with
 `source = import`. Existing prices on matching dates are skipped
-unless `--overwrite` is passed.
+unless `--overwrite` is passed. The prices are stored together: when one
+of them cannot be stored, none is.
 
 ### Update Prices
 

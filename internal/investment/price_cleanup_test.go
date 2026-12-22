@@ -78,3 +78,53 @@ func TestListIncomeOnlyTransactionPrices(t *testing.T) {
 		t.Errorf("fallback = %s @ %s, want 100 @ %s", c.Fallback.Price.String(), c.Fallback.Date.String(), d1.String())
 	}
 }
+
+// TestListIncomeOnlyTransactionPrices_ConsecutiveFallback: the cleanup deletes
+// each income-only price, so none of them can be the fallback of a later one.
+func TestListIncomeOnlyTransactionPrices_ConsecutiveFallback(t *testing.T) {
+	t.Parallel()
+	env := createFullTestService(t)
+	acct := createInvAccount(t, env.accountRepo, "Brokerage")
+	sec := createSec(t, env.secRepo, "AAPL")
+
+	reinvest := func(date types.Date) {
+		t.Helper()
+		total := types.MustNewMoney("0.16")
+		if _, err := env.svc.ReinvestDividend(acct.ID, sec.ID, date, types.MustNewQuantity("0.002"), &total, nil, ""); err != nil {
+			t.Fatalf("reinvest %s: %v", date, err)
+		}
+		if err := env.priceRepo.Create(price.NewPrice(sec.ID, date, types.MustNewMoney("80"), price.SourceTransaction)); err != nil {
+			t.Fatalf("seed price %s: %v", date, err)
+		}
+	}
+	day := func(d int) types.Date { return types.NewDate(2023, time.May, d) }
+
+	reinvest(day(1))
+	reinvest(day(2))
+	hundred := types.MustNewMoney("100")
+	if _, err := env.svc.Buy(acct.ID, sec.ID, day(3), types.MustNewQuantity("10"), nil, &hundred, types.ZeroMoney, ""); err != nil {
+		t.Fatalf("buy: %v", err)
+	}
+	reinvest(day(4))
+	reinvest(day(5))
+	reinvest(day(6))
+
+	got, err := env.svc.ListIncomeOnlyTransactionPrices(sec.ID)
+	if err != nil {
+		t.Fatalf("ListIncomeOnlyTransactionPrices: %v", err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("%d candidates, want 5", len(got))
+	}
+	for _, c := range got {
+		if c.Price.Date.Before(day(3)) {
+			if c.Fallback != nil {
+				t.Errorf("%s: fallback = %s, want none", c.Price.Date, c.Fallback.Date)
+			}
+			continue
+		}
+		if c.Fallback == nil || !c.Fallback.Date.Equal(day(3)) {
+			t.Errorf("%s: fallback = %+v, want the buy's price on %s", c.Price.Date, c.Fallback, day(3))
+		}
+	}
+}

@@ -24,8 +24,9 @@ const (
 // and undocumented; the provider parses strictly so a schema drift fails
 // loudly rather than silently producing bad prices.
 //
-// FetchQuote always returns the most recent CLOSED session: if the current
-// regular session is still in progress, it falls back to the previous bar.
+// FetchQuote and FetchQuoteOn return only the price of a CLOSED session: if the
+// current regular session is still in progress, they fall back to the previous
+// bar.
 type YahooProvider struct {
 	httpClient *http.Client
 	baseURL    string
@@ -79,7 +80,8 @@ func (p *YahooProvider) FetchQuote(ticker string) (*Quote, error) {
 		return nil, err
 	}
 	loc := exchangeLocation(result)
-	bar, err := pickClosedBar(*result, p.now().In(loc), loc)
+	now := p.now()
+	bar, err := pickClosedBar(*result, dateIn(now, loc), now, loc)
 	if err != nil {
 		return nil, fmt.Errorf("yahoo: %s: %w", ticker, err)
 	}
@@ -89,7 +91,9 @@ func (p *YahooProvider) FetchQuote(ticker string) (*Quote, error) {
 // FetchQuoteOn returns the closing quote on or before the given date, resolving
 // a weekend/holiday date to the prior trading day. It requests a daily window
 // bracketing the date (period1/period2 instead of range) and selects the most
-// recent bar whose exchange-local date is on or before the requested date.
+// recent bar of a closed session whose exchange-local date is on or before the
+// requested date. For today's date while the session is open, that is the
+// previous session.
 func (p *YahooProvider) FetchQuoteOn(ticker string, date types.Date) (*Quote, error) {
 	target := date.Time()
 	q := url.Values{}
@@ -101,7 +105,7 @@ func (p *YahooProvider) FetchQuoteOn(ticker string, date types.Date) (*Quote, er
 		return nil, err
 	}
 	loc := exchangeLocation(result)
-	bar, err := pickBarOnOrBefore(*result, date, loc)
+	bar, err := pickClosedBar(*result, date, p.now(), loc)
 	if err != nil {
 		return nil, fmt.Errorf("yahoo: %s on %s: %w", ticker, date.String(), err)
 	}
@@ -111,7 +115,7 @@ func (p *YahooProvider) FetchQuoteOn(ticker string, date types.Date) (*Quote, er
 // fetchChart performs the chart request with the supplied query params and
 // returns the first result, mapping Yahoo's 404/error shapes to typed errors.
 func (p *YahooProvider) fetchChart(ticker string, q url.Values) (*yahooResult, error) {
-	endpoint := fmt.Sprintf("%s/v8/finance/chart/%s", p.baseURL, ticker)
+	endpoint := fmt.Sprintf("%s/v8/finance/chart/%s", p.baseURL, url.PathEscape(ticker))
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("yahoo: build request: %w", err)
@@ -154,13 +158,19 @@ func (p *YahooProvider) fetchChart(ticker string, q url.Values) (*yahooResult, e
 	return &parsed.Chart.Result[0], nil
 }
 
-// exchangeLocation resolves the result's exchange timezone, falling back to UTC.
+// exchangeLocation resolves the result's exchange timezone. When the computer
+// has no data for that zone, it falls back to the exchange's UTC offset: in UTC
+// the session of an exchange far to the east would get the date before its own.
+// The names "" and "Local" are not the zone of an exchange, but Go gives UTC and
+// the computer's own zone for them, with no error, so they use the offset too.
 func exchangeLocation(r *yahooResult) *time.Location {
-	loc, err := time.LoadLocation(r.Meta.ExchangeTimezoneName)
-	if err != nil || loc == nil {
-		return time.UTC
+	name := r.Meta.ExchangeTimezoneName
+	if name != "" && name != "Local" {
+		if loc, err := time.LoadLocation(name); err == nil {
+			return loc
+		}
 	}
-	return loc
+	return time.FixedZone(name, r.Meta.GMTOffset)
 }
 
 // quoteFromBar converts a chosen bar into a Quote.
@@ -183,15 +193,11 @@ type closedBar struct {
 	close float64
 }
 
-// pickClosedBar walks the timestamp/close arrays from the end and returns
-// the most recent bar that is guaranteed to be closed.
-//
-// A bar is closed when either:
-//   - its date in the exchange tz is strictly before today's date there, or
-//   - its date is today and now >= currentTradingPeriod.regular.end.
-//
-// Bars whose close value is null/missing are skipped.
-func pickClosedBar(r yahooResult, nowInLoc time.Time, loc *time.Location) (closedBar, error) {
+// pickClosedBar walks the timestamp/close arrays from the end and returns the
+// most recent bar of a closed session whose exchange-local date is on or
+// before target, so a weekend or holiday target gives the prior trading day.
+// Bars with a null/missing close are skipped.
+func pickClosedBar(r yahooResult, target types.Date, now time.Time, loc *time.Location) (closedBar, error) {
 	if len(r.Indicators.Quote) == 0 {
 		return closedBar{}, fmt.Errorf("no quote indicators")
 	}
@@ -200,61 +206,37 @@ func pickClosedBar(r yahooResult, nowInLoc time.Time, loc *time.Location) (close
 		return closedBar{}, fmt.Errorf("no timestamps")
 	}
 
-	todayY, todayM, todayD := nowInLoc.Date()
-
 	for i, unix := range slices.Backward(r.Timestamp) {
 		if i >= len(closes) || closes[i] == nil {
 			continue
 		}
-		ts := time.Unix(unix, 0).In(loc)
-		barY, barM, barD := ts.Date()
-		barDay := time.Date(barY, barM, barD, 0, 0, 0, 0, loc)
-		todayDay := time.Date(todayY, todayM, todayD, 0, 0, 0, 0, loc)
-
-		if barDay.Before(todayDay) {
-			return closedBar{
-				date:  types.NewDate(barY, barM, barD),
-				close: *closes[i],
-			}, nil
+		day := dateIn(time.Unix(unix, 0), loc)
+		if day.After(target) || !sessionClosed(day, r.Meta.CurrentTradingPeriod.Regular, now, loc) {
+			continue
 		}
-		if barDay.Equal(todayDay) && nowInLoc.Unix() >= r.Meta.CurrentTradingPeriod.Regular.End {
-			return closedBar{
-				date:  types.NewDate(barY, barM, barD),
-				close: *closes[i],
-			}, nil
-		}
+		return closedBar{date: day, close: *closes[i]}, nil
 	}
-	return closedBar{}, fmt.Errorf("no closed session found in response")
+	return closedBar{}, fmt.Errorf("no closed session on or before %s in response", target.String())
 }
 
-// pickBarOnOrBefore walks the timestamp/close arrays from the end and returns
-// the most recent bar whose exchange-local date is on or before target. Bars
-// with a null/missing close are skipped. Used for historical (as-of) lookups,
-// so a weekend/holiday target resolves to the prior trading day.
-func pickBarOnOrBefore(r yahooResult, target types.Date, loc *time.Location) (closedBar, error) {
-	if len(r.Indicators.Quote) == 0 {
-		return closedBar{}, fmt.Errorf("no quote indicators")
+// sessionClosed reports whether the session of the exchange-local date day is
+// closed at now. A session of an earlier date is. Today's session is closed
+// only when regular is a period that ends today and its end has passed: with
+// no end (0) or the end of an earlier session, nothing shows that today's
+// session is closed, and its bar can hold an intraday price.
+func sessionClosed(day types.Date, regular yahooTradingPeriod, now time.Time, loc *time.Location) bool {
+	today := dateIn(now, loc)
+	if !day.Equal(today) {
+		return day.Before(today)
 	}
-	closes := r.Indicators.Quote[0].Close
-	if len(r.Timestamp) == 0 {
-		return closedBar{}, fmt.Errorf("no timestamps")
-	}
+	return regular.End > 0 &&
+		dateIn(time.Unix(regular.End, 0), loc).Equal(day) &&
+		now.Unix() >= regular.End
+}
 
-	ty, tm, td := target.Time().Date()
-	targetDay := time.Date(ty, tm, td, 0, 0, 0, 0, loc)
-
-	for i, unix := range slices.Backward(r.Timestamp) {
-		if i >= len(closes) || closes[i] == nil {
-			continue
-		}
-		ts := time.Unix(unix, 0).In(loc)
-		by, bm, bd := ts.Date()
-		barDay := time.Date(by, bm, bd, 0, 0, 0, 0, loc)
-		if !barDay.After(targetDay) {
-			return closedBar{date: types.NewDate(by, bm, bd), close: *closes[i]}, nil
-		}
-	}
-	return closedBar{}, fmt.Errorf("no trading day on or before %s in response", target.String())
+// dateIn returns the calendar date of t in loc.
+func dateIn(t time.Time, loc *time.Location) types.Date {
+	return types.NewDate(t.In(loc).Date())
 }
 
 // parseYahooErrorDetail extracts the human-readable message from a Yahoo

@@ -34,7 +34,8 @@ func newPriceAddCmd() *cobra.Command {
 		Short: "Add a price for a security",
 		Long: "Record a price for a security on a specific date (source = manual). " +
 			"Pass --fetch to look the price up from a provider for --date instead of " +
-			"supplying --price (stored with source = api).",
+			"supplying --price (stored with source = api, on the date of the session that " +
+			"the price is from: the last closed session on or before --date).",
 		Example: "  tmoney price add --ticker AAPL --date 2024-01-15 --price 150.00\n" +
 			"  tmoney price add --ticker AAPL --date 2024-01-15 --fetch",
 		Args:         cobra.NoArgs,
@@ -115,6 +116,10 @@ func runPriceAdd(opts *priceAddOptions, w io.Writer) error {
 		if quote.Currency != "" && !strings.EqualFold(quote.Currency, sec.Currency) {
 			return fmt.Errorf("provider currency %s does not match %s currency %s", quote.Currency, sec.Ticker, sec.Currency)
 		}
+		// Store the close on the date of its session. On the requested date, the
+		// previous close would take the place of today's while today's session is
+		// open, and `price update` would then never store today's close.
+		priceDate = quote.Date
 		priceAmount = quote.Price
 		source = pricedom.SourceAPI
 	}

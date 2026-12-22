@@ -80,8 +80,8 @@ func isValidationError(err error) bool {
 }
 
 // Each write of a price refuses a price that becomes 0 at 8 places with the
-// validation error, and writes no row: add, update (the cleanup refetch),
-// edit, import and refresh.
+// validation error, and writes no row: add, edit,
+// import (which the cleanup refetch uses too) and refresh.
 func TestService_EachPriceWriteRefusesAPriceThatRoundsToZero(t *testing.T) {
 	tiny := types.MustNewMoney("0.000000004")
 	date := types.NewDate(2024, 3, 1)
@@ -91,14 +91,6 @@ func TestService_EachPriceWriteRefusesAPriceThatRoundsToZero(t *testing.T) {
 		sec := createTestSecurityForService(t, secRepo)
 		if err := svc.AddPrice(NewPrice(sec.ID, date, tiny, SourceManual)); !isValidationError(err) {
 			t.Errorf("AddPrice(0.000000004) error = %v, want the validation error", err)
-		}
-		wantNoPrice(t, svc, sec.ID)
-	})
-	t.Run("update", func(t *testing.T) {
-		svc, secRepo := newPriceFloorService(t)
-		sec := createTestSecurityForService(t, secRepo)
-		if err := svc.UpdatePrice(NewPrice(sec.ID, date, tiny, SourceAPI)); !isValidationError(err) {
-			t.Errorf("UpdatePrice(0.000000004) error = %v, want the validation error", err)
 		}
 		wantNoPrice(t, svc, sec.ID)
 	})
