@@ -29,14 +29,16 @@ const (
 	schedXferFieldCategory   = 3
 	schedXferFieldMemo       = 4
 	schedXferFieldFrequency  = 5
-	schedXferFieldInterval   = 6
-	schedXferFieldStartDate  = 7
-	schedXferFieldDuration   = 8
-	schedXferFieldEndDate    = 9
-	schedXferFieldOccurrence = 10
-	schedXferFieldAutoPost   = 11
-	schedXferFieldLeadDays   = 12
-	schedXferFieldCount      = 13
+	schedXferFieldFirstDay   = 6
+	schedXferFieldSecondDay  = 7
+	schedXferFieldInterval   = 8
+	schedXferFieldStartDate  = 9
+	schedXferFieldDuration   = 10
+	schedXferFieldEndDate    = 11
+	schedXferFieldOccurrence = 12
+	schedXferFieldAutoPost   = 13
+	schedXferFieldLeadDays   = 14
+	schedXferFieldCount      = 15
 )
 
 // buildTransferAccountOptions builds parallel name/ID slices for the transfer
@@ -87,6 +89,7 @@ func addScheduleRecurrenceFields(d *dialog.Dialog, st *scheduled.Transaction) {
 	}
 
 	d.AddSelectField("Frequency", buildFrequencyOptions(), freqIdx)
+	addSemiMonthlyDayFields(d, st)
 	f := d.AddTextField("Interval", intervalStr, "Every N periods", 5)
 	f.Required = true
 	f = d.AddDateField("Start Date", startStr)
@@ -344,15 +347,18 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// The service refuses both; the dialog closes before the save runs, so
-	// refuse them here, where the user can fix them.
-	if frequency == scheduled.FrequencySemiMonthly && interval > 1 {
-		fields[schedXferFieldInterval].Error = "Must be 1 for Semi-Monthly"
-		hasErrors = true
-	}
-	if semiMonthlyDaysRefused(frequency, a.sched.data.scheduled) {
-		fields[schedXferFieldFrequency].Error = semiMonthlyDayError
-		hasErrors = true
+	// The service refuses an interval and wrong days; the dialog closes before
+	// the save runs, so refuse them here, where the user can fix them.
+	var days semiMonthlyDays
+	if frequency == scheduled.FrequencySemiMonthly {
+		if interval > 1 {
+			fields[schedXferFieldInterval].Error = semiMonthlyInterval
+			hasErrors = true
+		}
+		var ok bool
+		if days, ok = readSemiMonthlyDays(a.sched.data.scheduled, fields[schedXferFieldFirstDay], fields[schedXferFieldSecondDay]); !ok {
+			hasErrors = true
+		}
 	}
 
 	startDate, err := parseDateInput(fields[schedXferFieldStartDate].Value)
@@ -417,7 +423,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			st.Splits = nil
 			st.ClearPayee()
 			st.AccountID = fromID
-			st.SetFrequency(frequency)
+			days.applyTo(st, frequency)
 			st.Interval = interval
 			st.StartDate = startDate
 			st.SetTransfer(toID)
@@ -446,6 +452,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		}
 
 		st := scheduled.NewTransaction(fromID, frequency, startDate)
+		days.applyTo(st, frequency)
 		st.Interval = interval
 		st.SetTransfer(toID)
 		st.SetAmount(signedAmount)

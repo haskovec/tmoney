@@ -36,6 +36,7 @@ func buildNewScheduledDialog(accountOptions, categoryOptions []string) *dialog.D
 
 	// Frequency
 	d.AddSelectField("Frequency", buildFrequencyOptions(), frequencyToIndex(scheduled.FrequencyMonthly))
+	addSemiMonthlyDayFields(d, nil)
 
 	// Interval
 	f := d.AddTextField("Interval", "1", "Every N periods", 5)
@@ -121,6 +122,7 @@ func buildEditScheduledDialog(st *scheduled.Transaction, accountOptions []string
 
 	// Frequency
 	d.AddSelectField("Frequency", buildFrequencyOptions(), frequencyToIndex(st.Frequency))
+	addSemiMonthlyDayFields(d, st)
 
 	// Interval
 	f := d.AddTextField("Interval", strconv.Itoa(st.Interval), "Every N periods", 5)

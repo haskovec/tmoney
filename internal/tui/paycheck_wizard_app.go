@@ -195,7 +195,22 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		return nil
 	}
 
-	freqOpt := paycheckFrequencyForIndex(w.frequencyField.SelectedIndex)
+	freqOpt := w.frequencyOption()
+	days := semiMonthlyDays{first: freqOpt.dayOfMonth, second: freqOpt.secondaryDayOfMonth}
+	if freqOpt.otherDays {
+		w.firstDayField.Error, w.secondDayField.Error = "", ""
+		var ok bool
+		if days, ok = readSemiMonthlyDays(w.editSchedule, w.firstDayField, w.secondDayField); !ok {
+			// The wizard shows one error line, not one for each field.
+			f := w.firstDayField
+			if f.Error == "" {
+				f = w.secondDayField
+			}
+			w.errorMsg = f.Label + ": " + f.Error
+			w.focusToTarget(wizardFocusTarget{kind: wizardFocusField, field: f})
+			return nil
+		}
+	}
 
 	parentAmount, splits, err := w.BuildSplits()
 	if err != nil {
@@ -238,34 +253,23 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		// two cannot drift: on a fresh record each clear is a no-op, and on an
 		// existing one each clear is the whole point.
 		//
-		// It deliberately leaves Interval (but for a semimonthly schedule,
-		// which has none), EndDate, Occurrences,
-		// OccurrencesRemaining, AutoPost, PostLeadDays and AmountEstimateCount
-		// alone. The wizard has no widget for any of them, so an edit must
+		// It deliberately leaves EndDate, Occurrences, OccurrencesRemaining,
+		// AutoPost, PostLeadDays and AmountEstimateCount alone. The wizard has no widget for any of them, so an edit must
 		// preserve what is stored. Do not "reset them to be safe" either:
 		// SetEndDate clears Occurrences and SetOccurrences clears EndDate.
 		applyWizard := func(st *scheduled.Transaction) {
 			st.AccountID = accountID
-			st.Frequency = freqOpt.frequency
-			if st.Frequency == scheduled.FrequencySemiMonthly {
-				// A semimonthly schedule has no interval, and the save
-				// refuses one (Transaction.Validate).
+			// The stored entry keeps the frequency, the interval and the days.
+			// Each other entry is the whole cadence that its label names: a
+			// leftover interval would make "Weekly" every 2 weeks, and a
+			// leftover DayOfMonth would pin every future occurrence of a
+			// Monthly schedule to a day that the wizard does not show.
+			if !freqOpt.stored {
+				days.applyTo(st, freqOpt.frequency)
 				st.SetInterval(1)
-			}
-
-			// Set or clear, never just set: only the two semi-monthly presets
-			// carry days, so switching away from semi-monthly has to drop the
-			// stale pair. A leftover DayOfMonth would pin every future
-			// occurrence of a Monthly schedule to the old payday.
-			if freqOpt.dayOfMonth != 0 {
-				st.SetDayOfMonth(freqOpt.dayOfMonth)
-			} else {
-				st.ClearDayOfMonth()
-			}
-			// There is no SetSecondaryDayOfMonth/ClearSecondaryDayOfMonth helper.
-			st.SecondaryDayOfMonth = types.NullableInt{
-				Int64: int64(freqOpt.secondaryDayOfMonth),
-				Valid: freqOpt.secondaryDayOfMonth != 0,
+				if freqOpt.frequency != scheduled.FrequencySemiMonthly {
+					st.ClearDayOfMonth()
+				}
 			}
 
 			// The field is labelled "Next payday" and is pre-filled from

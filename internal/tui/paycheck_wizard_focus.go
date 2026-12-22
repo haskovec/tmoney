@@ -43,12 +43,9 @@ type wizardFocusTarget struct {
 // then for each section the row cells + `+ Add` button, then Save
 // and Cancel.
 func (w *PaycheckWizard) collectFocusables() []wizardFocusTarget {
-	out := []wizardFocusTarget{
-		{kind: wizardFocusField, field: w.employerField},
-		{kind: wizardFocusField, field: w.frequencyField},
-		{kind: wizardFocusField, field: w.nextPaydayField},
-		{kind: wizardFocusField, field: w.accountField},
-		{kind: wizardFocusField, field: w.memoField},
+	var out []wizardFocusTarget
+	for _, f := range w.headerFields() {
+		out = append(out, wizardFocusTarget{kind: wizardFocusField, field: f})
 	}
 	for s := PaycheckEarnings; s <= PaycheckNetPayDestination; s++ {
 		for _, line := range w.sections[s] {

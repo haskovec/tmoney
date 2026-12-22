@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -45,11 +48,14 @@ type PaycheckWizard struct {
 	visible bool
 
 	// Header fields.
-	employerField   *dialog.Field // text — employer payee name
-	frequencyField  *dialog.Field // select — paycheck frequency picker
-	nextPaydayField *dialog.Field // text — schedule start date (MM/DD/YYYY)
-	accountField    *dialog.Field // combo — primary deposit account
-	memoField       *dialog.Field // text — optional memo
+	employerField    *dialog.Field             // text — employer payee name
+	frequencyField   *dialog.Field             // select — paycheck frequency picker
+	frequencyOptions []paycheckFrequencyOption // the entries of frequencyField
+	firstDayField    *dialog.Field             // text — shown for semi-monthly on other days
+	secondDayField   *dialog.Field             // text — shown for semi-monthly on other days
+	nextPaydayField  *dialog.Field             // text — schedule start date (MM/DD/YYYY)
+	accountField     *dialog.Field             // combo — primary deposit account
+	memoField        *dialog.Field             // text — optional memo
 
 	// Five sections of rows, indexed by PaycheckSection. Earnings and
 	// Taxes are pre-populated per the v2 spec; the other sections
@@ -181,70 +187,122 @@ func (s PaycheckSection) addRowLabel() string {
 // paycheckFrequencyOption is one entry in the wizard's frequency
 // picker. Unlike the generic frequency picker (which exposes a bare
 // "Semi-Monthly" option), the paycheck picker offers the two common
-// preset day-pairs explicitly: 1st & 15th and 15th & last day.
+// preset day-pairs explicitly: 1st & 15th and 15th & last day. A third
+// entry shows the two day fields, for any other pair.
 type paycheckFrequencyOption struct {
 	label               string
 	frequency           scheduled.Frequency
-	dayOfMonth          int // 0 = don't set; 1-31 = specific day; -1 = last day of month
-	secondaryDayOfMonth int // 0 = don't set; 1-31 = specific day; -1 = last day of month
+	dayOfMonth          int  // 0 = don't set; 1-31 = specific day; -1 = last day of month
+	secondaryDayOfMonth int  // 0 = don't set; 1-31 = specific day; -1 = last day of month
+	otherDays           bool // the days come from the wizard's day fields
+	stored              bool // the cadence of the schedule under edit, kept as it is
 }
 
-// paycheckFrequencyOptions is the wizard's frequency picker. Only
-// paycheck-realistic cadences appear (no Daily / Quarterly).
-// Semi-monthly fans out into the two common day-pair variants;
-// Yearly covers annual bonuses.
+// paycheckFrequencyOptions is the frequency picker of a new paycheck. Each
+// entry has an interval of 1. Only paycheck-realistic cadences appear (no
+// Daily / Quarterly); an edit of a schedule on another cadence adds an entry
+// for it (openFrequency). Semi-monthly fans out into the two common day-pair
+// variants and one for any other pair; Yearly covers annual bonuses.
 var paycheckFrequencyOptions = []paycheckFrequencyOption{
 	{label: "Weekly", frequency: scheduled.FrequencyWeekly},
 	{label: "Fortnightly (every 2 weeks)", frequency: scheduled.FrequencyFortnightly},
 	{label: "Semi-Monthly (1st & 15th)", frequency: scheduled.FrequencySemiMonthly, dayOfMonth: 1, secondaryDayOfMonth: 15},
 	{label: "Semi-Monthly (15th & last day)", frequency: scheduled.FrequencySemiMonthly, dayOfMonth: 15, secondaryDayOfMonth: -1},
+	{label: "Semi-Monthly (other days)", frequency: scheduled.FrequencySemiMonthly, otherDays: true},
 	{label: "Monthly", frequency: scheduled.FrequencyMonthly},
 	{label: "Yearly", frequency: scheduled.FrequencyYearly},
 }
 
 const defaultPaycheckFrequencyIndex = 1
 
-func buildPaycheckFrequencyLabels() []string {
-	labels := make([]string, len(paycheckFrequencyOptions))
-	for i, opt := range paycheckFrequencyOptions {
+// setFrequencyOptions gives the picker options and selects the entry at idx.
+func (w *PaycheckWizard) setFrequencyOptions(options []paycheckFrequencyOption, idx int) {
+	labels := make([]string, len(options))
+	for i, opt := range options {
 		labels[i] = opt.label
 	}
-	return labels
+	w.frequencyOptions = options
+	w.frequencyField.Options = labels
+	w.frequencyField.SelectedIndex = idx
 }
 
-func paycheckFrequencyForIndex(idx int) paycheckFrequencyOption {
-	if idx < 0 || idx >= len(paycheckFrequencyOptions) {
-		return paycheckFrequencyOptions[defaultPaycheckFrequencyIndex]
+// frequencyOption gives the selected entry of the picker.
+func (w *PaycheckWizard) frequencyOption() paycheckFrequencyOption {
+	idx := w.frequencyField.SelectedIndex
+	if idx < 0 || idx >= len(w.frequencyOptions) {
+		idx = defaultPaycheckFrequencyIndex
 	}
-	return paycheckFrequencyOptions[idx]
+	return w.frequencyOptions[idx]
 }
 
-// paycheckFrequencyIndexFor maps a schedule's frequency + day fields
-// back to the wizard's picker index. Used by Edit-as-paycheck.
-func paycheckFrequencyIndexFor(st *scheduled.Transaction) int {
-	if st == nil {
-		return defaultPaycheckFrequencyIndex
-	}
-	primary, secondary := 0, 0
-	if st.DayOfMonth.Valid {
-		primary = int(st.DayOfMonth.Int64)
-	}
-	if st.SecondaryDayOfMonth.Valid {
-		secondary = int(st.SecondaryDayOfMonth.Int64)
-	}
+// openFrequency selects the entry for the cadence of st, the schedule under
+// edit. A semi-monthly schedule whose days are not a preset (none, one, or
+// another pair) opens on the entry with the day fields. Any other cadence that
+// no entry gives exactly (another frequency, an interval above 1, or a day of
+// the month) gets an entry of its own, which a save leaves as it is.
+func (w *PaycheckWizard) openFrequency(st *scheduled.Transaction) {
+	first, second := dayOrZero(st.DayOfMonth), dayOrZero(st.SecondaryDayOfMonth)
 	for i, opt := range paycheckFrequencyOptions {
 		if opt.frequency != st.Frequency {
 			continue
 		}
+		var exact bool
 		if opt.frequency == scheduled.FrequencySemiMonthly {
-			if opt.dayOfMonth == primary && opt.secondaryDayOfMonth == secondary {
-				return i
-			}
-			continue
+			exact = opt.otherDays || opt.dayOfMonth == first && opt.secondaryDayOfMonth == second
+		} else {
+			exact = st.Interval == 1 && !st.DayOfMonth.Valid
 		}
-		return i
+		if exact {
+			w.setFrequencyOptions(paycheckFrequencyOptions, i)
+			return
+		}
 	}
-	return defaultPaycheckFrequencyIndex
+	options := append(slices.Clone(paycheckFrequencyOptions), paycheckFrequencyOption{
+		label: storedCadenceLabel(st), frequency: st.Frequency, stored: true,
+	})
+	w.setFrequencyOptions(options, len(options)-1)
+}
+
+// dayOrZero gives day, or 0 (not a day) when it is not set.
+func dayOrZero(day types.NullableInt) int {
+	if !day.Valid {
+		return 0
+	}
+	return int(day.Int64)
+}
+
+// storedCadenceLabel names the cadence of st, for example "Quarterly" or
+// "Monthly (every 2 months, day 5)".
+func storedCadenceLabel(st *scheduled.Transaction) string {
+	var details []string
+	if st.Interval > 1 {
+		n, unit := st.Interval, "months"
+		switch st.Frequency {
+		case scheduled.FrequencyDaily:
+			unit = "days"
+		case scheduled.FrequencyWeekly:
+			unit = "weeks"
+		case scheduled.FrequencyFortnightly:
+			n, unit = 2*n, "weeks"
+		case scheduled.FrequencyQuarterly:
+			n *= 3
+		case scheduled.FrequencyYearly:
+			unit = "years"
+		}
+		details = append(details, fmt.Sprintf("every %d %s", n, unit))
+	}
+	if st.DayOfMonth.Valid {
+		if day := st.DayOfMonth.Int64; day == -1 {
+			details = append(details, "last day")
+		} else {
+			details = append(details, fmt.Sprintf("day %d", day))
+		}
+	}
+	label := st.Frequency.DisplayName()
+	if len(details) > 0 {
+		label += " (" + strings.Join(details, ", ") + ")"
+	}
+	return label
 }
 
 // findCategoryOptionIndex returns the index of displayName in
@@ -292,11 +350,21 @@ func NewPaycheckWizard(categoryOptions []string, categoryIDs []types.ID, account
 		Placeholder: "Payee name",
 	}
 	w.frequencyField = &dialog.Field{
-		Label:         "Pay frequency",
-		Type:          dialog.FieldSelect,
-		Options:       buildPaycheckFrequencyLabels(),
-		SelectedIndex: defaultPaycheckFrequencyIndex,
+		Label: "Pay frequency",
+		Type:  dialog.FieldSelect,
 	}
+	w.setFrequencyOptions(paycheckFrequencyOptions, defaultPaycheckFrequencyIndex)
+	w.firstDayField = &dialog.Field{
+		Label:       firstDayLabel,
+		Type:        dialog.FieldText,
+		Placeholder: dayOfMonthHint,
+	}
+	w.secondDayField = &dialog.Field{
+		Label:       secondDayLabel,
+		Type:        dialog.FieldText,
+		Placeholder: dayOfMonthHint,
+	}
+	w.fillDayFields(nil)
 	w.nextPaydayField = &dialog.Field{
 		Label:    "Next payday",
 		Type:     dialog.FieldDate,
@@ -323,6 +391,24 @@ func NewPaycheckWizard(categoryOptions []string, categoryIDs []types.ID, account
 	w.seedSection(PaycheckTax, "Tax > Federal", "Tax > Social Security", "Tax > Medicare")
 
 	return w
+}
+
+// fillDayFields fills the two day fields from st, or with the days of a new
+// semi-monthly schedule for nil.
+func (w *PaycheckWizard) fillDayFields(st *scheduled.Transaction) {
+	first, second := semiMonthlyDayValues(st)
+	prefillField(w.firstDayField, first)
+	prefillField(w.secondDayField, second)
+}
+
+// headerFields returns the header fields that show, in order. The day fields
+// show only for a semi-monthly paycheck that is not on a preset pair of days.
+func (w *PaycheckWizard) headerFields() []*dialog.Field {
+	fields := []*dialog.Field{w.employerField, w.frequencyField}
+	if w.frequencyOption().otherDays {
+		fields = append(fields, w.firstDayField, w.secondDayField)
+	}
+	return append(fields, w.nextPaydayField, w.accountField, w.memoField)
 }
 
 // buildPaycheckCombinedOptions returns a paycheck line's category-or-transfer

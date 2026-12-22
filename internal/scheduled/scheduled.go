@@ -711,8 +711,8 @@ func (st *Transaction) Validate() types.ValidationErrors {
 // schedule. calculateNextDate ignores the interval of a semimonthly schedule,
 // and with one of the two days missing, or both the same, it steps by a month
 // or by 15 days, so each such schedule posts on dates that it does not show.
-// With no day set at all it steps by 15 days; the schedule dialogs, which have
-// no day fields, make that schedule, so it is not refused.
+// With no day set at all it steps by 15 days. The schedule dialogs made such
+// schedules before they had day fields, so it is not refused.
 func (st *Transaction) validateCadence() types.ValidationErrors {
 	var errs types.ValidationErrors
 	first, second := st.DayOfMonth, st.SecondaryDayOfMonth

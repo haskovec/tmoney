@@ -23,7 +23,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 	}
 
 	fields := a.sched.dlg.Fields()
-	if len(fields) < 14 {
+	if len(fields) < schedFieldCount {
 		return a, nil
 	}
 
@@ -84,15 +84,18 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// The service refuses both; the dialog closes before the save runs, so
-	// refuse them here, where the user can fix them.
-	if frequency == scheduled.FrequencySemiMonthly && interval > 1 {
-		fields[schedFieldInterval].Error = "Must be 1 for Semi-Monthly"
-		hasErrors = true
-	}
-	if semiMonthlyDaysRefused(frequency, a.sched.data.scheduled) {
-		fields[schedFieldFrequency].Error = semiMonthlyDayError
-		hasErrors = true
+	// The service refuses an interval and wrong days; the dialog closes before
+	// the save runs, so refuse them here, where the user can fix them.
+	var days semiMonthlyDays
+	if frequency == scheduled.FrequencySemiMonthly {
+		if interval > 1 {
+			fields[schedFieldInterval].Error = semiMonthlyInterval
+			hasErrors = true
+		}
+		var ok bool
+		if days, ok = readSemiMonthlyDays(a.sched.data.scheduled, fields[schedFieldFirstDay], fields[schedFieldSecondDay]); !ok {
+			hasErrors = true
+		}
 	}
 
 	// Start date
@@ -169,6 +172,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			amount:      amount.Money,
 			memo:        memo,
 			frequency:   frequency,
+			days:        days,
 			interval:    interval,
 			startDate:   startDate,
 			endDate:     endDate,
@@ -241,7 +245,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			// reverts the schedule to a legacy single-line template.
 			st.Splits = nil
 			st.AccountID = accountID
-			st.SetFrequency(frequency)
+			days.applyTo(st, frequency)
 			st.Interval = interval
 			st.StartDate = startDate
 
@@ -285,6 +289,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 		} else {
 			// Create new scheduled transaction
 			st := scheduled.NewTransaction(accountID, frequency, startDate)
+			days.applyTo(st, frequency)
 			st.Interval = interval
 
 			// Category
@@ -375,7 +380,7 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 
 		applyScalars := func(st *scheduled.Transaction) {
 			st.AccountID = pending.accountID
-			st.SetFrequency(pending.frequency)
+			pending.days.applyTo(st, pending.frequency)
 			st.Interval = pending.interval
 			st.StartDate = pending.startDate
 			// withNewPayee sets a typed name.
