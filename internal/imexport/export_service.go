@@ -150,9 +150,19 @@ func (s *ExportService) Export(w io.Writer, opts ExportOptions) (*ExportResult, 
 			return nil, fmt.Errorf("writing CSV: %w", err)
 		}
 	case FormatQIF:
-		// For QIF, use the account type of the first (or only) account
-		accountType := string(accounts[0].Type)
-		if err := WriteQIF(w, allRecords, accountType); err != nil {
+		// One account is one list with no account header. An export of all
+		// accounts gives each account a section with its name and its type:
+		// without them, no reader can tell which account a row belongs to.
+		if opts.AccountID != nil {
+			err = WriteQIF(w, allRecords, string(accounts[0].Type))
+		} else {
+			accountTypes := make(map[string]string, len(accounts))
+			for _, acct := range accounts {
+				accountTypes[acct.Name] = string(acct.Type)
+			}
+			err = WriteQIFAccounts(w, allRecords, accountTypes)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("writing QIF: %w", err)
 		}
 	}
@@ -214,7 +224,7 @@ func (s *ExportService) buildExportRecord(
 	record := &ExportRecord{
 		Date:    txn.Date.String(),
 		Account: acct.Name,
-		Amount:  fmt.Sprintf("%.2f", txn.Amount.Float64()),
+		Amount:  exportAmount(txn.Amount),
 		Status:  txn.Status.Code(),
 	}
 
@@ -279,7 +289,7 @@ func (s *ExportService) buildExportRecord(
 
 			record.Splits = append(record.Splits, ExportSplit{
 				Category:        catName,
-				Amount:          fmt.Sprintf("%.2f", split.Amount.Float64()),
+				Amount:          exportAmount(split.Amount),
 				Memo:            splitMemo,
 				TransferAccount: transferName,
 			})
@@ -294,6 +304,18 @@ func (s *ExportService) buildExportRecord(
 	}
 
 	return record, nil
+}
+
+// exportAmount writes an amount exactly: with two decimal places, or with the
+// four that the file stores when the amount has a part of a cent. A float
+// rounded such an amount to cents, so the lines of a split could add up to
+// another amount than its parent row, and the import refused the split.
+func exportAmount(m types.Money) string {
+	d := m.Decimal()
+	if d.Equal(d.Round(2)) {
+		return d.StringFixed(2)
+	}
+	return d.String()
 }
 
 // lookupName gives the name that a lookup read, and "" for a row that is not

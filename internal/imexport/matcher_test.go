@@ -417,7 +417,7 @@ func TestMatch_OutsideDateWindow(t *testing.T) {
 
 func TestMatchAll_Empty(t *testing.T) {
 	m := NewDefaultMatcher()
-	results := m.MatchAll(nil, nil)
+	results := m.MatchAll(nil, nil, nil)
 	if len(results) != 0 {
 		t.Errorf("expected 0 results, got %d", len(results))
 	}
@@ -430,7 +430,7 @@ func TestMatchAll_NoExisting(t *testing.T) {
 		makeImportRecord("2024-01-16", "-25.00", "Amazon"),
 	}
 
-	results := m.MatchAll(records, nil)
+	results := m.MatchAll(records, nil, nil)
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))
 	}
@@ -455,7 +455,7 @@ func TestMatchAll_OneToOneMatch(t *testing.T) {
 		makeTransaction(accountID, "2024-01-16", "-25.00", "Amazon"),
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))
 	}
@@ -485,7 +485,7 @@ func TestMatchAll_NoDoubleMatching(t *testing.T) {
 		makeTransaction(accountID, "2024-01-15", "-50.00", "Kroger"),
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	matchCount := 0
 	for _, r := range results {
 		if r.Confidence != MatchConfidenceNone {
@@ -530,7 +530,7 @@ func TestMatchAll_FITID_Matching(t *testing.T) {
 		},
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	for i, r := range results {
 		if !r.MatchedByFITID {
 			t.Errorf("result[%d]: expected FITID match", i)
@@ -556,7 +556,7 @@ func TestMatchAll_MixedMatching(t *testing.T) {
 		makeTransaction(accountID, "2024-01-17", "-25.00", "Amazon"),
 	}
 
-	results := m.MatchAll(records, existing)
+	results := m.MatchAll(records, existing, nil)
 	if results[0].Confidence == MatchConfidenceNone {
 		t.Error("first record should match")
 	}
@@ -668,5 +668,43 @@ func TestSortCandidates(t *testing.T) {
 	}
 	if candidates[2].result.Score != 0.5 {
 		t.Errorf("expected lowest score last, got %f", candidates[2].result.Score)
+	}
+}
+
+// TestMatcher_VoidRow: a void row does not match a row of the file by its
+// amount, which is 0, but still matches by its bank reference ID (MED-16).
+func TestMatcher_VoidRow(t *testing.T) {
+	void := makeTransaction(types.NewID(), "2024-01-15", "0.00", "Kroger")
+	void.Transaction.Void()
+	void.BankReferenceID = "FIT-1"
+	existing := []ExistingTransaction{void}
+	m := NewDefaultMatcher()
+
+	for ref, want := range map[string]MatchConfidence{
+		"": MatchConfidenceNone, "FIT-2": MatchConfidenceNone, "FIT-1": MatchConfidenceHigh,
+	} {
+		record := makeImportRecord("2024-01-15", "0.00", "Kroger")
+		record.BankReferenceID = ref
+		if got := m.Match(&record, existing).Confidence; got != want {
+			t.Errorf("Match with reference %q = %s, want %s", ref, got, want)
+		}
+		if got := m.MatchAll([]ImportRecord{record}, existing, nil)[0].Confidence; got != want {
+			t.Errorf("MatchAll with reference %q = %s, want %s", ref, got, want)
+		}
+	}
+}
+
+// TestPayeeSimilarity_NoLetters: two names with no letter and no digit are
+// the same only when they are the same text (MED-16).
+func TestPayeeSimilarity_NoLetters(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want float64
+	}{
+		{"***", "---", 0}, {"***", "Kroger", 0}, {"***", " *** ", 1}, {"", "", 1},
+	} {
+		if got := PayeeSimilarity(tt.a, tt.b); got != tt.want {
+			t.Errorf("PayeeSimilarity(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
 	}
 }

@@ -704,8 +704,9 @@ func TestImport_Windows1252Files(t *testing.T) {
 // TestImport_UpdateDuplicatesAndFailedRows: --confirm with --update-duplicates
 // clears the matched leg of a transfer on its own, leaves a matched reconciled
 // row as it is, and refuses a split row whose line names a category that is
-// not on file, and a split row with a transfer line. The summary counts each row once, and the command fails when a
-// row is not imported (HIGH-33). Before, the leg and the reconciled row each
+// not on file, and a split row with a transfer line to an account that is not
+// on file. The summary counts each row once, and the command fails when a row
+// is not imported (HIGH-33). Before, the leg and the reconciled row each
 // failed the update with an error, the reconciled row also counted as
 // updated, the split rows went in with a line dropped (here the validation
 // of their splits refused them with no word of the cause), and the command
@@ -744,7 +745,7 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 		"D03/02/2024\nT-20.00\n^\n" + // the reconciled row
 		"D03/03/2024\nT-30.00\nPNorthwind Market\nSDining\n$-10.00\nSMissing\n$-20.00\n^\n" +
 		"D03/04/2024\nT-5.00\nPFourth Coffee\n^\n" +
-		"D03/05/2024\nT-40.00\nSDining\n$-10.00\nS[Savings]\n$-30.00\n^\n" // a transfer line
+		"D03/05/2024\nT-40.00\nSDining\n$-10.00\nS[Old Bank]\n$-30.00\n^\n" // a transfer line to an account that is not on file
 	if err := writeImportTestFile(qifPath, qif); err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +769,7 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 		"Skipped:   0 duplicates",
 		"Failed:    2 transactions (not imported)",
 		`row 8: failed to build transaction: the category "Missing" of a split line is not on file`, // the line of the row in the file
-		`row 20: failed to build transaction: a split line is a transfer to "Savings"`,
+		`row 20: failed to build transaction: a split line is a transfer to "Old Bank", which is not an account on file`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output does not contain %q:\n%s", want, out)
@@ -903,5 +904,74 @@ func TestImport_ListsCategoriesNotOnFile(t *testing.T) {
 		if wantCat := txn.Amount.Equal(types.MustNewMoney("-20.00")); txn.CategoryID.Valid != wantCat {
 			t.Errorf("row %s: category %v, want one only on the Food row", txn.Amount, txn.CategoryID)
 		}
+	}
+}
+
+// TestExportImport_QIFTransferBetweenAccounts: a QIF export of all accounts
+// asks for the source account on import, and a transfer in it comes back as
+// one transfer: the import of the second account finds its leg on file. A
+// row that names an account that is not on file goes in as a plain row, and the
+// summary lists the account (MED-16).
+func TestExportImport_QIFTransferBetweenAccounts(t *testing.T) {
+	run := func(args ...string) (string, error) {
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		err := ExecuteWith(args, stdout, stderr)
+		return stdout.String(), err
+	}
+	mustRun := func(args ...string) string {
+		t.Helper()
+		out, err := run(args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+
+	source, _, _ := clitest.SetupTransferAccounts(t)
+	mustRun("transfer", "add", "--file", source, "--from", "Checking", "--to", "Savings", "--amount", "300", "--date", "2024-03-01")
+	qifPath := filepath.Join(t.TempDir(), "all.qif")
+	mustRun("export", qifPath, "--file", source)
+
+	target, checking, savings := clitest.SetupTransferAccounts(t)
+	if _, err := run("import", qifPath, "--file", target, "--account", "Checking", "--confirm"); err == nil ||
+		!strings.Contains(err.Error(), "transactions for 2 accounts: Checking, Savings") {
+		t.Fatalf("import with no --source-account: %v, want an error that lists both accounts", err)
+	}
+	out := mustRun("import", qifPath, "--file", target, "--account", "Checking", "--source-account", "Checking", "--confirm")
+	if !strings.Contains(out, "Created:   1 new") {
+		t.Errorf("first import:\n%s", out)
+	}
+	out = mustRun("import", qifPath, "--file", target, "--account", "Savings", "--source-account", "Savings", "--confirm")
+	if !strings.Contains(out, "Created:   0 new") || !strings.Contains(out, "Unchanged: 1 matched") {
+		t.Errorf("second import:\n%s", out)
+	}
+
+	plainPath := filepath.Join(t.TempDir(), "plain.qif")
+	if err := writeImportTestFile(plainPath, "!Type:Bank\nD03/02/2024\nT-7.00\nL[Old Bank]\n^\n"); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{}, {"--confirm"}} {
+		out = mustRun(append([]string{"import", plainPath, "--file", target, "--account", "Checking"}, args...)...)
+		if !strings.Contains(out, "Transfer accounts not on file: 1") || !strings.Contains(out, "  Old Bank (1 row)") {
+			t.Errorf("import %v does not list the account:\n%s", args, out)
+		}
+	}
+
+	database, err := db.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	txns := transaction.NewRepository(database)
+	inChecking, err := txns.ListByAccount(checking.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inSavings, err := txns.ListByAccount(savings.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inChecking) != 2 || len(inSavings) != 1 || !inSavings[0].TransferID.Valid {
+		t.Fatalf("Checking has %d rows and Savings %d; want the transfer once and one plain row", len(inChecking), len(inSavings))
 	}
 }
