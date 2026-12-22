@@ -281,3 +281,40 @@ func TestRecreate_RefusesSnapshotWithNoTransferID(t *testing.T) {
 		})
 	}
 }
+
+// TestRecreate_RefusesLegWithNoDate: Recreate gives each leg its own date
+// from the snapshot, so a leg with no date was written on 0001-01-01. It is
+// refused with an *InvalidSnapshotError, and nothing is written.
+func TestRecreate_RefusesLegWithNoDate(t *testing.T) {
+	t.Parallel()
+	for _, sc := range allShapes() {
+		for _, leg := range []string{"from", "to"} {
+			t.Run(sc.name+"/"+leg, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t)
+				created, err := h.svc.Create(sc.spec(h, "33.00"))
+				if err != nil {
+					t.Fatalf("Create: %v", err)
+				}
+				deleted, err := h.svc.Delete(created.TransferID)
+				if err != nil {
+					t.Fatalf("Delete: %v", err)
+				}
+				snap := *deleted.Before
+				if leg == "from" {
+					snap.From.Date = types.Date{}
+				} else {
+					snap.To.Date = types.Date{}
+				}
+
+				_, err = h.svc.Recreate(&snap)
+				if _, ok := errors.AsType[*InvalidSnapshotError](err); !ok {
+					t.Errorf("Recreate with no date on the %s leg = %v (%T); want *InvalidSnapshotError", leg, err, err)
+				}
+				if n := h.legRows(created.TransferID); n != 0 {
+					t.Errorf("rows with the transfer_id after the refused Recreate = %d, want 0", n)
+				}
+			})
+		}
+	}
+}
