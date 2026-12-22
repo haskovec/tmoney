@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
@@ -45,7 +46,8 @@ func newPriceCleanupCmd() *cobra.Command {
 			"the current policy no longer creates them. Prints a dry-run plan by default; " +
 			"pass --confirm to apply. With --refetch, tickered securities are replaced by " +
 			"the provider's close for that date instead of deleted (tickerless and hidden " +
-			"securities and fetch failures are left in place). The rows are written " +
+			"securities, fetch failures and a date whose session can still close are left " +
+			"in place). The rows are written " +
 			"together: if one write fails, nothing changes. Limit to one security with --ticker / " +
 			"--isin / --name. Run `tmoney db backup` first.",
 		Example: "  tmoney price cleanup\n" +
@@ -147,6 +149,9 @@ func plannedAction(c cleanupCandidate, refetch bool) string {
 		if reason := refetchRefusal(c); reason != "" {
 			return "keep (" + reason + ")"
 		}
+		if !pricedom.SessionsOver(c.item.Price.Date, time.Now()) {
+			return "refetch provider close (kept if its session has not closed)"
+		}
 		return "refetch provider close"
 	}
 	if c.item.Fallback != nil {
@@ -191,8 +196,10 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 		// delete+add: the import upserts by (security, date), so it keeps each
 		// row and avoids DuckDB's "Failed to delete all rows from index" error,
 		// which can strike an individual row on a DELETE.
-		if _, err := svc.Price.BulkImport(replacements, true); err != nil {
-			return fmt.Errorf("replace prices (nothing was changed): %w", err)
+		if len(replacements) > 0 {
+			if _, err := svc.Price.BulkImport(replacements, true); err != nil {
+				return fmt.Errorf("replace prices (nothing was changed): %w", err)
+			}
 		}
 		refetched = len(replacements)
 		kept = len(candidates) - refetched
@@ -206,8 +213,10 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 			}
 			results = append(results, cleanupResult{action: "deleted", detail: detail})
 		}
-		if err := svc.Price.DeletePrices(ids); err != nil {
-			return fmt.Errorf("delete prices (nothing was changed): %w", err)
+		if len(ids) > 0 {
+			if err := svc.Price.DeletePrices(ids); err != nil {
+				return fmt.Errorf("delete prices (nothing was changed): %w", err)
+			}
 		}
 		deleted = len(ids)
 	}
@@ -222,14 +231,23 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 	_ = tw.Flush()
 
 	fmt.Fprintf(w, "\n%d deleted, %d refetched, %d kept\n", deleted, refetched, kept)
-	cmdutil.AutoBackupAfterModification(database)
+	if deleted+refetched > 0 {
+		cmdutil.AutoBackupAfterModification(database)
+	}
 	return nil
 }
 
 // refetchOne gets the provider's close for a candidate's date as the price that
 // replaces it. It writes nothing. The candidate is kept if the security has no
 // ticker or is hidden (a hidden security takes no new price), the fetch fails,
-// the currency disagrees, or the quote is not a price that can be stored.
+// the currency disagrees, the date's session can still close, or the quote is
+// not a price that can be stored.
+//
+// The provider gives the close of an earlier session for a date with no closed
+// session. When the date is over everywhere, it had no session (a weekend or a
+// holiday), and that close is its price. Before that, a session of the date can
+// still close, and the earlier close with the source api would keep `price
+// update` from storing it. The row is kept then, and a later run replaces it.
 func refetchOne(provider pricedom.Provider, c cleanupCandidate) cleanupResult {
 	keep := func(detail string) cleanupResult { return cleanupResult{action: "kept", detail: detail} }
 	if reason := refetchRefusal(c); reason != "" {
@@ -241,6 +259,9 @@ func refetchOne(provider pricedom.Provider, c cleanupCandidate) cleanupResult {
 	}
 	if quote.Currency != "" && !strings.EqualFold(quote.Currency, c.sec.Currency) {
 		return keep(fmt.Sprintf("currency mismatch (%s vs %s)", quote.Currency, c.sec.Currency))
+	}
+	if quote.Date.Before(c.item.Price.Date) && !pricedom.SessionsOver(c.item.Price.Date, time.Now()) {
+		return keep(fmt.Sprintf("no close for this date yet (the last is of %s); run it again later", quote.Date))
 	}
 	p := pricedom.NewPrice(c.sec.ID, c.item.Price.Date, quote.Price, pricedom.SourceAPI)
 	if errs := p.Validate(); errs.HasErrors() {

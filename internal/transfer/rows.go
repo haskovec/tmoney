@@ -32,9 +32,15 @@ type legPlan struct {
 // of a transfer that Create made are the same but for their amounts' signs,
 // but those of a linked pair (LinkExisting) keep their own dates and memos, so
 // a plan from one Spec wrote the From leg's date and memo over the To leg's.
+//
+// A leg with no date is refused with an *InvalidSnapshotError: no stored leg
+// is without one, and guardSpec does not see the legs' own dates.
 func planRestoredLegs(from, to *account.Account, spec Spec, before *Transfer) ([2]legPlan, error) {
 	plans := planLegs(from, to, spec, before.TransferID)
 	for i, leg := range before.Legs() {
+		if leg.Date.IsZero() {
+			return plans, &InvalidSnapshotError{Reason: "a leg has no date"}
+		}
 		p := &plans[i]
 		p.rowID, p.kept = leg.RowID, leg.kept
 		p.date, p.memo, p.categoryID = leg.Date, leg.Memo, leg.CategoryID

@@ -133,6 +133,12 @@ func (s *Service) Revert(before *Transfer) (*Result, error) {
 		if current.From.RowID != before.From.RowID || current.To.RowID != before.To.RowID {
 			return &InvalidSnapshotError{Reason: "the snapshot names other rows than the transfer has"}
 		}
+		// Update never moves a transfer between accounts, so the accounts are
+		// the same too. guardSpec checks the accounts of the snapshot, and the
+		// write goes to the current legs: they must be the same accounts.
+		if current.From.AccountID != before.From.AccountID || current.To.AccountID != before.To.AccountID {
+			return &InvalidSnapshotError{Reason: "the snapshot names other accounts than the transfer has"}
+		}
 		spec := restoreSpec(before)
 		from, to, err := b.guardSpec(spec, guardRestore)
 		if err != nil {

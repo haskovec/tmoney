@@ -9,6 +9,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/cli/clitest"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
@@ -20,13 +21,17 @@ import (
 
 // stubProvider is a fixed-quote price provider for the --refetch tests. It
 // registers under "yahoo" so the command's default provider name resolves.
-type stubProvider struct{ price types.Money }
+// It gives the close of the session daysBefore the requested date.
+type stubProvider struct {
+	price      types.Money
+	daysBefore int
+}
 
 func (p stubProvider) FetchQuote(string) (*pricedom.Quote, error) {
 	return &pricedom.Quote{Price: p.price, Currency: "USD"}, nil
 }
 func (p stubProvider) FetchQuoteOn(_ string, d types.Date) (*pricedom.Quote, error) {
-	return &pricedom.Quote{Date: d, Price: p.price, Currency: "USD"}, nil
+	return &pricedom.Quote{Date: d.AddDays(-p.daysBefore), Price: p.price, Currency: "USD"}, nil
 }
 func (p stubProvider) Name() string { return "yahoo" }
 
@@ -299,6 +304,75 @@ func TestPriceCleanup_RefetchKeepsWhatItCannotReplace(t *testing.T) {
 			}
 			if !strings.Contains(out.String(), tc.reason) || !strings.Contains(out.String(), "0 refetched, 1 kept") {
 				t.Errorf("output = %q, want the row kept because of %q", out, tc.reason)
+			}
+		})
+	}
+}
+
+// TestPriceCleanup_RefetchOfAnEarlierSession: the provider gives the close of
+// an earlier session. For a date that is over there was no session (a weekend
+// or a holiday), so that close replaces the row. For today a session can still
+// close: the row is kept, and nothing is written or backed up.
+func TestPriceCleanup_RefetchOfAnEarlierSession(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		date        types.Date
+		wantReplace bool
+	}{
+		{"date with no session", types.NewDate(2023, time.June, 25), true}, // a Sunday
+		{"today", types.Today(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := registerPriceProviders
+			defer func() { registerPriceProviders = prev }()
+			registerPriceProviders = func(svc *app.Services) {
+				svc.Price.ProviderRegistry().Register(stubProvider{price: types.MustNewMoney("70.50"), daysBefore: 2})
+			}
+			database, svc, c := openCleanup(t)
+			c.item.Price = pricedom.NewPrice(c.sec.ID, tc.date, types.MustNewMoney("60"), pricedom.SourceTransaction)
+			if err := pricedom.NewRepository(database).Create(c.item.Price); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+
+			plan := &bytes.Buffer{}
+			printCleanupPlan(plan, []cleanupCandidate{c}, true)
+			if warned := strings.Contains(plan.String(), "kept if its session has not closed"); warned == tc.wantReplace {
+				t.Errorf("plan = %q, want the warning: %v", plan, !tc.wantReplace)
+			}
+
+			path := database.Path()
+			out := &bytes.Buffer{}
+			opts := &priceCleanupOptions{confirm: true, refetch: true}
+			if err := applyCleanup(out, database, svc, opts, []cleanupCandidate{c}); err != nil {
+				t.Fatalf("applyCleanup: %v", err)
+			}
+			wantPrice, wantSource, wantOut := "60", pricedom.SourceTransaction, "0 refetched, 1 kept"
+			if tc.wantReplace {
+				wantPrice, wantSource, wantOut = "70.5", pricedom.SourceAPI, "1 refetched, 0 kept"
+			}
+			if !strings.Contains(out.String(), wantOut) {
+				t.Errorf("output = %q, want %q", out, wantOut)
+			}
+			backups, err := backup.ListBackups(path)
+			if err != nil {
+				t.Fatalf("list backups: %v", err)
+			}
+			if got := len(backups) > 0; got != tc.wantReplace {
+				t.Errorf("a backup was made: %v, want %v", got, tc.wantReplace)
+			}
+
+			_ = database.Close() // the backup of a write closed it before
+			reopened, err := db.Open(path)
+			if err != nil {
+				t.Fatalf("reopen: %v", err)
+			}
+			defer reopened.Close()
+			got, err := app.NewServices(reopened).Price.GetBySecurityAndDate(c.sec.ID, tc.date)
+			if err != nil {
+				t.Fatalf("read the row: %v", err)
+			}
+			if got.Price.String() != wantPrice || got.Source != wantSource {
+				t.Errorf("row = %s %s, want %s %s", got.Price, got.Source, wantPrice, wantSource)
 			}
 		})
 	}

@@ -112,8 +112,20 @@ func NewPrice(securityID types.ID, date types.Date, price types.Money, source So
 	}
 }
 
-// firstTimeZone is UTC+14, the zone where each calendar date starts first.
-var firstTimeZone = time.FixedZone("UTC+14", 14*60*60)
+// firstTimeZone is UTC+14, the zone where each calendar date starts first, and
+// lastTimeZone is UTC-12, the zone where each one ends last.
+var (
+	firstTimeZone = time.FixedZone("UTC+14", 14*60*60)
+	lastTimeZone  = time.FixedZone("UTC-12", -12*60*60)
+)
+
+// SessionsOver reports whether the calendar date has ended everywhere at now,
+// so that no exchange can still close a session of that date. The user's own
+// date does not show this: when it is morning in Tokyo, the session of the date
+// before is still open in New York.
+func SessionsOver(date types.Date, now time.Time) bool {
+	return date.Before(types.NewDate(now.In(lastTimeZone).Date()))
+}
 
 // latestDate returns the latest date that a price of this source can have at
 // now. A price that the user enters is limited to the user's own date. A

@@ -191,6 +191,24 @@ func TestYahooProvider_UnknownZoneUsesOffset(t *testing.T) {
 	}
 }
 
+// TestYahooProvider_ZoneNameThatIsNoZone: Go reads the name "" as UTC and the
+// name "Local" as the zone of the computer, with no error. Neither is the zone
+// of an exchange, so the offset must give the date.
+func TestYahooProvider_ZoneNameThatIsNoZone(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"", "Local"} {
+		var r yahooResult
+		r.Meta.ExchangeTimezoneName = name
+		for _, offset := range []int{-11 * 60 * 60, 9 * 60 * 60, 13 * 60 * 60} {
+			r.Meta.GMTOffset = offset
+			at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+			if _, got := at.In(exchangeLocation(&r)).Zone(); got != offset {
+				t.Errorf("zone %q: offset = %d, want %d", name, got, offset)
+			}
+		}
+	}
+}
+
 // TestYahooProvider_EscapesTicker: each character of a ticker stays in the
 // last part of the path, so it cannot change the path or the query.
 func TestYahooProvider_EscapesTicker(t *testing.T) {
@@ -234,6 +252,21 @@ func TestPrice_FutureDateBySource(t *testing.T) {
 			if errs.HasErrors() == wantOK {
 				t.Errorf("%s price on %s: errors = %v, want accepted: %v", source, date, errs, wantOK)
 			}
+		}
+	}
+}
+
+// TestSessionsOver: June 9 ends last in UTC-12, at noon UTC on June 10.
+func TestSessionsOver(t *testing.T) {
+	t.Parallel()
+	date := types.MustParseDate("2026-06-09")
+	end := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	for _, zone := range []*time.Location{time.UTC, time.FixedZone("Tokyo", 9*60*60), time.FixedZone("California", -7*60*60)} {
+		if SessionsOver(date, end.Add(-time.Second).In(zone)) {
+			t.Errorf("%s: %s is over one second before its end", zone, date)
+		}
+		if !SessionsOver(date, end.In(zone)) {
+			t.Errorf("%s: %s is not over at its end", zone, date)
 		}
 	}
 }

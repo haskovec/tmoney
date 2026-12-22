@@ -161,12 +161,16 @@ func (p *YahooProvider) fetchChart(ticker string, q url.Values) (*yahooResult, e
 // exchangeLocation resolves the result's exchange timezone. When the computer
 // has no data for that zone, it falls back to the exchange's UTC offset: in UTC
 // the session of an exchange far to the east would get the date before its own.
+// The names "" and "Local" are not the zone of an exchange, but Go gives UTC and
+// the computer's own zone for them, with no error, so they use the offset too.
 func exchangeLocation(r *yahooResult) *time.Location {
-	loc, err := time.LoadLocation(r.Meta.ExchangeTimezoneName)
-	if err != nil || loc == nil {
-		return time.FixedZone(r.Meta.ExchangeTimezoneName, r.Meta.GMTOffset)
+	name := r.Meta.ExchangeTimezoneName
+	if name != "" && name != "Local" {
+		if loc, err := time.LoadLocation(name); err == nil {
+			return loc
+		}
 	}
-	return loc
+	return time.FixedZone(name, r.Meta.GMTOffset)
 }
 
 // quoteFromBar converts a chosen bar into a Quote.
