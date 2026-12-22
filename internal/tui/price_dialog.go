@@ -127,8 +127,10 @@ func (a *App) priceDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd)
 
 // priceLookupResultMsg carries the outcome of a Lookup-button provider fetch.
 // Its loadOf drops it when the dialog made a later Lookup, or closed, before
-// it came back: two Lookups for two dates can end in either order.
+// it came back: two Lookups for two dates can end in either order. asked is the
+// text of the Date field that the Lookup was for.
 type priceLookupResultMsg struct {
+	asked    string
 	price    types.Money
 	date     types.Date
 	currency string
@@ -159,20 +161,20 @@ func (a *App) lookupPriceCmd(load loadOf, ticker, dateStr string) tea.Cmd {
 	return func() tea.Msg {
 		date, err := types.ParseDate(dateStr)
 		if err != nil {
-			return priceLookupResultMsg{err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), fileOf: file, loadOf: load}
+			return priceLookupResultMsg{asked: dateStr, err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), fileOf: file, loadOf: load}
 		}
 		if svc.Price == nil {
-			return priceLookupResultMsg{err: fmt.Errorf("price service not available"), fileOf: file, loadOf: load}
+			return priceLookupResultMsg{asked: dateStr, err: fmt.Errorf("price service not available"), fileOf: file, loadOf: load}
 		}
 		provider, err := svc.Price.ProviderRegistry().Get(defaultRefreshProviderName)
 		if err != nil {
-			return priceLookupResultMsg{err: err, fileOf: file, loadOf: load}
+			return priceLookupResultMsg{asked: dateStr, err: err, fileOf: file, loadOf: load}
 		}
 		quote, err := provider.FetchQuoteOn(ticker, date)
 		if err != nil {
-			return priceLookupResultMsg{err: err, fileOf: file, loadOf: load}
+			return priceLookupResultMsg{asked: dateStr, err: err, fileOf: file, loadOf: load}
 		}
-		return priceLookupResultMsg{price: quote.Price, date: quote.Date, currency: quote.Currency, fileOf: file, loadOf: load}
+		return priceLookupResultMsg{asked: dateStr, price: quote.Price, date: quote.Date, currency: quote.Currency, fileOf: file, loadOf: load}
 	}
 }
 
@@ -184,11 +186,17 @@ func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.
 	if a.price.dlg == nil || msg.superseded() {
 		return a, nil
 	}
+	fields := a.price.dlg.Fields()
+	// The result replaces the date too, so it must not land on a date that the
+	// user typed after the Lookup started.
+	if len(fields) >= 1 && strings.TrimSpace(fields[0].Value) != msg.asked {
+		a.price.dlg.SetErrorMsg("The date changed during the lookup. Use Lookup again.")
+		return a, nil
+	}
 	if msg.err != nil {
 		a.price.dlg.SetErrorMsg("Lookup failed: " + msg.err.Error())
 		return a, nil
 	}
-	fields := a.price.dlg.Fields()
 	if len(fields) >= 2 {
 		// fields[0] is a masked FieldDate: it overwrites digits from the
 		// first one, so its cursor must stay at 0 — no prefillField here.

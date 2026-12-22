@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/investment"
+	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/tui/widget"
@@ -101,11 +103,15 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 
 // spinOffSurface is the Spin-Off dialog together with the form state that
 // belongs to it. Its zero value is closed; closeSpinOffDialog resets it to that.
+//
+// lookups numbers the Lookups of the dialog (see loadOf): only the result of
+// the newest one fills the dialog, and never that of a dialog that is closed.
 type spinOffSurface struct {
 	modalSurface
 	data          *spinOffDialogData
 	securityIDs   []types.ID
 	preSelectedID *types.ID
+	lookups       loadSeq
 }
 
 func (s *spinOffSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }
@@ -150,76 +156,123 @@ func (a *App) spinOffDialogAction(action dialog.DialogAction) (tea.Model, tea.Cm
 	return a, nil
 }
 
+// spinOffLookupInput is what a Lookup of the spin-off dialog reads from it: the
+// spin-off security and the text of the Date field.
+type spinOffLookupInput struct {
+	securityID types.ID
+	date       string
+}
+
+// lookupInput reads the dialog's current Lookup input. ok is false when no
+// spin-off security is selected.
+func (s *spinOffSurface) lookupInput() (in spinOffLookupInput, ok bool) {
+	fields := s.dlg.Fields()
+	in.date = strings.TrimSpace(fields[2].Value)
+	idx := fields[1].SelectedIndex // Spin-Off Security
+	if idx < 0 || idx >= len(s.securityIDs) {
+		return in, false
+	}
+	in.securityID = s.securityIDs[idx]
+	return in, true
+}
+
 // spinOffPriceLookupMsg carries the outcome of the spin-off dialog's Lookup.
+// asked is the input that the Lookup was for, and date is the day of the
+// close: the last session on or before the asked date.
 type spinOffPriceLookupMsg struct {
+	asked    spinOffLookupInput
+	ticker   string
 	price    types.Money
+	date     types.Date
 	currency string
 	err      error
 	fileOf
+	loadOf
 }
 
 // startSpinOffPriceLookup fetches the spin-off (child) security's close on the
 // dialog's date and fills the Spin-Off Price field.
 func (a *App) startSpinOffPriceLookup() (tea.Model, tea.Cmd) {
-	if a.spinOff.dlg == nil {
+	if a.spinOff.dlg == nil || len(a.spinOff.securityIDs) == 0 {
 		return a, nil
 	}
-	fields := a.spinOff.dlg.Fields()
-	if len(fields) < 6 || len(a.spinOff.securityIDs) == 0 {
-		return a, nil
-	}
-	idx := fields[1].SelectedIndex // Spin-Off Security
-	if idx < 0 || idx >= len(a.spinOff.securityIDs) {
+	asked, ok := a.spinOff.lookupInput()
+	if !ok {
 		a.spinOff.dlg.SetErrorMsg("Select a spin-off security first")
 		return a, nil
 	}
 	a.spinOff.dlg.SetErrorMsg("")
-	return a, a.spinOffPriceLookupCmd(a.spinOff.securityIDs[idx], strings.TrimSpace(fields[2].Value))
+	return a, a.spinOffPriceLookupCmd(a.spinOff.lookups.tag(), asked)
 }
 
-// spinOffPriceLookupCmd resolves the child ticker and fetches its as-of close.
-func (a *App) spinOffPriceLookupCmd(childID types.ID, dateStr string) tea.Cmd {
+// spinOffPriceLookupCmd resolves the child ticker and fetches its as-of close,
+// and delivers it tagged with load.
+func (a *App) spinOffPriceLookupCmd(load loadOf, asked spinOffLookupInput) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	return func() tea.Msg {
-		date, err := parseDateInput(dateStr)
+		msg := spinOffPriceLookupMsg{asked: asked, fileOf: file, loadOf: load}
+		quote, ticker, err := fetchSpinOffQuote(svc, asked)
 		if err != nil {
-			return spinOffPriceLookupMsg{err: fmt.Errorf("enter a valid date first (MM/DD/YYYY)"), fileOf: file}
+			msg.err = err
+			return msg
 		}
-		if svc.Security == nil || svc.Price == nil {
-			return spinOffPriceLookupMsg{err: fmt.Errorf("price/security service not available"), fileOf: file}
-		}
-		sec, err := svc.Security.GetByID(childID)
-		if err != nil {
-			return spinOffPriceLookupMsg{err: err, fileOf: file}
-		}
-		provider, err := svc.Price.ProviderRegistry().Get(defaultRefreshProviderName)
-		if err != nil {
-			return spinOffPriceLookupMsg{err: err, fileOf: file}
-		}
-		quote, err := provider.FetchQuoteOn(sec.Ticker, date)
-		if err != nil {
-			return spinOffPriceLookupMsg{err: err, fileOf: file}
-		}
-		return spinOffPriceLookupMsg{price: quote.Price, currency: quote.Currency, fileOf: file}
+		msg.ticker, msg.price, msg.date, msg.currency = ticker, quote.Price, quote.Date, quote.Currency
+		return msg
 	}
 }
 
+// fetchSpinOffQuote fetches the close for asked, with the ticker it is of.
+func fetchSpinOffQuote(svc app.Services, asked spinOffLookupInput) (*price.Quote, string, error) {
+	date, err := parseDateInput(asked.date)
+	if err != nil {
+		return nil, "", fmt.Errorf("enter a valid date first (MM/DD/YYYY)")
+	}
+	if svc.Security == nil || svc.Price == nil {
+		return nil, "", fmt.Errorf("price/security service not available")
+	}
+	sec, err := svc.Security.GetByID(asked.securityID)
+	if err != nil {
+		return nil, "", err
+	}
+	provider, err := svc.Price.ProviderRegistry().Get(defaultRefreshProviderName)
+	if err != nil {
+		return nil, "", err
+	}
+	quote, err := provider.FetchQuoteOn(sec.Ticker, date)
+	return quote, sec.Ticker, err
+}
+
 // handleSpinOffPriceLookupResult fills the Spin-Off Price field from a completed
-// lookup, or surfaces the error on the still-open dialog.
+// lookup, or surfaces the error on the still-open dialog. The result of an
+// older Lookup, or of a closed dialog, is dropped (see spinOffSurface.lookups);
+// Update drops it before it comes here.
+//
+// The Date field keeps its value: it is the date of the corporate action, not
+// of the price. So the dialog says of which day the close is when it is not of
+// that date.
 func (a *App) handleSpinOffPriceLookupResult(msg spinOffPriceLookupMsg) (tea.Model, tea.Cmd) {
-	if a.spinOff.dlg == nil {
+	if a.spinOff.dlg == nil || msg.superseded() {
+		return a, nil
+	}
+	if now, _ := a.spinOff.lookupInput(); now != msg.asked {
+		a.spinOff.dlg.SetErrorMsg("The security or date changed during the lookup. Use Lookup again.")
 		return a, nil
 	}
 	if msg.err != nil {
 		a.spinOff.dlg.SetErrorMsg("Lookup failed: " + msg.err.Error())
 		return a, nil
 	}
-	fields := a.spinOff.dlg.Fields()
-	if len(fields) >= 6 {
-		prefillField(fields[5], perShareFieldValue(msg.price))
+	prefillField(a.spinOff.dlg.Fields()[5], perShareFieldValue(msg.price))
+	note := ""
+	if day := msg.date.Time().Format("01/02/2006"); day != msg.asked.date {
+		note = fmt.Sprintf("Lookup gave the %s close of %s.", msg.ticker, day)
 	}
-	a.statusbar.AddNotification(fmt.Sprintf("Fetched %s %s", perShareFieldValue(msg.price), msg.currency), widget.NotificationInfo)
+	a.spinOff.dlg.SetMessage(note)
+	a.statusbar.AddNotification(
+		fmt.Sprintf("Fetched %s %s on %s", perShareFieldValue(msg.price), msg.currency, msg.date.String()),
+		widget.NotificationInfo,
+	)
 	return a, nil
 }
 

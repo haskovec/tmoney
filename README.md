@@ -441,7 +441,8 @@ register row — a convenience door onto the same engine as the Securities-view
 `o` shortcut, which remains available. The dialog takes the **resulting share
 count** from your statement (the engine's share ratio is derived from the
 parent shares you held on the spin-off date) and offers a **Lookup** button
-that fetches the spin-off security's price for the date.
+that fetches the spin-off security's close on or before the date. The date stays
+as you typed it; when the close is of an earlier day, the dialog shows that day.
 
 In an investment account, `/` opens a **security filter** for drilling into one
 holding — handy for auditing a position or hunting down a data-entry error.

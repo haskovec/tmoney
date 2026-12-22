@@ -256,7 +256,8 @@ func TestInvEditPriceLookups_FillEachStoredPlace(t *testing.T) {
 			spinOff: spinOffSurface{modalSurface: modalSurface{dlg: buildSpinOffDialog([]string{"LKUP - Lookup Fund"}, ids, nil)},
 				securityIDs: ids},
 		}
-		a.handleSpinOffPriceLookupResult(spinOffPriceLookupMsg{price: types.MustNewMoney("5.844861235"), currency: "USD"})
+		asked, _ := a.spinOff.lookupInput()
+		a.handleSpinOffPriceLookupResult(spinOffPriceLookupMsg{asked: asked, price: types.MustNewMoney("5.844861235"), date: types.NewDate(2024, time.July, 31), currency: "USD"})
 		if got := a.spinOff.dlg.Fields()[5].Value; got != "5.84486124" {
 			t.Errorf("Spin-Off Price = %q, want 5.84486124", got)
 		}
