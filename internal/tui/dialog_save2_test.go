@@ -404,7 +404,7 @@ func TestDialogSave_AFileThatFailsKeepsItsDialog(t *testing.T) {
 			t.Errorf("the failure changed the input:\n got %s\nwant %s", got, input)
 		}
 		if a.file.dlg.ErrorMsg() == "" || a.err != nil {
-			t.Errorf("the dialog shows %q and the status bar %v, want the error in the dialog", a.file.dlg.ErrorMsg(), a.err)
+			t.Errorf("the dialog shows %q and the error screen %v, want the error in the dialog", a.file.dlg.ErrorMsg(), a.err)
 		}
 		if a.db != old {
 			t.Fatal("a file that failed replaced the open one")
@@ -431,7 +431,7 @@ func TestDialogSave_AFileThatFailsKeepsItsDialog(t *testing.T) {
 	})
 }
 
-// Esc closes the dialog. The failure shows in the status bar, and the file can
+// Esc closes the dialog. The failure shows on the error screen, and the file can
 // be asked for again.
 func TestDialogSave_AFileThatFailsAfterEsc(t *testing.T) {
 	eachFileCase(t, func(t *testing.T, f *raceFixture, c fileCase, path string) {
@@ -511,7 +511,7 @@ func TestDialogSave_TheRestoreListStaysOpen(t *testing.T) {
 		t.Fatalf("the failure left %q in front, want backup", got)
 	}
 	if !strings.Contains(a.backupDialog.dialog.ErrorMsg(), "not found") || a.err != nil {
-		t.Errorf("the list shows %q and the status bar %v", a.backupDialog.dialog.ErrorMsg(), a.err)
+		t.Errorf("the list shows %q and the error screen %v", a.backupDialog.dialog.ErrorMsg(), a.err)
 	}
 	if a.restoring != nil {
 		t.Error("the input still waits after the restore failed")
