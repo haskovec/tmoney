@@ -24,6 +24,7 @@ type spinOffDialogData struct {
 type spinOffDialogDataMsg struct {
 	data *spinOffDialogData
 	fileOf
+	loadOf
 }
 
 // spinOffDialogSavedMsg is sent when a spin-off has been executed. savedDate
@@ -85,6 +86,7 @@ func buildSpinOffDialog(securityOptions []string, securityIDs []types.ID, preSel
 func (a *App) loadSpinOffDialogData() tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
+	load := a.spinOff.loads.tag()
 	return func() tea.Msg {
 		data := &spinOffDialogData{}
 
@@ -97,7 +99,7 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 			data.securities = securities
 		}
 
-		return spinOffDialogDataMsg{data: data, fileOf: file}
+		return spinOffDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -105,13 +107,20 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 // belongs to it. Its zero value is closed; closeSpinOffDialog resets it to that.
 //
 // lookups numbers the Lookups of the dialog (see loadOf): only the result of
-// the newest one fills the dialog, and never that of a dialog that is closed.
+// the newest one fills the dialog, and never that of a dialog that is closed or
+// replaced. loads numbers the loads of data: only the newest one opens the
+// dialog, so a second one never replaces a dialog that has typed input.
+//
+// noted is the content of the dialog that the note about an earlier close is
+// for (see dropStaleNote).
 type spinOffSurface struct {
 	modalSurface
 	data          *spinOffDialogData
 	securityIDs   []types.ID
 	preSelectedID *types.ID
 	lookups       loadSeq
+	loads         loadSeq
+	noted         spinOffNoted
 }
 
 func (s *spinOffSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }
@@ -126,6 +135,7 @@ func (s *spinOffSurface) applyData(data *spinOffDialogData, stickyDate types.Dat
 	s.dlg = buildSpinOffDialog(secOptions, secIDs, s.preSelectedID)
 	s.dlg.SeedDateField(stickyDate)
 	s.preSelectedID = nil
+	s.lookups = 0
 }
 
 // closeSpinOffDialog clears the spin-off dialog state.
@@ -143,6 +153,7 @@ func (a *App) handleSpinOffDialogKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // spinOffDialogAction dispatches a DialogAction for the spin off dialog, from either input path.
 func (a *App) spinOffDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
+	a.spinOff.dropStaleNote()
 	switch action {
 	case dialog.DialogActionSubmit:
 		return a.submitSpinOffDialog()
@@ -176,6 +187,25 @@ func (s *spinOffSurface) lookupInput() (in spinOffLookupInput, ok bool) {
 	return in, true
 }
 
+// spinOffNoted is the price of a Lookup and the input that it was for.
+type spinOffNoted struct {
+	input spinOffLookupInput
+	price string
+}
+
+// dropStaleNote removes the note about an earlier close when the user changed
+// the price, the security or the date: the note is then not about the price in
+// the field.
+func (s *spinOffSurface) dropStaleNote() {
+	if s.dlg == nil || s.dlg.Message() == "" {
+		return
+	}
+	input, _ := s.lookupInput()
+	if s.noted != (spinOffNoted{input: input, price: s.dlg.Fields()[5].Value}) {
+		s.dlg.SetMessage("")
+	}
+}
+
 // spinOffPriceLookupMsg carries the outcome of the spin-off dialog's Lookup.
 // asked is the input that the Lookup was for, and date is the day of the
 // close: the last session on or before the asked date.
@@ -196,6 +226,7 @@ func (a *App) startSpinOffPriceLookup() (tea.Model, tea.Cmd) {
 	if a.spinOff.dlg == nil || len(a.spinOff.securityIDs) == 0 {
 		return a, nil
 	}
+	a.spinOff.dlg.SetMessage("")
 	asked, ok := a.spinOff.lookupInput()
 	if !ok {
 		a.spinOff.dlg.SetErrorMsg("Select a spin-off security first")
@@ -263,12 +294,15 @@ func (a *App) handleSpinOffPriceLookupResult(msg spinOffPriceLookupMsg) (tea.Mod
 		a.spinOff.dlg.SetErrorMsg("Lookup failed: " + msg.err.Error())
 		return a, nil
 	}
-	prefillField(a.spinOff.dlg.Fields()[5], perShareFieldValue(msg.price))
-	note := ""
+	// Execute while the Lookup ran can have reported the empty price.
+	priceField := a.spinOff.dlg.Fields()[5]
+	a.spinOff.dlg.SetErrorMsg("")
+	priceField.Error = ""
+	prefillField(priceField, perShareFieldValue(msg.price))
 	if day := msg.date.Time().Format("01/02/2006"); day != msg.asked.date {
-		note = fmt.Sprintf("Lookup gave the %s close of %s.", msg.ticker, day)
+		a.spinOff.dlg.SetMessage(fmt.Sprintf("Lookup gave the %s close of %s.", msg.ticker, day))
+		a.spinOff.noted = spinOffNoted{input: msg.asked, price: priceField.Value}
 	}
-	a.spinOff.dlg.SetMessage(note)
 	a.statusbar.AddNotification(
 		fmt.Sprintf("Fetched %s %s on %s", perShareFieldValue(msg.price), msg.currency, msg.date.String()),
 		widget.NotificationInfo,

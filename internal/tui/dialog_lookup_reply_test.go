@@ -206,6 +206,132 @@ func TestPriceLookup_DateChangedWhileItRuns(t *testing.T) {
 	}
 }
 
+// Two loads can be in flight when the user opens the dialog twice. The second
+// one must not replace a dialog that the user types in already: only the
+// newest load opens it.
+func TestSpinOffDialog_OnlyTheNewestLoadOpensIt(t *testing.T) {
+	e := newSpinOffLookupEnv(t)
+	e.a.closeSpinOffDialog()
+	first, second := e.a.loadSpinOffDialogData()(), e.a.loadSpinOffDialogData()()
+
+	e.a.Update(first)
+	if e.a.spinOff.IsVisible() {
+		t.Error("the first load opened a dialog that the second one replaces")
+	}
+	e.a.Update(second)
+	if !e.a.spinOff.IsVisible() {
+		t.Fatal("the newest load did not open the dialog")
+	}
+	e.a.spinOff.dlg.Fields()[3].Value = "12"
+	e.a.Update(first)
+	if got := e.a.spinOff.dlg.Fields()[3].Value; got != "12" {
+		t.Errorf("Resulting Shares = %q after the late first load, want the typed 12", got)
+	}
+}
+
+// A Lookup of a dialog that new data replaced does not fill the new dialog,
+// also when that one has the same security and date.
+func TestSpinOffLookup_ReplacedDialogDropsTheLookup(t *testing.T) {
+	e := newSpinOffLookupEnv(t)
+	e.provider.quotes["ONE"] = quoteUSD("2024-07-26", "5.84")
+	late := e.lookup(t)
+	e.open()
+	e.a.Update(late)
+	if e.price() != "" {
+		t.Errorf("price = %q, want none: the Lookup was of the dialog before", e.price())
+	}
+}
+
+// Execute while a Lookup runs reports the empty price. The Lookup that then
+// fills it removes that error, and no error of another field.
+func TestSpinOffLookup_SuccessClearsOnlyItsErrors(t *testing.T) {
+	e := newSpinOffLookupEnv(t)
+	e.provider.quotes["ONE"] = quoteUSD("2024-07-26", "5.84")
+	reply := e.lookup(t)
+	e.a.submitSpinOffDialog()
+	d := e.a.spinOff.dlg
+	d.SetErrorMsg("Select a spin-off security first")
+	f := d.Fields()
+	if f[3].Error == "" || f[5].Error == "" {
+		t.Fatalf("Execute gave the errors %q and %q, want one for the shares and one for the price", f[3].Error, f[5].Error)
+	}
+	e.a.Update(reply)
+	if d.ErrorMsg() != "" || f[5].Error != "" {
+		t.Errorf("after the Lookup: dialog error %q, price error %q, want none", d.ErrorMsg(), f[5].Error)
+	}
+	if f[3].Error == "" {
+		t.Error("the Lookup removed the error of Resulting Shares")
+	}
+}
+
+// The note names the day of the price in the field. It goes away when a new
+// Lookup starts, and when the user changes the price, the security or the date.
+func TestSpinOffLookup_NoteGoesWithItsPrice(t *testing.T) {
+	typeIn := func(field int, keys ...tea.KeyPressMsg) func(*testing.T, *spinOffLookupEnv) {
+		return func(_ *testing.T, e *spinOffLookupEnv) {
+			e.a.spinOff.dlg.SetFocusIndex(field)
+			press(e.a, keys...)
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		do       func(*testing.T, *spinOffLookupEnv)
+		wantNote bool
+	}{
+		{"new lookup starts", func(t *testing.T, e *spinOffLookupEnv) { e.lookup(t) }, false},
+		{"lookup fails", func(t *testing.T, e *spinOffLookupEnv) {
+			delete(e.provider.quotes, "ONE")
+			e.a.Update(e.lookup(t))
+		}, false},
+		{"lookup refused", func(t *testing.T, e *spinOffLookupEnv) {
+			reply := e.lookup(t)
+			e.choose("TWO", "07/28/2024")
+			e.a.Update(reply)
+		}, false},
+		{"price typed", typeIn(5, typed("1")...), false},
+		{"price pasted", func(_ *testing.T, e *spinOffLookupEnv) {
+			e.a.spinOff.dlg.SetFocusIndex(5)
+			e.a.Update(tea.PasteMsg{Content: "7"})
+		}, false},
+		{"date typed", typeIn(2, typed("1")...), false},
+		{"security changed", typeIn(1, tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeyEnter}), false},
+		{"shares typed", typeIn(3, typed("9")...), true},
+		{"focus moved", typeIn(3, priceDlgTab), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newSpinOffLookupEnv(t)
+			e.provider.quotes["ONE"] = quoteUSD("2024-07-26", "5.84")
+			e.a.Update(e.lookup(t))
+			if e.a.spinOff.dlg.Message() == "" {
+				t.Fatal("the Lookup of an earlier close gave no note")
+			}
+			tc.do(t, e)
+			if got := e.a.spinOff.dlg.Message(); (got != "") != tc.wantNote {
+				t.Errorf("note = %q, price = %q, want a note: %v", got, e.price(), tc.wantNote)
+			}
+		})
+	}
+}
+
+// Save while a Lookup runs reports the empty price. The Lookup that then fills
+// it removes that error.
+func TestPriceLookup_SuccessClearsTheError(t *testing.T) {
+	e := newPriceReloadEnv(t)
+	e.provider.quotes[e.sec.Ticker] = quoteUSD("2026-03-02", "19.75")
+	press(e.a, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	d := e.a.price.dlg
+	d.Fields()[0].Value = "2026-03-02"
+	_, lookup := e.a.startPriceLookup()
+	e.a.submitPriceDialog()
+	if d.ErrorMsg() != "Price is required." {
+		t.Fatalf("Save gave the error %q, want \"Price is required.\"", d.ErrorMsg())
+	}
+	runCmd(t, e.a, lookup, 1)
+	if d.ErrorMsg() != "" || d.Fields()[1].Value != "19.75" {
+		t.Errorf("after the Lookup: error %q, price %q, want no error and 19.75", d.ErrorMsg(), d.Fields()[1].Value)
+	}
+}
+
 // The merger confirmation shows the data of the merger that Merge executes. The
 // data of a merger that the user replaced, or closed, must not show.
 func TestMergerConfirm_OnlyTheNewestLoadShows(t *testing.T) {

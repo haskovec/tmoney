@@ -197,6 +197,8 @@ func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.
 		a.price.dlg.SetErrorMsg("Lookup failed: " + msg.err.Error())
 		return a, nil
 	}
+	// Save while the Lookup ran can have reported the empty price.
+	a.price.dlg.SetErrorMsg("")
 	if len(fields) >= 2 {
 		// fields[0] is a masked FieldDate: it overwrites digits from the
 		// first one, so its cursor must stay at 0 — no prefillField here.
