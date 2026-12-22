@@ -579,7 +579,27 @@ All dialogs are modal and keyboard-navigable.
   the New/Edit Transaction, Transfer, and every investment entry dialog
   (Buy/Sell/Dividend/Reinvest/cash/Transfer Shares).
 - Cross-field errors (e.g., transfer from/to same account) appear as a dialog-level message above the buttons
-- Async/service errors after dialog close still use the full-screen error display
+- An error of the save itself appears the same way: on the field that the error names, or as a dialog-level message (see Saving)
+
+### Saving
+
+A dialog stays open, with its input, until its save has a result. On success
+it closes. On failure it shows the error and keeps each value and the focus, so
+the user can correct the value and save again. A confirmation that belongs to
+the save (the move of an account to the other ledger, the loss of loan or
+paycheck sections) shows over the dialog: `No`, or a failure after `Yes`, goes
+back to the dialog with its input.
+
+While the save runs, the dialog takes no input except `Esc`: a second `Enter`
+saves nothing, and the values on the screen are the ones that are saved. `Esc`
+closes the dialog, but it does not stop the save. A success then reloads the
+view as usual, and a failure uses the full-screen error display. The result of
+a save never changes a dialog that the user opened after it.
+
+This applies to the transaction, split, transfer, account, scheduled
+transaction, scheduled transfer and schedule preview dialogs, and to the
+paycheck and loan wizards. The other dialogs still close before they save, and
+an error of their save uses the full-screen error display.
 
 ### Paste
 
