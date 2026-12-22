@@ -66,6 +66,12 @@ days)", as its two presets name their days):
   no days. It keeps its 15-day steps.
 - A change to another frequency removes both days.
 
+The paycheck wizard has no interval field and lists only the usual pay
+frequencies, each with an interval of 1 and no day of the month. A schedule on
+another cadence (daily, quarterly, an interval above 1, or a day of the month)
+opens on an added entry that names it, for example "Monthly (every 2 months,
+day 5)". A save keeps that cadence. A change to a different entry replaces it.
+
 ### Special Day Handling
 
 | day_of_month | Meaning |

@@ -1984,7 +1984,7 @@ func TestScheduledDialog_EditAsPaycheck_RelaunchesWizard(t *testing.T) {
 	if got, want := w.Frequency().SelectedIndex, defaultPaycheckFrequencyIndex; got != want {
 		t.Errorf("frequency pre-fill = %d, want %d (fortnightly)", got, want)
 	}
-	if opt := paycheckFrequencyForIndex(w.Frequency().SelectedIndex); opt.frequency != scheduled.FrequencyFortnightly {
+	if opt := w.frequencyOption(); opt.frequency != scheduled.FrequencyFortnightly {
 		t.Errorf("frequency pre-fill option = %v, want fortnightly", opt.frequency)
 	}
 	if got := w.NextPayday().Value; !strings.Contains(got, "2024") {

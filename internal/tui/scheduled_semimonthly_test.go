@@ -211,8 +211,8 @@ func TestSemiMonthlyDays_EditForms_Property(t *testing.T) {
 				want, ok := storedDays{frequency: to}, true
 				switch d1, ok1 := day(first.Value); {
 				case to != semi:
-					// A monthly schedule keeps a day that only the CLI can
-					// give; the wizard has always dropped it.
+					// The dialogs keep a day that only the CLI can give. The
+					// plain entries of the wizard have no day.
 					if was.frequency != semi && form.name != "paycheck" {
 						want.first = was.first
 					}
@@ -296,7 +296,7 @@ func TestSemiMonthlyDays_NewForms(t *testing.T) {
 				w.focusToTarget(wizardFocusTarget{kind: wizardFocusField, field: frequency})
 				key = func(k tea.KeyPressMsg) { a.handlePaycheckWizardKey(k) }
 				visible = func() bool { return strings.Contains(w.Render(a.styles), firstDayLabel) }
-				isSemi = func() bool { return paycheckFrequencyForIndex(frequency.SelectedIndex).otherDays }
+				isSemi = func() bool { return w.frequencyOption().otherDays }
 			} else {
 				load := a.loadNewScheduledDialogData()
 				if name == "transfer" {
@@ -402,7 +402,7 @@ func TestPaycheckWizard_PresetDays(t *testing.T) {
 	} {
 		st := scheduled.NewTransaction(types.NewID(), scheduled.FrequencySemiMonthly, types.Today())
 		storedDays{scheduled.FrequencySemiMonthly, tc.first, tc.second}.onto(st)
-		if got := paycheckFrequencyForIndex(paycheckFrequencyIndexFor(st)).label; got != tc.want {
+		if got := NewPaycheckWizardFromSchedule(st, nil, nil, nil, nil).Frequency().SelectedOption(); got != tc.want {
 			t.Errorf("days %d, %d open on %q, want %q", tc.first, tc.second, got, tc.want)
 		}
 	}

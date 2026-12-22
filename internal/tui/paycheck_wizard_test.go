@@ -118,7 +118,7 @@ func TestPaycheckWizard_V2Layout_OpensWithSpecPrePopulation(t *testing.T) {
 	if got, want := w.Frequency().SelectedIndex, defaultPaycheckFrequencyIndex; got != want {
 		t.Errorf("frequency default = %d, want %d (Fortnightly)", got, want)
 	}
-	if opt := paycheckFrequencyForIndex(w.Frequency().SelectedIndex); opt.frequency != scheduled.FrequencyFortnightly {
+	if opt := w.frequencyOption(); opt.frequency != scheduled.FrequencyFortnightly {
 		t.Errorf("default frequency option = %v, want fortnightly", opt.frequency)
 	}
 	if w.NextPayday().Type != dialog.FieldDate {
@@ -1786,7 +1786,7 @@ func TestPaycheckFrequencyOptions_IncludesYearly(t *testing.T) {
 	if yearlyIdx == -1 {
 		t.Fatal("paycheckFrequencyOptions should include a Yearly entry")
 	}
-	opt := paycheckFrequencyForIndex(yearlyIdx)
+	opt := paycheckFrequencyOptions[yearlyIdx]
 	if opt.dayOfMonth != 0 || opt.secondaryDayOfMonth != 0 {
 		t.Errorf("Yearly option should not set day-of-month fields, got %d/%d",
 			opt.dayOfMonth, opt.secondaryDayOfMonth)
@@ -1800,8 +1800,9 @@ func TestPaycheckFrequencyOptions_IncludesYearly(t *testing.T) {
 	// Round-trip: Edit-as-paycheck on a yearly schedule selects Yearly.
 	fx := newPaycheckWizardFixture()
 	st := scheduled.NewTransaction(fx.checkingID, scheduled.FrequencyYearly, types.Today())
-	if got := paycheckFrequencyIndexFor(st); got != yearlyIdx {
-		t.Errorf("paycheckFrequencyIndexFor(yearly) = %d, want %d", got, yearlyIdx)
+	w := NewPaycheckWizardFromSchedule(st, nil, nil, nil, nil)
+	if got := w.Frequency().SelectedIndex; got != yearlyIdx {
+		t.Errorf("a yearly paycheck opens on entry %d, want %d", got, yearlyIdx)
 	}
 }
 
