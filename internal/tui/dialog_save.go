@@ -112,6 +112,14 @@ func (a *App) forgetClosedSave() {
 // the step does nothing.
 type dialogStep interface{ keepsDialogOpen() }
 
+// dialogStepFailedMsg is the failure of a step that only reads. The dialog
+// shows it as the failure of a save. When the dialog closed, nobody asks for
+// the step any more, so the failure is dropped with it. A step that writes
+// must reply with an errMsg, which always shows.
+type dialogStepFailedMsg struct{ err error }
+
+func (dialogStepFailedMsg) keepsDialogOpen() {}
+
 // applyDialogSave handles the reply of a save that a dialog waited for.
 func (a *App) applyDialogSave(msg dialogSaveMsg) (tea.Model, tea.Cmd) {
 	e := a.savingDialog()
@@ -119,17 +127,17 @@ func (a *App) applyDialogSave(msg dialogSaveMsg) (tea.Model, tea.Cmd) {
 	if waits {
 		a.saving = dialogSave{}
 	}
-	if _, ok := msg.reply.(dialogStep); ok {
-		if !waits {
-			return a, nil
-		}
-		return a.update(msg.reply)
+	_, step := msg.reply.(dialogStep)
+	if step && !waits {
+		return a, nil
 	}
 	if waits {
 		if err := a.failedSave(msg.reply); err != nil && showModalSaveError(e.modal, err) {
 			return a, nil
 		}
-		e.close(a)
+		if !step {
+			e.close(a)
+		}
 	}
 	// Bubble Tea runs a batch, not Update: a save that did a part of its work
 	// gives what it did and what failed (see runImportExecute).
@@ -145,6 +153,8 @@ func (a *App) applyDialogSave(msg dialogSaveMsg) (tea.Model, tea.Cmd) {
 func (a *App) failedSave(reply tea.Msg) error {
 	switch m := reply.(type) {
 	case errMsg:
+		return m.err
+	case dialogStepFailedMsg:
 		return m.err
 	case fileOpFailedMsg:
 		a.endFileOperation(m.path)

@@ -89,7 +89,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 		if svc.CorporateAction != nil {
 			holdings, err := svc.CorporateAction.MergerHoldings(sourceID)
 			if err != nil {
-				return errMsg{err: err, fileOf: file}
+				return dialogStepFailedMsg{err: err}
 			}
 			for _, h := range holdings {
 				data.accounts = append(data.accounts, mergerAffectedAccount{
