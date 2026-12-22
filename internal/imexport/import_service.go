@@ -172,8 +172,9 @@ func (r *ImportResult) SkipCount() int {
 
 // NewPayees returns the payees that Execute will create, in the order of
 // their first row: the names of the rows that it creates (new and review
-// rows), or whose transfer is on file, whose payee is not on file. Each name comes once, as the first row
-// that names it creates the payee and the next rows find it by its name.
+// rows), or whose transfer is on file, whose payee is not on file. Each name
+// comes once, as the first row that names it creates the payee and the next
+// rows find it by its name.
 func (r *ImportResult) NewPayees() []string {
 	var names []string
 	seen := make(map[string]bool)
