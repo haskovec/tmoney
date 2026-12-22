@@ -225,12 +225,17 @@ func TestDateScore_Decreasing(t *testing.T) {
 	}
 }
 
-// --- Match tests ---
+// --- Tests of one record ---
+
+// matchOne matches one record of a file against existing.
+func matchOne(m *Matcher, record ImportRecord, existing []ExistingTransaction) MatchResult {
+	return m.MatchAll([]ImportRecord{record}, existing, nil)[0]
+}
 
 func TestMatch_NoExisting(t *testing.T) {
 	m := NewDefaultMatcher()
 	record := makeImportRecord("2024-01-15", "-50.00", "Kroger")
-	result := m.Match(&record, nil)
+	result := matchOne(m, record, nil)
 
 	if result.Confidence != MatchConfidenceNone {
 		t.Errorf("expected no match, got %s", result.Confidence)
@@ -248,7 +253,7 @@ func TestMatch_NoAmountMatch(t *testing.T) {
 		makeTransaction(accountID, "2024-01-15", "-75.00", "Kroger"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceNone {
 		t.Errorf("expected no match when amounts differ, got %s", result.Confidence)
 	}
@@ -262,7 +267,7 @@ func TestMatch_HighConfidence(t *testing.T) {
 		makeTransaction(accountID, "2024-01-15", "-50.00", "Kroger"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceHigh {
 		t.Errorf("expected high confidence, got %s", result.Confidence)
 	}
@@ -282,9 +287,9 @@ func TestMatch_HighConfidence_SimilarPayee(t *testing.T) {
 		makeTransaction(accountID, "2024-01-16", "-5.75", "Starbucks"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceHigh {
-		t.Errorf("expected high confidence for similar payee, got %s (payeeScore=%f)", result.Confidence, result.PayeeScore)
+		t.Errorf("expected high confidence for similar payee, got %s (score=%f)", result.Confidence, result.Score)
 	}
 }
 
@@ -296,7 +301,7 @@ func TestMatch_LowConfidence_DateFar(t *testing.T) {
 		makeTransaction(accountID, "2024-01-20", "-50.00", "Kroger"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceLow {
 		t.Errorf("expected low confidence when date > 3 days apart, got %s", result.Confidence)
 	}
@@ -310,10 +315,10 @@ func TestMatch_LowConfidence_PayeeDifferent(t *testing.T) {
 		makeTransaction(accountID, "2024-01-15", "-50.00", "Amazon"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	// Amount matches and date is exact, but payee is completely different
-	if result.Confidence == MatchConfidenceNone {
-		t.Error("expected some match (amount + date match)")
+	if result.Confidence != MatchConfidenceLow {
+		t.Errorf("expected low confidence for a different payee, got %s", result.Confidence)
 	}
 }
 
@@ -336,7 +341,7 @@ func TestMatch_FITID_Override(t *testing.T) {
 		},
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceHigh {
 		t.Errorf("FITID match should be high confidence, got %s", result.Confidence)
 	}
@@ -368,7 +373,7 @@ func TestMatch_FITID_NoMatch(t *testing.T) {
 	}
 
 	// FITID doesn't match, falls through to fuzzy matching
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.MatchedByFITID {
 		t.Error("should not match by FITID when IDs differ")
 	}
@@ -389,7 +394,7 @@ func TestMatch_BestCandidateSelected(t *testing.T) {
 		makeTransaction(accountID, "2024-01-18", "-50.00", "Walmart"), // wrong payee
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceHigh {
 		t.Errorf("expected high confidence for best match, got %s", result.Confidence)
 	}
@@ -407,9 +412,38 @@ func TestMatch_OutsideDateWindow(t *testing.T) {
 		makeTransaction(accountID, "2024-02-15", "-50.00", "Kroger"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	if result.Confidence != MatchConfidenceNone {
 		t.Errorf("expected no match when date is way outside window, got %s", result.Confidence)
+	}
+}
+
+// TestMatch_Weights checks which row wins, and with what confidence, when the
+// date and the payee do not agree. The record is Kroger (or payee) on Jan 15.
+func TestMatch_Weights(t *testing.T) {
+	type row struct{ date, payee string }
+	for name, tt := range map[string]struct {
+		payee string
+		rows  []row
+		want  int
+		conf  MatchConfidence
+	}{
+		"3 days apart is still high":             {"Kroger", []row{{"2024-01-18", "Kroger"}}, 0, MatchConfidenceHigh},
+		"no payee on both sides is the same":     {"", []row{{"2024-01-15", ""}}, 0, MatchConfidenceHigh},
+		"no payee on one side is not":            {"", []row{{"2024-01-15", "Kroger"}}, 0, MatchConfidenceLow},
+		"payee wins over a date 5 days nearer":   {"Kroger", []row{{"2024-01-15", "Amazon"}, {"2024-01-20", "Kroger"}}, 1, MatchConfidenceLow},
+		"a date 7 days nearer wins over a payee": {"Kroger", []row{{"2024-01-22", "Kroger"}, {"2024-01-15", "Amazon"}}, 1, MatchConfidenceLow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var existing []ExistingTransaction
+			for _, r := range tt.rows {
+				existing = append(existing, makeTransaction(types.NewID(), r.date, "-50.00", r.payee))
+			}
+			got := matchOne(NewDefaultMatcher(), makeImportRecord("2024-01-15", "-50.00", tt.payee), existing)
+			if got.MatchedTransaction != existing[tt.want].Transaction || got.Confidence != tt.conf {
+				t.Errorf("matched %+v with confidence %s, want row %d with %s", got.MatchedTransaction, got.Confidence, tt.want, tt.conf)
+			}
+		})
 	}
 }
 
@@ -633,7 +667,7 @@ func TestCustomConfig(t *testing.T) {
 		makeTransaction(accountID, "2024-01-17", "-50.00", "Kroger"),
 	}
 
-	result := m.Match(&record, existing)
+	result := matchOne(m, record, existing)
 	// 2 days apart with strict 1-day high confidence threshold → low confidence
 	if result.Confidence != MatchConfidenceLow {
 		t.Errorf("expected low confidence with strict config, got %s", result.Confidence)
@@ -643,7 +677,7 @@ func TestCustomConfig(t *testing.T) {
 	existing2 := []ExistingTransaction{
 		makeTransaction(accountID, "2024-01-19", "-50.00", "Kroger"),
 	}
-	result2 := m.Match(&record, existing2)
+	result2 := matchOne(m, record, existing2)
 	if result2.Confidence != MatchConfidenceNone {
 		t.Errorf("expected no match outside narrow window, got %s", result2.Confidence)
 	}
@@ -685,11 +719,8 @@ func TestMatcher_VoidRow(t *testing.T) {
 	} {
 		record := makeImportRecord("2024-01-15", "0.00", "Kroger")
 		record.BankReferenceID = ref
-		if got := m.Match(&record, existing).Confidence; got != want {
-			t.Errorf("Match with reference %q = %s, want %s", ref, got, want)
-		}
-		if got := m.MatchAll([]ImportRecord{record}, existing, nil)[0].Confidence; got != want {
-			t.Errorf("MatchAll with reference %q = %s, want %s", ref, got, want)
+		if got := matchOne(m, record, existing).Confidence; got != want {
+			t.Errorf("match with reference %q = %s, want %s", ref, got, want)
 		}
 	}
 }
