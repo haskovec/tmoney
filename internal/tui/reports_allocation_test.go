@@ -532,8 +532,8 @@ func TestAllocation_EditFromTheDrillDown(t *testing.T) {
 	}
 	_, cmd = app.submitSecurityDialog()
 	updated := cmd()
-	if _, ok := updated.(securityUpdatedMsg); !ok {
-		t.Fatalf("save returned %T: %v", updated, updated)
+	if _, ok := savedReply(updated).(securityUpdatedMsg); !ok {
+		t.Fatalf("save returned %T, want securityUpdatedMsg", savedReply(updated))
 	}
 	_, cmd = app.Update(updated)
 	reloaded := false

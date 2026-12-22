@@ -211,14 +211,14 @@ func TestPriceDialog_SaveEvictsTheDialogSecurityFromTheCache(t *testing.T) {
 	press(e.a, priceDlgTab, priceDlgTab)
 	_, cmd := e.a.Update(priceDlgEnter)
 	msg := cmd()
-	added, ok := msg.(priceAddedMsg)
+	added, ok := savedReply(msg).(priceAddedMsg)
 	if !ok {
-		t.Fatalf("the save gave %T, want priceAddedMsg", msg)
+		t.Fatalf("the save gave %T, want priceAddedMsg", savedReply(msg))
 	}
 	if added.securityID != e.sec.ID {
 		t.Fatalf("priceAddedMsg names %v, want the dialog's security %v", added.securityID, e.sec.ID)
 	}
-	e.a.Update(added)
+	e.a.Update(msg)
 	if _, cached := e.a.prices.data.historyCache.Lookup(e.sec.ID); cached {
 		t.Error("the save left the dialog's security in the chart cache")
 	}
