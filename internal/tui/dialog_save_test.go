@@ -596,6 +596,8 @@ func shownErrors(t *testing.T, a *App, name string) []string {
 		add(m.wizard.errorMsg)
 	case interface{ Dialog() *dialog.Dialog }:
 		base(m.Dialog())
+	case *dialog.Dialog:
+		base(m)
 	default:
 		t.Fatalf("no errors for the dialog %q", name)
 	}

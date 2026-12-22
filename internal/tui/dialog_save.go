@@ -67,8 +67,11 @@ func clearOldErrors(e *modalEntry) {
 	if e == nil {
 		return
 	}
-	if s, ok := e.modal.(saveErrorSurface); ok {
+	switch s := e.modal.(type) {
+	case saveErrorSurface:
 		s.clearErrors()
+	case *dialog.Dialog:
+		s.ClearErrors()
 	}
 }
 

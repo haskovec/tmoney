@@ -148,12 +148,7 @@ func frontForm(t *testing.T, a *App) *dialog.Dialog {
 // frontErrors is each error that the dialog in front shows.
 func frontErrors(t *testing.T, a *App) string {
 	t.Helper()
-	d := frontForm(t, a)
-	out := d.ErrorMsg()
-	for _, f := range d.Fields() {
-		out += f.Error
-	}
-	return out
+	return strings.Join(shownErrors(t, a, frontName(a)), "; ")
 }
 
 // The error of a save that failed goes when the user presses Save again: a
