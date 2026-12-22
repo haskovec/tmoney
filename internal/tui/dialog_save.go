@@ -61,6 +61,18 @@ type saveErrorSurface interface {
 	clearErrors()
 }
 
+// Update finds the interface at run time: a surface that lacks a method would
+// show the error of its save on the error screen, and say nothing. So each
+// surface with its own showSaveError is listed here. The others embed
+// modalSurface.
+var (
+	_ saveErrorSurface = (*modalSurface)(nil)
+	_ saveErrorSurface = (*splitSurface)(nil)
+	_ saveErrorSurface = (*paycheckSurface)(nil)
+	_ saveErrorSurface = (*loanSurface)(nil)
+	_ saveErrorSurface = (*SchedulePreviewDialog)(nil)
+)
+
 // clearOldErrors removes the errors of the dialog e. Its form passed the
 // validation, so what it still shows is the error of a save before.
 func clearOldErrors(e *modalEntry) {
