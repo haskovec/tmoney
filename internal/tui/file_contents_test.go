@@ -205,6 +205,7 @@ func fillRowState(a *App) int {
 		&a.scheduled.dueCounts, &a.reports.loads, &a.reconciliation.loads, &a.reconciliation.totals,
 		&a.securities.loads, &a.prices.loads, &a.prices.charts, &a.investmentRegister.loads,
 		&a.portfolio.loads, &a.portfolio.lots, &a.corporateActions.loads,
+		&a.opening,
 	} {
 		s.tag()
 	}
@@ -244,6 +245,9 @@ func TestAFileChangeForgetsTheRowState(t *testing.T) {
 
 			if id := a.sidebar.SelectedAccountID(); !id.IsNil() {
 				t.Errorf("the sidebar still selects account %s of the rows before", id)
+			}
+			if a.opening != 0 {
+				t.Error("a dialog of the rows before can still open")
 			}
 			if a.resumeInFlight != nil {
 				t.Errorf("the resume of the rows before is still in flight: %+v", a.resumeInFlight)

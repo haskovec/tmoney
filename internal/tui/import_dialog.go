@@ -252,7 +252,7 @@ func (a *App) startImport() tea.Cmd {
 	if a.sidebar != nil {
 		defaultID = a.sidebar.SelectedAccountID()
 	}
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
@@ -261,7 +261,7 @@ func (a *App) startImport() tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to list accounts: %w", err), fileOf: file}
 		}
-		return importDialogOpenMsg{accounts: accounts, defaultAccountID: defaultID, fileOf: file}
+		return importDialogOpenMsg{accounts: accounts, defaultAccountID: defaultID, fileOf: file, loadOf: load}
 	}
 }
 
@@ -271,6 +271,7 @@ type importDialogOpenMsg struct {
 	accounts         []*account.Account
 	defaultAccountID types.ID
 	fileOf
+	loadOf
 }
 
 // importSurface is the import workflow's state. One dialog handle serves all

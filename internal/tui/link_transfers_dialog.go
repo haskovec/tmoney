@@ -16,6 +16,7 @@ import (
 type linkTransfersPreviewedMsg struct {
 	result *transferlink.Result
 	fileOf
+	loadOf
 }
 
 // linkTransfersCompletedMsg is dispatched when the link operation has run. It
@@ -35,7 +36,7 @@ type linkTransfersCompletedMsg struct {
 // constructor heals data as a side effect.
 func (a *App) startLinkTransfers() tea.Cmd {
 	svc := a.services.TransferLink
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
@@ -44,7 +45,7 @@ func (a *App) startLinkTransfers() tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err), fileOf: file}
 		}
-		return linkTransfersPreviewedMsg{result: res, fileOf: file}
+		return linkTransfersPreviewedMsg{result: res, fileOf: file, loadOf: load}
 	}
 }
 

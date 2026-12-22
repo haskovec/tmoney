@@ -15,7 +15,9 @@ import (
 // reaching past it — the status bar, a view reload, a service, switchView —
 // is an App method in the feature's own file.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	at := a.place()
 	m, cmd := a.update(msg)
+	a.cancelStaleOpening(at)
 	// Any message can change what the screen needs of the pie image.
 	return m, a.syncPie(cmd)
 }

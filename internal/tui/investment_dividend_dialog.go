@@ -20,6 +20,7 @@ type dividendDialogData struct {
 type dividendDialogDataMsg struct {
 	data *dividendDialogData
 	fileOf
+	loadOf
 }
 
 // dividendDialogSavedMsg is sent when a dividend transaction has been saved.
@@ -154,7 +155,7 @@ func buildReinvestDividendDialog(securityOptions []string, editTxn *investment.T
 // loadDividendDialogData returns a command that loads securities for the dividend dialog.
 func (a *App) loadDividendDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &dividendDialogData{}
 
@@ -168,7 +169,7 @@ func (a *App) loadDividendDialogData() tea.Cmd {
 			data.securities = securities
 		}
 
-		return dividendDialogDataMsg{data: data, fileOf: file}
+		return dividendDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

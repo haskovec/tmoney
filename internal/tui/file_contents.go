@@ -47,6 +47,7 @@ func (a *App) forgetFileContents(note string) {
 	// old handle until the file opens again, so the file check does not drop
 	// it then.
 	a.sidebarLoads = 0
+	a.opening = 0
 	a.pendingRegisterSelectID = types.NilID
 	a.investmentEditTxnID = types.NilID
 	a.investmentNewTxnSecurityID = types.NilID

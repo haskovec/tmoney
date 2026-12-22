@@ -43,6 +43,7 @@ type transactionDialogData struct {
 type transactionDialogDataMsg struct {
 	data *transactionDialogData
 	fileOf
+	loadOf
 }
 
 // transactionDialogSavedMsg is sent when a transaction has been saved.
@@ -323,7 +324,7 @@ func buildTransactionDialog(data *transactionDialogData, categoryOptions []strin
 // loadTransactionDialogData returns a command that loads payees and categories for the dialog.
 func (a *App) loadTransactionDialogData() tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &transactionDialogData{
 			payeeMap: make(map[string]*payee.Payee),
@@ -356,7 +357,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 			data.accounts = accounts
 		}
 
-		return transactionDialogDataMsg{data: data, fileOf: file}
+		return transactionDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 
@@ -366,7 +367,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 // transaction dialog opens pre-filled for editing.
 func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &transactionDialogData{
 			payeeMap: make(map[string]*payee.Payee),
@@ -414,7 +415,7 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 			data.existingSplits = splits
 		}
 
-		return transactionDialogDataMsg{data: data, fileOf: file}
+		return transactionDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

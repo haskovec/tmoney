@@ -43,7 +43,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 	}
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		// All accounts, closed included, so the names and the currency of a
 		// closed account's schedule show; buildSplitTransferAccountOptions
@@ -126,6 +126,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 			categories:      categories,
 			loanSplits:      loanSplits,
 			fileOf:          file,
+			loadOf:          load,
 		}
 	}
 }

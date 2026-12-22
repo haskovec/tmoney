@@ -30,6 +30,7 @@ type sellDialogData struct {
 type sellDialogDataMsg struct {
 	data *sellDialogData
 	fileOf
+	loadOf
 }
 
 // sellDialogSavedMsg is sent when a sell transaction has been saved.
@@ -142,7 +143,7 @@ func (a *App) loadSellDialogData() tea.Cmd {
 		acct = a.investmentRegister.data.account
 	}
 	editTxnID := a.investmentEditTxnID
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &sellDialogData{}
 
@@ -162,7 +163,7 @@ func (a *App) loadSellDialogData() tea.Cmd {
 			return errMsg{err: err, fileOf: file}
 		}
 		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
-		return sellDialogDataMsg{data: data, fileOf: file}
+		return sellDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

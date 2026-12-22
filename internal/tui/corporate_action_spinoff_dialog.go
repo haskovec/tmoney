@@ -86,7 +86,7 @@ func buildSpinOffDialog(securityOptions []string, securityIDs []types.ID, preSel
 func (a *App) loadSpinOffDialogData() tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	load := a.spinOff.loads.tag()
+	load := a.opening.tag()
 	return func() tea.Msg {
 		data := &spinOffDialogData{}
 
@@ -108,8 +108,7 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 //
 // lookups numbers the Lookups of the dialog (see loadOf): only the result of
 // the newest one fills the dialog, and never that of a dialog that is closed or
-// replaced. loads numbers the loads of data: only the newest one opens the
-// dialog, so a second one never replaces a dialog that has typed input.
+// replaced.
 //
 // noted is the content of the dialog that the note about an earlier close is
 // for (see dropStaleNote).
@@ -119,7 +118,6 @@ type spinOffSurface struct {
 	securityIDs   []types.ID
 	preSelectedID *types.ID
 	lookups       loadSeq
-	loads         loadSeq
 	noted         spinOffNoted
 }
 

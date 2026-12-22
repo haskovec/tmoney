@@ -29,6 +29,7 @@ type transferSharesDialogData struct {
 type transferSharesDialogDataMsg struct {
 	data *transferSharesDialogData
 	fileOf
+	loadOf
 }
 
 // transferSharesDialogSavedMsg is sent when a share transfer has been saved.
@@ -144,7 +145,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 		acct = a.investmentRegister.data.account
 	}
 	editTxnID := a.investmentEditTxnID
-	file := a.fileOfOpen()
+	file, load := a.fileOfOpen(), a.opening.tag()
 	return func() tea.Msg {
 		data := &transferSharesDialogData{}
 
@@ -180,7 +181,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 			return errMsg{err: err, fileOf: file}
 		}
 		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
-		return transferSharesDialogDataMsg{data: data, fileOf: file}
+		return transferSharesDialogDataMsg{data: data, fileOf: file, loadOf: load}
 	}
 }
 

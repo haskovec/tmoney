@@ -62,6 +62,7 @@ var controllerSurfaces = []controllerSurface{
 				func() any { return d.transfers() },
 				func() any { return d.undo() },
 				func() any { return d.file() },
+				func() any { return d.opening().seq },
 			}
 		},
 	},
@@ -80,6 +81,7 @@ var controllerSurfaces = []controllerSurface{
 				func() any { return d.scheduled() },
 				func() any { return d.undo() },
 				func() any { return d.file() },
+				func() any { return d.opening().seq },
 			}
 		},
 	},
@@ -114,6 +116,7 @@ var controllerSurfaces = []controllerSurface{
 				func() any { return d.scheduled() },
 				func() any { return d.undo() },
 				func() any { return d.file() },
+				func() any { return d.opening().seq },
 			}
 		},
 	},
