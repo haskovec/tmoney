@@ -43,11 +43,14 @@ type mergerConfirmData struct {
 }
 
 // mergerConfirmDataMsg is sent when merger confirmation data has been loaded.
+// The merger dialog waits for it as for a save (see dialogStep), so it never
+// opens the confirmation when that dialog closed.
 type mergerConfirmDataMsg struct {
 	data *mergerConfirmData
 	fileOf
-	loadOf
 }
+
+func (mergerConfirmDataMsg) keepsDialogOpen() {}
 
 // loadMergerConfirmData returns a command that loads affected accounts, positions, and lots
 // for the source security to display in the merger confirmation overlay.
@@ -65,7 +68,6 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	load := a.opening.tag()
 	return func() tea.Msg {
 		data := &mergerConfirmData{
 			exchangeRatio: exchangeRatio,
@@ -100,7 +102,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 			}
 		}
 
-		return mergerConfirmDataMsg{data: data, fileOf: file, loadOf: load}
+		return mergerConfirmDataMsg{data: data, fileOf: file}
 	}
 }
 
@@ -118,9 +120,10 @@ func resolveAccountName(accounts *account.Service, accountID types.ID) string {
 // dialog.Dialog of its own: mergerConfirmModal adapts it for the registry. Its
 // zero value is closed; closeMergerConfirmation resets it to that.
 //
-// Only the data of the load asked for last shows (see App.opening), so the
-// overlay never shows another merger than params, which is the one that Merge
-// executes.
+// The merger dialog stays open under it: a No returns to that dialog, and after
+// a Yes that dialog waits for the merger. It takes no input while the data
+// loads, so the overlay never shows another merger than params, which is the
+// one that Merge executes.
 type mergerConfirmSurface struct {
 	data   *mergerConfirmData
 	params *mergerConfirmParams
@@ -254,11 +257,13 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 		CashPerShare:  params.cashPerShare,
 	}
 
+	// The merger dialog, which is open under the confirmation, waits for the
+	// save.
 	a.closeMergerConfirmation()
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
@@ -269,7 +274,7 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 		}
 
 		return mergerDialogSavedMsg{savedDate: mergerDate, fileOf: file}
-	})
+	}))
 }
 
 // renderMergerConfirmation renders the merger confirmation overlay.

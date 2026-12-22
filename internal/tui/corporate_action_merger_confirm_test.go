@@ -169,9 +169,9 @@ func TestSubmitMergerDialog_TransitionsToConfirmation(t *testing.T) {
 	model, cmd := app.submitMergerDialog()
 	updatedApp := model.(*App)
 
-	// dialog.Dialog should be closed
-	if updatedApp.merger.dlg != nil {
-		t.Error("merger dialog should be closed after submit")
+	// The dialog stays open until the reply of its save.
+	if updatedApp.saving.dialog != "merger" {
+		t.Error("the dialog does not wait for its save")
 	}
 
 	// Should have stored confirm params
@@ -224,8 +224,8 @@ func TestSubmitMergerDialog_TransitionsWithoutCash(t *testing.T) {
 	model, cmd := app.submitMergerDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.merger.dlg != nil {
-		t.Error("dialog should be closed")
+	if updatedApp.saving.dialog != "merger" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if updatedApp.mergerConfirm.params == nil {
 		t.Fatal("confirm params should be stored")

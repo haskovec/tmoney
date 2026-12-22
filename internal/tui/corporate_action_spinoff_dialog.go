@@ -416,13 +416,13 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 	}
 
 	priceMoney := types.NewMoneyFromFloat(spinOffPrice)
-
-	// Close dialog before async execution
-	a.closeSpinOffDialog()
+	// The result of a Lookup that still runs must not change the price that
+	// this saves.
+	a.spinOff.lookups = 0
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Investment == nil || svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("investment services not available")}
 		}
@@ -453,5 +453,5 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return spinOffDialogSavedMsg{savedDate: spinOffDate, fileOf: file}
-	})
+	}))
 }

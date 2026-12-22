@@ -306,9 +306,9 @@ func TestSubmitStockSplitDialog_ValidForwardSplit(t *testing.T) {
 	model, cmd := app.submitStockSplitDialog()
 	updatedApp := model.(*App)
 
-	// Should close dialog on valid submit
-	if updatedApp.stockSplit.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	// The dialog stays open until the reply of its save.
+	if updatedApp.saving.dialog != "stockSplit" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async execution")
@@ -339,8 +339,8 @@ func TestSubmitStockSplitDialog_ValidReverseSplit(t *testing.T) {
 	model, cmd := app.submitStockSplitDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.stockSplit.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "stockSplit" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async execution")
@@ -508,8 +508,8 @@ func TestSubmitStockSplitDialog_RatioWithSpaces(t *testing.T) {
 	model, cmd := app.submitStockSplitDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.stockSplit.dlg != nil {
-		t.Error("dialog should be closed (spaces trimmed)")
+	if updatedApp.saving.dialog != "stockSplit" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")

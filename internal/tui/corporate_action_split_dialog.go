@@ -304,12 +304,9 @@ func (a *App) submitStockSplitDialog() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	// Close dialog before async execution
-	a.closeStockSplitDialog()
-
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
@@ -320,5 +317,5 @@ func (a *App) submitStockSplitDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return stockSplitDialogSavedMsg{savedDate: splitDate, fileOf: file}
-	})
+	}))
 }

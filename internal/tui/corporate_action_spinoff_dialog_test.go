@@ -715,8 +715,8 @@ func TestSubmitSpinOffDialog_ValidSubmit(t *testing.T) {
 	model, cmd := app.submitSpinOffDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.spinOff.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "spinOff" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async execution")
@@ -751,8 +751,8 @@ func TestSubmitSpinOffDialog_ValidSubmitWithSpaces(t *testing.T) {
 	model, cmd := app.submitSpinOffDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.spinOff.dlg != nil {
-		t.Error("dialog should be closed (spaces trimmed)")
+	if updatedApp.saving.dialog != "spinOff" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")

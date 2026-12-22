@@ -235,8 +235,6 @@ func (a *App) submitMergerDialog() (tea.Model, tea.Cmd) {
 		cashPerShare:     cashPerShare,
 	}
 
-	// Close dialog and load confirmation data
-	a.closeMergerDialog()
-
-	return a, a.loadMergerConfirmData()
+	// The dialog stays open: it waits for the confirmation, and then under it.
+	return a, a.saveOpenDialog(a.loadMergerConfirmData())
 }

@@ -324,20 +324,6 @@ func TestLoadedDialog_TheFirstAccountIsNoMove(t *testing.T) {
 	}
 }
 
-// The confirmation of a merger takes y as Merge, so it must not come up over
-// another dialog, where the user can be typing. It has a higher rank than the
-// spin-off dialog (see App.modals).
-func TestMergerConfirm_DoesNotOpenOverAnother(t *testing.T) {
-	a, secs := newAppWithSecurities(t, "ONE", "TWO")
-	a.mergerConfirm.params = &mergerConfirmParams{sourceSecurityID: secs[0].ID, targetSecurityID: secs[1].ID, mergerDate: types.MustParseDate("2024-07-26")}
-	load := a.loadMergerConfirmData()
-	runCmd(t, a, pickMenu(t, a, widget.MenuActionSpinOff), 1)
-	a.Update(reply(t, load))
-	if got := frontName(a); got != "spinOff" {
-		t.Errorf("the modal in front is %q, want spinOff", got)
-	}
-}
-
 // importStep is a step of the import that a preview opens, and a file that
 // brings it.
 type importStep struct {
