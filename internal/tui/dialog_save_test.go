@@ -33,6 +33,13 @@ type savedDialog struct {
 	adds int
 	// confirms is true when the save asks the user to confirm it first.
 	confirms bool
+	// set makes the service refuse the save (value is tooLong) or take it, for
+	// a dialog with no such text. It takes the place of text.
+	set func(a *App, value string)
+	// says is a part of the error, "characters" when it is empty.
+	says string
+	// next takes the user from Save to the save, through the steps between.
+	next func(t *testing.T, a *App, cmd tea.Cmd) tea.Cmd
 }
 
 // tooLong is longer than each text that the services store.
@@ -45,6 +52,7 @@ func countRows(t *testing.T, a *App) int {
 	for _, table := range []string{
 		"accounts", "transactions", "transaction_splits", "investment_transactions",
 		"scheduled_transactions", "scheduled_split_items",
+		"securities", "security_prices", "corporate_actions", "reconciliation_sessions",
 	} {
 		var n int
 		if err := a.db.Conn().QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
@@ -101,6 +109,8 @@ func inputState(t *testing.T, a *App) string {
 		return b.String()
 	case interface{ Dialog() *dialog.Dialog }:
 		return baseState(m.Dialog())
+	case *dialog.Dialog:
+		return baseState(m)
 	}
 	t.Fatalf("no state for the dialog %q", e.name)
 	return ""
@@ -132,6 +142,8 @@ func focusSave(t *testing.T, a *App) {
 		m.wizard.focusToTarget(wizardFocusTarget{kind: wizardFocusSave})
 	case interface{ Dialog() *dialog.Dialog }:
 		focusPrimary(t, m.Dialog())
+	case *dialog.Dialog:
+		focusPrimary(t, m)
 	default:
 		t.Fatalf("no Save button for the dialog %q", e.name)
 	}
@@ -149,6 +161,9 @@ func pressSave(t *testing.T, a *App, d savedDialog) tea.Cmd {
 		}
 		focusPrimary(t, a.confirm.dlg)
 		cmd = pressKey(a, enterKey())
+	}
+	if d.next != nil {
+		cmd = d.next(t, a, cmd)
 	}
 	if cmd == nil {
 		t.Fatalf("Save started no save; the screen:\n%s", a.View().Content)
@@ -187,6 +202,10 @@ func goodReply(t *testing.T, cmd tea.Cmd) tea.Msg {
 
 // setText puts value in the field that the case can refuse.
 func setText(a *App, d savedDialog, value string) {
+	if d.set != nil {
+		d.set(a, value)
+		return
+	}
 	f := d.text(a)
 	f.Value = value
 	f.MoveCursorEnd()
@@ -230,7 +249,11 @@ func TestDialogSave_AFailureKeepsTheInput(t *testing.T) {
 		if a.err != nil {
 			t.Errorf("the error shows in the status bar too: %v", a.err)
 		}
-		if !strings.Contains(a.View().Content, "characters") {
+		says := d.says
+		if says == "" {
+			says = "characters"
+		}
+		if !strings.Contains(a.View().Content, says) {
 			t.Errorf("the dialog does not show the error:\n%s", a.View().Content)
 		}
 		if got := countRows(t, a); got != before {

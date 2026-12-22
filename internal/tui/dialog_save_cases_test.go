@@ -35,7 +35,7 @@ func openLoaded(name string) func(t *testing.T, f *raceFixture) {
 // savedDialogs is each dialog that stays open until the reply of its save. A
 // dialog that adopts saveOpenDialog gets a case here.
 func savedDialogs() []savedDialog {
-	return []savedDialog{
+	return append(savedDialogs2(), []savedDialog{
 		{
 			name: "new transaction", want: "transaction", view: ViewRegister, adds: 1,
 			open: func(t *testing.T, f *raceFixture) {
@@ -49,5 +49,5 @@ func savedDialogs() []savedDialog {
 			open: openLoaded("edit transaction"),
 			text: func(a *App) *dialog.Field { return a.txn.dlg.FieldByLabel("Memo") },
 		},
-	}
+	}...)
 }
