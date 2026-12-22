@@ -25,6 +25,18 @@ func TestRevert_Refuses(t *testing.T) {
 		{"a snapshot with other rows", func(_ *harness, before *Transfer) {
 			before.To.RowID = types.NewID()
 		}, isError[*InvalidSnapshotError]},
+		{"a snapshot with another From account", func(h *harness, before *Transfer) {
+			before.From.AccountID = h.brokerage.ID
+		}, isError[*InvalidSnapshotError]},
+		{"a snapshot with another To account", func(h *harness, before *Transfer) {
+			before.To.AccountID = h.brokerage.ID
+		}, isError[*InvalidSnapshotError]},
+		{"a snapshot with no From date", func(_ *harness, before *Transfer) {
+			before.From.Date = types.Date{}
+		}, isError[*InvalidSnapshotError]},
+		{"a snapshot with no To date", func(_ *harness, before *Transfer) {
+			before.To.Date = types.Date{}
+		}, isError[*InvalidSnapshotError]},
 		{"a snapshot with a reconciled leg", func(_ *harness, before *Transfer) {
 			before.To.Status = transaction.StatusReconciled
 		}, isError[*LegStatusError]},
