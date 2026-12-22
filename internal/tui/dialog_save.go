@@ -30,8 +30,8 @@ import (
 //   - On failure, the dialog shows the error and keeps its input and its
 //     focus.
 //   - Esc closes the dialog but does not stop the save. Its reply then goes
-//     to Update alone: a success reloads the view, and a failure shows in the
-//     status bar. It changes no dialog that is open by then.
+//     to Update alone: a success reloads the view, and a failure shows on
+//     the error screen. It changes no dialog that is open by then.
 
 // dialogSave is the save that an open dialog waits for. Its zero value is no
 // save.

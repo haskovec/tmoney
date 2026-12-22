@@ -263,7 +263,7 @@ func TestDialogSave_AFailureKeepsTheInput(t *testing.T) {
 			t.Errorf("the failure changed the input:\n got %s\nwant %s", got, input)
 		}
 		if a.err != nil {
-			t.Errorf("the error shows in the status bar too: %v", a.err)
+			t.Errorf("the error screen shows too: %v", a.err)
 		}
 		if !strings.Contains(a.View().Content, shows) {
 			t.Errorf("the dialog does not show the error:\n%s", a.View().Content)
@@ -404,7 +404,7 @@ func TestDialogSave_TheReplyLeavesAnotherDialogAlone(t *testing.T) {
 				t.Errorf("fails = %v: the reply ended the wait of the other dialog", fails)
 			}
 			if shown := a.err != nil; shown != fails {
-				t.Errorf("fails = %v: the status bar shows the error %v", fails, a.err)
+				t.Errorf("fails = %v: the error screen shows %v", fails, a.err)
 			}
 			a.err = nil
 			a.Update(typing())
@@ -508,5 +508,55 @@ func TestShowSaveError_AFormThatScrolls(t *testing.T) {
 	showSaveError(d, &types.ServiceValidationError{Errors: types.ValidationErrors{{Field: "name", Message: "too long"}}})
 	if d.Fields()[0].Error != "too long" || !strings.Contains(d.ErrorMsg(), "too long") {
 		t.Errorf("the field shows %q and the form %q, want the error on both", d.Fields()[0].Error, d.ErrorMsg())
+	}
+}
+
+// A paste types into the field with the focus. While a save runs it types
+// nothing, also when a text field has the focus.
+func TestDialogSave_APasteInATextFieldDoesNothing(t *testing.T) {
+	f := newOpeningFixture(t, ViewRegister)
+	a := f.app
+	openLoaded("edit transaction")(t, f)
+	save := pressSave(t, a, savedDialog{want: "transaction"})
+	d := a.txn.dlg
+	memo := fieldOf(t, d, "Memo")
+	d.SetFocusIndex(slices.Index(d.Fields(), memo))
+	before := memo.Value
+	a.Update(tea.PasteMsg{Content: "pasted"})
+	if memo.Value != before {
+		t.Errorf("the paste changed the memo to %q while the save ran", memo.Value)
+	}
+	a.Update(goodReply(t, save))
+}
+
+// Esc during a save, then the same dialog again. The new one takes input and
+// saves; it does not wait for the save of the one before, and the reply of that
+// save leaves it alone.
+func TestDialogSave_TheSameDialogAgainDoesNotWait(t *testing.T) {
+	f := newOpeningFixture(t, ViewRegister)
+	a := f.app
+	d := savedDialog{want: "transaction"}
+	openLoaded("edit transaction")(t, f)
+	first := pressSave(t, a, d)
+	pressKey(a, escKey)
+
+	openLoaded("edit transaction")(t, f)
+	form := a.txn.dlg
+	memo := fieldOf(t, form, "Memo")
+	form.SetFocusIndex(slices.Index(form.Fields(), memo))
+	for _, k := range typed("x") {
+		a.Update(k)
+	}
+	if !strings.Contains(memo.Value, "x") {
+		t.Fatalf("the memo is %q: the dialog takes no input", memo.Value)
+	}
+	second := pressSave(t, a, d)
+	a.Update(goodReply(t, first))
+	if a.txn.dlg != form {
+		t.Fatal("the reply of the first save closed the second dialog")
+	}
+	a.Update(goodReply(t, second))
+	if got := frontName(a); got != "" {
+		t.Errorf("the %s dialog is open after its save", got)
 	}
 }
