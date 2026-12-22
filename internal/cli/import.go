@@ -38,8 +38,10 @@ func newImportCmd() *cobra.Command {
 		Short: "Import transactions from CSV, QIF, or OFX/QFX",
 		Long: "Import transactions from a CSV, QIF, or OFX/QFX file into a target account. " +
 			"By default the command runs as a dry-run preview; pass --confirm to write changes. " +
-			"For multi-account CSVs (e.g. Quicken Mac's Register Transactions export), " +
-			"pass --source-account to choose which source account to import this pass.",
+			"For multi-account CSV and QIF files (e.g. Quicken Mac's Register Transactions export), " +
+			"pass --source-account to choose which source account to import this pass. " +
+			"A row that names a transfer account on file is imported as a transfer, " +
+			"and the import of the other account does not write it again.",
 		Example: "  tmoney -f personal.tdb import statements.qif --account Checking\n" +
 			"  tmoney -f personal.tdb import bank.csv --account Checking --confirm\n" +
 			"  tmoney -f personal.tdb import register.csv --account \"BoA Checking\" \\\n" +
@@ -129,10 +131,11 @@ func runImport(opts *importOptions, w io.Writer) error {
 
 	// Create import service with adapters
 	importSvc := imexport.NewImportService(
+		imexport.NewServiceAccountResolver(svc.Account),
 		imexport.NewServiceCategoryResolver(svc.Category),
 		imexport.NewServicePayeeFinder(svc.Payee),
 		imexport.NewServiceTransactionStore(svc.Transaction, svc.Payee),
-		imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee),
+		imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee, svc.Transfer),
 	)
 
 	// Parse the file once, then check whether it contains rows for more
@@ -213,6 +216,7 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 		}
 	}
 	printUnknownCategories(w, result, "will be created")
+	printUnknownTransferAccounts(w, result, "will be created")
 
 	if len(result.Rows) > 0 {
 		fmt.Fprintf(w, "\nDate range: %s to %s\n", result.DateFrom.String(), result.DateTo.String())
@@ -246,12 +250,27 @@ func printImportResult(w io.Writer, importFile, accountName string, result *imex
 		fmt.Fprintf(w, "Failed:    %d transactions (not imported)\n", result.Failed)
 	}
 	printUnknownCategories(w, result, "were created")
+	printUnknownTransferAccounts(w, result, "were created")
 
 	if len(result.Errors) > 0 {
 		fmt.Fprintf(w, "\nErrors:\n")
 		for _, e := range result.Errors {
 			fmt.Fprintf(w, "  - %s\n", e)
 		}
+	}
+}
+
+// printUnknownTransferAccounts lists each transfer account that rows name but
+// that is not on file, as printUnknownCategories does for the categories: those
+// rows go in as plain rows, and nothing is written to another account.
+func printUnknownTransferAccounts(w io.Writer, result *imexport.ImportResult, verb string) {
+	unknown := result.UnknownTransferAccounts()
+	if len(unknown) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nTransfer accounts not on file: %d (their rows %s as plain rows, not transfers)\n", len(unknown), verb)
+	for _, u := range unknown {
+		fmt.Fprintf(w, "  %s\n", u)
 	}
 }
 

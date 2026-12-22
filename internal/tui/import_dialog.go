@@ -88,6 +88,9 @@ type importCompletedMsg struct {
 	// noCategory lists the categories that rows named but that are not on
 	// file: those rows went in with no category.
 	noCategory []imexport.UnknownCategory
+	// notTransfers lists the transfer accounts that rows named but that are
+	// not on file: those rows went in as plain rows.
+	notTransfers []imexport.UnknownCategory
 	fileOf
 }
 
@@ -180,6 +183,9 @@ func buildImportConfirmDialog(state *importDialogState) *dialog.Dialog {
 	}
 	if unknown := r.UnknownCategories(); len(unknown) > 0 {
 		d.AddTextField("No category", "not on file: "+imexport.UnknownCategoriesText(unknown), "", 0)
+	}
+	if unknown := r.UnknownTransferAccounts(); len(unknown) > 0 {
+		d.AddTextField("Not transfers", "account not on file: "+imexport.UnknownCategoriesText(unknown), "", 0)
 	}
 	d.AddTextField("Date range", dateRange, "", 0)
 	if total := r.TotalAmount(); !total.IsZero() {
@@ -530,13 +536,14 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}
 		completed := importCompletedMsg{
-			created:    state.preview.Created,
-			updated:    state.preview.Updated,
-			unchanged:  state.preview.Unchanged,
-			skipped:    state.preview.Skipped,
-			failed:     state.preview.Failed,
-			noCategory: state.preview.UnknownCategories(),
-			fileOf:     file,
+			created:      state.preview.Created,
+			updated:      state.preview.Updated,
+			unchanged:    state.preview.Unchanged,
+			skipped:      state.preview.Skipped,
+			failed:       state.preview.Failed,
+			noCategory:   state.preview.UnknownCategories(),
+			notTransfers: state.preview.UnknownTransferAccounts(),
+			fileOf:       file,
 		}
 		rowErrs := state.preview.Errors
 		if len(rowErrs) == 0 {
@@ -567,6 +574,10 @@ func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 		summary += "; no category (not on file): " + imexport.UnknownCategoriesText(msg.noCategory)
 		level = widget.NotificationAlert
 	}
+	if len(msg.notTransfers) > 0 {
+		summary += "; not a transfer (account not on file): " + imexport.UnknownCategoriesText(msg.notTransfers)
+		level = widget.NotificationAlert
+	}
 	a.statusbar.AddNotification(summary, level)
 	return a.reloadAfterBulkWrite()
 }
@@ -576,13 +587,15 @@ func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 // when they are absent. The database is for Execute: it creates a new payee in
 // one transaction with its row.
 func newImportService(database *db.DB, svc app.Services) (*imexport.ImportService, error) {
-	if database == nil || svc.Category == nil || svc.Payee == nil || svc.Transaction == nil {
+	if database == nil || svc.Account == nil || svc.Category == nil || svc.Payee == nil ||
+		svc.Transaction == nil || svc.Transfer == nil {
 		return nil, fmt.Errorf("services not available")
 	}
 	return imexport.NewImportService(
+		imexport.NewServiceAccountResolver(svc.Account),
 		imexport.NewServiceCategoryResolver(svc.Category),
 		imexport.NewServicePayeeFinder(svc.Payee),
 		imexport.NewServiceTransactionStore(svc.Transaction, svc.Payee),
-		imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee),
+		imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee, svc.Transfer),
 	), nil
 }

@@ -434,3 +434,49 @@ func TestImport_SummaryListsCategoriesNotOnFile(t *testing.T) {
 		t.Errorf("notification = %q (level %d), want %q as an alert", last.Text, last.Level, want)
 	}
 }
+
+// TestImport_SummaryListsTransferAccountsNotOnFile: the confirm step and the
+// notification list each transfer account that rows name but that is not on
+// file, as those rows go in as plain rows (MED-16).
+func TestImport_SummaryListsTransferAccountsNotOnFile(t *testing.T) {
+	a := NewApp(dbtest.New(t), &config.Config{})
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := a.services.Account.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bank.csv")
+	if err := os.WriteFile(path, []byte("Date,Amount,Transfer Account\n2024-03-01,-5.00,Old Bank\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msg, ok := a.runImportPreview(importDialogState{
+		step:              importStepOptions,
+		filePath:          path,
+		format:            imexport.FormatCSV,
+		accountID:         acct.ID,
+		accountName:       acct.Name,
+		duplicateHandling: imexport.DuplicateHandlingNone,
+	})().(importPreviewedMsg)
+	if !ok {
+		t.Fatal("preview did not give importPreviewedMsg")
+	}
+	a.Update(msg)
+	var field string
+	for _, f := range a.importer.dlg.Fields() {
+		if f.Label == "Not transfers" {
+			field = f.Value
+		}
+	}
+	if want := "account not on file: Old Bank (1 row)"; field != want {
+		t.Errorf("Not transfers field = %q, want %q", field, want)
+	}
+	done, ok := a.runImportExecute(a.importer.state)().(importCompletedMsg)
+	if !ok || done.created != 1 {
+		t.Fatalf("import = %+v, want 1 row created", done)
+	}
+	a.Update(done)
+	notes := a.statusbar.Notifications()
+	want := "Imported: 1 created, 0 updated, 0 unchanged, 0 skipped; not a transfer (account not on file): Old Bank (1 row)"
+	if len(notes) == 0 || notes[len(notes)-1].Text != want || notes[len(notes)-1].Level != widget.NotificationAlert {
+		t.Errorf("notifications = %+v, want %q as an alert", notes, want)
+	}
+}

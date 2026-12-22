@@ -84,7 +84,7 @@ func setRowField(t *testing.T, e *importEnv, id types.ID, column, value string) 
 // as it is, and no other field changes. No other row on file may change in
 // either account: the other leg of a transfer keeps its own status. A new row
 // must be written with its splits, and a split row with a line whose category
-// is not on file, or with a transfer line, must not be written at all. Execute must return a
+// is not on file must not be written at all. Execute must return a
 // *RowsFailedError that counts the failed rows exactly when a row failed.
 func TestExecute_Property(t *testing.T) {
 	saw := map[string]int{}
@@ -268,10 +268,11 @@ func TestExecute_Property(t *testing.T) {
 					}
 					missing, transferLine := false, false
 					for _, line := range rec.Splits {
-						if _, ok := categoryIDs[line.Category]; !ok {
+						toSavings := line.TransferAccount != ""
+						if _, ok := categoryIDs[line.Category]; !ok && (!toSavings || line.Category != "") {
 							missing = true
 						}
-						if line.TransferAccount != "" {
+						if toSavings {
 							transferLine = true
 						}
 					}
@@ -279,9 +280,6 @@ func TestExecute_Property(t *testing.T) {
 					case rec.Date.Before(openDate):
 						wantFailed++
 						saw["a row before the account opens"]++
-					case transferLine:
-						wantFailed++
-						saw["a split row with a transfer line"]++
 					case missing:
 						wantFailed++
 						saw["a split row with a line not on file"]++
@@ -290,6 +288,9 @@ func TestExecute_Property(t *testing.T) {
 						created[rec.Memo] = *rec
 						if rec.IsSplit() {
 							saw["a split row written"]++
+						}
+						if transferLine {
+							saw["a split row with a transfer line"]++
 						}
 					}
 				case imexport.ImportActionMatch:
@@ -378,6 +379,9 @@ func TestExecute_Property(t *testing.T) {
 					line := rec.Splits[slices.IndexFunc(rec.Splits, func(l imexport.ImportSplit) bool { return l.Memo == s.Memo.String })]
 					if s.CategoryID != categoryIDs[line.Category] || !s.Amount.Equal(line.Amount) {
 						t.Errorf("row %q split %d = %s %s, want %s %s", txn.Memo.String, i, s.CategoryID, s.Amount, line.Category, line.Amount)
+					}
+					if (line.TransferAccount != "") != s.TransferAccountID.Valid {
+						t.Errorf("row %q split %d: transfer target %v, want %q", txn.Memo.String, i, s.TransferAccountID, line.TransferAccount)
 					}
 				}
 				if rec.IsSplit() && txn.CategoryID.Valid {

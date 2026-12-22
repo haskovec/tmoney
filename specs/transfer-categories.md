@@ -528,10 +528,10 @@ tmoney report spending --month 2026-07 --include-transfers
   field holds *either* a category *or* the `[Account]` transfer marker, and
   the transfer wins (`internal/imexport/qif.go:334-343`). Documented, not
   an error.
-- **Imports**: unchanged. No import path creates transfers
-  (`ImportRecord.TransferAccount` is parsed but never consumed); imported
-  categorized rows join into categorized pairs only via `transfer link`
-  (see adoption rules). Duplicate matching never consults categories
+- **Imports**: a row with a transfer account creates a transfer with the row's
+  category on both legs (MED-16; see `specs/import-export.md`). Rows imported
+  without one join into categorized pairs via `transfer link` (see adoption
+  rules). Duplicate matching never consults categories
   (`internal/imexport/matcher.go`).
 
 ## Edge Cases

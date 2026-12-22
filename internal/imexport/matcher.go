@@ -123,7 +123,7 @@ func (m *Matcher) Match(record *ImportRecord, existing []ExistingTransaction) Ma
 	// Phase 2: Amount-exact matching (required first pass)
 	var candidates []ExistingTransaction
 	for i := range existing {
-		if existing[i].Transaction.Amount.Equal(record.Amount) {
+		if fuzzyCandidate(record, existing[i]) {
 			candidates = append(candidates, existing[i])
 		}
 	}
@@ -177,6 +177,15 @@ func (m *Matcher) Match(record *ImportRecord, existing []ExistingTransaction) Ma
 	return result
 }
 
+// fuzzyCandidate reports whether the row e can match record by its amount. A
+// void row cannot: it is a record of a transaction that did not happen, and
+// its amount is 0, so it took each row of the file with the amount 0. A void
+// row still matches by its bank reference ID, so a new import of a statement
+// does not bring a voided transaction back.
+func fuzzyCandidate(record *ImportRecord, e ExistingTransaction) bool {
+	return !e.Transaction.IsVoid() && e.Transaction.Amount.Equal(record.Amount)
+}
+
 // matchCandidate represents a potential match between an import record and an
 // existing transaction, used during the greedy assignment phase.
 type matchCandidate struct {
@@ -188,7 +197,11 @@ type matchCandidate struct {
 // MatchAll finds the best match for each import record against existing
 // transactions. Each existing transaction can only be matched once (greedy,
 // best-score-first assignment).
-func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransaction) []MatchResult {
+//
+// canMatch, if it is not nil, reports whether the record and the existing
+// transaction of these indexes can be the same one. It has no effect on a match
+// by the bank reference ID.
+func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransaction, canMatch func(record, existing int) bool) []MatchResult {
 	results := make([]MatchResult, len(records))
 	used := make(map[int]bool) // index into existing that has been matched
 
@@ -230,7 +243,7 @@ func (m *Matcher) MatchAll(records []ImportRecord, existing []ExistingTransactio
 			if used[ei] {
 				continue
 			}
-			if !existing[ei].Transaction.Amount.Equal(record.Amount) {
+			if !fuzzyCandidate(record, existing[ei]) || (canMatch != nil && !canMatch(ri, ei)) {
 				continue
 			}
 
@@ -340,19 +353,23 @@ func absDaysDiff(a, b types.Date) int {
 
 // PayeeSimilarity computes the similarity between two payee names (0.0 to 1.0).
 // It normalizes names and uses a combination of techniques:
-// 1. Exact match after normalization → 1.0
+// 1. Exact match after normalization → 1.0 (a name with no letter and no
+// digit, such as "***", normalizes to nothing, so it matches only itself)
 // 2. One contains the other → 0.9
 // 3. Bigram similarity (Dice coefficient)
 func PayeeSimilarity(a, b string) float64 {
 	na := normalizePayee(a)
 	nb := normalizePayee(b)
 
-	if na == nb {
-		return 1.0
+	if na == "" || nb == "" {
+		if strings.TrimSpace(a) == strings.TrimSpace(b) {
+			return 1.0
+		}
+		return 0
 	}
 
-	if na == "" || nb == "" {
-		return 0
+	if na == nb {
+		return 1.0
 	}
 
 	// Containment check

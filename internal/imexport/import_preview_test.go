@@ -113,10 +113,11 @@ func newImportEnv(t *testing.T) *importEnv {
 		svc:  svc,
 		acct: acct,
 		importer: imexport.NewImportService(
+			imexport.NewServiceAccountResolver(svc.Account),
 			imexport.NewServiceCategoryResolver(svc.Category),
 			imexport.NewServicePayeeFinder(svc.Payee),
 			imexport.NewServiceTransactionStore(svc.Transaction, svc.Payee),
-			imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee),
+			imexport.NewServiceTransactionCreator(database, svc.Transaction, svc.Payee, svc.Transfer),
 		),
 	}
 }
@@ -525,10 +526,10 @@ func TestServiceResolvers_NotFoundIsNilAndAFailedReadIsAnError(t *testing.T) {
 
 	records := []imexport.ImportRecord{{Date: openDate, Payee: "Fourth Coffee", Category: "Dining", Amount: types.MustNewMoney("-1.00")}}
 	store := imexport.NewServiceTransactionStore(e.svc.Transaction, e.svc.Payee)
-	creator := imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee)
+	creator := imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee, e.svc.Transfer)
 	for name, importer := range map[string]*imexport.ImportService{
-		"payee":    imexport.NewImportService(cats, brokenPayees, store, creator),
-		"category": imexport.NewImportService(brokenCats, payees, store, creator),
+		"payee":    imexport.NewImportService(nil, cats, brokenPayees, store, creator),
+		"category": imexport.NewImportService(nil, brokenCats, payees, store, creator),
 	} {
 		if _, err := importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{}); err == nil {
 			t.Errorf("a preview with a failed %s read gave no error", name)
@@ -561,10 +562,11 @@ func TestExecute_SplitCategoryReadErrorFailsTheRow(t *testing.T) {
 	// The preview does not read the categories of split lines, so only
 	// Execute meets the failed read.
 	importer := imexport.NewImportService(
+		nil,
 		imexport.NewServiceCategoryResolver(e.svc.Category.InTx(dbtest.Closed(t))),
 		imexport.NewServicePayeeFinder(e.svc.Payee),
 		imexport.NewServiceTransactionStore(e.svc.Transaction, e.svc.Payee),
-		imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee),
+		imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee, e.svc.Transfer),
 	)
 	result, err := importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 	if err != nil {

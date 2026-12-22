@@ -1798,7 +1798,9 @@ leaves the first.** Recorded here so the question is not relitigated from scratc
   per transaction (`:260`), still commits per candidate rather than per run,
   still excludes investment accounts (Future-I). `LinkExisting` changes who
   performs the write, not what is matched.
-- **Import/export still cannot round-trip a transfer.** `ParseCSV` (`csv.go:163`)
+- *(Fixed with MED-16, but for the QIF category: `transfer.Service.CreateFromRow`
+  writes an imported transfer.)* **Import/export still cannot round-trip a
+  transfer.** `ParseCSV` (`csv.go:163`)
   and `ParseQIF` (`qif.go:206-211`) populate `ImportRecord.TransferAccount` and
   `ImportService.buildTransaction` (`:393-450`) never reads it. Export emits a
   bank↔bank transfer as two independent rows (double-counted on re-import), an
