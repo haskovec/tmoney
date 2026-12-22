@@ -107,19 +107,68 @@ func (a *App) forgetClosedSave() {
 	}
 }
 
+// dialogStep is the reply of a step before the save, such as the load of its
+// confirmation. The dialog stays open. When it closed before the reply came,
+// the step does nothing.
+type dialogStep interface{ keepsDialogOpen() }
+
 // applyDialogSave handles the reply of a save that a dialog waited for.
 func (a *App) applyDialogSave(msg dialogSaveMsg) (tea.Model, tea.Cmd) {
-	if e := a.savingDialog(); e != nil && !msg.save.superseded() {
+	e := a.savingDialog()
+	waits := e != nil && !msg.save.superseded()
+	if waits {
 		a.saving = dialogSave{}
-		if failure, ok := msg.reply.(errMsg); ok {
-			if s, ok := e.modal.(saveErrorSurface); ok {
-				s.showSaveError(failure.err)
-				return a, nil
-			}
+	}
+	if _, ok := msg.reply.(dialogStep); ok {
+		if !waits {
+			return a, nil
+		}
+		return a.update(msg.reply)
+	}
+	if waits {
+		if err := a.failedSave(msg.reply); err != nil && showModalSaveError(e.modal, err) {
+			return a, nil
 		}
 		e.close(a)
 	}
+	// Bubble Tea runs a batch, not Update: a save that did a part of its work
+	// gives what it did and what failed (see runImportExecute).
+	if batch, ok := msg.reply.(tea.BatchMsg); ok {
+		return a, tea.Batch(batch...)
+	}
 	return a.update(msg.reply)
+}
+
+// failedSave returns the error of reply when it says that a save failed, and
+// ends what the save held, as Update does for a reply that no dialog waits
+// for. It returns nil for each other reply.
+func (a *App) failedSave(reply tea.Msg) error {
+	switch m := reply.(type) {
+	case errMsg:
+		return m.err
+	case fileOpFailedMsg:
+		a.endFileOperation(m.path)
+		return m.err
+	case restoreFailedMsg:
+		if m.db == a.restoring {
+			a.endRestore()
+		}
+		return m.err
+	}
+	return nil
+}
+
+// showModalSaveError shows err in m, and reports whether m can show it.
+func showModalSaveError(m Modal, err error) bool {
+	switch s := m.(type) {
+	case saveErrorSurface:
+		s.showSaveError(err)
+	case *dialog.Dialog:
+		showSaveError(s, err)
+	default:
+		return false
+	}
+	return true
 }
 
 // showSaveError fits a form of one record. A surface whose form writes more
