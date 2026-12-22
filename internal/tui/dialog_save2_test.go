@@ -13,6 +13,7 @@ import (
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/tui/widget"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -87,20 +88,121 @@ func TestDialogSave_MergerConfirmationDoesNotOpenLate(t *testing.T) {
 	}
 }
 
+// dropPositions makes the load of the merger confirmation fail.
+func dropPositions(t *testing.T, a *App) {
+	t.Helper()
+	if _, err := a.db.Conn().Exec("DROP TABLE investment_positions"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDialogSave_MergerLoadThatFailsKeepsTheInput(t *testing.T) {
 	f := newOpeningFixture(t, ViewSecurities)
 	a := f.app
 	openMerger(t, f)
+	dropPositions(t, a)
 	focusSave(t, a)
-	msg := goodReply(t, pressKey(a, enterKey())).(dialogSaveMsg)
+	load := pressKey(a, enterKey())
 	input := inputState(t, a)
-	msg.reply = errMsg{err: errFictionalRefusal, fileOf: a.fileOfOpen()}
-	a.Update(msg)
+	a.Update(load())
 	if got := inputState(t, a); got != input {
 		t.Errorf("the failure changed the input:\n got %s\nwant %s", got, input)
 	}
-	if got := a.merger.dlg.ErrorMsg(); got != errFictionalRefusal.Error() {
-		t.Errorf("the dialog shows the error %q", got)
+	if got := a.merger.dlg.ErrorMsg(); !strings.Contains(got, "failed to load positions") || a.err != nil {
+		t.Errorf("the dialog shows the error %q and the error screen %v", got, a.err)
+	}
+}
+
+// The load of the confirmation only reads. When Esc closed the dialog, nobody
+// asks for it any more, so its failure is no news. The failure of the merger
+// itself, a write, always shows (TestDialogSave_EscThenTheFailure).
+func TestDialogSave_MergerLoadThatFailsAfterEscShowsNothing(t *testing.T) {
+	f := newOpeningFixture(t, ViewSecurities)
+	a := f.app
+	openMerger(t, f)
+	dropPositions(t, a)
+	focusSave(t, a)
+	load := pressKey(a, enterKey())
+	pressKey(a, escKey)
+	a.Update(load())
+	if a.err != nil || frontName(a) != "" {
+		t.Errorf("the error screen shows %v, and %q is in front", a.err, frontName(a))
+	}
+}
+
+// frontForm is the form of the dialog in front.
+func frontForm(t *testing.T, a *App) *dialog.Dialog {
+	t.Helper()
+	if e := a.frontmostModal(); e != nil {
+		switch m := e.modal.(type) {
+		case interface{ Dialog() *dialog.Dialog }:
+			return m.Dialog()
+		case *dialog.Dialog:
+			return m
+		}
+	}
+	t.Fatalf("the modal in front, %q, has no form", frontName(a))
+	return nil
+}
+
+// frontErrors is each error that the dialog in front shows.
+func frontErrors(t *testing.T, a *App) string {
+	t.Helper()
+	d := frontForm(t, a)
+	out := d.ErrorMsg()
+	for _, f := range d.Fields() {
+		out += f.Error
+	}
+	return out
+}
+
+// The error of a save that failed goes when the user presses Save again: a
+// value that does not pass the validation shows its own error alone, and a
+// save that runs shows none.
+func TestDialogSave_ARetryDropsTheOldError(t *testing.T) {
+	// The field that each form refuses when it is empty.
+	required := map[string]string{
+		"new security": "Name", "edit security": "Name", "new price": "Price", "edit price": "Price",
+		"price import": "CSV File", "start reconciliation": "Statement Date",
+		"import": "", "link transfers": "", // no input to validate
+	}
+	for _, d := range savedDialogs2() {
+		t.Run(d.name, func(t *testing.T) {
+			f := newOpeningFixture(t, d.view)
+			a := f.app
+			d.open(t, f)
+			refuseSave(t, f, d)
+			a.Update(failedReply(t, pressSave(t, a, d)))
+			old := frontErrors(t, a)
+			if old == "" {
+				t.Fatal("setup: the failure shows no error")
+			}
+			acceptSave(t, f, d)
+
+			label, listed := required[d.name]
+			if !listed {
+				label = "Date"
+			}
+			if label != "" {
+				field := fieldOf(t, frontForm(t, a), label)
+				good := field.Value
+				field.Value = ""
+				focusSave(t, a)
+				if cmd := pressKey(a, enterKey()); cmd != nil {
+					t.Fatalf("an empty %s started a save", label)
+				}
+				if got := frontErrors(t, a); got == "" || strings.Contains(got, old) {
+					t.Errorf("an empty %s shows %q; the old error was %q", label, got, old)
+				}
+				field.Value = good
+			}
+
+			save := pressSave(t, a, d)
+			if got := frontErrors(t, a); got != "" {
+				t.Errorf("the dialog shows %q while the second save runs", got)
+			}
+			a.Update(goodReply(t, save))
+		})
 	}
 }
 
@@ -515,6 +617,11 @@ func TestDialogSave_TheRestoreListStaysOpen(t *testing.T) {
 	}
 	if a.restoring != nil {
 		t.Error("the input still waits after the restore failed")
+	}
+	pressKey(a, enterKey())
+	pressKey(a, escKey)
+	if got := frontErrors(t, a); got != "" {
+		t.Errorf("after a No the list shows %q, the error of the restore before", got)
 	}
 
 	if err := os.Rename(moved, picked); err != nil {

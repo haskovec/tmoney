@@ -215,6 +215,7 @@ func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.
 // submitPriceDialog processes the price dialog submission.
 func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 	fields := a.price.dlg.Fields()
+	a.price.dlg.ClearErrors()
 
 	dateStr := strings.TrimSpace(fields[0].Value)
 	priceStr := strings.TrimSpace(fields[1].Value)

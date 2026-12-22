@@ -377,6 +377,7 @@ func (a *App) submitImportSourcePicker() (tea.Model, tea.Cmd) {
 	if state == nil || d == nil {
 		return a, nil
 	}
+	d.ClearErrors()
 	fields := d.Fields()
 	if len(fields) < 3 {
 		return a, nil

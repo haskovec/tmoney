@@ -606,6 +606,7 @@ func (a *App) securityDialogAction(action dialog.DialogAction) (tea.Model, tea.C
 // submitSecurityDialog processes the security dialog submission.
 func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 	fields := a.security.dlg.Fields()
+	a.security.dlg.ClearErrors()
 
 	ticker := strings.TrimSpace(fields[0].Value)
 	name := strings.TrimSpace(fields[1].Value)

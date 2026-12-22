@@ -146,6 +146,7 @@ func (a *App) reconDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd)
 
 // submitStartReconciliation processes the start reconciliation dialog submission.
 func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
+	a.reconDialog.ClearErrors()
 	dateStr := a.reconDialog.Fields()[0].Value
 	balStr := a.reconDialog.Fields()[1].Value
 

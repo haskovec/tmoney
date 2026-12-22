@@ -55,6 +55,7 @@ func (a *App) priceImportDialogAction(action dialog.DialogAction) (tea.Model, te
 // submitImportPriceDialog processes the import dialog submission.
 func (a *App) submitImportPriceDialog() (tea.Model, tea.Cmd) {
 	fields := a.priceImportDialog.Fields()
+	a.priceImportDialog.ClearErrors()
 
 	filePath := strings.TrimSpace(fields[0].Value)
 	if filePath == "" {
