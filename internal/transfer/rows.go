@@ -24,6 +24,64 @@ type legPlan struct {
 	// rowID is the ID of the row to write; zero mints a new one. Recreate sets
 	// it, so that a re-created leg is the row that was deleted.
 	rowID types.ID
+	// kept is the columns that only Recreate writes, from the deleted row.
+	kept keptColumns
+}
+
+// planRestoredLegs plans the two legs of before as each of them was. The legs
+// of a transfer that Create made are the same but for their amounts' signs,
+// but those of a linked pair (LinkExisting) keep their own dates and memos, so
+// a plan from one Spec wrote the From leg's date and memo over the To leg's.
+func planRestoredLegs(from, to *account.Account, spec Spec, before *Transfer) ([2]legPlan, error) {
+	plans := planLegs(from, to, spec, before.TransferID)
+	for i, leg := range before.Legs() {
+		p := &plans[i]
+		p.rowID, p.kept = leg.RowID, leg.kept
+		p.date, p.memo, p.categoryID = leg.Date, leg.Memo, leg.CategoryID
+		if leg.Status != "" {
+			p.status = leg.Status
+		}
+		if err := checkLegStatus(p.status); err != nil {
+			return plans, err
+		}
+	}
+	return plans, nil
+}
+
+// restoreSpec is the Spec that guardSpec checks before a write of before.
+func restoreSpec(before *Transfer) Spec {
+	return Spec{
+		FromAccountID: before.From.AccountID,
+		ToAccountID:   before.To.AccountID,
+		Date:          before.Date,
+		Amount:        before.Amount,
+		Memo:          before.Memo,
+		CategoryID:    before.CategoryID,
+		Status:        before.Status,
+	}.withDefaults()
+}
+
+// keepColumns reads into leg the columns that Recreate writes back.
+func (s *Service) keepColumns(leg *Leg) error {
+	if leg.Ledger == LedgerInvestment {
+		row, err := s.invRepo.GetByID(leg.RowID)
+		if err != nil {
+			return fmt.Errorf("failed to load investment transfer leg %s: %w", leg.RowID.String(), err)
+		}
+		leg.kept = keptColumns{createdAt: row.CreatedAt}
+		return nil
+	}
+	row, err := s.txnRepo.GetByID(leg.RowID)
+	if err != nil {
+		return fmt.Errorf("failed to load regular transfer leg %s: %w", leg.RowID.String(), err)
+	}
+	leg.kept = keptColumns{
+		createdAt:       row.CreatedAt,
+		payeeID:         row.PayeeID,
+		checkNumber:     row.CheckNumber,
+		bankReferenceID: row.BankReferenceID,
+	}
+	return nil
 }
 
 // planLegs is where the four-way graph used to be.
@@ -87,6 +145,9 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 		if !p.rowID.IsNil() {
 			row.ID = p.rowID
 		}
+		if !p.kept.createdAt.IsZero() {
+			row.CreatedAt = p.kept.createdAt
+		}
 		row.SetTransfer(transferID, p.other)
 		row.Status = status
 		if p.memo != "" {
@@ -105,6 +166,12 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 		if !p.rowID.IsNil() {
 			row.ID = p.rowID
 		}
+		if !p.kept.createdAt.IsZero() {
+			row.CreatedAt = p.kept.createdAt
+		}
+		row.PayeeID = p.kept.payeeID
+		row.CheckNumber = p.kept.checkNumber
+		row.BankReferenceID = p.kept.bankReferenceID
 		row.SetTransfer(transferID, p.other)
 		row.Status = p.status
 		if p.memo != "" {

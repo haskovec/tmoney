@@ -48,7 +48,8 @@ func (s *Service) resolveAccounts(fromID, toID types.ID) (from, to *account.Acco
 // comments explicitly delegate it to the caller. Inputs the investment paths
 // accept today are rejected here. That is the point.
 //
-// Step 5 is left out for guardRecreate, and only there: see guardMode.
+// Steps 5 and 6 and the system-category half of step 7 are left out for
+// guardRestore, and only there: see guardMode.
 func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Account, err error) {
 	if !spec.Amount.IsPositive() {
 		return nil, nil, &InvalidAmountError{Amount: spec.Amount}
@@ -68,7 +69,7 @@ func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Accoun
 
 	// A transfer writes one amount on both legs. Between two currencies that
 	// moved 100 USD out and 100 JPY in, at a rate of 1 that nobody gave.
-	if mode != guardRecreate {
+	if mode != guardRestore {
 		if err := account.CheckTransferCurrency(from, to); err != nil {
 			return nil, nil, err
 		}
@@ -78,14 +79,20 @@ func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Accoun
 	// old paths guarded only the regular leg explicitly and relied on the
 	// investment service's validateTransaction for the other, so a date guard
 	// existed for every shape but through two different mechanisms.
-	for _, acct := range []*account.Account{from, to} {
-		if err := acct.ValidateTransactionDate(spec.Date); err != nil {
-			return nil, nil, err
+	if mode != guardRestore {
+		for _, acct := range []*account.Account{from, to} {
+			if err := acct.ValidateTransactionDate(spec.Date); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 
 	kind := ClassifyKind(from.Type, to.Type)
-	if err := s.guardCategory(kind, spec.CategoryID); err != nil {
+	err = s.guardCategory(kind, spec.CategoryID)
+	if _, system := errors.AsType[*transaction.SystemCategoryTransferError](err); system && mode == guardRestore {
+		err = nil
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -108,13 +115,15 @@ const (
 	// guardWrite checks a transfer that a verb writes now: a new transfer, or
 	// an edit of one.
 	guardWrite guardMode = iota
-	// guardRecreate checks a transfer that Delete removed and Recreate (the
-	// undo of Delete) writes back as it was. It leaves out the currency step:
-	// a transfer saved between two currencies before that step existed can
-	// still be deleted, and the undo of that delete must write it back, or the
-	// undo stays on top of the stack and stops every undo under it. Every
-	// other step still applies.
-	guardRecreate
+	// guardRestore checks a transfer that an undo writes back as it was:
+	// Recreate (the undo of Delete) and Revert (the undo of Update). It leaves
+	// out the checks that a transfer in the file can fail: the currency and the
+	// system-category checks (a transfer saved before they existed), and the
+	// opening-date check (LinkExisting links rows that are dated before their
+	// account opened). Such a transfer can be deleted or edited, and the undo
+	// must write it back, or it stays on top of the stack and stops every undo
+	// under it. Every other step still applies.
+	guardRestore
 )
 
 // guardCategory enforces both halves of the category rule: the category must

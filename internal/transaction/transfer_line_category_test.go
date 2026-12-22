@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -400,5 +401,58 @@ func TestReplaceSplits_CategoryOnlyChange_InvestmentReconciledCounterpart_Allowe
 	after := f.adapter.findRowByTransferID(f.transferID)
 	if after == nil || !after.reconciled || !after.amount.Equal(types.MustNewMoney("200.00")) {
 		t.Errorf("investment counterpart should be untouched: %+v", after)
+	}
+}
+
+// TestReplaceSplits_CounterpartKeepsItsOwnCategory gives the counterpart of a
+// transfer line labeled Bills a category of its own, or none, and then changes
+// the line. A change of the line's amount wrote the line's category over the
+// counterpart's (MED-15); it must leave it. The line's category is the one
+// that counts, so a change of it still goes to the counterpart.
+func TestReplaceSplits_CounterpartKeepsItsOwnCategory(t *testing.T) {
+	t.Parallel()
+	for _, own := range []string{"Bills", "Rent", "none"} {
+		for _, newAmount := range []string{"-40.00", "-45.00"} {
+			for _, newCategory := range []string{"Bills", "Rent", "none"} {
+				t.Run(fmt.Sprintf("counterpart %s, amount %s, line %s", own, newAmount, newCategory), func(t *testing.T) {
+					t.Parallel()
+					f := setupCatBankXfer(t)
+					categories := map[string]types.NullableID{
+						"Bills": {ID: f.billsID, Valid: true}, "Rent": {ID: f.rentID, Valid: true}, "none": {},
+					}
+					cp, err := f.svc.GetByID(f.counterpartID)
+					if err != nil {
+						t.Fatalf("read counterpart: %v", err)
+					}
+					cp.CategoryID = categories[own]
+					if err := f.svc.Update(cp); err != nil {
+						t.Fatalf("give the counterpart its category: %v", err)
+					}
+					want := categories[own]
+					if newCategory != "Bills" {
+						want = categories[newCategory]
+					}
+
+					amount := types.MustNewMoney(newAmount)
+					if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+						NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00").Sub(amount)),
+						makeCategorizedTransferLineSplit(f.parentID, f.savingsID, categories[newCategory].ID, amount),
+					}); err != nil {
+						t.Fatalf("ReplaceSplits: %v", err)
+					}
+
+					got, err := f.svc.GetByID(f.counterpartID)
+					if err != nil {
+						t.Fatalf("read counterpart after the edit: %v", err)
+					}
+					if got.CategoryID != want {
+						t.Errorf("counterpart category = %v, want %v", got.CategoryID, want)
+					}
+					if !got.Amount.Equal(amount.Neg()) {
+						t.Errorf("counterpart amount = %s, want %s", got.Amount, amount.Neg())
+					}
+				})
+			}
+		}
 	}
 }

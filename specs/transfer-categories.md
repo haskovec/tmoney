@@ -347,7 +347,7 @@ can't store one; the split line keeps it alone). Cascade table, extending
 | Edit split-line amount | Category untouched on both sides |
 | Move target account (`moveTransferLine`, `:691-707`) | Category carries onto the re-minted counterpart |
 | Delete line / parent delete / parent void | Existing cascades; category needs nothing |
-| Paired-side edits from its own register | Category not editable from the paired side (v1); the split line is canonical |
+| Paired-side edits from its own register | The split line is canonical: a change of its category replaces the counterpart's. A counterpart that got another category keeps it when only the line's amount changes, and an undo of an edit of the split gives it back |
 
 ### Split dialog: carry-through, not an editor
 
