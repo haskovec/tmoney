@@ -25,7 +25,6 @@ type fileDialogMode int
 
 const (
 	fileDialogModeNew fileDialogMode = iota
-	fileDialogModeOpen
 	fileDialogModeOpenRecent
 	fileDialogModeBrowse
 )
@@ -51,22 +50,6 @@ func buildNewFileDialog() *dialog.Dialog {
 
 	d.SetButtons([]dialog.DialogButton{
 		{Label: "Create", Primary: true},
-		{Label: "Cancel"},
-	})
-	d.SetVisible(true)
-	return d
-}
-
-// buildOpenFileDialog creates a dialog for opening an existing database file.
-func buildOpenFileDialog() *dialog.Dialog {
-	d := dialog.NewDialog("Open File")
-
-	defaultPath := filepath.Join(db.DefaultDirectory(), "")
-	f := d.AddTextField("Path", defaultPath, "Path to .tdb file", 0)
-	f.Required = true
-
-	d.SetButtons([]dialog.DialogButton{
-		{Label: "Open", Primary: true},
 		{Label: "Cancel"},
 	})
 	d.SetVisible(true)
@@ -176,20 +159,7 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 			fields[fileFieldPath].Error = "File path is required"
 			return a, nil
 		}
-		a.closeFileDialog()
-		return a, a.submitNewFile(path)
-
-	case fileDialogModeOpen:
-		if len(fields) < 1 {
-			return a, nil
-		}
-		path := strings.TrimSpace(fields[fileFieldPath].Value)
-		if path == "" {
-			fields[fileFieldPath].Error = "File path is required"
-			return a, nil
-		}
-		a.closeFileDialog()
-		return a, a.submitOpenFile(path)
+		return a, a.saveOpenDialog(a.submitNewFile(path))
 
 	case fileDialogModeOpenRecent:
 		if len(fields) < 1 {
@@ -199,8 +169,7 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 		if selected == "" || selected == "(no recent files)" {
 			return a, nil
 		}
-		a.closeFileDialog()
-		return a, a.submitOpenFile(selected)
+		return a, a.saveOpenDialog(a.submitOpenFile(selected))
 
 	case fileDialogModeBrowse:
 		if len(fields) < 1 {
@@ -224,8 +193,7 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 		}
 		// It's a .tdb file — open it
 		fullPath := filepath.Join(a.file.browseDir, selected)
-		a.closeFileDialog()
-		return a, a.submitOpenFile(fullPath)
+		return a, a.saveOpenDialog(a.submitOpenFile(fullPath))
 	}
 
 	return a, nil

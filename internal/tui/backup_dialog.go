@@ -185,8 +185,7 @@ func (a *App) submitBackupDialog() (tea.Model, tea.Cmd) {
 		selectedBackup.Timestamp.Format("2006-01-02 15:04:05"))
 	backupPath := selectedBackup.Path
 	database := a.backupDialog.db
-	a.backupDialog = nil
-	a.showConfirmDialog("Confirm Restore", msg, func() tea.Msg {
+	a.confirmSave("Confirm Restore", msg, func() tea.Msg {
 		return restoreFile(database, backupPath, backup.Restore)
 	})
 	a.confirm.restores = database

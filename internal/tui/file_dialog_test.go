@@ -80,52 +80,6 @@ func TestBuildNewFileDialog(t *testing.T) {
 }
 
 // =============================================================================
-// Pure Function Tests - buildOpenFileDialog
-// =============================================================================
-
-func TestBuildOpenFileDialog(t *testing.T) {
-	t.Run("creates dialog with correct title", func(t *testing.T) {
-		d := buildOpenFileDialog()
-		if d.Title() != "Open File" {
-			t.Errorf("title = %q, want 'Open File'", d.Title())
-		}
-	})
-
-	t.Run("is visible after creation", func(t *testing.T) {
-		d := buildOpenFileDialog()
-		if !d.IsVisible() {
-			t.Error("dialog should be visible")
-		}
-	})
-
-	t.Run("has one field", func(t *testing.T) {
-		d := buildOpenFileDialog()
-		fields := d.Fields()
-		if len(fields) != 1 {
-			t.Fatalf("expected 1 field, got %d", len(fields))
-		}
-	})
-
-	t.Run("path field is required", func(t *testing.T) {
-		d := buildOpenFileDialog()
-		fields := d.Fields()
-		if !fields[fileFieldPath].Required {
-			t.Error("Path field should be required")
-		}
-	})
-
-	t.Run("path field defaults to default directory", func(t *testing.T) {
-		d := buildOpenFileDialog()
-		fields := d.Fields()
-
-		expected := filepath.Join(db.DefaultDirectory(), "")
-		if fields[fileFieldPath].Value != expected {
-			t.Errorf("path default = %q, want %q", fields[fileFieldPath].Value, expected)
-		}
-	})
-}
-
-// =============================================================================
 // Pure Function Tests - buildOpenRecentDialog
 // =============================================================================
 
@@ -353,61 +307,8 @@ func TestApp_SubmitFileDialog_NewFile_ValidPath(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid new file path should return a non-nil cmd")
 	}
-	if app.file.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
-	}
-}
-
-func TestApp_SubmitFileDialog_OpenFile_EmptyPath(t *testing.T) {
-	app := &App{
-		currentView: ViewDashboard,
-		keys:        defaultKeyMap(),
-		menubar:     widget.NewMenuBar(),
-		statusbar:   widget.NewStatusBar(),
-		sidebar:     sidebar.New(),
-		file: fileSurface{modalSurface: modalSurface{dlg: func() *dialog.Dialog {
-			d := buildOpenFileDialog()
-			d.Fields()[fileFieldPath].Value = ""
-			return d
-		}()},
-
-			mode: fileDialogModeOpen},
-	}
-
-	_, cmd := app.submitFileDialog()
-	if cmd != nil {
-		t.Error("empty path should not return a cmd")
-	}
-	if app.file.dlg == nil {
-		t.Fatal("dialog should remain open")
-	}
-	if app.file.dlg.Fields()[fileFieldPath].Error == "" {
-		t.Error("path field should have error")
-	}
-}
-
-func TestApp_SubmitFileDialog_OpenFile_ValidPath(t *testing.T) {
-	app := &App{
-		currentView: ViewDashboard,
-		keys:        defaultKeyMap(),
-		menubar:     widget.NewMenuBar(),
-		statusbar:   widget.NewStatusBar(),
-		sidebar:     sidebar.New(),
-		file: fileSurface{modalSurface: modalSurface{dlg: func() *dialog.Dialog {
-			d := buildOpenFileDialog()
-			d.Fields()[fileFieldPath].Value = "/tmp/existing.tdb"
-			return d
-		}()},
-
-			mode: fileDialogModeOpen},
-	}
-
-	_, cmd := app.submitFileDialog()
-	if cmd == nil {
-		t.Error("valid open file path should return a non-nil cmd")
-	}
-	if app.file.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if app.saving.dialog != "file" {
+		t.Error("the dialog does not wait for its save")
 	}
 }
 
@@ -452,8 +353,8 @@ func TestApp_SubmitFileDialog_OpenRecent_ValidSelection(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid recent file selection should return a non-nil cmd")
 	}
-	if app.file.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if app.saving.dialog != "file" {
+		t.Error("the dialog does not wait for its save")
 	}
 }
 
@@ -552,17 +453,6 @@ func TestBuildNewFileDialog_ButtonLabel(t *testing.T) {
 	}
 	if buttons[0].Label != "Create" {
 		t.Errorf("primary button label = %q, want 'Create'", buttons[0].Label)
-	}
-}
-
-func TestBuildOpenFileDialog_ButtonLabel(t *testing.T) {
-	d := buildOpenFileDialog()
-	buttons := d.Buttons()
-	if len(buttons) < 2 {
-		t.Fatalf("expected at least 2 buttons, got %d", len(buttons))
-	}
-	if buttons[0].Label != "Open" {
-		t.Errorf("primary button label = %q, want 'Open'", buttons[0].Label)
 	}
 }
 
