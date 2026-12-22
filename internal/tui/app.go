@@ -230,8 +230,9 @@ type App struct {
 	// Investment register view state, and its type selector (a modal)
 	investmentRegister     investmentRegisterViewState
 	investmentTypeSelector *dialog.Dialog
-	// Set when editing an existing transaction: by the type selector, read by
-	// every investment dialog, cleared by their save paths.
+	// The transaction that the investment dialogs edit, NilID for a new one.
+	// The type selector sets it each time it opens, and every investment
+	// dialog reads it.
 	investmentEditTxnID types.ID
 	// One-shot: the security to pre-select in the next NEW security-bearing
 	// investment dialog, seeded from the locked filter when `n` is pressed and

@@ -221,12 +221,15 @@ func (a *App) takeInvestmentDialogSeed() (investmentDialogSeed, bool) {
 }
 
 // afterInvestmentSave applies what every investment dialog's save shares: the
-// session sticky date, the end of any edit, the row to select once the reload
-// lands, and the status-bar note. It returns the register reload, or nil when
-// no investment register is open.
+// session sticky date, the row to select once the reload lands, and the
+// status-bar note. It returns the register reload, or nil when no investment
+// register is open.
+//
+// It leaves investmentEditTxnID as it is. Esc can close the dialog while its
+// save runs, and the edit of another row can be open when the reply comes: a
+// reset here made that edit write a new row.
 func (a *App) afterInvestmentSave(savedDate types.Date, savedID types.ID, note string) tea.Cmd {
 	a.rememberSavedDate(savedDate)
-	a.investmentEditTxnID = types.NilID
 	a.investmentRegister.pendingSelectID = savedID
 	a.statusbar.AddNotification(note, widget.NotificationInfo)
 	return a.reloadInvestmentRegisterCmd()

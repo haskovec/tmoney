@@ -391,8 +391,8 @@ func TestSubmitSellDialog_ValidWithPricePerShare(t *testing.T) {
 	model, cmd := app.submitSellDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.sell.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "sell" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -434,8 +434,8 @@ func TestSubmitSellDialog_ValidWithTotal(t *testing.T) {
 	model, cmd := app.submitSellDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.sell.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "sell" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -600,8 +600,8 @@ func TestSubmitSellDialog_WithCommissionAndMemo(t *testing.T) {
 	model, cmd := app.submitSellDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.sell.dlg != nil {
-		t.Error("dialog should close on valid submit with commission and memo")
+	if updatedApp.saving.dialog != "sell" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -641,8 +641,8 @@ func TestSubmitSellDialog_DollarSignInCommission(t *testing.T) {
 	model, cmd := app.submitSellDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.sell.dlg != nil {
-		t.Error("dialog should close (dollar signs stripped)")
+	if updatedApp.saving.dialog != "sell" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -709,8 +709,8 @@ func TestSubmitSellDialog_WithLotAllocations(t *testing.T) {
 	model, cmd := app.submitSellDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.sell.dlg != nil {
-		t.Error("dialog should be closed after valid submit with lot allocations")
+	if updatedApp.saving.dialog != "sell" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -1053,8 +1053,8 @@ func TestSubmitSellDialog_NewSell_LotTracked_NoRepo_DoesNotPanic(t *testing.T) {
 	model, cmd := app.submitSellDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.sell.dlg != nil {
-		t.Error("dialog should close on a valid new lot-tracked sell")
+	if updatedApp.saving.dialog != "sell" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")

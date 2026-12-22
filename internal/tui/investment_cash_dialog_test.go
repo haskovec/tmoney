@@ -251,8 +251,8 @@ func TestSubmitCashOperationDialog_ValidDeposit(t *testing.T) {
 	model, cmd := app.submitCashOperationDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.cashOperation.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "cashOperation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -282,8 +282,8 @@ func TestSubmitCashOperationDialog_ValidWithMemo(t *testing.T) {
 	model, cmd := app.submitCashOperationDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.cashOperation.dlg != nil {
-		t.Error("dialog should close on valid submit with memo")
+	if updatedApp.saving.dialog != "cashOperation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -312,8 +312,8 @@ func TestSubmitCashOperationDialog_DollarSignInAmount(t *testing.T) {
 	model, cmd := app.submitCashOperationDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.cashOperation.dlg != nil {
-		t.Error("dialog should close (dollar sign stripped)")
+	if updatedApp.saving.dialog != "cashOperation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -343,8 +343,8 @@ func TestSubmitCashOperationDialog_ValidInterest(t *testing.T) {
 	model, cmd := app.submitCashOperationDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.cashOperation.dlg != nil {
-		t.Error("dialog should close after valid interest submit")
+	if updatedApp.saving.dialog != "cashOperation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -479,8 +479,8 @@ func TestCashOperationType_AllTypes(t *testing.T) {
 		model, cmd := app.submitCashOperationDialog()
 		updatedApp := model.(*App)
 
-		if updatedApp.cashOperation.dlg != nil {
-			t.Errorf("dialog should be closed for type %s", txnType)
+		if updatedApp.saving.dialog != "cashOperation" {
+			t.Errorf("the dialog does not wait for its save, for type %s", txnType)
 		}
 		if cmd == nil {
 			t.Errorf("should return command for type %s", txnType)

@@ -303,12 +303,9 @@ func (a *App) submitDividendDialog() (tea.Model, tea.Cmd) {
 
 	editTxnID := a.investmentEditTxnID
 
-	// Close dialog before async save
-	a.closeDividendDialog()
-
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -325,7 +322,7 @@ func (a *App) submitDividendDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return dividendDialogSavedMsg{savedDate: date, savedID: saved.ID, note: "Dividend transaction saved", fileOf: file}
-	})
+	}))
 }
 
 // submitReinvestDividendDialog parses dialog fields, validates, and saves a reinvest dividend transaction.
@@ -409,12 +406,9 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 
 	editTxnID := a.investmentEditTxnID
 
-	// Close dialog before async save
-	a.closeDividendDialog()
-
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -448,5 +442,5 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return dividendDialogSavedMsg{savedDate: date, savedID: saved.ID, note: "Reinvest dividend transaction saved", fileOf: file}
-	})
+	}))
 }

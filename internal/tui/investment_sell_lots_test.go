@@ -63,7 +63,7 @@ func TestSubmitSellDialog_NewSell_UsesLotsOpenOnTheDate(t *testing.T) {
 	if cmd == nil {
 		t.Fatalf("the sell was not submitted: %q", fields[2].Error)
 	}
-	if msg, ok := cmd().(sellDialogSavedMsg); !ok {
+	if msg, ok := savedReply(cmd()).(sellDialogSavedMsg); !ok {
 		t.Fatalf("message = %#v, want a sellDialogSavedMsg", msg)
 	}
 	lots, err = svc.InvestmentValuation.ListOpenLots(acct.ID, sec.ID)

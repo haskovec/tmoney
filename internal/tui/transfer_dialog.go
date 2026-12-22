@@ -1004,11 +1004,10 @@ func (a *App) applyCreatedCategoryToTransfer(newCat *category.Category, cats []*
 }
 
 // afterTransferSave applies the state a saved transfer leaves behind: the
-// session sticky date, the end of any investment edit, the leg to select once
-// the reload lands, and the status-bar note.
+// session sticky date, the leg to select once the reload lands, and the
+// status-bar note. It ends no investment edit (see afterInvestmentSave).
 func (a *App) afterTransferSave(msg transferDialogSavedMsg) tea.Cmd {
 	a.rememberSavedDate(msg.savedDate)
-	a.investmentEditTxnID = types.NilID
 	// Select the saved leg in whichever register the user is viewing so the
 	// new transfer scrolls into view, mirroring plain transactions and splits.
 	if !msg.savedID.IsNil() {

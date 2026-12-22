@@ -355,8 +355,8 @@ func TestSubmitDividendDialog_Valid(t *testing.T) {
 	model, cmd := app.submitDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -393,8 +393,8 @@ func TestSubmitDividendDialog_ValidWithMemo(t *testing.T) {
 	model, cmd := app.submitDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should close on valid submit with memo")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -509,8 +509,8 @@ func TestSubmitReinvestDividendDialog_ValidWithPrice(t *testing.T) {
 	model, cmd := app.submitReinvestDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -550,8 +550,8 @@ func TestSubmitReinvestDividendDialog_ValidWithTotal(t *testing.T) {
 	model, cmd := app.submitReinvestDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -777,8 +777,8 @@ func TestHandleDividendDialogKey_RoutesToDividendSubmit(t *testing.T) {
 	model, cmd := app.submitDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command for async save")
@@ -817,8 +817,8 @@ func TestHandleDividendDialogKey_RoutesToReinvestSubmit(t *testing.T) {
 	model, cmd := app.submitReinvestDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should be closed after valid reinvest submit")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command for async save")
@@ -854,8 +854,8 @@ func TestSubmitDividendDialog_DollarSignInAmount(t *testing.T) {
 	model, cmd := app.submitDividendDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should close (dollar sign stripped)")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -967,8 +967,8 @@ func TestDividendDialogMouse_SaveValidReinvest(t *testing.T) {
 	model, cmd := app.handleDialogMouse(click)
 	updatedApp := model.(*App)
 
-	if updatedApp.dividend.dlg != nil {
-		t.Error("dialog should close after a valid mouse Save")
+	if updatedApp.saving.dialog != "dividend" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")

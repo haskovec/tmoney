@@ -52,7 +52,7 @@ func TestEditBuy_ToDeposit_TakesTheSharesBack(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("the dialog did not save")
 	}
-	saved, ok := cmd().(cashOperationDialogSavedMsg)
+	saved, ok := savedReply(cmd()).(cashOperationDialogSavedMsg)
 	if !ok {
 		t.Fatalf("save gave %+v, want a cashOperationDialogSavedMsg", saved)
 	}

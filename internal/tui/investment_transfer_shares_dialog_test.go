@@ -401,8 +401,8 @@ func TestSubmitTransferSharesDialog_ValidTransfer(t *testing.T) {
 	model, cmd := app.submitTransferSharesDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.transferShares.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "transferShares" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -441,8 +441,8 @@ func TestSubmitTransferSharesDialog_ValidWithMemo(t *testing.T) {
 	model, cmd := app.submitTransferSharesDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.transferShares.dlg != nil {
-		t.Error("dialog should close on valid submit with memo")
+	if updatedApp.saving.dialog != "transferShares" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -502,8 +502,8 @@ func TestSubmitTransferSharesDialog_WithLotAllocations(t *testing.T) {
 	model, cmd := app.submitTransferSharesDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.transferShares.dlg != nil {
-		t.Error("dialog should be closed after valid lot allocation submit")
+	if updatedApp.saving.dialog != "transferShares" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")

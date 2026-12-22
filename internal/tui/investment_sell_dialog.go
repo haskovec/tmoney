@@ -337,12 +337,9 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 
 	editTxnID := a.investmentEditTxnID
 
-	// Close dialog before async save
-	a.closeSellDialog()
-
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -380,5 +377,5 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return sellDialogSavedMsg{savedDate: date, savedID: saved.ID, fileOf: file}
-	})
+	}))
 }
