@@ -106,6 +106,64 @@ func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, er
 	return changed, nil
 }
 
+// FillImportLeg gives the leg id of a transfer the fields that its own row in
+// an import file has and that the leg does not: an import of the other
+// account's rows made the leg, so it has only what the other side knew. file
+// holds the fields of the row: its payee, memo, check number, bank reference ID
+// and status. It returns true when it changed the leg.
+//
+// It writes over nothing that is there, so an import can give the same row
+// again. An uncleared leg gets the row's cleared or reconciled status, as a
+// plain row of an import keeps its status. A void and a reconciled leg stay as
+// they are, and so does the other leg: the category, the amount and the link
+// belong to the pair.
+func (s *Service) FillImportLeg(id types.ID, file *Transaction) (bool, error) {
+	changed := false
+	err := s.runInTx(func(b *Service) error {
+		leg, err := b.txnRepo.GetByID(id)
+		if err != nil {
+			return err
+		}
+		if leg.IsVoid() || leg.IsReconciled() {
+			return nil
+		}
+		if !leg.HasPayee() && file.HasPayee() {
+			leg.SetPayee(file.PayeeID.ID)
+			changed = true
+		}
+		if !leg.Memo.Valid && file.Memo.Valid {
+			leg.SetMemo(file.Memo.String)
+			changed = true
+		}
+		if !leg.CheckNumber.Valid && file.CheckNumber.Valid {
+			leg.SetCheckNumber(file.CheckNumber.String)
+			changed = true
+		}
+		if !leg.HasBankReferenceID() && file.HasBankReferenceID() {
+			leg.SetBankReferenceID(file.BankReferenceID.String)
+			changed = true
+		}
+		if leg.Status == StatusUncleared && (file.Status == StatusCleared || file.Status == StatusReconciled) {
+			leg.SetStatus(file.Status)
+			changed = true
+		}
+		if !changed {
+			return nil
+		}
+		if err := validateRestored(leg); err != nil {
+			return err
+		}
+		if err := b.ensureAccountOpen(leg.AccountID); err != nil {
+			return err
+		}
+		return b.txnRepo.Update(leg)
+	})
+	if err != nil {
+		return false, err
+	}
+	return changed, nil
+}
+
 // MarkTransactionUncleared marks a transaction as uncleared.
 // Void and reconciled transactions cannot be marked uncleared directly.
 // A reconciled transaction is unlocked by reconciliation.Service, which writes

@@ -1,13 +1,17 @@
 package imexport
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/transfer"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -72,6 +76,28 @@ func (e *AmbiguousCategoryError) Error() string {
 	return fmt.Sprintf("%d categories have the path %q; rename one of them, then import the row again", e.Count, e.Category)
 }
 
+// NewServiceAccountResolver returns an AccountResolver backed by an
+// account.Service. The name must be the name of the account exactly, as an
+// export writes it.
+func NewServiceAccountResolver(svc *account.Service) AccountResolver {
+	return &serviceAccountResolver{svc: svc}
+}
+
+type serviceAccountResolver struct {
+	svc *account.Service
+}
+
+func (r *serviceAccountResolver) ResolveAccountByName(name string) (types.ID, error) {
+	acct, err := r.svc.GetByName(name)
+	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
+		return types.ID{}, nil
+	}
+	if err != nil {
+		return types.ID{}, err
+	}
+	return acct.ID, nil
+}
+
 // NewServicePayeeFinder returns a PayeeFinder backed by a payee.Service. It
 // finds a payee by its name, then by an alias pattern, and never creates one.
 func NewServicePayeeFinder(svc *payee.Service) PayeeFinder {
@@ -132,32 +158,83 @@ func (s *serviceTransactionStore) GetBankReferenceID(txn *transaction.Transactio
 }
 
 // NewServiceTransactionCreator returns a TransactionCreator backed by a
-// transaction.Service. It creates a new payee with payees, in one database
-// transaction with the row that names it.
-func NewServiceTransactionCreator(database *db.DB, transactions *transaction.Service, payees *payee.Service) TransactionCreator {
-	return &serviceTransactionCreator{db: database, transactions: transactions, payees: payees}
+// transaction.Service and, for the transfers, a transfer.Service. It creates a
+// new payee with payees, in one database transaction with the row that names
+// it.
+func NewServiceTransactionCreator(database *db.DB, transactions *transaction.Service, payees *payee.Service, transfers *transfer.Service) TransactionCreator {
+	return &serviceTransactionCreator{db: database, transactions: transactions, payees: payees, transfers: transfers}
 }
 
 type serviceTransactionCreator struct {
 	db           *db.DB
 	transactions *transaction.Service
 	payees       *payee.Service
+	transfers    *transfer.Service
 }
 
 func (c *serviceTransactionCreator) CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
-	if newPayee == "" {
-		return createRow(c.transactions, txn, splits)
-	}
 	return c.db.WithTx(func(tx db.Queryer) error {
-		// An earlier row of the import can have created the payee, so find it
-		// before it is created.
-		p, _, err := c.payees.InTx(tx).ResolveOrCreate(newPayee)
-		if err != nil {
+		if err := c.setNewPayee(tx, txn, newPayee); err != nil {
 			return err
 		}
-		txn.SetPayee(p.ID)
+		for _, split := range splits {
+			if !split.TransferAccountID.Valid {
+				continue
+			}
+			if err := c.transfers.InTx(tx).CheckImportLine(split.TransferAccountID.ID, split.Amount, txn.Date); err != nil {
+				return err
+			}
+		}
 		return createRow(c.transactions.InTx(tx), txn, splits)
 	})
+}
+
+func (c *serviceTransactionCreator) CreateTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error {
+	return c.db.WithTx(func(tx db.Queryer) error {
+		if err := c.setNewPayee(tx, txn, newPayee); err != nil {
+			return err
+		}
+		_, err := c.transfers.InTx(tx).CreateFromRow(txn, otherAccountID)
+		return err
+	})
+}
+
+func (c *serviceTransactionCreator) FillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (bool, error) {
+	changed := false
+	err := c.db.WithTx(func(tx db.Queryer) error {
+		transactions := c.transactions.InTx(tx)
+		if newPayee != "" {
+			// A leg that keeps its own payee, or that is locked, needs no new one.
+			leg, err := transactions.GetByID(id)
+			if err != nil {
+				return err
+			}
+			if !leg.HasPayee() && !leg.IsVoid() && !leg.IsReconciled() {
+				if err := c.setNewPayee(tx, txn, newPayee); err != nil {
+					return err
+				}
+			}
+		}
+		var err error
+		changed, err = transactions.FillImportLeg(id, txn)
+		return err
+	})
+	return changed && err == nil, err
+}
+
+// setNewPayee gives txn the payee of the name newPayee, which it finds or
+// creates; "" gives none. An earlier row of the import can have created the
+// payee, so it finds it before it creates it.
+func (c *serviceTransactionCreator) setNewPayee(tx db.Queryer, txn *transaction.Transaction, newPayee string) error {
+	if newPayee == "" {
+		return nil
+	}
+	p, _, err := c.payees.InTx(tx).ResolveOrCreate(newPayee)
+	if err != nil {
+		return err
+	}
+	txn.SetPayee(p.ID)
+	return nil
 }
 
 // createRow writes a plain row, or a row with its splits.

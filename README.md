@@ -304,8 +304,8 @@ tmoney -f personal.tdb account balance
   downloads). Available from File → Import Transactions… in the TUI or
   via `tmoney import` on the CLI. Quicken Mac users export via File →
   Export → Register Transactions to CSV File…
-- Multi-account CSVs (one file containing every account, as Quicken Mac
-  emits) are detected automatically: the importer asks you to pick
+- Multi-account CSV and QIF files (one file containing every account, as
+  Quicken emits) are detected automatically: the importer asks you to pick
   which source account to import this pass and which tmoney account it
   maps to. Re-run once per source account.
 - Optional duplicate detection: skip or update matched rows
@@ -314,6 +314,8 @@ tmoney -f personal.tdb account balance
   leaves the file as it was. It lists the payees that are not on file; the
   import creates each one with the first row that names it, and a row that
   is refused leaves no new payee
+- A transfer in a CSV or QIF file is imported as one transfer, with a leg
+  in both accounts, when the other account is on file
 - Export to CSV or QIF via `tmoney export` on the CLI
 - **Link Transfers** (Transactions → Link Transfers… or
   `tmoney transfer link`): when each side of a transfer is imported as
@@ -1974,7 +1976,16 @@ tmoney -f personal.tdb import register.csv --account "BoA Checking" \
 
 The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee.
 
-`--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A row names its category by the full path, as an export writes it and as the CLI takes it (`Food:Groceries`, or `Food` for a top-level category; spaces around the `:` are ignored); a bare subcategory name is not a path. A row whose category is not on file is imported with no category; the preview and the result list each such category with the number of its rows under `Categories not on file`, and the TUI shows them in the confirm step and in the notification after the import. A path that two categories have (a top-level `Travel:Air` and the subcategory `Air` of `Travel`) refuses that row alone, a plain row as a split row, and the other rows go in: rename one of the categories. A duplicate that the import skips or matches does not read its category. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line is refused too, as the import does not write a transfer line: enter that row by hand. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary with the header IMPORT INCOMPLETE and then exits with an error. The command takes an auto-backup only when it created or updated a row.
+`--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A row names its category by the full path, as an export writes it and as the CLI takes it (`Food:Groceries`, or `Food` for a top-level category; spaces around the `:` are ignored); a bare subcategory name is not a path. A row whose category is not on file is imported with no category; the preview and the result list each such category with the number of its rows under `Categories not on file`, and the TUI shows them in the confirm step and in the notification after the import. A path that two categories have (a top-level `Travel:Air` and the subcategory `Air` of `Travel`) refuses that row alone, a plain row as a split row, and the other rows go in: rename one of the categories. A duplicate that the import skips or matches does not read its category. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line to an account that is not on file is refused too. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary with the header IMPORT INCOMPLETE and then exits with an error. The command takes an auto-backup only when it created or updated a row.
+
+A row that names a transfer account (the `Transfer Account` column of a CSV, `L[Account]` in a QIF) is imported as a transfer, with a leg in both accounts, when an account of exactly that name is on file. This is also so for a transfer line of a split. To import a file of all accounts, run the import once for each account:
+
+- The import of the second account finds its side of each transfer on file (the same two accounts, amount and date), also with no duplicate option. It writes no second transfer. It gives that side its own payee, memo, check number and status where it has none, and the summary counts it as updated or unchanged. With `--skip-duplicates` or `--update-duplicates`, the row is a duplicate like any other.
+- The new leg in the other account is uncleared, as each side of a transfer clears on its own.
+- If the other account already has a plain row with the opposite amount, at most 5 days away, that nearest row becomes the other side. If two rows are as near, if the row is in an investment account, or if the transfer is a line of a split, the import refuses the row, because a new leg could count the money two times.
+- If a transfer with the same accounts and amount but another date (at most 5 days away) is on file, the row is refused, because it can be the same transfer.
+- Import the account that has the split first. If the other account goes first, its side of a transfer line goes in as a transfer of its own, and the split is refused: delete that transfer, then import again with `--skip-duplicates`.
+- A row whose transfer account is not on file goes in as a plain row, and the summary lists the account under `Transfer accounts not on file`. `tmoney transfer link` can join the two sides later.
 
 Supported formats: CSV, QIF (Quicken), and OFX/QFX (bank downloads). The same flow is also available in the TUI via File → Import Transactions… — when the file contains multiple source accounts, the TUI inserts a picker step between the options and confirm dialogs.
 
@@ -1995,6 +2006,8 @@ tmoney -f personal.tdb export out.txt --format qif
 ```
 
 A CSV export has a `Split` column: `S` marks each row that is a line of a split transaction, and a line that is a transfer has its account in the `Transfer Account` column (QIF writes it as `S[Account]`). An import of the file folds the marked rows into the row before them, so a split comes back as one transaction. A CSV file with no `Split` column is folded by the shape of its rows.
+
+A QIF export of all accounts has an `!Account` header with the name and the type of the account before the rows of each account, as Quicken writes it. An import of a QIF file with such headers asks for the source account, as for a CSV of many accounts. It does not read category, security and price lists, and it refuses each investment transaction. A line break in a memo becomes a space in a QIF file, because a QIF field is one line. An amount is written exactly, with more than two decimal places when it has them. The rows of an investment account are not exported.
 
 The export writes a new file beside the export file, and gives it the name only when all of the export is on disk. If the export fails (no transactions match the filters, or the disk is full), the command gives an error, and a file that was there before stays as it was. The export cannot write to the database file or to its WAL files.
 

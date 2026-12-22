@@ -22,6 +22,11 @@ const (
 	ImportActionSkip ImportAction = "skip"
 	// ImportActionReview requires user review (low-confidence match).
 	ImportActionReview ImportAction = "review"
+	// ImportActionOtherSide is a transfer that is on file: an import of the
+	// other account's rows, or the user, wrote both of its legs. Execute gives
+	// the leg in this account the fields that only this row has, and writes no
+	// second transfer.
+	ImportActionOtherSide ImportAction = "other-side"
 )
 
 // ImportRow represents a single row in the import review, combining the
@@ -40,16 +45,43 @@ type ImportRow struct {
 	// names a category that is not on file. Execute writes the row with no
 	// category; UnknownCategories lists such names for the summary.
 	UnknownCategory bool
+	// TransferAccountID is the account on the other side of a row that is a
+	// transfer. A split row has its accounts on its lines instead.
+	TransferAccountID types.NullableID
+	// UnknownTransferAccount is true when the record of a row that is not a
+	// split names a transfer account that is not on file. Execute writes the
+	// row as a plain row: its own account is right, and there is no other
+	// account to write to.
+	UnknownTransferAccount bool
 	// Failed is true when Execute could not write the row (Errors names it).
 	Failed bool
 	// categoryErr refuses the row in Execute: its category is the path of
 	// more than one category (AmbiguousCategoryError). A split line with
 	// such a category refuses its row the same way.
 	categoryErr error
+	// transferErr refuses the row in Execute: a transfer on file can be the
+	// same one as the row's, or as one of its split lines
+	// (SimilarTransferError).
+	transferErr error
 }
 
-// UnknownCategory is a category name that rows of an import give but that is
-// not on file. Rows counts those rows; each goes in with no category.
+// creates reports whether Execute writes the row as a new transaction.
+func (r *ImportRow) creates() bool {
+	return r.Action == ImportActionNew || r.Action == ImportActionReview
+}
+
+// newPayee gives the name of the payee that Execute creates with the row, or
+// "" for none.
+func (r *ImportRow) newPayee() string {
+	if r.NewPayee {
+		return r.Record.Payee
+	}
+	return ""
+}
+
+// UnknownCategory is a category name, or the name of a transfer account, that
+// rows of an import give but that is not on file. Rows counts those rows; each
+// goes in with no category, or as a plain row that is not a transfer.
 type UnknownCategory struct {
 	Name string
 	Rows int
@@ -115,11 +147,12 @@ func (r *ImportResult) NewCount() int {
 	return count
 }
 
-// MatchCount returns the number of matched rows.
+// MatchCount returns the number of matched rows, with the rows whose transfer
+// is on file (ImportActionOtherSide).
 func (r *ImportResult) MatchCount() int {
 	count := 0
 	for _, row := range r.Rows {
-		if row.Action == ImportActionMatch {
+		if row.Action == ImportActionMatch || row.Action == ImportActionOtherSide {
 			count++
 		}
 	}
@@ -139,7 +172,7 @@ func (r *ImportResult) SkipCount() int {
 
 // NewPayees returns the payees that Execute will create, in the order of
 // their first row: the names of the rows that it creates (new and review
-// rows) whose payee is not on file. Each name comes once, as the first row
+// rows), or whose transfer is on file, whose payee is not on file. Each name comes once, as the first row
 // that names it creates the payee and the next rows find it by its name.
 func (r *ImportResult) NewPayees() []string {
 	var names []string
@@ -148,7 +181,7 @@ func (r *ImportResult) NewPayees() []string {
 		if !row.NewPayee || seen[row.Record.Payee] {
 			continue
 		}
-		if row.Action != ImportActionNew && row.Action != ImportActionReview {
+		if !row.creates() && row.Action != ImportActionOtherSide {
 			continue
 		}
 		seen[row.Record.Payee] = true
@@ -163,16 +196,32 @@ func (r *ImportResult) NewPayees() []string {
 // and review rows), and after Execute only the rows that did not fail. A
 // split row is not counted: a line whose category is not on file refuses it.
 func (r *ImportResult) UnknownCategories() []UnknownCategory {
+	return r.unknownNames(func(row *ImportRow) (string, bool) {
+		return row.Record.Category, row.UnknownCategory
+	})
+}
+
+// UnknownTransferAccounts gives each transfer account that is not on file,
+// with the number of rows that name it, by the rules of UnknownCategories.
+// Those rows go in as plain rows, not as transfers.
+func (r *ImportResult) UnknownTransferAccounts() []UnknownCategory {
+	return r.unknownNames(func(row *ImportRow) (string, bool) {
+		return row.Record.TransferAccount, row.UnknownTransferAccount
+	})
+}
+
+// unknownNames counts the created rows by the name that nameOf gives, for the
+// rows where it reports true, in the order of the first row of each name.
+func (r *ImportResult) unknownNames(nameOf func(*ImportRow) (string, bool)) []UnknownCategory {
 	var list []UnknownCategory
 	index := make(map[string]int)
-	for _, row := range r.Rows {
-		if !row.UnknownCategory || row.Failed {
+	for ri := range r.Rows {
+		row := &r.Rows[ri]
+		name, unknown := nameOf(row)
+		if !unknown || row.Failed || !row.creates() {
 			continue
 		}
-		if row.Action != ImportActionNew && row.Action != ImportActionReview {
-			continue
-		}
-		name := strings.TrimSpace(row.Record.Category)
+		name = strings.TrimSpace(name)
 		i, ok := index[name]
 		if !ok {
 			i = len(list)
@@ -223,6 +272,13 @@ type CategoryResolver interface {
 	ResolveCategoryByName(name string) (types.ID, error)
 }
 
+// AccountResolver looks up an account by its name. It only reads. A name that
+// names no account gives the nil ID and no error; a failed read is an error, so
+// that a transfer does not go in as a plain row because a read failed.
+type AccountResolver interface {
+	ResolveAccountByName(name string) (types.ID, error)
+}
+
 // PayeeFinder finds the payee that an imported name names: by its name, then
 // by an alias pattern. It returns the payee ID and its default category ID (if
 // any). It only reads, so a preview writes nothing: Execute creates a payee
@@ -250,6 +306,15 @@ type TransactionCreator interface {
 	// which it finds or creates, in the database transaction of the row: a
 	// row that is refused leaves no new payee.
 	CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error
+	// CreateTransferRow writes txn as one leg of a transfer with
+	// otherAccountID, with the other leg, in one database transaction (see
+	// transfer.Service.CreateFromRow). newPayee is as in CreateTransaction.
+	CreateTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error
+	// FillTransferRow gives the leg id of a transfer on file the fields of txn
+	// that it does not have (see transaction.Service.FillImportLeg). It
+	// returns true when it changed the leg. newPayee is as in
+	// CreateTransaction.
+	FillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (changed bool, err error)
 	// MarkMatched marks the row on file that an imported row matched, as it
 	// is now in the database: an uncleared row becomes cleared, and a row
 	// with no bank reference ID gets bankReferenceID. It writes nothing else,
@@ -291,22 +356,45 @@ func (e *MissingSplitCategoryError) Error() string {
 	return fmt.Sprintf("the category %q of a split line is not on file; create it, then import the row again", e.Category)
 }
 
-// TransferSplitLineError refuses a split row with a transfer line (a line
-// with a TransferAccount). The import does not write a transfer line, so it
-// does not write the row: without the line, the other lines would not add up
-// to the row's amount, and with no line left the row would go in as a plain
-// row with no category.
+// TransferSplitLineError refuses a split row with a transfer line to an
+// account that is not on file. Without the line, the other lines would not add
+// up to the row's amount.
 type TransferSplitLineError struct {
 	Account string
 }
 
 // Error implements the error interface.
 func (e *TransferSplitLineError) Error() string {
-	return fmt.Sprintf("a split line is a transfer to %q, and the import cannot write a transfer line; enter the row by hand", e.Account)
+	return fmt.Sprintf("a split line is a transfer to %q, which is not an account on file; create it, then import the row again", e.Account)
+}
+
+// SimilarTransferError refuses a row, or a split row with a transfer line,
+// because a transfer on file with the same amount and the same two accounts is
+// dated near it, and no other row of the file is that transfer. It can be the
+// same transfer: one that `transfer link` made of two rows with different
+// dates, or the other side of the split line, which an import of the other
+// account wrote as a transfer of its own. A second one would count the money
+// two times in both accounts.
+type SimilarTransferError struct {
+	Account string
+	Amount  types.Money
+	Date    types.Date
+	Line    bool // a split line, not the whole row
+}
+
+// Error implements the error interface.
+func (e *SimilarTransferError) Error() string {
+	if e.Line {
+		return fmt.Sprintf("a transfer of %s with %q on %s is on file, and can be a split line of this row; "+
+			"if it is, delete that transfer, then import the row again", e.Amount, e.Account, e.Date)
+	}
+	return fmt.Sprintf("a transfer of %s with %q on %s is on file, and can be this one; "+
+		"if it is not, enter this transfer by hand", e.Amount, e.Account, e.Date)
 }
 
 // ImportService orchestrates the import workflow: parse, match, categorize, and apply.
 type ImportService struct {
+	accountResolver    AccountResolver
 	categoryResolver   CategoryResolver
 	payeeFinder        PayeeFinder
 	transactionStore   TransactionStore
@@ -316,12 +404,14 @@ type ImportService struct {
 
 // NewImportService creates a new ImportService.
 func NewImportService(
+	accountResolver AccountResolver,
 	categoryResolver CategoryResolver,
 	payeeFinder PayeeFinder,
 	transactionStore TransactionStore,
 	transactionCreator TransactionCreator,
 ) *ImportService {
 	return &ImportService{
+		accountResolver:    accountResolver,
 		categoryResolver:   categoryResolver,
 		payeeFinder:        payeeFinder,
 		transactionStore:   transactionStore,
@@ -383,35 +473,36 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		return result, nil
 	}
 
-	// Get existing transactions for matching
-	var matchResults []MatchResult
-	if opts.DuplicateHandling != DuplicateHandlingNone {
-		existing, err := s.buildExistingTransactions(accountID)
+	transfers, err := s.resolveTransfers(parseResult.Records, accountID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Get existing transactions for matching. The transfers need them also
+	// with no duplicate detection (see matchTransferLegs).
+	var existing []ExistingTransaction
+	if opts.DuplicateHandling != DuplicateHandlingNone || transfers.any() {
+		existing, err = s.buildExistingTransactions(accountID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load existing transactions: %w", err)
 		}
-		matchResults = s.matcher.MatchAll(parseResult.Records, existing)
-	} else {
-		// No matching - all records are new
-		matchResults = make([]MatchResult, len(parseResult.Records))
-		for i := range parseResult.Records {
-			matchResults[i] = MatchResult{
-				ImportRecord: &parseResult.Records[i],
-				Confidence:   MatchConfidenceNone,
-			}
-		}
 	}
+	matchResults, onFile := s.matchRecords(parseResult.Records, transfers, existing, opts.DuplicateHandling)
 
 	// Build import rows with actions and auto-categorization
 	result.Rows = make([]ImportRow, len(matchResults))
 	for i, mr := range matchResults {
 		row := ImportRow{
-			Record: mr.ImportRecord,
-			Match:  mr,
+			Record:                 mr.ImportRecord,
+			Match:                  mr,
+			TransferAccountID:      transfers.other[i],
+			UnknownTransferAccount: transfers.unknown[i],
 		}
 
 		// Determine action based on match confidence and duplicate handling
 		switch {
+		case onFile[i] && opts.DuplicateHandling == DuplicateHandlingNone:
+			row.Action = ImportActionOtherSide
 		case mr.Confidence == MatchConfidenceNone:
 			row.Action = ImportActionNew
 		case mr.Confidence == MatchConfidenceHigh && opts.DuplicateHandling == DuplicateHandlingSkip:
@@ -431,6 +522,7 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 
 		result.Rows[i] = row
 	}
+	refuseSimilarTransfers(result.Rows, transfers, existing)
 
 	// Calculate date range
 	s.calculateDateRange(result)
@@ -475,20 +567,42 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 				fail(row, "failed to build transaction: %v", err)
 				continue
 			}
-
-			newPayee := ""
-			if row.NewPayee {
-				newPayee = row.Record.Payee
-			}
-			if err := s.transactionCreator.CreateTransaction(txn, splits, newPayee); err != nil {
-				kind := "transaction"
+			kind := "transaction"
+			if row.TransferAccountID.Valid {
+				kind = "transfer"
+				err = s.transactionCreator.CreateTransferRow(txn, row.TransferAccountID.ID, row.newPayee())
+			} else {
 				if len(splits) > 0 {
 					kind = "split transaction"
 				}
+				err = s.transactionCreator.CreateTransaction(txn, splits, row.newPayee())
+			}
+			if err != nil {
 				fail(row, "failed to create %s: %v", kind, err)
 				continue
 			}
 			result.Created++
+
+		case ImportActionOtherSide:
+			if row.Match.MatchedTransaction == nil {
+				fail(row, "transfer on file but no matched transaction")
+				continue
+			}
+			txn, _, err := s.buildTransaction(row, accountID)
+			if err != nil {
+				fail(row, "failed to build transaction: %v", err)
+				continue
+			}
+			changed, err := s.transactionCreator.FillTransferRow(row.Match.MatchedTransaction.ID, txn, row.newPayee())
+			if err != nil {
+				fail(row, "failed to update the transfer on file: %v", err)
+				continue
+			}
+			if changed {
+				result.Updated++
+			} else {
+				result.Unchanged++
+			}
 
 		case ImportActionMatch:
 			if row.Match.MatchedTransaction == nil {
@@ -554,8 +668,10 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 		} else {
 			row.PayeeID = types.NullableID{ID: payeeID, Valid: true}
 
-			// Use payee's default category if no category specified
-			if row.Record.Category == "" && !row.Record.IsSplit() && defaultCatID.Valid {
+			// Use payee's default category if no category specified. A
+			// transfer gets none: a category on a transfer is the user's
+			// choice, and the reports count a categorized transfer.
+			if row.Record.Category == "" && !row.Record.IsSplit() && !row.TransferAccountID.Valid && defaultCatID.Valid {
 				row.CategoryID = defaultCatID
 			}
 		}
@@ -564,8 +680,7 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 	// Resolve explicit category from import record. Only a row that Execute
 	// creates (a new or a review row) is written with its category, so a
 	// skipped or matched row does not need it.
-	creates := row.Action == ImportActionNew || row.Action == ImportActionReview
-	if creates && row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
+	if row.creates() && row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
 		catID, err := s.categoryResolver.ResolveCategoryByName(row.Record.Category)
 		if _, ambiguous := errors.AsType[*AmbiguousCategoryError](err); ambiguous {
 			// The row alone is refused, in Execute, as a split row is.
@@ -588,6 +703,9 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*transaction.Transaction, []*transaction.Split, error) {
 	if row.categoryErr != nil {
 		return nil, nil, fmt.Errorf("failed to find category %q: %w", row.Record.Category, row.categoryErr)
+	}
+	if row.transferErr != nil {
+		return nil, nil, row.transferErr
 	}
 	txn := transaction.NewTransaction(accountID, row.Record.Date, row.Record.Amount)
 
@@ -629,26 +747,40 @@ func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*t
 	// Each line of a split row needs its category. A line is never dropped:
 	// the other lines would not add up to the row's amount, and with no line
 	// left the row would go in as a plain row with no category. So a line
-	// whose category is not on file refuses the row, and so does a transfer
-	// line, which the import does not write.
+	// whose category or transfer account is not on file refuses the row.
 	if s.categoryResolver == nil {
 		return nil, nil, fmt.Errorf("no category resolver for the split lines")
 	}
 	splits := make([]*transaction.Split, 0, len(row.Record.Splits))
 	for _, importSplit := range row.Record.Splits {
+		var target types.NullableID
 		if importSplit.TransferAccount != "" {
-			return nil, nil, &TransferSplitLineError{Account: importSplit.TransferAccount}
+			var err error
+			target, err = s.resolveTransferAccount(importSplit.TransferAccount)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !target.Valid {
+				return nil, nil, &TransferSplitLineError{Account: importSplit.TransferAccount}
+			}
 		}
-		catID, err := s.categoryResolver.ResolveCategoryByName(importSplit.Category)
-		if err != nil {
-			// A failed read is not a missing category.
-			return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)
-		}
-		if catID.IsNil() {
-			return nil, nil, &MissingSplitCategoryError{Category: importSplit.Category}
+
+		// A transfer line can have no category. Any other line needs one.
+		catID := types.NilID
+		if importSplit.Category != "" || !target.Valid {
+			var err error
+			catID, err = s.categoryResolver.ResolveCategoryByName(importSplit.Category)
+			if err != nil {
+				// A failed read is not a missing category.
+				return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)
+			}
+			if catID.IsNil() {
+				return nil, nil, &MissingSplitCategoryError{Category: importSplit.Category}
+			}
 		}
 
 		split := transaction.NewSplit(txn.ID, catID, importSplit.Amount)
+		split.TransferAccountID = target
 		if importSplit.Memo != "" {
 			split.SetMemo(importSplit.Memo)
 		}

@@ -103,6 +103,15 @@ func (m *mockTransactionCreator) CreateTransaction(txn *transaction.Transaction,
 	return nil
 }
 
+// The mock service has no account resolver, so no row is a transfer.
+func (m *mockTransactionCreator) CreateTransferRow(*transaction.Transaction, types.ID, string) error {
+	return errors.New("unexpected CreateTransferRow")
+}
+
+func (m *mockTransactionCreator) FillTransferRow(types.ID, *transaction.Transaction, string) (bool, error) {
+	return false, errors.New("unexpected FillTransferRow")
+}
+
 func (m *mockTransactionCreator) MarkMatched(id types.ID, bankReferenceID string) (bool, error) {
 	if err := m.markErr[id]; err != nil {
 		return false, err
@@ -132,7 +141,7 @@ func makeTestImportService(
 	}
 	creator := &mockTransactionCreator{}
 
-	svc := NewImportService(catResolver, payeeFinder, store, creator)
+	svc := NewImportService(nil, catResolver, payeeFinder, store, creator)
 	return svc, creator
 }
 
@@ -279,7 +288,7 @@ func TestImportService_Preview_PayeeReadErrorIsReturned(t *testing.T) {
 		},
 		payeeErr: readErr,
 	}
-	svc := NewImportService(&mockCategoryResolver{}, &mockPayeeFinder{}, store, &mockTransactionCreator{})
+	svc := NewImportService(nil, &mockCategoryResolver{}, &mockPayeeFinder{}, store, &mockTransactionCreator{})
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
 	result, err := svc.Preview(
@@ -969,7 +978,7 @@ func TestImportService_Execute_SplitLineCategoryNotOnFile(t *testing.T) {
 	// With no category resolver, no line can find its category: the row is
 	// refused, not written as a plain row with no splits.
 	creator := &mockTransactionCreator{}
-	svc := NewImportService(nil, nil, &mockTransactionStore{}, creator)
+	svc := NewImportService(nil, nil, nil, &mockTransactionStore{}, creator)
 	rec := &ImportRecord{Date: makeDate("2024-01-15"), Amount: makeMoney("-10.00"), SourceLine: 3,
 		Splits: []ImportSplit{{Category: "Food", Amount: makeMoney("-10.00")}}}
 	result := &ImportResult{Rows: []ImportRow{{Record: rec, Action: ImportActionNew}}}
@@ -979,9 +988,8 @@ func TestImportService_Execute_SplitLineCategoryNotOnFile(t *testing.T) {
 }
 
 // TestImportService_Execute_TransferSplitLineRefused: a split row with a
-// transfer line (HIGH-31 parses one from a CSV or a QIF file) is refused with
-// an error that names the account. Execute does not write a transfer line, and
-// it dropped the line before (HIGH-33): the other lines then did not add up to
+// transfer line to an account that is not on file is refused with an error that
+// names the account. Execute dropped the line before (HIGH-33): the other lines then did not add up to
 // the row's amount, and the error did not tell why.
 func TestImportService_Execute_TransferSplitLineRefused(t *testing.T) {
 	accountID := types.NewID()

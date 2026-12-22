@@ -96,6 +96,9 @@ Scoring:
 - **Low confidence** (review): amount matches, but date > 3 days apart or payee similarity < 70%
 - **No match**: amount doesn't match any existing transaction
 
+A void row matches only by its FITID. A payee name with no letter and no digit
+matches only the same text.
+
 ### Match Actions
 
 When a match is confirmed:
@@ -233,9 +236,44 @@ tmoney --export checking_jan.csv --account "Checking" --from 2024-01-01 --to 202
 A transfer can carry an optional category (see
 [`specs/transfer-categories.md`](transfer-categories.md)). The `Category` and
 `Transfer Account` columns are independent, so CSV export round-trips both for a
-categorized transfer. Import is unchanged: no import path creates transfers, so a
-`Transfer Account` value on an imported row is parsed but never used to build a
-transfer.
+categorized transfer, and the import writes both back (see
+[Transfers on Import](#transfers-on-import)).
+
+### Transfers on Import
+
+A transfer has two sides, and a file of all accounts has a row for each one. An
+import writes the rows of one account, so the first side that comes in writes
+both legs, and the second side finds its leg on file. This applies to CSV and to
+QIF (`L[Account]`, `S[Account]`).
+
+- **Account:** the name must be the exact name of an account on file. A row
+  whose account is not on file goes in as a plain row, and the preview and the
+  summary list the name. A split with such a line is refused, because its other
+  lines do not add up. A row that names its own account (Quicken writes an
+  opening balance so) is a plain row.
+- **Leg on file:** a row with the same other account, amount and date as a leg
+  on file is that leg, whatever the duplicate handling. With no duplicate
+  detection, the leg gets the row's payee, memo, check number and bank reference
+  ID where it has none, and an uncleared leg gets the row's status. Skip and
+  update treat it as any other duplicate.
+- **New transfer:** the row keeps all its fields, also a reconciled status. The
+  other leg is a new uncleared row with the same memo and category. The payee's
+  default category does not apply. The rules of a transfer apply: a closed
+  account, two currencies, a date before an opening date or a system category
+  refuses the row.
+- **Other side on file as a plain row:** a row of the other account with the
+  opposite amount, at most 5 days away, that no transfer holds, becomes the
+  other leg when it is the only nearest one. Two as near, a deposit or a
+  withdrawal of an investment account, or any such row for a split line, refuses
+  the row.
+- **Similar transfer on file:** a leg with the same other account and amount, at
+  most 5 days away, that no other row of the import matched, refuses the row
+  (and a split with such a line).
+
+Each refusal writes nothing. Known limits: two linked rows with different dates
+come back only as the first side, with an error for the second; two linked rows
+with different memos both get the memo of the first; and the account that has a
+split must be imported before the target of its transfer lines.
 
 ### Split Transactions in CSV
 
@@ -318,6 +356,31 @@ holds *either* the category *or* the `[Account]` transfer marker, and the
 transfer marker wins — the category is dropped on export. This is expected, not a
 bug; use CSV to preserve both.
 
+### Files of Many Accounts
+
+An export of all accounts writes an `!Account` record before the records of each
+account, as Quicken does. An export of one account has only the `!Type:` header.
+
+```
+!Account
+NChecking
+TBank
+^
+!Type:Bank
+D01/15/2024
+...
+```
+
+On import, each record gets the name in the last `!Account` record as its source
+account. The records of the lists (`!Type:Cat`, `Class`, `Memorized`,
+`Security`, `Prices`, `Budget`, `Tag`, `Template`) are not transactions and are
+left out. A section with an unknown type gives one error. In an `!Type:Invst`
+section, a record with a security, a price, a quantity or an action in `N` gives
+an error, because the import writes only cash rows.
+
+A QIF field is one line, so the export writes a line break in a value as a
+space.
+
 ### Split Transactions in QIF
 
 ```
@@ -338,6 +401,8 @@ ECleaning supplies
 | `S` | Split category (or transfer line: `[Account Name]`) |
 | `$` | Split amount |
 | `E` | Split memo |
+
+A split line with a wrong amount, or with no amount, refuses its whole record.
 
 ### QIF Account Types
 
@@ -367,6 +432,11 @@ OFX files contain XML-like markup with financial transaction data. TMoney parses
 | `<FITID>` | Bank reference ID (used for matching) |
 | `<CHECKNUM>` | Check number |
 | `<TRNTYPE>` | Transaction type (DEBIT, CREDIT, etc.) |
+
+The entities in `NAME`, `MEMO` and `CHECKNUM` are read (`&amp;`, `&lt;`, `&gt;`,
+`&quot;`, `&apos;`, `&nbsp;` and character numbers such as `&#233;`). Any other
+`&` stays, because banks write a plain `&` in SGML files. The FITID is a key and
+stays as the file writes it.
 
 ### FITID Handling
 

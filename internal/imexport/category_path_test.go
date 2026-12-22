@@ -155,10 +155,10 @@ func TestPreview_SkippedRowReadsNoCategory(t *testing.T) {
 		t.Fatal(err)
 	}
 	cats := &failingCategoryResolver{}
-	importer := imexport.NewImportService(cats,
+	importer := imexport.NewImportService(nil, cats,
 		imexport.NewServicePayeeFinder(e.svc.Payee),
 		imexport.NewServiceTransactionStore(e.svc.Transaction, e.svc.Payee),
-		imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee))
+		imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee, e.svc.Transfer))
 	duplicate := imexport.ImportRecord{Date: openDate.AddDays(5), Amount: types.MustNewMoney("-10.00"),
 		Category: "Bills", BankReferenceID: "FIT-A", SourceLine: 2}
 
