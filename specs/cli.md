@@ -1963,15 +1963,18 @@ is the number of split lines.
 
 `Use: transaction search <term>` · `Args: ExactArgs(1)`
 
-Search transactions whose payee or memo contains `<term>`.
+Search transactions whose payee or memo contains `<term>` (in upper or lower
+case). A split transaction also matches when the memo of one of its lines
+contains `<term>`; it is listed once, with its total amount. The newest
+transaction is first.
 
 **Optional flags:**
 - `--account string` — Limit to this account
-- `--category string` — Limit to this category
+- `--category string` — Limit to a category whose name contains this text; a split transaction matches when one of its lines has such a category
 - `--from string` — Earliest date (`YYYY-MM-DD`)
 - `--to string` — Latest date (`YYYY-MM-DD`)
-- `--min string` — Minimum amount
-- `--max string` — Maximum amount
+- `--min string` — Minimum amount (of the total, for a split transaction)
+- `--max string` — Maximum amount (of the total, for a split transaction)
 - `--show-ids` — Prefix each row with the transaction's UUID (off by default). Useful for scripting `transaction edit` / `transaction delete` / `transfer edit` / `transfer delete` against discovered transaction IDs.
 
 ```bash

@@ -501,9 +501,11 @@ func (sc SplitCollection) ValidateAgainstTransaction(transactionAmount types.Mon
 type SearchCriteria struct {
 	// PayeeName filters by partial payee name match (case-insensitive).
 	PayeeName string
-	// Memo filters by partial memo match (case-insensitive).
+	// Memo filters by partial memo match (case-insensitive), on the memo of the
+	// transaction or of one of its split lines.
 	Memo string
-	// CategoryName filters by partial category name match (case-insensitive).
+	// CategoryName filters by partial category name match (case-insensitive),
+	// on the category of the transaction or of one of its split lines.
 	CategoryName string
 	// StartDate filters transactions on or after this date.
 	StartDate *types.Date
