@@ -61,15 +61,13 @@ func (v View) String() string {
 // App is the main TUI application model.
 type App struct {
 	// Database connection
-	db     *db.DB
-	prevDB *db.DB // deferred close: kept alive until next switch so in-flight goroutines don't hit a nil conn
-	// retired are the handles of earlier files, closed for good
-	// (db.DB.CloseForGood), on which a backup, a restore or a load can still
-	// run. File > Open of their file, File > New at their path when no file
-	// is there, and quit wait for that work (see settleHandlesOf and
-	// submitNewFile). A handle leaves the list when it has settled;
-	// until then, it is asked again after a pause (see retiredSettled).
-	retired []*db.DB
+	db *db.DB
+	// left are the files that the App left and that are not closed and backed
+	// up yet, or on which a write, a backup, a restore or a load still runs.
+	// File > Open of such a file, File > New at its path when no file is
+	// there, and quit wait for that work (see takeFile, submitNewFile and
+	// shutdown). A file leaves the list when it is let go (see fileReleased).
+	left []*leftFile
 	// filesInFlight are the paths of the File > New and Open commands that
 	// have not reported yet; see startFileOperation.
 	filesInFlight []string
@@ -641,13 +639,14 @@ func Run(database *db.DB, cfg *config.Config, resume string) error {
 }
 
 // shutdown closes the databases after the program ends, and writes the quit
-// backup of the open one.
+// backup of the open one, and of each file that the App left and that has none
+// yet.
 func (a *App) shutdown() {
-	// The handles of earlier files close for good. A backup or restore that
-	// still runs on one gets the same time as the quit backup to end, so the
+	// The files that the App left close for good, with their backup. A backup
+	// or restore that still runs on one gets the same time as the quit backup to end, so the
 	// exit does not cut it off. They are on other files than a.db, so the
 	// quit backup does not wait for them.
-	done := settleAll(a.keptHandles(), db.SettleTimeout)
+	done := releaseAll(a.leftFiles(), db.SettleTimeout)
 
 	// Auto-backup on quit (best-effort). Back up the database that is open NOW,
 	// which File → Open may have swapped in. This closes a.db.

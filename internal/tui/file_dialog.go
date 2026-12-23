@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -147,6 +145,13 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 	mode := a.file.mode
 	fields := a.file.dlg.Fields()
 
+	// Open on a row that names no entry does nothing. The dialog keeps its
+	// error, which says why the directory cannot be read.
+	if mode == fileDialogModeBrowse && len(fields) > 0 &&
+		slices.Contains([]string{"", browseEmpty, browseUnreadable}, fields[0].SelectedOption()) {
+		return a, nil
+	}
+
 	a.file.dlg.ClearErrors()
 
 	switch mode {
@@ -176,9 +181,6 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		selected := fields[0].SelectedOption()
-		if selected == "" || selected == "(empty directory)" {
-			return a, nil
-		}
 		if selected == "../" {
 			// Navigate to parent directory
 			parent := filepath.Dir(a.file.browseDir)
@@ -273,22 +275,28 @@ func (a *App) submitNewFile(path string) tea.Cmd {
 	if !a.startFileOperation(path) {
 		return nil
 	}
-	kept := a.keptHandles()
+	left := a.leftFiles()
 	return func() tea.Msg {
+		giveBack := func() {}
 		// A handle of an earlier file on this path whose file is gone (moved
 		// or deleted) must not reopen on the new file. When a file is there,
 		// db.Create refuses the path, and the handle stays as it is.
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) && !settleHandlesOf(path, kept) {
-			return fileOpFailedMsg{path: path, err: busyError(path)}
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			var ok bool
+			if giveBack, ok = takeFile(path, left); !ok {
+				return fileOpFailedMsg{path: path, err: busyError(path)}
+			}
 		}
 		// Create the directory if needed
 		dir := filepath.Dir(path)
 		if err := os.MkdirAll(dir, 0755); err != nil {
+			giveBack()
 			return fileOpFailedMsg{path: path, err: fmt.Errorf("failed to create directory: %w", err)}
 		}
 
 		database, err := db.Create(path)
 		if err != nil {
+			giveBack()
 			return fileOpFailedMsg{path: path, err: fmt.Errorf("failed to create database: %w", err)}
 		}
 
@@ -297,7 +305,7 @@ func (a *App) submitNewFile(path string) tea.Cmd {
 }
 
 // prevDrainTimeout bounds the wait of submitOpenFile for the work that still
-// holds the kept handle of the previous file. A var so tests can shorten it.
+// holds a file that the App left. A var so tests can shorten it.
 var prevDrainTimeout = db.SettleTimeout
 
 // fileAlreadyOpenMsg is sent when File > Open names the file of db, the open
@@ -316,12 +324,12 @@ type fileAlreadyOpenMsg struct {
 // instance per path, so the second handle shares the first one's instance: a
 // backup or restore through it closes only its own pool, the instance lives on,
 // and the backup misses the rows still in <path>.wal. The open file stays as it
-// is. Each kept handle of an earlier file on this file (prevDB and the retired
-// ones) closes for good first and settles (see settleHandlesOf): the open
-// waits for a backup or restore that still runs on it, or the new handle would
-// open the file that the restore replaces, and for the reads that still hold
-// it, as an open of the file blocks inside DuckDB until they let go, with no
-// time limit. If they hold on, the open fails with "try again".
+// is. A handle of a file that the App left (a.left) on this file closes for
+// good first and settles (see takeFile). The open waits for a backup or restore
+// that still runs on it, or the new handle would open the file that the restore
+// replaces. It also waits for the reads that still hold it, as an open of the
+// file blocks inside DuckDB until they let go, with no time limit. If they hold
+// on, the open fails with "try again".
 //
 // The path is the text of the dialog, so a leading "~" is expanded first, as
 // db.Open does, or the same-file checks would miss the open file.
@@ -334,7 +342,7 @@ func (a *App) submitOpenFile(path string) tea.Cmd {
 	if !a.startFileOperation(path) {
 		return nil
 	}
-	current, kept := a.db, a.keptHandles()
+	current, left := a.db, a.leftFiles()
 	return func() tea.Msg {
 		// A handle closed for good (a restore replaced its file and the open
 		// after it failed) does not count as open: open the file again.
@@ -342,13 +350,15 @@ func (a *App) submitOpenFile(path string) tea.Cmd {
 			return fileAlreadyOpenMsg{path: path, db: current}
 		}
 		if current != nil && current.ClosedForGood() {
-			kept = append(kept, current)
+			left = append(left, &leftFile{db: current})
 		}
-		if !settleHandlesOf(path, kept) {
+		giveBack, ok := takeFile(path, left)
+		if !ok {
 			return fileOpFailedMsg{path: path, err: busyError(path)}
 		}
 		database, err := db.Open(path)
 		if err != nil {
+			giveBack()
 			return fileOpFailedMsg{path: path, err: fmt.Errorf("failed to open database: %w", err)}
 		}
 
@@ -356,100 +366,10 @@ func (a *App) submitOpenFile(path string) tea.Cmd {
 	}
 }
 
-// keptHandles returns prevDB and the retired handles: every handle of an
-// earlier file that work can still use. The slice is a copy, for a command.
-func (a *App) keptHandles() []*db.DB {
-	kept := make([]*db.DB, 0, len(a.retired)+1)
-	if a.prevDB != nil {
-		kept = append(kept, a.prevDB)
-	}
-	return append(kept, a.retired...)
-}
-
-// settleHandlesOf closes for good each handle in kept on the file that path
-// names, and waits for the work that still runs on it: a backup or restore
-// (db.DB.WithFileClosed), a write, or a load of an earlier session (see
-// db.DB.CloseAndSettle). A new handle must not open the file before: it would
-// open the file that a restore replaces, or share the DuckDB instance of the
-// old handle. It reports false when one is still busy at the time limit; the
-// handle is closed for good all the same, so the next try is quick once the
-// work ends.
-func settleHandlesOf(path string, kept []*db.DB) bool {
-	for _, h := range kept {
-		if !sameTarget(path, h.Path()) {
-			continue
-		}
-		if settled, err := h.CloseAndSettle(prevDrainTimeout); err != nil || !settled {
-			return false
-		}
-	}
-	return true
-}
-
-// busyError is the "try again" answer when settleHandlesOf ran out of time.
+// busyError is the "try again" answer when takeFile ran out of time.
 func busyError(path string) error {
-	return fmt.Errorf("%s is still busy with a backup, a restore or a load of an earlier session; try again in a moment",
+	return fmt.Errorf("%s is still busy with a change, a backup, a restore or a load of an earlier session; try again in a moment",
 		filepath.Base(path))
-}
-
-// retiredSettledMsg reports the end of the CloseAndSettle of a retired handle.
-type retiredSettledMsg struct {
-	db      *db.DB
-	settled bool
-}
-
-// retire closes h for good at once and keeps it in a.retired until it has
-// settled. The close does not wait, so Update does not block; the command
-// that it returns waits.
-func (a *App) retire(h *db.DB) tea.Cmd {
-	_ = h.CloseForGood()
-	a.retired = append(a.retired, h)
-	return settleRetired(h)
-}
-
-// settleRetired waits for the work on the retired handle h to end.
-func settleRetired(h *db.DB) tea.Cmd {
-	return func() tea.Msg {
-		settled, err := h.CloseAndSettle(db.SettleTimeout)
-		return retiredSettledMsg{db: h, settled: settled && err == nil}
-	}
-}
-
-// retrySettleDelay is the pause before a retired handle that did not settle is
-// asked again. A var so tests can shorten it.
-var retrySettleDelay = db.SettleTimeout
-
-// retiredSettled drops a retired handle that has settled: no work can open
-// its file again. One that did not settle stays in the list, and the command
-// that it returns asks again after a pause, until the handle settles: when
-// its work ends, or after settleHandlesOf settled it. A report on a handle
-// that is not in the list asks nothing.
-func (a *App) retiredSettled(msg retiredSettledMsg) tea.Cmd {
-	i := slices.Index(a.retired, msg.db)
-	if i < 0 {
-		return nil
-	}
-	if msg.settled {
-		a.retired = slices.Delete(a.retired, i, i+1)
-		return nil
-	}
-	h := msg.db
-	return tea.Tick(retrySettleDelay, func(time.Time) tea.Msg { return settleRetired(h)() })
-}
-
-// settleAll runs CloseAndSettle on each handle at the same time, and closes
-// the channel when all of them returned.
-func settleAll(handles []*db.DB, timeout time.Duration) <-chan struct{} {
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	for _, h := range handles {
-		wg.Go(func() { _, _ = h.CloseAndSettle(timeout) })
-	}
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-	return done
 }
 
 // alreadyOpen handles the report that File > Open named the open file. When
@@ -475,23 +395,13 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
-// switchDatabase closes the old database, sets the new one, reinitializes
+// switchDatabase lets the old database go (leaveFile), sets the new one, reinitializes
 // services, forgets what the App held of the old file (forgetFileContents),
 // and returns commands to reload everything.
 func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
-	// Close the previously deferred database (from an earlier switch).
-	// The current a.db is kept alive as prevDB so that any in-flight
-	// goroutines from dashboard.load/loadSidebarData/etc. that still
-	// hold service references to it won't panic on a nil *sql.DB conn.
-	//
-	// The handle before it closes for good (retire): a plain Close let a
-	// backup or restore that still waited for it reopen it, and the App
-	// forgot it, so File > Open of its file made a second handle on it.
-	var settle tea.Cmd
-	if a.prevDB != nil {
-		settle = a.retire(a.prevDB)
-	}
-	a.prevDB = a.db
+	// The file we leave closes for good and gets its backup in a command, so
+	// Update does not wait for its writes and the copy.
+	letGo := a.leaveFile(a.db, newDB)
 
 	// Each open dialog, the selection, the pending IDs and the state of each
 	// view name rows of the file we leave: a confirm action, a Restore pick
@@ -525,15 +435,17 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 		_ = a.cfg.Save()
 	}
 
-	return a, a.reloadOnDashboard(settle)
+	return a, a.reloadOnDashboard(letGo)
 }
 
 // nearestExistingDir returns dir when it is a directory, else its nearest
 // parent that is one. It returns the filesystem root when nothing on the path
-// exists, and listDirectoryEntries then reports the real error.
+// exists, and listDirectoryEntries then reports the real error. It also stops
+// at a path that it has no permission to look at: that path can exist, and its
+// parent in its place would look as if nothing happened.
 func nearestExistingDir(dir string) string {
 	for {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		if info, err := os.Stat(dir); (err == nil && info.IsDir()) || errors.Is(err, fs.ErrPermission) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -544,8 +456,25 @@ func nearestExistingDir(dir string) string {
 	}
 }
 
+// The rows of a file browser that name no entry. submitFileDialog ignores them.
+const (
+	browseEmpty      = "(empty directory)"
+	browseUnreadable = "(cannot read this directory)"
+)
+
+// parentEntry returns the "../" row of dir, or none for the filesystem root,
+// which has no parent.
+func parentEntry(dir string) []string {
+	if filepath.Dir(dir) == dir {
+		return nil
+	}
+	return []string{"../"}
+}
+
 // listDirectoryEntries returns entries for a file browser dialog.
 // Returns sorted: "../" first, then directories (with "/" suffix), then .tdb files.
+// "../" is there for each directory that has a parent, also when nothing else
+// is, so the user can always go back.
 // Hidden files/directories (starting with ".") are excluded.
 func listDirectoryEntries(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
@@ -569,17 +498,11 @@ func listDirectoryEntries(dir string) ([]string, error) {
 	}
 
 	// Build result: ../ first, then dirs, then files
-	var result []string
-	result = append(result, "../")
-	result = append(result, dirs...)
-	result = append(result, files...)
-
-	// If only "../" (no real entries), show empty message
-	if len(result) == 1 {
-		return []string{"(empty directory)"}, nil
+	result := parentEntry(dir)
+	if len(dirs)+len(files) == 0 {
+		return append(result, browseEmpty), nil
 	}
-
-	return result, nil
+	return append(append(result, dirs...), files...), nil
 }
 
 // buildBrowseDialog creates a file browser dialog for the given directory.
@@ -636,17 +559,25 @@ func (a *App) browseDialogListHit(msg tea.MouseMsg) int {
 
 // openBrowseDialog builds and sets the browse dialog for the given directory.
 // A directory that does not exist (a new install has no ~/Documents/TMoney
-// yet) gives way to its nearest parent that does, so the browser opens and
-// not the error page.
+// yet) gives way to its nearest parent that does. A directory that cannot be
+// read shows why, with "../" to leave it: an error page kept the browser
+// closed, or on the directory before, so the user could not get past it.
 func (a *App) openBrowseDialog(dir string) {
+	// A relative path (the default directory without a HOME) ends at ".",
+	// which has no parent in its name.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	dir = nearestExistingDir(dir)
 	entries, err := listDirectoryEntries(dir)
 	if err != nil {
-		a.err = fmt.Errorf("failed to read directory: %w", err)
-		return
+		entries = append(parentEntry(dir), browseUnreadable)
 	}
 
 	a.file.browseDir = dir
 	a.file.mode = fileDialogModeBrowse
 	a.file.dlg = buildBrowseDialog(dir, entries)
+	if err != nil {
+		a.file.dlg.SetErrorMsg(fmt.Sprintf("Cannot read this directory: %v", err))
+	}
 }

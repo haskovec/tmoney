@@ -2,17 +2,22 @@
 
 ## Overview
 
-Backup/Restore provides automatic and manual data protection for TMoney database files. Auto-backups run on app close with rolling retention, and users can restore from any available backup.
+Backup/Restore provides automatic and manual data protection for TMoney database files. Auto-backups run when a file closes, with rolling retention, and users can restore from any available backup.
 
 ## Auto-backup
 
 ### Trigger
 
-Auto-backup runs **on app close**:
+Auto-backup runs **when a file closes**:
 - TUI: when the user quits the application (Ctrl+Q or File → Exit)
+- TUI: when the user leaves a file with File > New, Open or Open Recent. The TUI closes the old file in the background, as soon as no write of it runs, and then makes the backup. After that, another tmoney can open the file. When the user quits first, the quit makes this backup
 - CLI: when a CLI command that modifies data completes successfully
 
-The auto-backup holds the gate of the file (see [Other tmoney processes](#other-tmoney-processes)) from before the close to the end of the copy. A CLI command reports a backup that did not run as `warning: auto-backup skipped: <reason>`, and one that failed as `warning: auto-backup failed: <reason>`. The command still succeeds.
+The auto-backup holds the gate of the file (see [Other tmoney processes](#other-tmoney-processes)) from before the close to the end of the copy. A CLI command reports a backup that did not run as `warning: auto-backup skipped: <reason>`, and one that failed as `warning: auto-backup failed: <reason>`. The command still succeeds. The TUI shows a failed backup of a file that the user left as an error page with the name of the file. It does not try that backup again.
+
+A file that a restore replaced gets no auto-backup when the TUI opens it again, or lets it go: it is a copy of a backup, and the restore made a safety backup before.
+
+File > Open of a file whose backup still runs waits for the backup, for up to 5 seconds. After that it says that the file is still busy.
 
 ### Backup File Naming
 
@@ -301,7 +306,7 @@ A backup or restore copies the database file while no DuckDB has it open. So
 another tmoney must not open the file then. Each tmoney takes a lock, the
 "gate", on an empty file beside the database (`.<name>.tmoney-lock`) for each
 moment when DuckDB's own lock on the file is down: during an open, from before
-the close to the end of the quit backup or the CLI auto-backup, and during a
+the close to the end of the auto-backup, and during a
 File > Create Backup, a restore, `db backup` and `db restore`. A tmoney that
 only has the file open does not hold the gate. See
 [database.md](database.md#the-file-gate).

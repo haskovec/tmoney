@@ -371,8 +371,8 @@ the file:
 - during an open (`db.Open`, `db.OpenWaiting`, `db.Create`): the open, the
   checks, the migrations and the reconnect after them;
 - across each close and reopen (`WithFileClosed`, the reconnect of a heal),
-  and from before the last close to the end of the quit backup
-  (`CloseAndSettleWith`);
+  and from before the last close to the end of the auto-backup of a quit or
+  of a file that the TUI left (`CloseAndSettleWith`);
 - during `db backup` and `db restore` (`db.HoldGate`).
 
 So "gate busy" means "another tmoney changes the state of the file: wait", and
