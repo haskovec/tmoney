@@ -85,6 +85,9 @@ func TestWritesRefuseAReplacedFile(t *testing.T) {
 	if _, err := database.Reindex(); !errors.Is(err, ErrFileReplaced) {
 		t.Errorf("Reindex() = %v, want ErrFileReplaced", err)
 	}
+	if err := database.Migrate(); !errors.Is(err, ErrFileReplaced) {
+		t.Errorf("Migrate() = %v, want ErrFileReplaced", err)
+	}
 }
 
 // TestSetMetadataConcurrentProperty: for any values, concurrent SetMetadata
