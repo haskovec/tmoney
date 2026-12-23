@@ -131,8 +131,8 @@ func TestSearch_AmountLimitKeepsAllPlaces(t *testing.T) {
 		{"", "1.2344", []types.ID{low.ID}},
 		{"", "1.2343", []types.ID{}},
 		// Limits with more places than an amount.
-		{"1.23445", "", []types.ID{high.ID}},
-		{"", "1.23445", []types.ID{low.ID}},
+		{"1.23441", "", []types.ID{high.ID}},
+		{"", "1.23449", []types.ID{low.ID}},
 		// A limit larger than any amount.
 		{"", "100000000000000000000", []types.ID{high.ID, low.ID}},
 	} {
