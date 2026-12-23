@@ -147,9 +147,9 @@ func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 	}
 }
 
-// The backup that a command gets at its end because its open auto-posted runs
-// one time, for its own file only, and its failure is a warning.
-func TestBackupAutoPosted_OnceAndOnlyWarns(t *testing.T) {
+// oneDueFile makes a file with one schedule that is due to auto-post.
+func oneDueFile(t *testing.T) string {
+	t.Helper()
 	database, path := dbtest.NewFile(t, "posted.tdb")
 	acct := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
 	if err := account.NewRepository(database).Create(acct); err != nil {
@@ -163,6 +163,40 @@ func TestBackupAutoPosted_OnceAndOnlyWarns(t *testing.T) {
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+// The notice of a read counts one schedule in the singular. When the count
+// fails, it is a warning.
+func TestNoticeAutoPostDue_OneAndFailure(t *testing.T) {
+	path := oneDueFile(t)
+	var svc *app.Services
+	stderr := captureStderr(t, func() {
+		database, opened, err := OpenForRead(path)
+		if err != nil {
+			t.Errorf("OpenForRead() error = %v", err)
+			return
+		}
+		svc = opened
+		_ = database.Close()
+	})
+	if want := "1 schedule is due to auto-post\n"; stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+	if svc == nil {
+		return
+	}
+
+	stderr = captureStderr(t, func() { NoticeAutoPostDue(svc) }) // the database is closed
+	if want := "warning: check for schedules due to auto-post failed: "; !strings.HasPrefix(stderr, want) {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+// The backup that a command gets at its end because its open auto-posted runs
+// one time, for its own file only, and its failure is a warning.
+func TestBackupAutoPosted_OnceAndOnlyWarns(t *testing.T) {
+	path := oneDueFile(t)
 	var tried []string
 	stubCreateAutoBackup(t, func(p string) (string, error) {
 		tried = append(tried, p)

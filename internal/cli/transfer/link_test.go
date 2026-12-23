@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/cli"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
@@ -130,6 +131,9 @@ func TestTransferLink_ConfirmExecutes(t *testing.T) {
 		if !strings.Contains(o, want) {
 			t.Errorf("expected %q in output, got:\n%s", want, o)
 		}
+	}
+	if backups, err := backup.ListBackups(dbPath); err != nil || len(backups) != 1 {
+		t.Errorf("the command made %d backups (error %v), want 1", len(backups), err)
 	}
 
 	// Verify both transactions are now linked transfers.

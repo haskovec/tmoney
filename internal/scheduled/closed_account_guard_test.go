@@ -2,6 +2,7 @@ package scheduled
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,35 @@ func TestService_Post_RejectedOnClosedAccount_StaysDue(t *testing.T) {
 	}
 	if !after.NextDate.Equal(originalNext) {
 		t.Errorf("schedule should stay due after a refused post: next %s, want %s", after.NextDate, originalNext)
+	}
+}
+
+// A schedule that cannot be checked does not stop the count of the others, and
+// its error is not lost.
+func TestService_CountAutoPostDue_CountsPastAFailure(t *testing.T) {
+	svc, accountRepo, _, _ := createTestScheduledTransactionService(t)
+	acct := createTestAccountForScheduled(t, accountRepo, "Cedar Checking")
+	// A transfer whose other account is not on file, which only a damaged file
+	// holds. It is due first, so the count reads it first.
+	broken := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today().AddDays(-2), types.MustNewMoney("-20"))
+	good := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-30"))
+	for _, st := range []*Transaction{broken, good} {
+		st.SetAutoPost(true)
+		if err := svc.repo.Create(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.db.Conn().Exec(`UPDATE scheduled_transactions SET transfer_account_id = ? WHERE id = ?`,
+		types.NewID().String(), broken.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := svc.CountAutoPostDue()
+	if n != 1 {
+		t.Errorf("CountAutoPostDue() = %d, want 1", n)
+	}
+	if err == nil || !strings.Contains(err.Error(), broken.ID.String()) {
+		t.Errorf("CountAutoPostDue() error = %v, want one that names the schedule %s", err, broken.ID)
 	}
 }
 
