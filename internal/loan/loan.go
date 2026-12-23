@@ -177,8 +177,9 @@ type Stats struct {
 // "not set" and takes the day of nextDate.
 //
 // Rows run until the balance reaches zero or the row cap (maxProjectionRows) is
-// hit, whichever comes first. A balance that is not positive gives no rows. A
-// negative-amortization payment returns ErrNegativeAmortization, and an APR below
+// hit, whichever comes first. A balance that is not positive gives no rows and
+// no error, whatever the APR and payment are: there is no payment to compute. Else
+// a negative-amortization payment returns ErrNegativeAmortization, and an APR below
 // 0% returns ErrNegativeRate.
 func Project(owed, apr, piPayment, escrowTotal types.Money, nextDate types.Date, dayOfMonth int) (Projection, error) {
 	if dayOfMonth != -1 && (dayOfMonth < 1 || dayOfMonth > 31) {

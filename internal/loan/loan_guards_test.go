@@ -48,9 +48,9 @@ func TestNegativeRateIsRefused(t *testing.T) {
 // loan: the first payment is on the next date, the dates only go forward, no
 // interest is negative, and the principal parts add up to the balance owed.
 func TestProject_Properties(t *testing.T) {
-	property := func(owedN, extraN uint32, aprN uint16, dayN uint16, domN uint8) bool {
+	property := func(owedN, extraN, aprN uint32, dayN uint16, domN uint8) bool {
 		owed := cents(int64(owedN%50_000_000) + 1)                                   // $0.01 to $500,000
-		apr := types.NewMoneyFromDecimal(alpacadecimal.New(int64(aprN)%300_000, -4)) // 0% to 6.5535%
+		apr := types.NewMoneyFromDecimal(alpacadecimal.New(int64(aprN)%300_000, -4)) // 0% to 29.9999%
 		next := types.Date(types.MustParseDate("2027-01-01").Time().AddDate(0, 0, int(dayN%1500)))
 		dom := int(domN%33) - 1 // -1 to 31, 0 included
 
