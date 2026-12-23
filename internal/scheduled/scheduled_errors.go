@@ -14,8 +14,9 @@ import (
 var (
 	// ErrLoanPaidOff is returned when the loan's owed balance is already ≤ 0 at
 	// post time. It is terminal — both the manual refusal and the auto-post
-	// skip mark the schedule completed.
-	ErrLoanPaidOff = errors.New("loan is paid off")
+	// skip mark the schedule completed. It is loan.ErrPaidOff, so errors.Is
+	// matches it for an error of loan.SplitPayment too.
+	ErrLoanPaidOff = loan.ErrPaidOff
 
 	// ErrLoanNoInterestRate is returned when the loan account's interest_rate is
 	// NULL. A missing APR is a typed error, never a silent 0%.
@@ -28,13 +29,14 @@ var (
 
 // isLoanComputationError reports whether err is one of the loan-recompute
 // failures that should skip an auto-post schedule (with a reason) rather than
-// abort the whole batch: paid off, no interest rate, missing interest line, or
-// negative amortization.
+// abort the whole batch: paid off, no interest rate, missing interest line,
+// negative amortization, or a negative interest rate.
 func isLoanComputationError(err error) bool {
 	return errors.Is(err, ErrLoanPaidOff) ||
 		errors.Is(err, ErrLoanNoInterestRate) ||
 		errors.Is(err, ErrLoanMissingInterestLine) ||
-		errors.Is(err, loan.ErrNegativeAmortization)
+		errors.Is(err, loan.ErrNegativeAmortization) ||
+		errors.Is(err, loan.ErrNegativeRate)
 }
 
 // loanSkipReason maps a loan-computation error to a concise auto-post skip
@@ -49,6 +51,8 @@ func loanSkipReason(err error) string {
 		return "loan schedule has no interest line"
 	case errors.Is(err, loan.ErrNegativeAmortization):
 		return "loan payment does not cover interest"
+	case errors.Is(err, loan.ErrNegativeRate):
+		return "loan account has a negative interest rate"
 	default:
 		return err.Error()
 	}

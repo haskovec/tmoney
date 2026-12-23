@@ -65,7 +65,7 @@ func sectionsOf(st *Transaction) loanTemplateSections {
 // A computed interest line of exactly $0.00 is omitted (a 0% loan, or a nearly
 // paid-off balance). Typed errors: ErrLoanPaidOff (owed ≤ 0),
 // ErrLoanNoInterestRate (NULL APR), ErrNegativeAmortization (payment ≤
-// interest), and ErrLoanMissingInterestLine (computed interest > $0.00 but the
+// interest), loan.ErrNegativeRate (APR below 0%), and ErrLoanMissingInterestLine (computed interest > $0.00 but the
 // template has no interest line).
 //
 // Callers should confirm IsLoanShaped(st) first; ComputeLoanSplits still
@@ -99,7 +99,7 @@ func (s *Service) ComputeLoanSplits(st *Transaction, occurrenceDate types.Date) 
 
 	interest, principal, final, err := loan.SplitPayment(owed, apr, piPayment)
 	if err != nil {
-		return nil, err // wraps loan.ErrNegativeAmortization
+		return nil, err // wraps loan.ErrNegativeAmortization or loan.ErrNegativeRate
 	}
 	if sec.interest == nil && interest.IsPositive() {
 		return nil, ErrLoanMissingInterestLine

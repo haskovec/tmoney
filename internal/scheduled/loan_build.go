@@ -46,8 +46,9 @@ type LoanSnapshotInput struct {
 //   - every line carries its loan_section tag and posts with funding-account
 //     (negative) signs; the principal line is a transfer into the loan account.
 //
-// It wraps internal/loan.SplitPayment and propagates loan.ErrNegativeAmortization
-// (P&I payment does not exceed the month's interest).
+// It wraps internal/loan.SplitPayment and propagates its errors:
+// loan.ErrNegativeAmortization (P&I payment does not exceed the month's
+// interest), ErrLoanPaidOff (Owed is not positive) and loan.ErrNegativeRate.
 func BuildLoanSnapshot(in LoanSnapshotInput) (parent types.Money, splits []*Split, final bool, err error) {
 	if in.LoanAccountID.IsNil() {
 		return types.ZeroMoney, nil, false, fmt.Errorf("loan account is required")
@@ -122,7 +123,7 @@ func BuildLoanSnapshot(in LoanSnapshotInput) (parent types.Money, splits []*Spli
 // optional asset accounts so the whole set is created atomically. final is true
 // when the month-one snapshot is the clamped final payment (a loan created with
 // one payment left). It wraps BuildLoanSnapshot and propagates its errors
-// (loan.ErrNegativeAmortization, a missing interest category when interest
+// (loan.ErrNegativeAmortization, ErrLoanPaidOff, loan.ErrNegativeRate, a missing interest category when interest
 // accrues, and malformed escrow lines).
 func BuildLoanSchedule(fundingAccountID types.ID, nextDate types.Date, payeeID types.ID, autoPost bool, in LoanSnapshotInput) (*Transaction, bool, error) {
 	parent, splits, final, err := BuildLoanSnapshot(in)

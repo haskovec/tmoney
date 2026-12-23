@@ -116,16 +116,23 @@ func TestLoanScheduleInputs(t *testing.T) {
 	}
 }
 
-func TestLoanScheduleInputsFallsBackToNextDateDay(t *testing.T) {
+// TestLoanScheduleInputsFallsBackToStartDateDay pins that a schedule with no
+// day-of-month takes the day of its start date, as the scheduler does. The day
+// of NextDate is wrong when a short month clamped it.
+func TestLoanScheduleInputsFallsBackToStartDateDay(t *testing.T) {
 	f := newLoanShapeFixture(t)
 	st := f.buildLoanSchedule(t)
-	// Clear the stored day-of-month so the derivation falls back to NextDate.
 	st.DayOfMonth = types.NullableInt{}
-	st.NextDate = types.NewDate(2026, time.August, 15)
+	st.StartDate = types.NewDate(2026, time.January, 31)
+	st.NextDate = types.NewDate(2026, time.February, 28)
 
-	_, _, dayOfMonth := LoanScheduleInputs(st)
-	if dayOfMonth != 15 {
-		t.Errorf("dayOfMonth = %d; want 15 (NextDate day)", dayOfMonth)
+	if _, _, dayOfMonth := LoanScheduleInputs(st); dayOfMonth != 31 {
+		t.Errorf("dayOfMonth = %d; want 31 (StartDate day)", dayOfMonth)
+	}
+
+	st.StartDate = types.Date{}
+	if _, _, dayOfMonth := LoanScheduleInputs(st); dayOfMonth != 28 {
+		t.Errorf("dayOfMonth with no start date = %d; want 28 (NextDate day)", dayOfMonth)
 	}
 }
 
