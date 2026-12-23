@@ -467,7 +467,7 @@ func TestAWriteOfALeftFileLandsUntilTheFileCloses(t *testing.T) {
 	if a.err != nil {
 		t.Errorf("a write of A failed: %v", a.err)
 	}
-	if sec, err := security.NewRepository(first).GetByTicker("FICT", ""); err != nil || sec == nil {
+	if sec, err := security.NewService(security.NewRepository(first), first).GetByTicker("FICT", ""); err != nil || sec == nil {
 		t.Errorf("the new security is not in A: %v, %v", sec, err)
 	}
 	if got, err := account.NewRepository(first).GetByID(acct.ID); err == nil && got != nil {
