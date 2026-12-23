@@ -144,6 +144,19 @@ func TestReleaseWaitsForAWriteThatHasNotReachedTheDatabase(t *testing.T) {
 	}
 }
 
+// A write that Update started just before the switch can start to run just
+// after it. So the file stays open for writesQuiet, also when no write runs.
+func TestReleaseWaitsForTheQuietTime(t *testing.T) {
+	a, _ := twoFiles(t)
+	failBackups(t, nil)       // no backup, so only the wait takes time
+	writesQuiet = time.Second // twoFiles restores it
+	start := time.Now()
+	msg := released(t, letGoOfFile(a.left[0]))
+	if waited := time.Since(start); waited < writesQuiet || !msg.done {
+		t.Errorf("the file was let go (%v) after %v, want at least %v", msg.done, waited, writesQuiet)
+	}
+}
+
 // An undo, a redo and a price refresh are writes too. The refresh reads the
 // network for each ticker, so it is the longest one.
 func TestUndoRedoAndRefreshCountAsWrites(t *testing.T) {
@@ -340,8 +353,9 @@ func TestAFailedSwitchBackStillLeavesABackup(t *testing.T) {
 // Each failed File > Open and New gives the file back.
 func TestFailedFileOperationsGiveTheFileBack(t *testing.T) {
 	for name, submit := range map[string]func(a *App, path string) tea.Cmd{
-		"open": (*App).submitOpenFile,
-		"new":  (*App).submitNewFile,
+		"open":           (*App).submitOpenFile,
+		"new":            (*App).submitNewFile,
+		"new, no folder": (*App).submitNewFile,
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, first := twoFiles(t)
@@ -349,6 +363,15 @@ func TestFailedFileOperationsGiveTheFileBack(t *testing.T) {
 			_ = first.Close()
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
+			}
+			if name == "new, no folder" { // a link to nothing: no file, and MkdirAll fails
+				dir := filepath.Dir(path)
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), dir); err != nil {
+					t.Skipf("needs a symlink: %v", err)
+				}
 			}
 			if name == "new" { // no Create can make a file in this folder
 				if runtime.GOOS == "windows" || os.Geteuid() == 0 {

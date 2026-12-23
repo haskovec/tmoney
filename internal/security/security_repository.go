@@ -179,7 +179,7 @@ func (r *Repository) GetByID(id types.ID) (*Security, error) {
 
 // FindByTicker retrieves every security with the ticker, visible or hidden:
 // one per currency at most (see ensureUnique). An empty ticker names none: a
-// security with no ticker has '' in the file, and many can have it.
+// security with no ticker has empty text in the file, and many can have it.
 func (r *Repository) FindByTicker(ticker string) ([]*Security, error) {
 	if ticker == "" {
 		return nil, nil

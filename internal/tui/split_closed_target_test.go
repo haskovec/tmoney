@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -144,6 +145,30 @@ func TestSplitEditor_NoOtherLineTakesTheClosedAccount(t *testing.T) {
 	_, cmd := env.app.splitDialogAction(dialog.DialogActionSubmit)
 	if want := "split 1: Old Bank is closed: pick an open account"; cmd != nil || sd.ErrorMsg() != want {
 		t.Errorf("Save gave a command (%v) and the error %q, want only %q", cmd != nil, sd.ErrorMsg(), want)
+	}
+}
+
+// TestSplitEditor_OffersOnlyTheClosedAccountOfALine: another closed account,
+// which no line transfers to, is not in the picker.
+func TestSplitEditor_OffersOnlyTheClosedAccountOfALine(t *testing.T) {
+	env := newClosedSchedEnv(t)
+	other := account.NewAccount("Other Closed Bank", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+	if err := env.accountSvc.Create(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.accountSvc.Close(other.ID, types.Today()); err != nil {
+		t.Fatal(err)
+	}
+	env.splitSchedule(t)
+	sd := env.openLines(t)
+	if !slices.ContainsFunc(sd.closedTargets, func(acct *account.Account) bool { return acct.ID == other.ID }) {
+		t.Fatal("the editor did not get the other closed account, so this test checks nothing")
+	}
+	if !slices.Contains(sd.transferAccountIDs, env.oldBank.ID) {
+		t.Errorf("the picker offers %q, want the closed account of the line in it", sd.transferAccountOptions)
+	}
+	if slices.Contains(sd.transferAccountIDs, other.ID) {
+		t.Errorf("the picker offers %q, want no closed account that no line has", sd.transferAccountOptions)
 	}
 }
 
