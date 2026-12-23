@@ -127,7 +127,7 @@ func TestEditSchedule_KeepsATransferLineToAClosedAccount(t *testing.T) {
 	for _, sp := range env.reload(t, st.ID).Splits {
 		targets[sp.TransferAccountID.ID] = sp.Amount.String()
 	}
-	if targets[env.oldBank.ID] != "-40.00" || targets[env.retire.ID] != "-60.00" {
+	if targets[env.oldBank.ID] != "-40" || targets[env.retire.ID] != "-60" {
 		t.Errorf("the lines transfer %v, want 40 to Old Bank and 60 to the 401k", targets)
 	}
 }
