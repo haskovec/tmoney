@@ -18,37 +18,30 @@ import (
 // that only reads calls OpenForRead, and a command that writes data calls
 // OpenForWrite. A command that writes only with --confirm calls
 // OpenForConfirm, and a command that acts on one schedule calls
-// OpenForScheduleWrite. There is no plain open, so a new command must choose
-// (TestGuard_CommandsOpenForWhatTheyDo checks the choice).
+// OpenForScheduleWrite. A command that must read the file to know whether it
+// writes calls OpenForDecision. There is no plain open, so a new command must
+// choose (TestGuard_CommandsOpenForWhatTheyDo checks the choice).
 
 // OpenForRead opens the file for a command that only reads. It does not
-// auto-post. When schedules are due to auto-post, it says so in one line on
-// stderr: the figures of the command do not count them yet. A failure to
-// count them is a warning, and the command still runs.
+// auto-post, and says so when schedules are due (NoticeAutoPostDue).
 func OpenForRead(file string) (*db.DB, *app.Services, error) {
 	database, svc, err := openPrepared(file)
 	if err != nil {
 		return nil, nil, err
 	}
-	count, err := svc.Scheduled.CountAutoPostDue()
-	switch {
-	case count == 1:
-		fmt.Fprintln(os.Stderr, "1 schedule is due to auto-post")
-	case count > 1:
-		fmt.Fprintf(os.Stderr, "%d schedules are due to auto-post\n", count)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: check for schedules due to auto-post failed: %v\n", err)
-	}
+	NoticeAutoPostDue(svc)
 	return database, svc, nil
 }
 
 // OpenForWrite opens the file for a command that writes data. It auto-posts
-// the due schedules, and prints on stderr how many transactions it posted. An
-// auto-post in which some schedules fail prints both the summary of the others
-// and a warning, and the command still runs.
+// the due schedules (AutoPost).
 func OpenForWrite(file string) (*db.DB, *app.Services, error) {
-	return openAndPost(file, (*scheduled.Service).AutoPost)
+	database, svc, err := openPrepared(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	AutoPost(database, svc)
+	return database, svc, nil
 }
 
 // OpenForConfirm opens the file for a command that writes only with --confirm
@@ -65,28 +58,59 @@ func OpenForConfirm(file string, confirm bool) (*db.DB, *app.Services, error) {
 // schedule, so the command acts on the occurrence that is due now (see
 // scheduled.Service.AutoPostExcept).
 func OpenForScheduleWrite(file string, id types.ID) (*db.DB, *app.Services, error) {
-	return openAndPost(file, func(s *scheduled.Service) (*scheduled.AutoPostSummary, error) {
-		return s.AutoPostExcept(id)
-	})
-}
-
-// openAndPost opens the file and runs autoPost on it.
-func openAndPost(file string, autoPost func(*scheduled.Service) (*scheduled.AutoPostSummary, error)) (*db.DB, *app.Services, error) {
 	database, svc, err := openPrepared(file)
 	if err != nil {
 		return nil, nil, err
 	}
+	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(id) })
+	return database, svc, nil
+}
+
+// OpenForDecision opens the file for a command that must read it to know
+// whether it writes. It does not auto-post. When the command decides, it calls
+// NoticeAutoPostDue if it only shows a preview, or AutoPost before its write.
+// The auto-post can add rows, so the command reads again after it.
+func OpenForDecision(file string) (*db.DB, *app.Services, error) {
+	return openPrepared(file)
+}
+
+// NoticeAutoPostDue says in one line on stderr how many schedules are due to
+// auto-post: the figures of a command that only reads do not count them yet. A
+// failure to count them is a warning, and the command still runs.
+func NoticeAutoPostDue(svc *app.Services) {
+	count, err := svc.Scheduled.CountAutoPostDue()
+	switch {
+	case count == 1:
+		fmt.Fprintln(os.Stderr, "1 schedule is due to auto-post")
+	case count > 1:
+		fmt.Fprintf(os.Stderr, "%d schedules are due to auto-post\n", count)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: check for schedules due to auto-post failed: %v\n", err)
+	}
+}
+
+// AutoPost auto-posts the due schedules for a command that writes, and prints
+// on stderr how many transactions it posted. An auto-post in which some
+// schedules fail prints both the summary of the others and a warning, and the
+// command still runs.
+func AutoPost(database *db.DB, svc *app.Services) {
+	autoPost(database, svc.Scheduled.AutoPost)
+}
+
+// autoPost runs post, shows its result, and records that the database needs an
+// auto-backup (autoPosted).
+func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error)) {
 	// A schedule that fails does not stop the others, so a failure can come
 	// with a summary of what did post: show both.
-	summary, err := autoPost(svc.Scheduled)
+	summary, err := post()
 	if summary != nil && summary.PostedCount > 0 {
-		autoPosted.Store(database, file)
+		autoPosted.Store(database, database.Path())
 		fmt.Fprintf(os.Stderr, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: auto-post of scheduled transactions failed: %v\n", err)
 	}
-	return database, svc, nil
 }
 
 // openPrepared opens the database and creates all services via the shared
@@ -157,15 +181,15 @@ func AutoBackupAfterModification(database *db.DB) {
 	}
 }
 
-// autoPosted holds the databases that the open of a command auto-posted to and
-// that have no auto-backup yet: *db.DB to the file that the command named.
+// autoPosted holds the databases that a command auto-posted to and that have
+// no auto-backup yet: *db.DB to its path.
 var autoPosted sync.Map
 
 // BackupAutoPosted makes the auto-backup of a command that auto-posted to file
-// when it opened it, and then failed or found nothing to do: the posted rows
+// and then failed or found nothing to do: the posted rows
 // are on file, but the command did not call AutoBackupAfterModification. The
 // root command calls it at the end of each command. It does nothing when the
-// open posted nothing, or when the command made its backup.
+// command auto-posted nothing, or when the command made its backup.
 //
 // The command has closed the database by then. Another tmoney can open the
 // file before this takes the gate; the backup is then refused, with a warning.

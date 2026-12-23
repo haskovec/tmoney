@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	accountdom "github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	"github.com/haskovec/tmoney/internal/db"
@@ -118,62 +119,89 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 			"--credit-limit, --interest-rate)")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForDecision(opts.file)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = database.Close() }()
 
-	acct, err := svc.Account.GetByName(opts.name)
+	acct, _, plan, err := planAccountEdit(svc, opts)
 	if err != nil {
-		return cmdutil.LookupError(err, "account %q", opts.name)
-	}
-
-	// Parse every flag onto a copy first, so a bad value fails before
-	// anything is written.
-	edited := *acct
-	if err := applyAccountEdits(&edited, opts); err != nil {
 		return err
 	}
+	if plan.MovesRows() && !opts.confirm {
+		cmdutil.NoticeAutoPostDue(svc)
+		printLedgerMovePreview(w, plan, acct.Currency)
+		return nil
+	}
 
-	// A type change that crosses ledgers and moves rows is planned, shown,
-	// and applied only with --confirm. The move and every other field edit
-	// commit in one transaction (transfer.Service.ChangeAccountType).
-	if edited.Type != acct.Type {
-		plan, err := svc.Transfer.PlanAccountTypeChange(acct.ID, edited.Type)
+	// The auto-post can write rows of this account, so plan again on what is
+	// on file after it. When it writes the first rows of an account that
+	// changes ledgers, the change needs --confirm only now.
+	cmdutil.AutoPost(database, svc)
+	acct, edited, plan, err := planAccountEdit(svc, opts)
+	if err != nil {
+		return err
+	}
+	if plan.MovesRows() {
+		if !opts.confirm {
+			printLedgerMovePreview(w, plan, acct.Currency)
+			return nil
+		}
+		printLedgerMovePlan(w, plan, acct.Currency)
+		if errs := edited.Validate(); errs.HasErrors() {
+			return fmt.Errorf("failed to update account: %w", &types.ServiceValidationError{Errors: errs})
+		}
+		backupPath, err := backupBeforeLedgerMove(database)
 		if err != nil {
 			return err
 		}
-		if plan.MovesRows() {
-			printLedgerMovePlan(w, plan, acct.Currency)
-			if !opts.confirm {
-				fmt.Fprintln(w, "Re-run with --confirm to apply (a backup is written first).")
-				return nil
-			}
-			if errs := edited.Validate(); errs.HasErrors() {
-				return fmt.Errorf("failed to update account: %w", &types.ServiceValidationError{Errors: errs})
-			}
-			backupPath, err := backupBeforeLedgerMove(database)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(w, "Backup written: %s\n", backupPath)
-			if err := svc.Transfer.ChangeAccountType(plan, &edited); err != nil {
-				return updateError(err, &edited)
-			}
-			fmt.Fprintf(w, "Moved %d row(s) to the register.\n", plan.Total)
-			printAccountUpdated(w, &edited)
-			cmdutil.AutoBackupAfterModification(database)
-			return nil
+		fmt.Fprintf(w, "Backup written: %s\n", backupPath)
+		if err := svc.Transfer.ChangeAccountType(plan, edited); err != nil {
+			return updateError(err, edited)
 		}
+		fmt.Fprintf(w, "Moved %d row(s) to the register.\n", plan.Total)
+		printAccountUpdated(w, edited)
+		cmdutil.AutoBackupAfterModification(database)
+		return nil
 	}
 
-	if err := svc.Account.Update(&edited); err != nil {
-		return updateError(err, &edited)
+	if err := svc.Account.Update(edited); err != nil {
+		return updateError(err, edited)
 	}
-	printAccountUpdated(w, &edited)
+	printAccountUpdated(w, edited)
 	cmdutil.AutoBackupAfterModification(database)
 	return nil
+}
+
+// planAccountEdit reads the account and returns it, a copy with the edits, and
+// the plan of a type change (one that moves no row when the type stays). It writes nothing. It
+// parses every flag onto the copy, so a bad value fails before a write.
+//
+// A type change that crosses ledgers and moves rows is applied only with
+// --confirm. The move and every other field edit commit in one transaction
+// (transfer.Service.ChangeAccountType).
+func planAccountEdit(svc *app.Services, opts *accountEditOptions) (acct, edited *accountdom.Account, _ *transfer.LedgerMovePlan, err error) {
+	acct, err = svc.Account.GetByName(opts.name)
+	if err != nil {
+		return nil, nil, nil, cmdutil.LookupError(err, "account %q", opts.name)
+	}
+	work, plan := *acct, &transfer.LedgerMovePlan{}
+	if err := applyAccountEdits(&work, opts); err != nil {
+		return nil, nil, nil, err
+	}
+	if work.Type != acct.Type {
+		if plan, err = svc.Transfer.PlanAccountTypeChange(acct.ID, work.Type); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return acct, &work, plan, nil
+}
+
+// printLedgerMovePreview prints the plan of a type change that needs --confirm.
+func printLedgerMovePreview(w io.Writer, plan *transfer.LedgerMovePlan, currency string) {
+	printLedgerMovePlan(w, plan, currency)
+	fmt.Fprintln(w, "Re-run with --confirm to apply (a backup is written first).")
 }
 
 // backupBeforeLedgerMove writes a manual backup through db.WithFileClosed, so

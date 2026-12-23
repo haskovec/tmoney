@@ -19,6 +19,7 @@ import (
 	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/scheduled"
 	"github.com/haskovec/tmoney/internal/security"
@@ -59,6 +60,9 @@ func autoPostFile(t *testing.T) (string, *scheduled.Transaction) {
 	must(svc.Account.Create(checking))
 	brokerage := account.NewAccount("Birch Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
 	must(svc.Account.Create(brokerage))
+	hsa := account.NewAccount("Cedar HSA", account.TypeHSAInvestment, "USD", types.ZeroMoney, opened)
+	must(svc.Account.Create(hsa))
+	must(investment.NewRepository(database).Create(investment.NewTransaction(hsa.ID, opened, investment.TransactionTypeDeposit, types.MustNewMoney("250"))))
 	sec := security.NewSecurity("ACME", "Acme Corp", security.TypeStock)
 	must(svc.Security.Create(sec))
 	must(price.NewRepository(database).Create(price.NewPrice(sec.ID, opened, types.MustNewMoney("10"), price.SourceManual)))
@@ -180,6 +184,8 @@ func TestReadCommands_DoNotChangeTheFile(t *testing.T) {
 		{"price", "cleanup"},
 		{"investment", "enable-lots", "--all"},
 		{"investment", "disable-lots", "--all"},
+		{"account", "delete", "Birch Brokerage"},
+		{"account", "edit", "--name", "Cedar HSA", "--type", "hsa"},
 	} {
 		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
 			stdout, stderr, err := runCommand(t, append([]string{"-f", path}, args...)...)
@@ -219,7 +225,7 @@ func TestWriteCommands_AutoPostOnOpen(t *testing.T) {
 	}{
 		{"saves", []string{"category", "add", "--name", "Garden", "--type", "expense"}, false},
 		{"confirmed", []string{"transfer", "link", "--confirm"}, false},
-		{"refused", []string{"account", "delete", "No Such Account"}, true},
+		{"refused", []string{"account", "delete", "No Such Account", "--confirm"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path, _ := autoPostFile(t)
@@ -243,7 +249,7 @@ func TestWriteCommands_AutoPostOnOpen(t *testing.T) {
 // error. A command that posted nothing and wrote nothing makes none.
 func TestWriteCommands_OneBackupAfterAutoPost(t *testing.T) {
 	saves := []string{"category", "add", "--name", "Garden", "--type", "expense"}
-	fails := []string{"account", "delete", "No Such Account"}
+	fails := []string{"account", "delete", "No Such Account", "--confirm"}
 	nothing := []string{"transfer", "link", "--confirm"}
 	noPrices := filepath.Join(t.TempDir(), "prices.csv")
 	if err := os.WriteFile(noPrices, []byte("ticker,date,price\nACME,2020-01-01,11\n"), 0o600); err != nil {
@@ -257,6 +263,8 @@ func TestWriteCommands_OneBackupAfterAutoPost(t *testing.T) {
 		backups int
 	}{
 		{"saves", saves, true, "", 1},
+		{"moves rows", []string{"account", "edit", "--name", "Cedar HSA", "--type", "hsa", "--confirm"}, true, "", 1},
+		{"type that moves no row", []string{"account", "edit", "--name", "Cedar Checking", "--type", "savings"}, true, "", 1},
 		{"fails", fails, true, "No Such Account", 1},
 		{"nothing to do", nothing, true, "", 1},
 		{"reads", []string{"account", "list"}, true, "", 0},
@@ -276,17 +284,73 @@ func TestWriteCommands_OneBackupAfterAutoPost(t *testing.T) {
 			if strings.Contains(stderr, "warning") {
 				t.Errorf("stderr = %q, want no warning", stderr)
 			}
+			if posted := strings.Contains(stderr, postNotice); posted != (tc.due && tc.name != "reads") {
+				t.Errorf("stderr = %q; auto-posted: %v", stderr, posted)
+			}
 			backups, err := backup.ListBackups(path)
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The move of rows also makes a manual backup, before it.
+			backups = slices.DeleteFunc(backups, func(b backup.BackupInfo) bool { return b.Type != backup.BackupTypeAuto })
 			if len(backups) != tc.backups {
-				t.Fatalf("the command made %d backups, want %d", len(backups), tc.backups)
+				t.Fatalf("the command made %d auto-backups, want %d", len(backups), tc.backups)
 			}
 			if tc.backups == 1 {
 				if changed := changedTables(fileRows(t, path), fileRows(t, backups[0].Path)); len(changed) > 0 {
 					t.Errorf("the backup differs from the file in %v", changed)
 				}
+			}
+		})
+	}
+}
+
+// The auto-post of `account edit` can write the first row of the account that
+// changes ledgers. The command plans again after it: without --confirm it
+// shows that plan and keeps the type, and with --confirm it moves the row.
+func TestAccountEditType_PlansAgainAfterAutoPost(t *testing.T) {
+	for _, confirm := range []bool{false, true} {
+		t.Run(fmt.Sprintf("confirm %v", confirm), func(t *testing.T) {
+			path, due := autoPostFile(t)
+			database, err := db.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			accounts := account.NewRepository(database)
+			brokerage, err := accounts.GetByName("Birch Brokerage")
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := scheduled.NewTransactionWithAmount(due.AccountID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-75"))
+			st.SetTransfer(brokerage.ID)
+			st.SetAutoPost(true)
+			if err := app.NewServices(database).Scheduled.Create(st); err != nil {
+				t.Fatal(err)
+			}
+			_ = database.Close()
+
+			args := []string{"-f", path, "account", "edit", "--name", "Birch Brokerage", "--type", "savings"}
+			wantOut, wantType, wantRows := "Re-run with --confirm", account.TypeInvestment, 1
+			if confirm {
+				args = append(args, "--confirm")
+				wantOut, wantType, wantRows = "Moved 1 row(s)", account.TypeSavings, 0
+			}
+			stdout, stderr, err := runCommand(t, args...)
+			if err != nil || !strings.Contains(stderr, "Auto-posted 3 scheduled") || !strings.Contains(stdout, wantOut) {
+				t.Errorf("error = %v\nstderr = %s\nstdout = %s\nwant %q", err, stderr, stdout, wantOut)
+			}
+
+			if database, err = db.Open(path); err != nil {
+				t.Fatal(err)
+			}
+			defer database.Close()
+			got, err := account.NewRepository(database).GetByName("Birch Brokerage")
+			if err != nil || got.Type != wantType {
+				t.Errorf("type = %v (error %v), want %v", got.Type, err, wantType)
+			}
+			rows, err := investment.NewRepository(database).ListByAccount(brokerage.ID, investment.TransactionFilter{})
+			if err != nil || len(rows) != wantRows {
+				t.Errorf("the investment ledger holds %d rows of the account (error %v), want %d", len(rows), err, wantRows)
 			}
 		})
 	}
@@ -364,7 +428,8 @@ func TestScheduleCommands_ActOnTheDueOccurrence(t *testing.T) {
 
 // TestGuard_CommandsOpenForWhatTheyDo: a command that makes an auto-backup
 // writes data, so it must not open the file only for a read; a command that
-// makes none must open it for a read.
+// makes none must open it for a read. A command with --confirm shows a preview
+// without it, so it must not post before it knows that it writes.
 func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
 	opens := map[string]int{}
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
@@ -382,8 +447,12 @@ func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
 			return err
 		}
 		var open string
-		backup := false
+		backup, confirm := false, false
+		calls := map[string]bool{}
 		ast.Inspect(file, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Value == `"confirm"` {
+				confirm = true
+			}
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
 				return true
@@ -391,6 +460,7 @@ func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
 			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "cmdutil" {
 				return true
 			}
+			calls[sel.Sel.Name] = true
 			switch name := sel.Sel.Name; {
 			case strings.HasPrefix(name, "OpenFor"):
 				open = name
@@ -405,6 +475,12 @@ func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
 		opens[open]++
 		if backup == (open == "OpenForRead") {
 			t.Errorf("%s: %s, and makes an auto-backup: %v", path, open, backup)
+		}
+		if confirm != (open == "OpenForConfirm" || open == "OpenForDecision") {
+			t.Errorf("%s: %s, and has --confirm: %v", path, open, confirm)
+		}
+		if open == "OpenForDecision" && (!calls["NoticeAutoPostDue"] || !calls["AutoPost"]) {
+			t.Errorf("%s: OpenForDecision, but not both NoticeAutoPostDue and AutoPost", path)
 		}
 		return nil
 	})
