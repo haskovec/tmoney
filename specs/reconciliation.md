@@ -114,6 +114,10 @@ never needs it.
 
 Pressing Esc cancels without saving. No transactions are changed.
 
+When the transactions of the session do not load, the view shows the error, then
+`r` tries again and Esc goes back to the register. Esc does not cancel the session
+then; start the reconciliation again to work in it.
+
 ## Reconciliation Sessions
 
 ### Database Schema

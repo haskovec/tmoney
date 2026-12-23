@@ -131,13 +131,17 @@ func buildAccountOptions(accounts []*account.Account) ([]string, []types.ID) {
 	return options, ids
 }
 
+// closedAccountMark follows the name of a closed account in a picker.
+const closedAccountMark = " (closed)"
+
 // accountPickerLabel is acct's entry in an account picker. Pickers offer open
 // accounts only. A closed account is in a picker only in the Edit form of a
-// schedule that uses it (withScheduleAccounts), and the mark tells the user
+// schedule that uses it (withScheduleAccounts), or in the split editor of a
+// line that transfers to it (SplitDialog.SetTransferTargets), and the mark tells the user
 // why it is there.
 func accountPickerLabel(acct *account.Account) string {
 	if acct.IsClosed() {
-		return acct.Name + " (closed)"
+		return acct.Name + closedAccountMark
 	}
 	return acct.Name
 }

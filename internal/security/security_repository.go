@@ -177,26 +177,20 @@ func (r *Repository) GetByID(id types.ID) (*Security, error) {
 	return sec, nil
 }
 
-// GetByTicker retrieves a security by its ticker symbol.
-// If currency is empty, returns the first match. If currency is specified,
-// filters by both ticker and currency.
-func (r *Repository) GetByTicker(ticker string, currency string) (*Security, error) {
-	query := `SELECT ` + securityColumns + ` FROM securities WHERE ticker = ?`
-	args := []any{ticker}
-	if currency != "" {
-		query += ` AND currency = ?`
-		args = append(args, currency)
+// FindByTicker retrieves every security with the ticker, visible or hidden:
+// one per currency at most (see ensureUnique). An empty ticker names none: a
+// security with no ticker has '' in the file, and many can have it.
+func (r *Repository) FindByTicker(ticker string) ([]*Security, error) {
+	if ticker == "" {
+		return nil, nil
 	}
-
-	sec, err := scanSecurity(r.q().QueryRow(query, args...).Scan)
-	if err == sql.ErrNoRows {
-		return nil, &dberrors.NotFoundError{Entity: "security", ID: ticker}
-	}
+	rows, err := r.q().Query(`SELECT `+securityColumns+` FROM securities WHERE ticker = ? ORDER BY currency`, ticker)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get security by ticker: %w", err)
+		return nil, fmt.Errorf("failed to find securities by ticker: %w", err)
 	}
+	defer rows.Close()
 
-	return sec, nil
+	return scanSecurityRows(rows)
 }
 
 // GetByISIN retrieves a security by its ISIN (case-insensitive). An empty ISIN

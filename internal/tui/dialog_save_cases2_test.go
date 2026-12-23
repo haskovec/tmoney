@@ -258,7 +258,7 @@ func savedDialogs2() []savedDialog {
 	cash := memo(func(a *App) *dialog.Dialog { return a.cashOperation.dlg })
 	buy := memo(func(a *App) *dialog.Dialog { return a.buy.dlg })
 	ticker := func(a *App) *dialog.Field { return a.security.dlg.FieldByLabel("Ticker") }
-	currency := setSQL("UPDATE securities SET currency = 'EUR'", "UPDATE securities SET currency = 'USD'")
+	renamed := setSQL("UPDATE securities SET ticker = 'GONE'", "UPDATE securities SET ticker = 'FICT'")
 	opening := setSQL("UPDATE accounts SET opening_date = DATE '2025-01-01'",
 		"UPDATE accounts SET opening_date = DATE '2020-01-01'")
 	out := []savedDialog{
@@ -360,7 +360,7 @@ func savedDialogs2() []savedDialog {
 		refusedWhen(savedDialog{
 			name: "price import", want: "priceImport", view: ViewPrices, adds: 1,
 			open: openPriceImport,
-		}, "unknown ticker", currency),
+		}, "unknown ticker", renamed),
 		refusedWhen(savedDialog{
 			// The new session replaces the one of the fixture.
 			name: "start reconciliation", want: "reconciliation", view: ViewRegister,

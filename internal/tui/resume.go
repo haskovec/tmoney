@@ -401,7 +401,7 @@ func (a *App) resumeReconciliation(msg resumeResolvedMsg) tea.Cmd {
 	if msg.session == nil || msg.account.Type.IsInvestmentType() {
 		return a.openAccountView(msg.account)
 	}
-	a.switchView(ViewReconciliation)
+	load := a.openReconciliation(msg.session, msg.account)
 	a.statusbar.SetToast(resumeReconciliationText, widget.NotificationInfo)
-	return tea.Batch(a.loadReconciliationData(msg.session, msg.account), widget.ClearToastCmd())
+	return tea.Batch(load, widget.ClearToastCmd())
 }

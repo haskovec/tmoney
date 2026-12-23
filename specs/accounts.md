@@ -191,9 +191,9 @@ shows the schedule's closed source or transfer destination, marked "(closed)",
 so Save keeps the schedule where it is until you pick an open account. A save
 cannot move a schedule onto a closed account: a transfer leg can keep its own
 closed account, but cannot take the closed account of the other leg. A transfer
-line of a multi-line schedule is different: the split editor does not show a
-closed target, and opens that line as a category line, so give it a new target
-or a category. The wizards cannot show a closed account. **Edit as paycheck →**
+line follows the same rule, in a multi-line schedule and in a split transaction:
+the split editor shows its closed target, marked "(closed)", Save keeps it, and
+no other line can take it. The wizards cannot show a closed account. **Edit as paycheck →**
 refuses a closed deposit account or transfer-line target, and **Edit as loan →**
 is not offered when the loan account is closed (the schedule is then not
 loan-shaped). Reopen the account to use them. On the CLI,

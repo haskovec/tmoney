@@ -29,7 +29,7 @@ func newPriceImportCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "import <file>",
 		Short:        "Import prices from a CSV file",
-		Long:         "Bulk-import prices from a CSV file. The CSV must have Date, Ticker, and Price columns. Existing prices on matching dates are skipped unless --overwrite is set.",
+		Long:         "Bulk-import prices from a CSV file. The CSV must have Date, Ticker, and Price columns. An optional Currency column picks the security when one ticker is on file in more than one currency; without it, such a row is not imported. Existing prices on matching dates are skipped unless --overwrite is set.",
 		Example:      "  tmoney price import prices.csv\n  tmoney price import prices.csv --overwrite",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -85,9 +85,12 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 	tickerErrors := 0
 	hiddenSkipped := 0
 	for _, rec := range parseResult.Records {
-		sec, secErr := svc.Security.GetByTicker(rec.Ticker, "")
-		if secErr != nil {
-			fmt.Fprintf(w, "  Warning: line %d: unknown ticker %q\n", rec.SourceLine, rec.Ticker)
+		sec, reason, err := imexport.PriceSecurity(svc.Security, rec)
+		if err != nil {
+			return fmt.Errorf("line %d: failed to look up ticker %q: %w", rec.SourceLine, rec.Ticker, err)
+		}
+		if sec == nil {
+			fmt.Fprintf(w, "  Warning: line %d: %s\n", rec.SourceLine, reason)
 			tickerErrors++
 			continue
 		}
@@ -116,7 +119,7 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Imported:       %d\n", result.Imported)
 	fmt.Fprintf(w, "  Skipped:        %d\n", result.Skipped)
 	if tickerErrors > 0 {
-		fmt.Fprintf(w, "  Unknown ticker: %d\n", tickerErrors)
+		fmt.Fprintf(w, "  Not matched:    %d\n", tickerErrors)
 	}
 	if len(parseResult.Errors) > 0 {
 		fmt.Fprintf(w, "  Parse errors:   %d\n", len(parseResult.Errors))

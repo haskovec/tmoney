@@ -75,9 +75,48 @@ func (s *Service) GetByID(id types.ID) (*Security, error) {
 	return s.repo.GetByID(id)
 }
 
-// GetByTicker retrieves a security by its ticker symbol and optional currency.
-func (s *Service) GetByTicker(ticker string, currency string) (*Security, error) {
-	return s.repo.GetByTicker(ticker, currency)
+// GetByTicker finds the one security that a ticker names, in currency when
+// that is not empty. A ticker can be on file once per currency. With no
+// currency, a ticker that more than one visible security has is an
+// *AmbiguousTickerError and never a guess: a trade or a price on the wrong
+// one gives wrong values. A hidden security is found only when no visible one
+// matches. No match is a *dberrors.NotFoundError.
+func (s *Service) GetByTicker(ticker, currency string) (*Security, error) {
+	all, err := s.repo.FindByTicker(ticker)
+	if err != nil {
+		return nil, err
+	}
+	var visible, hidden []*Security
+	for _, sec := range all {
+		switch {
+		case currency != "" && !strings.EqualFold(sec.Currency, currency):
+		case sec.Hidden:
+			hidden = append(hidden, sec)
+		default:
+			visible = append(visible, sec)
+		}
+	}
+	found := visible
+	if len(found) == 0 {
+		found = hidden
+	}
+	switch len(found) {
+	case 0:
+		return nil, &dberrors.NotFoundError{Entity: "security", ID: ticker}
+	case 1:
+		return found[0], nil
+	}
+	return nil, &AmbiguousTickerError{Ticker: ticker, Matches: found}
+}
+
+// GetByTickerOrID finds the security that a command argument names: a ticker
+// (see GetByTicker), or a security ID. The ID picks one of the securities that
+// share a ticker. A ticker has at most 20 characters, so it is never an ID.
+func (s *Service) GetByTickerOrID(ref string) (*Security, error) {
+	if id, err := types.ParseID(ref); err == nil {
+		return s.repo.GetByID(id)
+	}
+	return s.GetByTicker(ref, "")
 }
 
 // GetByISIN retrieves a security by its ISIN (case-insensitive).
@@ -92,9 +131,10 @@ func (s *Service) FindByName(name string) ([]*Security, error) {
 }
 
 // Resolve looks up a single security by exactly one of the supplied selectors:
-// ticker, ISIN, or exact name. It requires that exactly one selector is
-// non-empty and returns an error if none or more than one is given, if nothing
-// matches, or (for --name) if the name is ambiguous across multiple securities.
+// ticker (or security ID, see GetByTickerOrID), ISIN, or exact name. It
+// requires that exactly one selector is non-empty and returns an error if none
+// or more than one is given, if nothing matches, or if the ticker or the name
+// is ambiguous across multiple securities.
 //
 // This is the lookup path for CLI commands that need to reference a security
 // that may have no ticker.
@@ -118,7 +158,10 @@ func (s *Service) Resolve(ticker, isin, name string) (*Security, error) {
 
 	switch {
 	case ticker != "":
-		sec, err := s.repo.GetByTicker(ticker, "")
+		sec, err := s.GetByTickerOrID(ticker)
+		if _, ambiguous := errors.AsType[*AmbiguousTickerError](err); ambiguous {
+			return nil, err
+		}
 		if err != nil {
 			return nil, resolveError(err, fmt.Sprintf("security with ticker %q", ticker))
 		}

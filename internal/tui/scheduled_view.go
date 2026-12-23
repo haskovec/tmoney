@@ -479,10 +479,13 @@ func (a *App) formatScheduledRow(st *scheduled.Transaction, isDue bool) []string
 // and the blocked-preview path use it.
 const loanPaidOffToast = "Loan paid off — close the account from the Accounts menu when ready."
 
-// applyScheduledDueCount replaces the status bar's notifications with the
-// due-count alert, or leaves it cleared when nothing is due.
+// applyScheduledDueCount replaces the due-count alert of the status bar, or
+// removes it when nothing is due. The other notifications stay: a count lands
+// after each post and each open of a file, and it must not remove what they
+// just told the user ("Auto-posted 2 scheduled transaction(s)").
 func (a *App) applyScheduledDueCount(count int) {
-	a.statusbar.ClearNotifications()
+	a.statusbar.RemoveNotification(a.dueNotifID)
+	a.dueNotifID = 0
 	if count <= 0 {
 		return
 	}
@@ -490,7 +493,7 @@ func (a *App) applyScheduledDueCount(count int) {
 	if count == 1 {
 		text = "1 scheduled due"
 	}
-	a.statusbar.AddNotification(text, widget.NotificationAlert)
+	a.dueNotifID = a.statusbar.AddNotificationWithID(text, widget.NotificationAlert)
 }
 
 // afterScheduledPosted reloads everything a posting can change and, when the

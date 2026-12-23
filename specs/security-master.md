@@ -81,6 +81,12 @@ security on the CLI by `--isin` or exact `--name` in place of `--ticker`
 these selectors); in the TUI, the security type-ahead matches on name as
 well as ticker.
 
+One ticker can be on file once per currency. A command never picks one of them:
+when more than one visible security has the ticker, it refuses, writes nothing,
+and gives the currencies and the security IDs (`AmbiguousTickerError`). Give the
+ID in place of the ticker. A hidden security counts only when no visible one has
+the ticker.
+
 #### Edit Security
 
 All properties except `id` and `created_at` can be modified. Ticker changes are supported to handle exchange migrations (e.g., company moves from one exchange to another).
@@ -709,6 +715,7 @@ Requirements:
 - Column order: date, ticker, price
 - Date format: YYYY-MM-DD
 - Ticker must match an existing security (securities must be pre-registered)
+- An optional `currency` column gives the currency of the security. It is necessary only when one ticker is on file in more than one currency: with no currency, such a row is refused and never guessed
 - Price must be positive
 
 ### Import Behavior

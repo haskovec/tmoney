@@ -76,15 +76,11 @@ func TestApp_Update_ScheduledDueCount_Zero(t *testing.T) {
 		statusbar:   widget.NewStatusBar(),
 	}
 
-	// Add a notification first, then clear with count 0
-	app.statusbar.AddNotification("old", widget.NotificationInfo)
+	app.Update(scheduledDueCountMsg{count: 2})
+	app.Update(scheduledDueCountMsg{count: 0})
 
-	msg := scheduledDueCountMsg{count: 0}
-	model, _ := app.Update(msg)
-	updatedApp := model.(*App)
-
-	if len(updatedApp.statusbar.Notifications()) != 0 {
-		t.Errorf("expected 0 notifications for count=0, got %d", len(updatedApp.statusbar.Notifications()))
+	if n := app.statusbar.Notifications(); len(n) != 0 {
+		t.Errorf("a count of 0 left %+v, want no notification", n)
 	}
 }
 

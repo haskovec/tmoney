@@ -73,6 +73,12 @@ tmoney -f /path/to/file.tdb            # Persistent flag (CLI or TUI)
 
 Subcommands are listed alphabetically by noun, then alphabetically by verb. The persistent `--file`/`-f` flag is inherited by every subcommand and is not repeated below.
 
+**Security selectors.** Each command that takes a security ticker (`--ticker`,
+`--source`, `--target`, `--parent`, `--spinoff`, or an argument as in
+`security edit`) also takes the security ID. The ID is necessary when the ticker
+is on file in more than one currency: the command then refuses the ticker, and
+the error gives the ID for each currency.
+
 ## `account`
 
 Manage accounts. Account types: `checking`, `savings`, `credit_card`, `investment`, `cash`, `loan`, `asset`.
@@ -1220,7 +1226,7 @@ tmoney price delete --name "MFS Mid Cap Value CT" --date 2024-01-15
 
 `Use: price import <file>` · `Args: ExactArgs(1)`
 
-Bulk-import prices from a CSV file. The CSV must have `Date`, `Ticker`, and `Price` columns. The prices are stored in one transaction: when one of them cannot be stored, none is.
+Bulk-import prices from a CSV file. The CSV must have `Date`, `Ticker`, and `Price` columns. An optional `Currency` column picks the security when one ticker is on file in more than one currency; without it, such a row is not imported, and a warning gives the reason. The prices are stored in one transaction: when one of them cannot be stored, none is.
 
 **Optional flags:**
 - `--overwrite` — Overwrite existing prices on matching dates

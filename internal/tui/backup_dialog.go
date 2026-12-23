@@ -240,9 +240,9 @@ func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	a.undoManager.Clear()
-	// The due count of the rows before goes; the reload after the open
-	// counts the restored rows. It clears the notes, so it comes first.
-	a.applyScheduledDueCount(0)
+	// The notes of the rows before go, the due count too; the reload after
+	// the open counts the restored rows.
+	a.statusbar.ClearNotifications()
 	a.forgetFileContents(restoreClosedADialog)
 	// The view on screen is empty now (a full-screen Reconciliation, say):
 	// show the Dashboard while the file opens again, and if that open fails.

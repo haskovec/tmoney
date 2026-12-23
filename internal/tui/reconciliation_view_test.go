@@ -759,7 +759,8 @@ func TestHandleReconciliationKeys_FinishWithDifference(t *testing.T) {
 
 func TestReconciliationView_KeyHints(t *testing.T) {
 	app := &App{
-		currentView: ViewReconciliation,
+		currentView:    ViewReconciliation,
+		reconciliation: reconciliationViewState{data: &reconciliationViewData{}},
 	}
 
 	hints := app.getKeyHints()

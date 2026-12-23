@@ -47,8 +47,8 @@ func newInvestmentSpinOffCmd() *cobra.Command {
 			return runInvestmentSpinOff(opts, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().StringVar(&opts.parent, "parent", "", "Parent security ticker (required)")
-	cmd.Flags().StringVar(&opts.child, "spinoff", "", "Spin-off (child) security ticker (required)")
+	cmd.Flags().StringVar(&opts.parent, "parent", "", "Parent security ticker or ID (required)")
+	cmd.Flags().StringVar(&opts.child, "spinoff", "", "Spin-off (child) security ticker or ID (required)")
 	cmd.Flags().StringVar(&opts.shareRatio, "share-ratio", "", "Shares of child received per parent share (required)")
 	cmd.Flags().StringVar(&opts.parentAllocation, "parent-allocation", "", "Percentage of parent cost basis retained by the parent (required)")
 	cmd.Flags().StringVar(&opts.spinOffPrice, "spin-off-price", "", "Price per share of the spin-off security (required)")
@@ -104,7 +104,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	parentSec, err := svc.Security.GetByTicker(opts.parent, "")
+	parentSec, err := svc.Security.GetByTickerOrID(opts.parent)
 	if err != nil {
 		return cmdutil.LookupError(err, "parent security %q", opts.parent)
 	}
@@ -112,7 +112,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 		return fmt.Errorf("parent security %q is hidden; unhide it first to apply corporate actions", opts.parent)
 	}
 
-	childSec, err := svc.Security.GetByTicker(opts.child, "")
+	childSec, err := svc.Security.GetByTickerOrID(opts.child)
 	if err != nil {
 		return cmdutil.LookupError(err, "spin-off security %q", opts.child)
 	}

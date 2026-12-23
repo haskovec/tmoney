@@ -154,8 +154,8 @@ func TestPriceImport_UnknownTicker(t *testing.T) {
 	if !strings.Contains(output, "Imported:       1") {
 		t.Errorf("expected 1 imported (AAPL only), got: %s", output)
 	}
-	if !strings.Contains(output, "Unknown ticker: 1") {
-		t.Errorf("expected 1 unknown ticker in summary, got: %s", output)
+	if !strings.Contains(output, "Not matched:    1") {
+		t.Errorf("expected 1 row with no match in summary, got: %s", output)
 	}
 }
 
@@ -208,5 +208,36 @@ func TestPriceCmd_HelpListsImport(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "import") {
 		t.Errorf("expected `price --help` to list `import`; got:\n%s", stdout.String())
+	}
+}
+
+// TestPriceImport_TickerInTwoCurrencies: the Currency column picks the
+// security. Without it, the row is not imported: before, its price went to one
+// of the two securities with no word.
+func TestPriceImport_TickerInTwoCurrencies(t *testing.T) {
+	dbPath, _ := clitest.CreateTestDBWithSecurity(t) // AAPL in USD
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	run := func(args ...string) {
+		t.Helper()
+		if err := cli.ExecuteWith(append(args, "--file", dbPath), stdout, stderr); err != nil {
+			t.Fatalf("tmoney %v: %v\nstderr=%s", args, err, stderr)
+		}
+	}
+	run("security", "add", "--ticker", "AAPL", "--name", "Fictional Euro Line", "--type", "stock", "--currency", "EUR")
+	csvPath := filepath.Join(t.TempDir(), "prices.csv")
+	csv := "Date,Ticker,Price,Currency\n2024-01-15,AAPL,150.00,\n2024-01-16,AAPL,140.00,EUR\n2024-01-17,AAPL,1.00,GBP\n"
+	if err := os.WriteFile(csvPath, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	run("price", "import", csvPath)
+	for _, want := range []string{
+		`line 2: ticker "AAPL" is on file in EUR and USD; give the currency in a Currency column`,
+		`line 4: unknown ticker "AAPL" in GBP`, "Imported:       1", "Not matched:    2",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("the output does not say %q:\n%s", want, stdout)
+		}
 	}
 }

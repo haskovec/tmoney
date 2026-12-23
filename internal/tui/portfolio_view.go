@@ -183,13 +183,22 @@ func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityI
 	})
 }
 
+// holdings returns the holdings of the portfolio on screen, or nil when no
+// portfolio or no valuation of it is loaded.
+func (s *portfolioViewState) holdings() []investment.Holding {
+	if s.data == nil || s.data.valuation == nil {
+		return nil
+	}
+	return s.data.valuation.Holdings
+}
+
 // buildHoldingsTable creates and populates the holdings table.
 func (s *portfolioViewState) buildHoldingsTable() {
 	if s.data == nil || s.data.valuation == nil {
 		return
 	}
 
-	holdings := s.data.valuation.Holdings
+	holdings := s.holdings()
 	sort.SliceStable(holdings, func(i, j int) bool {
 		return holdings[i].MarketValue.Cmp(holdings[j].MarketValue) > 0
 	})
@@ -528,7 +537,7 @@ func (s *portfolioViewState) render(styles widget.Styles, height int) string {
 		}
 	} else {
 		// Show holdings table
-		if s.holdingsTable != nil && len(s.data.valuation.Holdings) > 0 {
+		if s.holdingsTable != nil && len(s.holdings()) > 0 {
 			tableWidth := max(contentWidth-4, 1)
 			sections = append(sections, s.holdingsTable.Render(styles, tableWidth, tableHeight))
 			if info := s.holdingsTable.ScrollInfo(tableHeight - 2); info != "" {
@@ -549,12 +558,12 @@ func (s *portfolioViewState) render(styles widget.Styles, height int) string {
 
 // selectedHolding returns the currently selected holding based on the table cursor.
 func (s *portfolioViewState) selectedHolding() *investment.Holding {
-	if s.data == nil || s.data.valuation == nil || s.holdingsTable == nil {
+	if s.holdingsTable == nil {
 		return nil
 	}
 
 	cursor := s.holdingsTable.Cursor()
-	holdings := s.data.valuation.Holdings
+	holdings := s.holdings()
 	if cursor < 0 || cursor >= len(holdings) {
 		return nil
 	}

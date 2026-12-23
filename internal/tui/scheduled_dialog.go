@@ -111,6 +111,9 @@ type scheduledDialogData struct {
 	payees     []*payee.Payee
 	categories []*category.Category
 	isTransfer bool // true for the single-line transfer dialog
+	// closedAccounts are for a split line that transfers to one (splitOpen).
+	// The account pickers of the form do not offer them.
+	closedAccounts []*account.Account
 }
 
 // scheduledDialogDataMsg is sent when scheduled dialog data has been loaded.

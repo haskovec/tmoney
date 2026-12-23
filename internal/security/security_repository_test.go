@@ -152,64 +152,6 @@ func TestRepository_GetByID(t *testing.T) {
 	})
 }
 
-func TestRepository_GetByTicker(t *testing.T) {
-	t.Run("returns security by ticker", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-
-		sec := NewSecurity("GOOG", "Alphabet Inc.", TypeStock)
-		if err := repo.Create(sec); err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-
-		retrieved, err := repo.GetByTicker("GOOG", "")
-		if err != nil {
-			t.Fatalf("GetByTicker() error = %v", err)
-		}
-		if retrieved.Ticker != "GOOG" {
-			t.Errorf("Expected ticker GOOG, got %q", retrieved.Ticker)
-		}
-	})
-
-	t.Run("returns security by ticker and currency", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-
-		sec1 := NewSecurity("VOD", "Vodafone USD", TypeStock)
-		sec1.Currency = "USD"
-		if err := repo.Create(sec1); err != nil {
-			t.Fatalf("Create first error = %v", err)
-		}
-
-		sec2 := NewSecurity("VOD", "Vodafone GBP", TypeStock)
-		sec2.Currency = "GBP"
-		if err := repo.Create(sec2); err != nil {
-			t.Fatalf("Create second error = %v", err)
-		}
-
-		retrieved, err := repo.GetByTicker("VOD", "GBP")
-		if err != nil {
-			t.Fatalf("GetByTicker() error = %v", err)
-		}
-		if retrieved.Currency != "GBP" {
-			t.Errorf("Expected currency GBP, got %q", retrieved.Currency)
-		}
-	})
-
-	t.Run("returns NotFoundError for non-existent ticker", func(t *testing.T) {
-		database := createTestDB(t)
-		repo := NewRepository(database)
-
-		_, err := repo.GetByTicker("ZZZZ", "")
-		if err == nil {
-			t.Error("GetByTicker() expected error for non-existent ticker")
-		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
-			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
-		}
-	})
-}
-
 func TestRepository_List(t *testing.T) {
 	t.Run("lists all securities", func(t *testing.T) {
 		database := createTestDB(t)
