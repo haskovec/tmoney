@@ -305,6 +305,54 @@ func TestWriteCommands_OneBackupAfterAutoPost(t *testing.T) {
 	}
 }
 
+// The end of the command finds its database for each form of --file: it
+// compares the path of the open file with the flag, so both must stay the same
+// text.
+func TestWriteCommands_OneBackupForEachFormOfFile(t *testing.T) {
+	path, _ := autoPostFile(t)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, file, onDisk string }{
+		{"relative", "due.tdb", "due.tdb"},
+		{"dot", "./due.tdb", "due.tdb"},
+		{"dot dot", "../home/./due.tdb", "due.tdb"},
+		{"home", "~/due.tdb", "due.tdb"},
+		{"home not clean", "~//sub/../due.tdb", "due.tdb"},
+		{"name with a tilde", "~due.tdb", "~due.tdb"},
+		{"symlink", "link.tdb", "due.tdb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "home")
+			if err := os.MkdirAll(filepath.Join(home, "sub"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Chdir(home)
+			if err := os.WriteFile(tc.onDisk, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "symlink" {
+				if err := os.Symlink(tc.onDisk, tc.file); err != nil {
+					t.Skipf("no symlink on this system: %v", err)
+				}
+			}
+			_, stderr, err := runCommand(t, "-f", tc.file, "account", "delete", "No Such Account", "--confirm")
+			if err == nil || !strings.Contains(err.Error(), "No Such Account") {
+				t.Errorf("error = %v, want the unknown account", err)
+			}
+			if stderr != postNotice {
+				t.Errorf("stderr = %q, want only %q", stderr, postNotice)
+			}
+			if backups, _ := filepath.Glob("*" + backup.AutoBackupInfix + "*"); len(backups) != 1 {
+				t.Errorf("auto-backups = %q, want one", backups)
+			}
+		})
+	}
+}
+
 // The auto-post of `account edit` can write the first row of the account that
 // changes ledgers. The command plans again after it: without --confirm it
 // shows that plan and keeps the type, and with --confirm it moves the row.
