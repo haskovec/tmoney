@@ -276,7 +276,7 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 		}
 
 		// Both should be retrievable
-		gotUSD, err := env.secRepo.GetByTicker("RY", "USD")
+		gotUSD, err := security.NewService(env.secRepo, nil).GetByTicker("RY", "USD")
 		if err != nil {
 			t.Fatalf("GetByTicker(RY, USD) error = %v", err)
 		}
@@ -284,7 +284,7 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 			t.Error("Expected USD security ID to match")
 		}
 
-		gotCAD, err := env.secRepo.GetByTicker("RY", "CAD")
+		gotCAD, err := security.NewService(env.secRepo, nil).GetByTicker("RY", "CAD")
 		if err != nil {
 			t.Fatalf("GetByTicker(RY, CAD) error = %v", err)
 		}
@@ -308,24 +308,6 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 		err := env.secRepo.Create(sec2)
 		if err == nil {
 			t.Fatal("Expected error for duplicate ticker+currency")
-		}
-	})
-
-	t.Run("GetByTicker without currency returns first match", func(t *testing.T) {
-		env := createFullTestService(t)
-
-		sec := security.NewSecurity("AMZN", "Amazon", security.TypeStock)
-		if err := env.secRepo.Create(sec); err != nil {
-			t.Fatalf("Create error = %v", err)
-		}
-
-		// GetByTicker with empty currency should find it
-		got, err := env.secRepo.GetByTicker("AMZN", "")
-		if err != nil {
-			t.Fatalf("GetByTicker(AMZN, '') error = %v", err)
-		}
-		if got.ID != sec.ID {
-			t.Error("Expected matching security ID")
 		}
 	})
 

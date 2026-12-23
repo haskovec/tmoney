@@ -73,6 +73,12 @@ tmoney -f /path/to/file.tdb            # Persistent flag (CLI or TUI)
 
 Subcommands are listed alphabetically by noun, then alphabetically by verb. The persistent `--file`/`-f` flag is inherited by every subcommand and is not repeated below.
 
+**Security selectors.** Each command that takes a security ticker (`--ticker`,
+`--source`, `--target`, `--parent`, `--spinoff`, or an argument as in
+`security edit`) also takes the security ID. The ID is necessary when the ticker
+is on file in more than one currency: the command then refuses the ticker, and
+the error gives the ID for each currency.
+
 ## `account`
 
 Manage accounts. Account types: `checking`, `savings`, `credit_card`, `investment`, `cash`, `loan`, `asset`.

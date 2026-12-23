@@ -44,8 +44,8 @@ func newInvestmentMergeCmd() *cobra.Command {
 			return runInvestmentMerge(opts, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().StringVar(&opts.source, "source", "", "Source security ticker (required)")
-	cmd.Flags().StringVar(&opts.target, "target", "", "Target security ticker (required)")
+	cmd.Flags().StringVar(&opts.source, "source", "", "Source security ticker or ID (required)")
+	cmd.Flags().StringVar(&opts.target, "target", "", "Target security ticker or ID (required)")
 	cmd.Flags().StringVar(&opts.exchangeRatio, "exchange-ratio", "", "Shares of target received per source share (required)")
 	cmd.Flags().StringVar(&opts.cashPerShare, "cash-per-share", "", "Optional cash consideration per source share")
 	cmd.Flags().StringVar(&opts.date, "date", "", "Effective date YYYY-MM-DD (default today)")
@@ -96,7 +96,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	sourceSec, err := svc.Security.GetByTicker(opts.source, "")
+	sourceSec, err := svc.Security.GetByTickerOrID(opts.source)
 	if err != nil {
 		return cmdutil.LookupError(err, "source security %q", opts.source)
 	}
@@ -104,7 +104,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w io.Writer) error {
 		return fmt.Errorf("source security %q is hidden; unhide it first to apply corporate actions", opts.source)
 	}
 
-	targetSec, err := svc.Security.GetByTicker(opts.target, "")
+	targetSec, err := svc.Security.GetByTickerOrID(opts.target)
 	if err != nil {
 		return cmdutil.LookupError(err, "target security %q", opts.target)
 	}
