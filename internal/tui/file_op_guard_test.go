@@ -331,10 +331,10 @@ func TestOpenAnOlderFileWaitsForItsBackup(t *testing.T) {
 	a.Update(saved)
 }
 
-// TestOpenThePreviousFileSettlesItsBackup: one switch only, and
-// a backup of A runs longer than the open waits. File > Open of A must not
-// open A, and says "try again". The backup must still report its file: it reported "database is
-// closed", because its reopen was dropped.
+// TestOpenThePreviousFileSettlesItsBackup: one switch only, and a backup of A
+// runs longer than the open waits. File > Open of A must not open A, and says
+// "try again". The backup must still report its file. It counts as a write of
+// A (asWrite), so the open gives up before it closes the handle under it.
 func TestOpenThePreviousFileSettlesItsBackup(t *testing.T) {
 	saved := prevDrainTimeout
 	prevDrainTimeout = 200 * time.Millisecond

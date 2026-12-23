@@ -120,8 +120,16 @@ var releaseRetryDelay = db.SettleTimeout
 // file that is not in the list: that file is open again.
 func (a *App) fileReleased(msg fileReleasedMsg) tea.Cmd {
 	if msg.err != nil {
-		a.err = fmt.Errorf("the auto-backup of %s, which is no longer open, failed: %w",
-			filepath.Base(msg.file.db.Path()), msg.err)
+		path := msg.file.db.Path()
+		name := filepath.Base(path)
+		if a.db == nil || !sameFile(path, a.db.Path()) { // or a File > Open opened it again
+			name += ", which is no longer open,"
+		}
+		what := "the auto-backup of %s failed: %w"
+		if !msg.done { // no backup ran, and the next try makes it
+			what = "the close of %s failed: %w"
+		}
+		a.err = fmt.Errorf(what, name, msg.err)
 	}
 	i := slices.Index(a.left, msg.file)
 	if i < 0 {

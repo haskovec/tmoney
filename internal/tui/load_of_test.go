@@ -351,15 +351,15 @@ func notesWith(a *App, text string) []string {
 // works again and the "Updating prices…" note goes. A failure of the refresh
 // still shows, as the failure of a write does.
 func TestAPriceRefreshOfTheOldFileShowsNoSummary(t *testing.T) {
-	for _, switches := range []int{1, 2} {
-		t.Run(fmt.Sprintf("%d switches", switches), func(t *testing.T) {
+	for name, closed := range map[string]bool{"A is still open": false, "A is closed": true} {
+		t.Run(name, func(t *testing.T) {
 			first, _ := dbtest.NewFile(t, "fictional-a.tdb")
 			a := NewApp(first, &config.Config{})
 			closeAll(t, a)
 			cmd := a.startPriceRefresh()
 			switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-			if switches == 2 { // A is closed for good: the refresh fails
-				switchTo(t, a, closedFile(t, "fictional-c.tdb"))
+			if closed { // for good: the refresh fails
+				letGo(t, a)
 			}
 			a.currentView = ViewSecurities
 
@@ -376,7 +376,7 @@ func TestAPriceRefreshOfTheOldFileShowsNoSummary(t *testing.T) {
 			if len(reloads) != 0 {
 				t.Error("the refresh of A reloaded a view of the next file")
 			}
-			if failed := a.err != nil; failed != (switches == 2) {
+			if failed := a.err != nil; failed != closed {
 				t.Errorf("a.err = %v; want the failure shown only when the refresh failed", a.err)
 			}
 		})
@@ -940,7 +940,7 @@ func TestARegisterWriteOfTheAccountLeftReloadsNothing(t *testing.T) {
 }
 
 // TestAWriteFailureOfTheOldFileNamesItsFile: a write of A fails after File >
-// Open switched to B (here a second switch closed A for good). The failure
+// Open switched to B and closed A for good. The failure
 // showed in B, but it did not say that it was A's: the user read "database
 // is closed" in B and could not tell which change was lost. Now it names A,
 // and it changes no view of B.
@@ -966,7 +966,7 @@ func TestAWriteFailureOfTheOldFileNamesItsFile(t *testing.T) {
 			closeAll(t, a)
 			cmd := write(a, acct)
 			switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-			switchTo(t, a, closedFile(t, "fictional-c.tdb"))
+			letGo(t, a)
 			a.currentView = ViewDashboard
 			a.err = nil
 
@@ -975,7 +975,7 @@ func TestAWriteFailureOfTheOldFileNamesItsFile(t *testing.T) {
 				t.Errorf("a.err = %v, want the failure of the write, naming fictional-a.tdb", a.err)
 			}
 			if len(reloads) != 0 || a.currentView != ViewDashboard || a.dashboard.data != nil {
-				t.Error("the failure of a write of A changed a view of C")
+				t.Error("the failure of a write of A changed a view of B")
 			}
 		})
 	}
@@ -1089,7 +1089,7 @@ func TestAPriceChangeReloadsTheNewestRequest(t *testing.T) {
 }
 
 // TestAFailureThatNamesItsFileIsNotWrappedAgain: a manual backup of A was
-// asked for, and two switches closed the handle of A for good before it ran.
+// asked for, and a switch closed the handle of A for good before it ran.
 // Its error names the file already (didNotStart); Update wrapped it again,
 // called the backup "the change", and said that A was no longer open.
 func TestAFailureThatNamesItsFileIsNotWrappedAgain(t *testing.T) {
@@ -1098,7 +1098,7 @@ func TestAFailureThatNamesItsFileIsNotWrappedAgain(t *testing.T) {
 	closeAll(t, a)
 	cmd := a.createManualBackupCmd()
 	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-	switchTo(t, a, closedFile(t, "fictional-c.tdb"))
+	letGo(t, a)
 
 	deliver(a, cmd)
 	want := didNotStart("backup", first.Path(), "Nothing changed.").Error()

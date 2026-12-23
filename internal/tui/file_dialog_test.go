@@ -857,8 +857,11 @@ func TestBrowse_ThePlaceholderRowsOpenNothing(t *testing.T) {
 		a := browseApp()
 		a.file.mode, a.file.browseDir = fileDialogModeBrowse, t.TempDir()
 		a.file.dlg = buildBrowseDialog(a.file.browseDir, []string{row})
+		a.file.dlg.SetErrorMsg("fictional reason")
 		if _, cmd := a.submitFileDialog(); cmd != nil || len(a.filesInFlight) != 0 || !a.file.IsVisible() {
 			t.Errorf("Open on %q started a file operation or closed the browser", row)
+		} else if a.file.dlg.ErrorMsg() == "" {
+			t.Errorf("Open on %q removed the reason from the browser", row)
 		}
 	}
 }
@@ -904,6 +907,19 @@ func TestBrowse_AnUnreadableDirectoryHasAWayOut(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The default directory is relative without a HOME. Its last parent is ".",
+// which must lead out as each other directory does.
+func TestBrowse_ARelativeDirectoryHasAWayOut(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	a := browseApp()
+	a.openBrowseDialog(filepath.Join("fictional", "folder"))
+	openSelected(a)
+	if want := filepath.Dir(cwd); !sameFile(a.file.browseDir, want) {
+		t.Errorf("after Open, browseDir = %q, want the parent %q", a.file.browseDir, want)
 	}
 }
 
