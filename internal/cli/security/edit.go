@@ -12,7 +12,7 @@ import (
 // securityEditOptions are the inputs to `tmoney security edit`.
 type securityEditOptions struct {
 	file       string
-	lookup     string // positional ticker (the security to edit)
+	lookup     string // positional ticker or ID (the security to edit)
 	newTicker  string // --ticker (rename)
 	name       string
 	isin       string
@@ -23,9 +23,9 @@ type securityEditOptions struct {
 	exchange   string
 }
 
-// newSecurityEditCmd registers `tmoney security edit <ticker>`. The
+// newSecurityEditCmd registers `tmoney security edit <ticker or ID>`. The
 // database file is taken from the persistent `--file` / `-f` flag
-// inherited from the root command. The positional `<ticker>` selects
+// inherited from the root command. The positional argument selects
 // the security to edit; only fields whose flag is supplied are
 // updated. Pass `--ticker` to rename the security to a new ticker.
 func newSecurityEditCmd() *cobra.Command {
@@ -33,7 +33,8 @@ func newSecurityEditCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit <ticker>",
 		Short: "Edit fields of an existing security",
-		Long: "Edit fields on an existing security identified by ticker. " +
+		Long: "Edit fields on an existing security identified by ticker, or by ID when " +
+			"the ticker is on file in more than one currency. " +
 			"Only flags that are supplied take effect; other fields are left as-is. " +
 			"Pass `--ticker` to rename the security to a new symbol, or `--isin` to set " +
 			"or change its ISIN (pass an empty value to clear it). To edit a security " +
@@ -72,7 +73,7 @@ func runSecurityEdit(opts *securityEditOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.GetByTicker(opts.lookup, "")
+	sec, err := svc.Security.GetByTickerOrID(opts.lookup)
 	if err != nil {
 		return cmdutil.LookupError(err, "security %q", opts.lookup)
 	}

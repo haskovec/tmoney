@@ -76,6 +76,10 @@ func (sd *SplitDialog) validate() error {
 			if row.accountIndex < 0 || row.accountIndex >= len(sd.transferAccountIDs) {
 				return fmt.Errorf("split %d: pick a destination account for the transfer", i+1)
 			}
+			if row.accountIndex >= sd.firstClosed && sd.transferAccountIDs[row.accountIndex] != row.loadedTransferID {
+				return fmt.Errorf("split %d: %s is closed: pick an open account", i+1,
+					strings.TrimSuffix(sd.transferAccountLabel(row.accountIndex), closedAccountMark))
+			}
 		} else {
 			// Category must be selected (index > 0 means not "(None)")
 			if row.categoryIndex <= 0 || row.categoryIndex >= len(sd.categoryIDs) {

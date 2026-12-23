@@ -191,6 +191,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			categoryIDs:     categoryIDs,
 			accountOptions:  accountOptions,
 			accountIDs:      accountIDs,
+			closedAccounts:  a.sched.data.closedAccounts,
 			accountID:       accountID,
 			currency:        accountCurrencyByID(a.sched.data.accounts, accountID),
 			categories:      a.sched.categories,

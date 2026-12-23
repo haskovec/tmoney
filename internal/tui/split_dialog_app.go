@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/payee"
@@ -72,6 +73,9 @@ type splitOpen struct {
 	seedSplits     []*transaction.Split
 	accountOptions []string
 	accountIDs     []types.ID
+	// closedAccounts are the closed accounts of the file, for a seeded line
+	// that transfers to one (see SplitDialog.SetTransferTargets).
+	closedAccounts []*account.Account
 	// accountID is the parent's own account, excluded from the transfer
 	// targets so a row cannot transfer to the account it is already in.
 	accountID types.ID
@@ -101,6 +105,7 @@ func newSplitEditor(o splitOpen) *SplitDialog {
 	} else {
 		editor = NewSplitDialog(o.amount, o.categoryOptions, o.categoryIDs)
 	}
+	editor.closedTargets = o.closedAccounts
 	editor.SetTransferTargets(o.accountOptions, o.accountIDs, o.accountID)
 	editor.currency = o.currency
 	editor.SetCategories(o.categories)

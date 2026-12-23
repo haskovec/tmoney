@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
@@ -70,6 +71,11 @@ type splitRow struct {
 	// SetTransferTargets resolves it to accountIndex and clears it.
 	seedTransferAccountID types.NullableID
 
+	// loadedTransferID is the transfer destination that the row was seeded
+	// with, and NilID for any other row. It stays for the life of the row: a
+	// row can keep its own closed account, and no other row can take it.
+	loadedTransferID types.ID
+
 	// seedTransferCategoryID carries the category of a seeded transfer-line
 	// (a "categorized transfer", e.g. a loan payment's principal line) through
 	// the dialog unchanged. The dialog offers no picker for it (v1 non-goal),
@@ -135,6 +141,11 @@ type SplitDialog struct {
 	// and validate() rejects rows that land on it.
 	transferAccountOptions []string
 	transferAccountIDs     []types.ID
+	// closedTargets are the closed accounts of the file. SetTransferTargets
+	// adds those that a seeded row transfers to at the end of the picker,
+	// from the index firstClosed.
+	closedTargets []*account.Account
+	firstClosed   int
 
 	// picker is the type-ahead combo for the focused row's Category cell.
 	// The row's categoryIndex / transferMode / accountIndex stay the model:
@@ -216,6 +227,7 @@ func NewSplitDialogFromExisting(amount types.Money, categoryOptions []string, ca
 			sd.rows = append(sd.rows, splitRow{
 				transferMode:           true,
 				seedTransferAccountID:  s.TransferAccountID,
+				loadedTransferID:       s.TransferAccountID.ID,
 				seedTransferCategoryID: s.CategoryID,
 				seedPaycheckSection:    s.PaycheckSection,
 				amountField:            amountField,
@@ -488,6 +500,11 @@ func (sd *SplitDialog) applyCreatedCategory(newCat *category.Category, cats []*c
 // usual exclusion is the parent transaction's account). Until this is
 // called with at least one remaining account, the Transfer sentinel
 // stays inert and validate() rejects rows that land on it.
+//
+// options has the open accounts. A row seeded with a transfer to a closed
+// account keeps it: the picker gets that account too, marked "(closed)" (see
+// closedTargets). Without it, the row opened as a category line with no
+// category, and the transfer was lost with the category that Save asked for.
 func (sd *SplitDialog) SetTransferTargets(options []string, ids []types.ID, excludeAccountID types.ID) {
 	if len(options) != len(ids) {
 		return
@@ -500,6 +517,14 @@ func (sd *SplitDialog) SetTransferTargets(options []string, ids []types.ID, excl
 		}
 		sd.transferAccountOptions = append(sd.transferAccountOptions, options[i])
 		sd.transferAccountIDs = append(sd.transferAccountIDs, id)
+	}
+	sd.firstClosed = len(sd.transferAccountIDs)
+	for _, acct := range sd.closedTargets {
+		seeded := slices.ContainsFunc(sd.rows, func(r splitRow) bool { return r.loadedTransferID == acct.ID })
+		if seeded && acct.ID != excludeAccountID {
+			sd.transferAccountOptions = append(sd.transferAccountOptions, accountPickerLabel(acct))
+			sd.transferAccountIDs = append(sd.transferAccountIDs, acct.ID)
+		}
 	}
 	sd.pickerOpen = false // its options changed; reload on next use
 
@@ -519,8 +544,7 @@ func (sd *SplitDialog) SetTransferTargets(options []string, ids []types.ID, excl
 			}
 		}
 		if !found {
-			// Destination unavailable (excluded as the parent account or
-			// since deleted): fall back to a category row so the dialog
+			// Destination unavailable (excluded as the parent account): fall back to a category row so the dialog
 			// stays consistent rather than silently retargeting the cash.
 			row.transferMode = false
 			row.accountIndex = 0

@@ -6,14 +6,30 @@ import (
 )
 
 // AmbiguousTickerError is returned when a ticker with no currency names more
-// than one security.
+// than one security. Matches has them, in the order of their currencies.
 type AmbiguousTickerError struct {
-	Ticker     string
-	Currencies []string
+	Ticker  string
+	Matches []*Security
 }
 
+// Currencies names the currencies of the matches, for example "EUR and USD".
+func (e *AmbiguousTickerError) Currencies() string {
+	names := make([]string, len(e.Matches))
+	for i, sec := range e.Matches {
+		names[i] = sec.Currency
+	}
+	return strings.Join(names, " and ")
+}
+
+// Error gives the ID of each match: a command takes the ID in place of the
+// ticker (see Service.GetByTickerOrID).
 func (e *AmbiguousTickerError) Error() string {
-	return fmt.Sprintf("ticker %q is on file in %s", e.Ticker, strings.Join(e.Currencies, " and "))
+	ids := make([]string, len(e.Matches))
+	for i, sec := range e.Matches {
+		ids[i] = fmt.Sprintf("%s for %s", sec.ID, sec.Currency)
+	}
+	return fmt.Sprintf("ticker %q is on file in %s; give the security ID in place of the ticker: %s",
+		e.Ticker, e.Currencies(), strings.Join(ids, ", "))
 }
 
 // AlreadyHiddenError is returned when trying to hide an already hidden security.

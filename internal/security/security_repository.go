@@ -177,28 +177,6 @@ func (r *Repository) GetByID(id types.ID) (*Security, error) {
 	return sec, nil
 }
 
-// GetByTicker retrieves a security by its ticker symbol.
-// If currency is empty, returns the first match. If currency is specified,
-// filters by both ticker and currency.
-func (r *Repository) GetByTicker(ticker string, currency string) (*Security, error) {
-	query := `SELECT ` + securityColumns + ` FROM securities WHERE ticker = ?`
-	args := []any{ticker}
-	if currency != "" {
-		query += ` AND currency = ?`
-		args = append(args, currency)
-	}
-
-	sec, err := scanSecurity(r.q().QueryRow(query, args...).Scan)
-	if err == sql.ErrNoRows {
-		return nil, &dberrors.NotFoundError{Entity: "security", ID: ticker}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to get security by ticker: %w", err)
-	}
-
-	return sec, nil
-}
-
 // FindByTicker retrieves every security with the ticker, visible or hidden:
 // one per currency at most (see ensureUnique).
 func (r *Repository) FindByTicker(ticker string) ([]*Security, error) {

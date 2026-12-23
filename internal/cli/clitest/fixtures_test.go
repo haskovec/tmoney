@@ -31,7 +31,7 @@ func TestCreateTestDBWithSecurity(t *testing.T) {
 		t.Fatalf("expected returned AAPL security, got %+v", sec)
 	}
 
-	got, err := security.NewRepository(reopen(t, path)).GetByTicker(sec.Ticker, sec.Currency)
+	got, err := security.NewService(security.NewRepository(reopen(t, path)), nil).GetByTicker(sec.Ticker, sec.Currency)
 	if err != nil {
 		t.Fatalf("security not persisted: %v", err)
 	}
@@ -74,9 +74,9 @@ func TestCreateInvestmentTestDB(t *testing.T) {
 func TestCreateCorporateActionTestDB(t *testing.T) {
 	path := CreateCorporateActionTestDB(t, true, true)
 
-	secRepo := security.NewRepository(reopen(t, path))
+	securities := security.NewService(security.NewRepository(reopen(t, path)), nil)
 	for _, ticker := range []string{"AAPL", "GOOG"} {
-		if _, err := secRepo.GetByTicker(ticker, "USD"); err != nil {
+		if _, err := securities.GetByTicker(ticker, "USD"); err != nil {
 			t.Errorf("security %q not persisted: %v", ticker, err)
 		}
 	}

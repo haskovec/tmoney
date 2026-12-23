@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -144,6 +145,13 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 	mode := a.file.mode
 	fields := a.file.dlg.Fields()
 
+	// Open on a row that names no entry does nothing. The dialog keeps its
+	// error, which says why the directory cannot be read.
+	if mode == fileDialogModeBrowse && len(fields) > 0 &&
+		slices.Contains([]string{"", browseEmpty, browseUnreadable}, fields[0].SelectedOption()) {
+		return a, nil
+	}
+
 	a.file.dlg.ClearErrors()
 
 	switch mode {
@@ -173,9 +181,6 @@ func (a *App) submitFileDialog() (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		selected := fields[0].SelectedOption()
-		if selected == "" || selected == browseEmpty || selected == browseUnreadable {
-			return a, nil
-		}
 		if selected == "../" {
 			// Navigate to parent directory
 			parent := filepath.Dir(a.file.browseDir)
@@ -558,6 +563,11 @@ func (a *App) browseDialogListHit(msg tea.MouseMsg) int {
 // read shows why, with "../" to leave it: an error page kept the browser
 // closed, or on the directory before, so the user could not get past it.
 func (a *App) openBrowseDialog(dir string) {
+	// A relative path (the default directory without a HOME) ends at ".",
+	// which has no parent in its name.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	dir = nearestExistingDir(dir)
 	entries, err := listDirectoryEntries(dir)
 	if err != nil {

@@ -73,10 +73,11 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
+			accounts, data.closedAccounts = partitionClosed(accounts)
 			accounts, err = withScheduleAccounts(accounts, st, svc.Account.GetByID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}

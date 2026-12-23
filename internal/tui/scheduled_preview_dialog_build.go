@@ -122,6 +122,7 @@ func NewSchedulePreviewDialog(
 		p.splitDialog.width = 62
 
 		accountOptions, accountIDs := buildSplitTransferAccountOptions(accounts)
+		_, p.splitDialog.closedTargets = partitionClosed(accounts)
 		p.splitDialog.SetTransferTargets(accountOptions, accountIDs, template.AccountID)
 		p.splitDialog.currency = accountCurrencyByID(accounts, template.AccountID)
 		p.setSplitFocus(false) // the header has focus at open
