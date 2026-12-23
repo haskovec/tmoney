@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/config"
 	"github.com/haskovec/tmoney/internal/db"
@@ -212,6 +214,22 @@ func TestAFailedBackupOfALeftFileShows(t *testing.T) {
 	}
 }
 
+// The file can be open again when the failure arrives: File > Open waited for
+// the backup. A close that failed is no failed backup; the next try makes it.
+func TestTheFailureOfALeftFileSaysWhatFailed(t *testing.T) {
+	a, first := twoFiles(t)
+	left, failure := a.left[0], errors.New("fictional failure")
+	a.Update(fileReleasedMsg{file: left, err: failure})
+	if want := "the close of fictional-a.tdb, which is no longer open, failed: fictional failure"; a.err == nil || a.err.Error() != want {
+		t.Errorf("a.err = %v, want %q", a.err, want)
+	}
+	switchTo(t, a, first.Path())
+	a.Update(fileReleasedMsg{file: left, done: true, err: failure})
+	if want := "the auto-backup of fictional-a.tdb failed: fictional failure"; a.err == nil || a.err.Error() != want {
+		t.Errorf("a.err = %v, want %q", a.err, want)
+	}
+}
+
 // A load that holds the file past the wait: the file stays in the list, and is
 // asked again after a pause. It is backed up when the load ends.
 func TestAHeldFileIsAskedAgain(t *testing.T) {
@@ -333,8 +351,8 @@ func TestFailedFileOperationsGiveTheFileBack(t *testing.T) {
 				t.Fatal(err)
 			}
 			if name == "new" { // no Create can make a file in this folder
-				if os.Geteuid() == 0 {
-					t.Skip("root writes in each folder")
+				if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+					t.Skip("needs a folder that this user cannot write in")
 				}
 				dir := filepath.Dir(path)
 				if err := os.Chmod(dir, 0o500); err != nil {
@@ -424,5 +442,38 @@ func TestQuitBacksUpAFileThatIsNotLetGoYet(t *testing.T) {
 		if n := backupFiles(t, path); n != 1 {
 			t.Errorf("%s has %d backups after the quit, want 1", path, n)
 		}
+	}
+}
+
+// A change or a backup of the first file that starts after two switches, and
+// before the file closes, succeeds. The second switch closed the file at once,
+// so it failed.
+func TestAWriteOfALeftFileLandsUntilTheFileCloses(t *testing.T) {
+	first, path := dbtest.NewFile(t, "fictional-a.tdb")
+	acct := newAccountIn(t, first)
+	a := NewApp(first, &config.Config{})
+	closeAll(t, a)
+	selectAccount(t, a, acct)
+	cmds := []tea.Cmd{
+		a.createSecurity("FICT", "Fictional Index Fund", "", security.TypeETF, security.AssetClassLargeCapStock, "USD", ""),
+		a.deleteSelectedAccount(),
+		a.createManualBackupCmd(),
+	}
+	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
+	switchTo(t, a, closedFile(t, "fictional-c.tdb"))
+	for _, cmd := range cmds {
+		deliver(a, cmd)
+	}
+	if a.err != nil {
+		t.Errorf("a write of A failed: %v", a.err)
+	}
+	if sec, err := security.NewRepository(first).GetByTicker("FICT", ""); err != nil || sec == nil {
+		t.Errorf("the new security is not in A: %v, %v", sec, err)
+	}
+	if got, err := account.NewRepository(first).GetByID(acct.ID); err == nil && got != nil {
+		t.Error("the deleted account is still in A")
+	}
+	if n := backupFiles(t, path); n != 1 {
+		t.Errorf("A has %d backups, want the 1 that the user asked for", n)
 	}
 }
