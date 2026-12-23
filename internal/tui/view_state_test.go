@@ -91,6 +91,22 @@ func TestRestore_KeepsItsNoteWhenTheFileOpensAgain(t *testing.T) {
 	}
 }
 
+// TestFileSwitch_DuringARestoreClearsTheNotes: another file opens while the
+// restore of the open file still runs. The notes are of the file that closed.
+func TestFileSwitch_DuringARestoreClearsTheNotes(t *testing.T) {
+	a, _ := restoreGuardApp(t)
+	a.statusbar.AddNotification("Transfer saved", widget.NotificationInfo)
+	confirmRestore(t, a)
+	if a.restoring == nil {
+		t.Fatal("setup: no restore runs")
+	}
+	other, _ := dbtest.NewFile(t, "fictional-other.tdb")
+	a.switchDatabase(other)
+	if noteSays(a, "Transfer saved") {
+		t.Errorf("the notes of the other file are %q", noteTexts(a))
+	}
+}
+
 // openReconFixture is a race fixture with the reconciled account selected.
 func openReconFixture(t *testing.T) *raceFixture {
 	t.Helper()
