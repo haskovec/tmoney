@@ -840,11 +840,12 @@ tmoney transfer edit --txn-id <id> --category "Bills:Credit Card"
 tmoney transfer edit --txn-id <id> --category ""
 tmoney transfer delete --txn-id <id>
 
-# Search transactions
+# Search transactions (payee and memo; a split also matches on its lines' memos and categories)
 tmoney transaction search "grocery"
 tmoney transaction search "electric" --from 2024-01-01 --to 2024-12-31
 tmoney transaction search "restaurant" --account Visa --min 20 --max 100
 tmoney transaction search "transfer" --category "Transfer"
+tmoney transaction search "market" --category "Food:Groceries"   # or --category Groceries, for any parent
 ```
 
 ### Categories

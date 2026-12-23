@@ -534,43 +534,44 @@ func (r *Repository) scanTransactions(rows *sql.Rows) ([]*Transaction, error) {
 }
 
 // Search finds transactions matching the given criteria.
-// Multiple criteria are combined with AND logic.
+// Multiple criteria are combined with AND logic. A memo and a category may
+// match on two different split lines of the transaction.
 // Results are ordered by date descending.
 func (r *Repository) Search(criteria SearchCriteria) ([]*Transaction, error) {
-	// Build the query dynamically based on criteria
-	var query strings.Builder
-	query.WriteString(`
-		SELECT DISTINCT t.id, t.account_id, t.date, t.amount, t.payee_id, t.category_id,
-			t.memo, t.check_number, t.status, t.transfer_id, t.transfer_account_id,
-			t.bank_reference_id, t.created_at, t.updated_at
-		FROM transactions t
-	`)
-
-	var joins []string
+	// Each filter that reads another table is an EXISTS, not a join, so a
+	// transaction with two matching split lines is still one row.
 	var conditions []string
 	var args []any
 
-	// Join payees table if filtering by payee name
 	if criteria.PayeeName != "" {
-		joins = append(joins, "LEFT JOIN payees p ON CAST(t.payee_id AS VARCHAR) = CAST(p.id AS VARCHAR)")
-		conditions = append(conditions, "LOWER(p.name) LIKE LOWER(?)")
-		args = append(args, "%"+criteria.PayeeName+"%")
+		conditions = append(conditions, `EXISTS (
+			SELECT 1 FROM payees p
+			WHERE p.id = t.payee_id AND contains(LOWER(p.name), LOWER(?)))`)
+		args = append(args, criteria.PayeeName)
 	}
 
-	// Join categories table if filtering by category name
+	// The category of a split transaction is on its lines. The text is a part
+	// of a category's own name, or the full path of a subcategory by the rule
+	// of category.MatchPath (spaces around a ':' do not count), here in any
+	// letter case.
 	if criteria.CategoryName != "" {
-		joins = append(joins, "LEFT JOIN categories c ON CAST(t.category_id AS VARCHAR) = CAST(c.id AS VARCHAR)")
-		conditions = append(conditions, "LOWER(c.name) LIKE LOWER(?)")
-		args = append(args, "%"+criteria.CategoryName+"%")
+		conditions = append(conditions, `EXISTS (
+			SELECT 1 FROM categories c LEFT JOIN categories parent ON parent.id = c.parent_id
+			WHERE (contains(LOWER(c.name), LOWER(?))
+					OR regexp_replace(LOWER(parent.name || ':' || c.name), '\s*:\s*', ':', 'g')
+						= regexp_replace(LOWER(TRIM(?)), '\s*:\s*', ':', 'g'))
+				AND (c.id = t.category_id OR c.id IN (
+					SELECT s.category_id FROM transaction_splits s WHERE s.transaction_id = t.id)))`)
+		args = append(args, criteria.CategoryName, criteria.CategoryName)
 	}
 
-	// Filter by memo
 	if criteria.Memo != "" {
-		conditions = append(conditions, "LOWER(t.memo) LIKE LOWER(?)")
-		args = append(args, "%"+criteria.Memo+"%")
+		conditions = append(conditions, `(contains(LOWER(t.memo), LOWER(?)) OR EXISTS (
+			SELECT 1 FROM transaction_splits s
+			WHERE s.transaction_id = t.id AND contains(LOWER(s.memo), LOWER(?))))`)
+		args = append(args, criteria.Memo, criteria.Memo)
 	}
 
-	// Filter by date range
 	if criteria.StartDate != nil {
 		conditions = append(conditions, "t.date >= ?")
 		args = append(args, criteria.StartDate.Time())
@@ -580,38 +581,32 @@ func (r *Repository) Search(criteria SearchCriteria) ([]*Transaction, error) {
 		args = append(args, criteria.EndDate.Time())
 	}
 
-	// Filter by account
 	if criteria.AccountID != nil {
 		conditions = append(conditions, "CAST(t.account_id AS VARCHAR) = ?")
 		args = append(args, criteria.AccountID.String())
 	}
 
-	// Filter by amount range
+	// A bare DECIMAL is DECIMAL(18, 3), which rounds the 4th place away. The
+	// cast is wider than the column (19, 4), so that a limit with more places
+	// than an amount is not rounded onto an amount next to it.
 	if criteria.MinAmount != nil {
-		conditions = append(conditions, "t.amount >= CAST(? AS DECIMAL)")
+		conditions = append(conditions, "t.amount >= CAST(? AS DECIMAL(38, 10))")
 		args = append(args, criteria.MinAmount.String())
 	}
 	if criteria.MaxAmount != nil {
-		conditions = append(conditions, "t.amount <= CAST(? AS DECIMAL)")
+		conditions = append(conditions, "t.amount <= CAST(? AS DECIMAL(38, 10))")
 		args = append(args, criteria.MaxAmount.String())
 	}
 
-	// Build final query
-	for _, join := range joins {
-		query.WriteString(" ")
-		query.WriteString(join)
-	}
-
+	var query strings.Builder
+	query.WriteString(`
+		SELECT t.id, t.account_id, t.date, t.amount, t.payee_id, t.category_id,
+			t.memo, t.check_number, t.status, t.transfer_id, t.transfer_account_id,
+			t.bank_reference_id, t.created_at, t.updated_at
+		FROM transactions t`)
 	if len(conditions) > 0 {
-		query.WriteString(" WHERE ")
-		for i, cond := range conditions {
-			if i > 0 {
-				query.WriteString(" AND ")
-			}
-			query.WriteString(cond)
-		}
+		query.WriteString(" WHERE " + strings.Join(conditions, " AND "))
 	}
-
 	query.WriteString(" ORDER BY t.date DESC, t.created_at DESC")
 
 	return r.queryTransactionsWithArgs(query.String(), args...)

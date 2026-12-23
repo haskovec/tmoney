@@ -1,8 +1,10 @@
 package transaction
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	transactiondom "github.com/haskovec/tmoney/internal/transaction"
@@ -31,7 +33,7 @@ func newTransactionSearchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "search <term>",
 		Short:        "Search transactions by payee or memo",
-		Long:         "Search transactions whose payee name or memo contains the term, optionally filtered by account, category, date range, or amount range.",
+		Long:         "Search transactions whose payee name or memo contains the term, optionally filtered by account, category, date range, or amount range. A split transaction also matches on the memo or the category of one of its lines; the amount range applies to its total.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -41,7 +43,7 @@ func newTransactionSearchCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit to transactions on this account")
-	cmd.Flags().StringVar(&opts.category, "category", "", "Limit to transactions in this category")
+	cmd.Flags().StringVar(&opts.category, "category", "", "Limit to a category, also of a split line: part of its name, or its full Parent:Subcategory path")
 	cmd.Flags().StringVar(&opts.fromDate, "from", "", "Earliest date (YYYY-MM-DD)")
 	cmd.Flags().StringVar(&opts.toDate, "to", "", "Latest date (YYYY-MM-DD)")
 	cmd.Flags().StringVar(&opts.minAmount, "min", "", "Minimum amount (most negative for expenses)")
@@ -144,6 +146,10 @@ func runTransactionSearch(opts *transactionSearchOptions, w io.Writer) error {
 			transactions = append(transactions, txn)
 		}
 	}
+	// Each query is newest first, but the two lists one after the other are not.
+	slices.SortStableFunc(transactions, func(a, b *transactiondom.Transaction) int {
+		return cmp.Or(b.Date.Time().Compare(a.Date.Time()), b.CreatedAt.Time().Compare(a.CreatedAt.Time()))
+	})
 
 	payeeNames := make(map[types.ID]string)
 	categoryNames := make(map[types.ID]string)

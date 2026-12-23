@@ -246,37 +246,6 @@ func (s *Service) Unhide(id types.ID) error {
 }
 
 // =============================================================================
-// Search Operations
-// =============================================================================
-
-// Search finds securities matching a partial ticker or name (case-insensitive).
-// Hidden securities are excluded from search results.
-func (s *Service) Search(query string) ([]*Security, error) {
-	if strings.TrimSpace(query) == "" {
-		excludeHidden := true
-		return s.repo.List(Filter{ExcludeHidden: &excludeHidden})
-	}
-
-	pattern := "%" + strings.ToLower(strings.TrimSpace(query)) + "%"
-
-	sqlQuery := `
-		SELECT ` + securityColumns + `
-		FROM securities
-		WHERE (LOWER(ticker) LIKE ? OR LOWER(name) LIKE ? OR (COALESCE(isin, '') != '' AND LOWER(isin) LIKE ?))
-			AND hidden = FALSE
-		ORDER BY ticker
-	`
-
-	rows, err := s.db.Conn().Query(sqlQuery, pattern, pattern, pattern)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search securities: %w", err)
-	}
-	defer rows.Close()
-
-	return scanSecurityRows(rows)
-}
-
-// =============================================================================
 // Validation
 // =============================================================================
 
