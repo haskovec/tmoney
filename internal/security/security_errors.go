@@ -12,13 +12,18 @@ type AmbiguousTickerError struct {
 	Matches []*Security
 }
 
-// Currencies names the currencies of the matches, for example "EUR and USD".
+// Currencies names the currencies of the matches, for example "EUR and USD",
+// or "CAD, EUR and USD".
 func (e *AmbiguousTickerError) Currencies() string {
 	names := make([]string, len(e.Matches))
 	for i, sec := range e.Matches {
 		names[i] = sec.Currency
 	}
-	return strings.Join(names, " and ")
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // Error gives the ID of each match: a command takes the ID in place of the

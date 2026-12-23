@@ -403,6 +403,14 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	// Update does not wait for its writes and the copy.
 	letGo := a.leaveFile(a.db, newDB)
 
+	// The notes tell of the file we leave. The open after a restore keeps
+	// them: afterRestore cleared the old ones, and the note that names the
+	// safety backup must outlast that open. Another file can also open while
+	// a restore runs, and then they go.
+	if a.restoring == nil || !sameTarget(a.db.Path(), newDB.Path()) {
+		a.statusbar.ClearNotifications()
+	}
+
 	// Each open dialog, the selection, the pending IDs and the state of each
 	// view name rows of the file we leave: a confirm action, a Restore pick
 	// or a Save acts on the file it was opened for.

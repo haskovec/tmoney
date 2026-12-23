@@ -25,6 +25,7 @@ func TestGetByTicker(t *testing.T) {
 		{"two, currency asked", map[string]bool{"EUR": false, "USD": false}, "usd", "USD", ""},
 		{"two, one hidden", map[string]bool{"EUR": true, "USD": false}, "", "USD", ""},
 		{"two, hidden one asked", map[string]bool{"EUR": true, "USD": false}, "EUR", "EUR", ""},
+		{"three", map[string]bool{"USD": false, "CAD": false, "EUR": false}, "", "", "CAD, EUR and USD"},
 		{"two hidden", map[string]bool{"EUR": true, "USD": true}, "", "", "EUR and USD"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,5 +54,21 @@ func TestGetByTicker(t *testing.T) {
 				t.Errorf("got %v, %v, want not found", got, err)
 			}
 		})
+	}
+}
+
+// TestGetByTicker_AnEmptyTickerNamesNothing: securities with no ticker all
+// have an empty one in the file. An empty argument must not pick one of them.
+func TestGetByTicker_AnEmptyTickerNamesNothing(t *testing.T) {
+	database := dbtest.New(t)
+	svc := NewService(NewRepository(database), database)
+	for _, name := range []string{"Fictional Trust One", "Fictional Trust Two"} {
+		if err := svc.Create(NewSecurity("", name, TypeOther)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := svc.GetByTickerOrID("")
+		if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
+			t.Errorf("after %s: got %v, %v, want not found", name, got, err)
+		}
 	}
 }

@@ -33,12 +33,6 @@ const (
 // adds later must be here too: a guard test fails until it is
 // (TestGuard_AFileChangeForgetsEveryViewStateAndRowID).
 func (a *App) forgetFileContents(note string) {
-	// The notes tell of the rows that are gone. The open after a restore
-	// keeps them: afterRestore cleared the old ones, and the note that names
-	// the safety backup must outlast that open.
-	if a.restoring == nil {
-		a.statusbar.ClearNotifications()
-	}
 	a.closeDialogsOfTheFile(note)
 
 	// A resume, the selection and the pending IDs name rows that are gone. A
