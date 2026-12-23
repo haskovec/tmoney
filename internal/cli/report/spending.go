@@ -62,7 +62,7 @@ func runReportSpending(opts *reportSpendingOptions, w io.Writer) error {
 		return fmt.Errorf("report spending requires --month YYYY-MM, --year YYYY, or --from/--to date range")
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file)
 	if err != nil {
 		return err
 	}

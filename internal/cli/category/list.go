@@ -60,7 +60,7 @@ func runCategoryList(opts *categoryListOptions, w io.Writer) error {
 		filterType = t
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file)
 	if err != nil {
 		return err
 	}

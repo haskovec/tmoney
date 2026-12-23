@@ -225,7 +225,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 	}
 
 	// Negative-amortization guard — validated before opening the DB so a bad
-	// payment fails fast without the auto-post side effect of OpenServices.
+	// payment fails fast without the auto-post side effect of OpenForWrite.
 	if _, _, _, sErr := loandom.SplitPayment(owed, apr, payment); sErr != nil {
 		if errors.Is(sErr, loandom.ErrNegativeAmortization) {
 			return fmt.Errorf("payment %s does not cover the first month's interest on balance %s at %s%% APR", payment, owed, apr)
@@ -233,7 +233,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 		return sErr
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

@@ -121,7 +121,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

@@ -75,6 +75,22 @@ type AutoPostSummary struct {
 // back alone; it stops at the first failure and returns a nil summary, and
 // the caller must roll back.
 func (s *Service) AutoPost() (*AutoPostSummary, error) {
+	return s.autoPostExcept(types.ID{})
+}
+
+// AutoPostExcept is AutoPost for every schedule but the one with the given
+// ID. A command that acts on one schedule (post, skip, edit or delete it) uses
+// it on open: the user names the occurrence that is due now, and an auto-post
+// of that schedule would post it first. The command would then act on the
+// occurrence after it, so a post would pay twice and a skip would post the
+// occurrence that the user wants to skip.
+func (s *Service) AutoPostExcept(id types.ID) (*AutoPostSummary, error) {
+	return s.autoPostExcept(id)
+}
+
+// autoPostExcept is the body of AutoPost and AutoPostExcept. The nil ID names
+// no schedule.
+func (s *Service) autoPostExcept(except types.ID) (*AutoPostSummary, error) {
 	candidates, err := s.repo.ListAutoPostDue()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list auto-post due transactions: %w", err)
@@ -85,6 +101,9 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 	var failures []error
 
 	for _, st := range candidates {
+		if st.ID == except {
+			continue
+		}
 		due := st.NextDate
 		result, occurrences, err := s.autoPostCandidate(st, today)
 		if err != nil {
@@ -117,6 +136,54 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 	return summary, errors.Join(failures...)
 }
 
+// CountAutoPostDue returns the number of schedules that AutoPost would post
+// now. It only reads, so a command that does not write can tell the user about
+// them. It leaves out a schedule that AutoPost would skip (a closed account,
+// no estimate, a paid-off loan): it stays due on each open, and a notice of it
+// would never end.
+//
+// A schedule that cannot be checked is not counted. Its error is joined into
+// the returned error, together with the count of the others.
+func (s *Service) CountAutoPostDue() (int, error) {
+	candidates, err := s.repo.ListAutoPostDue()
+	if err != nil {
+		return 0, fmt.Errorf("failed to list auto-post due transactions: %w", err)
+	}
+	count := 0
+	var failures []error
+	for _, st := range candidates {
+		posts, err := s.wouldAutoPost(st)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("schedule %s, due %s: %w", st.ID, st.NextDate, err))
+			continue
+		}
+		if posts {
+			count++
+		}
+	}
+	return count, errors.Join(failures...)
+}
+
+// wouldAutoPost reports whether AutoPost would post the next occurrence of the
+// due schedule st, and not skip it.
+func (s *Service) wouldAutoPost(st *Transaction) (bool, error) {
+	reason, err := s.autoPostRefusal(st)
+	if err != nil || reason != "" {
+		return false, err
+	}
+	if _, priced, err := s.autoPostAmount(st); err != nil || !priced {
+		return false, err
+	}
+	if s.isLoanShaped(st) {
+		_, err := s.ComputeLoanSplits(st, st.NextDate)
+		if isLoanComputationError(err) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	return true, nil
+}
+
 // autoPostCandidate posts every overdue occurrence of one due schedule st, or
 // skips it with a reason, in one transaction. It returns the result and the
 // number of occurrences that it posted. An error means that st could not
@@ -134,96 +201,16 @@ func (s *Service) autoPostCandidate(st *Transaction, today types.Date) (AutoPost
 	beforeSchedule.Splits = st.Splits.Clone()
 	result.BeforeSchedule = &beforeSchedule
 
-	// Skip — don't error the batch — a schedule that references a closed
-	// account; it is left due and unadvanced (decision 8). This is a read,
-	// so it runs outside the per-candidate tx.
-	if cerr := s.ensureNoClosedAccounts(st); cerr != nil {
-		if _, ok := errors.AsType[*ClosedAccountError](cerr); !ok {
-			return result, 0, cerr
-		}
+	// Skip, and don't error the batch, a schedule that no post can write; it
+	// is left due and unadvanced. This is a read, so it runs outside the
+	// per-candidate tx.
+	reason, err := s.autoPostRefusal(st)
+	if err != nil {
+		return result, 0, err
+	}
+	if reason != "" {
 		result.Skipped = true
-		result.SkipReason = "references a closed account"
-	}
-
-	// Skip, for the same reason, a schedule that joins two currencies. The
-	// transfer owner refuses each post of it, and that refusal is not a
-	// skip, so it aborted the batch. Create and Update refuse such a
-	// schedule, but one saved before they did still exists.
-	if !result.Skipped {
-		if cerr := s.ensureOneCurrency(st); cerr != nil {
-			if _, ok := errors.AsType[*account.CurrencyMismatchError](cerr); !ok {
-				return result, 0, cerr
-			}
-			result.Skipped = true
-			result.SkipReason = "transfer between accounts in different currencies"
-		}
-	}
-
-	// Skip, for the same reason, a schedule whose transfer, or a transfer
-	// line of it, carries a system category. transfer.Service.Create and
-	// CreateWithSplits refuse each post of it, and that refusal is not a
-	// skip. Create and Update refuse such a schedule, but one saved before
-	// they did still exists.
-	if !result.Skipped {
-		if cerr := s.validateTransferCategories(st); cerr != nil {
-			if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](cerr); !ok {
-				return result, 0, cerr
-			}
-			result.Skipped = true
-			result.SkipReason = "transfer with a system category"
-		}
-	}
-
-	// Skip, for the same reason, a schedule whose next occurrence is dated
-	// before the opening date of an account that it posts to. Each post of
-	// it refuses that date (a split line's counterpart since HIGH-08), and
-	// that refusal is not a skip. The check runs before any write: a skip
-	// returned from inside the post would commit the rows that it wrote
-	// before the refusal.
-	if !result.Skipped {
-		if cerr := s.ensureNextNotBeforeOpening(st, st.NextDate); cerr != nil {
-			if _, ok := errors.AsType[*account.DateBeforeOpeningError](cerr); !ok {
-				return result, 0, cerr
-			}
-			result.Skipped = true
-			result.SkipReason = "occurrence before an account's opening date"
-		}
-	}
-
-	// Skip, for the same reason, a schedule that posts a register row in
-	// an investment account, or that has a fixed amount of $0. A post of
-	// it is refused (transaction.Service refuses such a row since
-	// HIGH-23), and that refusal is not a skip. Create and Update refuse
-	// such a schedule, but one saved before they did still exists.
-	if !result.Skipped {
-		if cerr := s.ensureRegisterAccount(st); cerr != nil {
-			if _, ok := errors.AsType[*transaction.NotRegularAccountError](cerr); !ok {
-				return result, 0, cerr
-			}
-			result.Skipped = true
-			result.SkipReason = "register row in an investment account"
-		}
-	}
-	if !result.Skipped && s.ensureNonZeroAmount(st) != nil {
-		result.Skipped = true
-		result.SkipReason = "amount of $0"
-	}
-
-	// Skip — again, don't error the batch — a transfer schedule carrying a
-	// category its pair cannot store. Posting it can only fail at the transfer
-	// owner, and that refusal is neither a closed-account nor a loan error, so
-	// it used to abort the entire batch: one unpostable schedule stopped every
-	// other schedule from posting that day. HealTransferCategories clears the
-	// cause on file open; this guards the window in which changing an account's
-	// type creates a fresh one mid-session.
-	if !result.Skipped {
-		if cerr := s.ensureTransferStoresCategory(st); cerr != nil {
-			if _, ok := errors.AsType[*TransferCategoryUnsupportedError](cerr); !ok {
-				return result, 0, cerr
-			}
-			result.Skipped = true
-			result.SkipReason = "investment-to-investment transfer cannot carry a category"
-		}
+		result.SkipReason = reason
 	}
 
 	// One transaction per candidate: every overdue occurrence's posted rows
@@ -333,6 +320,86 @@ func (s *Service) autoPostCandidate(st *Transaction, today types.Date) (AutoPost
 		return result, 0, postErr
 	}
 	return result, occurrences, nil
+}
+
+// autoPostRefusal returns the reason that auto-post skips st before it posts
+// any occurrence, or "" when no such reason exists. It only reads.
+func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
+	// Skip — don't error the batch — a schedule that references a closed
+	// account; it is left due and unadvanced (decision 8). This is a read,
+	// so it runs outside the per-candidate tx.
+	if cerr := s.ensureNoClosedAccounts(st); cerr != nil {
+		if _, ok := errors.AsType[*ClosedAccountError](cerr); !ok {
+			return "", cerr
+		}
+		return "references a closed account", nil
+	}
+
+	// Skip, for the same reason, a schedule that joins two currencies. The
+	// transfer owner refuses each post of it, and that refusal is not a
+	// skip, so it aborted the batch. Create and Update refuse such a
+	// schedule, but one saved before they did still exists.
+	if cerr := s.ensureOneCurrency(st); cerr != nil {
+		if _, ok := errors.AsType[*account.CurrencyMismatchError](cerr); !ok {
+			return "", cerr
+		}
+		return "transfer between accounts in different currencies", nil
+	}
+
+	// Skip, for the same reason, a schedule whose transfer, or a transfer
+	// line of it, carries a system category. transfer.Service.Create and
+	// CreateWithSplits refuse each post of it, and that refusal is not a
+	// skip. Create and Update refuse such a schedule, but one saved before
+	// they did still exists.
+	if cerr := s.validateTransferCategories(st); cerr != nil {
+		if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](cerr); !ok {
+			return "", cerr
+		}
+		return "transfer with a system category", nil
+	}
+
+	// Skip, for the same reason, a schedule whose next occurrence is dated
+	// before the opening date of an account that it posts to. Each post of
+	// it refuses that date (a split line's counterpart since HIGH-08), and
+	// that refusal is not a skip. The check runs before any write: a skip
+	// returned from inside the post would commit the rows that it wrote
+	// before the refusal.
+	if cerr := s.ensureNextNotBeforeOpening(st, st.NextDate); cerr != nil {
+		if _, ok := errors.AsType[*account.DateBeforeOpeningError](cerr); !ok {
+			return "", cerr
+		}
+		return "occurrence before an account's opening date", nil
+	}
+
+	// Skip, for the same reason, a schedule that posts a register row in
+	// an investment account, or that has a fixed amount of $0. A post of
+	// it is refused (transaction.Service refuses such a row since
+	// HIGH-23), and that refusal is not a skip. Create and Update refuse
+	// such a schedule, but one saved before they did still exists.
+	if cerr := s.ensureRegisterAccount(st); cerr != nil {
+		if _, ok := errors.AsType[*transaction.NotRegularAccountError](cerr); !ok {
+			return "", cerr
+		}
+		return "register row in an investment account", nil
+	}
+	if s.ensureNonZeroAmount(st) != nil {
+		return "amount of $0", nil
+	}
+
+	// Skip — again, don't error the batch — a transfer schedule carrying a
+	// category its pair cannot store. Posting it can only fail at the transfer
+	// owner, and that refusal is neither a closed-account nor a loan error, so
+	// it used to abort the entire batch: one unpostable schedule stopped every
+	// other schedule from posting that day. HealTransferCategories clears the
+	// cause on file open; this guards the window in which changing an account's
+	// type creates a fresh one mid-session.
+	if cerr := s.ensureTransferStoresCategory(st); cerr != nil {
+		if _, ok := errors.AsType[*TransferCategoryUnsupportedError](cerr); !ok {
+			return "", cerr
+		}
+		return "investment-to-investment transfer cannot carry a category", nil
+	}
+	return "", nil
 }
 
 // autoPostAmount decides what one AUTO-POSTED occurrence should pay, and reports

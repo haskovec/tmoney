@@ -72,9 +72,9 @@ func SetupTransferDispatchAccounts(t *testing.T) (string, *account.Account, *acc
 // cleanup that closes the underlying connection.
 //
 // It opens the DB and builds services directly (db.Open + app.NewServices +
-// Prepare) rather than routing through cmdutil.OpenServices, because clitest
+// Prepare) rather than routing through cmdutil.OpenForWrite, because clitest
 // must stay free of internal/cli (D5/R2). The returned *app.Services is
-// identical; only cmdutil.OpenServices' incidental side effects (recent-files
+// identical; only cmdutil.OpenForWrite' incidental side effects (recent-files
 // config write, auto-post of due scheduled transactions) are skipped — both
 // are no-ops for these fixtures, which never seed scheduled transactions.
 func OpenSvc(t *testing.T, dbPath string) *app.Services {
@@ -93,7 +93,7 @@ func OpenSvcDB(t *testing.T, dbPath string) (*app.Services, *db.DB) {
 		t.Fatalf("OpenSvc: db.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	// Open the way the CLI does (cmdutil.OpenServices): wire, then run the
+	// Open the way the CLI does (cmdutil.OpenForWrite): wire, then run the
 	// open-time repairs, which seed the system categories and heal stored
 	// positions.
 	svc := app.NewServices(database)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	pricedom "github.com/haskovec/tmoney/internal/price"
@@ -286,5 +287,9 @@ func TestPriceUpdate_UpToDateSecondRun(t *testing.T) {
 	out := stdout.String()
 	if !strings.Contains(out, "up-to-date") {
 		t.Errorf("second-run output should report 'up-to-date': %s", out)
+	}
+	// Only the first run wrote a price, so only it made an auto-backup.
+	if backups, err := backup.ListBackups(dbPath); err != nil || len(backups) != 1 {
+		t.Errorf("the two runs made %d backups (error %v), want 1", len(backups), err)
 	}
 }

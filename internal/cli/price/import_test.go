@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/cli"
 	"github.com/haskovec/tmoney/internal/cli/clitest"
 )
@@ -75,6 +76,9 @@ func TestPriceImport_Success(t *testing.T) {
 	}
 	if !strings.Contains(output, "Imported:       3") {
 		t.Errorf("output should show 3 imported, got: %s", output)
+	}
+	if backups, err := backup.ListBackups(dbPath); err != nil || len(backups) != 1 {
+		t.Errorf("the command made %d backups (error %v), want 1", len(backups), err)
 	}
 
 	stdout.Reset()

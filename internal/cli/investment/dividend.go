@@ -74,7 +74,7 @@ func runInvestmentDividend(opts *investmentDividendOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

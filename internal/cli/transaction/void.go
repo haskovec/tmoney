@@ -41,7 +41,7 @@ func runTransactionVoid(opts *transactionVoidOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

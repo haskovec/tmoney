@@ -6,6 +6,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/cli/account"
 	"github.com/haskovec/tmoney/internal/cli/category"
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	"github.com/haskovec/tmoney/internal/cli/db"
 	"github.com/haskovec/tmoney/internal/cli/investment"
 	"github.com/haskovec/tmoney/internal/cli/loan"
@@ -72,12 +73,19 @@ func Execute() error {
 // output to stdout/stderr. It is the exported entry point that lets tests
 // in noun subpackages drive the full CLI by argv without reaching into the
 // unexported command tree.
+//
+// A command that auto-posted when it opened the file, and then failed or
+// changed nothing, gets its auto-backup here (cmdutil.BackupAutoPosted). The
+// error stays that of the command.
 func ExecuteWith(args []string, stdout, stderr io.Writer) error {
 	cmd := newRootCmd()
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
-	return cmd.Execute()
+	err := cmd.Execute()
+	file, _ := cmd.PersistentFlags().GetString("file") // expanded by expandFileFlag
+	cmdutil.BackupAutoPosted(file)
+	return err
 }
 
 func newRootCmd() *cobra.Command {

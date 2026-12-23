@@ -27,7 +27,7 @@ Lead time is useful for forecasting — it lets users see upcoming transactions 
 
 ### Trigger
 
-Auto-posting runs on **app startup** — whenever a database file is opened (both TUI and CLI).
+Auto-posting runs when the TUI opens a database file, and when a CLI command that writes data opens it. A CLI command that only reads does not auto-post (see [CLI Integration](#cli-integration)).
 
 ### Algorithm
 
@@ -124,13 +124,25 @@ UPCOMING
 
 ### Auto-post on Startup
 
-Auto-posting also runs when any CLI command opens a database file. A status line is printed:
+Auto-posting also runs when a CLI command that writes data opens a database file. A status line is printed on stderr:
 
 ```
-Auto-posted 2 scheduled transactions
+Auto-posted 2 scheduled transaction(s)
 ```
 
 If nothing was auto-posted, no message is shown.
+
+A command that only reads does not auto-post, and changes no row of a healthy file. This includes a command that writes only with `--confirm`, when it runs without it. When schedules are due, it prints one line on stderr:
+
+```
+2 schedules are due to auto-post
+```
+
+The number leaves out a schedule that auto-post would skip. A failure to count is a warning on stderr, and the command still runs.
+
+`scheduled post`, `skip`, `edit` and `delete` name one schedule. The auto-post of the open leaves out that schedule, so the command acts on the occurrence that is due now. The other schedules auto-post.
+
+In the code, each command says what it does with the file: `cmdutil.OpenForRead`, `OpenForWrite`, `OpenForConfirm` or `OpenForScheduleWrite`.
 
 ### New CLI Flags
 

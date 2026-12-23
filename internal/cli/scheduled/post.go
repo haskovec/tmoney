@@ -32,7 +32,8 @@ func newScheduledPostCmd() *cobra.Command {
 		Long: "Post a scheduled transaction by creating a real transaction " +
 			"from it and advancing the schedule to its next occurrence. " +
 			"`--amount` overrides a variable schedule's posted amount; " +
-			"`--date` overrides the posted date.",
+			"`--date` overrides the posted date. It posts the occurrence that is " +
+			"due now, also of an auto-post schedule.",
 		Example: "  tmoney scheduled post <id> --file personal.tdb\n" +
 			"  tmoney scheduled post <id> --amount -150.00 --file personal.tdb\n" +
 			"  tmoney scheduled post <id> --date 2024-03-20 --file personal.tdb",
@@ -55,16 +56,16 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
-	if err != nil {
-		return err
-	}
-	defer database.Close()
-
 	stID, err := types.ParseID(opts.id)
 	if err != nil {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
+
+	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
 
 	st, err := svc.Scheduled.GetByID(stID)
 	if err != nil {

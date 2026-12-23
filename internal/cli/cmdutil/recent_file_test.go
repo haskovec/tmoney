@@ -8,11 +8,11 @@ import (
 	"github.com/haskovec/tmoney/internal/dbtest"
 )
 
-// TestOpenServices_RecordsThePathOfTheOpenFile: OpenServices keeps the path
+// TestOpenForRead_RecordsThePathOfTheOpenFile: OpenForRead keeps the path
 // of the file that it opened as the last file, so a "~" path that reaches it
 // as typed is kept expanded, as db.OpenWaiting reads it. The root command
 // expands --file first; this pins the rule for a caller that does not.
-func TestOpenServices_RecordsThePathOfTheOpenFile(t *testing.T) {
+func TestOpenForRead_RecordsThePathOfTheOpenFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -24,9 +24,9 @@ func TestOpenServices_RecordsThePathOfTheOpenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, _, err := OpenServices("~/fin.tdb")
+	opened, _, err := OpenForRead("~/fin.tdb")
 	if err != nil {
-		t.Fatalf("OpenServices(~/fin.tdb): %v", err)
+		t.Fatalf("OpenForRead(~/fin.tdb): %v", err)
 	}
 	if err := opened.Close(); err != nil {
 		t.Fatal(err)

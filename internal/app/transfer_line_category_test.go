@@ -200,6 +200,9 @@ func TestAutoPost_SkipsSystemCategorySchedule(t *testing.T) {
 					t.Fatalf("setup: schedule: %v", err)
 				}
 
+				if n, err := e.svc.Scheduled.CountAutoPostDue(); err != nil || n != 1 {
+					t.Errorf("CountAutoPostDue() = %d, error %v; want 1", n, err)
+				}
 				summary, err := e.svc.Scheduled.AutoPost()
 				if err != nil {
 					t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)

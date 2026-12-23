@@ -54,7 +54,7 @@ func runAccountDelete(opts *accountDeleteOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
 	if err != nil {
 		return err
 	}

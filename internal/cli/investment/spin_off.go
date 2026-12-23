@@ -98,7 +98,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 		ParentAllocationPct: parentAlloc,
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

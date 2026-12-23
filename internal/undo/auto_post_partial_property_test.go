@@ -204,6 +204,22 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 	}
 
 	before := autoPostState(t, env.database)
+
+	// The count of a read command leaves out what AutoPost skips, and writes
+	// nothing.
+	want := 0
+	for _, s := range set {
+		if s.kind != kindSkips {
+			want++
+		}
+	}
+	if n, err := env.scheduledSvc.CountAutoPostDue(); err != nil || n != want {
+		t.Errorf("CountAutoPostDue() = %d, error %v; want %d", n, err, want)
+	}
+	if got := autoPostState(t, env.database); got != before {
+		t.Error("CountAutoPostDue() changed the tables")
+	}
+
 	summary, err := env.scheduledSvc.AutoPost()
 	if summary == nil {
 		t.Fatalf("AutoPost() summary = nil, error %v; want the summary of what posted", err)

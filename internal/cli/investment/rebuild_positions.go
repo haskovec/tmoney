@@ -55,7 +55,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w io
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

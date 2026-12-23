@@ -63,7 +63,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w io.Writer) e
 		return fmt.Errorf("--account and --all are mutually exclusive")
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
 	if err != nil {
 		return err
 	}

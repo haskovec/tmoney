@@ -109,7 +109,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, id)
 	if err != nil {
 		return err
 	}

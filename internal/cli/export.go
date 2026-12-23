@@ -92,7 +92,7 @@ func runExport(opts *exportOptions, w io.Writer) error {
 	}
 
 	// Open database and services
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file)
 	if err != nil {
 		return err
 	}

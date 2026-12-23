@@ -83,7 +83,7 @@ func runPriceAdd(opts *priceAddOptions, w io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

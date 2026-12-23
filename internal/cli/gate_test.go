@@ -75,7 +75,7 @@ func (l *lines) String() string {
 // While another tmoney holds the gate of the file (it closes the file, or
 // makes or restores a backup of it), a CLI command waits for the gate and
 // says so once. When the gate is free, the command runs. The db commands
-// that do not open the file through cmdutil.OpenServices say so too.
+// that do not open the file through the opens of cmdutil say so too.
 func TestACommandWaitsWhileAnotherTmoneyHoldsTheGate(t *testing.T) {
 	commands := map[string]func(t *testing.T, path string) []string{
 		"account list": func(*testing.T, string) []string { return []string{"account", "list"} },

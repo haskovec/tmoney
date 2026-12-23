@@ -57,7 +57,7 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 		return fmt.Errorf("--max-days must be a non-negative integer, got %d", opts.maxDays)
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
 	if err != nil {
 		return err
 	}
@@ -83,6 +83,9 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 	fmt.Fprintf(w, "%s\n", strings.Repeat("=", 40))
 	fmt.Fprintf(w, "Linked:    %d pairs\n", linked)
 	fmt.Fprintf(w, "Ambiguous: %d pairs (left untouched — review by hand)\n", len(result.Ambiguous))
+	if linked > 0 {
+		cmdutil.AutoBackupAfterModification(database)
+	}
 	if len(errs) > 0 {
 		fmt.Fprintf(w, "\nErrors:\n")
 		for _, e := range errs {
@@ -91,7 +94,6 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 		return fmt.Errorf("%d link errors", len(errs))
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
 	return nil
 }
 

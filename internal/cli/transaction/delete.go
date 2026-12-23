@@ -53,7 +53,7 @@ func runTransactionDelete(opts *transactionDeleteOptions, w io.Writer) error {
 		return fmt.Errorf("invalid transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}
