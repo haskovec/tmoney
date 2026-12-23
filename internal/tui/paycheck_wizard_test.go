@@ -805,13 +805,15 @@ func TestPaycheckWizard_Save_CreatesMultiLineSchedule(t *testing.T) {
 
 	model, cmd := app.paycheckWizardAction(dialog.DialogActionSubmit)
 	app2 := model.(*App)
-	if app2.paycheck.wizard != nil {
-		t.Errorf("wizard should be cleared after a successful save; errorMsg=%q", app2.paycheck.wizard.errorMsg)
-	}
 	if cmd == nil {
 		t.Fatal("submit should return a non-nil command")
 	}
-	if msg := cmd(); msg != nil {
+	reply := cmd()
+	app2.Update(reply)
+	if app2.paycheck.wizard != nil {
+		t.Errorf("wizard should be cleared after a successful save; errorMsg=%q", app2.paycheck.wizard.errorMsg)
+	}
+	if msg := savedReply(reply); msg != nil {
 		if e, ok := msg.(errMsg); ok {
 			t.Fatalf("save command returned error: %v", e.err)
 		}
@@ -1633,7 +1635,7 @@ func TestApp_PaycheckWizard_AddNew_AppliesToOriginatingLine(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should produce a tea.Cmd")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	model, _ = app.Update(msg)
 	app = model.(*App)
 
@@ -1992,13 +1994,15 @@ func (env *paycheckEditEnv) submit(t *testing.T) {
 	t.Helper()
 	model, cmd := env.app.paycheckWizardAction(dialog.DialogActionSubmit)
 	app := model.(*App)
+	if cmd == nil {
+		t.Fatalf("submit returned no command; errorMsg=%q", app.paycheck.wizard.errorMsg)
+	}
+	reply := cmd()
+	app.Update(reply)
 	if app.paycheck.wizard != nil {
 		t.Fatalf("wizard left open after save; errorMsg=%q", app.paycheck.wizard.errorMsg)
 	}
-	if cmd == nil {
-		t.Fatal("submit returned no command")
-	}
-	switch msg := cmd().(type) {
+	switch msg := savedReply(reply).(type) {
 	case errMsg:
 		t.Fatalf("save returned error: %v", msg.err)
 	case scheduledDialogSavedMsg:
@@ -2430,7 +2434,7 @@ func TestScheduledDialog_EditSeriesRoundTrip_KeepsPaycheckTags(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("the second Save returned no command")
 	}
-	if msg, ok := cmd().(errMsg); ok {
+	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("save returned error: %v", msg.err)
 	}
 
@@ -2654,14 +2658,16 @@ func TestScheduledDialog_EditSeries_MouseClickOnSave_Saves(t *testing.T) {
 	model, cmd = env.app.handleMouseEvent(tea.MouseClickMsg{X: x + 2, Y: y, Button: tea.MouseLeft})
 	env.app = model.(*App)
 
-	if env.app.split.editor != nil {
-		t.Fatalf("the split editor is still open after clicking Save; errorMsg=%q", sd.errorMsg)
-	}
 	if cmd == nil {
-		t.Fatal("clicking Save produced no save command")
+		t.Fatalf("clicking Save produced no save command; errorMsg=%q", sd.errorMsg)
 	}
-	if msg, ok := cmd().(errMsg); ok {
+	reply := cmd()
+	if msg, ok := savedReply(reply).(errMsg); ok {
 		t.Fatalf("save returned error: %v", msg.err)
+	}
+	env.app.Update(reply)
+	if env.app.split.editor != nil {
+		t.Fatalf("the split editor is still open after its save; errorMsg=%q", sd.errorMsg)
 	}
 
 	got := env.only(t)

@@ -88,6 +88,15 @@ func (w *PaycheckWizard) Render(styles widget.Styles) string {
 	addLine(fillStyle.Render(strings.Repeat("─", contentWidth)))
 	addLine("")
 
+	// The error is at the top: the wizard does not scroll, and with a few lines
+	// it is taller than a screen, which cuts off its bottom.
+	if w.errorMsg != "" {
+		for _, row := range dialog.WrapRows(w.errorMsg, contentWidth) {
+			addLine(styles.FieldError.Render(row))
+		}
+		addLine("")
+	}
+
 	// Header rows.
 	for _, f := range w.headerFields() {
 		row, zones := w.renderFieldRow(styles, fillStyle, f, focused.field == f, contentWidth, len(lines))
@@ -140,14 +149,6 @@ func (w *PaycheckWizard) Render(styles widget.Styles) string {
 	}
 	addLine(fillStyle.Render(fmt.Sprintf("%s: %s", totalLabel, formatDashboardMoneyIn(total, currency))))
 	addLine("")
-
-	// Error.
-	if w.errorMsg != "" {
-		for _, row := range dialog.WrapRows(w.errorMsg, contentWidth) {
-			addLine(styles.FieldError.Render(row))
-		}
-		addLine("")
-	}
 
 	// Buttons. Save sits on the left (Primary, default) so a keyboard
 	// user tabbing through the form lands on it first; matches the

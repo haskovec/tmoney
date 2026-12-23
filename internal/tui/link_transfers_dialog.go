@@ -37,7 +37,7 @@ type linkTransfersCompletedMsg struct {
 func (a *App) startLinkTransfers() tea.Cmd {
 	svc := a.services.TransferLink
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
 		}
@@ -46,7 +46,7 @@ func (a *App) startLinkTransfers() tea.Cmd {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err), fileOf: file}
 		}
 		return linkTransfersPreviewedMsg{result: res, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // runLinkTransfersExecute applies the linkage to the database. Re-runs

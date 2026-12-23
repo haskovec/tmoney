@@ -66,7 +66,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	load := a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &mergerConfirmData{
 			exchangeRatio: exchangeRatio,
 			cashPerShare:  cashPerShare,
@@ -101,7 +101,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 		}
 
 		return mergerConfirmDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // resolveAccountName looks up an account name by ID, returning a fallback if not found.

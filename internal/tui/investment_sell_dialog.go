@@ -144,7 +144,7 @@ func (a *App) loadSellDialogData() tea.Cmd {
 	}
 	editTxnID := a.investmentEditTxnID
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &sellDialogData{}
 
 		if svc.Security != nil {
@@ -164,7 +164,7 @@ func (a *App) loadSellDialogData() tea.Cmd {
 		}
 		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
 		return sellDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // sellSurface is the Sell dialog together with the form state that

@@ -44,7 +44,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		// All accounts, closed included, so the names and the currency of a
 		// closed account's schedule show; buildSplitTransferAccountOptions
 		// offers only the active ones as transfer targets.
@@ -113,7 +113,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 				}
 				return schedulePreviewLoanBlockedMsg{paidOff: true, fileOf: file}
 			default:
-				return schedulePreviewLoanBlockedMsg{err: err, fileOf: file}
+				return schedulePreviewLoanBlockedMsg{err: err, fileOf: file, loadOf: load}
 			}
 		}
 
@@ -128,7 +128,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 			fileOf:          file,
 			loadOf:          load,
 		}
-	}
+	})
 }
 
 // closeSchedulePreviewDialog clears preview dialog state.
@@ -249,6 +249,11 @@ func (a *App) schedulePreviewAction(action dialog.DialogAction) (tea.Model, tea.
 // freezes loan reseeding so the user's values win.
 func (a *App) schedulePreviewSplitAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
 	a.freezeLoanSeedIfEdited()
+	// The editor checks its lines before the header sees a Save, so its error
+	// is newer than one that the header still shows of a post that failed.
+	if p := a.schedPreviewDialog; p != nil && p.splitDialog != nil && p.splitDialog.errorMsg != "" {
+		p.headerDialog.ClearErrors()
+	}
 	switch action {
 	case dialog.DialogActionCancel:
 		a.closeSchedulePreviewDialog()

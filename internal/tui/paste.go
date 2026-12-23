@@ -52,6 +52,9 @@ func (a *App) handlePaste(content string) (tea.Model, tea.Cmd) {
 // into it. ok is false when nothing that takes text has focus.
 func (a *App) pasteTarget() (at pasteFocus, send func(tea.KeyPressMsg) (tea.Model, tea.Cmd), ok bool) {
 	if e := a.frontmostModal(); e != nil {
+		if a.waitsForSave(e) {
+			return pasteFocus{}, nil, false
+		}
 		t, isTarget := e.modal.(textTarget)
 		if !isTarget {
 			return pasteFocus{}, nil, false

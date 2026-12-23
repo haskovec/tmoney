@@ -77,7 +77,7 @@ func syncSemiMonthlyDayFields(d *dialog.Dialog) {
 // Both fields may be empty only for a schedule that is semimonthly and has no
 // days. It steps by 15 days, and an edit of something else must not change its
 // dates. The rest of the rules are the service's own (Transaction.Validate),
-// asked here because the form closes before the save runs.
+// asked here so that each message is on its field.
 func readSemiMonthlyDays(existing *scheduled.Transaction, first, second *dialog.Field) (semiMonthlyDays, bool) {
 	firstText, secondText := strings.TrimSpace(first.Value), strings.TrimSpace(second.Value)
 	if firstText == "" && secondText == "" && existing != nil &&

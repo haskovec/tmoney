@@ -196,7 +196,7 @@ func (env *loanPreviewEnv) openPreview(t *testing.T) tea.Msg {
 	if cmd == nil {
 		t.Fatal("loadSchedulePreviewData returned nil cmd")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	model, _ := env.app.Update(msg)
 	env.app = model.(*App)
 	return msg
@@ -396,13 +396,13 @@ func TestSchedulePreview_LoanPayoffPostAndToast(t *testing.T) {
 
 	model, cmd := env.app.submitSchedulePreviewDialog()
 	env.app = model.(*App)
-	if env.app.schedPreviewDialog != nil {
-		t.Error("preview should close on submit")
+	if env.app.schedPreviewDialog == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if cmd == nil {
 		t.Fatal("submit must return a cmd")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	if e, ok := msg.(errMsg); ok {
 		t.Fatalf("submit errored: %v", e.err)
 	}
@@ -559,7 +559,7 @@ func TestSchedulePreview_LoanSubmitRecomputesAtPostingDate(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should proceed for a valid future date")
 	}
-	if msg := cmd(); msg != nil {
+	if msg := savedReply(cmd()); msg != nil {
 		if e, ok := msg.(errMsg); ok {
 			t.Fatalf("submit errored: %v", e.err)
 		}
@@ -718,7 +718,7 @@ func TestSchedulePreview_GenericMultiLineNotLoanShaped(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("loadSchedulePreviewData returned nil")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	dataMsg, ok := msg.(schedulePreviewDataMsg)
 	if !ok {
 		t.Fatalf("loader msg = %T, want schedulePreviewDataMsg", msg)

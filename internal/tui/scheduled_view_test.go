@@ -639,7 +639,7 @@ func TestScheduledView_EnterOnDueItem_OpensPreview(t *testing.T) {
 
 	// Invoke the command. It must produce a schedulePreviewDataMsg, NOT
 	// trigger a post (which would produce a scheduledPostedMsg).
-	msg := cmd()
+	msg := savedReply(cmd())
 	if msg == nil {
 		t.Fatal("loadSchedulePreviewData command should produce a message")
 	}

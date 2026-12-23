@@ -1337,7 +1337,7 @@ was an estimate; the two later surfaces were measured before choosing.
 `submitSplitDialog`), one arrived (`splitDeps`). **Thirteen methods hang off
 `*splitSurface`**, none naming `App`: `IsVisible`, `Render`, `openForTransaction`,
 `openForSchedule`, `editsSchedule`, `handleKey`, `handleMouse`, `close`,
-`submit`, `takeScheduledSplits`, `beginCreateCategory`, `applyCreatedCategory`,
+`submit`, `scheduledSplits`, `beginCreateCategory`, `applyCreatedCategory`,
 `reshow`. Six stayed on `App`: the binding, the three registry dispatchers
 (key, action, mouse — the mouse one now only supplies styles and screen size;
 the coordinate transform moved onto the surface), and the two create-category
@@ -1351,9 +1351,10 @@ the amount, the pickers, the transfer targets, and the seed rows when editing
 — so the two openers cannot drift. The scheduled save stays where it was:
 `submitScheduledSplitDialog` is the scheduled dialog's method, because it may
 show a demotion confirm before saving and then saves a *schedule*. It used to
-read three split fields directly; it now calls `takeScheduledSplits`, which
-validates, hands back the pending schedule and the built rows, and closes the
-surface. `splitDialogAction`'s Submit arm therefore has two branches, and the
+read three split fields directly; it now calls `scheduledSplits`, which
+validates and hands back the pending schedule and the built rows. (Since MED-24
+it does not close the surface: the editor stays open until its save has a
+result.) `splitDialogAction`'s Submit arm therefore has two branches, and the
 scheduled one stays on `App` for the same reason AddNew does: it is another
 surface's work.
 

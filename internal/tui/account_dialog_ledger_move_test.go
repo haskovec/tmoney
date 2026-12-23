@@ -78,8 +78,8 @@ func TestSubmitAccountDialog_LedgerMove_OpensConfirmAndMovesOnYes(t *testing.T) 
 	if cmd != nil {
 		t.Fatal("a ledger move must wait for confirmation, not save at once")
 	}
-	if a.acct.dlg != nil {
-		t.Error("edit dialog should be closed while the confirm dialog is up")
+	if a.acct.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if !a.confirm.IsVisible() {
 		t.Fatal("confirm dialog not shown")
@@ -90,7 +90,7 @@ func TestSubmitAccountDialog_LedgerMove_OpensConfirmAndMovesOnYes(t *testing.T) 
 	if cmd == nil {
 		t.Fatal("confirm should return the save command")
 	}
-	saved, ok := cmd().(ledgerMoveSavedMsg)
+	saved, ok := savedReply(cmd()).(ledgerMoveSavedMsg)
 	if !ok {
 		t.Fatalf("expected ledgerMoveSavedMsg")
 	}
@@ -199,7 +199,7 @@ func TestSubmitAccountDialog_EmptyLotTrackedAccountChangesType(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("an empty account needs no confirmation; expected the save command")
 	}
-	if msg, ok := cmd().(errMsg); ok {
+	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("save failed: %v", msg.err)
 	}
 	got, err := a.services.Account.GetByID(acct.ID)
@@ -267,7 +267,7 @@ func TestSubmitAccountDialog_LedgerMove_FailedCommitChangesNothing(t *testing.T)
 		t.Fatal(err)
 	}
 	_, cmd := a.confirmDialogAction(dialog.DialogActionSubmit)
-	if _, ok := cmd().(errMsg); !ok {
+	if _, ok := savedReply(cmd()).(errMsg); !ok {
 		t.Fatal("expected an error for the stale plan")
 	}
 	got, _ := a.services.Account.GetByID(acct.ID)

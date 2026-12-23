@@ -85,6 +85,19 @@ func (s *paycheckSurface) IsVisible() bool { return s != nil && s.wizard.IsVisib
 
 func (s *paycheckSurface) Render(styles widget.Styles) string { return s.wizard.Render(styles) }
 
+// showSaveError shows the error of a save in the wizard's one error line.
+func (s *paycheckSurface) showSaveError(err error) {
+	if s.wizard != nil {
+		s.wizard.errorMsg = err.Error()
+	}
+}
+
+func (s *paycheckSurface) clearErrors() {
+	if s.wizard != nil {
+		s.wizard.errorMsg = ""
+	}
+}
+
 func (s *paycheckSurface) TextFocus() *dialog.Field { return s.wizard.TextFocus() }
 
 // paycheckWizardDataMsg carries the dependencies needed to construct
@@ -104,7 +117,7 @@ type paycheckWizardDataMsg struct {
 // not App's.
 func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		var accounts []*account.Account
 		if svc := deps.accounts(); svc != nil {
 			acs, err := svc.List(true)
@@ -131,7 +144,7 @@ func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 			fileOf:          file,
 			loadOf:          load,
 		}
-	}
+	})
 }
 
 // applyData builds a fresh wizard over the loaded accounts and categories.
@@ -178,7 +191,7 @@ func (s *paycheckSurface) close() { *s = paycheckSurface{} }
 
 // submit validates the wizard's state and returns the command that persists
 // the schedule. A nil command means validation failed: the wizard stays open
-// with errorMsg set. On success the surface is closed before the command runs.
+// with errorMsg set. The surface closes when the save succeeds (see dialog_save.go).
 //
 // A wizard opened by Edit-as-paycheck carries the schedule it came from, and
 // then this updates that record instead of creating a second one — which is
@@ -234,14 +247,11 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 
 	employer := strings.TrimSpace(w.employerField.Value)
 	memo := strings.TrimSpace(w.memoField.Value)
-	// Read the edit target before closing the wizard clears it. The save
-	// edits a copy, made here on the Update goroutine: the wizard opened on
-	// the row that the Scheduled view shows, and the save runs on a goroutine
-	// of its own. An edit in place raced with the view, and a save that
-	// failed left the view with values that were never saved (HIGH-37).
+	// The save edits a copy, made here on the Update goroutine: the wizard
+	// opened on the row that the Scheduled view shows, and the save runs on a
+	// goroutine of its own. An edit in place raced with the view, and a save
+	// that failed left the view with values that were never saved (HIGH-37).
 	existing := w.editSchedule.Clone()
-
-	s.close()
 
 	file := deps.file()
 	return asWrite(file, func() tea.Msg {
@@ -456,7 +466,7 @@ func (a *App) handlePaycheckWizardKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 func (a *App) paycheckWizardAction(action dialog.DialogAction) (tea.Model, tea.Cmd) {
 	switch action {
 	case dialog.DialogActionSubmit:
-		return a, a.paycheck.submit(a.paycheckDeps())
+		return a, a.saveOpenDialog(a.paycheck.submit(a.paycheckDeps()))
 	case dialog.DialogActionCancel:
 		a.paycheck.close()
 	case dialog.DialogActionAddNew:

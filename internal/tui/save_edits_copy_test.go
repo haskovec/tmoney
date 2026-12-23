@@ -183,10 +183,10 @@ func TestScheduledEdit_SaveEditsACopy(t *testing.T) {
 					t.Fatal("Save gave no command")
 				}
 
-				msg := runCmdWhileReading(cmd, func() {
+				msg := savedReply(runCmdWhileReading(cmd, func() {
 					a.buildScheduledTable()
 					_ = reflect.DeepEqual(live, want)
-				})
+				}))
 				if !reflect.DeepEqual(live, want) {
 					t.Errorf("the save changed the schedule that the view shows:\n got %+v\nwant %+v", live, want)
 				}
@@ -255,7 +255,7 @@ func TestPaycheckEdit_SaveEditsACopy(t *testing.T) {
 			if cmd == nil {
 				t.Fatal("Save gave no command")
 			}
-			msg := runCmdWhileReading(cmd, func() { _ = reflect.DeepEqual(live, want) })
+			msg := savedReply(runCmdWhileReading(cmd, func() { _ = reflect.DeepEqual(live, want) }))
 			if !reflect.DeepEqual(live, want) {
 				t.Errorf("the save changed the schedule that the view shows:\n got %+v\nwant %+v", live, want)
 			}
@@ -331,7 +331,7 @@ func TestLoanEdit_SaveEditsACopy(t *testing.T) {
 			if cmd == nil {
 				t.Fatal("Save gave no command")
 			}
-			msg := runCmdWhileReading(cmd, func() { _ = reflect.DeepEqual(live, want) })
+			msg := savedReply(runCmdWhileReading(cmd, func() { _ = reflect.DeepEqual(live, want) }))
 			if !reflect.DeepEqual(live, want) {
 				t.Errorf("the save changed the schedule that the view shows:\n got %+v\nwant %+v", live, want)
 			}

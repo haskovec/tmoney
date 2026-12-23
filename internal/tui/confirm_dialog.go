@@ -30,6 +30,15 @@ func (a *App) showConfirmDialog(title, message string, action func() tea.Msg) {
 	a.confirm.dlg = d
 }
 
+// confirmSave asks the user to confirm save, the save of the dialog in front.
+// That dialog stays open under the confirmation: a No returns to it, and
+// after a Yes it waits for the save (see dialog_save.go).
+func (a *App) confirmSave(title, message string, save tea.Cmd) {
+	clearOldErrors(a.frontmostModal())
+	a.showConfirmDialog(title, message, save)
+	a.confirm.saves = true
+}
+
 // handleConfirmDialogKey handles key input for the confirmation dialog.
 func (a *App) handleConfirmDialogKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return a.confirmDialogAction(a.confirm.dlg.HandleKey(msg))
@@ -43,8 +52,11 @@ func (a *App) confirmDialogAction(action dialog.DialogAction) (tea.Model, tea.Cm
 		if r := a.confirm.restores; r != nil && r == a.db {
 			a.restoring = r // the input waits for the restore of the open file
 		}
-		fn := a.confirm.action
+		fn, saves := a.confirm.action, a.confirm.saves
 		a.confirm = confirmSurface{}
+		if saves {
+			return a, a.saveOpenDialog(fn)
+		}
 		return a, func() tea.Msg {
 			return fn()
 		}
@@ -62,6 +74,8 @@ func (a *App) confirmDialogAction(action dialog.DialogAction) (tea.Model, tea.Cm
 type confirmSurface struct {
 	modalSurface
 	action func() tea.Msg
+	// saves is true when action is the save of the dialog under this one.
+	saves bool
 	// restores is the handle whose file the action restores, or nil when the
 	// action is no restore. A Yes on a restore of the open file sets
 	// App.restoring.

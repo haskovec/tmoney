@@ -1020,11 +1020,11 @@ func TestApp_SubmitScheduledDialog_ValidNew(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid new scheduled should return a non-nil cmd")
 	}
-	if updatedApp.sched.dlg != nil {
-		t.Error("dialog should be closed after submit")
+	if updatedApp.sched.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
-	if updatedApp.sched.data != nil {
-		t.Error("dialog data should be nil after submit")
+	if updatedApp.sched.data == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if updatedApp.err != nil {
 		t.Errorf("unexpected error: %v", updatedApp.err)
@@ -1208,8 +1208,8 @@ func TestApp_SubmitScheduledDialog_ValidEdit(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid edit should return a non-nil cmd")
 	}
-	if updatedApp.sched.dlg != nil {
-		t.Error("dialog should be closed after submit")
+	if updatedApp.sched.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 	if updatedApp.err != nil {
 		t.Errorf("unexpected error: %v", updatedApp.err)
@@ -1618,8 +1618,8 @@ func TestApp_SubmitScheduledDialog_ValidNew_WithAutoPost(t *testing.T) {
 	if cmd == nil {
 		t.Error("valid new scheduled with auto-post should return a non-nil cmd")
 	}
-	if updatedApp.sched.dlg != nil {
-		t.Error("dialog should be closed after submit")
+	if updatedApp.sched.dlg == nil {
+		t.Error("the dialog should stay open until the reply of its save")
 	}
 }
 
@@ -1809,16 +1809,18 @@ func TestScheduledDialog_MultiLineSave_PersistsChildren(t *testing.T) {
 
 	model, saveCmd := app2.submitScheduledSplitDialog()
 	app3 := model.(*App)
+	if saveCmd == nil {
+		t.Fatal("submitScheduledSplitDialog should return a non-nil save command")
+	}
+	reply := saveCmd()
+	app3.Update(reply)
 	if app3.split.editor != nil {
 		t.Error("split dialog should be cleared after a successful save")
 	}
 	if app3.split.pendingScheduled != nil {
 		t.Error("pendingSplitScheduled should be cleared after a successful save")
 	}
-	if saveCmd == nil {
-		t.Fatal("submitScheduledSplitDialog should return a non-nil save command")
-	}
-	if msg := saveCmd(); msg != nil {
+	if msg := savedReply(reply); msg != nil {
 		if e, ok := msg.(errMsg); ok {
 			t.Fatalf("unexpected error from save command: %v", e.err)
 		}
@@ -2328,7 +2330,7 @@ func TestApp_SchedDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should produce a tea.Cmd that emits createCategoryRequestMsg")
 	}
-	msg := cmd()
+	msg := savedReply(cmd())
 	model, _ = app.Update(msg)
 	app = model.(*App)
 
@@ -2430,7 +2432,7 @@ func TestSubmitScheduledDialog_CategoryRoundTrip(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("submit should produce a cmd for a valid schedule")
 	}
-	if msg := cmd(); msg != nil {
+	if msg := savedReply(cmd()); msg != nil {
 		if errM, ok := msg.(errMsg); ok {
 			t.Fatalf("submit returned errMsg: %v", errM.err)
 		}

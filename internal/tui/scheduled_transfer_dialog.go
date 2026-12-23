@@ -227,7 +227,7 @@ func indexOfID(ids []types.ID, id types.ID) int {
 func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &scheduledDialogData{
 			mode:       scheduledDialogModeNew,
 			isTransfer: true,
@@ -247,7 +247,7 @@ func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 			data.categories = categories
 		}
 		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // submitScheduledTransferDialog parses the transfer dialog, validates, and
@@ -347,8 +347,8 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// The service refuses an interval and wrong days; the dialog closes before
-	// the save runs, so refuse them here, where the user can fix them.
+	// The service refuses an interval and wrong days. Refuse them here first,
+	// with the message on the field.
 	var days semiMonthlyDays
 	if frequency == scheduled.FrequencySemiMonthly {
 		if interval > 1 {
@@ -408,12 +408,10 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 	existing := a.sched.data.scheduled.Clone()
 	signedAmount := magnitude.Neg()
 
-	a.closeScheduledDialog()
-
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -473,7 +471,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transfer: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}
-	})
+	}))
 }
 
 // openCreateCategorySubDialogFromSchedTransfer hides the scheduled transfer

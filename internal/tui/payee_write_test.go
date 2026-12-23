@@ -302,7 +302,7 @@ func TestNewPayee_RefusedSaveLeavesNoPayee(t *testing.T) {
 				if cmd == nil {
 					t.Fatal("the save returned no command")
 				}
-				assertPayeeWrite(t, e.database, cmd(), refused, before, payeeName)
+				assertPayeeWrite(t, e.database, savedReply(cmd()), refused, before, payeeName)
 			})
 		}
 	}
@@ -353,7 +353,7 @@ func (e *payeeWriteEnv) payeeWriteSchedDialog(t *testing.T, payeeName string, sp
 func TestNewSplitTransaction_Saves(t *testing.T) {
 	e := newPayeeWriteEnv(t)
 	e.payeeWriteTxnDialog("", true, false)
-	msg := e.payeeWriteSplitSave(t)()
+	msg := savedReply(e.payeeWriteSplitSave(t)())
 	saved, ok := msg.(splitDialogSavedMsg)
 	if !ok {
 		t.Fatalf("save msg = %T (%v), want splitDialogSavedMsg", msg, msg)
@@ -463,7 +463,7 @@ func TestNewPayee_SchedulePreviewRefusedPostLeavesNoPayee(t *testing.T) {
 			if cmd == nil {
 				t.Fatal("the post returned no command")
 			}
-			assertPayeeWrite(t, env.database, cmd(), refused, before, "Contoso Servicing")
+			assertPayeeWrite(t, env.database, savedReply(cmd()), refused, before, "Contoso Servicing")
 		})
 	}
 }

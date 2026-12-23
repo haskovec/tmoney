@@ -21,7 +21,7 @@ import (
 func (a *App) loadNewScheduledDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &scheduledDialogData{mode: scheduledDialogModeNew}
 
 		if svc.Account != nil {
@@ -48,7 +48,7 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // loadEditScheduledDialogData returns a command that loads data for editing a scheduled transaction.
@@ -65,7 +65,7 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 	st := a.scheduled.data.allTxns[cursor]
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		data := &scheduledDialogData{
 			mode:       scheduledDialogModeEdit,
 			scheduled:  st,
@@ -100,7 +100,7 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // withScheduleAccounts returns the open accounts plus each account that the
@@ -175,6 +175,7 @@ func (a *App) scheduledDialogAction(action dialog.DialogAction) (tea.Model, tea.
 		// rule, because Save never changes the sign.
 		a.sched.syncCategorySign(false)
 		if dropped {
+			a.sched.dlg.ClearErrors()
 			a.sched.dlg.Fields()[schedFieldCategory].Error = "Value Adjustment is only for asset accounts"
 			return a, nil
 		}

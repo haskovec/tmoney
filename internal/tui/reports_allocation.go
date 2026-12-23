@@ -500,7 +500,7 @@ func (s *reportsViewState) editDrillSecurity(d reportsDeps) tea.Cmd {
 	file, load := d.file(), d.opening()
 	s.allocation.editRequest++
 	request := s.allocation.editRequest
-	return func() tea.Msg {
+	return load.failing(func() tea.Msg {
 		securities := d.securities()
 		if securities == nil {
 			return nil
@@ -510,7 +510,7 @@ func (s *reportsViewState) editDrillSecurity(d reportsDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to load security: %w", err), fileOf: file}
 		}
 		return reportsEditSecurityMsg{sec: sec, request: request, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // takeEditRequest reports whether request is the e press that waits for its
