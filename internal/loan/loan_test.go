@@ -345,7 +345,31 @@ func TestProjectDates(t *testing.T) {
 			wantDates: []string{"2028-01-31", "2028-02-29", "2028-03-31"},
 		},
 		{
-			name: "last-day-of-month (-1)", next: "2027-01-15", dayOfMonth: -1,
+			name: "last-day-of-month (-1)", next: "2027-01-31", dayOfMonth: -1,
+			wantDates: []string{"2027-01-31", "2027-02-28", "2027-03-31"},
+		},
+		{
+			name: "next payment moved after the payment day", next: "2027-01-20", dayOfMonth: 5,
+			wantDates: []string{"2027-01-20", "2027-02-05", "2027-03-05"},
+		},
+		{
+			name: "next payment moved before the payment day", next: "2027-01-05", dayOfMonth: 20,
+			wantDates: []string{"2027-01-05", "2027-01-20", "2027-02-20"},
+		},
+		{
+			name: "next payment moved before the last day (-1)", next: "2027-01-15", dayOfMonth: -1,
+			wantDates: []string{"2027-01-15", "2027-01-31", "2027-02-28"},
+		},
+		{
+			name: "crosses the year end", next: "2026-12-31", dayOfMonth: 31,
+			wantDates: []string{"2026-12-31", "2027-01-31", "2027-02-28"},
+		},
+		{
+			name: "day 0 means not set", next: "2027-01-15", dayOfMonth: 0,
+			wantDates: []string{"2027-01-15", "2027-02-15", "2027-03-15"},
+		},
+		{
+			name: "day below -1 means not set", next: "2027-01-31", dayOfMonth: -7,
 			wantDates: []string{"2027-01-31", "2027-02-28", "2027-03-31"},
 		},
 		{

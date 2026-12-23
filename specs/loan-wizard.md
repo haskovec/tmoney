@@ -187,6 +187,10 @@ Guards:
   cleared later via the account-edit dialog) is a **typed error** at
   post/projection time ("loan account has no interest rate set") — never
   silently treated as 0%.
+- **Nothing owed or a negative APR**: a balance ≤ 0 has no payment to
+  split ("loan is paid off"), and an APR below 0% is refused. No template
+  or payment is built from either; a projection of a paid-off loan has no
+  rows.
 - **Zero computed lines**: a computed line of exactly $0.00 is omitted
   from the **posted transaction** (posted-transaction validation rejects
   zero-amount splits — `internal/transaction/transaction.go:440`). The
@@ -472,6 +476,10 @@ payments left · payoff date · total interest remaining.
 
 Table: `# | DATE | PAYMENT | INTEREST | PRINCIPAL | ESCROW | BALANCE`
 — one row per remaining payment, final row clamped.
+
+The dates are the dates that the schedule posts on: the first row is on the
+schedule's next date, also when the user moved that date off the payment
+day, and each later row is on the next payment day after it.
 
 **Projection cap**: the projection stops at 1,200 rows (100 years). If
 the balance is still positive at the cap, the projection is flagged

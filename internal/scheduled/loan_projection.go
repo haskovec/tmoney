@@ -42,14 +42,19 @@ func (s *Service) FindLoanSchedule(loanAcctID types.ID) (*Transaction, error) {
 // magnitude minus the escrow-line magnitudes, never a stored field — so a
 // projection matches exactly what posting will compute. dayOfMonth is the
 // schedule's stored day-of-month when set (loan schedules always store one),
-// falling back to the day component of NextDate. st must be loan-shaped.
+// falling back to the day of StartDate, as the scheduler does (NextDate's day can
+// be clamped to a short month, or moved by the user). st must be loan-shaped.
 func LoanScheduleInputs(st *Transaction) (piPayment, escrowTotal types.Money, dayOfMonth int) {
 	sec := sectionsOf(st)
 	escrowTotal = sec.escrowTotal
 	piPayment = st.Amount.Money.Abs().Sub(escrowTotal)
-	dayOfMonth = st.NextDate.Day()
-	if st.DayOfMonth.Valid {
+	switch {
+	case st.DayOfMonth.Valid:
 		dayOfMonth = int(st.DayOfMonth.Int64)
+	case !st.StartDate.IsZero():
+		dayOfMonth = st.StartDate.Day()
+	default:
+		dayOfMonth = st.NextDate.Day()
 	}
 	return piPayment, escrowTotal, dayOfMonth
 }
