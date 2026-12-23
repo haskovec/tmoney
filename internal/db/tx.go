@@ -39,7 +39,12 @@ var ErrTxAborted = errors.New("a statement in the transaction failed and its err
 func (db *DB) WithTx(fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
+	return db.withTxLocked(fn)
+}
 
+// withTxLocked is WithTx for a caller that holds txMu, such as Reindex, which
+// keeps other writes out until it has also reconnected.
+func (db *DB) withTxLocked(fn func(tx Queryer) error) error {
 	// A restore replaced the file while this write waited (ReplaceFile): the
 	// write belongs to the rows before, so it does not run.
 	if db.replaced.Load() {

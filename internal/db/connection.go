@@ -231,8 +231,7 @@ func OpenWaiting(path string, wait time.Duration, waiting func()) (*DB, error) {
 		return nil, err
 	}
 
-	// Reconnect after migrations to work around DuckDB index issues
-	if err := db.reconnect(); err != nil {
+	if err := db.finishOpen(); err != nil {
 		return nil, err
 	}
 
@@ -312,15 +311,27 @@ func Create(path string) (*DB, error) {
 		return nil, err
 	}
 
-	// Reconnect after migrations to work around DuckDB index issues
-	// DuckDB has issues with UPDATE operations on tables with indexes
-	// when using the same connection that created them
-	if err := db.reconnect(); err != nil {
+	if err := db.finishOpen(); err != nil {
 		_ = os.Remove(path)
 		return nil, err
 	}
 
 	return db, nil
+}
+
+// finishOpen is the last step of Open and Create: it reconnects after the
+// migrations, because DuckDB has issues with an UPDATE on a table with indexes
+// on the connection that created them.
+//
+// When the reconnect fails, it closes the handle for good. The caller drops the
+// handle, and reconnect can fail before it closes the old pool: that pool would
+// keep the file open and locked until the process ends.
+func (db *DB) finishOpen() error {
+	if err := db.reconnect(); err != nil {
+		_ = db.CloseForGood()
+		return err
+	}
+	return nil
 }
 
 // ExpandHome replaces a leading "~" (alone, or before a path separator) with
@@ -992,29 +1003,30 @@ func (db *DB) GetMetadata(key string) (string, error) {
 	return value, nil
 }
 
-// SetMetadata sets a metadata value.
+// SetMetadata sets a metadata value. It runs in WithTx, so do not call it
+// inside WithTx.
 func (db *DB) SetMetadata(key, value string) error {
-	result, err := db.live().Exec(`
-		UPDATE _metadata SET value = ? WHERE key = ?
-	`, value, key)
-	if err != nil {
-		return &DatabaseError{Op: "set metadata", Err: err}
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return &DatabaseError{Op: "check rows affected", Err: err}
-	}
-
-	if rowsAffected == 0 {
-		// Key doesn't exist, insert it
-		_, err = db.live().Exec(`INSERT INTO _metadata (key, value) VALUES (?, ?)`, key, value)
+	return db.WithTx(func(tx Queryer) error {
+		result, err := tx.Exec(`
+			UPDATE _metadata SET value = ? WHERE key = ?
+		`, value, key)
 		if err != nil {
-			return &DatabaseError{Op: "insert metadata", Err: err}
+			return &DatabaseError{Op: "set metadata", Err: err}
 		}
-	}
 
-	return nil
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return &DatabaseError{Op: "check rows affected", Err: err}
+		}
+
+		if rowsAffected == 0 {
+			// Key doesn't exist, insert it
+			if _, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES (?, ?)`, key, value); err != nil {
+				return &DatabaseError{Op: "insert metadata", Err: err}
+			}
+		}
+		return nil
+	})
 }
 
 // SchemaVersion returns the current schema version of the database.

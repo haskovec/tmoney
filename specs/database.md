@@ -432,9 +432,10 @@ user-visible text starts `database error during commit transaction`, from
 `tmoney db reindex` repairs it. It reads every secondary index from
 `duckdb_indexes()` and, for each, runs `DROP INDEX` followed by the stored
 `CREATE INDEX`, rebuilding the ART from the table data. It changes no financial
-data. Each statement runs in **autocommit**, and `db.Reindex()` reconnects
-afterward so a later `UPDATE` does not run on the connection that just built the
-indexes. Close the TUI first: the repair opens the file itself, and DuckDB's
+data. All statements run in **one transaction**, so a rebuild that fails keeps
+every index, and `db.Reindex()` reconnects afterward so a later `UPDATE` does not
+run on the connection that just built the indexes. It holds the writer lock until
+that reconnect ends. Close the TUI first: the repair opens the file itself, and DuckDB's
 per-process file lock refuses it while tmoney holds the file.
 
 **Scope limit.** `duckdb_indexes()` lists only indexes created by `CREATE INDEX`.

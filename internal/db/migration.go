@@ -18,6 +18,9 @@ const CurrentSchemaVersion = 46
 // Migrate runs all pending migrations on the database.
 // It reads the current schema_version and applies any migrations with a higher version.
 func (db *DB) Migrate() error {
+	db.txMu.Lock()
+	defer db.txMu.Unlock()
+
 	currentVersion, err := db.SchemaVersion()
 	if err != nil {
 		return err
