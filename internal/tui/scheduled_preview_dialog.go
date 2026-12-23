@@ -396,6 +396,7 @@ func (p *SchedulePreviewDialog) reseedLoanSplits(ls *scheduled.LoanSplits, date 
 	p.splitDialog.width = 62
 	p.splitDialog.SetCategories(p.categories)
 	accountOptions, accountIDs := buildSplitTransferAccountOptions(p.accounts)
+	_, p.splitDialog.closedTargets = partitionClosed(p.accounts)
 	p.splitDialog.SetTransferTargets(accountOptions, accountIDs, p.template.AccountID)
 	p.splitDialog.currency = accountCurrencyByID(p.accounts, p.template.AccountID)
 	p.setSplitFocus(p.splitFocus)

@@ -37,6 +37,8 @@ type transactionDialogData struct {
 	mode           transactionDialogMode
 	existing       *transaction.Transaction
 	existingSplits []*transaction.Split
+	// closedAccounts are for a split line that transfers to one (splitOpen).
+	closedAccounts []*account.Account
 }
 
 // transactionDialogDataMsg is sent when transaction dialog data has been loaded.
@@ -138,6 +140,19 @@ func splitCategoryQuery(q string) (parent, name string) {
 	parent = strings.TrimSpace(before)
 	name = strings.TrimSpace(after)
 	return parent, name
+}
+
+// partitionClosed gives the open and the closed accounts of accounts, each in
+// the same order.
+func partitionClosed(accounts []*account.Account) (open, closed []*account.Account) {
+	for _, a := range accounts {
+		if a.IsClosed() {
+			closed = append(closed, a)
+		} else {
+			open = append(open, a)
+		}
+	}
+	return open, closed
 }
 
 // buildSplitTransferAccountOptions builds parallel display name and ID
@@ -394,11 +409,11 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 		}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
-			data.accounts = accounts
+			data.accounts, data.closedAccounts = partitionClosed(accounts)
 		}
 
 		if svc.Transaction != nil {
@@ -730,6 +745,7 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 			categoryIDs:     categoryIDs,
 			accountOptions:  accountOptions,
 			accountIDs:      accountIDs,
+			closedAccounts:  a.txn.data.closedAccounts,
 			accountID:       accountID,
 			currency:        accountCurrencyByID(a.txn.data.accounts, accountID),
 			categories:      a.txn.data.categories,
