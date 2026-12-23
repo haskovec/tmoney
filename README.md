@@ -945,7 +945,11 @@ A post of a schedule writes its rows with the rules of a row that you enter: `sc
 
 `scheduled add`, `scheduled edit` and the TUI refuse a schedule on a closed account, a transfer between two investment accounts that has a category, and an end date of 0001-01-01. A schedule whose account was closed later can still be edited, and can stay on that account; only a move onto a closed account is refused.
 
-Auto-post runs each time tmoney opens a file, and posts each auto-post schedule that is due. Each schedule posts on its own: a schedule that fails (an error, not a skip) writes nothing, and auto-post still posts the other schedules. tmoney then shows how many transactions it posted and the error, which names the ID and the due date of each schedule that failed. In the TUI, one undo removes all that the auto-post posted.
+Auto-post runs when the TUI opens a file, and when a CLI command that writes data opens it. It posts each auto-post schedule that is due. Each schedule posts on its own: a schedule that fails (an error, not a skip) writes nothing, and auto-post still posts the other schedules. tmoney then shows how many transactions it posted and the error, which names the ID and the due date of each schedule that failed. In the TUI, one undo removes all that the auto-post posted.
+
+A CLI command that only reads (a list, a report, `transaction search`, `export`, or a preview without `--confirm`) does not auto-post. When schedules are due, it prints one line on stderr, for example `2 schedules are due to auto-post`. The figures of that command do not count those schedules yet. A schedule that auto-post would skip is not in that number. The notices of the auto-post also go to stderr, so stdout has only the output of the command.
+
+`scheduled post`, `skip`, `edit` and `delete` act on the occurrence that is due now: the auto-post of that command leaves out the schedule that you name, and posts the others. An auto-post schedule that is still due after the command posts at the next open that auto-posts.
 
 ### Reconciliation
 

@@ -70,7 +70,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w io.Writer) error {
 		providerName = "yahoo"
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

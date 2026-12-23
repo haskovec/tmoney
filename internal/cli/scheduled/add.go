@@ -113,7 +113,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 		return fmt.Errorf("--second-day requires --frequency semimonthly")
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

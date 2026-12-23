@@ -11,7 +11,7 @@ tmoney/
 ├── main.go              # Thin entry point — calls cli.Execute()
 ├── internal/
 │   ├── cli/             # Cobra-based CLI (noun-verb subcommands) + TUI launcher
-│   │   ├── cmdutil/     #   shared command hub (FormatMoney, OpenServices, RequireFile)
+│   │   ├── cmdutil/     #   shared command hub (FormatMoney, OpenForRead/OpenForWrite, RequireFile)
 │   │   ├── clitest/     #   cli-free test fixtures (DB builders, PtrMoney)
 │   │   └── <noun>/      #   11 per-noun packages (account, transaction, transfer, investment, …)
 │   ├── account/         # Account feature (model, repository, service)
@@ -175,7 +175,7 @@ for the full design and per-PR history.
   commands `version.go`, `import.go`, `export.go` that don't warrant their own
   package.
 - **`cmdutil/`** — the shared command hub (the `widget/` analog): a cli-free
-  leaf holding `FormatMoney`, `OpenServices`, `AutoBackupAfterModification`,
+  leaf holding `FormatMoney`, `OpenForRead`, `OpenForWrite`, `AutoBackupAfterModification`,
   and `RequireFile`. Every noun imports it; it imports no other `cli` package,
   keeping the dependency graph acyclic.
 - **`clitest/`** — test fixtures only (`CreateInvestmentTestDB`,

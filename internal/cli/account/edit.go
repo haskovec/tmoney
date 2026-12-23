@@ -118,7 +118,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 			"--credit-limit, --interest-rate)")
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

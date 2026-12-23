@@ -65,7 +65,7 @@ func runSecurityAdd(opts *securityAddOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --type: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

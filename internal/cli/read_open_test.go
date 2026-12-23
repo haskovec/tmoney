@@ -1,0 +1,349 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/price"
+	"github.com/haskovec/tmoney/internal/scheduled"
+	"github.com/haskovec/tmoney/internal/security"
+	"github.com/haskovec/tmoney/internal/transaction"
+	"github.com/haskovec/tmoney/internal/types"
+)
+
+// A command that only reads does not auto-post: it changes no row of the file,
+// and says on stderr how many schedules are due. A command that writes
+// auto-posts first (MED-19).
+
+const (
+	dueNotice  = "2 schedules are due to auto-post\n"
+	postNotice = "Auto-posted 2 scheduled transaction(s)\n"
+)
+
+// autoPostFile makes a file with two monthly auto-post schedules that are due
+// (one only by its lead days) and one row for each kind of read command. It
+// runs the open-time repairs once, so the file is healthy. It returns the path
+// and the schedule that is due today.
+func autoPostFile(t *testing.T) (string, *scheduled.Transaction) {
+	t.Helper()
+	isolateHome(t)
+	database, path := dbtest.NewFile(t, "due.tdb")
+	defer database.Close()
+	svc := app.NewServices(database)
+	if err := svc.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	opened := types.MustParseDate("2020-01-01")
+	checking := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), opened)
+	must(svc.Account.Create(checking))
+	brokerage := account.NewAccount("Birch Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
+	must(svc.Account.Create(brokerage))
+	sec := security.NewSecurity("ACME", "Acme Corp", security.TypeStock)
+	must(svc.Security.Create(sec))
+	must(price.NewRepository(database).Create(price.NewPrice(sec.ID, opened, types.MustNewMoney("10"), price.SourceManual)))
+	must(svc.Transaction.Create(transaction.NewTransaction(checking.ID, opened, types.MustNewMoney("-5"))))
+
+	today := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-12.34"))
+	today.SetAutoPost(true)
+	must(svc.Scheduled.Create(today))
+	lead := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today().AddDays(3), types.MustNewMoney("-20"))
+	lead.SetAutoPost(true)
+	lead.SetPostLeadDays(3)
+	must(svc.Scheduled.Create(lead))
+	return path, today
+}
+
+// fileRows returns every row of every table of the file, by table.
+func fileRows(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	column := func(query string) []string {
+		rows, err := database.Conn().Query(query)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, s)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	state := map[string][]string{}
+	for _, table := range column(`SELECT table_name FROM duckdb_tables() WHERE NOT internal`) {
+		state[table] = column(fmt.Sprintf(`SELECT CAST(t AS VARCHAR) FROM %q t ORDER BY 1`, table))
+	}
+	if len(state["scheduled_transactions"]) == 0 || len(state["transactions"]) == 0 {
+		t.Fatalf("the file has no schedule or no transaction: %d tables", len(state))
+	}
+	return state
+}
+
+// changedTables names the tables that differ.
+func changedTables(before, after map[string][]string) []string {
+	var changed []string
+	for table, rows := range after {
+		if !slices.Equal(rows, before[table]) {
+			changed = append(changed, table)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
+// runCommand runs a command and returns what it wrote to stdout, and to
+// stderr through the command or through os.Stderr (the notices of the open).
+func runCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	r, w, perr := os.Pipe()
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	func() {
+		defer func() { os.Stderr = orig }()
+		err = ExecuteWith(args, &out, &errOut)
+	}()
+	_ = w.Close()
+	notices, _ := io.ReadAll(r)
+	return out.String(), errOut.String() + string(notices), err
+}
+
+func TestReadCommands_DoNotChangeTheFile(t *testing.T) {
+	path, _ := autoPostFile(t)
+	statement := filepath.Join(t.TempDir(), "bank.csv")
+	if err := os.WriteFile(statement, []byte("Date,Payee,Amount\n2024-01-02,Corner Shop,-3.00\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := fileRows(t, path)
+
+	for _, args := range [][]string{
+		{"account", "list"},
+		{"account", "balance"},
+		{"account", "show", "Cedar Checking"},
+		{"category", "list"},
+		{"transaction", "list", "--account", "Cedar Checking"},
+		{"transaction", "search", "shop"},
+		{"scheduled", "list"},
+		{"scheduled", "list", "--due"},
+		{"reconcile", "status", "--account", "Cedar Checking"},
+		{"security", "list"},
+		{"security", "show", "ACME"},
+		{"price", "list", "ACME"},
+		{"price", "current", "ACME"},
+		{"investment", "list", "--account", "Birch Brokerage"},
+		{"investment", "portfolio", "--account", "Birch Brokerage"},
+		{"investment", "actions"},
+		{"loan", "list"},
+		{"report", "net-worth"},
+		{"report", "holdings"},
+		{"report", "allocation"},
+		{"report", "spending", "--year", "2020"},
+		{"export", filepath.Join(t.TempDir(), "out.csv")},
+		// These write only with --confirm.
+		{"import", statement, "--account", "Cedar Checking"},
+		{"transfer", "link"},
+		{"price", "cleanup"},
+		{"investment", "enable-lots", "--all"},
+		{"investment", "disable-lots", "--all"},
+	} {
+		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
+			stdout, stderr, err := runCommand(t, append([]string{"-f", path}, args...)...)
+			if err != nil {
+				t.Fatalf("error = %v\nstderr = %s", err, stderr)
+			}
+			if stderr != dueNotice {
+				t.Errorf("stderr = %q, want only %q", stderr, dueNotice)
+			}
+			if strings.Contains(stdout, "auto-post\n") || strings.Contains(stdout, "Auto-posted") {
+				t.Errorf("stdout holds the auto-post notice:\n%s", stdout)
+			}
+			if changed := changedTables(before, fileRows(t, path)); len(changed) > 0 {
+				t.Errorf("the command changed %v", changed)
+			}
+		})
+	}
+}
+
+// The due list shows a due auto-post schedule: before, the open of the list
+// posted it first.
+func TestScheduledListDue_ShowsAutoPostSchedules(t *testing.T) {
+	path, _ := autoPostFile(t)
+	stdout, _, err := runCommand(t, "-f", path, "scheduled", "list", "--due")
+	if err != nil || !strings.Contains(stdout, "12.34") {
+		t.Errorf("error = %v; the due list does not show the schedule of today:\n%s", err, stdout)
+	}
+}
+
+// A command that writes auto-posts, with the notice on stderr. A command that
+// then fails still shows what the auto-post wrote.
+func TestWriteCommands_AutoPostOnOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		fail bool
+	}{
+		{"saves", []string{"category", "add", "--name", "Garden", "--type", "expense"}, false},
+		{"confirmed", []string{"transfer", "link", "--confirm"}, false},
+		{"refused", []string{"account", "delete", "No Such Account"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, _ := autoPostFile(t)
+			before := fileRows(t, path)
+			stdout, stderr, err := runCommand(t, append([]string{"-f", path}, tc.args...)...)
+			if (err != nil) != tc.fail {
+				t.Fatalf("error = %v, want an error: %v", err, tc.fail)
+			}
+			if !strings.Contains(stderr, postNotice) || strings.Contains(stdout, "Auto-posted") {
+				t.Errorf("stdout = %q, stderr = %q; want %q on stderr only", stdout, stderr, postNotice)
+			}
+			if got, want := len(fileRows(t, path)["transactions"]), len(before["transactions"])+2; got != want {
+				t.Errorf("the file holds %d transactions, want %d", got, want)
+			}
+		})
+	}
+}
+
+// A command that acts on one schedule acts on the occurrence that is due now.
+// The auto-post of the open leaves out that schedule, and posts the others.
+// Before, it posted the due occurrence first: a post then paid the next month
+// too, and a skip posted what the user wanted to skip.
+func TestScheduleCommands_ActOnTheDueOccurrence(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    func(id string) []string
+		posts   int // rows that the named schedule posts
+		advance bool
+	}{
+		{"post", func(id string) []string { return []string{"scheduled", "post", id} }, 1, true},
+		{"skip", func(id string) []string { return []string{"scheduled", "skip", id} }, 0, true},
+		{"edit", func(id string) []string { return []string{"scheduled", "edit", "--id", id, "--amount", "-99"} }, 0, false},
+		{"delete", func(id string) []string { return []string{"scheduled", "delete", id} }, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, st := autoPostFile(t)
+			before := fileRows(t, path)
+			_, stderr, err := runCommand(t, append([]string{"-f", path}, tc.args(st.ID.String())...)...)
+			if err != nil {
+				t.Fatalf("error = %v\nstderr = %s", err, stderr)
+			}
+			if !strings.Contains(stderr, "Auto-posted 1 scheduled transaction(s)\n") {
+				t.Errorf("stderr = %q, want the post of the other schedule", stderr)
+			}
+			added := len(fileRows(t, path)["transactions"]) - len(before["transactions"])
+			if want := 1 + tc.posts; added != want {
+				t.Errorf("the command added %d transactions, want %d", added, want)
+			}
+
+			database, err := db.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer database.Close()
+			got, err := scheduled.NewRepository(database).GetByID(st.ID)
+			if tc.name == "delete" {
+				if err == nil {
+					t.Error("the schedule is still on file")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := st.NextDate
+			if tc.advance {
+				want = st.CalculateNextDate()
+			}
+			if !got.NextDate.Equal(want) {
+				t.Errorf("next date = %s, want %s", got.NextDate, want)
+			}
+		})
+	}
+}
+
+// TestGuard_CommandsOpenForWhatTheyDo: a command that makes an auto-backup
+// writes data, so it must not open the file only for a read; a command that
+// makes none must open it for a read.
+func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
+	opens := map[string]int{}
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "cmdutil" {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		var open string
+		backup := false
+		ast.Inspect(file, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "cmdutil" {
+				return true
+			}
+			switch name := sel.Sel.Name; {
+			case strings.HasPrefix(name, "OpenFor"):
+				open = name
+			case name == "AutoBackupAfterModification":
+				backup = true
+			}
+			return true
+		})
+		if open == "" {
+			return nil
+		}
+		opens[open]++
+		if backup == (open == "OpenForRead") {
+			t.Errorf("%s: %s, and makes an auto-backup: %v", path, open, backup)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opens["OpenForRead"] == 0 || opens["OpenForWrite"] == 0 {
+		t.Errorf("the guard found no commands: %v", opens)
+	}
+}

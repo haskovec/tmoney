@@ -276,7 +276,7 @@ func TestTransactionAdd_WithCategory(t *testing.T) {
 }
 
 // TestTransactionAdd_ValueAdjustmentCategory verifies that the system
-// Value Adjustment category — seeded on open by OpenServices — resolves
+// Value Adjustment category — seeded on open by OpenForWrite — resolves
 // on the CLI. Unlike the TUI picker (which hides system categories
 // except for asset accounts), the CLI resolves any category by name, so
 // a value-adjustment row can be scripted on an asset account.
@@ -290,7 +290,7 @@ func TestTransactionAdd_ValueAdjustmentCategory(t *testing.T) {
 	database.Close()
 
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-	// No pre-seeding: OpenServices seeds the system category on open.
+	// No pre-seeding: OpenForWrite seeds the system category on open.
 	err := cli.ExecuteWith([]string{"transaction", "add", "--file", dbPath, "--account", "House", "--amount", "-5000.00", "--category", category.ValueAdjustmentCategoryName}, stdout, stderr)
 	if err != nil {
 		t.Fatalf("cli.ExecuteWith(transaction add --category Value Adjustment): %v\nstderr=%s", err, stderr)

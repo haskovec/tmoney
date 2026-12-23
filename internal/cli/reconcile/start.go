@@ -61,7 +61,7 @@ func runReconcileStart(opts *reconcileStartOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --statement-balance: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

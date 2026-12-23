@@ -67,7 +67,7 @@ func runReportAllocation(opts *reportAllocationOptions, w io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file)
 	if err != nil {
 		return err
 	}

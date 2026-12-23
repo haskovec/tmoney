@@ -49,7 +49,7 @@ func runSecurityShow(opts *securityShowOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file)
 	if err != nil {
 		return err
 	}

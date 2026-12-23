@@ -57,7 +57,7 @@ func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
 		return fmt.Errorf("--to (new name) is required")
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

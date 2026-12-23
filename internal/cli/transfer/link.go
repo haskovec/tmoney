@@ -57,7 +57,7 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 		return fmt.Errorf("--max-days must be a non-negative integer, got %d", opts.maxDays)
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
 	if err != nil {
 		return err
 	}

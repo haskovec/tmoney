@@ -9,20 +9,93 @@ import (
 	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/config"
 	"github.com/haskovec/tmoney/internal/db"
+	"github.com/haskovec/tmoney/internal/scheduled"
+	"github.com/haskovec/tmoney/internal/types"
 )
 
-// OpenServices opens the database and creates all services via the shared registry.
-// It also does a best-effort update of the recent files in the config.
-// It runs the open-time repairs (app.Services.Prepare), then auto-posts due
-// scheduled transactions and prints a summary if any were posted. A failure
-// in either is printed to stderr as a warning, and the command still runs.
-// An auto-post in which some schedules fail prints both the summary of the
-// others and the warning.
+// The open of a command says what the command does with the file. A command
+// that only reads calls OpenForRead, and a command that writes data calls
+// OpenForWrite. A command that writes only with --confirm calls
+// OpenForConfirm, and a command that acts on one schedule calls
+// OpenForScheduleWrite. There is no plain open, so a new command must choose
+// (TestGuard_CommandsOpenForWhatTheyDo checks the choice).
+
+// OpenForRead opens the file for a command that only reads. It does not
+// auto-post. When schedules are due to auto-post, it says so in one line on
+// stderr: the figures of the command do not count them yet. A failure to
+// count them is a warning, and the command still runs.
+func OpenForRead(file string) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	count, err := svc.Scheduled.CountAutoPostDue()
+	switch {
+	case count == 1:
+		fmt.Fprintln(os.Stderr, "1 schedule is due to auto-post")
+	case count > 1:
+		fmt.Fprintf(os.Stderr, "%d schedules are due to auto-post\n", count)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: check for schedules due to auto-post failed: %v\n", err)
+	}
+	return database, svc, nil
+}
+
+// OpenForWrite opens the file for a command that writes data. It auto-posts
+// the due schedules, and prints on stderr how many transactions it posted. An
+// auto-post in which some schedules fail prints both the summary of the others
+// and a warning, and the command still runs.
+func OpenForWrite(file string) (*db.DB, *app.Services, error) {
+	return openAndPost(file, (*scheduled.Service).AutoPost)
+}
+
+// OpenForConfirm opens the file for a command that writes only with --confirm
+// and else shows a preview.
+func OpenForConfirm(file string, confirm bool) (*db.DB, *app.Services, error) {
+	if confirm {
+		return OpenForWrite(file)
+	}
+	return OpenForRead(file)
+}
+
+// OpenForScheduleWrite is OpenForWrite for a command that posts, skips, edits
+// or deletes the schedule with the given ID. The auto-post leaves out that
+// schedule, so the command acts on the occurrence that is due now (see
+// scheduled.Service.AutoPostExcept).
+func OpenForScheduleWrite(file string, id types.ID) (*db.DB, *app.Services, error) {
+	return openAndPost(file, func(s *scheduled.Service) (*scheduled.AutoPostSummary, error) {
+		return s.AutoPostExcept(id)
+	})
+}
+
+// openAndPost opens the file and runs autoPost on it.
+func openAndPost(file string, autoPost func(*scheduled.Service) (*scheduled.AutoPostSummary, error)) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A schedule that fails does not stop the others, so a failure can come
+	// with a summary of what did post: show both.
+	summary, err := autoPost(svc.Scheduled)
+	if summary != nil && summary.PostedCount > 0 {
+		fmt.Fprintf(os.Stderr, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: auto-post of scheduled transactions failed: %v\n", err)
+	}
+	return database, svc, nil
+}
+
+// openPrepared opens the database and creates all services via the shared
+// registry. It also does a best-effort update of the recent files in the
+// config, and runs the open-time repairs (app.Services.Prepare). A failed
+// repair is printed to stderr as a warning, and the command still runs.
 //
 // While another tmoney closes the file, or makes or restores a backup of it,
 // the open waits up to db.GateWait for it (see db.OpenWaiting), and says so
 // once on stderr. A tmoney that has the file open fails the open at once.
-func OpenServices(file string) (*db.DB, *app.Services, error) {
+func openPrepared(file string) (*db.DB, *app.Services, error) {
 	database, err := db.OpenWaiting(file, db.GateWait, WaitNotice(file))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open database: %w", err)
@@ -43,17 +116,6 @@ func OpenServices(file string) (*db.DB, *app.Services, error) {
 	// depend on these repairs. Printing it means no command hides it.
 	if err := svc.Prepare(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: startup repair failed: %v\n", err)
-	}
-
-	// Auto-post due scheduled transactions on file open, with the same rule
-	// for a failure. A schedule that fails does not stop the others, so a
-	// failure can come with a summary of what did post: show both.
-	summary, err := svc.Scheduled.AutoPost()
-	if summary != nil && summary.PostedCount > 0 {
-		fmt.Fprintf(os.Stdout, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: auto-post of scheduled transactions failed: %v\n", err)
 	}
 
 	return database, svc, nil

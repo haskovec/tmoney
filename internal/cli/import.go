@@ -106,7 +106,7 @@ func runImport(opts *importOptions, w io.Writer) error {
 	defer file.Close()
 
 	// Open database and services
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
 	if err != nil {
 		return err
 	}

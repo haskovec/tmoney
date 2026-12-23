@@ -102,6 +102,9 @@ func TestService_AutoPost_SkipsClosedAccount(t *testing.T) {
 
 	closeSchedAccount(t, accountRepo, acct)
 
+	if n, err := svc.CountAutoPostDue(); err != nil || n != 0 {
+		t.Errorf("CountAutoPostDue() = %d, error %v; want 0", n, err)
+	}
 	summary, err := svc.AutoPost()
 	if err != nil {
 		t.Fatalf("AutoPost() should skip, not error, got %v", err)

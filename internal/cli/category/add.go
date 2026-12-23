@@ -55,7 +55,7 @@ func runCategoryAdd(opts *categoryAddOptions, w io.Writer) error {
 		return fmt.Errorf("--name must not be empty")
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file)
 	if err != nil {
 		return err
 	}

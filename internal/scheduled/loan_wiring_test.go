@@ -316,6 +316,9 @@ func TestLoanAutoPost_SkipReasonContinuesBatch(t *testing.T) {
 		t.Fatalf("create normal schedule: %v", err)
 	}
 
+	if n, err := f.svc.CountAutoPostDue(); err != nil || n != 1 {
+		t.Errorf("CountAutoPostDue() = %d, error %v; want 1", n, err)
+	}
 	summary, err := f.svc.AutoPost()
 	if err != nil {
 		t.Fatalf("AutoPost must not abort the batch: %v", err)

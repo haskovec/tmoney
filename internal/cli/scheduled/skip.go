@@ -24,7 +24,8 @@ func newScheduledSkipCmd() *cobra.Command {
 		Use:   "skip <id>",
 		Short: "Skip a scheduled transaction's next occurrence",
 		Long: "Advance a scheduled transaction to its next occurrence " +
-			"without creating a real transaction for the current one.",
+			"without creating a real transaction for the current one. An " +
+			"auto-post schedule does not post that occurrence first.",
 		Example:      "  tmoney scheduled skip <id> --file personal.tdb",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -43,16 +44,16 @@ func runScheduledSkip(opts *scheduledSkipOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
-	if err != nil {
-		return err
-	}
-	defer database.Close()
-
 	stID, err := types.ParseID(opts.id)
 	if err != nil {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
+
+	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
 
 	st, err := svc.Scheduled.GetByID(stID)
 	if err != nil {

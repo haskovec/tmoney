@@ -163,7 +163,7 @@ func NewServices(database *db.DB) *Services {
 
 // Prepare runs the repairs an older file may need, once per open. NewServices
 // only wires the graph and writes nothing; every opener calls Prepare after it
-// (cmdutil.OpenServices, the TUI's newTUIServices).
+// (the opens of cmdutil, the TUI's newTUIServices).
 //
 // The steps, in order:
 //

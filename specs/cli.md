@@ -56,6 +56,8 @@ CLI subcommands always require step 1 — they don't fall back to the last-used 
 
 Another tmoney holds the gate of the file while it closes the file, or makes or restores a backup of it (see [database.md](database.md#the-file-gate)). Every open waits for the gate for up to 10 seconds. The TUI start says so once on stderr with `Waiting for another tmoney to close <file>...`, and a CLI command that works on the data (also `db backup`, `db restore` and `db reindex`) with `Waiting for another tmoney to finish with <file>...`. After 10 seconds the open fails with `<name> is busy: another tmoney is closing it, or is making or restoring a backup of it. Try again in a moment`. A tmoney that only has the file open does not hold the gate, so an open of that file fails at once with DuckDB's lock error.
 
+A command that writes data auto-posts the due auto-post schedules when it opens the file, and prints `Auto-posted N scheduled transaction(s)` on stderr. A command that only reads, also a preview without `--confirm`, does not auto-post: when schedules are due, it prints `N schedules are due to auto-post` on stderr. `scheduled post`, `skip`, `edit` and `delete` leave the schedule that they name out of the auto-post. See [auto-post.md](auto-post.md#cli-integration).
+
 A start with `--resume` (a program resume) differs in two ways:
 
 - It never creates a file. A file that does not exist (moved, renamed, deleted, or on a volume that is not mounted) is the error `cannot resume: <file> does not exist`.

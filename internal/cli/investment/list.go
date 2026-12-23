@@ -89,7 +89,7 @@ func runInvestmentList(opts *investmentListOptions, w io.Writer) error {
 		filter.ToDate = &to
 	}
 
-	database, svc, err := cmdutil.OpenServices(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file)
 	if err != nil {
 		return err
 	}
