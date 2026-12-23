@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -143,5 +144,51 @@ func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 	}
 	if strings.Contains(stderr, rent.ID.String()) {
 		t.Errorf("stderr = %q names the schedule that posted", stderr)
+	}
+}
+
+// The backup that a command gets at its end because its open auto-posted runs
+// one time, for its own file only, and its failure is a warning.
+func TestBackupAutoPosted_OnceAndOnlyWarns(t *testing.T) {
+	database, path := dbtest.NewFile(t, "posted.tdb")
+	acct := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
+	if err := account.NewRepository(database).Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	rent := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-12.34"))
+	rent.SetAutoPost(true)
+	if err := scheduled.NewRepository(database).Create(rent); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var tried []string
+	stubCreateAutoBackup(t, func(p string) (string, error) {
+		tried = append(tried, p)
+		return "", errors.New("fictional: the disk is full")
+	})
+
+	stderr := captureStderr(t, func() {
+		opened, _, err := OpenForWrite(path)
+		if err != nil {
+			t.Errorf("OpenForWrite() error = %v", err)
+			return
+		}
+		BackupAutoPosted(path + ".other") // the end of another command
+		if len(tried) != 0 {
+			t.Error("the end of a command on another file made the backup")
+		}
+		_ = opened.Close()
+		BackupAutoPosted(path)
+		BackupAutoPosted(path)
+	})
+
+	if len(tried) != 1 || tried[0] != path {
+		t.Errorf("backups tried = %q, want one of %q", tried, path)
+	}
+	want := "Auto-posted 1 scheduled transaction(s)\nwarning: auto-backup failed: fictional: the disk is full\n"
+	if stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
 }

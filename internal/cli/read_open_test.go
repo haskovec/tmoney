@@ -16,6 +16,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
+	"github.com/haskovec/tmoney/internal/backup"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/price"
@@ -234,6 +235,73 @@ func TestWriteCommands_AutoPostOnOpen(t *testing.T) {
 				t.Errorf("the file holds %d transactions, want %d", got, want)
 			}
 		})
+	}
+}
+
+// A command that auto-posted makes exactly one auto-backup, which holds the
+// posted rows, also when it then fails or finds nothing to do. It keeps its own
+// error. A command that posted nothing and wrote nothing makes none.
+func TestWriteCommands_OneBackupAfterAutoPost(t *testing.T) {
+	saves := []string{"category", "add", "--name", "Garden", "--type", "expense"}
+	fails := []string{"account", "delete", "No Such Account"}
+	nothing := []string{"transfer", "link", "--confirm"}
+	noPrices := filepath.Join(t.TempDir(), "prices.csv")
+	if err := os.WriteFile(noPrices, []byte("ticker,date,price\nACME,2020-01-01,11\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		due     bool
+		wantErr string
+		backups int
+	}{
+		{"saves", saves, true, "", 1},
+		{"fails", fails, true, "No Such Account", 1},
+		{"nothing to do", nothing, true, "", 1},
+		{"reads", []string{"account", "list"}, true, "", 0},
+		{"fails, none due", fails, false, "No Such Account", 0},
+		{"nothing to do, none due", nothing, false, "", 0},
+		{"no price imported, none due", []string{"price", "import", noPrices}, false, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, _ := autoPostFile(t)
+			if !tc.due {
+				postDue(t, path)
+			}
+			_, stderr, err := runCommand(t, append([]string{"-f", path}, tc.args...)...)
+			if (err != nil) != (tc.wantErr != "") || err != nil && !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("error = %v, want %q", err, tc.wantErr)
+			}
+			if strings.Contains(stderr, "warning") {
+				t.Errorf("stderr = %q, want no warning", stderr)
+			}
+			backups, err := backup.ListBackups(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(backups) != tc.backups {
+				t.Fatalf("the command made %d backups, want %d", len(backups), tc.backups)
+			}
+			if tc.backups == 1 {
+				if changed := changedTables(fileRows(t, path), fileRows(t, backups[0].Path)); len(changed) > 0 {
+					t.Errorf("the backup differs from the file in %v", changed)
+				}
+			}
+		})
+	}
+}
+
+// postDue auto-posts the due schedules of the file.
+func postDue(t *testing.T, path string) {
+	t.Helper()
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := app.NewServices(database).Scheduled.AutoPost(); err != nil {
+		t.Fatal(err)
 	}
 }
 

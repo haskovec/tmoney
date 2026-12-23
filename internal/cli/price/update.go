@@ -84,7 +84,9 @@ func runPriceUpdate(opts *priceUpdateOptions, w io.Writer) error {
 	}
 
 	printRefreshResult(w, result)
-	cmdutil.AutoBackupAfterModification(database)
+	if result.CountByOutcome()[pricedom.OutcomeUpdated] > 0 {
+		cmdutil.AutoBackupAfterModification(database)
+	}
 
 	if result.HasFailures() {
 		return errors.New("one or more tickers failed to update")

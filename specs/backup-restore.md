@@ -12,8 +12,9 @@ Auto-backup runs **when a file closes**:
 - TUI: when the user quits the application (Ctrl+Q or File → Exit)
 - TUI: when the user leaves a file with File > New, Open or Open Recent. The TUI closes the old file in the background, as soon as no write of it runs, and then makes the backup. After that, another tmoney can open the file. When the user quits first, the quit makes this backup
 - CLI: when a CLI command that modifies data completes successfully
+- CLI: when a command auto-posted schedules as it opened the file, also when it then fails or changes nothing. A command never makes more than one auto-backup
 
-The auto-backup holds the gate of the file (see [Other tmoney processes](#other-tmoney-processes)) from before the close to the end of the copy. A CLI command reports a backup that did not run as `warning: auto-backup skipped: <reason>`, and one that failed as `warning: auto-backup failed: <reason>`. The command still succeeds. The TUI shows a failed backup of a file that the user left as an error page with the name of the file. It does not try that backup again.
+The auto-backup holds the gate of the file (see [Other tmoney processes](#other-tmoney-processes)) from before the close to the end of the copy. A CLI command reports a backup that did not run as `warning: auto-backup skipped: <reason>`, and one that failed as `warning: auto-backup failed: <reason>`. The result of the command does not change. The TUI shows a failed backup of a file that the user left as an error page with the name of the file. It does not try that backup again.
 
 A file that a restore replaced gets no auto-backup when the TUI opens it again, or lets it go: it is a copy of a backup, and the restore made a safety backup before.
 

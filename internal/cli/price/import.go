@@ -125,6 +125,8 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Parse errors:   %d\n", len(parseResult.Errors))
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	if result.Imported > 0 {
+		cmdutil.AutoBackupAfterModification(database)
+	}
 	return nil
 }

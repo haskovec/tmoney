@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/backup"
@@ -79,6 +80,7 @@ func openAndPost(file string, autoPost func(*scheduled.Service) (*scheduled.Auto
 	// with a summary of what did post: show both.
 	summary, err := autoPost(svc.Scheduled)
 	if summary != nil && summary.PostedCount > 0 {
+		autoPosted.Store(database, file)
 		fmt.Fprintf(os.Stderr, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
 	}
 	if err != nil {
@@ -138,6 +140,7 @@ func WaitNotice(file string) func() {
 // ends. Call it as the command's last database action; the deferred Close is
 // then a no-op.
 func AutoBackupAfterModification(database *db.DB) {
+	autoPosted.Delete(database)
 	// Best-effort: don't fail the CLI command if the close or backup fails, and
 	// skip the backup while a heal could still open the file under the copy.
 	ran, err := database.CloseAndSettleWith(db.SettleTimeout, func(path string) error {
@@ -152,6 +155,27 @@ func AutoBackupAfterModification(database *db.DB) {
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "warning: auto-backup failed: %v\n", err)
 	}
+}
+
+// autoPosted holds the databases that the open of a command auto-posted to and
+// that have no auto-backup yet: *db.DB to the file that the command named.
+var autoPosted sync.Map
+
+// BackupAutoPosted makes the auto-backup of a command that auto-posted to file
+// when it opened it, and then failed or found nothing to do: the posted rows
+// are on file, but the command did not call AutoBackupAfterModification. The
+// root command calls it at the end of each command. It does nothing when the
+// open posted nothing, or when the command made its backup.
+//
+// The command has closed the database by then. Another tmoney can open the
+// file before this takes the gate; the backup is then refused, with a warning.
+func BackupAutoPosted(file string) {
+	autoPosted.Range(func(database, posted any) bool {
+		if posted == file {
+			AutoBackupAfterModification(database.(*db.DB))
+		}
+		return true
+	})
 }
 
 // createAutoBackup is backup.CreateAutoBackup. Tests replace it to look at
