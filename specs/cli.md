@@ -1970,7 +1970,7 @@ transaction is first.
 
 **Optional flags:**
 - `--account string` — Limit to this account
-- `--category string` — Limit to a category whose name contains this text; a split transaction matches when one of its lines has such a category
+- `--category string` — Limit to a category: a part of its own name, or its full `Parent:Subcategory` path, in upper or lower case. `Groceries` finds the Groceries of each parent, and `Food:Groceries` only the one under Food. A split transaction matches when one of its lines has such a category. A category that does not exist gives an empty list
 - `--from string` — Earliest date (`YYYY-MM-DD`)
 - `--to string` — Latest date (`YYYY-MM-DD`)
 - `--min string` — Minimum amount (of the total, for a split transaction)
@@ -1982,6 +1982,7 @@ tmoney transaction search "grocery"
 tmoney transaction search "electric" --from 2024-01-01 --to 2024-12-31
 tmoney transaction search "restaurant" --account Visa --min 20 --max 100
 tmoney transaction search "amazon" --show-ids
+tmoney transaction search "market" --category "Food:Groceries"
 ```
 
 ```

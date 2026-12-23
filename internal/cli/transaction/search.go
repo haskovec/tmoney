@@ -43,7 +43,7 @@ func newTransactionSearchCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit to transactions on this account")
-	cmd.Flags().StringVar(&opts.category, "category", "", "Limit to transactions with a category, or a split line's category, whose name contains this text")
+	cmd.Flags().StringVar(&opts.category, "category", "", "Limit to a category, also of a split line: part of its name, or its full Parent:Subcategory path")
 	cmd.Flags().StringVar(&opts.fromDate, "from", "", "Earliest date (YYYY-MM-DD)")
 	cmd.Flags().StringVar(&opts.toDate, "to", "", "Latest date (YYYY-MM-DD)")
 	cmd.Flags().StringVar(&opts.minAmount, "min", "", "Minimum amount (most negative for expenses)")

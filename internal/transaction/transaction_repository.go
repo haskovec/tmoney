@@ -550,14 +550,19 @@ func (r *Repository) Search(criteria SearchCriteria) ([]*Transaction, error) {
 		args = append(args, criteria.PayeeName)
 	}
 
-	// The category of a split transaction is on its lines.
+	// The category of a split transaction is on its lines. The text is a part
+	// of a category's own name, or the full path of a subcategory by the rule
+	// of category.MatchPath (spaces around a ':' do not count), here in any
+	// letter case.
 	if criteria.CategoryName != "" {
 		conditions = append(conditions, `EXISTS (
-			SELECT 1 FROM categories c
-			WHERE contains(LOWER(c.name), LOWER(?))
+			SELECT 1 FROM categories c LEFT JOIN categories parent ON parent.id = c.parent_id
+			WHERE (contains(LOWER(c.name), LOWER(?))
+					OR regexp_replace(LOWER(parent.name || ':' || c.name), '\s*:\s*', ':', 'g')
+						= regexp_replace(LOWER(TRIM(?)), '\s*:\s*', ':', 'g'))
 				AND (c.id = t.category_id OR c.id IN (
 					SELECT s.category_id FROM transaction_splits s WHERE s.transaction_id = t.id)))`)
-		args = append(args, criteria.CategoryName)
+		args = append(args, criteria.CategoryName, criteria.CategoryName)
 	}
 
 	if criteria.Memo != "" {

@@ -19,8 +19,8 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// searchFixture is a file with one account and the categories Food, Travel
-// and 100% Fun.
+// searchFixture is a file with one account and the categories Food, Travel,
+// 100% Fun, Food:Groceries and Travel:Groceries. cats has their IDs by path.
 type searchFixture struct {
 	database *db.DB
 	txns     *transaction.Repository
@@ -48,6 +48,13 @@ func newSearchFixture(t *testing.T) searchFixture {
 			t.Fatalf("create category %s: %v", name, err)
 		}
 		f.cats[name] = c.ID
+	}
+	for _, parent := range []string{"Food", "Travel"} {
+		c := category.NewSubcategory("Groceries", f.cats[parent], category.TypeExpense)
+		if err := category.NewRepository(database).Create(c); err != nil {
+			t.Fatalf("create category %s:Groceries: %v", parent, err)
+		}
+		f.cats[parent+":Groceries"] = c.ID
 	}
 	return f
 }
@@ -114,6 +121,42 @@ func TestSearch_MatchesSplitLines(t *testing.T) {
 	}
 }
 
+// A category filter takes a full path, as `transaction add --category` does,
+// on a transaction's own category and on a split line's. A bare name still
+// finds each category whose own name has it.
+func TestSearch_CategoryPath(t *testing.T) {
+	f := newSearchFixture(t)
+	own := f.add(t, 3, "-1.00", "")
+	own.SetCategory(f.cats["Food:Groceries"])
+	if err := f.txns.Update(own); err != nil {
+		t.Fatalf("set category: %v", err)
+	}
+	split := f.add(t, 2, "-2.00", "")
+	f.addLine(t, split, "Food:Groceries", "-1.00", "")
+	f.addLine(t, split, "100% Fun", "-1.00", "")
+	other := f.add(t, 1, "-3.00", "")
+	f.addLine(t, other, "Travel:Groceries", "-3.00", "")
+
+	food, both := []types.ID{own.ID, split.ID}, []types.ID{own.ID, split.ID, other.ID}
+	for ref, want := range map[string][]types.ID{
+		"Food:Groceries":     food,
+		"food:GROCERIES":     food,
+		" Food : Groceries ": food,
+		"Travel:Groceries":   {other.ID},
+		"Groceries":          both,
+		"grocer":             both,
+		"Food":               {}, // a parent does not stand for its subcategories
+		"Food:Grocer":        {}, // a path is a whole path
+		"Fun:Groceries":      {},
+		"Food:":              {},
+		":Groceries":         {},
+	} {
+		if got := f.search(t, transaction.SearchCriteria{CategoryName: ref}); !slices.Equal(got, want) {
+			t.Errorf("category %q: found %v, want %v", ref, got, want)
+		}
+	}
+}
+
 // An amount keeps 4 decimal places, so an amount limit must too.
 func TestSearch_AmountLimitKeepsAllPlaces(t *testing.T) {
 	f := newSearchFixture(t)
@@ -169,7 +212,7 @@ func TestSearch_TextIsNotAPattern(t *testing.T) {
 type searchRow struct {
 	txn               *transaction.Transaction
 	payee             string
-	categories, memos []string // of the transaction and of its lines
+	categories, memos []string // of the transaction and of its lines; categories by path
 }
 
 // matches is Search written as a plain filter.
@@ -179,7 +222,11 @@ func (r searchRow) matches(c transaction.SearchCriteria) bool {
 			return strings.Contains(strings.ToLower(s), strings.ToLower(part))
 		})
 	}
-	return has([]string{r.payee}, c.PayeeName) && has(r.categories, c.CategoryName) && has(r.memos, c.Memo) &&
+	hasCategory := c.CategoryName == "" || slices.ContainsFunc(r.categories, func(path string) bool {
+		name := path[strings.LastIndex(path, ":")+1:]
+		return has([]string{name}, c.CategoryName) || strings.EqualFold(path, c.CategoryName)
+	})
+	return has([]string{r.payee}, c.PayeeName) && hasCategory && has(r.memos, c.Memo) &&
 		(c.StartDate == nil || !r.txn.Date.Before(*c.StartDate)) &&
 		(c.EndDate == nil || !r.txn.Date.After(*c.EndDate)) &&
 		(c.MinAmount == nil || r.txn.Amount.Cmp(*c.MinAmount) >= 0) &&
@@ -216,7 +263,7 @@ func TestSearch_EqualsFilterInMemory_Property(t *testing.T) {
 			row.memos = append(row.memos, memo)
 		}
 		lines := rng.Intn(4)
-		if cat := pick("", "Food", "Travel"); lines == 0 && cat != "" {
+		if cat := pick("", "Food", "Travel", "Food:Groceries", "Travel:Groceries"); lines == 0 && cat != "" {
 			txn.SetCategory(f.cats[cat])
 			row.categories = append(row.categories, cat)
 		}
@@ -224,7 +271,7 @@ func TestSearch_EqualsFilterInMemory_Property(t *testing.T) {
 			t.Fatalf("create transaction: %v", err)
 		}
 		for range lines {
-			cat, memo := pick("Food", "Travel", "100% Fun"), pick("", "Bread", "ticket")
+			cat, memo := pick("Food", "Travel", "100% Fun", "Food:Groceries", "Travel:Groceries"), pick("", "Bread", "ticket")
 			f.addLine(t, txn, cat, "-1.00", memo)
 			row.categories = append(row.categories, cat)
 			if memo != "" {
@@ -240,7 +287,7 @@ func TestSearch_EqualsFilterInMemory_Property(t *testing.T) {
 	prop := func(set uint8) bool {
 		c := transaction.SearchCriteria{
 			PayeeName:    pick("", "", "", "shop", "o"),
-			CategoryName: pick("", "", "food", "TRAVEL", "%", "o"),
+			CategoryName: pick("", "", "food", "TRAVEL", "%", "o", "groc", "food:groceries", "Travel:Groceries", "Fun:Groceries"),
 			Memo:         pick("", "", "BREAD", "tick", "%", "_"),
 		}
 		start, end := types.NewDate(2024, 1, 1+rng.Intn(4)), types.NewDate(2024, 1, 5+rng.Intn(5))
