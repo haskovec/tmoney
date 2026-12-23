@@ -199,6 +199,18 @@ func (r *Repository) GetByTicker(ticker string, currency string) (*Security, err
 	return sec, nil
 }
 
+// FindByTicker retrieves every security with the ticker, visible or hidden:
+// one per currency at most (see ensureUnique).
+func (r *Repository) FindByTicker(ticker string) ([]*Security, error) {
+	rows, err := r.q().Query(`SELECT `+securityColumns+` FROM securities WHERE ticker = ? ORDER BY currency`, ticker)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find securities by ticker: %w", err)
+	}
+	defer rows.Close()
+
+	return scanSecurityRows(rows)
+}
+
 // GetByISIN retrieves a security by its ISIN (case-insensitive). An empty ISIN
 // never matches. Returns a NotFoundError when no security has the given ISIN.
 func (r *Repository) GetByISIN(isin string) (*Security, error) {

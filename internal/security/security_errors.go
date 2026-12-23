@@ -1,6 +1,20 @@
 package security
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
+
+// AmbiguousTickerError is returned when a ticker with no currency names more
+// than one security.
+type AmbiguousTickerError struct {
+	Ticker     string
+	Currencies []string
+}
+
+func (e *AmbiguousTickerError) Error() string {
+	return fmt.Sprintf("ticker %q is on file in %s", e.Ticker, strings.Join(e.Currencies, " and "))
+}
 
 // AlreadyHiddenError is returned when trying to hide an already hidden security.
 type AlreadyHiddenError struct {

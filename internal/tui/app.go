@@ -76,6 +76,9 @@ type App struct {
 	// restore or that open fails. The input waits meanwhile (see
 	// refusedDuringRestore).
 	restoring *db.DB
+	// restoreWaitNotifID is the status-bar notification of an input that the
+	// restore refused. It goes when the wait ends (endRestore).
+	restoreWaitNotifID int
 
 	// Current view state
 	currentView  View
@@ -224,6 +227,10 @@ type App struct {
 	// removed when priceRefreshCompleteMsg arrives.
 	refreshingPrices bool
 	refreshNotifID   int
+
+	// dueNotifID is the status-bar notification of the count of due
+	// schedules; the next count replaces it (applyScheduledDueCount).
+	dueNotifID int
 
 	// Investment register view state, and its type selector (a modal)
 	investmentRegister     investmentRegisterViewState

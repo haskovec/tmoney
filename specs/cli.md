@@ -1220,7 +1220,7 @@ tmoney price delete --name "MFS Mid Cap Value CT" --date 2024-01-15
 
 `Use: price import <file>` · `Args: ExactArgs(1)`
 
-Bulk-import prices from a CSV file. The CSV must have `Date`, `Ticker`, and `Price` columns. The prices are stored in one transaction: when one of them cannot be stored, none is.
+Bulk-import prices from a CSV file. The CSV must have `Date`, `Ticker`, and `Price` columns. An optional `Currency` column picks the security when one ticker is on file in more than one currency; without it, such a row is not imported, and a warning gives the reason. The prices are stored in one transaction: when one of them cannot be stored, none is.
 
 **Optional flags:**
 - `--overwrite` — Overwrite existing prices on matching dates

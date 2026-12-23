@@ -80,6 +80,44 @@ func (s *Service) GetByTicker(ticker string, currency string) (*Security, error)
 	return s.repo.GetByTicker(ticker, currency)
 }
 
+// ResolveTicker finds the one security that a ticker of an import file names,
+// in currency when the file gives one. A ticker can be on file once per
+// currency. With no currency, a ticker that more than one visible security has
+// is an *AmbiguousTickerError and never a guess: a price in the wrong currency
+// gives a wrong value. A hidden security is found only when no visible one
+// matches. No match is a *dberrors.NotFoundError.
+func (s *Service) ResolveTicker(ticker, currency string) (*Security, error) {
+	all, err := s.repo.FindByTicker(ticker)
+	if err != nil {
+		return nil, err
+	}
+	var visible, hidden []*Security
+	for _, sec := range all {
+		switch {
+		case currency != "" && !strings.EqualFold(sec.Currency, currency):
+		case sec.Hidden:
+			hidden = append(hidden, sec)
+		default:
+			visible = append(visible, sec)
+		}
+	}
+	found := visible
+	if len(found) == 0 {
+		found = hidden
+	}
+	switch len(found) {
+	case 0:
+		return nil, &dberrors.NotFoundError{Entity: "security", ID: ticker}
+	case 1:
+		return found[0], nil
+	}
+	e := &AmbiguousTickerError{Ticker: ticker}
+	for _, sec := range found {
+		e.Currencies = append(e.Currencies, sec.Currency)
+	}
+	return nil, e
+}
+
 // GetByISIN retrieves a security by its ISIN (case-insensitive).
 func (s *Service) GetByISIN(isin string) (*Security, error) {
 	return s.repo.GetByISIN(isin)

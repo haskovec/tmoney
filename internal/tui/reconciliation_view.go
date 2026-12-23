@@ -22,6 +22,12 @@ import (
 type reconciliationViewState struct {
 	data  *reconciliationViewData
 	table *widget.Table
+	// opening is the session whose rows load, or failed to load, while data
+	// is nil. A retry loads it again.
+	opening struct {
+		session *reconciliation.Session
+		account *account.Account
+	}
 	// loads orders the loads of the session's rows, and totals the loads of
 	// its cleared total (see loadOf).
 	loads, totals loadSeq
@@ -197,6 +203,17 @@ func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, 
 	})
 }
 
+// openReconciliation shows the Reconciliation view for session and loads its
+// rows. The last session leaves the view first: a reload of the view made
+// while the new session loads would reload it, and be the newest load (see
+// loadOf).
+func (a *App) openReconciliation(session *reconciliation.Session, acct *account.Account) tea.Cmd {
+	a.reconciliation.data, a.reconciliation.table = nil, nil
+	a.reconciliation.opening.session, a.reconciliation.opening.account = session, acct
+	a.switchView(ViewReconciliation)
+	return a.loadReconciliationData(session, acct)
+}
+
 // loadReconciliationData loads reconciliation view data for an active session.
 func (a *App) loadReconciliationData(session *reconciliation.Session, account *account.Account) tea.Cmd {
 	svc := a.services
@@ -231,10 +248,11 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 			}
 		}
 
-		// Load account names for transfers
+		// Load account names for transfers, closed accounts included: a
+		// transfer keeps its other account when that closes.
 		accountNames := make(map[types.ID]string)
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(false)
 			if err == nil {
 				for _, acct := range accounts {
 					accountNames[acct.ID] = acct.Name
@@ -428,7 +446,8 @@ func (a *App) renderReconciliation() string {
 	if a.reconciliation.data == nil {
 		return lipgloss.NewStyle().
 			Padding(1, 2).
-			Render(loadingText(a.reconciliation.loads, "reconciliation"))
+			Render(loadingText(a.reconciliation.loads, "reconciliation") + "\n\n" +
+				a.styles.Muted.Render(a.reconciliationHints()))
 	}
 
 	// Reconciliation is full-screen: it takes the whole width, not
@@ -519,9 +538,57 @@ func (a *App) renderReconciliation() string {
 		Render(strings.Join(sections, "\n"))
 }
 
+// reconciliationHints is the key hint of the view: the keys of the session on
+// screen, or those that work while there is none.
+func (a *App) reconciliationHints() string {
+	switch {
+	case a.reconciliation.data != nil:
+		return "space toggle  enter finish  esc cancel  a check all  u uncheck all  ? help"
+	case a.canRetryReconciliation():
+		return "r try again  esc back  ? help"
+	default:
+		return "esc back  ? help"
+	}
+}
+
+// canRetryReconciliation reports whether the rows of a session failed to load
+// and can be loaded again.
+func (a *App) canRetryReconciliation() bool {
+	r := &a.reconciliation
+	return r.data == nil && r.loads.failed() && r.opening.session != nil && r.opening.account != nil
+}
+
+// leaveUnloadedReconciliation goes back to the register from a session whose
+// rows are not on screen, because they still load or failed to load. The view
+// takes every key and shows no other way out. The session is not cancelled:
+// the user has not seen it, and that write could fail as the load did.
+func (a *App) leaveUnloadedReconciliation() tea.Cmd {
+	acct := a.reconciliation.opening.account
+	// A load in flight is dropped (see loadOf).
+	a.reconciliation = reconciliationViewState{}
+	a.switchView(ViewRegister)
+	if acct != nil {
+		a.statusbar.AddNotification(
+			fmt.Sprintf("Reconciliation of %s is not cancelled. Start it again to work in it.", acct.Name),
+			widget.NotificationInfo,
+		)
+	}
+	return a.loadRegisterIfNotShown()
+}
+
 // handleReconciliationKeys handles key presses in the reconciliation view.
 func (a *App) handleReconciliationKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if a.reconciliation.data == nil || a.reconciliation.table == nil {
+	if a.reconciliation.data == nil {
+		switch {
+		case key.Matches(msg, a.keys.Escape):
+			return a, a.leaveUnloadedReconciliation()
+		case msg.String() == "r" && a.canRetryReconciliation():
+			o := a.reconciliation.opening
+			return a, a.openReconciliation(o.session, o.account)
+		}
+		return a, nil
+	}
+	if a.reconciliation.table == nil {
 		return a, nil
 	}
 
@@ -675,6 +742,12 @@ func (a *App) afterReconciliationCancelled() tea.Cmd {
 	a.reconciliation.table = nil
 	a.switchView(ViewRegister)
 	a.statusbar.AddNotification("Reconciliation cancelled", widget.NotificationInfo)
+	return a.loadRegisterIfNotShown()
+}
+
+// loadRegisterIfNotShown loads the register of the selected account, unless
+// that register is loaded already.
+func (a *App) loadRegisterIfNotShown() tea.Cmd {
 	id := a.sidebar.SelectedAccountID()
 	if d := a.register.data; d != nil && d.account != nil && d.account.ID == id {
 		return nil

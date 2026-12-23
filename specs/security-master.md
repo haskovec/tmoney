@@ -709,6 +709,7 @@ Requirements:
 - Column order: date, ticker, price
 - Date format: YYYY-MM-DD
 - Ticker must match an existing security (securities must be pre-registered)
+- An optional `currency` column gives the currency of the security. It is necessary only when one ticker is on file in more than one currency: with no currency, such a row is refused and never guessed
 - Price must be positive
 
 ### Import Behavior

@@ -238,12 +238,13 @@ func init() {
 			fullScreen: true,
 			render:     (*App).renderReconciliation,
 			onKey:      (*App).handleReconciliationKeys,
-			hints:      func(*App) string { return "space toggle  enter finish  esc cancel  a check all  u uncheck all  ? help" },
+			hints:      (*App).reconciliationHints,
 			shortcuts:  reconciliationShortcuts,
 			table:      func(a *App) *widget.Table { return a.reconciliation.table },
 			reload: func(a *App) []tea.Cmd {
-				// No session on screen yet means its first load is still in flight;
-				// that load fills the table. Never start a session from here.
+				// No session on screen yet means its first load is still in flight,
+				// or it failed and waits for the user (r or Esc). Never start a
+				// session from here.
 				if r := a.reconciliation.data; r != nil && r.session != nil && r.account != nil {
 					return []tea.Cmd{a.reloadReconciliationData(r)}
 				}

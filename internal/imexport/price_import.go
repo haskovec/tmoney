@@ -14,12 +14,16 @@ const (
 	priceCSVColDate   = "Date"
 	priceCSVColTicker = "Ticker"
 	priceCSVColPrice  = "Price"
+	// priceCSVColCurrency is optional: it tells apart the securities that
+	// have one ticker in two currencies.
+	priceCSVColCurrency = "Currency"
 )
 
 // PriceRecord represents a single parsed row from a price CSV file.
 type PriceRecord struct {
 	Date       types.Date
 	Ticker     string
+	Currency   string // the currency of the security, or "" when the row gives none
 	Price      types.Money
 	SourceLine int
 }
@@ -36,7 +40,7 @@ func (r *PriceParseResult) HasErrors() bool {
 }
 
 // ParsePriceCSV reads a price CSV file and returns parsed price records.
-// Expected columns: Date, Ticker, Price. The header row is required and
+// Expected columns: Date, Ticker, Price, and optionally Currency. The header row is required and
 // matched case-insensitively. Unknown columns are ignored.
 func ParsePriceCSV(r io.Reader) (*PriceParseResult, error) {
 	// The text is UTF-8 or Windows-1252 (readImportText).
@@ -140,6 +144,7 @@ func parsePriceCSVRow(cm columnMap, row []string, lineNum int) (*PriceRecord, *P
 	return &PriceRecord{
 		Date:       date,
 		Ticker:     strings.ToUpper(strings.TrimSpace(tickerStr)),
+		Currency:   strings.ToUpper(strings.TrimSpace(cm.get(row, priceCSVColCurrency))),
 		Price:      amount,
 		SourceLine: lineNum,
 	}, nil

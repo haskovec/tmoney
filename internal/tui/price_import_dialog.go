@@ -107,16 +107,31 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 		var prices []*price.Price
 		var securityIDs []types.ID
 		seen := make(map[types.ID]bool)
+		var refused []string
 		for _, rec := range result.Records {
-			sec, lookupErr := svc.Security.GetByTicker(rec.Ticker, "USD")
-			if lookupErr != nil {
-				return errMsg{err: fmt.Errorf("unknown ticker %q (line %d): %w", rec.Ticker, rec.SourceLine, lookupErr)}
+			sec, reason, err := imexport.PriceSecurity(svc.Security, rec)
+			if err != nil {
+				return errMsg{err: fmt.Errorf("line %d: failed to look up ticker %q: %w", rec.SourceLine, rec.Ticker, err)}
+			}
+			if sec == nil {
+				refused = append(refused, fmt.Sprintf("line %d: %s", rec.SourceLine, reason))
+				continue
 			}
 			prices = append(prices, price.NewPrice(sec.ID, rec.Date, rec.Price, price.SourceImport))
 			if !seen[sec.ID] {
 				seen[sec.ID] = true
 				securityIDs = append(securityIDs, sec.ID)
 			}
+		}
+
+		// As with a CSV error, one bad row stops the import: the dialog stays
+		// open, and the user corrects the file and imports it whole.
+		if len(refused) > 0 {
+			const shown = 5
+			if more := len(refused) - shown; more > 0 {
+				refused = append(refused[:shown], fmt.Sprintf("and %d more", more))
+			}
+			return errMsg{err: fmt.Errorf("no price was imported:\n%s", strings.Join(refused, "\n"))}
 		}
 
 		importResult, err := svc.Price.BulkImport(prices, overwrite)

@@ -33,10 +33,19 @@ func (a *App) refusedDuringRestore(msg tea.Msg) bool {
 	default:
 		return false
 	}
-	a.statusbar.AddNotification(restoreWait, widget.NotificationInfo)
+	// One note, also for many keys: a copy per key would push the notes of
+	// the restore out of the status bar.
+	a.statusbar.RemoveNotification(a.restoreWaitNotifID)
+	a.restoreWaitNotifID = a.statusbar.AddNotificationWithID(restoreWait, widget.NotificationInfo)
 	return true
 }
 
 // endRestore lets the input through again: the restore of the open file
 // failed, or the file is open again, or the open after it failed.
-func (a *App) endRestore() { a.restoring = nil }
+func (a *App) endRestore() {
+	a.restoring = nil
+	if a.restoreWaitNotifID != 0 {
+		a.statusbar.RemoveNotification(a.restoreWaitNotifID)
+		a.restoreWaitNotifID = 0
+	}
+}

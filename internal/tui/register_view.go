@@ -147,8 +147,9 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 			}
 			data.balance = bal
 
-			// Load account names for transfer display
-			accounts, err := svc.Account.List(true)
+			// Load account names for transfer display, closed accounts
+			// included: a transfer keeps its other account when that closes.
+			accounts, err := svc.Account.List(false)
 			if err == nil {
 				for _, acc := range accounts {
 					data.accountNames[acc.ID] = acc.Name

@@ -437,13 +437,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			)
 			return a, nil
 		}
-		// Session started, switch to reconciliation view and load data. The
-		// last session leaves the view first: a reload of the view made
-		// while the new session loads would reload it, and be the newest load
-		// (see loadOf).
-		a.reconciliation.data, a.reconciliation.table = nil, nil
-		a.switchView(ViewReconciliation)
-		return a, a.loadReconciliationData(msg.session, msg.account)
+		return a, a.openReconciliation(msg.session, msg.account)
 
 	case reconciliationLoadedMsg:
 		if msg.reload {

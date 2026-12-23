@@ -1184,7 +1184,9 @@ Optional `--from` and `--to` flags limit the date range
 today for a security, including the date and source.
 
 `price import <file>` bulk-loads prices from a CSV file containing
-`Date`, `Ticker`, and `Price` columns. Imported rows are stored with
+`Date`, `Ticker`, and `Price` columns. An optional `Currency` column picks the security when one ticker is on
+file in more than one currency; without it, such a row is not imported
+and the import says why. Imported rows are stored with
 `source = import`. Existing prices on matching dates are skipped
 unless `--overwrite` is passed. The prices are stored together: when one
 of them cannot be stored, none is.
