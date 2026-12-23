@@ -18,9 +18,9 @@ type cashOperationDialogSavedMsg struct {
 	// savedID is the ID of the saved transaction so the investment register
 	// can move the cursor onto its row after reload.
 	savedID types.ID
-	// note is the status-bar text. It is built in the submit path, which
-	// closes the dialog before the save runs, so the operation type it names
-	// is no longer readable by the time this message arrives.
+	// note is the status-bar text. The save builds it: Esc can close the
+	// dialog, which holds the operation type that it names, before this
+	// message arrives.
 	note string
 	fileOf
 }
@@ -72,8 +72,8 @@ type cashOperationSurface struct {
 func (s *cashOperationSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }
 
 // cashOperationSavedNote is the status-bar note for a saved cash operation.
-// Call it in the submit path with the type captured before the close, not
-// from the surface: closeCashOperationDialog runs before the save completes.
+// Call it with the type that the save copied, not with the one of the surface:
+// Esc can close the dialog while the save runs.
 func cashOperationSavedNote(t investment.TransactionType) string {
 	if t == "" {
 		return "Cash operation transaction saved"
@@ -159,12 +159,9 @@ func (a *App) submitCashOperationDialog() (tea.Model, tea.Cmd) {
 	txnType := a.cashOperation.opType
 	amountVal := *amount
 
-	// Close dialog before async save
-	a.closeCashOperationDialog()
-
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -204,5 +201,5 @@ func (a *App) submitCashOperationDialog() (tea.Model, tea.Cmd) {
 		}
 
 		return cashOperationDialogSavedMsg{savedDate: date, savedID: saved.ID, note: cashOperationSavedNote(txnType), fileOf: file}
-	})
+	}))
 }

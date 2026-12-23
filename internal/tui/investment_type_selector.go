@@ -79,6 +79,8 @@ func (a *App) openInvestmentTypeSelector(editing bool) {
 	options := investmentTransactionTypeOptions()
 	selectedIdx := 0
 
+	// The row of the last edit stays set after its save (afterInvestmentSave).
+	a.investmentEditTxnID = types.NilID
 	if editing {
 		txn := a.investmentRegister.selectedTransaction()
 		if txn != nil {
@@ -88,7 +90,6 @@ func (a *App) openInvestmentTypeSelector(editing bool) {
 		// Editing selects the security from the edited row, not the filter.
 		a.investmentNewTxnSecurityID = types.NilID
 	} else {
-		a.investmentEditTxnID = types.NilID
 		// A new transaction opened while the register is locked to a security
 		// pre-selects that security in the security-bearing dialogs.
 		a.investmentNewTxnSecurityID = a.investmentRegister.filterLockedSec

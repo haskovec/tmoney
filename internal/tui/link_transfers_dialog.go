@@ -52,7 +52,8 @@ func (a *App) startLinkTransfers() tea.Cmd {
 // runLinkTransfersExecute applies the linkage to the database. Re-runs
 // the scan so we link against current state (the user may have edited
 // transactions in between preview and confirm). When pairs failed, it gives
-// the summary and the failures in two messages, as runImportExecute does.
+// the summary and the failures in two messages, as runImportExecute does, or
+// the failures alone when no pair was linked: the dialog stays open then.
 func (a *App) runLinkTransfersExecute() tea.Cmd {
 	svc := a.services.TransferLink
 	file := a.fileOfOpen()
@@ -79,6 +80,9 @@ func (a *App) runLinkTransfersExecute() tea.Cmd {
 		}
 		failed := errMsg{err: fmt.Errorf("link transfers had %d errors:\n%s",
 			len(errs), strings.Join(parts, "\n"))}
+		if linked == 0 {
+			return failed
+		}
 		return tea.BatchMsg{
 			func() tea.Msg { return completed },
 			func() tea.Msg { return failed },
@@ -192,8 +196,7 @@ func (a *App) submitLinkTransfersDialog() (tea.Model, tea.Cmd) {
 		a.closeLinkTransfersDialog()
 		return a, nil
 	}
-	a.closeLinkTransfersDialog()
-	return a, a.runLinkTransfersExecute()
+	return a, a.saveOpenDialog(a.runLinkTransfersExecute())
 }
 
 // applyLinkTransfersResult reports what the link pass did and reloads the

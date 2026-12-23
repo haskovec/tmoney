@@ -140,6 +140,8 @@ Option 1 is simpler and recommended.
 
    [Cancel]  [Restore]
    ```
+   Cancel returns to the list of backups. A restore that fails shows its
+   error in the list, so the user can pick another backup.
 5. On confirm:
    a. Create an auto-backup of the current database state (safety net)
    b. Replace the current database file with the selected backup

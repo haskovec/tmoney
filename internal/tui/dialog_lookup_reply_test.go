@@ -331,31 +331,3 @@ func TestPriceLookup_SuccessClearsTheError(t *testing.T) {
 		t.Errorf("after the Lookup: error %q, price %q, want no error and 19.75", d.ErrorMsg(), d.Fields()[1].Value)
 	}
 }
-
-// The merger confirmation shows the data of the merger that Merge executes. The
-// data of a merger that the user replaced, or closed, must not show.
-func TestMergerConfirm_OnlyTheNewestLoadShows(t *testing.T) {
-	a, secs := newAppWithSecurities(t, "ONE", "TWO", "TRE")
-	load := func(source *security.Security) tea.Msg {
-		t.Helper()
-		a.mergerConfirm.params = &mergerConfirmParams{sourceSecurityID: source.ID, targetSecurityID: secs[2].ID, mergerDate: types.NewDate(2024, time.July, 26)}
-		return a.loadMergerConfirmData()()
-	}
-	first, second := load(secs[0]), load(secs[1])
-
-	a.Update(first)
-	if a.mergerConfirm.data != nil {
-		t.Errorf("the overlay shows the merger of %s, but Merge executes the one of TWO", a.mergerConfirm.data.sourceTicker)
-	}
-	a.Update(second)
-	a.Update(first)
-	if d := a.mergerConfirm.data; d == nil || d.sourceTicker != "TWO" {
-		t.Errorf("overlay data = %+v, want the merger of TWO", d)
-	}
-
-	a.closeMergerConfirmation()
-	a.Update(second)
-	if a.mergerConfirm.data != nil {
-		t.Error("the data of a closed confirmation opened it again")
-	}
-}

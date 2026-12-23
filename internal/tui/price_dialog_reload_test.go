@@ -94,10 +94,10 @@ func (e *priceReloadEnv) save(t *testing.T) {
 	press(e.a, priceDlgTab) // Date → Price
 	press(e.a, priceDlgTab) // Price → Save
 	_, cmd := e.a.Update(priceDlgEnter)
-	if e.a.price.IsVisible() {
-		t.Fatalf("Save did not close the dialog: %q", e.a.price.dlg.ErrorMsg())
-	}
 	runCmd(t, e.a, cmd, 3)
+	if e.a.price.IsVisible() {
+		t.Fatalf("the save did not close the dialog: %q", e.a.price.dlg.ErrorMsg())
+	}
 }
 
 // priceOn returns the stored price of the security on date, or nil.
@@ -211,14 +211,14 @@ func TestPriceDialog_SaveEvictsTheDialogSecurityFromTheCache(t *testing.T) {
 	press(e.a, priceDlgTab, priceDlgTab)
 	_, cmd := e.a.Update(priceDlgEnter)
 	msg := cmd()
-	added, ok := msg.(priceAddedMsg)
+	added, ok := savedReply(msg).(priceAddedMsg)
 	if !ok {
-		t.Fatalf("the save gave %T, want priceAddedMsg", msg)
+		t.Fatalf("the save gave %T, want priceAddedMsg", savedReply(msg))
 	}
 	if added.securityID != e.sec.ID {
 		t.Fatalf("priceAddedMsg names %v, want the dialog's security %v", added.securityID, e.sec.ID)
 	}
-	e.a.Update(added)
+	e.a.Update(msg)
 	if _, cached := e.a.prices.data.historyCache.Lookup(e.sec.ID); cached {
 		t.Error("the save left the dialog's security in the chart cache")
 	}

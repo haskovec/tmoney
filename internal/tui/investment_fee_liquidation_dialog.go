@@ -261,11 +261,9 @@ func (a *App) submitFeeLiquidationDialog() (tea.Model, tea.Cmd) {
 	}
 	editTxnID := a.investmentEditTxnID
 
-	a.closeFeeLiquidationDialog()
-
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -286,5 +284,5 @@ func (a *App) submitFeeLiquidationDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("failed to save fee liquidation transaction: %w", err)}
 		}
 		return feeLiquidationDialogSavedMsg{savedDate: date, savedID: saved.ID, fileOf: file}
-	})
+	}))
 }

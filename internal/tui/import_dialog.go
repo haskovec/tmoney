@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -376,6 +377,7 @@ func (a *App) submitImportSourcePicker() (tea.Model, tea.Cmd) {
 	if state == nil || d == nil {
 		return a, nil
 	}
+	d.ClearErrors()
 	fields := d.Fields()
 	if len(fields) < 3 {
 		return a, nil
@@ -516,23 +518,27 @@ func (a *App) submitImportConfirm() (tea.Model, tea.Cmd) {
 		a.closeImportDialog()
 		return a, nil
 	}
-	a.closeImportDialog()
-	return a, a.runImportExecute(state)
+	return a, a.saveOpenDialog(a.runImportExecute(state))
 }
 
 // runImportExecute applies the import to the database. Execute writes the
-// result of each row into state.preview, on the command's goroutine. That is
-// safe only because the Update loop no longer holds state: submitImportConfirm
-// closes the dialog, which drops it, before it returns this command.
+// result of each row into its ImportResult, on the command's goroutine, so it
+// gets a copy: the dialog stays open with state while the command runs.
 //
-// When rows failed, the command gives two messages, as the auto-post of the
-// open does: the summary in importCompletedMsg, tagged with its file, and the
-// failed rows in an errMsg, which is not tagged, so that they show also after
-// a File > Open.
+// Each row commits on its own. When some rows went in and others failed, the
+// command gives two messages, as the auto-post of the open does: the summary
+// in importCompletedMsg, tagged with its file, and the failed rows in an
+// errMsg, which is not tagged, so that they show also after a File > Open. The
+// dialog closes then: a second Import would write the rows that went in again.
+// When every row failed, the file did not change, so the command gives the
+// errMsg alone, which leaves the dialog open.
 func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
 	file := a.fileOfOpen()
+	preview, accountID := *state.preview, state.accountID
+	preview.Rows = slices.Clone(preview.Rows)
+	preview.Errors = slices.Clone(preview.Errors)
 	return asWrite(file, func() tea.Msg {
 		importSvc, err := newImportService(database, svc)
 		if err != nil {
@@ -540,26 +546,29 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 		}
 		// A row that fails does not stop the next rows, so failed rows still
 		// report the rows that went in, and the views reload to show them.
-		err = importSvc.Execute(state.preview, state.accountID)
+		err = importSvc.Execute(&preview, accountID)
 		if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](err); err != nil && !rowsFailed {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}
 		completed := importCompletedMsg{
-			created:      state.preview.Created,
-			updated:      state.preview.Updated,
-			unchanged:    state.preview.Unchanged,
-			skipped:      state.preview.Skipped,
-			failed:       state.preview.Failed,
-			noCategory:   state.preview.UnknownCategories(),
-			notTransfers: state.preview.UnknownTransferAccounts(),
+			created:      preview.Created,
+			updated:      preview.Updated,
+			unchanged:    preview.Unchanged,
+			skipped:      preview.Skipped,
+			failed:       preview.Failed,
+			noCategory:   preview.UnknownCategories(),
+			notTransfers: preview.UnknownTransferAccounts(),
 			fileOf:       file,
 		}
-		rowErrs := state.preview.Errors
+		rowErrs := preview.Errors
 		if len(rowErrs) == 0 {
 			return completed
 		}
 		failed := errMsg{err: fmt.Errorf("import completed with %d errors:\n%s",
 			len(rowErrs), strings.Join(rowErrs, "\n"))}
+		if completed.failed > 0 && completed.created+completed.updated == 0 {
+			return failed
+		}
 		return tea.BatchMsg{
 			func() tea.Msg { return completed },
 			func() tea.Msg { return failed },

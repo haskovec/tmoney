@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/config"
 	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/imexport"
 )
 
 // TestGuard_OnlyNewTUIServicesBuildsAServiceRegistry: app.NewServices runs
@@ -114,7 +115,7 @@ func TestImport_UsesTheServicesAppHolds(t *testing.T) {
 	bare := &App{}
 	for name, cmd := range map[string]tea.Cmd{
 		"runImportPreview": bare.runImportPreview(importDialogState{filePath: path, format: "csv"}),
-		"runImportExecute": bare.runImportExecute(&importDialogState{}),
+		"runImportExecute": bare.runImportExecute(&importDialogState{preview: &imexport.ImportResult{}}),
 	} {
 		msg, ok := cmd().(errMsg)
 		if !ok {

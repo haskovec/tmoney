@@ -596,10 +596,15 @@ closes the dialog, but it does not stop the save. A success then reloads the
 view as usual, and a failure uses the full-screen error display. The result of
 a save never changes a dialog that the user opened after it.
 
-This applies to the transaction, split, transfer, account, scheduled
-transaction, scheduled transfer and schedule preview dialogs, and to the
-paycheck and loan wizards. The other dialogs still close before they save, and
-an error of their save uses the full-screen error display.
+This applies to each dialog and wizard that saves. For the File dialogs, the
+save is the open or the creation of the file. The merger dialog stays open
+under its confirmation, and the list of backups under the confirmation of a
+restore.
+
+An import and Link Transfers write each row or pair on its own. When none went
+in, the dialog stays open with the error. When a part went in, the dialog
+closes, with a summary and the errors, so that a second `Enter` cannot write
+the same rows again.
 
 ### Paste
 

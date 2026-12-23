@@ -199,8 +199,9 @@ func TestInputWaitsWhileARestoreRuns(t *testing.T) {
 		if _, cmd := a.Update(in); cmd != nil {
 			t.Errorf("%s while the restore runs started a command", name)
 		}
-		if front := a.frontmostModal(); front != nil {
-			t.Errorf("%s while the restore runs opened %q", name, front.name)
+		// The list of backups stays open until the restore has a result.
+		if got := frontName(a); got != "backup" {
+			t.Errorf("%s while the restore runs left %q in front, want backup", name, got)
 		}
 		if a.menubar.IsActive() {
 			t.Errorf("%s while the restore runs opened the menu", name)

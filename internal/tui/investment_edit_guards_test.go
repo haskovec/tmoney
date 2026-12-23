@@ -89,7 +89,7 @@ func saveInvEditDialog(t *testing.T, a *App, typ investment.TransactionType) typ
 	if cmd == nil {
 		t.Fatalf("the %s dialog did not save: %s", typ, fields())
 	}
-	switch msg := cmd().(type) {
+	switch msg := savedReply(cmd()).(type) {
 	case buyDialogSavedMsg:
 		return msg.savedID
 	case sellDialogSavedMsg:
@@ -680,7 +680,7 @@ func TestInvEditSecurityCurrency_KeepsAnUnlistedCode(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("the security form did not save")
 	}
-	if msg, ok := cmd().(securityUpdatedMsg); !ok {
+	if msg, ok := savedReply(cmd()).(securityUpdatedMsg); !ok {
 		t.Fatalf("save gave %#v", msg)
 	}
 	saved, err := a.services.Security.GetByID(sec.ID)

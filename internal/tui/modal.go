@@ -339,8 +339,8 @@ func (a *App) modals() []modalEntry {
 			close:    (*App).closeStockSplitDialog,
 		},
 		// The merger confirmation outranks the merger dialog that produced it,
-		// which is safe either way: submitMergerDialog closes the dialog before
-		// loading the confirmation. It is a rendered y/n overlay rather than a
+		// and stays open under it, for a No and for a merger that fails. It is
+		// a rendered y/n overlay rather than a
 		// dialog.Dialog, so its [x], Cancel and Merge targets are hit-tested by
 		// its own handler.
 		{

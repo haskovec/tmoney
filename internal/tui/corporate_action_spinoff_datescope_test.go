@@ -68,7 +68,7 @@ func TestSubmitSpinOffDialog_RatioFromSharesHeldOnTheDate(t *testing.T) {
 		if cmd == nil {
 			t.Fatal("the dialog did not submit")
 		}
-		if msg, ok := cmd().(spinOffDialogSavedMsg); !ok {
+		if msg, ok := savedReply(cmd()).(spinOffDialogSavedMsg); !ok {
 			t.Fatalf("track lots %t: submit gave %+v, want a spinOffDialogSavedMsg", trackLots, msg)
 		}
 		held, err := totalShares(svc.Investment, child.ID)

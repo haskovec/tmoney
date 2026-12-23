@@ -11,14 +11,13 @@ import (
 )
 
 // The two panics found while rebasing the surface structs, pinned so they
-// cannot come back: a submit that drops its surface and then reads it, and an
+// cannot come back: a save that reads its surface after it closed, and an
 // applier that reaches through a surface the user may already have closed.
 
 // TestSecurityEditSubmit_UsesTheCapturedEditID: submitSecurityDialog must read
-// the surface's mode and edit target BEFORE setting the surface to nil. The
-// first surface-struct draft read them after, which dereferenced nil on every
-// save. Driving a real edit through to the database is what proves the captured
-// id reached the update.
+// the surface's mode and edit target before its command runs, because Esc can
+// close the dialog while the save runs. Driving a real edit through to the
+// database is what proves the captured id reached the update.
 func TestSecurityEditSubmit_UsesTheCapturedEditID(t *testing.T) {
 	database := dbtest.New(t)
 	svc := security.NewService(security.NewRepository(database), database)
@@ -35,13 +34,12 @@ func TestSecurityEditSubmit_UsesTheCapturedEditID(t *testing.T) {
 	d.Fields()[1].Value = "Apple Incorporated"
 
 	_, cmd := app.submitSecurityDialog()
-	if app.security.dlg != nil {
-		t.Fatal("submit must drop the surface")
-	}
 	if cmd == nil {
 		t.Fatal("submit must return the update command")
 	}
-	if msg, ok := cmd().(securityUpdatedMsg); !ok {
+	app.security = securitySurface{}
+	msg := savedReply(cmd())
+	if _, ok := msg.(securityUpdatedMsg); !ok {
 		t.Fatalf("update command returned %T, want securityUpdatedMsg", msg)
 	}
 

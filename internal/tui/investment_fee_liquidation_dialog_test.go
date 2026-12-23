@@ -171,8 +171,8 @@ func TestSubmitFeeLiquidationDialog_ValidWithPricePerShare(t *testing.T) {
 
 	model, cmd := app.submitFeeLiquidationDialog()
 	updated := model.(*App)
-	if updated.feeLiquidation.dlg != nil {
-		t.Error("dialog should close after a valid submit")
+	if updated.saving.dialog != "feeLiquidation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for the async save")
@@ -188,8 +188,8 @@ func TestSubmitFeeLiquidationDialog_ValidWithTotal(t *testing.T) {
 
 	model, cmd := app.submitFeeLiquidationDialog()
 	updated := model.(*App)
-	if updated.feeLiquidation.dlg != nil {
-		t.Error("dialog should close after a valid submit with total")
+	if updated.saving.dialog != "feeLiquidation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for the async save")
@@ -206,8 +206,8 @@ func TestSubmitFeeLiquidationDialog_DollarSignInCommission(t *testing.T) {
 
 	model, cmd := app.submitFeeLiquidationDialog()
 	updated := model.(*App)
-	if updated.feeLiquidation.dlg != nil {
-		t.Error("dialog should close with a $-prefixed commission")
+	if updated.saving.dialog != "feeLiquidation" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for the async save")

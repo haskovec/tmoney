@@ -477,8 +477,8 @@ func TestSubmitMergerDialog_ValidSubmit(t *testing.T) {
 	model, cmd := app.submitMergerDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.merger.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "merger" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async execution")
@@ -512,8 +512,8 @@ func TestSubmitMergerDialog_ValidSubmitWithCash(t *testing.T) {
 	model, cmd := app.submitMergerDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.merger.dlg != nil {
-		t.Error("dialog should be closed after valid submit with cash")
+	if updatedApp.saving.dialog != "merger" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async execution")
@@ -546,8 +546,8 @@ func TestSubmitMergerDialog_RatioWithSpaces(t *testing.T) {
 	model, cmd := app.submitMergerDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.merger.dlg != nil {
-		t.Error("dialog should be closed (spaces trimmed)")
+	if updatedApp.saving.dialog != "merger" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -781,8 +781,8 @@ func TestSubmitMergerDialog_EmptyCashPerShareIsValid(t *testing.T) {
 	model, cmd := app.submitMergerDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.merger.dlg != nil {
-		t.Error("dialog should be closed (empty cash is valid)")
+	if updatedApp.saving.dialog != "merger" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")

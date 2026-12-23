@@ -146,6 +146,7 @@ func (a *App) reconDialogAction(action dialog.DialogAction) (tea.Model, tea.Cmd)
 
 // submitStartReconciliation processes the start reconciliation dialog submission.
 func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
+	a.reconDialog.ClearErrors()
 	dateStr := a.reconDialog.Fields()[0].Value
 	balStr := a.reconDialog.Fields()[1].Value
 
@@ -169,11 +170,7 @@ func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	a.reconDialog.SetVisible(false)
-	a.reconDialog = nil
-	a.reconDialogLastStatementDate = statementDate
-
-	return a, a.startReconciliation(accountID, statementDate, balance)
+	return a, a.saveOpenDialog(a.startReconciliation(accountID, statementDate, balance))
 }
 
 // startReconciliation starts a reconciliation session and loads view data.

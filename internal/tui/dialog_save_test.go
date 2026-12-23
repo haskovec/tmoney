@@ -38,6 +38,8 @@ type savedDialog struct {
 	adds int
 	// confirms is true when the save asks the user to confirm it first.
 	confirms bool
+	// next takes the user from Save to the save, through the steps between.
+	next func(t *testing.T, a *App, cmd tea.Cmd) tea.Cmd
 }
 
 // tooLong is longer than each text that the services store.
@@ -50,6 +52,7 @@ func countRows(t *testing.T, a *App) int {
 	for _, table := range []string{
 		"accounts", "transactions", "transaction_splits", "investment_transactions",
 		"scheduled_transactions", "scheduled_split_items",
+		"securities", "security_prices", "corporate_actions", "reconciliation_sessions",
 	} {
 		var n int
 		if err := a.db.Conn().QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
@@ -106,6 +109,8 @@ func inputState(t *testing.T, a *App) string {
 		return b.String()
 	case interface{ Dialog() *dialog.Dialog }:
 		return baseState(m.Dialog())
+	case *dialog.Dialog:
+		return baseState(m)
 	}
 	t.Fatalf("no state for the dialog %q", e.name)
 	return ""
@@ -142,6 +147,8 @@ func focusSave(t *testing.T, a *App) {
 		m.wizard.focusToTarget(wizardFocusTarget{kind: wizardFocusSave})
 	case interface{ Dialog() *dialog.Dialog }:
 		focusPrimary(t, m.Dialog())
+	case *dialog.Dialog:
+		focusPrimary(t, m)
 	default:
 		t.Fatalf("no Save button for the dialog %q", e.name)
 	}
@@ -159,6 +166,9 @@ func pressSave(t *testing.T, a *App, d savedDialog) tea.Cmd {
 		}
 		focusPrimary(t, a.confirm.dlg)
 		cmd = pressKey(a, enterKey())
+	}
+	if d.next != nil {
+		cmd = d.next(t, a, cmd)
 	}
 	if cmd == nil {
 		t.Fatalf("Save started no save; the screen:\n%s", a.View().Content)
@@ -220,7 +230,7 @@ func acceptSave(t *testing.T, f *raceFixture, d savedDialog) {
 // eachSavedDialog runs test for each dialog, open and filled in.
 func eachSavedDialog(t *testing.T, test func(t *testing.T, f *raceFixture, d savedDialog)) {
 	t.Helper()
-	for _, d := range savedDialogs() {
+	for _, d := range append(savedDialogs(), savedDialogs2()...) {
 		t.Run(d.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			f := newOpeningFixture(t, d.view)
@@ -586,6 +596,8 @@ func shownErrors(t *testing.T, a *App, name string) []string {
 		add(m.wizard.errorMsg)
 	case interface{ Dialog() *dialog.Dialog }:
 		base(m.Dialog())
+	case *dialog.Dialog:
+		base(m)
 	default:
 		t.Fatalf("no errors for the dialog %q", name)
 	}

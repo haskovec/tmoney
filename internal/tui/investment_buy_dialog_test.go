@@ -632,9 +632,9 @@ func TestSubmitBuyDialog_ValidWithPricePerShare(t *testing.T) {
 	model, cmd := app.submitBuyDialog()
 	updatedApp := model.(*App)
 
-	// Should close dialog on valid submit
-	if updatedApp.buy.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	// The dialog stays open until the reply of its save.
+	if updatedApp.saving.dialog != "buy" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -674,8 +674,8 @@ func TestSubmitBuyDialog_ValidWithTotal(t *testing.T) {
 	model, cmd := app.submitBuyDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.buy.dlg != nil {
-		t.Error("dialog should be closed after valid submit")
+	if updatedApp.saving.dialog != "buy" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return a command for async save")
@@ -962,8 +962,8 @@ func TestSubmitBuyDialog_WithCommissionAndMemo(t *testing.T) {
 	model, cmd := app.submitBuyDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.buy.dlg != nil {
-		t.Error("dialog should close on valid submit with commission and memo")
+	if updatedApp.saving.dialog != "buy" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")
@@ -1001,8 +1001,8 @@ func TestSubmitBuyDialog_DollarSignInCommission(t *testing.T) {
 	model, cmd := app.submitBuyDialog()
 	updatedApp := model.(*App)
 
-	if updatedApp.buy.dlg != nil {
-		t.Error("dialog should close (dollar signs stripped)")
+	if updatedApp.saving.dialog != "buy" {
+		t.Error("the dialog does not wait for its save")
 	}
 	if cmd == nil {
 		t.Error("should return command")

@@ -14,7 +14,8 @@ Reconciliation allows users to match their account register against a bank state
 2. User enters:
    - **Statement date**: the ending date on the bank statement
    - **Statement ending balance**: the final balance shown on the statement
-3. TMoney opens the dedicated reconciliation view
+3. TMoney opens the dedicated reconciliation view. When the start fails (a
+   statement date in the future), the dialog stays open and shows the error
 
 **Liability accounts (credit card, loan): enter the statement balance
 negated.** Servicer statements show what you owe as a positive number,

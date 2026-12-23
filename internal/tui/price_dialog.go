@@ -215,6 +215,7 @@ func (a *App) handlePriceLookupResult(msg priceLookupResultMsg) (tea.Model, tea.
 // submitPriceDialog processes the price dialog submission.
 func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 	fields := a.price.dlg.Fields()
+	a.price.dlg.ClearErrors()
 
 	dateStr := strings.TrimSpace(fields[0].Value)
 	priceStr := strings.TrimSpace(fields[1].Value)
@@ -245,16 +246,14 @@ func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	secID := a.price.securityID
-	mode := a.price.mode
-	editID := a.price.editID
+	// The result of a Lookup that still runs must not change the date and the
+	// price that this saves.
+	a.price.lookups = 0
 
-	a.price = priceSurface{}
-
-	if mode == priceDialogModeAdd {
-		return a, a.createPrice(secID, date, amount)
+	if a.price.mode == priceDialogModeAdd {
+		return a, a.saveOpenDialog(a.createPrice(a.price.securityID, date, amount))
 	}
-	return a, a.updatePrice(editID, secID, date, amount)
+	return a, a.saveOpenDialog(a.updatePrice(a.price.editID, a.price.securityID, date, amount))
 }
 
 // createPrice creates a new price via the service.
