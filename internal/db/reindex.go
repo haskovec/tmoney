@@ -30,43 +30,29 @@ package db
 // shape the migrations use. If a reindex does not clear the error, that is the
 // case you are in.
 //
-// Each statement runs in autocommit. It returns the number of indexes rebuilt.
+// All statements run in one transaction, so a rebuild that fails part of the way
+// loses no index: the file keeps the set that it had. Reindex returns the number
+// of indexes rebuilt.
+//
 // The connection is then reset so a later UPDATE does not run on the connection
 // that just built the indexes — the same reconnect the open path performs after
-// migrations.
+// migrations. Reindex holds the writer lock (txMu) from the start to the end of
+// that reconnect, so no write of WithTx runs in between. So do not call it
+// inside WithTx. The reconnect waits for the reads that are still open, so close
+// them first.
 func (db *DB) Reindex() (int, error) {
-	type indexDef struct{ name, sql string }
+	db.txMu.Lock()
+	defer db.txMu.Unlock()
 
-	rows, err := db.live().Query(`
-		SELECT index_name, sql FROM duckdb_indexes()
-		WHERE NOT is_primary AND sql IS NOT NULL
-		ORDER BY table_name, index_name
-	`)
-	if err != nil {
-		return 0, &DatabaseError{Op: "list indexes", Err: err}
-	}
 	var indexes []indexDef
-	for rows.Next() {
-		var d indexDef
-		if err := rows.Scan(&d.name, &d.sql); err != nil {
-			_ = rows.Close()
-			return 0, &DatabaseError{Op: "scan index", Err: err}
+	if err := db.withTxLocked(func(tx Queryer) error {
+		var err error
+		if indexes, err = listIndexes(tx); err != nil {
+			return err
 		}
-		indexes = append(indexes, d)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return 0, &DatabaseError{Op: "iterate indexes", Err: err}
-	}
-	_ = rows.Close()
-
-	for _, d := range indexes {
-		if _, err := db.live().Exec("DROP INDEX IF EXISTS " + d.name); err != nil {
-			return 0, &DatabaseError{Op: "drop index " + d.name, Err: err}
-		}
-		if _, err := db.live().Exec(d.sql); err != nil {
-			return 0, &DatabaseError{Op: "create index " + d.name, Err: err}
-		}
+		return rebuildIndexes(tx, indexes)
+	}); err != nil {
+		return 0, err
 	}
 
 	// Reset the connection so subsequent UPDATEs don't hit DuckDB's
@@ -75,4 +61,46 @@ func (db *DB) Reindex() (int, error) {
 		return 0, err
 	}
 	return len(indexes), nil
+}
+
+// indexDef is a secondary index: its name and its CREATE INDEX statement.
+type indexDef struct{ name, sql string }
+
+// listIndexes reads every secondary index from the catalog.
+func listIndexes(q Queryer) ([]indexDef, error) {
+	rows, err := q.Query(`
+		SELECT index_name, sql FROM duckdb_indexes()
+		WHERE NOT is_primary AND sql IS NOT NULL
+		ORDER BY table_name, index_name
+	`)
+	if err != nil {
+		return nil, &DatabaseError{Op: "list indexes", Err: err}
+	}
+	defer func() { _ = rows.Close() }()
+
+	var indexes []indexDef
+	for rows.Next() {
+		var d indexDef
+		if err := rows.Scan(&d.name, &d.sql); err != nil {
+			return nil, &DatabaseError{Op: "scan index", Err: err}
+		}
+		indexes = append(indexes, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, &DatabaseError{Op: "iterate indexes", Err: err}
+	}
+	return indexes, nil
+}
+
+// rebuildIndexes drops each index and creates it again from the table data.
+func rebuildIndexes(q Queryer, indexes []indexDef) error {
+	for _, d := range indexes {
+		if _, err := q.Exec("DROP INDEX IF EXISTS " + d.name); err != nil {
+			return &DatabaseError{Op: "drop index " + d.name, Err: err}
+		}
+		if _, err := q.Exec(d.sql); err != nil {
+			return &DatabaseError{Op: "create index " + d.name, Err: err}
+		}
+	}
+	return nil
 }

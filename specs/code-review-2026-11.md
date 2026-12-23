@@ -301,8 +301,9 @@
 
 - [ ] **MED-01: `portfolio_holdings` SQL view returns `NULL` instead of `0` when no `investment_positions` row exists**
   - **Files:** `internal/db/migrations/034_account_type_hsa_investment.sql:270-280` (`COALESCE` is inside scalar subquery rather than wrapping it)
-- [ ] **MED-02: `db.DB.SetMetadata` and `db.DB.Reindex` run outside `txMu` / `WithTx`; `db.Create` leaks `conn` if `reconnect()` fails before `old.Close()`**
+- [x] **MED-02: `db.DB.SetMetadata` and `db.DB.Reindex` run outside `txMu` / `WithTx`; `db.Create` leaks `conn` if `reconnect()` fails before `old.Close()`** *(fixed on `fix/db-metadata-reindex-tx`)*
   - **Files:** `internal/db/connection.go:303-306, 923-945`, `internal/db/reindex.go:37-78`
+  - **Resolution:** `SetMetadata` runs in `WithTx`. Before, two calls at the same time on one key failed with an update conflict. `Reindex` rebuilds all indexes in one transaction, so a rebuild that fails loses no index. It holds `txMu` until its reconnect ends, so no write runs on the connection that built the indexes. `Migrate` had the same defect, and it now holds `txMu` too. `SetMetadata`, `Reindex` and `Migrate` on a handle whose file a restore replaced give `ErrFileReplaced`. `Open` had the same leak as `Create`: both now end in `finishOpen`, which closes the handle for good when the reconnect fails. No caller of the three holds a transaction. `write_lock_test.go`
 - [ ] **MED-03: `types` edge cases (`Quantity.Scan` missing `int64`, `Nullable*.Scan` sets `Valid = true` on scan error, `MaxLength`/`MinLength` count bytes instead of runes, `ServiceValidationError` missing `Unwrap()`)**
   - **Files:** `internal/types/types.go:390-427, 662-776`, `internal/types/validation.go:87-100, 303-309`
 - [x] **MED-04: `category.Repository.Update` allows self-parent cycles, 3-level hierarchies, parent/child type mismatch; `Service.Update` allows setting `IsSystem = true`; `Delete` misses `scheduled_split_items` & `payees.default_category_id` guard** *(fixed on PR #143 alongside CRIT-01)*
