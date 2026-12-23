@@ -67,9 +67,9 @@ func buildRestoreBackupDialog(dbPath string) (*dialog.Dialog, []backup.BackupInf
 // didNotStart is the error of a backup or restore, or of the backup before a
 // ledger move, when WithFileClosed returned db.ErrClosedForGood: the handle
 // was closed for good before the work started, and it does not open its file
-// again. In the TUI, a handle is closed for good when a second switch drops it
-// (App.retire), at File > Open of its file, or at File > New at its path when
-// no file is there (settleHandlesOf, also when that open or create then
+// again. In the TUI, a handle is closed for good after a File > New or Open of
+// another file (letGoOfFile), at File > Open of its file, or at File > New at
+// its path when no file is there (takeFile, also when that open or create then
 // fails). After an open or a create, a file can be open again at that path on
 // a new handle, so the text does not say that the file is closed now.
 // Quit also closes every handle for good, but no Update shows a message then.
@@ -257,8 +257,8 @@ func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 
 // reopenRestored opens the restored file on a new handle, as File > Open
 // does. Its fileDialogSavedMsg switches the App to that handle
-// (switchDatabase), with new services and a new undo history; the closed
-// handle of the rows before becomes prevDB. A failed open leaves the App on
+// (switchDatabase), with new services and a new undo history. The file gets no
+// auto-backup then: it is a copy of a backup (see leaveFile). A failed open leaves the App on
 // the closed handle, and the error says to open the file with File > Open.
 func (a *App) reopenRestored(safetyBackupPath string) tea.Cmd {
 	path := a.db.Path()
@@ -271,13 +271,15 @@ func (a *App) reopenRestored(safetyBackupPath string) tea.Cmd {
 		a.err = failed(errors.New("another open of the file is still running"))
 		return nil
 	}
-	kept := append(a.keptHandles(), a.db)
+	left := append(a.leftFiles(), &leftFile{db: a.db})
 	return func() tea.Msg {
-		if !settleHandlesOf(path, kept) {
+		giveBack, ok := takeFile(path, left)
+		if !ok {
 			return fileOpFailedMsg{path: path, err: failed(busyError(path)), reopen: true}
 		}
 		database, err := db.Open(path)
 		if err != nil {
+			giveBack()
 			return fileOpFailedMsg{path: path, err: failed(err), reopen: true}
 		}
 		return fileDialogSavedMsg{db: database, path: path}

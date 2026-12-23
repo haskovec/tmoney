@@ -392,8 +392,8 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case fileAlreadyOpenMsg:
 		return a, a.alreadyOpen(msg)
 
-	case retiredSettledMsg:
-		return a, a.retiredSettled(msg)
+	case fileReleasedMsg:
+		return a, a.fileReleased(msg)
 
 	case fileOpFailedMsg:
 		a.endFileOperation(msg.path)

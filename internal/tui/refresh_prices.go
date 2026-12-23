@@ -53,10 +53,10 @@ func (a *App) refreshPricesCmd() tea.Cmd {
 		}
 	}
 	svc, file := a.services, a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		result, err := svc.Price.RefreshPrices(defaultRefreshProviderName, nil)
 		return priceRefreshCompleteMsg{result: result, err: err, file: file}
-	}
+	})
 }
 
 // summarizeRefreshResult builds a one-line status-bar summary of a

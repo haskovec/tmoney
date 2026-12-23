@@ -3,6 +3,8 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -515,8 +517,8 @@ func TestListDirectoryEntries_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listDirectoryEntries() error: %v", err)
 	}
-	if len(entries) != 1 || entries[0] != "(empty directory)" {
-		t.Errorf("expected ['(empty directory)'], got %v", entries)
+	if want := []string{"../", browseEmpty}; !slices.Equal(entries, want) {
+		t.Errorf("listDirectoryEntries() = %v, want %v: \"../\" is the way out", entries, want)
 	}
 }
 
@@ -615,8 +617,6 @@ func TestApp_BrowseDialog_DoubleClickOnDotDot_NavigatesUp(t *testing.T) {
 	if err := os.Mkdir(child, 0o755); err != nil {
 		t.Fatalf("setup: mkdir child: %v", err)
 	}
-	// Put a stub .tdb so listDirectoryEntries returns the real "../" row
-	// rather than the "(empty directory)" placeholder it falls back to.
 	if err := os.WriteFile(filepath.Join(child, "stub.tdb"), []byte{}, 0o644); err != nil {
 		t.Fatalf("setup: write stub: %v", err)
 	}
@@ -813,5 +813,108 @@ func TestApp_HandleMenuAction_OpenFile_MissingDefaultDir(t *testing.T) {
 	}
 	if want := filepath.Join(home, "Documents"); app.file.browseDir != want {
 		t.Errorf("browseDir = %q, want the nearest folder that exists, %q", app.file.browseDir, want)
+	}
+}
+
+// browseApp returns an App with only what the file browser needs.
+func browseApp() *App {
+	a := &App{
+		currentView: ViewDashboard,
+		keys:        defaultKeyMap(),
+		menubar:     widget.NewMenuBar(),
+		statusbar:   widget.NewStatusBar(),
+		sidebar:     sidebar.New(),
+		width:       100,
+		height:      40,
+	}
+	a.styles.Resize(100, 40)
+	return a
+}
+
+// openSelected presses Enter twice, as a user does: the first moves from the
+// list to the Open button, and the second presses it.
+func openSelected(a *App) {
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+}
+
+// An empty directory showed only "(empty directory)", which names nothing:
+// the user could not go back, only close the browser. Now the first row goes to
+// the parent.
+func TestBrowse_AnEmptyDirectoryHasAWayOut(t *testing.T) {
+	dir := t.TempDir()
+	a := browseApp()
+	a.openBrowseDialog(dir)
+	openSelected(a)
+	if want := filepath.Dir(dir); a.file.browseDir != want {
+		t.Errorf("after Open in an empty directory, browseDir = %q, want the parent %q", a.file.browseDir, want)
+	}
+}
+
+// Open on the placeholder row does nothing: it opened a file of that name.
+func TestBrowse_ThePlaceholderRowsOpenNothing(t *testing.T) {
+	for _, row := range []string{browseEmpty, browseUnreadable} {
+		a := browseApp()
+		a.file.mode, a.file.browseDir = fileDialogModeBrowse, t.TempDir()
+		a.file.dlg = buildBrowseDialog(a.file.browseDir, []string{row})
+		if _, cmd := a.submitFileDialog(); cmd != nil || len(a.filesInFlight) != 0 || !a.file.IsVisible() {
+			t.Errorf("Open on %q started a file operation or closed the browser", row)
+		}
+	}
+}
+
+// A directory that cannot be read showed the error page. When it was the
+// default directory, the browser never opened, so Open File was no use at all.
+// Now the browser opens there, says why, and "../" leads out.
+func TestBrowse_AnUnreadableDirectoryHasAWayOut(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory that this user cannot read")
+	}
+	parent := t.TempDir()
+	for name, mode := range map[string]os.FileMode{"no read": 0o300, "no access": 0} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(parent, name)
+			sub := filepath.Join(dir, "sub")
+			if err := os.MkdirAll(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+			a := browseApp()
+			a.openBrowseDialog(dir)
+			if a.err != nil || !a.file.IsVisible() || a.file.browseDir != dir {
+				t.Fatalf("err = %v, browser open = %v in %q; want the browser in %q", a.err, a.file.IsVisible(), a.file.browseDir, dir)
+			}
+			if got := a.file.dlg.ErrorMsg(); !strings.Contains(got, "permission denied") {
+				t.Errorf("the browser says %q, want the reason", got)
+			}
+			openSelected(a)
+			if a.file.browseDir != parent || a.file.dlg.ErrorMsg() != "" {
+				t.Errorf("after Open, browseDir = %q with error %q, want the parent %q and none", a.file.browseDir, a.file.dlg.ErrorMsg(), parent)
+			}
+			if mode == 0 {
+				// Its content cannot be looked at either. It must not show
+				// the parent in its place, as if Open did nothing.
+				a.openBrowseDialog(sub)
+				if a.file.browseDir != sub || a.file.dlg.ErrorMsg() == "" {
+					t.Errorf("below a closed directory, browseDir = %q with error %q", a.file.browseDir, a.file.dlg.ErrorMsg())
+				}
+			}
+		})
+	}
+}
+
+// The filesystem root has no parent: a "../" there leads nowhere.
+func TestBrowse_TheRootHasNoParentRow(t *testing.T) {
+	root := filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
+	entries, err := listDirectoryEntries(root)
+	if err != nil {
+		t.Skipf("cannot read %s: %v", root, err)
+	}
+	if slices.Contains(entries, "../") {
+		t.Errorf("the browser shows ../ in %s", root)
 	}
 }

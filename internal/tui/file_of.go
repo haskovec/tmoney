@@ -52,10 +52,16 @@ func (a *App) fromAnotherFile(msg tea.Msg) bool {
 // message. Make the call in Update, when the command is made, as for the tag
 // of a load.
 //
+// While cmd runs, runningWrites counts it, so that a File > New or Open of
+// another file closes the file of the write only after it ends (letGoOfFile).
+//
 // TestGuard_EveryWriteFailureKnowsItsFile requires each errMsg with no file
 // to come from a command that asWrite wraps.
 func asWrite(file fileOf, cmd func() tea.Msg) func() tea.Msg {
-	return func() tea.Msg { return wroteTo(file, cmd()) }
+	return func() tea.Msg {
+		defer runningWrites.begin(file.db)()
+		return wroteTo(file, cmd())
+	}
 }
 
 // wroteTo gives msg, the result of a write of file, that file, as asWrite

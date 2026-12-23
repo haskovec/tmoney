@@ -71,11 +71,30 @@ func switchTo(t *testing.T, a *App, path string) {
 	a.Update(msg)
 }
 
+// letGo runs, for each file that a left, the command of the switch that lets
+// it go, and gives the App its message.
+func letGo(t *testing.T, a *App) {
+	t.Helper()
+	shortenLetGo(t)
+	for _, l := range a.leftFiles() {
+		a.Update(letGoOfFile(l)())
+	}
+}
+
+// shortenLetGo makes the pauses before a file that the App left is asked for
+// the first time, and again, short.
+func shortenLetGo(t *testing.T) {
+	t.Helper()
+	quiet, retry := writesQuiet, releaseRetryDelay
+	writesQuiet, releaseRetryDelay = 20*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { writesQuiet, releaseRetryDelay = quiet, retry })
+}
+
 // closeAll closes every handle that the App knows, at the end of a test.
 func closeAll(t *testing.T, a *App) {
 	t.Cleanup(func() {
-		for _, h := range a.keptHandles() {
-			_ = h.Close()
+		for _, l := range a.left {
+			_ = l.db.Close()
 		}
 		_ = a.db.Close()
 	})
@@ -172,6 +191,7 @@ func TestRestoreOfARetiredHandleDoesNotReopenIt(t *testing.T) {
 	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
 	switchTo(t, a, closedFile(t, "fictional-c.tdb"))
 
+	letGo(t, a)
 	if a.confirm.action != nil {
 		t.Error("the confirm dialog of the restore of A is still up after File > Open of other files")
 	}
@@ -182,8 +202,8 @@ func TestRestoreOfARetiredHandleDoesNotReopenIt(t *testing.T) {
 	if err := first.Conn().Ping(); err == nil {
 		t.Error("the restore reopened a handle that the App dropped; nothing will close it")
 	}
-	if got := backupFiles(t, first.Path()); got != 1 {
-		t.Errorf("A has %d backups, want only the 1 of the fixture: the restore must not run", got)
+	if got := backupFiles(t, first.Path()); got != 2 {
+		t.Errorf("A has %d backups, want the 1 of the fixture and the 1 of the switch: the restore must not run", got)
 	}
 }
 
@@ -311,10 +331,9 @@ func TestOpenAnOlderFileWaitsForItsBackup(t *testing.T) {
 	a.Update(saved)
 }
 
-// TestOpenThePreviousFileSettlesItsBackup: one switch only (A is prevDB), and
+// TestOpenThePreviousFileSettlesItsBackup: one switch only, and
 // a backup of A runs longer than the open waits. File > Open of A must not
-// open A, and says "try again"; its settle closes A for good during the
-// backup. The backup must still report its file: it reported "database is
+// open A, and says "try again". The backup must still report its file: it reported "database is
 // closed", because its reopen was dropped.
 func TestOpenThePreviousFileSettlesItsBackup(t *testing.T) {
 	saved := prevDrainTimeout
@@ -405,6 +424,7 @@ func TestQueuedWorkOnARetiredHandleDoesNotStart(t *testing.T) {
 					switchTo(t, a, closedFile(t, "fictional-c.tdb"))
 				}
 
+				letGo(t, a)
 				msg := savedReply(cmd())
 				failed, ok := failureOf(msg)
 				const why = "did not start: fictional-a.tdb was closed or opened again after you asked for it."
@@ -414,8 +434,13 @@ func TestQueuedWorkOnARetiredHandleDoesNotStart(t *testing.T) {
 				if err := first.Conn().Ping(); err == nil {
 					t.Errorf("the %s reopened a handle that the App dropped", name)
 				}
-				if got := backupFiles(t, first.Path()); got != 1 {
-					t.Errorf("A has %d backups, want only the 1 of the fixture", got)
+				// A switch back opens A before its backup, so A has none.
+				want := 2
+				if back {
+					want = 1
+				}
+				if got := backupFiles(t, first.Path()); got != want {
+					t.Errorf("A has %d backups, want %d: the 1 of the fixture, and the 1 of the switch to C", got, want)
 				}
 				if back {
 					if err := a.db.Conn().Ping(); a.db == first || err != nil {
@@ -550,82 +575,6 @@ func TestShutdownWaitsForARestoreOfAnOlderFile(t *testing.T) {
 	<-done
 	if res := <-result; !isRestoreConfirmed(res) {
 		t.Errorf("restore result = %#v, want restoreConfirmedMsg", res)
-	}
-}
-
-// shortenRetry makes the pause before a retired handle is asked again short.
-func shortenRetry(t *testing.T) {
-	t.Helper()
-	saved := retrySettleDelay
-	retrySettleDelay = 100 * time.Millisecond
-	t.Cleanup(func() { retrySettleDelay = saved })
-}
-
-// TestRetiredHandleLeavesTheListWhenSettled: after two switches a.retired
-// holds the first handle until its settle reports. A handle that did not
-// settle is asked again after a pause: nothing asked again, and it stayed in
-// the list for the session. A report on a handle that is not in the list asks
-// nothing.
-func TestRetiredHandleLeavesTheListWhenSettled(t *testing.T) {
-	shortenRetry(t)
-	first := dbtest.New(t)
-	a := NewApp(first, &config.Config{})
-	closeAll(t, a)
-	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-	switchTo(t, a, closedFile(t, "fictional-c.tdb"))
-	if len(a.retired) != 1 || a.retired[0] != first {
-		t.Fatalf("a.retired = %v, want the first handle", a.retired)
-	}
-
-	asked := time.Now()
-	_, cmd := a.Update(retiredSettledMsg{db: first, settled: false})
-	if cmd == nil || len(a.retired) != 1 {
-		t.Fatalf("a handle that did not settle: a.retired = %v, cmd = %v; want it kept and asked again", a.retired, cmd)
-	}
-	msg := cmd()
-	if waited := time.Since(asked); waited < retrySettleDelay {
-		t.Errorf("the handle was asked again after %v, want a pause of %v first", waited, retrySettleDelay)
-	}
-	if _, next := a.Update(msg); next != nil || len(a.retired) != 0 {
-		t.Errorf("after the handle settled: a.retired = %v, cmd = %v; want empty and no command", a.retired, next)
-	}
-	if _, cmd := a.Update(retiredSettledMsg{db: first, settled: false}); cmd != nil {
-		t.Error("a report on a handle that is not in the list asked again")
-	}
-}
-
-// TestRetiredHandleIsAskedAgainAfterItsWorkEnds: a backup of A runs past the
-// first settle after two switches. When the backup ends, the next ask settles
-// the handle of A, and it leaves the list.
-func TestRetiredHandleIsAskedAgainAfterItsWorkEnds(t *testing.T) {
-	shortenRetry(t)
-	first, _ := dbtest.NewFile(t, "fictional-a.tdb")
-	a := NewApp(first, &config.Config{})
-	closeAll(t, a)
-	inFn, proceed := holdBackups(t)
-	backupDone := make(chan tea.Msg, 1)
-	backupCmd := a.createManualBackupCmd()
-	go func() { backupDone <- backupCmd() }()
-	<-inFn
-	switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-	switchTo(t, a, closedFile(t, "fictional-c.tdb"))
-
-	// The first settle ran out of time while the backup ran.
-	_, cmd := a.Update(retiredSettledMsg{db: first, settled: false})
-	if cmd == nil {
-		t.Fatal("a retired handle that did not settle is not asked again")
-	}
-	close(proceed)
-	if res := <-backupDone; func() bool { _, ok := res.(backupCreatedMsg); return !ok }() {
-		t.Errorf("backup result = %#v, want backupCreatedMsg", res)
-	}
-	msg := cmd()
-	if settled, ok := msg.(retiredSettledMsg); !ok || settled.db != first || !settled.settled {
-		t.Fatalf("the second ask = %#v, want the handle of A settled", msg)
-	}
-	a.Update(msg)
-	if len(a.retired) != 0 {
-		t.Errorf("a.retired = %v after the backup ended, want empty", a.retired)
 	}
 }
 

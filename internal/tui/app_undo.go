@@ -26,10 +26,10 @@ func (a *App) performUndo() tea.Cmd {
 		return nil
 	}
 	undoManager, file := a.undoManager, a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		desc, err := undoManager.Undo()
 		return undoResult("Undo", desc, err, file)
-	}
+	})
 }
 
 // performRedo returns a tea.Cmd that redoes the last undone operation.
@@ -38,10 +38,10 @@ func (a *App) performRedo() tea.Cmd {
 		return nil
 	}
 	undoManager, file := a.undoManager, a.fileOfOpen()
-	return func() tea.Msg {
+	return asWrite(file, func() tea.Msg {
 		desc, err := undoManager.Redo()
 		return undoResult("Redo", desc, err, file)
-	}
+	})
 }
 
 // undoResult makes the message of an undo or redo of file. A failure of the

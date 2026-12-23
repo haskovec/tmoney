@@ -49,8 +49,8 @@ func TestOpenTheOpenFile_KeepsOneHandle(t *testing.T) {
 }
 
 // TestOpenThePreviousFile_ClosesItsKeptHandleFirst: after a switch, the handle
-// of the previous file stays open (prevDB) until the next switch. Opening that
-// file again must close it first, or the new handle shares its instance and
+// of the previous file stays open until its writes ended (letGoOfFile). Opening
+// that file again must close it first, or the new handle shares its instance and
 // its backups miss the rows in the WAL.
 func TestOpenThePreviousFile_ClosesItsKeptHandleFirst(t *testing.T) {
 	first, path := dbtest.NewFile(t, "first.tdb")
