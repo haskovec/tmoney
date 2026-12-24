@@ -91,6 +91,6 @@ func runInvestmentFee(opts *investmentFeeOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Memo:    %s\n", opts.memo)
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

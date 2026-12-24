@@ -84,7 +84,7 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 	fmt.Fprintf(w, "Linked:    %d pairs\n", linked)
 	fmt.Fprintf(w, "Ambiguous: %d pairs (left untouched — review by hand)\n", len(result.Ambiguous))
 	if linked > 0 {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 	if len(errs) > 0 {
 		fmt.Fprintf(w, "\nErrors:\n")

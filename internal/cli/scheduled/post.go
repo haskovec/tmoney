@@ -176,7 +176,7 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Previous:    %s\n", oldNextDate.String())
 	printScheduleNext(w, stUpdated, readErr)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

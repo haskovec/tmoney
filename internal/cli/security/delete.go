@@ -78,6 +78,6 @@ func runSecurityDelete(opts *securityDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Security %s deleted successfully.\n", securityLabel(sec))
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

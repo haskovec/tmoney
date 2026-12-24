@@ -126,7 +126,7 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 	}
 
 	if result.Imported > 0 {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 	return nil
 }

@@ -614,6 +614,8 @@ click as you'd expect.
 
 ## CLI Reference
 
+A command exits 0 on success and 1 on an error. A command whose output cannot be written, for example a report to a full disk, exits 1 too. If the command saved a change before that, the error says `the change is saved`: do not run the command again.
+
 The CLI provides full access to all features for scripting and automation.
 
 A few interactive features are deliberately TUI-only: undo/redo (CLI operations are final), the price history chart (`price list` shows the same data), the paycheck wizard, and editing individual split lines (creation via `transaction add --split` is supported).

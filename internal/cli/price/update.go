@@ -85,7 +85,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w io.Writer) error {
 
 	printRefreshResult(w, result)
 	if result.CountByOutcome()[pricedom.OutcomeUpdated] > 0 {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 
 	if result.HasFailures() {

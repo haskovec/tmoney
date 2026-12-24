@@ -111,7 +111,7 @@ func runAccountDelete(opts *accountDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Deleted account %q.\n", acct.Name)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

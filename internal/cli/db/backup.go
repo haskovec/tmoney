@@ -61,6 +61,7 @@ func runDBBackup(opts *dbBackupOptions, w io.Writer) error {
 		return fmt.Errorf("failed to create backup: %w", err)
 	}
 
+	cmdutil.MarkSaved(w)
 	fmt.Fprintf(w, "Backup created: %s\n", backupPath)
 	return nil
 }

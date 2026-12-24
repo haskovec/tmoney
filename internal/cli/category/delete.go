@@ -74,6 +74,6 @@ func runCategoryDelete(opts *categoryDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Deleted category %q\n", name)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

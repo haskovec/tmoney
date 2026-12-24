@@ -186,7 +186,7 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Memo:     %s\n", opts.memo)
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 
@@ -369,6 +369,6 @@ func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, sv
 		fmt.Fprintln(w, line)
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

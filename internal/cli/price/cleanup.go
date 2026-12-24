@@ -232,7 +232,7 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 
 	fmt.Fprintf(w, "\n%d deleted, %d refetched, %d kept\n", deleted, refetched, kept)
 	if deleted+refetched > 0 {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 	return nil
 }

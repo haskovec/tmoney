@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"testing"
 )
@@ -15,11 +14,7 @@ const runAsCLIEnv = "TMONEY_TEST_RUN_CLI"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(runAsCLIEnv) == "1" {
-		if err := Execute(); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
-		os.Exit(0)
+		os.Exit(Exit(Execute(), os.Stderr))
 	}
 	os.Exit(m.Run())
 }

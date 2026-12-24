@@ -124,6 +124,6 @@ func runSecurityEdit(opts *securityEditOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Asset Class: %s\n", sec.AssetClass.DisplayName())
 	fmt.Fprintf(w, "  Currency:    %s\n", sec.Currency)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

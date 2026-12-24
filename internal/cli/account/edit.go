@@ -162,7 +162,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 		}
 		fmt.Fprintf(w, "Moved %d row(s) to the register.\n", plan.Total)
 		printAccountUpdated(w, edited)
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 		return nil
 	}
 
@@ -170,7 +170,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 		return updateError(err, edited)
 	}
 	printAccountUpdated(w, edited)
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

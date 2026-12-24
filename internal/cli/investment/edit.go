@@ -187,7 +187,7 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  New ID:   %s\n", newTxn.ID.String())
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

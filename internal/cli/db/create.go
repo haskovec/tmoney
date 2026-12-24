@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	dbpkg "github.com/haskovec/tmoney/internal/db"
 	"github.com/spf13/cobra"
 )
@@ -42,6 +43,7 @@ func runDBCreate(opts *dbCreateOptions, w io.Writer) error {
 	}
 	defer database.Close()
 
+	cmdutil.MarkSaved(w)
 	fmt.Fprintf(w, "Created database: %s\n", database.Path())
 	return nil
 }
