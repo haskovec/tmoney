@@ -145,7 +145,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 
 	printScheduledSummary(w, svc, "Scheduled transaction updated successfully!", st)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

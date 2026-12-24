@@ -150,6 +150,7 @@ func runExport(opts *exportOptions, w io.Writer) error {
 	}
 
 	// Print summary
+	cmdutil.MarkSaved(w)
 	fmt.Fprintf(w, "EXPORT COMPLETE: %s\n", filepath.Base(opts.exportFile))
 	fmt.Fprintln(w, strings.Repeat("=", 40))
 	fmt.Fprintf(w, "Format:       %s\n", strings.ToUpper(string(format)))

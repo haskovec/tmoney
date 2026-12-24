@@ -158,6 +158,6 @@ func runInvestmentSell(opts *investmentSellOptions, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(txn.TotalAmount, acct.Currency))
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

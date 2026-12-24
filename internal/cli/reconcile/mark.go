@@ -120,7 +120,7 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer, mark bool) error 
 	printMarkResult(w, res, account.Currency, mark)
 
 	if res.Changed > 0 {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 	return nil
 }

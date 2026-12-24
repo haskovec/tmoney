@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"syscall"
 
 	"github.com/haskovec/tmoney/internal/cli/account"
 	"github.com/haskovec/tmoney/internal/cli/category"
@@ -77,15 +80,38 @@ func Execute() error {
 // A command that auto-posted when it opened the file, and then failed or
 // changed nothing, gets its auto-backup here (cmdutil.BackupAutoPosted). The
 // error stays that of the command.
+//
+// A command whose output failed (a full disk) fails too, also when it saved
+// its change: the error then says so (cmdutil.OutputError).
 func ExecuteWith(args []string, stdout, stderr io.Writer) error {
 	cmd := newRootCmd()
 	cmd.SetArgs(args)
-	cmd.SetOut(stdout)
+	out := cmdutil.NewOutput(stdout)
+	cmd.SetOut(out)
 	cmd.SetErr(stderr)
 	err := cmd.Execute()
 	file, _ := cmd.PersistentFlags().GetString("file") // expanded by expandFileFlag
 	cmdutil.BackupAutoPosted(file)
-	return err
+	return out.Finish(err)
+}
+
+// exitBrokenPipe is the exit code of a process that SIGPIPE ended, as a shell
+// reports it.
+const exitBrokenPipe = 128 + int(syscall.SIGPIPE)
+
+// Exit prints the error of Execute on stderr and returns the exit code of the
+// process. A command that only read and whose reader went away
+// (`tmoney report net-worth | head -1`) ends with no message, as other
+// programs do.
+func Exit(err error, stderr io.Writer) int {
+	if err == nil {
+		return 0
+	}
+	if outErr, ok := errors.AsType[*cmdutil.OutputError](err); ok && !outErr.Saved && errors.Is(err, syscall.EPIPE) {
+		return exitBrokenPipe
+	}
+	fmt.Fprintf(stderr, "Error: %v\n", err)
+	return 1
 }
 
 func newRootCmd() *cobra.Command {

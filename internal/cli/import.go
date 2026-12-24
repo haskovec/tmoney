@@ -191,7 +191,7 @@ func runImport(opts *importOptions, w io.Writer) error {
 	// row did not change the file: an auto-backup would only push an older
 	// backup out of the retention.
 	if result.Created > 0 || result.Updated > 0 {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 	if execErr != nil {
 		return fmt.Errorf("import incomplete: %w", execErr)

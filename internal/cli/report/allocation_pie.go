@@ -3,12 +3,12 @@ package report
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/chart"
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	reportdom "github.com/haskovec/tmoney/internal/report"
 	"github.com/haskovec/tmoney/internal/termimg"
 	"github.com/haskovec/tmoney/internal/types"
@@ -39,7 +39,7 @@ type cliPie struct {
 // terminal and the chart_images setting allows it. A pipe, a file and an AI
 // agent's output get text, and no query.
 func probeCLIPie(w io.Writer, mode termimg.Mode) *cliPie {
-	f, ok := w.(*os.File)
+	f, ok := cmdutil.OutputFile(w)
 	if !ok || mode == termimg.ModeOff {
 		return nil
 	}

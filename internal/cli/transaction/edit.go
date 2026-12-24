@@ -155,7 +155,7 @@ func runTransactionEdit(opts *transactionEditOptions, w io.Writer) error {
 
 	printTransactionSummary(w, svc, "Transaction updated successfully!", txn)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

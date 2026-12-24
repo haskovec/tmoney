@@ -79,6 +79,6 @@ func runReconcileFinish(opts *reconcileFinishOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Transactions reconciled: %d\n", reconciled)
 	fmt.Fprintf(w, "  Balance:                %s\n", cmdutil.FormatMoney(session.StatementBalance, account.Currency))
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

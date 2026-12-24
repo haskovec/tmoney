@@ -127,6 +127,6 @@ func runInvestmentMerge(opts *investmentMergeOptions, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "  Action ID: %s\n", action.ID.String())
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

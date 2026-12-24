@@ -57,6 +57,7 @@ func runDBReindex(opts *dbReindexOptions, w io.Writer) error {
 		return fmt.Errorf("failed to reindex database: %w", err)
 	}
 
+	cmdutil.MarkSaved(w)
 	fmt.Fprintf(w, "Rebuilt %d database indexes.\n", n)
 	return nil
 }

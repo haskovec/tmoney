@@ -82,6 +82,6 @@ func runInvestmentSplitLot(opts *investmentSplitLotOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Shares:     %s\n", lot.Shares.String())
 	fmt.Fprintf(w, "  Cost/share: %s\n", lot.CostPerShare.PerShareString())
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

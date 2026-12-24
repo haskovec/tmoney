@@ -128,7 +128,7 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w io.Writer) err
 	}
 
 	if anyApplied {
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 	}
 	if failed {
 		return fmt.Errorf("one or more accounts could not be enabled (see above)")

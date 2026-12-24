@@ -2159,10 +2159,10 @@ tmoney version
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | General error |
-| 2 | File not found |
-| 3 | Invalid arguments |
-| 4 | Database error |
+| 1 | Error: the command failed, or its output is not complete |
+| 141 | The command only read data, and the reader of its output went away (`tmoney report net-worth \| head -1`). There is no message. Other programs give this code too (128 + SIGPIPE) |
+
+A command whose output to stdout fails, for example on a full disk, exits 1. When it only read data, the message is `the output is not complete: <reason>`. When it saved a change, it still makes its auto-backup, and the message is `the change is saved, but the output is not complete: <reason>. Do not run the command again`. This is also the result when the reader of the output of such a command goes away. When the command itself failed too, its own error comes first.
 
 ### Error Output
 

@@ -86,6 +86,6 @@ func runPriceDelete(opts *priceDeleteOptions, w io.Writer) error {
 		cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String(),
 		cmdutil.FormatPerShare(p.Price, sec.Currency), p.Source)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

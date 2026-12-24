@@ -93,6 +93,6 @@ func runTransactionVoid(opts *transactionVoidOptions, w io.Writer) error {
 		fmt.Fprintln(w, "  Note:     Transfer counterpart was also voided")
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

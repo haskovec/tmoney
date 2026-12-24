@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"errors"
+	"io"
 	"os"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestAutoBackupAfterModificationKeepsOtherTmoneyOutUntilTheCopyEnds(t *testi
 		return made, err
 	})
 
-	stderr := captureStderr(t, func() { AutoBackupAfterModification(database) })
+	stderr := captureStderr(t, func() { AutoBackupAfterModification(database, io.Discard) })
 
 	if during != "busy" {
 		t.Errorf("an open in another process during the backup: %s, want busy", during)
@@ -60,7 +61,7 @@ func TestAutoBackupAfterModificationWarnsOfAFailedBackup(t *testing.T) {
 		return "", errors.New("fictional: the disk is full")
 	})
 
-	stderr := captureStderr(t, func() { AutoBackupAfterModification(database) })
+	stderr := captureStderr(t, func() { AutoBackupAfterModification(database, io.Discard) })
 
 	if want := "warning: auto-backup failed: fictional: the disk is full\n"; stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)

@@ -3,6 +3,7 @@ package cmdutil
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 
@@ -163,7 +164,15 @@ func WaitNotice(file string) func() {
 // db.DB.CloseAndSettleWith), so no other tmoney opens the file before the copy
 // ends. Call it as the command's last database action; the deferred Close is
 // then a no-op.
-func AutoBackupAfterModification(database *db.DB) {
+//
+// It also records in the output w that the change is saved (MarkSaved).
+func AutoBackupAfterModification(database *db.DB, w io.Writer) {
+	MarkSaved(w)
+	autoBackup(database)
+}
+
+// autoBackup makes the auto-backup of AutoBackupAfterModification.
+func autoBackup(database *db.DB) {
 	autoPosted.Delete(database)
 	// Best-effort: don't fail the CLI command if the close or backup fails, and
 	// skip the backup while a heal could still open the file under the copy.
@@ -196,7 +205,7 @@ var autoPosted sync.Map
 func BackupAutoPosted(file string) {
 	autoPosted.Range(func(database, posted any) bool {
 		if posted == file {
-			AutoBackupAfterModification(database.(*db.DB))
+			autoBackup(database.(*db.DB))
 		}
 		return true
 	})

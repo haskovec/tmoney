@@ -87,6 +87,6 @@ func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Renamed category %q to %q\n", oldName, cat.Name)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

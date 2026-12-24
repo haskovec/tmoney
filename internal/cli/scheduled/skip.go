@@ -92,6 +92,6 @@ func runScheduledSkip(opts *scheduledSkipOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Skipped:     %s\n", oldNextDate.String())
 	printScheduleNext(w, stUpdated, readErr)
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }

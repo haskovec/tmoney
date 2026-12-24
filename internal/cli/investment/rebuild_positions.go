@@ -71,7 +71,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w io
 			return fmt.Errorf("rebuild failed: %w", err)
 		}
 		printRebuildResult(w, res)
-		cmdutil.AutoBackupAfterModification(database)
+		cmdutil.AutoBackupAfterModification(database, w)
 		return nil
 	}
 
@@ -95,7 +95,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w io
 		fmt.Fprintln(w, "No investment accounts found.")
 		return nil
 	}
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

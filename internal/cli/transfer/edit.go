@@ -193,7 +193,7 @@ func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
 		}
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
 

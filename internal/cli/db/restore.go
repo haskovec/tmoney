@@ -69,6 +69,7 @@ func runDBRestore(opts *dbRestoreOptions, w io.Writer) error {
 		return fmt.Errorf("failed to restore: %w", err)
 	}
 
+	cmdutil.MarkSaved(w)
 	fmt.Fprintf(w, "\nRestoring from: %s\n", opts.backupPath)
 	fmt.Fprintln(w, "Restore complete.")
 

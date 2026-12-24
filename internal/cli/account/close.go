@@ -113,6 +113,6 @@ func runAccountClose(opts *accountCloseOptions, w io.Writer) error {
 			"redirected or deleted.\n", len(refs))
 	}
 
-	cmdutil.AutoBackupAfterModification(database)
+	cmdutil.AutoBackupAfterModification(database, w)
 	return nil
 }
