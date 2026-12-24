@@ -28,9 +28,6 @@ func (o *Output) Write(p []byte) (int, error) {
 	if o.err != nil {
 		return 0, o.err
 	}
-	if o.w == os.Stdout {
-		keepRunningOnBrokenPipe()
-	}
 	n, err := o.w.Write(p)
 	if err == nil && n < len(p) {
 		err = io.ErrShortWrite
@@ -39,12 +36,21 @@ func (o *Output) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// keepRunningOnBrokenPipe makes a write to a stdout or stderr that nobody
-// reads any more (`tmoney ... | head -1`) fail with EPIPE. By default Go ends
-// the process there, so a command that wrote data would make no auto-backup
-// and would not say that the data is saved. A Notify, not an Ignore: a child
-// process would inherit an ignored signal.
-var keepRunningOnBrokenPipe = sync.OnceFunc(func() {
+// KeepRunningOnBrokenPipe makes a write to a stdout or stderr that nobody
+// reads any more (`tmoney ... | head -1`) fail with EPIPE, when w is the
+// output to os.Stdout. By default Go ends the process there, so a command that
+// wrote data would make no auto-backup and would not say that the data is
+// saved. Call it before the command runs: the open of the file can write to
+// stderr after an auto-post.
+func KeepRunningOnBrokenPipe(w io.Writer) {
+	if f, ok := OutputFile(w); ok && f == os.Stdout {
+		notifyBrokenPipe()
+	}
+}
+
+// notifyBrokenPipe uses a Notify, not an Ignore: a child process would inherit
+// an ignored signal.
+var notifyBrokenPipe = sync.OnceFunc(func() {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 })
 

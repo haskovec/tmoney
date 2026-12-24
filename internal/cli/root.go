@@ -133,6 +133,9 @@ func newRootCmd() *cobra.Command {
 		// It runs before each command, also one that has a persistent hook
 		// of its own (see the init of this file).
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.HasParent() { // not the TUI: it must end when its output is gone
+				cmdutil.KeepRunningOnBrokenPipe(cmd.OutOrStdout())
+			}
 			return expandFileFlag(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {

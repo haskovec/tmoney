@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -176,6 +177,10 @@ func TestBrokenPipe(t *testing.T) {
 		t.Skip("no SIGPIPE on Windows")
 	}
 	path, _ := autoPostFile(t)
+	backups := func(path string) int {
+		found, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*"+backup.AutoBackupInfix+"*"))
+		return len(found)
+	}
 	run := func(args ...string) (code int, stderr string) {
 		r, w, err := os.Pipe()
 		if err != nil {
@@ -196,7 +201,29 @@ func TestBrokenPipe(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "Error: the change is saved, but the output is not complete: ") {
 		t.Errorf("category add: exit %d, stderr %q; want 1 and that the change is saved", code, stderr)
 	}
-	if backups, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*"+backup.AutoBackupInfix+"*")); len(backups) != 1 {
-		t.Errorf("auto-backups = %q, want one", backups)
+	if n := backups(path); n != 1 {
+		t.Errorf("%d auto-backups, want one", n)
+	}
+
+	// `2>&1 | true`: the notice of the auto-post is the first write, before
+	// the command writes its data.
+	path, _ = autoPostFile(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	defer w.Close()
+	cmd := cliChild(t, "-f", path, "category", "add", "--name", "Fictional Snacks", "--type", "expense")
+	cmd.Stdout, cmd.Stderr = w, w
+	_ = cmd.Run()
+	if code := cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("stderr gone too: exit %d (%s), want 1", code, cmd.ProcessState)
+	}
+	if n := backups(path); n != 1 {
+		t.Errorf("stderr gone too: %d auto-backups, want one", n)
+	}
+	if !slices.ContainsFunc(fileRows(t, path)["categories"], func(row string) bool { return strings.Contains(row, "Fictional Snacks") }) {
+		t.Error("stderr gone too: the category is not on file")
 	}
 }
