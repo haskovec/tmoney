@@ -96,8 +96,8 @@ func TestReadCommands_FailOnACutOutput(t *testing.T) {
 }
 
 // A command that writes data does its work also when its output fails. It
-// fails, and says that the change is saved. Each case returns what the change
-// adds to: it must grow by one.
+// fails, and says that the change is saved. The count of a case is of what the
+// change adds to, so it must grow by one; a reindex adds nothing.
 func TestWriteCommands_SayThatTheChangeIsSaved(t *testing.T) {
 	rows := func(table string) func(*testing.T, string) int {
 		return func(t *testing.T, path string) int { return len(fileRows(t, path)[table]) }
@@ -118,6 +118,8 @@ func TestWriteCommands_SayThatTheChangeIsSaved(t *testing.T) {
 		{[]string{"export", "DIR/out.csv"}, files("out.csv")},
 		{[]string{"db", "create", "DIR/new.tdb"}, files("new.tdb")},
 		{[]string{"db", "backup"}, files("*" + backup.ManualBackupInfix + "*")},
+		{[]string{"db", "restore", "DIR/good.tdb"}, files("*backup*")}, // the safety backup
+		{[]string{"db", "reindex"}, nil},
 	} {
 		t.Run(strings.Join(tc.args[:2], " "), func(t *testing.T) {
 			path := postedFile(t)
@@ -125,10 +127,23 @@ func TestWriteCommands_SayThatTheChangeIsSaved(t *testing.T) {
 			for _, arg := range tc.args {
 				args = append(args, strings.Replace(arg, "DIR", filepath.Dir(path), 1))
 			}
-			before := tc.count(t, path)
-			err := ExecuteWith(args, &cutWriter{}, io.Discard)
+			content, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(filepath.Dir(path), "good.tdb"), content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := 0
+			if tc.count != nil {
+				before = tc.count(t, path)
+			}
+			err = ExecuteWith(args, &cutWriter{}, io.Discard)
 			if outErr, ok := errors.AsType[*cmdutil.OutputError](err); !ok || !outErr.Saved {
 				t.Errorf("error = %v, want one that says that the change is saved", err)
+			}
+			if tc.count == nil {
+				return
 			}
 			if after := tc.count(t, path); after != before+1 {
 				t.Errorf("the count went from %d to %d, want one more", before, after)
