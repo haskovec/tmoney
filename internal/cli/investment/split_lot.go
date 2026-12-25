@@ -42,7 +42,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 			return runInvestmentSplitLot(opts, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to split (required)")
+	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to split (required) "+lotIDHint)
 	cmd.Flags().StringVar(&opts.ratio, "ratio", "", "Split ratio N:D, e.g. 2:1 forward or 1:2 reverse (required)")
 	_ = cmd.MarkFlagRequired("lot")
 	_ = cmd.MarkFlagRequired("ratio")

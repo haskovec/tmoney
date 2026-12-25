@@ -1832,7 +1832,8 @@ tmoney -f personal.tdb investment portfolio --account Brokerage --include-closed
 date is today; pass `--as-of YYYY-MM-DD` to value holdings at a
 different point in time. `--show-lots` expands each holding into its
 underlying open lots (lot ID, purchase date, cost/share, cost basis,
-current value). The lot ID is the full ID, ready to give to `--lot`. The flag is silently ignored on accounts without lot tracking enabled.
+current value). The lot ID is the full ID, ready to give to `--lot`. The
+flag is silently ignored on accounts without lot tracking enabled.
 
 #### Total return
 
