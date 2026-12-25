@@ -62,6 +62,10 @@ type InvestmentCounterpartPort interface {
 		rowID types.ID,
 	) (types.ID, error)
 
+	// CheckCounterpart returns the error that CreateCounterpart gives for a
+	// new row (no rowID) with these values, or nil. It only reads, on q.
+	CheckCounterpart(q db.Queryer, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error
+
 	// FindCounterpart returns the investment row linked to transferID.
 	// found=false means no investment-side row exists for it (the counterpart
 	// may be on the regular table, or none was ever minted).

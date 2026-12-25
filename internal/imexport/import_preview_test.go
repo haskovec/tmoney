@@ -281,6 +281,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			var wantNew []string
 			namedBy := map[string]int{} // a new payee -> the rows that create it
 			created := map[int]bool{}   // the rows that the confirm writes
+			refusedNames := map[string]bool{}
 			for i, row := range result.Rows {
 				name := row.Record.Payee
 				p := found[name]
@@ -311,16 +312,25 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 				if !row.Record.Date.Before(openDate) {
 					created[i] = true
 				}
-				if row.NewPayee {
+				if refused := row.Refusal != nil; refused == created[i] {
+					t.Errorf("row %d dated %s: Refusal = %v", i, row.Record.Date, row.Refusal)
+				}
+				if row.NewPayee && !created[i] {
+					refusedNames[name] = true
+				}
+				if row.NewPayee && created[i] {
 					if !slices.Contains(wantNew, name) {
 						wantNew = append(wantNew, name)
 					}
-					if created[i] {
-						namedBy[name]++
-						if row.Record.IsSplit() {
-							sawSplitNew++
-						}
+					namedBy[name]++
+					if row.Record.IsSplit() {
+						sawSplitNew++
 					}
+				}
+			}
+			for name := range refusedNames {
+				if namedBy[name] == 0 {
+					sawRefusedAlone++
 				}
 			}
 			if got := result.NewPayees(); !slices.Equal(got, wantNew) {
@@ -353,15 +363,10 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			}
 			wantNames := slices.Clone(namesBefore)
 			for _, name := range wantNew {
-				switch {
-				case namedBy[name] > 1:
+				if namedBy[name] > 1 {
 					sawShared++
-				case namedBy[name] == 0:
-					sawRefusedAlone++
 				}
-				if namedBy[name] > 0 {
-					wantNames = append(wantNames, name)
-				}
+				wantNames = append(wantNames, name)
 			}
 			slices.Sort(wantNames)
 			if got := e.payeeNames(t); !slices.Equal(got, wantNames) {

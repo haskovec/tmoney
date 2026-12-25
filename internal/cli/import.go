@@ -209,6 +209,15 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 	fmt.Fprintf(w, "  Review:   %3d transactions (low-confidence match)\n", result.ReviewCount())
 	fmt.Fprintf(w, "  Skipped:  %3d transactions (duplicates)\n", result.SkipCount())
 
+	refusals := result.Refusals()
+	if len(refusals) > 0 {
+		fmt.Fprintf(w, "  Refused:  %3d transactions (will not be imported)\n", len(refusals))
+		fmt.Fprintf(w, "\nRefused rows: %d (will not be imported)\n", len(refusals))
+		for _, r := range refusals {
+			fmt.Fprintf(w, "  - %s\n", r)
+		}
+	}
+
 	if payees := result.NewPayees(); len(payees) > 0 {
 		fmt.Fprintf(w, "\nNew payees: %d (will be created)\n", len(payees))
 		for _, name := range payees {

@@ -116,6 +116,22 @@ func (m *mockTransactionCreator) FillTransferRow(types.ID, *transaction.Transact
 	return false, errors.New("unexpected FillTransferRow")
 }
 
+func (m *mockTransactionCreator) CheckTransaction(*transaction.Transaction, []*transaction.Split, string, map[types.ID]bool) error {
+	return nil
+}
+
+func (m *mockTransactionCreator) CheckTransferRow(*transaction.Transaction, types.ID, string, map[types.ID]bool) (types.ID, error) {
+	return types.NilID, errors.New("unexpected CheckTransferRow")
+}
+
+func (m *mockTransactionCreator) CheckFillTransferRow(types.ID, *transaction.Transaction, string) (bool, error) {
+	return false, errors.New("unexpected CheckFillTransferRow")
+}
+
+func (m *mockTransactionCreator) CheckMarkMatched(id types.ID, _ string) error {
+	return m.markErr[id]
+}
+
 func (m *mockTransactionCreator) MarkMatched(id types.ID, bankReferenceID string) (bool, error) {
 	if err := m.markErr[id]; err != nil {
 		return false, err

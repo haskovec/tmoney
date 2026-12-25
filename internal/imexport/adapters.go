@@ -181,16 +181,38 @@ func (c *serviceTransactionCreator) CreateTransaction(txn *transaction.Transacti
 		if err := c.setNewPayee(tx, txn, newPayee); err != nil {
 			return err
 		}
-		for _, split := range splits {
-			if !split.TransferAccountID.Valid {
-				continue
-			}
-			if err := c.transfers.InTx(tx).CheckImportLine(split.TransferAccountID.ID, split.Amount, txn.Date); err != nil {
-				return err
-			}
+		if err := checkImportLines(c.transfers.InTx(tx), txn, splits, nil); err != nil {
+			return err
 		}
 		return createRow(c.transactions.InTx(tx), txn, splits)
 	})
+}
+
+func (c *serviceTransactionCreator) CheckTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error {
+	if err := checkNewPayee(txn, newPayee); err != nil {
+		return err
+	}
+	if err := checkImportLines(c.transfers, txn, splits, taken); err != nil {
+		return err
+	}
+	if len(splits) > 0 {
+		return c.transactions.CheckCreateWithSplits(txn, splits)
+	}
+	return c.transactions.CheckCreate(txn)
+}
+
+// checkImportLines refuses a split with a transfer line whose other side can be
+// on file already (see transfer.Service.CheckImportLine).
+func checkImportLines(transfers *transfer.Service, txn *transaction.Transaction, splits []*transaction.Split, taken map[types.ID]bool) error {
+	for _, split := range splits {
+		if !split.TransferAccountID.Valid {
+			continue
+		}
+		if err := transfers.CheckImportLine(split.TransferAccountID.ID, split.Amount, txn.Date, taken); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *serviceTransactionCreator) CreateTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error {
@@ -203,27 +225,70 @@ func (c *serviceTransactionCreator) CreateTransferRow(txn *transaction.Transacti
 	})
 }
 
+func (c *serviceTransactionCreator) CheckTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (types.ID, error) {
+	if err := checkNewPayee(txn, newPayee); err != nil {
+		return types.NilID, err
+	}
+	return c.transfers.CheckFromRow(txn, otherAccountID, taken)
+}
+
 func (c *serviceTransactionCreator) FillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (bool, error) {
 	changed := false
 	err := c.db.WithTx(func(tx db.Queryer) error {
 		transactions := c.transactions.InTx(tx)
-		if newPayee != "" {
-			// A leg that keeps its own payee, or that is locked, needs no new one.
-			leg, err := transactions.GetByID(id)
-			if err != nil {
+		takes, err := takesNewPayee(transactions, id, newPayee)
+		if err != nil {
+			return err
+		}
+		if takes {
+			if err := c.setNewPayee(tx, txn, newPayee); err != nil {
 				return err
 			}
-			if !leg.HasPayee() && !leg.IsVoid() && !leg.IsReconciled() {
-				if err := c.setNewPayee(tx, txn, newPayee); err != nil {
-					return err
-				}
-			}
 		}
-		var err error
 		changed, err = transactions.FillImportLeg(id, txn)
 		return err
 	})
 	return changed && err == nil, err
+}
+
+func (c *serviceTransactionCreator) CheckFillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (bool, error) {
+	takes, err := takesNewPayee(c.transactions, id, newPayee)
+	if err != nil {
+		return false, err
+	}
+	if takes {
+		if err := checkNewPayee(txn, newPayee); err != nil {
+			return false, err
+		}
+	}
+	return takes, c.transactions.CheckImportLeg(id, txn)
+}
+
+// takesNewPayee reports whether the leg id gets the payee of the name newPayee.
+// A leg that keeps its own payee, or that is locked, needs no new one.
+func takesNewPayee(transactions *transaction.Service, id types.ID, newPayee string) (bool, error) {
+	if newPayee == "" {
+		return false, nil
+	}
+	leg, err := transactions.GetByID(id)
+	if err != nil {
+		return false, err
+	}
+	return !leg.HasPayee() && !leg.IsVoid() && !leg.IsReconciled(), nil
+}
+
+// checkNewPayee is setNewPayee for a check: it creates no payee, but refuses the
+// name that setNewPayee refuses. txn gets the ID of no payee on file, so that
+// the next checks see a row with a payee; the check does not write txn.
+func checkNewPayee(txn *transaction.Transaction, newPayee string) error {
+	if newPayee == "" {
+		return nil
+	}
+	if err := payee.CheckNewName(newPayee); err != nil {
+		return err
+	}
+	txn.SetPayee(types.NewID())
+	return nil
 }
 
 // setNewPayee gives txn the payee of the name newPayee, which it finds or
@@ -251,4 +316,8 @@ func createRow(svc *transaction.Service, txn *transaction.Transaction, splits []
 
 func (c *serviceTransactionCreator) MarkMatched(id types.ID, bankReferenceID string) (bool, error) {
 	return c.transactions.MarkImportMatch(id, bankReferenceID)
+}
+
+func (c *serviceTransactionCreator) CheckMarkMatched(id types.ID, bankReferenceID string) error {
+	return c.transactions.CheckImportMatch(id, bankReferenceID)
 }

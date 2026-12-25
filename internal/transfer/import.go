@@ -54,42 +54,15 @@ func (e *OtherSideError) Error() string {
 //   - None: the other leg is a new, uncleared row. Each side of a transfer
 //     clears on its own, so the status of row says nothing about it.
 func (s *Service) CreateFromRow(row *transaction.Transaction, otherID types.ID) (*Result, error) {
-	fromID, toID, mine := row.AccountID, otherID, 0
-	if row.Amount.IsPositive() {
-		fromID, toID, mine = otherID, row.AccountID, 1
-	}
-	spec := Spec{
-		FromAccountID: fromID,
-		ToAccountID:   toID,
-		Date:          row.Date,
-		Amount:        row.Amount.Abs(),
-		Memo:          row.Memo.String,
-		CategoryID:    row.CategoryID,
-		Status:        row.Status,
-	}
-	if row.IsReconciled() {
-		spec.Status = transaction.StatusCleared // guardSpec takes no reconciled leg
-	}
-
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
-		from, to, err := b.guardSpec(spec, guardWrite)
+		plan, err := b.planFromRow(row, otherID, nil)
 		if err != nil {
 			return err
 		}
+		from, to, spec, mine, partner := plan.from, plan.to, plan.spec, plan.mine, plan.partner
 		accts := [2]*account.Account{from, to}
 		own, other := accts[mine], accts[1-mine]
-		if err := transaction.CheckRegisterAccount(own); err != nil {
-			return err
-		}
-		if errs := row.Validate(); errs.HasErrors() {
-			return &types.ServiceValidationError{Errors: errs}
-		}
-
-		partner, err := b.findOtherSide(other, row.Amount.Neg(), row.Date)
-		if err != nil {
-			return err
-		}
 		res = &Result{Kind: ClassifyKind(from.Type, to.Type)}
 		refs := [2]LegRef{}
 		refs[mine] = LegRef{Ledger: LedgerRegular, RowID: row.ID, AccountID: own.ID}
@@ -127,17 +100,78 @@ func (s *Service) CreateFromRow(row *transaction.Transaction, otherID types.ID) 
 	return res, nil
 }
 
+// rowPlan is what CreateFromRow writes.
+type rowPlan struct {
+	from, to *account.Account
+	spec     Spec
+	mine     int        // the side of the row: 0 is from, 1 is to
+	partner  *otherSide // the row on file that becomes the other leg, or nil
+}
+
+// CheckFromRow returns the error that CreateFromRow gives for row as the file
+// is now. With no error, partner is the row on file that CreateFromRow links
+// as the other leg, or the nil ID when it writes a new one. It only reads, so a
+// preview can ask it.
+//
+// taken holds the partners of the rows that go in before this one: when
+// CreateFromRow writes this row, they are legs of other transfers.
+func (s *Service) CheckFromRow(row *transaction.Transaction, otherID types.ID, taken map[types.ID]bool) (partner types.ID, err error) {
+	plan, err := s.planFromRow(row, otherID, taken)
+	if err != nil || plan.partner == nil {
+		return types.NilID, err
+	}
+	return plan.partner.id, nil
+}
+
+// planFromRow runs the checks of CreateFromRow, and finds the row on file that
+// is the other side. taken is as in CheckFromRow.
+func (s *Service) planFromRow(row *transaction.Transaction, otherID types.ID, taken map[types.ID]bool) (rowPlan, error) {
+	fromID, toID, mine := row.AccountID, otherID, 0
+	if row.Amount.IsPositive() {
+		fromID, toID, mine = otherID, row.AccountID, 1
+	}
+	spec := Spec{
+		FromAccountID: fromID,
+		ToAccountID:   toID,
+		Date:          row.Date,
+		Amount:        row.Amount.Abs(),
+		Memo:          row.Memo.String,
+		CategoryID:    row.CategoryID,
+		Status:        row.Status,
+	}
+	if row.IsReconciled() {
+		spec.Status = transaction.StatusCleared // guardSpec takes no reconciled leg
+	}
+	from, to, err := s.guardSpec(spec, guardWrite)
+	if err != nil {
+		return rowPlan{}, err
+	}
+	accts := [2]*account.Account{from, to}
+	if err := transaction.CheckRegisterAccount(accts[mine]); err != nil {
+		return rowPlan{}, err
+	}
+	if errs := row.Validate(); errs.HasErrors() {
+		return rowPlan{}, &types.ServiceValidationError{Errors: errs}
+	}
+	partner, err := s.findOtherSide(accts[1-mine], row.Amount.Neg(), row.Date, taken)
+	if err != nil {
+		return rowPlan{}, err
+	}
+	return rowPlan{from: from, to: to, spec: spec, mine: mine, partner: partner}, nil
+}
+
 // CheckImportLine refuses the transfer line of an imported split when the
 // line's target account already holds a row that can be the other side of the
 // line (*OtherSideError). The split writes a counterpart of its own for each
 // transfer line, and cannot take a row on file as one. lineAmount is the amount
-// of the line, so the other side has the opposite one.
-func (s *Service) CheckImportLine(targetID types.ID, lineAmount types.Money, date types.Date) error {
+// of the line, so the other side has the opposite one. taken is as in
+// CheckFromRow, and nil when the rows before this one are written.
+func (s *Service) CheckImportLine(targetID types.ID, lineAmount types.Money, date types.Date, taken map[types.ID]bool) error {
 	target, err := s.accountRepo.GetByID(targetID)
 	if err != nil {
 		return fmt.Errorf("failed to load the account of a transfer line: %w", err)
 	}
-	rows, err := s.listOtherSides(target, lineAmount.Neg(), date)
+	rows, err := s.listOtherSides(target, lineAmount.Neg(), date, taken)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -154,8 +188,8 @@ type otherSide struct {
 // findOtherSide gives the row of acct that is the other side of an imported
 // transfer, nil when there is none, and an *OtherSideError when it cannot tell
 // (see CreateFromRow).
-func (s *Service) findOtherSide(acct *account.Account, amount types.Money, date types.Date) (*otherSide, error) {
-	rows, err := s.listOtherSides(acct, amount, date)
+func (s *Service) findOtherSide(acct *account.Account, amount types.Money, date types.Date, taken map[types.ID]bool) (*otherSide, error) {
+	rows, err := s.listOtherSides(acct, amount, date, taken)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -188,8 +222,9 @@ func newOtherSideError(acct *account.Account, amount types.Money, rows []otherSi
 // listOtherSides gives the rows of acct with amount, within ImportWindowDays
 // of date, that no transfer holds: in a bank account the rows that
 // LinkExisting takes (not void, with no splits and no system category), and in
-// an investment account the deposits and the withdrawals.
-func (s *Service) listOtherSides(acct *account.Account, amount types.Money, date types.Date) ([]otherSide, error) {
+// an investment account the deposits and the withdrawals. A row in taken is one
+// that a transfer will hold (see CheckFromRow).
+func (s *Service) listOtherSides(acct *account.Account, amount types.Money, date types.Date, taken map[types.ID]bool) ([]otherSide, error) {
 	first, last := date.AddDays(-ImportWindowDays), date.AddDays(ImportWindowDays)
 	var out []otherSide
 	add := func(id types.ID, d types.Date) {
@@ -204,7 +239,7 @@ func (s *Service) listOtherSides(acct *account.Account, amount types.Money, date
 		}
 		for _, r := range rows {
 			cash := r.Type == investment.TransactionTypeDeposit || r.Type == investment.TransactionTypeWithdrawal
-			if cash && !r.TransferID.Valid && !r.TransferAccountID.Valid && r.TotalAmount.Equal(amount) {
+			if cash && !taken[r.ID] && !r.TransferID.Valid && !r.TransferAccountID.Valid && r.TotalAmount.Equal(amount) {
 				add(r.ID, r.Date)
 			}
 		}
@@ -216,7 +251,7 @@ func (s *Service) listOtherSides(acct *account.Account, amount types.Money, date
 		return nil, err
 	}
 	for _, r := range rows {
-		if r.IsTransfer() || r.IsVoid() || !r.Amount.Equal(amount) {
+		if taken[r.ID] || r.IsTransfer() || r.IsVoid() || !r.Amount.Equal(amount) {
 			continue
 		}
 		splits, err := s.splitRepo.CountByTransaction(r.ID)

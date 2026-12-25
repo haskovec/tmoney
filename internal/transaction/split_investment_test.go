@@ -70,6 +70,10 @@ func (f *fakeInvCounterpart) CreateCounterpart(
 	return id, nil
 }
 
+func (f *fakeInvCounterpart) CheckCounterpart(db.Queryer, types.ID, types.ID, types.Date, types.Money) error {
+	return f.createErr
+}
+
 func (f *fakeInvCounterpart) FindCounterpart(_ db.Queryer, transferID types.ID) (types.ID, bool, bool, error) {
 	for _, r := range f.rows {
 		if r.transferID == transferID {

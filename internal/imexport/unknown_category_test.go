@@ -20,7 +20,7 @@ import (
 // says; after Execute the list counts only the rows that went in, and each of
 // those rows has no category, while a row whose category is on file has it.
 func TestUnknownCategories_Property(t *testing.T) {
-	var sawUnknown, sawFailedUnknown bool
+	var sawUnknown, sawRefusedUnknown bool
 	for seed := range uint64(25) {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 			r := rand.New(rand.NewPCG(seed, 4402))
@@ -73,22 +73,27 @@ func TestUnknownCategories_Property(t *testing.T) {
 				return list
 			}
 
+			beforeOpening := func(rec *imexport.ImportRecord) bool { return rec.Date.Before(openDate) }
+			for i := range records {
+				rec := &records[i]
+				_, ok := known[strings.TrimSpace(rec.Category)]
+				sawRefusedUnknown = sawRefusedUnknown || (rec.Category != "" && !ok && beforeOpening(rec))
+			}
+
 			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 			if err != nil {
 				t.Fatalf("PreviewRecords: %v", err)
 			}
-			if got, want := result.UnknownCategories(), model(func(*imexport.ImportRecord) bool { return false }); !slices.Equal(got, want) {
+			if got, want := result.UnknownCategories(), model(beforeOpening); !slices.Equal(got, want) {
 				t.Fatalf("preview UnknownCategories = %v, want %v", got, want)
 			}
 
 			previewed := result.UnknownCategories()
 			_ = e.importer.Execute(result, e.acct.ID)
-			beforeOpening := func(rec *imexport.ImportRecord) bool { return rec.Date.Before(openDate) }
 			if got, want := result.UnknownCategories(), model(beforeOpening); !slices.Equal(got, want) {
 				t.Fatalf("after Execute UnknownCategories = %v, want %v", got, want)
 			}
 			sawUnknown = sawUnknown || len(previewed) > 0
-			sawFailedUnknown = sawFailedUnknown || !slices.Equal(previewed, result.UnknownCategories())
 
 			txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
 			if err != nil {
@@ -119,9 +124,9 @@ func TestUnknownCategories_Property(t *testing.T) {
 			}
 		})
 	}
-	if !sawUnknown || !sawFailedUnknown {
-		t.Errorf("the generator must reach a category not on file (%v) and a failed row that names one (%v)",
-			sawUnknown, sawFailedUnknown)
+	if !sawUnknown || !sawRefusedUnknown {
+		t.Errorf("the generator must reach a category not on file (%v) and a refused row that names one (%v)",
+			sawUnknown, sawRefusedUnknown)
 	}
 }
 
