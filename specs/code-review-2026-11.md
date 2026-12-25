@@ -299,7 +299,7 @@
 
 ## Medium — Edge-Case Correctness, Precision, and UX Bugs
 
-- [ ] **MED-01: `portfolio_holdings` SQL view returns `NULL` instead of `0` when no `investment_positions` row exists**
+- [x] **MED-01: `portfolio_holdings` SQL view returns `NULL` instead of `0` when no `investment_positions` row exists** *(fixed on `fix/portfolio-holdings-null`: migration 047 recreates the view with `COALESCE` around the subquery. `HoldingsRepository.ListByAccount` reads only rows with `total_shares > 0`, so no screen or report showed the `NULL`. `TestMigration047`)*
   - **Files:** `internal/db/migrations/034_account_type_hsa_investment.sql:270-280` (`COALESCE` is inside scalar subquery rather than wrapping it)
 - [x] **MED-02: `db.DB.SetMetadata` and `db.DB.Reindex` run outside `txMu` / `WithTx`; `db.Create` leaks `conn` if `reconnect()` fails before `old.Close()`** *(fixed on `fix/db-metadata-reindex-tx`)*
   - **Files:** `internal/db/connection.go:303-306, 923-945`, `internal/db/reindex.go:37-78`
