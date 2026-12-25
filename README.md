@@ -183,6 +183,9 @@ tmoney -f personal.tdb account balance
   in one write: a save or a command that is refused (for example, a date
   before the account's opening date, or a closed account) leaves no new
   payee or category
+- A new payee's name has at most 255 characters and is stored without the
+  spaces around it: `" Shop "` is the payee `Shop`. A longer name, or a
+  `--payee` of only spaces, refuses the command, save or import row
 - A payee's default category goes on a new row that has no category (no command sets a default category yet)
 - Alias pattern matching for imports (no command creates an alias yet)
 

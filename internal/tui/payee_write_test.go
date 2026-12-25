@@ -507,3 +507,23 @@ func TestWithNewPayee_NilGuards(t *testing.T) {
 		})
 	}
 }
+
+// TestWithNewPayee_TooLongNameRefusesTheSave: a payee name that is too long
+// refuses the save, with the reason, and leaves the file as it was.
+func TestWithNewPayee_TooLongNameRefusesTheSave(t *testing.T) {
+	e := newPayeeWriteEnv(t)
+	before := payeeWriteRows(t, e.database)
+	txn := transaction.NewTransaction(e.checking.ID, types.NewDate(2024, time.March, 2), types.MustNewMoney("-3"))
+	name := strings.Repeat("x", payee.MaxNameLength+1)
+	err := e.a.undoManager.Execute(withNewPayee(e.database, e.svc.Payee, name, txn.SetPayee,
+		undo.NewCreateTransactionCommand(e.svc.Transaction, txn)))
+	if err == nil || !strings.Contains(err.Error(), "name: must be at most 255 characters") {
+		t.Fatalf("Execute() = %v, want the length refusal", err)
+	}
+	if after := payeeWriteRows(t, e.database); after != before {
+		t.Fatalf("a refused save changed the file:\n%s", after)
+	}
+	if e.a.undoManager.CanUndo() {
+		t.Fatal("the refused save is on the undo stack")
+	}
+}

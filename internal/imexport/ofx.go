@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -85,17 +86,19 @@ func parseOFXTransaction(block string, index int) (*ImportRecord, *ParseError) {
 		}
 	}
 
-	// Use NAME for payee; fall back to MEMO if NAME is empty
-	payee := name
+	// Use NAME for payee; fall back to MEMO if NAME is empty. A MEMO that is
+	// too long for a payee name stays the memo: as the payee, it would refuse
+	// the row.
+	payeeName := name
 	payeeMemo := memo
-	if payee == "" {
-		payee = memo
+	if payeeName == "" && utf8.RuneCountInString(memo) <= payee.MaxNameLength {
+		payeeName = memo
 		payeeMemo = ""
 	}
 
 	return &ImportRecord{
 		Date:            date,
-		Payee:           payee,
+		Payee:           payeeName,
 		Amount:          amount,
 		Memo:            payeeMemo,
 		CheckNumber:     checkNum,

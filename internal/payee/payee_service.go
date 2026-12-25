@@ -2,6 +2,7 @@ package payee
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -44,7 +45,9 @@ func (s *Service) List() ([]*Payee, error) {
 
 // GetOrCreate retrieves an existing payee by name, or creates a new one if not found.
 // This is the primary method for auto-creating payees when adding transactions.
-// If the payee is created, it will have no default category.
+// If the payee is created, it will have no default category. A name that
+// Payee.Validate refuses (blank or too long) creates none: the error wraps the
+// types.ValidationErrors.
 func (s *Service) GetOrCreate(name string) (*Payee, bool, error) {
 	// Try to find existing payee
 	p, err := s.repo.GetByName(name)
@@ -58,11 +61,19 @@ func (s *Service) GetOrCreate(name string) (*Payee, bool, error) {
 	}
 
 	// Create new payee
-	p = NewPayee(name)
+	return s.create(name)
+}
+
+// create stores a new payee with the name, without the spaces around it. It
+// returns the payee and true, as the auto-create methods do.
+func (s *Service) create(name string) (*Payee, bool, error) {
+	p := NewPayee(strings.TrimSpace(name))
+	if errs := p.Validate(); errs.HasErrors() {
+		return nil, false, fmt.Errorf("invalid payee: %w", errs)
+	}
 	if err := s.repo.Create(p); err != nil {
 		return nil, false, fmt.Errorf("failed to create payee: %w", err)
 	}
-
 	return p, true, nil
 }
 
@@ -72,9 +83,15 @@ func (s *Service) GetOrCreate(name string) (*Payee, bool, error) {
 
 // ResolvePayee attempts to find a payee by:
 // 1. Exact name match
-// 2. Alias pattern match
-// If no match is found, returns nil (caller can then use GetOrCreate if desired).
+// 2. Alias pattern match, without the spaces around the name
+// If no match is found, or the name is blank, returns nil (caller can then use
+// GetOrCreate if desired).
 func (s *Service) ResolvePayee(name string) (*Payee, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return nil, nil
+	}
+
 	// Try exact name match first
 	p, err := s.repo.GetByName(name)
 	if err == nil {
@@ -87,7 +104,7 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 	}
 
 	// Try alias pattern match
-	p, err = s.repo.FindPayeeByPattern(name)
+	p, err = s.repo.FindPayeeByPattern(trimmed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find payee by pattern: %w", err)
 	}
@@ -96,7 +113,7 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 }
 
 // ResolveOrCreate attempts to find a payee by name or alias pattern.
-// If not found, creates a new payee with the given name.
+// If not found, creates a new payee with the given name, as GetOrCreate does.
 // Returns the payee and whether it was newly created.
 func (s *Service) ResolveOrCreate(name string) (*Payee, bool, error) {
 	// Try to resolve (by name or alias)
@@ -109,10 +126,5 @@ func (s *Service) ResolveOrCreate(name string) (*Payee, bool, error) {
 	}
 
 	// Create new payee
-	p = NewPayee(name)
-	if err := s.repo.Create(p); err != nil {
-		return nil, false, fmt.Errorf("failed to create payee: %w", err)
-	}
-
-	return p, true, nil
+	return s.create(name)
 }
