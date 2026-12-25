@@ -118,8 +118,9 @@ func breakStoredKey(t *testing.T, path, date string) {
 	}
 	at := bytes.Index(data, key)
 	start := headerSize + (at-headerSize)/blockSize*blockSize
-	if at < headerSize || start+blockSize > len(data) {
-		t.Fatalf("the index key is at offset %d, outside the blocks of the file (size %d)", at, len(data))
+	if at < start+8 || at+len(key) > start+blockSize || start+blockSize > len(data) {
+		t.Fatalf("the index key at offset %d is not fully in the data part of one block (file size %d): "+
+			"the DuckDB storage format changed, so make the broken index in a new way", at, len(data))
 	}
 	block := data[start : start+blockSize]
 	if got, want := blockChecksum(block[8:]), binary.LittleEndian.Uint64(block); got != want {
