@@ -73,7 +73,7 @@ jobs:
           GOCACHE_DIR: ${{ steps.go-env.outputs.buildcache }}
 
       - name: Test
-        run: mise exec -- .github/scripts/test-shard.sh ${{ matrix.shard }}
+        run: mise exec -- bash .github/scripts/test-shard.sh ${{ matrix.shard }}
 
       # Without this, the saved copy grows with each commit, and five shards
       # soon fill the cache limit.
