@@ -1,6 +1,6 @@
 # Runs the tests and the linter on every pull request and on each push to
 # main. The tools come from mise.toml (the pinned Go and golangci-lint), the
-# same as `mise run test` on a dev machine.
+# same as on a dev machine, where `mise run test` runs all tests at once.
 name: CI
 
 on:
@@ -18,10 +18,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The suite is CPU-bound, so its shards run on separate runners at the same
+  # time. test-shard.sh says which tests are in each shard.
   test:
-    name: Test and lint
+    name: Test (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # One run reports the failures of every shard.
+      fail-fast: false
+      matrix:
+        shard: [tui-1, tui-2, investment-1, investment-2, rest]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -45,37 +52,99 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
           restore-keys: gomod-${{ runner.os }}-
 
-      # The build and lint caches change with the code, so each commit saves
-      # a fresh copy and the restore keys find the newest one. GitHub evicts
-      # old entries past the repo's cache size limit.
+      # The build cache also holds the results of the tests, so a package that
+      # did not change does not run again. It changes with the code: each
+      # commit saves a fresh copy for each shard, and the restore keys find
+      # the newest one. GitHub evicts old entries past the repo's cache size
+      # limit.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: gotest-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
+          restore-keys: |
+            gotest-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
+
+      # Go gives a cache file a new time when it uses it, if the old time is
+      # more than an hour ago. With every restored file at an old time, the
+      # files that this run did not use show after the tests.
+      - name: Mark the restored cache as old
+        run: find "$GOCACHE_DIR" -type f -exec touch -d '1 day ago' {} + 2>/dev/null || true
+        env:
+          GOCACHE_DIR: ${{ steps.go-env.outputs.buildcache }}
+
+      - name: Test
+        run: mise exec -- .github/scripts/test-shard.sh ${{ matrix.shard }}
+
+      # Without this, the saved copy grows with each commit, and five shards
+      # soon fill the cache limit.
+      - name: Drop the unused part of the cache
+        run: |
+          du -sh "$GOCACHE_DIR"
+          find "$GOCACHE_DIR" -type f -name '*-[ad]' -mmin +720 -delete
+          du -sh "$GOCACHE_DIR"
+        env:
+          GOCACHE_DIR: ${{ steps.go-env.outputs.buildcache }}
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs and caches the tools in mise.toml. The DuckDB bindings are
+      # cgo; the runner's gcc builds them, and mise.toml sets CGO_ENABLED=1.
+      - uses: jdx/mise-action@v5.6.2
+
+      - name: Find the Go caches
+        id: go-env
+        run: |
+          echo "modcache=$(mise exec -- go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(mise exec -- go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modcache }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: gomod-${{ runner.os }}-
+
       - uses: actions/cache@v6.1.0
         with:
           path: |
             ${{ steps.go-env.outputs.buildcache }}
             ~/.cache/golangci-lint
-          key: gobuild-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
+          key: golint-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
           restore-keys: |
-            gobuild-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
-            gobuild-${{ runner.os }}-
+            golint-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
 
-      - name: Test
-        id: test
-        run: mise run test
-
-      # The file gate (internal/filegate) has code for each OS, and this job
-      # runs on Linux only. A vet for the other systems checks that their
-      # code compiles. The package has no cgo, so no C compiler is needed.
-      # Like Lint, they run after failed tests too.
+      # The file gate (internal/filegate) has code for each OS, and these jobs
+      # run on Linux only. A vet for the other systems checks that their code
+      # compiles. The package has no cgo, so no C compiler is needed.
       - name: Vet the file gate for Windows
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: mise exec -- env GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/filegate/
 
       - name: Vet the file gate for macOS
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() }}
         run: mise exec -- env GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/filegate/
 
-      # Lint runs after failed tests too, so one run reports both; it is left
-      # out only when the tests did not run (a setup step failed).
       - name: Lint
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() }}
         run: mise exec -- golangci-lint run ./...
+
+  # One result for the whole run: green only when every job above passed.
+  result:
+    name: Test and lint
+    needs: [test, lint]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        run: |
+          echo "test: $TEST, lint: $LINT"
+          [ "$TEST" = success ] && [ "$LINT" = success ]
+        env:
+          TEST: ${{ needs.test.result }}
+          LINT: ${{ needs.lint.result }}
