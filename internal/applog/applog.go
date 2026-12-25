@@ -12,7 +12,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // LogPath returns the absolute path of the tmoney log file. It mirrors
@@ -29,21 +32,52 @@ func LogPath() (string, error) {
 // Append writes one line to the log file: "<timestamp> [<category>] <message>\n".
 // The parent directory is created on demand. The file is opened in
 // append-only mode so concurrent writers don't truncate each other.
+//
+// The entry is always one line of printable text (see oneLine). Only the user
+// can read the file, and a folder that Append makes: a message can name the
+// user's files and accounts.
 func Append(category, message string) error {
 	path, err := LogPath()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	line := fmt.Sprintf("%s [%s] %s\n", time.Now().UTC().Format(time.RFC3339), category, message)
+	// An older tmoney made the log with mode 0644. Best effort: a network
+	// share can refuse a chmod, and the entry is still worth the write.
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
+		_ = f.Chmod(0o600)
+	}
+	line := fmt.Sprintf("%s [%s] %s\n", time.Now().UTC().Format(time.RFC3339), oneLine(category), oneLine(message))
 	return writeLine(f, line)
+}
+
+// oneLine returns s with each character that is not printable, and each byte
+// that is not UTF-8, as its Go escape: a line break becomes \n, an escape
+// character \x1b. A message can hold text from a theme file or a database, and
+// a raw line break there could make a false entry, and a raw escape sequence
+// could control the terminal that shows the log.
+func oneLine(s string) string {
+	var b strings.Builder
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\x%02x`, s[0])
+		case strconv.IsPrint(r):
+			b.WriteRune(r)
+		default:
+			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+		}
+		s = s[size:]
+	}
+	return b.String()
 }
 
 // writeLine writes line to f and closes f. It returns the error of the write,

@@ -7,6 +7,13 @@ import (
 	"testing"
 )
 
+// enableSave is configtest.EnableSave, which this package cannot import.
+func enableSave(t *testing.T) {
+	t.Helper()
+	previous := SetSaveEnabled(true)
+	t.Cleanup(func() { SetSaveEnabled(previous) })
+}
+
 func TestLoad_NoFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -30,7 +37,7 @@ func TestLoad_NoFile(t *testing.T) {
 }
 
 func TestSaveAndLoad_Roundtrip(t *testing.T) {
-	EnableSaveForTest(t)
+	enableSave(t)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -75,7 +82,7 @@ func TestSaveAndLoad_Roundtrip(t *testing.T) {
 }
 
 func TestSave_CreatesDirectory(t *testing.T) {
-	EnableSaveForTest(t)
+	enableSave(t)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "subdir", "config.json")
@@ -296,7 +303,7 @@ func TestLoad_NoThemeKey(t *testing.T) {
 // Theme = "turbo-vision" and reloading produces the same value, so the
 // next launch can apply the persisted theme (TH-029).
 func TestSaveAndLoad_ThemeRoundtrip(t *testing.T) {
-	EnableSaveForTest(t)
+	enableSave(t)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")

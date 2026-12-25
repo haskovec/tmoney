@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/config"
+	"github.com/haskovec/tmoney/internal/config/configtest"
 	"github.com/haskovec/tmoney/internal/dbtest"
 )
 
@@ -18,7 +19,7 @@ func TestOpenForRead_RecordsThePathOfTheOpenFile(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Chdir(t.TempDir())
-	config.EnableSaveForTest(t)
+	configtest.EnableSave(t)
 	database, path := dbtest.NewFileIn(t, home, "fin.tdb")
 	if err := database.Close(); err != nil {
 		t.Fatal(err)

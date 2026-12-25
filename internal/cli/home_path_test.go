@@ -11,6 +11,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/config"
+	"github.com/haskovec/tmoney/internal/config/configtest"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/security"
@@ -103,7 +104,7 @@ func TestLaunchTUI_TildePaths(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, work := isolateHome(t)
-			config.EnableSaveForTest(t)
+			configtest.EnableSave(t)
 			opened := stubRunProgram(t)
 			want := filepath.Join(home, "data", "fin.tdb")
 			if tc.inConfig {
@@ -172,7 +173,7 @@ func TestLaunchTUI_ResumeTildePath(t *testing.T) {
 // folder.
 func TestLaunchTUI_RelativeFileReopensFromAnotherFolder(t *testing.T) {
 	_, work := isolateHome(t)
-	config.EnableSaveForTest(t)
+	configtest.EnableSave(t)
 	opened := stubRunProgram(t)
 	want := filepath.Join(work, "rel.tdb")
 
@@ -203,7 +204,7 @@ func TestCLI_TildeFileArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, work := isolateHome(t)
-	config.EnableSaveForTest(t)
+	configtest.EnableSave(t)
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 	if err := os.MkdirAll(filepath.Join(cache, "wal"), 0o755); err != nil {
@@ -364,7 +365,7 @@ func TestFileFlag_ExpandedBeforeASubcommandHook(t *testing.T) {
 // file on file without ".tdb" is opened as it is.
 func TestLaunchTUI_NameWithoutExtension(t *testing.T) {
 	home, work := isolateHome(t)
-	config.EnableSaveForTest(t)
+	configtest.EnableSave(t)
 	opened := stubRunProgram(t)
 	want := filepath.Join(home, "finances.tdb")
 

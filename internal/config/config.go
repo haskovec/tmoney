@@ -3,19 +3,30 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"testing"
+	"sync/atomic"
 )
 
 // maxRecentFiles is the maximum number of recent files to track.
 const maxRecentFiles = 5
 
-// saveDisabled gates Save() so that test runs don't pollute the real on-disk
-// config. Defaults to true under `go test` (testing.Testing()), false in the
-// production binary. Tests that exercise the persistence path must opt in via
-// EnableSaveForTest.
-var saveDisabled = testing.Testing()
+// saveEnabled gates Save. It is off until the program turns it on: main does
+// that, and a test binary does not, so a test run cannot write to the user's
+// real config (for example set LastFile to a temp path that is gone after the
+// test). A test that needs the file calls configtest.EnableSave. It is atomic
+// because parallel tests can read it while another test changes it.
+var saveEnabled atomic.Bool
+
+// SetSaveEnabled turns Save on or off for the process, and returns the
+// setting that it replaces.
+func SetSaveEnabled(on bool) (previous bool) {
+	return saveEnabled.Swap(on)
+}
 
 // Config holds TMoney application settings persisted across sessions.
 type Config struct {
@@ -107,12 +118,35 @@ func LoadFrom(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// Save writes the config to disk atomically (write to .tmp, then rename).
-// Skipped during `go test` to keep test runs from overwriting the user's
-// on-disk config (e.g. setting LastFile to a temp path that vanishes after
-// the test ends). See EnableSaveForTest for the opt-in escape hatch.
+// tempFile is the part of the open temporary file that writeFile uses.
+type tempFile interface {
+	io.Writer
+	Name() string
+	Sync() error
+	Close() error
+}
+
+// createTemp makes the file that writeFile renames to the config file. A var
+// so that tests can make a write, the sync or the close fail.
+var createTemp = func(dir, pattern string) (tempFile, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// Save writes the config to disk. The file at the config path is either the
+// old one or the complete new one, also after a crash or a failed write.
+//
+// Only the user can read the file, and a folder that Save makes: the config
+// names the user's finance files. A file from an older tmoney that others
+// could read becomes private at the next save. The permissions of a folder
+// that is there do not change.
+//
+// Save does nothing until SetSaveEnabled turns it on.
 func (c *Config) Save() error {
-	if saveDisabled {
+	if !saveEnabled.Load() {
 		return nil
 	}
 	if c.path == "" {
@@ -123,8 +157,7 @@ func (c *Config) Save() error {
 		c.path = p
 	}
 
-	dir := filepath.Dir(c.path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
 	}
 
@@ -132,13 +165,71 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	return writeFile(followLinks(c.path), append(data, '\n'))
+}
 
-	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
+// writeFile replaces the file at path with data, through a new file beside
+// it. The new file has a name of its own: with one fixed name, two tmoney
+// processes that saved at the same time wrote into one file, and the rename
+// could give the config a mix of the two.
+func writeFile(path string, data []byte) error {
+	// A rename would replace a device such as /dev/null, not write to it.
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("the config file %s is not a regular file", path)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return os.Rename(tmp, c.path)
+
+	f, err := createTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*") // mode 0600
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		// The data must be on disk before the rename gives it the name, or a
+		// power loss can leave that name on an empty file.
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
+// maxLinks is the number of links that followLinks follows, so that links
+// which point at each other end.
+const maxLinks = 40
+
+// followLinks returns the file at the end of the symbolic link at path, or
+// path when it is not a link. A user can keep config.json in a dotfiles
+// folder through a link: the rename in writeFile must replace that file, not
+// the link. The file at the end does not have to exist yet.
+func followLinks(path string) string {
+	for range maxLinks {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			return real
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path // not a link, or no file
+		}
+		if !filepath.IsAbs(target) {
+			// A relative target starts at the folder that the link is really in.
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return path
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return path
 }
 
 // AddRecentFile adds a file path to the recent files list.
@@ -176,17 +267,6 @@ func (c *Config) AddRecentFile(path string) {
 	}
 
 	c.RecentFiles = recent
-}
-
-// EnableSaveForTest opts a single test in to actually persisting to disk by
-// re-enabling Save() for the test's duration. Use this only in tests that
-// directly exercise the on-disk format; everything else benefits from the
-// default no-op Save() that protects the user's real config from test runs.
-func EnableSaveForTest(t *testing.T) {
-	t.Helper()
-	prev := saveDisabled
-	saveDisabled = false
-	t.Cleanup(func() { saveDisabled = prev })
 }
 
 // ResolveDefaultFile returns the best file path to open.
