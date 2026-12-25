@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/payee"
@@ -480,7 +481,14 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		return result, nil
 	}
 
-	transfers, err := s.resolveTransfers(parseResult.Records, accountID)
+	// The spaces around a payee name are no part of it. The preview, the
+	// duplicate check and Execute all read the name from these records.
+	records := slices.Clone(parseResult.Records)
+	for i := range records {
+		records[i].Payee = strings.TrimSpace(records[i].Payee)
+	}
+
+	transfers, err := s.resolveTransfers(records, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -494,7 +502,7 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 			return nil, fmt.Errorf("failed to load existing transactions: %w", err)
 		}
 	}
-	matchResults, onFile, err := s.matchRecords(parseResult.Records, transfers, existing, opts.DuplicateHandling)
+	matchResults, onFile, err := s.matchRecords(records, transfers, existing, opts.DuplicateHandling)
 	if err != nil {
 		return nil, err
 	}
