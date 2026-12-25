@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -171,7 +172,8 @@ func (r *ImportResult) SkipCount() int {
 }
 
 // NewPayees returns the payees that Execute will create, in the order of
-// their first row: the names of the rows that it creates (new and review
+// their first row, without the names that Payee.Validate refuses (Execute
+// refuses their rows): the names of the rows that it creates (new and review
 // rows), or whose transfer is on file, whose payee is not on file. Each name
 // comes once, as the first row that names it creates the payee and the next
 // rows find it by its name.
@@ -186,6 +188,9 @@ func (r *ImportResult) NewPayees() []string {
 			continue
 		}
 		seen[row.Record.Payee] = true
+		if payee.NewPayee(row.Record.Payee).Validate().HasErrors() {
+			continue
+		}
 		names = append(names, row.Record.Payee)
 	}
 	return names

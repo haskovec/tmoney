@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -270,9 +272,10 @@ func randomOFXFile(rng *rand.Rand) (utf8Form, windows1252Form []byte, want []Imp
 		}
 		rng.Shuffle(len(elements), func(a, c int) { elements[a], elements[c] = elements[c], elements[a] })
 
-		// The payee is the NAME, or the MEMO when there is no NAME.
+		// The payee is the NAME, or the MEMO when there is no NAME and the MEMO
+		// is not too long for a payee name.
 		rec.Payee, rec.Memo = name, memo
-		if name == "" {
+		if name == "" && utf8.RuneCountInString(memo) <= payee.MaxNameLength {
 			rec.Payee, rec.Memo = memo, ""
 		}
 		want = append(want, rec)

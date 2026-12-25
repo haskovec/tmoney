@@ -42,6 +42,9 @@ func (mt *MatchType) Scan(value any) error {
 	return nil
 }
 
+// MaxNameLength is the most characters that the name of a new payee can have.
+const MaxNameLength = 255
+
 // Payee represents an entity you pay money to or receive money from.
 type Payee struct {
 	types.BaseModel
@@ -67,15 +70,14 @@ func (p *Payee) HasDefaultCategory() bool {
 	return p.DefaultCategoryID.Valid
 }
 
-// Validate validates the payee and returns any validation errors. No write
-// path calls it now: MED-05 is to make the auto-create paths (GetOrCreate,
-// ResolveOrCreate) check a new payee with it.
+// Validate validates the payee and returns any validation errors. The service
+// checks each new payee with it (Service.create).
 func (p *Payee) Validate() types.ValidationErrors {
 	v := types.NewValidator()
 
 	// Required fields
 	v.RequiredString("name", p.Name)
-	v.MaxLength("name", p.Name, 255)
+	v.MaxLength("name", p.Name, MaxNameLength)
 
 	// Optional field length limits
 	if p.Notes.Valid {

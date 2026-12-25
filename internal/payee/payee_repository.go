@@ -3,6 +3,7 @@ package payee
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -108,17 +109,30 @@ func (r *Repository) GetByID(id types.ID) (*Payee, error) {
 	return payee, nil
 }
 
-// GetByName retrieves a payee by its name.
+// nameSpaces are the characters that GetByName ignores around a stored name.
+const nameSpaces = " \t\n\v\f\r\u00a0"
+
+// GetByName retrieves a payee by its name. Spaces around the name do not
+// matter, on either side: a new payee is stored without them, but an old file
+// can hold a name that has them. The exact name comes first, then the name
+// without the spaces. A blank name is no payee's name.
 func (r *Repository) GetByName(name string) (*Payee, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return nil, &dberrors.NotFoundError{Entity: "payee", ID: name}
+	}
+
 	query := `
 		SELECT id, name, default_category_id, notes,
 			created_at, updated_at
 		FROM payees
-		WHERE name = ?
+		WHERE name = ? OR trim(name, ?) = ?
+		ORDER BY name = ? DESC, name = ? DESC, name
+		LIMIT 1
 	`
 
 	payee := &Payee{}
-	err := r.q().QueryRow(query, name).Scan(
+	err := r.q().QueryRow(query, name, nameSpaces, trimmed, name, trimmed).Scan(
 		&payee.ID,
 		&payee.Name,
 		&payee.DefaultCategoryID,
