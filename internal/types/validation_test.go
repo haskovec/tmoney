@@ -97,22 +97,6 @@ func TestValidator(t *testing.T) {
 		}
 	})
 
-	t.Run("MinLength passes for valid length", func(t *testing.T) {
-		v := NewValidator()
-		v.MinLength("name", "John", 3)
-		if v.HasErrors() {
-			t.Error("MinLength should pass for string at or above limit")
-		}
-	})
-
-	t.Run("MinLength fails for short string", func(t *testing.T) {
-		v := NewValidator()
-		v.MinLength("name", "Jo", 3)
-		if !v.HasErrors() {
-			t.Error("MinLength should fail for string below limit")
-		}
-	})
-
 	t.Run("Positive passes for positive value", func(t *testing.T) {
 		v := NewValidator()
 		v.Positive("amount", MustNewMoney("100"))

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"uuid"
@@ -311,46 +312,50 @@ func (m Money) Value() (driver.Value, error) {
 	return m.value.String(), nil
 }
 
-// Scan implements the sql.Scanner interface for database retrieval.
+// Scan implements the sql.Scanner interface for database retrieval. A failed
+// scan leaves m as it was.
 func (m *Money) Scan(value any) error {
-	if value == nil {
-		*m = ZeroMoney
-		return nil
+	d, err := scanDecimal("Money", value)
+	if err != nil {
+		return err
 	}
-
-	switch v := value.(type) {
-	case string:
-		d, err := alpacadecimal.NewFromString(v)
-		if err != nil {
-			return fmt.Errorf("failed to parse Money from string: %w", err)
-		}
-		m.value = d
-	case []byte:
-		d, err := alpacadecimal.NewFromString(string(v))
-		if err != nil {
-			return fmt.Errorf("failed to parse Money from bytes: %w", err)
-		}
-		m.value = d
-	case float64:
-		m.value = alpacadecimal.NewFromFloat(v)
-	case int64:
-		m.value = alpacadecimal.NewFromInt(v)
-	case duckdb.Decimal:
-		d, err := alpacadecimal.NewFromString(v.String())
-		if err != nil {
-			return fmt.Errorf("failed to parse Money from duckdb.Decimal: %w", err)
-		}
-		m.value = d
-	case *duckdb.Decimal:
-		d, err := alpacadecimal.NewFromString(v.String())
-		if err != nil {
-			return fmt.Errorf("failed to parse Money from *duckdb.Decimal: %w", err)
-		}
-		m.value = d
-	default:
-		return fmt.Errorf("unsupported type for Money: %T", value)
-	}
+	m.value = d
 	return nil
+}
+
+// scanDecimal reads a database value as a decimal for the Scan of Money and
+// Quantity, so that both take the same types; name is the type to put in an
+// error. A NULL is zero. DuckDB gives an integer for a COUNT or an integer
+// literal, and a DOUBLE for a division, which can be NaN or infinite: no
+// decimal can hold those, and alpacadecimal panics on them.
+func scanDecimal(name string, value any) (alpacadecimal.Decimal, error) {
+	var text string
+	switch v := value.(type) {
+	case nil:
+		return alpacadecimal.NewFromInt(0), nil
+	case int64:
+		return alpacadecimal.NewFromInt(v), nil
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return alpacadecimal.Decimal{}, fmt.Errorf("failed to read %s from float64: %v is not a number that a decimal can hold", name, v)
+		}
+		return alpacadecimal.NewFromFloat(v), nil
+	case string:
+		text = v
+	case []byte:
+		text = string(v)
+	case duckdb.Decimal:
+		text = v.String()
+	case *duckdb.Decimal:
+		text = v.String()
+	default:
+		return alpacadecimal.Decimal{}, fmt.Errorf("unsupported type for %s: %T", name, value)
+	}
+	d, err := alpacadecimal.NewFromString(text)
+	if err != nil {
+		return alpacadecimal.Decimal{}, fmt.Errorf("failed to parse %s from %T: %w", name, value, err)
+	}
+	return d, nil
 }
 
 // Quantity represents a quantity value (like shares) with higher precision.
@@ -457,43 +462,14 @@ func (q Quantity) Value() (driver.Value, error) {
 	return q.value.String(), nil
 }
 
-// Scan implements the sql.Scanner interface for database retrieval.
+// Scan implements the sql.Scanner interface for database retrieval. A failed
+// scan leaves q as it was.
 func (q *Quantity) Scan(value any) error {
-	if value == nil {
-		*q = ZeroQuantity
-		return nil
+	d, err := scanDecimal("Quantity", value)
+	if err != nil {
+		return err
 	}
-
-	switch v := value.(type) {
-	case string:
-		d, err := alpacadecimal.NewFromString(v)
-		if err != nil {
-			return fmt.Errorf("failed to parse Quantity from string: %w", err)
-		}
-		q.value = d
-	case []byte:
-		d, err := alpacadecimal.NewFromString(string(v))
-		if err != nil {
-			return fmt.Errorf("failed to parse Quantity from bytes: %w", err)
-		}
-		q.value = d
-	case float64:
-		q.value = alpacadecimal.NewFromFloat(v)
-	case duckdb.Decimal:
-		d, err := alpacadecimal.NewFromString(v.String())
-		if err != nil {
-			return fmt.Errorf("failed to parse Quantity from duckdb.Decimal: %w", err)
-		}
-		q.value = d
-	case *duckdb.Decimal:
-		d, err := alpacadecimal.NewFromString(v.String())
-		if err != nil {
-			return fmt.Errorf("failed to parse Quantity from *duckdb.Decimal: %w", err)
-		}
-		q.value = d
-	default:
-		return fmt.Errorf("unsupported type for Quantity: %T", value)
-	}
+	q.value = d
 	return nil
 }
 
@@ -715,6 +691,25 @@ func (d *Date) Scan(value any) error {
 	return nil
 }
 
+// scanNullable is the Scan of each Nullable type: it reads value into dst and
+// sets valid. A NULL, and a value that dst cannot read, leave dst at zero and
+// valid false, so a failed scan never looks like a value.
+func scanNullable[T any, P interface {
+	*T
+	sql.Scanner
+}](dst *T, valid *bool, value any) error {
+	var scanned T
+	*dst, *valid = scanned, false
+	if value == nil {
+		return nil
+	}
+	if err := P(&scanned).Scan(value); err != nil {
+		return err
+	}
+	*dst, *valid = scanned, true
+	return nil
+}
+
 // NullableTimestamp is a Timestamp that can be null in the database.
 type NullableTimestamp struct {
 	Timestamp Timestamp
@@ -731,13 +726,7 @@ func (n NullableTimestamp) Value() (driver.Value, error) {
 
 // Scan implements the sql.Scanner interface.
 func (n *NullableTimestamp) Scan(value any) error {
-	if value == nil {
-		n.Timestamp = ZeroTimestamp
-		n.Valid = false
-		return nil
-	}
-	n.Valid = true
-	return n.Timestamp.Scan(value)
+	return scanNullable(&n.Timestamp, &n.Valid, value)
 }
 
 // NullableID is an ID that can be null in the database.
@@ -756,13 +745,7 @@ func (n NullableID) Value() (driver.Value, error) {
 
 // Scan implements the sql.Scanner interface.
 func (n *NullableID) Scan(value any) error {
-	if value == nil {
-		n.ID = NilID
-		n.Valid = false
-		return nil
-	}
-	n.Valid = true
-	return n.ID.Scan(value)
+	return scanNullable(&n.ID, &n.Valid, value)
 }
 
 // NullableMoney is a Money value that can be null in the database.
@@ -781,13 +764,7 @@ func (n NullableMoney) Value() (driver.Value, error) {
 
 // Scan implements the sql.Scanner interface.
 func (n *NullableMoney) Scan(value any) error {
-	if value == nil {
-		n.Money = ZeroMoney
-		n.Valid = false
-		return nil
-	}
-	n.Valid = true
-	return n.Money.Scan(value)
+	return scanNullable(&n.Money, &n.Valid, value)
 }
 
 // NullableString wraps sql.NullString for consistency.
@@ -812,13 +789,7 @@ func (n NullableDate) Value() (driver.Value, error) {
 
 // Scan implements the sql.Scanner interface.
 func (n *NullableDate) Scan(value any) error {
-	if value == nil {
-		n.Date = ZeroDate
-		n.Valid = false
-		return nil
-	}
-	n.Valid = true
-	return n.Date.Scan(value)
+	return scanNullable(&n.Date, &n.Valid, value)
 }
 
 // NullableQuantity is a Quantity that can be null in the database.
@@ -837,11 +808,5 @@ func (n NullableQuantity) Value() (driver.Value, error) {
 
 // Scan implements the sql.Scanner interface.
 func (n *NullableQuantity) Scan(value any) error {
-	if value == nil {
-		n.Quantity = ZeroQuantity
-		n.Valid = false
-		return nil
-	}
-	n.Valid = true
-	return n.Quantity.Scan(value)
+	return scanNullable(&n.Quantity, &n.Valid, value)
 }
