@@ -45,17 +45,19 @@ tui-1) run_shard internal/tui -run "$tui_first" "${tui_1[@]}" ;;
 tui-2) run_shard internal/tui -skip "$tui_first" "${tui_2[@]}" ;;
 investment-1) run_shard internal/investment -run "$investment_first" "${investment_1[@]}" ;;
 investment-2) run_shard internal/investment -skip "$investment_first" ${investment_2[@]+"${investment_2[@]}"} ;;
+cli) run_tests ./internal/cli/... ;;
 rest)
   module=$(go list -m)
   named=$(printf "$module/%s\n" internal/tui internal/investment \
     "${tui_1[@]}" "${tui_2[@]}" "${investment_1[@]}" ${investment_2[@]+"${investment_2[@]}"})
+  named+=$'\n'$(go list ./internal/cli/...)
   all=$(go list ./...)
   # -x compares whole lines, so internal/tui does not take out internal/tui/dialog.
   mapfile -t rest < <(grep -vxF "$named" <<<"$all")
   run_tests "${rest[@]}"
   ;;
 *)
-  echo "usage: $0 tui-1|tui-2|investment-1|investment-2|rest" >&2
+  echo "usage: $0 tui-1|tui-2|investment-1|investment-2|cli|rest" >&2
   exit 2
   ;;
 esac

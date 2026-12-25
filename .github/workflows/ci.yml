@@ -28,7 +28,7 @@ jobs:
       # One run reports the failures of every shard.
       fail-fast: false
       matrix:
-        shard: [tui-1, tui-2, investment-1, investment-2, rest]
+        shard: [tui-1, tui-2, investment-1, investment-2, cli, rest]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -75,7 +75,7 @@ jobs:
       - name: Test
         run: mise exec -- bash .github/scripts/test-shard.sh ${{ matrix.shard }}
 
-      # Without this, the saved copy grows with each commit, and five shards
+      # Without this, the saved copy grows with each commit, and the shards
       # soon fill the cache limit.
       - name: Drop the unused part of the cache
         run: |
