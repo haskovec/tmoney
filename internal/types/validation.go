@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // ValidationError represents a validation failure.
@@ -82,18 +83,11 @@ func (v *Validator) RequiredString(field, value string) *Validator {
 	return v
 }
 
-// MaxLength validates that a string doesn't exceed the maximum length.
+// MaxLength validates that a string doesn't exceed the maximum length, in
+// characters and not in bytes: "é" is one.
 func (v *Validator) MaxLength(field, value string, max int) *Validator {
-	if len(value) > max {
+	if utf8.RuneCountInString(value) > max {
 		v.errors.Add(field, fmt.Sprintf("must be at most %d characters", max))
-	}
-	return v
-}
-
-// MinLength validates that a string meets the minimum length.
-func (v *Validator) MinLength(field, value string, min int) *Validator {
-	if len(value) < min {
-		v.errors.Add(field, fmt.Sprintf("must be at least %d characters", min))
 	}
 	return v
 }
@@ -299,4 +293,13 @@ type ServiceValidationError struct {
 
 func (e *ServiceValidationError) Error() string {
 	return fmt.Sprintf("validation failed: %s", e.Errors.Error())
+}
+
+// Unwrap returns the validation errors, so that errors.As finds them, or nil
+// when there are none.
+func (e *ServiceValidationError) Unwrap() error {
+	if !e.Errors.HasErrors() {
+		return nil
+	}
+	return e.Errors
 }
