@@ -149,6 +149,8 @@ enabled purely by relaxing app-level validation (see *Validation*).
 
 ### `category_spending` view
 
+> Migration 048 dropped this view, because no code read it.
+
 The DB view `category_spending` (`019_account_type_hsa.sql:278-288`) joins
 `transactions.category_id` with no transfer guard, so categorized transfer
 rows would silently enter its totals for anyone querying the `.tdb`

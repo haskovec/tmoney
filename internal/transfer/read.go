@@ -17,8 +17,7 @@ import (
 // This is deliberately a Go query string and NOT a database VIEW: a view would
 // have to be dropped and recreated by every future migration that rebuilds
 // either table — the recipe migration 019 already follows for
-// portfolio_holdings / account_balances / category_spending — and it buys
-// nothing a string does not.
+// portfolio_holdings / account_balances — and it buys nothing a string does not.
 //
 // Two deliberate choices in the projection:
 //
