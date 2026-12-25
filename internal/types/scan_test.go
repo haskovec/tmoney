@@ -100,9 +100,11 @@ func scanTargets() []scanTarget {
 // TestScan_FailureLeavesNoValue scans values that no type can read into a
 // variable that holds a value already. A Nullable type must then be NULL, and
 // any other type must keep its old value. NaN and the infinities are here too:
-// a decimal cannot hold them, and the scan must fail and not panic.
+// a decimal cannot hold them, and the scan must fail and not panic. So are the
+// duckdb.Decimals with no number in them, whose String method panics.
 func TestScan_FailureLeavesNoValue(t *testing.T) {
-	bad := []any{"not a value", []byte("not a value"), "", true, struct{}{}, math.NaN(), math.Inf(1), math.Inf(-1)}
+	bad := []any{"not a value", []byte("not a value"), "", true, struct{}{}, math.NaN(), math.Inf(1), math.Inf(-1),
+		(*duckdb.Decimal)(nil), duckdb.Decimal{}, &duckdb.Decimal{}}
 	for _, tt := range scanTargets() {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, value := range bad {
@@ -112,7 +114,7 @@ func TestScan_FailureLeavesNoValue(t *testing.T) {
 					want = reflect.New(reflect.TypeOf(got).Elem()).Interface().(sql.Scanner)
 				}
 				if err := got.Scan(value); err == nil {
-					t.Errorf("Scan(%T %v) gave no error", value, value)
+					t.Errorf("Scan(%T %+v) gave no error", value, value)
 				}
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("after a failed Scan(%T %v): %+v, want %+v", value, value, got, want)

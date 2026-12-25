@@ -327,7 +327,9 @@ func (m *Money) Scan(value any) error {
 // Quantity, so that both take the same types; name is the type to put in an
 // error. A NULL is zero. DuckDB gives an integer for a COUNT or an integer
 // literal, and a DOUBLE for a division, which can be NaN or infinite: no
-// decimal can hold those, and alpacadecimal panics on them.
+// decimal can hold those, and alpacadecimal panics on them. A duckdb.Decimal
+// with no number in it is an error too, and not zero: the driver gives a NULL
+// as a plain nil, and zero would be a valid amount in a Nullable type.
 func scanDecimal(name string, value any) (alpacadecimal.Decimal, error) {
 	var text string
 	switch v := value.(type) {
@@ -345,8 +347,14 @@ func scanDecimal(name string, value any) (alpacadecimal.Decimal, error) {
 	case []byte:
 		text = string(v)
 	case duckdb.Decimal:
+		if v.Value == nil {
+			return alpacadecimal.Decimal{}, fmt.Errorf("failed to read %s: the %T has no value", name, value)
+		}
 		text = v.String()
 	case *duckdb.Decimal:
+		if v == nil || v.Value == nil {
+			return alpacadecimal.Decimal{}, fmt.Errorf("failed to read %s: the %T has no value", name, value)
+		}
 		text = v.String()
 	default:
 		return alpacadecimal.Decimal{}, fmt.Errorf("unsupported type for %s: %T", name, value)
