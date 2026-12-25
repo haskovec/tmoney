@@ -42,7 +42,7 @@ func newScheduledListCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Filter by account name")
 	cmd.Flags().BoolVar(&opts.due, "due", false, "Only show scheduled transactions due today or earlier")
-	cmd.Flags().BoolVar(&opts.showIDs, "show-ids", false, "Show each scheduled transaction's full UUID (for use with `scheduled edit`/`scheduled delete`)")
+	cmd.Flags().BoolVar(&opts.showIDs, "show-ids", false, "Show each scheduled transaction's full UUID (for use with scheduled post, skip, edit and delete)")
 	return cmd
 }
 

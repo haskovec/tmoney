@@ -29,7 +29,8 @@ func newScheduledPostCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "post <id>",
 		Short: "Post a scheduled transaction",
-		Long: "Post a scheduled transaction by creating a real transaction " +
+		Long: "Post a scheduled transaction, identified by its UUID (find it " +
+			"with `tmoney scheduled list --show-ids`), by creating a real transaction " +
 			"from it and advancing the schedule to its next occurrence. " +
 			"`--amount` overrides a variable schedule's posted amount; " +
 			"`--date` overrides the posted date. It posts the occurrence that is " +

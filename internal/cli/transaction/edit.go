@@ -69,7 +69,7 @@ func newTransactionEditCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.payee, "payee", "", "New payee name, auto-created if it doesn't exist (pass an empty string to clear)")
 	cmd.Flags().StringVar(&opts.category, "category", "", "New category name, Parent or Parent:Subcategory (pass an empty string to clear)")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "New memo (pass an empty string to clear)")
-	cmd.Flags().StringVar(&opts.status, "status", "", "New status: cleared or uncleared (reconciling is done with `tmoney reconcile`)")
+	cmd.Flags().StringVar(&opts.status, "status", "", "New status: cleared or uncleared (reconciling is done with tmoney reconcile)")
 	_ = cmd.MarkFlagRequired("txn-id")
 	return cmd
 }
