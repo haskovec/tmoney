@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -76,6 +77,7 @@ func TestAutoCreate_FindsAPayeeThatValidateRefuses(t *testing.T) {
 			{" Shop ", " Shop "},
 			{" Shop ", "Shop"},
 			{"\tShop", " Shop"},
+			{"\u2003Shop\u3000", "Shop"},
 			{long, long},
 			{long, " " + long},
 		} {
@@ -115,6 +117,71 @@ func TestGetByName_PrefersTheExactName(t *testing.T) {
 		if p.Name != want {
 			t.Errorf("GetByName(%q) = %q, want %q", typed, p.Name, want)
 		}
+	}
+}
+
+// TestNameSpaces_AreTheSpacesOfTrimSpace: GetByName ignores the same
+// characters around a stored name as strings.TrimSpace does around a typed one.
+func TestNameSpaces_AreTheSpacesOfTrimSpace(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if unicode.IsSpace(r) != strings.ContainsRune(nameSpaces, r) {
+			t.Errorf("%U: a space for TrimSpace = %v, in nameSpaces = %v", r, unicode.IsSpace(r), !unicode.IsSpace(r))
+		}
+	}
+}
+
+// TestAutoCreate_BlankNameFindsNoBlankPayee: a file from before the check can
+// hold a payee with a blank name. A blank name is still refused.
+func TestAutoCreate_BlankNameFindsNoBlankPayee(t *testing.T) {
+	for method, call := range autoCreateMethods {
+		t.Run(method, func(t *testing.T) {
+			repo := NewRepository(createTestDB(t))
+			if err := repo.Create(NewPayee("  ")); err != nil {
+				t.Fatal(err)
+			}
+			if p, _, err := call(NewService(repo), "  "); err == nil {
+				t.Fatalf("a blank name gave the payee %q, want an error", p.Name)
+			}
+		})
+	}
+}
+
+// TestResolve_SpacesAroundANameThatAnAliasMatches: the spaces around a name do
+// not hide it from an alias, of any match type, so it makes no new payee.
+func TestResolve_SpacesAroundANameThatAnAliasMatches(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		match   MatchType
+	}{
+		{"AMZN", MatchTypeExact},
+		{"AMZ", MatchTypeStartsWith},
+		{"MZ", MatchTypeContains},
+		{"^AMZN$", MatchTypeRegex},
+	} {
+		t.Run(string(tc.match), func(t *testing.T) {
+			repo := NewRepository(createTestDB(t))
+			svc := NewService(repo)
+			want := NewPayee("Amazon")
+			if err := repo.Create(want); err != nil {
+				t.Fatal(err)
+			}
+			insertAlias(t, repo, testAlias(want.ID, tc.pattern, tc.match))
+			for _, name := range []string{"AMZN", " AMZN ", "\tAMZN"} {
+				if p, err := svc.ResolvePayee(name); err != nil || p == nil || p.ID != want.ID {
+					t.Errorf("ResolvePayee(%q) = %v, %v; want Amazon", name, p, err)
+				}
+				p, created, err := svc.ResolveOrCreate(name)
+				if err != nil {
+					t.Fatalf("ResolveOrCreate(%q): %v", name, err)
+				}
+				if created || p.ID != want.ID {
+					t.Errorf("ResolveOrCreate(%q): created = %v, payee %q; want Amazon", name, created, p.Name)
+				}
+			}
+			if payees, err := svc.List(); err != nil || len(payees) != 1 {
+				t.Errorf("%d payees on file (%v), want 1", len(payees), err)
+			}
+		})
 	}
 }
 

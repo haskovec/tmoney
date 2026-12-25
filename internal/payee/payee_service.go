@@ -83,11 +83,12 @@ func (s *Service) create(name string) (*Payee, bool, error) {
 
 // ResolvePayee attempts to find a payee by:
 // 1. Exact name match
-// 2. Alias pattern match
+// 2. Alias pattern match, without the spaces around the name
 // If no match is found, or the name is blank, returns nil (caller can then use
 // GetOrCreate if desired).
 func (s *Service) ResolvePayee(name string) (*Payee, error) {
-	if strings.TrimSpace(name) == "" {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
 		return nil, nil
 	}
 
@@ -103,7 +104,7 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 	}
 
 	// Try alias pattern match
-	p, err = s.repo.FindPayeeByPattern(name)
+	p, err = s.repo.FindPayeeByPattern(trimmed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find payee by pattern: %w", err)
 	}

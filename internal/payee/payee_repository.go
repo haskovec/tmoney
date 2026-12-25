@@ -109,8 +109,11 @@ func (r *Repository) GetByID(id types.ID) (*Payee, error) {
 	return payee, nil
 }
 
-// nameSpaces are the characters that GetByName ignores around a stored name.
-const nameSpaces = " \t\n\v\f\r\u00a0"
+// nameSpaces are the characters that GetByName ignores around a stored name:
+// the spaces of strings.TrimSpace.
+const nameSpaces = " \t\n\v\f\r\u0085\u00a0\u1680" +
+	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+	"\u2028\u2029\u202f\u205f\u3000"
 
 // GetByName retrieves a payee by its name. Spaces around the name do not
 // matter, on either side: a new payee is stored without them, but an old file
@@ -126,13 +129,13 @@ func (r *Repository) GetByName(name string) (*Payee, error) {
 		SELECT id, name, default_category_id, notes,
 			created_at, updated_at
 		FROM payees
-		WHERE name = ? OR trim(name, ?) = ?
+		WHERE trim(name, ?) = ?
 		ORDER BY name = ? DESC, name = ? DESC, name
 		LIMIT 1
 	`
 
 	payee := &Payee{}
-	err := r.q().QueryRow(query, name, nameSpaces, trimmed, name, trimmed).Scan(
+	err := r.q().QueryRow(query, nameSpaces, trimmed, name, trimmed).Scan(
 		&payee.ID,
 		&payee.Name,
 		&payee.DefaultCategoryID,
