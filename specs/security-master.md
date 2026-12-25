@@ -1059,21 +1059,24 @@ SELECT
             (SELECT COALESCE(SUM(l.shares), 0) FROM investment_lots l
              WHERE l.account_id = a.id AND l.security_id = s.id AND NOT l.closed)
         ELSE
-            (SELECT COALESCE(p.shares, 0) FROM investment_positions p
-             WHERE p.account_id = a.id AND p.security_id = s.id)
+            COALESCE((SELECT p.shares FROM investment_positions p
+             WHERE p.account_id = a.id AND p.security_id = s.id), 0)
     END AS total_shares,
     CASE
         WHEN a.track_lots THEN
             (SELECT COALESCE(SUM(l.shares * l.cost_per_share), 0) FROM investment_lots l
              WHERE l.account_id = a.id AND l.security_id = s.id AND NOT l.closed)
         ELSE
-            (SELECT COALESCE(p.shares * p.average_cost_per_share, 0) FROM investment_positions p
-             WHERE p.account_id = a.id AND p.security_id = s.id)
+            COALESCE((SELECT p.shares * p.average_cost_per_share FROM investment_positions p
+             WHERE p.account_id = a.id AND p.security_id = s.id), 0)
     END AS total_cost_basis
 FROM accounts a
 CROSS JOIN securities s
-WHERE a.type = 'investment' AND a.active = TRUE;
+WHERE a.type IN ('investment', 'hsa_investment') AND a.active = TRUE;
 ```
+
+The view has one row for each security of each active investment account. If the
+account does not hold the security, both totals are 0 (migration 047).
 
 ## Net Worth Integration
 
