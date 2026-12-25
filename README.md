@@ -2054,6 +2054,8 @@ A path that starts with `~` (alone, or before a `/`) is in your home folder, in 
 
 TMoney stores its configuration at `~/.config/tmoney/config.json`, following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/). If `$XDG_CONFIG_HOME` is set, it uses `$XDG_CONFIG_HOME/tmoney/` instead.
 
+Only your user account can read `config.json` and the log file `log.txt` beside it. If `config.json` is a symbolic link (for example, into a dotfiles folder), tmoney writes the file at the end of the link and keeps the link.
+
 The config file tracks:
 - **Last opened file** — automatically reopened when you launch `tmoney` without specifying a file
 - **Recent files** — the 5 most recently opened database files (available via File > Open Recent in the TUI). The config keeps the absolute path of each file, so a file opened with a relative path (`tmoney -f personal.tdb ...`) opens again from any folder
