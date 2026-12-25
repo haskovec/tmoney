@@ -1,8 +1,10 @@
 package db
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -28,11 +30,12 @@ var errSentinelOrdinary = errors.New("ordinary failure")
 // rows". That is what blocked a scheduled-transaction post, and before it a
 // reconcile-finish (see migration 030).
 //
-// The state IS reproducible, which reindex_test.go long assumed it was not:
-// write an index-backed row, then shut down without the checkpoint that folds
-// the WAL into the file. The next open replays the WAL, restoring the row to the
-// table but not its key to the index. A tmoney process that dies without a clean
-// Close — a crash, an OOM kill, a closed terminal — leaves exactly that behind.
+// The fixture makes that state in the file itself: it changes the stored key of
+// one row in the index block (breakStoredKey). Older DuckDB versions reached the
+// state on their own, when they replayed the WAL after a process died without a
+// clean Close. DuckDB 2.0.1 replays the WAL with a correct index, but a file
+// that an older version damaged stays damaged, and the UPDATE fails in the same
+// way with the same error.
 
 const (
 	desyncTable = "desync_probe" // carries the secondary index that goes stale
@@ -45,12 +48,9 @@ const (
 // desyncedIndexFixture returns a database whose index on desyncTable(nd) is
 // missing the key for the single row in that table.
 //
-// It skips rather than fails when the recipe stops working. The setup leans on
-// PRAGMA disable_checkpoint_on_shutdown and on WAL-replay behaviour, neither of
-// which DuckDB promises to keep; a version bump that changes either would
-// otherwise break the build over something these tests do not own. A skip here
-// means the repair below is no longer covered — treat it as work to redo, not as
-// a pass.
+// It never skips. If a DuckDB version changes the storage format so that the
+// fault cannot be made, the tests fail: a skip hid for months that nothing
+// covered the repair and the heal. Then find a new way to make the fault.
 func desyncedIndexFixture(t *testing.T) *DB {
 	t.Helper()
 
@@ -59,40 +59,89 @@ func desyncedIndexFixture(t *testing.T) *DB {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
+	t.Cleanup(func() { _ = database.Close() })
 
 	setup := []string{
 		`CREATE TABLE ` + desyncTable + ` (id UUID PRIMARY KEY, nd DATE NOT NULL, memo TEXT)`,
 		`CREATE INDEX idx_` + desyncTable + `_nd ON ` + desyncTable + `(nd)`,
 		`CREATE TABLE ` + healTable + ` (id INTEGER, v TEXT)`,
+		`INSERT INTO ` + desyncTable + ` VALUES (CAST('` + desyncID + `' AS UUID), DATE '` + desyncOldND + `', 'x')`,
+		`CHECKPOINT`, // puts the row and its index key in the file, not in the WAL
 	}
 	for _, stmt := range setup {
 		if _, err := database.Conn().Exec(stmt); err != nil {
 			t.Fatalf("fixture setup %q: %v", stmt, err)
 		}
 	}
-
-	// Leave the row in the WAL rather than in the file.
-	if _, err := database.Conn().Exec(`PRAGMA disable_checkpoint_on_shutdown`); err != nil {
-		_ = database.Close()
-		t.Skipf("DuckDB no longer supports PRAGMA disable_checkpoint_on_shutdown (%v); "+
-			"the desynced-index repair is NOT covered until this fixture is rebuilt", err)
-	}
-	if _, err := database.Conn().Exec(
-		`INSERT INTO `+desyncTable+` VALUES (CAST(? AS UUID), DATE '`+desyncOldND+`', 'x')`, desyncID,
-	); err != nil {
-		t.Fatalf("fixture insert: %v", err)
-	}
 	if err := database.Close(); err != nil {
 		t.Fatalf("fixture close: %v", err)
 	}
 
-	// Reopening replays the WAL, which is what desyncs the index.
-	database, err = Open(dbPath)
+	breakStoredKey(t, dbPath, desyncOldND)
+
+	reopened, err := Open(dbPath)
 	if err != nil {
 		t.Fatalf("fixture reopen: %v", err)
 	}
-	t.Cleanup(func() { _ = database.Close() })
+	database = reopened // the cleanup closes this one
 	return database
+}
+
+// breakStoredKey changes the index key of date in the closed DuckDB file at
+// path, so that the index has no entry for the row with that date. The table
+// data does not change.
+//
+// An index stores a DATE key as its days since 1970, big-endian with the sign
+// bit flipped, so that keys sort as bytes. The table stores the same date
+// little-endian, so the key bytes occur only in the index. DuckDB refuses a
+// block whose checksum is wrong, so the block gets a new one.
+func breakStoredKey(t *testing.T, path, date string) {
+	t.Helper()
+	const (
+		headerSize = 3 * 4096   // the main header and two database headers
+		blockSize  = 256 * 1024 // DuckDB's default; the first 8 bytes are the checksum
+	)
+
+	day, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		t.Fatalf("breakStoredKey: %v", err)
+	}
+	key := binary.BigEndian.AppendUint32(nil, uint32(day.Unix()/86400)^1<<31)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("breakStoredKey: %v", err)
+	}
+	if n := bytes.Count(data, key); n != 1 {
+		t.Fatalf("the index key %x of %s is in the file %d times, want 1: "+
+			"the DuckDB storage format changed, so make the broken index in a new way", key, date, n)
+	}
+	at := bytes.Index(data, key)
+	start := headerSize + (at-headerSize)/blockSize*blockSize
+	if at < start+8 || at+len(key) > start+blockSize || start+blockSize > len(data) {
+		t.Fatalf("the index key at offset %d is not fully in the data part of one block (file size %d): "+
+			"the DuckDB storage format changed, so make the broken index in a new way", at, len(data))
+	}
+	block := data[start : start+blockSize]
+	if got, want := blockChecksum(block[8:]), binary.LittleEndian.Uint64(block); got != want {
+		t.Fatalf("block checksum = %x, the file has %x: "+
+			"the DuckDB storage format changed, so make the broken index in a new way", got, want)
+	}
+
+	data[at+len(key)-1] ^= 0x55 // another day: the row's own key is gone
+	binary.LittleEndian.PutUint64(block, blockChecksum(block[8:]))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("breakStoredKey: %v", err)
+	}
+}
+
+// blockChecksum is DuckDB's checksum of a storage block.
+func blockChecksum(b []byte) uint64 {
+	sum := uint64(5381)
+	for ; len(b) >= 8; b = b[8:] {
+		sum ^= binary.LittleEndian.Uint64(b) * 0xbf58476d1ce4e5b9
+	}
+	return sum
 }
 
 // advanceND runs the shape of UPDATE that scheduled.Repository.Update issues:
@@ -107,13 +156,12 @@ func advanceND(db *DB) error {
 	})
 }
 
-// requireDesync skips when the fixture produced a healthy index, so the tests
-// below never pass by accident on a DuckDB that stopped reproducing the fault.
+// requireDesync fails unless err is the abort that a broken index gives, so the
+// tests below never pass on a healthy index.
 func requireDesync(t *testing.T, err error) {
 	t.Helper()
 	if err == nil {
-		t.Skip("this DuckDB build no longer desyncs the index on WAL replay; " +
-			"the desynced-index repair is NOT covered until this fixture is rebuilt")
+		t.Fatal("the UPDATE committed: the fixture's index is healthy, or DuckDB no longer checks it")
 	}
 	if !strings.Contains(err.Error(), "Failed to delete all rows from index") {
 		t.Fatalf("fixture produced the wrong failure: %v", err)
@@ -138,8 +186,7 @@ func TestDesyncedIndexAbortsAtCommitNotExec(t *testing.T) {
 	)
 	if execErr != nil {
 		_ = tx.Rollback()
-		t.Skipf("this DuckDB build rejects the UPDATE at Exec (%v); the commit-time "+
-			"characterisation no longer holds and needs revisiting", execErr)
+		t.Fatalf("the UPDATE failed at Exec, want it to fail only at commit: %v", execErr)
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		t.Errorf("RowsAffected() = %d, want 1 — the statement itself should look fine", n)
@@ -168,6 +215,17 @@ func TestReindexRepairsDesyncedIndex(t *testing.T) {
 	if n == 0 {
 		t.Fatal("Reindex() rebuilt 0 indexes, want at least the fixture's")
 	}
+
+	// The repair is in the file, not only in the open instance.
+	path := database.Path()
+	if err := database.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	database, err = Open(path)
+	if err != nil {
+		t.Fatalf("Open() after Reindex() error = %v", err)
+	}
+	defer database.Close()
 
 	if err := advanceND(database); err != nil {
 		t.Fatalf("advance UPDATE still fails after Reindex(): %v", err)
@@ -226,7 +284,7 @@ func TestHealAfterFatalIsRaceFreeWithConcurrentReaders(t *testing.T) {
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	// Deferred, not inline after the assertion: requireDesync can Skip or Fatal,
+	// Deferred, not inline after the assertion: requireDesync can call Fatal,
 	// and an abandoned reader goroutine would keep hammering a closed pool into
 	// the next test — where the race detector would blame the wrong code.
 	var stopOnce sync.Once
@@ -388,7 +446,10 @@ func TestWithFileClosedWaitsForBlockedHeal(t *testing.T) {
 			waitForHeal(t, database)
 			requireHealthy(t, database)
 
-			// A later fatal still heals.
+			// A later fatal still heals. No cursor blocks this heal, but on a
+			// busy machine it can take longer than the short limit. The
+			// cleanup of shortHealTimeout sets the old limit again.
+			healReconnectTimeout = 30 * time.Second
 			err := advanceND(database)
 			requireDesync(t, err)
 			if errors.Is(err, errHealBlocked) {

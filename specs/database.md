@@ -417,11 +417,14 @@ FATAL Error: Invalid Input Error: Failed to delete all rows from index.
 Only deleted 0 out of 1 rows.
 ```
 
-The state is reproducible, and `internal/db/desync_test.go` pins it: write an
-index-backed row, shut down without the checkpoint that folds the WAL into the
-file, then reopen. The WAL replay restores the row to the table but not its key
-to the index. A tmoney process that dies without a clean `Close()` — a crash, an
-OOM kill, a closed terminal — leaves the same state behind.
+Older DuckDB versions made this state on their own: a tmoney process that died
+without a clean `Close()` (a crash, an OOM kill, a closed terminal) left its rows
+in the WAL, and the replay at the next open restored the row to the table but not
+its key to the index. DuckDB 2.0.1 replays the WAL with a correct index, but a
+file that an older version damaged stays damaged. `internal/db/desync_test.go`
+makes the same state in the file itself: it changes the key of one row in the
+stored index block, and the `UPDATE` then fails with the error above. Those tests
+fail, and do not skip, when the fault cannot be made.
 
 The abort lands on **commit**, not on the statement: DuckDB defers the index
 erase of an already-stored row to commit time, so the `UPDATE` reports success
