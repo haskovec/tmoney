@@ -917,7 +917,7 @@ tmoney scheduled list --account Checking
 # List only due scheduled transactions
 tmoney scheduled list --due
 
-# Show full UUIDs (needed for `scheduled edit`/`scheduled delete`)
+# Show full UUIDs (needed for `scheduled post`/`skip`/`edit`/`delete`)
 tmoney scheduled list --show-ids
 
 # Edit a scheduled transaction by UUID. Only supplied flags take effect;
@@ -1831,8 +1831,8 @@ tmoney -f personal.tdb investment portfolio --account Brokerage --include-closed
 `investment portfolio` requires `--account`. The default valuation
 date is today; pass `--as-of YYYY-MM-DD` to value holdings at a
 different point in time. `--show-lots` expands each holding into its
-underlying lots (purchase date, cost/share, cost basis, current value)
-and is silently ignored on accounts without lot tracking enabled.
+underlying open lots (lot ID, purchase date, cost/share, cost basis,
+current value). The lot ID is the full ID, ready to give to `--lot`. The flag is silently ignored on accounts without lot tracking enabled.
 
 #### Total return
 

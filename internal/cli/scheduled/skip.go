@@ -23,7 +23,8 @@ func newScheduledSkipCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skip <id>",
 		Short: "Skip a scheduled transaction's next occurrence",
-		Long: "Advance a scheduled transaction to its next occurrence " +
+		Long: "Advance a scheduled transaction, identified by its UUID (find it " +
+			"with `tmoney scheduled list --show-ids`), to its next occurrence " +
 			"without creating a real transaction for the current one. An " +
 			"auto-post schedule does not post that occurrence first.",
 		Example:      "  tmoney scheduled skip <id> --file personal.tdb",

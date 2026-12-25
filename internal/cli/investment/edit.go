@@ -81,7 +81,7 @@ func newInvestmentEditCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.pricePerShare, "price-per-share", "", "New price per share")
 	cmd.Flags().StringVar(&opts.commission, "commission", "", "New commission amount")
 	cmd.Flags().StringVar(&opts.memo, "memo", "", "New memo (pass an empty string to clear)")
-	cmd.Flags().StringVar(&opts.status, "status", "", "New status: cleared or pending (reconciling is done with `tmoney reconcile`)")
+	cmd.Flags().StringVar(&opts.status, "status", "", "New status: cleared or pending (reconciling is done with tmoney reconcile)")
 	addLotFlag(cmd, &opts.lots, "Lot of a sell or fee-liquidation to take the shares from, as <lot-id> or <lot-id>:<shares>; "+
 		"give it more than one time to take from more than one lot. "+
 		"With no --lot, the edit keeps the row's own lots as far as they go")

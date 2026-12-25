@@ -146,13 +146,10 @@ func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *inves
 				fmt.Fprintln(tw, "  ---\t-------------\t------\t----------\t----------\t-------------\t---------")
 
 				for _, ld := range lots {
-					lotIDStr := ld.LotID.String()
-					if len(lotIDStr) > 8 {
-						lotIDStr = lotIDStr[:8]
-					}
-
+					// The full ID: --lot takes no part of one, and lots made
+					// together have the same first characters (UUIDv7).
 					fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-						lotIDStr,
+						ld.LotID.String(),
 						ld.PurchaseDate.String(),
 						ld.Shares.String(),
 						cmdutil.FormatPerShare(ld.CostPerShare, acct.Currency),

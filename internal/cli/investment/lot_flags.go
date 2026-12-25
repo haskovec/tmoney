@@ -11,7 +11,8 @@ import (
 
 // lotFlagUsage is the help text of the --lot flag of each command that takes
 // shares out of lots: sell, transfer, fee-liquidation and edit.
-const lotFlagUsage = "Lot to take the shares from, as <lot-id> or <lot-id>:<shares>; " +
+const lotFlagUsage = "Lot to take the shares from, as <lot-id> or <lot-id>:<shares> " +
+	"(find IDs with investment portfolio --show-lots); " +
 	"give it more than one time to take from more than one lot. " +
 	"With no --lot, an account that tracks lots takes the shares first in, first out"
 

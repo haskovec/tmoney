@@ -12,7 +12,7 @@ import (
 
 // printScheduledTransactionsTable prints scheduled transactions in a formatted
 // table. When showIDs is true the ID column carries each row's full UUID (for
-// use with `scheduled edit`/`scheduled delete`); otherwise it is truncated to
+// use with `scheduled post`/`skip`/`edit`/`delete`); otherwise it is truncated to
 // the first 8 characters.
 func printScheduledTransactionsTable(w io.Writer, scheduledTxns []*scheduleddom.Transaction, dueOnly, showIDs bool, accountNames map[types.ID]string, accountCurrencies map[types.ID]string, payeeNames map[types.ID]string, categoryNames map[types.ID]string) {
 	if dueOnly {

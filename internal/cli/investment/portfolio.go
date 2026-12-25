@@ -31,7 +31,8 @@ func newInvestmentPortfolioCmd() *cobra.Command {
 		Long: "Show holdings, market value, cost basis, and gain/loss for " +
 			"an investment account. Pass --as-of to value the portfolio at " +
 			"a specific date, --show-lots to drill into per-lot detail on " +
-			"lot-tracking accounts, or --include-closed to surface fully-" +
+			"lot-tracking accounts (with the lot ID that --lot takes), or " +
+			"--include-closed to surface fully-" +
 			"sold positions in a separate Closed positions section.",
 		Example: "  tmoney investment portfolio --account Brokerage\n" +
 			"  tmoney investment portfolio --account Brokerage --as-of 2024-12-31\n" +
@@ -46,7 +47,7 @@ func newInvestmentPortfolioCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
 	cmd.Flags().StringVar(&opts.asOf, "as-of", "", "Valuation date YYYY-MM-DD (default today)")
-	cmd.Flags().BoolVar(&opts.showLots, "show-lots", false, "Show per-lot detail (lot-tracking accounts only)")
+	cmd.Flags().BoolVar(&opts.showLots, "show-lots", false, "Show per-lot detail with each lot's full ID, for use with --lot (lot-tracking accounts only)")
 	cmd.Flags().BoolVar(&opts.includeClosed, "include-closed", false, "Include fully-sold positions in a separate Closed positions section")
 	_ = cmd.MarkFlagRequired("account")
 	return cmd

@@ -778,8 +778,10 @@ keeps the total and re-derives the price; supplying only
   (reconciling is owned by `tmoney reconcile`)
 
 **Optional flags:**
-- `--lot string` — Lot ID to allocate a sell/fee-liquidation against; required
-  when editing those types on a lot-tracked account
+- `--lot string` — Lot to take the shares of a sell/fee-liquidation from, as
+  `<lot-id>` or `<lot-id>:<shares>`; repeatable (find IDs with
+  `investment portfolio --show-lots`). With no `--lot`, the edit keeps the
+  row's own lots as far as they go
 
 ```bash
 # Fix a fat-fingered share count, keeping the dollar amount (price re-derives)
@@ -860,7 +862,7 @@ accounts pass `--lot` to allocate against a specific open lot.
 - `--commission string` — Commission amount (default `0`)
 - `--date string` — Transaction date `YYYY-MM-DD` (default today)
 - `--memo string` — Free-form memo
-- `--lot string` — Lot ID to allocate against (lot-tracked accounts)
+- `--lot string` — Lot to take the shares from, as `<lot-id>` or `<lot-id>:<shares>` (lot-tracked accounts); repeatable. Find IDs with `investment portfolio --show-lots`
 
 ```bash
 tmoney investment fee-liquidation --account "Acme 401k" --ticker FXAIX \
@@ -932,7 +934,8 @@ Show holdings, market value, cost basis, and gain/loss for an investment account
 
 **Optional flags:**
 - `--as-of string` — Valuation date `YYYY-MM-DD` (default today)
-- `--show-lots` — Show per-lot detail (lot-tracking accounts only)
+- `--show-lots` — Show per-lot detail of the open lots (lot-tracking accounts only). Each row starts with the full lot ID, for use with `--lot`
+- `--include-closed` — Include fully-sold positions in a separate section
 
 ```bash
 tmoney investment portfolio --account Brokerage
@@ -1641,7 +1644,7 @@ List scheduled transactions on the database.
 **Optional flags:**
 - `--account string` — Filter by account name
 - `--due` — Only show occurrences due today or earlier
-- `--show-ids` — Show each row's full UUID (for use with `scheduled edit`/`scheduled delete`)
+- `--show-ids` — Show each row's full UUID (for use with `scheduled post`/`skip`/`edit`/`delete`)
 
 ```bash
 tmoney scheduled list
