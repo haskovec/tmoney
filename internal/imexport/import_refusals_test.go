@@ -295,6 +295,41 @@ func TestImport_PreviewTakesAnOtherSideOnce(t *testing.T) {
 	}
 }
 
+// TestImport_PreviewOfSplitLineWithOtherSideOnFile: the split writes the other
+// side of its transfer line, so the preview refuses it when that row can be on
+// file already, unless a row before it in the file takes that row.
+func TestImport_PreviewOfSplitLineWithOtherSideOnFile(t *testing.T) {
+	for _, taken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("taken=%v", taken), func(t *testing.T) {
+			e := newTransferEnv(t)
+			e.addRow(t, "Savings", 10, "50.00")
+			split := imexport.ImportRecord{SourceLine: 3, Date: openDate.AddDays(10), Amount: money("-60.00"), Splits: []imexport.ImportSplit{
+				{Category: "Dining", Amount: money("-10.00")},
+				{TransferAccount: "Savings", Amount: money("-50.00")},
+			}}
+			records := []imexport.ImportRecord{split}
+			if taken {
+				records = []imexport.ImportRecord{
+					{SourceLine: 2, Date: openDate.AddDays(10), Amount: money("-50.00"), TransferAccount: "Savings"}, split,
+				}
+			}
+			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			refusal := result.Rows[len(records)-1].Refusal
+			if _, refused := errors.AsType[*transfer.OtherSideError](refusal); refused == taken {
+				t.Fatalf("Refusal = %v, want an OtherSideError only when no row takes the other side", refusal)
+			}
+			refusals := result.Refusals()
+			err = e.importer.Execute(result, e.acct.ID)
+			if len(refusals) == 0 && err != nil || len(refusals) > 0 && !isRowsFailed(err, len(refusals)) {
+				t.Errorf("Execute: %v, want the refusals of the preview %q", err, refusals)
+			}
+		})
+	}
+}
+
 // TestImport_PreviewOfRowsOnFile: the preview also finds the refusals of a row
 // that is on file: a leg of a transfer that takes a field that is not valid,
 // and a match in an account that is closed. A leg that is locked, or that has
@@ -321,6 +356,12 @@ func TestImport_PreviewOfRowsOnFile(t *testing.T) {
 			r.Payee = "Shop"
 		}},
 		"match in a closed account": {update: true, refusal: "closed", change: func(t *testing.T, e *transferEnv, _ types.ID, _ *imexport.ImportRecord) {
+			if err := e.svc.Account.Close(e.acct.ID, openDate.AddDays(9)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"leg in a closed account": {refusal: "closed", change: func(t *testing.T, e *transferEnv, _ types.ID, r *imexport.ImportRecord) {
+			r.Memo = "note"
 			if err := e.svc.Account.Close(e.acct.ID, openDate.AddDays(9)); err != nil {
 				t.Fatal(err)
 			}
