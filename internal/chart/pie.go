@@ -8,7 +8,7 @@ import (
 
 // Slice is one slice of a pie.
 type Slice struct {
-	Value float64 // more than zero
+	Value float64 // Pie leaves out a value that is not a number more than zero
 	Color color.RGBA
 }
 
@@ -23,10 +23,16 @@ const pieSamples = 4
 // gap of max(2, size/200) px separates the slices (C13).
 //
 // The canvas is the cells the pie takes on the terminal, so the image is
-// sharp at the terminal's own cell size.
+// sharp at the terminal's own cell size. With no width or no height the
+// image is empty, and with no slice to draw it is transparent.
 func Pie(slices []Slice, w, h int, minDeg float64) *image.NRGBA {
+	// Before the canvas: image.Rect swaps a negative size to a positive one.
+	if w <= 0 || h <= 0 {
+		return image.NewNRGBA(image.Rectangle{})
+	}
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	if len(slices) == 0 || w <= 0 || h <= 0 {
+	slices = drawable(slices)
+	if len(slices) == 0 {
 		return img
 	}
 	size := float64(min(w, h))
@@ -78,6 +84,18 @@ func Pie(slices []Slice, w, h int, minDeg float64) *image.NRGBA {
 	return img
 }
 
+// drawable are the slices with a finite value more than zero. The others have
+// no angle: a sum of zero makes each angle NaN.
+func drawable(slices []Slice) []Slice {
+	var out []Slice
+	for _, s := range slices {
+		if s.Value > 0 && !math.IsInf(s.Value, 1) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // sliceAt is the slice under a point at distance r from the middle and at
 // angle theta (radians, clockwise from 12 o'clock, from -π to π). It is
 // false on a gap: nearer than gap/2 to the edge between two slices.
@@ -106,8 +124,10 @@ func sliceAt(ends []float64, r, theta, gap float64) (int, bool) {
 // sweeps returns the angle of each slice in radians. A slice smaller than
 // minDeg is fixed at minDeg, the rest of the circle is shared among the other
 // slices by value, and this repeats until no free slice is under the minimum.
+// The minimum is at most an equal share, so that the slices fit the circle.
+// The values are more than zero.
 func sweeps(slices []Slice, minDeg float64) []float64 {
-	minRad := minDeg * math.Pi / 180
+	minRad := min(minDeg*math.Pi/180, 2*math.Pi/float64(len(slices)))
 	out := make([]float64, len(slices))
 	fixed := make([]bool, len(slices))
 	for {

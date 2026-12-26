@@ -765,7 +765,9 @@ Other conditions, before `Show`:
 - The ID: `hi<<24 | lo`, both random from 1 to 255 (C5).
 - `Placement(rows, cellW, cellH)` gives the columns (`round(R × cellH /
   cellW)`) and the image pixels (`C × cellW` by `R × cellH`). With no cell
-  size, a cell is 1:2 and the image is 600 px.
+  size, a cell is 1:2 and the image is 600 px. The same applies to a cell
+  size that gives no column, more than 297 columns, or a side of more than
+  4096 px.
 
 ### 6.5 TUI
 

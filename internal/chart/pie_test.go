@@ -1,8 +1,11 @@
 package chart
 
 import (
+	"bytes"
+	"image"
 	"image/color"
 	"math"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -87,6 +90,62 @@ func TestPie_Empty(t *testing.T) {
 			if a := img.NRGBAAt(x, y).A; a != 0 {
 				t.Fatalf("pixel (%d,%d) alpha = %d, want 0", x, y, a)
 			}
+		}
+	}
+}
+
+// A canvas with no width or no height gives an empty image, also when the
+// other side is negative: image.Rect alone makes a 10×10 canvas of -10×10,
+// and panics on a very large negative size.
+func TestPie_NoCanvas(t *testing.T) {
+	for _, tc := range []struct{ w, h int }{
+		{0, 0}, {0, 10}, {10, 0}, {-10, 10}, {10, -10}, {-10, -10}, {math.MinInt32, math.MinInt32},
+	} {
+		if b := Pie([]Slice{{1, red}}, tc.w, tc.h, 2).Bounds(); !b.Empty() {
+			t.Errorf("Pie %d×%d has the bounds %v, want none", tc.w, tc.h, b)
+		}
+	}
+}
+
+// A slice with no usable value is not drawn. When no slice is left, the
+// canvas is transparent; else the pie is the pie of the other slices.
+func TestPie_BadValues(t *testing.T) {
+	const size = 40
+	blank := image.NewNRGBA(image.Rect(0, 0, size, size))
+	good := []Slice{{3, red}, {1, green}}
+	want := Pie(good, size, size, 2)
+	for _, v := range []float64{0, math.Copysign(0, -1), -5, math.NaN(), math.Inf(1), math.Inf(-1)} {
+		bad := Slice{v, blue}
+		if got := Pie([]Slice{bad, bad}, size, size, 2); !bytes.Equal(got.Pix, blank.Pix) {
+			t.Errorf("two slices of %v: the canvas is not transparent", v)
+		}
+		if got := Pie([]Slice{bad, good[0], bad, good[1]}, size, size, 2); !bytes.Equal(got.Pix, want.Pix) {
+			t.Errorf("a slice of %v changed the pie of the other slices", v)
+		}
+	}
+}
+
+// For any values more than zero, each angle is at least the minimum (or an
+// equal share, when the minimums do not fit) and the angles add up to the
+// full circle.
+func TestSweeps_Property(t *testing.T) {
+	r := rand.New(rand.NewPCG(18, 1))
+	for i := range 2000 {
+		slices := make([]Slice, 1+r.IntN(12))
+		for j := range slices {
+			slices[j].Value = math.Pow(10, r.Float64()*16-6)
+		}
+		minDeg := r.Float64() * 60
+		least := min(minDeg*math.Pi/180, 2*math.Pi/float64(len(slices)))
+		var sum float64
+		for j, a := range sweeps(slices, minDeg) {
+			if !(a >= least-1e-9) { // also true for NaN
+				t.Fatalf("case %d: slice %d of %v, minimum %.2f°: %v rad, want %v or more", i, j, slices, minDeg, a, least)
+			}
+			sum += a
+		}
+		if !(math.Abs(sum-2*math.Pi) <= 1e-9) {
+			t.Fatalf("case %d: %v, minimum %.2f°: sum = %v rad, want 2π", i, slices, minDeg, sum)
 		}
 	}
 }
