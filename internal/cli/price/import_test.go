@@ -245,3 +245,33 @@ func TestPriceImport_TickerInTwoCurrencies(t *testing.T) {
 		}
 	}
 }
+
+// The summary counts every row of the file: a row of a hidden security is in
+// the total and on its own line.
+func TestPriceImport_SummaryCountsHiddenSecurities(t *testing.T) {
+	dbPath, _ := clitest.CreateTestDBWithSecurity(t) // AAPL
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	run := func(args ...string) {
+		t.Helper()
+		if err := cli.ExecuteWith(append(args, "--file", dbPath), stdout, stderr); err != nil {
+			t.Fatalf("tmoney %v: %v\nstderr=%s", args, err, stderr)
+		}
+	}
+	run("security", "add", "--ticker", "HIDE", "--name", "Fictional Hidden", "--type", "stock")
+	run("security", "hide", "HIDE")
+	csvPath := filepath.Join(t.TempDir(), "prices.csv")
+	csv := "Date,Ticker,Price\n2024-01-15,AAPL,150.00\n2024-01-15,HIDE,10.00\n2024-01-16,HIDE,11.00\n2024-01-15,NONE,1.00\nbad,AAPL,1.00\n"
+	if err := os.WriteFile(csvPath, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	run("price", "import", csvPath)
+	for _, want := range []string{
+		"Total rows:     5", "Imported:       1", "Hidden:         2", "Not matched:    1", "Parse errors:   1",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("the output does not say %q:\n%s", want, stdout)
+		}
+	}
+}

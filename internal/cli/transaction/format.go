@@ -3,7 +3,6 @@ package transaction
 import (
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -34,8 +33,7 @@ func buildSplitCounts(svc *app.Services, transactions []*transactiondom.Transact
 // When showIDs is true, each row (including the header) is prefixed with the
 // transaction's UUID for use with `transfer edit` / `transfer delete`.
 func printTransactionsTable(w io.Writer, acct *account.Account, transactions []*transactiondom.Transaction, payeeNames map[types.ID]string, categoryNames map[types.ID]string, splitCounts map[types.ID]int, showIDs bool) {
-	fmt.Fprintf(w, "TRANSACTIONS: %s\n", acct.Name)
-	fmt.Fprintln(w, strings.Repeat("=", len("TRANSACTIONS: ")+len(acct.Name)))
+	cmdutil.PrintHeading(w, "TRANSACTIONS: "+acct.Name)
 
 	if len(transactions) == 0 {
 		fmt.Fprintln(w, "No transactions found.")
@@ -107,8 +105,7 @@ func printTransactionsTable(w io.Writer, acct *account.Account, transactions []*
 // When showIDs is true, each row (including the header) is prefixed with the
 // transaction's UUID for use with `transfer edit` / `transfer delete`.
 func printSearchResults(w io.Writer, searchTerm string, transactions []*transactiondom.Transaction, accountNames map[types.ID]string, accountCurrencies map[types.ID]string, payeeNames map[types.ID]string, categoryNames map[types.ID]string, splitCounts map[types.ID]int, showIDs bool) {
-	fmt.Fprintf(w, "SEARCH RESULTS: %q\n", searchTerm)
-	fmt.Fprintln(w, strings.Repeat("=", len("SEARCH RESULTS: ")+len(searchTerm)+2))
+	cmdutil.PrintHeading(w, fmt.Sprintf("SEARCH RESULTS: %q", searchTerm))
 
 	if len(transactions) == 0 {
 		fmt.Fprintln(w, "No transactions found.")

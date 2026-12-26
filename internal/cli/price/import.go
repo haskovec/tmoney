@@ -115,11 +115,14 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 	}
 
 	fmt.Fprintf(w, "IMPORT COMPLETE: %s\n", filepath.Base(opts.csvPath))
-	fmt.Fprintf(w, "  Total rows:     %d\n", result.Total+tickerErrors+len(parseResult.Errors))
+	fmt.Fprintf(w, "  Total rows:     %d\n", result.Total+tickerErrors+hiddenSkipped+len(parseResult.Errors))
 	fmt.Fprintf(w, "  Imported:       %d\n", result.Imported)
 	fmt.Fprintf(w, "  Skipped:        %d\n", result.Skipped)
 	if tickerErrors > 0 {
 		fmt.Fprintf(w, "  Not matched:    %d\n", tickerErrors)
+	}
+	if hiddenSkipped > 0 {
+		fmt.Fprintf(w, "  Hidden:         %d\n", hiddenSkipped)
 	}
 	if len(parseResult.Errors) > 0 {
 		fmt.Fprintf(w, "  Parse errors:   %d\n", len(parseResult.Errors))
