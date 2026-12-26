@@ -204,7 +204,7 @@ func (s *Service) sell(
 	if err := s.runInTx(func(b *Service) error {
 		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
 			if acct.TrackLots {
-				if err := b.sellWithLots(txn, accountID, securityID, shares, lotAllocations); err != nil {
+				if err := b.removeFromLots(txn, lotAllocations); err != nil {
 					return err
 				}
 			} else if err := b.removeFromPosition(acct, txn); err != nil {
@@ -296,34 +296,51 @@ func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) er
 	return nil
 }
 
-// sellWithLots handles sell for lot-tracking accounts.
-func (s *Service) sellWithLots(txn *Transaction, accountID, securityID types.ID, shares types.Quantity, lotAllocations []SellLotAllocation) error {
-	lots, err := s.allocatedLots(txn.Type, accountID, securityID, txn.Date, shares, lotAllocations)
+// validateAndConsumeLots writes a row that takes shares out of a lot-tracking
+// account: a sell, a fee liquidation or the sending leg of a share transfer.
+// It checks the allocations (allocatedLots), writes the row with write, and
+// takes the shares of each allocation out of its lot. A refused allocation
+// writes nothing. It must run on a service bound to the row's transaction.
+func (s *Service) validateAndConsumeLots(row *Transaction, lotAllocations []SellLotAllocation, write func() error) error {
+	lots, err := s.allocatedLots(row.Type, row.AccountID, row.SecurityID.ID, row.Date, row.Shares.Quantity, lotAllocations)
 	if err != nil {
 		return err
 	}
-
-	// All validations passed — persist the transaction
-	if err := s.repo.Create(txn); err != nil {
-		return fmt.Errorf("failed to create sell transaction: %w", err)
+	if err := write(); err != nil {
+		return err
 	}
-
-	// Reduce lots and create junction records
 	for i, alloc := range lotAllocations {
-		lot := lots[i]
-		if err := lot.Reduce(alloc.Shares); err != nil {
-			return fmt.Errorf("failed to reduce lot: %w", err)
-		}
-		if err := s.lotRepo.Update(lot); err != nil {
-			return fmt.Errorf("failed to update lot: %w", err)
-		}
-
-		tl := NewTransactionLot(txn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
-		if err := s.transactionLotRepo.Create(&tl); err != nil {
-			return fmt.Errorf("failed to create transaction lot: %w", err)
+		if err := consumeLot(s.lotRepo, s.transactionLotRepo, row.ID, lots[i], alloc.Shares); err != nil {
+			return err
 		}
 	}
+	return nil
+}
 
+// removeFromLots writes a new sell or fee liquidation and takes its shares
+// from the lots of an account that tracks lots.
+func (s *Service) removeFromLots(txn *Transaction, lotAllocations []SellLotAllocation) error {
+	return s.validateAndConsumeLots(txn, lotAllocations, func() error {
+		if err := s.repo.Create(txn); err != nil {
+			return fmt.Errorf("failed to create %s transaction: %w", txn.Type, err)
+		}
+		return nil
+	})
+}
+
+// consumeLot takes shares out of the lot for the row rowID, and records them
+// and the cost they left at in a junction.
+func consumeLot(lotRepo *LotRepository, junctionRepo *TransactionLotRepository, rowID types.ID, lot *Lot, shares types.Quantity) error {
+	if err := lot.Reduce(shares); err != nil {
+		return fmt.Errorf("failed to reduce lot %s: %w", lot.ID, err)
+	}
+	if err := lotRepo.Update(lot); err != nil {
+		return fmt.Errorf("failed to update lot %s: %w", lot.ID, err)
+	}
+	tl := NewTransactionLot(rowID, lot.ID, shares, lot.CostPerShare)
+	if err := junctionRepo.Create(&tl); err != nil {
+		return fmt.Errorf("failed to create transaction lot: %w", err)
+	}
 	return nil
 }
 

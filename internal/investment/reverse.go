@@ -90,7 +90,7 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 		// Reject if the lot has been partially consumed by later sells —
 		// otherwise we'd corrupt cost basis on the consuming junctions.
 		if lot.Shares.Cmp(lot.OriginalShares) != 0 {
-			return fmt.Errorf("cannot edit buy/reinvest: lot %s has already been sold against; revoke or edit the dependent sells first", lot.ID)
+			return refuseSoldAgainst(lot)
 		}
 		if err := s.lotRepo.Delete(lot.ID); err != nil {
 			return fmt.Errorf("reverseShareAddition: %w", err)
@@ -109,6 +109,12 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 		return err
 	}
 	return s.removeAddedShares(txn, txn.PricePerShare.Money.Mul(txn.Shares.Quantity.Decimal()))
+}
+
+// refuseSoldAgainst is the refusal to take away a lot that later rows took
+// shares from.
+func refuseSoldAgainst(lot *Lot) error {
+	return &LotSoldAgainstError{LotID: lot.ID.String(), Reason: "edit or delete the rows that took shares from it first"}
 }
 
 // removeAddedShares takes the shares that a buy, reinvest or transfer in added
@@ -307,7 +313,7 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 		}
 		for _, lot := range lots {
 			if lot.Shares.Cmp(lot.OriginalShares) != 0 {
-				return fmt.Errorf("cannot edit transfer-in: lot %s has already been sold against", lot.ID)
+				return refuseSoldAgainst(lot)
 			}
 		}
 		for _, lot := range lots {
@@ -364,25 +370,6 @@ func (s *Service) loadEditable(oldID types.ID) (*Transaction, error) {
 	}
 	if err := refuseReconciled(old); err != nil {
 		return nil, err
-	}
-	return old, nil
-}
-
-// loadAndReverseForEdit loads the row that an edit replaces (loadEditable),
-// reverses its position/lot effects, and deletes the record. On any failure it
-// leaves the original state intact and returns the error. An average-cost
-// position that a replay can rebuild is not reversed: the edit replays it
-// after it wrote the new row.
-func (s *Service) loadAndReverseForEdit(oldID types.ID) (*Transaction, error) {
-	old, err := s.loadEditable(oldID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.reverseTxnEffects(old); err != nil {
-		return nil, err
-	}
-	if err := s.repo.Delete(oldID); err != nil {
-		return nil, fmt.Errorf("failed to delete transaction for edit: %w", err)
 	}
 	return old, nil
 }

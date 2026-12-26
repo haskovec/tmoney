@@ -228,10 +228,30 @@ func (r *TransactionLotRepository) UpdateCostPerShare(id types.ID, cost types.Mo
 	return nil
 }
 
+// UpdateCreatedAt updates only the created_at of a junction (LastTakenAt).
+func (r *TransactionLotRepository) UpdateCreatedAt(id types.ID, at types.Timestamp) error {
+	res, err := r.q().Exec(`
+		UPDATE investment_transaction_lots SET created_at = ?
+		WHERE id = CAST(? AS UUID)`, at.Time(), id.String())
+	if err != nil {
+		return fmt.Errorf("failed to update junction created_at: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("junction %s not found", id)
+	}
+	return nil
+}
+
 // LastTakenAt returns when the newest junction on the lot was written. ok is
 // false when the lot has no junction. A closed lot closed when its newest
 // junction took its last shares: only an open lot gets a new junction, and a
-// lot that opens again loses the junction whose reversal opened it.
+// lot that opens again loses the junction whose reversal opened it. An edit of
+// the row that opened the lot can close it too, and gives the newest junction
+// the time of the edit (replayOntoLot).
 func (r *TransactionLotRepository) LastTakenAt(lotID types.ID) (at types.Timestamp, ok bool, err error) {
 	var last types.NullableTimestamp
 	if err := r.q().QueryRow(`

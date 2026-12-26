@@ -232,31 +232,23 @@ func (s *Service) transferShares(
 	// (keepSentBases).
 	if err := s.runInTx(func(b *Service) error {
 		return b.keepSentBases([][2]types.ID{{sourceAccountID, securityID}, {destAccountID, securityID}}, func() error {
-			if err := b.repo.Create(srcTxn); err != nil {
-				return fmt.Errorf("failed to create source transfer transaction: %w", err)
-			}
-
-			if err := b.repo.Create(dstTxn); err != nil {
-				return fmt.Errorf("failed to create destination transfer transaction: %w", err)
-			}
-
-			// Update source side
-			if srcAcct.TrackLots {
-				// Reduce source lots and create junction records
-				for i, alloc := range lotAllocations {
-					lot := srcLots[i]
-					if err := lot.Reduce(alloc.Shares); err != nil {
-						return fmt.Errorf("failed to reduce lot: %w", err)
-					}
-					if err := b.lotRepo.Update(lot); err != nil {
-						return fmt.Errorf("failed to update lot: %w", err)
-					}
-
-					tl := NewTransactionLot(srcTxn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
-					if err := b.transactionLotRepo.Create(&tl); err != nil {
-						return fmt.Errorf("failed to create transaction lot: %w", err)
-					}
+			writeLegs := func() error {
+				if err := b.repo.Create(srcTxn); err != nil {
+					return fmt.Errorf("failed to create source transfer transaction: %w", err)
 				}
+				if err := b.repo.Create(dstTxn); err != nil {
+					return fmt.Errorf("failed to create destination transfer transaction: %w", err)
+				}
+				return nil
+			}
+
+			// Write the legs and update the source side
+			if srcAcct.TrackLots {
+				if err := b.validateAndConsumeLots(srcTxn, lotAllocations, writeLegs); err != nil {
+					return err
+				}
+			} else if err := writeLegs(); err != nil {
+				return err
 			} else if !srcReplayed {
 				// Non-lot-tracking source no replay can rebuild: reduce the stored
 				// position in steps.

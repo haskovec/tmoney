@@ -186,7 +186,7 @@ func (s *Service) feeLiquidation(
 	if err := s.runInTx(func(b *Service) error {
 		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
 			if acct.TrackLots {
-				return b.feeLiquidationWithLots(txn, accountID, securityID, shares, lotAllocations)
+				return b.removeFromLots(txn, lotAllocations)
 			}
 			return b.removeFromPosition(acct, txn)
 		})
@@ -198,35 +198,4 @@ func (s *Service) feeLiquidation(
 	// per-share value is total_amount÷rounded-shares, unreliable for tiny fees.
 	// The security is priced from buys/sells instead.
 	return txn, nil
-}
-
-// feeLiquidationWithLots handles fee liquidation for lot-tracking accounts.
-func (s *Service) feeLiquidationWithLots(txn *Transaction, accountID, securityID types.ID, shares types.Quantity, lotAllocations []SellLotAllocation) error {
-	lots, err := s.allocatedLots(txn.Type, accountID, securityID, txn.Date, shares, lotAllocations)
-	if err != nil {
-		return err
-	}
-
-	// All validations passed — persist the transaction
-	if err := s.repo.Create(txn); err != nil {
-		return fmt.Errorf("failed to create fee liquidation transaction: %w", err)
-	}
-
-	// Reduce lots and create junction records
-	for i, alloc := range lotAllocations {
-		lot := lots[i]
-		if err := lot.Reduce(alloc.Shares); err != nil {
-			return fmt.Errorf("failed to reduce lot: %w", err)
-		}
-		if err := s.lotRepo.Update(lot); err != nil {
-			return fmt.Errorf("failed to update lot: %w", err)
-		}
-
-		tl := NewTransactionLot(txn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
-		if err := s.transactionLotRepo.Create(&tl); err != nil {
-			return fmt.Errorf("failed to create transaction lot: %w", err)
-		}
-	}
-
-	return nil
 }

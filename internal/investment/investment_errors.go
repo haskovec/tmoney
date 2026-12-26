@@ -56,6 +56,17 @@ func (e *LotNotFoundError) Error() string {
 	return fmt.Sprintf("lot %s not found", e.LotID)
 }
 
+// LotSoldAgainstError is returned when an edit or a delete of a row cannot
+// keep the later rows that took shares from a lot that the row opened.
+type LotSoldAgainstError struct {
+	LotID  string
+	Reason string
+}
+
+func (e *LotSoldAgainstError) Error() string {
+	return fmt.Sprintf("lot %s, which this row opened, has already been sold against: %s", e.LotID, e.Reason)
+}
+
 // lotLookupError is the error for a lot allocation whose lot could not be
 // read. Only a lot that does not exist is a LotNotFoundError; any other error
 // is a failed read, and calling it a missing lot would hide the cause.

@@ -1429,6 +1429,17 @@ status-only edit keeps the UUID), and `--status reconciled` is rejected.
 Reconciled transactions and transfer legs are refused (use `tmoney
 reconcile` / `transfer edit`).
 
+On an account that tracks lots, you can edit a buy or a reinvested dividend
+after a later row took shares from its lot. The later rows keep that lot,
+and their gains get the new cost. A share transfer that sent shares of the
+lot on gets the new cost and purchase date, in both accounts. An edit of a
+share transfer (in the TUI) keeps the lots that it opened in the receiving
+account in the same way. The edit is refused when the lot would have fewer
+shares than the later rows took, when a later row would be dated before the
+edited one, when the shares went to an account that is now closed, or when
+the cost or the date changes and a split, spin-off or merger came after the
+row.
+
 On an account that tracks lots, an edit of a sell or a fee liquidation with
 no `--lot` keeps the lots that the row took from, as far as they go. It
 takes from each of them up to what the row took, the lot with the oldest
