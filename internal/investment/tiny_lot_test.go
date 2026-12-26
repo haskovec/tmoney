@@ -45,7 +45,7 @@ func TestScaleLotShares_Property(t *testing.T) {
 				if !q.IsPositive() {
 					t.Fatalf("%s: junction of %s became %s", ratio.RatioString(), taken[i], q)
 				}
-				if !q.Equal(storedLotShares(ratio.ScaleShares(taken[i]))) {
+				if !q.Equal(storedShares(ratio.ScaleShares(taken[i]))) {
 					tookDifference++
 				}
 			}
@@ -185,6 +185,18 @@ func TestSplitLot_TinyLot(t *testing.T) {
 	// An edit to other tiny shares gives such a lot too.
 	txn = editBuy(t, env, txn, acct, sec, day(time.March, 1), "0.00000003", "1000")
 	assertLotOf(t, env, txn, "0.00000001 of 0.00000001 @ 20000.0000")
+
+	// So does an edit of a row whose lot has a ratio that split-lot gave it.
+	other := enterBuy(t, env, acct, sec, day(time.March, 2), "10", "1000")
+	lot, err := env.lotRepo.GetBySourceTransaction(other.ID)
+	if err != nil {
+		t.Fatalf("GetBySourceTransaction() error = %v", err)
+	}
+	if _, err := env.caSvc.SplitLot(lot.ID, SplitParams{Numerator: 1, Denominator: 100}); err != nil {
+		t.Fatalf("SplitLot() error = %v", err)
+	}
+	other = editBuy(t, env, other, acct, sec, day(time.March, 2), "0.00000003", "1000")
+	assertLotOf(t, env, other, "0.00000001 of 0.00000001 @ 100000.0000")
 }
 
 // A merger and a spin-off run on a lot that a split left with the smallest
@@ -201,6 +213,7 @@ func TestTinyLot_MergerAndSpinOff(t *testing.T) {
 			enterBuy(t, env, acct, sec, day(time.March, 1), "0.00000004", "100")
 			enterBuy(t, env, acct, sec, day(time.March, 1), "10", "100")
 			runSplit(t, env, sec, day(time.June, 3), 1, 10)
+			assertStoredPosition(t, env, plain, sec, "0.00000001", "1000")
 			var err error
 			if action == "merger" {
 				_, err = env.caSvc.Merger(sec, target, day(time.July, 1), MergerParams{ExchangeRatio: paramDec("0.1")})
@@ -209,6 +222,11 @@ func TestTinyLot_MergerAndSpinOff(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("%s error = %v", action, err)
+			}
+			if action == "merger" {
+				assertStoredPosition(t, env, plain, target, "0.00000001", "10000")
+				healAll(t, env)
+				assertStoredPosition(t, env, plain, target, "0.00000001", "10000")
 			}
 			lots, err := env.lotRepo.ListAllByAccount(acct)
 			if err != nil {
@@ -219,6 +237,181 @@ func TestTinyLot_MergerAndSpinOff(t *testing.T) {
 					t.Errorf("open lot %s has %s shares", l.ID, l.Shares)
 				}
 			}
+		})
+	}
+}
+
+// assertStoredPosition checks the stored position of an account without lots.
+func assertStoredPosition(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, shares, avg string) {
+	t.Helper()
+	pos, err := env.positionRepo.GetByAccountAndSecurity(acct, sec)
+	if err != nil {
+		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
+	}
+	if !pos.Shares.Equal(bq(shares)) || !pos.AverageCostPerShare.Equal(bm(avg)) {
+		t.Errorf("position = %s @ %s, want %s @ %s", pos.Shares, pos.AverageCostPerShare, shares, avg)
+	}
+}
+
+// A position without lots that a split rounds to 0 shares keeps the smallest
+// count and its cost. It was deleted. The replay keeps the exact count, so
+// the reversal, and a split back, give the shares of the ledger.
+func TestSplit_TinyPositionStays(t *testing.T) {
+	t.Parallel()
+	env := createCATestEnv(t)
+	acct := createInvAccount(t, env.accountRepo, "Birch Savings Plan").ID
+	sec := createSec(t, env.secRepo, "ACME").ID
+	enterBuy(t, env, acct, sec, day(time.March, 1), "0.00000004", "100")
+	ca, err := env.caSvc.Split(sec, day(time.June, 3), SplitParams{Numerator: 1, Denominator: 10})
+	if err != nil {
+		t.Fatalf("Split() error = %v", err)
+	}
+	check := func(shares, avg string) {
+		t.Helper()
+		assertStoredPosition(t, env, acct, sec, shares, avg)
+		healAll(t, env)
+		assertStoredPosition(t, env, acct, sec, shares, avg)
+		held, err := sharesHeldOn(env.invRepo, env.caRepo, acct, sec, day(time.December, 1))
+		if err != nil || !held.Equal(bq(shares)) {
+			t.Errorf("sharesHeldOn() = %s, %v; want %s", held, err, shares)
+		}
+	}
+	check("0.00000001", "1000")
+	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+		t.Fatalf("DeleteAction() error = %v", err)
+	}
+	check("0.00000004", "100")
+	runSplit(t, env, sec, day(time.June, 3), 1, 10)
+	runSplit(t, env, sec, day(time.June, 4), 10, 1)
+	check("0.00000004", "100")
+	runSplit(t, env, sec, day(time.June, 5), 1, 10)
+	check("0.00000001", "1000")
+
+	// The one stored share can be sold, once, and nothing stays.
+	p := bm("1000")
+	sell := func() error {
+		_, err := env.invSvc.Sell(acct, sec, day(time.July, 1), bq("0.00000001"), nil, &p, types.ZeroMoney, "", nil)
+		return err
+	}
+	if err := sell(); err != nil {
+		t.Fatalf("Sell() error = %v", err)
+	}
+	if err := sell(); err == nil {
+		t.Error("a second Sell() of the same share was accepted")
+	}
+	runSplit(t, env, sec, day(time.August, 3), 10, 1)
+	rows, err := env.positionRepo.ListByAccount(acct, false)
+	if err != nil || len(rows) != 0 {
+		t.Errorf("positions after the sale = %d, %v; want none", len(rows), err)
+	}
+}
+
+// A position that no replay rebuilds follows the same rule, in steps.
+func TestSplit_TinyUnreplayablePositionStays(t *testing.T) {
+	t.Parallel()
+	env := createCATestEnv(t)
+	acct, err := env.accountRepo.GetByID(createInvAccount(t, env.accountRepo, "Birch Savings Plan").ID)
+	if err != nil {
+		t.Fatalf("GetByID() error = %v", err)
+	}
+	sec := createSec(t, env.secRepo, "ACME").ID
+	enterBuy(t, env, acct.ID, sec, day(time.March, 1), "0.00000004", "100")
+	if err := env.caSvc.scaleUnreplayablePosition(acct, sec, day(time.June, 3), SplitParams{Numerator: 1, Denominator: 10}); err != nil {
+		t.Fatalf("scaleUnreplayablePosition() error = %v", err)
+	}
+	assertStoredPosition(t, env, acct.ID, sec, "0.00000001", "400") // the same cost
+}
+
+// Each path that takes shares from named lots checks the shares as the columns
+// keep them. A refused row writes nothing.
+func TestLotAllocations_AsStored(t *testing.T) {
+	t.Parallel()
+	d, sold, p := day(time.March, 1), day(time.April, 1), bm("150")
+	type path struct {
+		name  string
+		write func(env *testCAServiceEnv, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error)
+		edit  func(env *testCAServiceEnv, id, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) error
+	}
+	paths := []path{
+		{"sell", func(env *testCAServiceEnv, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error) {
+			txn, err := env.invSvc.Sell(acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			if err != nil {
+				return types.ID{}, err
+			}
+			return txn.ID, nil
+		}, func(env *testCAServiceEnv, id, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) error {
+			_, err := env.editSvc.UpdateSell(id, acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			return err
+		}},
+		{"fee liquidation", func(env *testCAServiceEnv, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error) {
+			txn, err := env.invSvc.FeeLiquidation(acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			if err != nil {
+				return types.ID{}, err
+			}
+			return txn.ID, nil
+		}, func(env *testCAServiceEnv, id, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) error {
+			_, err := env.editSvc.UpdateFeeLiquidation(id, acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			return err
+		}},
+		{"transfer", func(env *testCAServiceEnv, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error) {
+			res, err := env.invSvc.TransferShares(acct, dest, sec, sold, q, "", a)
+			if err != nil {
+				return types.ID{}, err
+			}
+			return res.SourceTransaction.ID, nil
+		}, func(env *testCAServiceEnv, id, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) error {
+			_, err := env.editSvc.UpdateTransferShares(id, acct, dest, sold, sec, q, "", a)
+			return err
+		}},
+	}
+	for _, pa := range paths {
+		t.Run(pa.name, func(t *testing.T) {
+			t.Parallel()
+			env, acct, sec := basisEnv(t)
+			dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
+			one := basisBuy(t, env, acct, sec, d, bq("10"), bm("100"))
+			two := basisBuy(t, env, acct, sec, d, bq("10"), bm("100"))
+			split := func(a, b string) []SellLotAllocation {
+				return []SellLotAllocation{{LotID: one.ID, Shares: bq(a)}, {LotID: two.ID, Shares: bq(b)}}
+			}
+			id, err := pa.write(env, acct, dest, sec, bq("2"), split("1", "1"))
+			if err != nil {
+				t.Fatalf("the first row: error = %v", err)
+			}
+			for _, tc := range []struct{ total, a, b, want string }{
+				{"1", "0.999999996", "0.000000004", "lot " + two.ID.String() + " allocation: shares must be at least 0.00000001"},
+				{"0.5", "0.123456785", "0.376543215", "0.50000001"}, // each part rounds up
+			} {
+				before := investmentTables(t, env)
+				if _, err := pa.write(env, acct, dest, sec, bq(tc.total), split(tc.a, tc.b)); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("new row of %s + %s: error = %v, want %q", tc.a, tc.b, err, tc.want)
+				}
+				if err := pa.edit(env, id, acct, dest, sec, bq(tc.total), split(tc.a, tc.b)); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("edit to %s + %s: error = %v, want %q", tc.a, tc.b, err, tc.want)
+				}
+				if after := investmentTables(t, env); after != before {
+					t.Errorf("%s + %s: a refused row wrote to the tables\nbefore:\n%s\nafter:\n%s", tc.a, tc.b, before, after)
+				}
+			}
+
+			// One lot for a count with more places than the columns keep, as
+			// the CLI gives for --lot <lot-id>, and the same with no lot named.
+			for _, a := range [][]SellLotAllocation{{{LotID: one.ID, Shares: bq("1.000000005")}}, nil} {
+				if _, err := pa.write(env, acct, dest, sec, bq("1.000000005"), a); err != nil {
+					t.Fatalf("row of 1.000000005 shares: error = %v", err)
+				}
+				assertLotBalances(t, env, one.ID, two.ID)
+			}
+			// What would leave less than half a stored share takes all of the lot.
+			lot, err := env.lotRepo.GetByID(two.ID)
+			if err != nil {
+				t.Fatalf("GetByID() error = %v", err)
+			}
+			nearlyAll := lot.Shares.Sub(bq("0.000000004"))
+			if _, err := pa.write(env, acct, dest, sec, nearlyAll, []SellLotAllocation{{LotID: two.ID, Shares: nearlyAll}}); err != nil {
+				t.Fatalf("row of %s shares: error = %v", nearlyAll, err)
+			}
+			assertLot(t, env, two.ID, "0", "10", true)
 		})
 	}
 }

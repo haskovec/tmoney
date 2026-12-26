@@ -321,13 +321,13 @@ const sharePlaces = 8
 
 // mergerShares returns the target's shares for the source's shares. Shares that
 // would round to 0 become the smallest count that can be stored, as in a split
-// (storedLotShares): the target would get an open lot, or a row, of 0 shares.
+// (storedShares): the target would get an open lot, or a row, of 0 shares.
 func mergerShares(old types.Quantity, exchangeRatio alpacadecimal.Decimal) types.Quantity {
 	shares := old.Mul(exchangeRatio)
 	if roundShares(shares).IsPositive() {
 		return shares
 	}
-	return storedLotShares(shares)
+	return storedShares(shares)
 }
 
 // mergerCostPerShare carries a source cost per share onto the target: the
