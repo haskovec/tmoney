@@ -70,8 +70,8 @@ func TestService_ReadOnce_Property(t *testing.T) {
 			}
 			insertAlias(t, repo, testAlias(added.ID, "late alias", MatchTypeExact))
 			for _, name := range []string{"Added", "late alias"} {
-				if p, _ := once.ResolvePayee(name); p != nil {
-					t.Errorf("the ReadOnce copy read again for %q", name)
+				if p, err := once.ResolvePayee(name); p != nil || err != nil {
+					t.Errorf("the ReadOnce copy read again for %q: %v, %v", name, p, err)
 				}
 				if p, _ := once.InTx(repo.q()).ResolvePayee(name); p == nil {
 					t.Errorf("InTx of a ReadOnce copy must read the database for %q", name)

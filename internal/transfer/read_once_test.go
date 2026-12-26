@@ -84,8 +84,12 @@ func TestService_ReadOnce_Property(t *testing.T) {
 				}
 			}
 			h.closeAccount(h.brokerage)
-			if err := once.CheckImportLine(h.brokerage.ID, types.MustNewMoney("-10.00"), far, nil); err != nil {
+			row := transaction.NewTransaction(h.checking.ID, far, types.MustNewMoney("-10.00"))
+			if _, err := once.CheckFromRow(row, h.brokerage.ID, nil); err != nil {
 				t.Errorf("the ReadOnce copy read the accounts again: %v", err)
+			}
+			if _, err := h.svc.CheckFromRow(row, h.brokerage.ID, nil); err == nil {
+				t.Error("the service must refuse a transfer to a closed account")
 			}
 		})
 	}

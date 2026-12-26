@@ -153,3 +153,78 @@ func TestImport_PreviewSeesTheFileAsItIs(t *testing.T) {
 		t.Errorf("second preview: new payees %v, refusals %v", res.NewPayees(), res.Refusals())
 	}
 }
+
+// TestAdapters_ReadOnce changes the file after a ReadOnce copy of each adapter
+// read it. The copy must keep its answer, and the adapter must see the change.
+func TestAdapters_ReadOnce(t *testing.T) {
+	e := newTransferEnv(t)
+	shop := e.createPayee(t, "Shop", types.NullableID{})
+	accounts := imexport.NewServiceAccountResolver(e.svc.Account)
+	payees := imexport.NewServicePayeeFinder(e.svc.Payee)
+	store := imexport.NewServiceTransactionStore(e.svc.Transaction, e.svc.Payee)
+	creator := imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee, e.svc.Transfer)
+
+	accountsOnce := accounts.(interface {
+		ReadOnce() imexport.AccountResolver
+	}).ReadOnce()
+	payeesOnce := payees.(interface {
+		ReadOnce() imexport.PayeeFinder
+	}).ReadOnce()
+	storeOnce := store.(interface {
+		ReadOnce() imexport.TransactionStore
+	}).ReadOnce()
+	creatorOnce := creator.(interface {
+		ReadOnce() imexport.TransactionCreator
+	}).ReadOnce()
+
+	// Each read gives true for the file as it was before the change.
+	row := func() *transaction.Transaction {
+		return transaction.NewTransaction(e.acct.ID, openDate.AddDays(10), money("-10.00"))
+	}
+	account := func(r imexport.AccountResolver) bool {
+		id, err := r.ResolveAccountByName("Savings")
+		return err == nil && id == e.id("Savings")
+	}
+	payeeID := func(f imexport.PayeeFinder) bool {
+		id, _, err := f.FindPayee("Shop")
+		return err == nil && id == shop.ID
+	}
+	payeeName := func(s imexport.TransactionStore) bool {
+		name, err := s.GetPayeeName(shop.ID)
+		return err == nil && name == "Shop"
+	}
+	plain := func(c imexport.TransactionCreator) bool {
+		return c.CheckTransaction(row(), nil, "", nil) == nil
+	}
+	transferRow := func(c imexport.TransactionCreator) bool {
+		_, err := c.CheckTransferRow(row(), e.id("Savings"), "", nil)
+		return err == nil
+	}
+	check := func(when string, wantLive bool) {
+		t.Helper()
+		for _, r := range []struct {
+			name       string
+			once, live bool
+		}{
+			{"account", account(accountsOnce), account(accounts)},
+			{"payee", payeeID(payeesOnce), payeeID(payees)},
+			{"payee name", payeeName(storeOnce), payeeName(store)},
+			{"plain row", plain(creatorOnce), plain(creator)},
+			{"transfer row", transferRow(creatorOnce), transferRow(creator)},
+		} {
+			if !r.once || r.live != wantLive {
+				t.Errorf("%s the change, %s: ReadOnce %v, adapter %v; want true, %v", when, r.name, r.once, r.live, wantLive)
+			}
+		}
+	}
+	check("before", true)
+	for _, sql := range []string{
+		`UPDATE payees SET name = 'Store'`,
+		`UPDATE accounts SET active = FALSE, name = name || ' old'`,
+	} {
+		if _, err := e.db.Conn().Exec(sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("after", false)
+}
