@@ -171,3 +171,73 @@ func TestPayeeDialog_Lists(t *testing.T) {
 		t.Errorf("Default Category has %d options, want only (None)", got)
 	}
 }
+
+// A payee of an older file can have a system category as its default, which the
+// list leaves out. The dialog shows it for that payee only, a Save with no
+// change keeps it, and "(None)" clears it, with undo.
+func TestPayeeDialog_ACategoryThatTheListLeavesOut(t *testing.T) {
+	f := newOpeningFixture(t, ViewRegister)
+	a := f.app
+	addPayees(t, a)
+	system := storedDefault(t, a, "Birch Books")
+	setSQL("UPDATE categories SET system_category = true WHERE name = 'Fictional Reading'", "")(t, a, true)
+
+	const shown = "Fictional Reading [system]"
+	pick := func(name string) *dialog.Field {
+		t.Helper()
+		fields := a.payeeEdit.dlg.Fields()
+		fields[payeeFieldPayee].SelectIndex(slices.Index(fields[payeeFieldPayee].Options, name))
+		a.payeeDialogAction(dialog.DialogActionNone)
+		if got, want := len(a.payeeEdit.categoryIDs), len(fields[payeeFieldDefaultCategory].Options); got != want {
+			t.Fatalf("%s: %d category IDs for %d options", name, got, want)
+		}
+		return fields[payeeFieldDefaultCategory]
+	}
+
+	// To a normal payee and back.
+	openLoaded("edit payee")(t, f)
+	for range 2 {
+		if got := pick("Birch Books"); got.SelectedOption() != shown {
+			t.Errorf("the dialog shows %q, want %q", got.SelectedOption(), shown)
+		}
+		got := pick("Aspen Market")
+		if got.SelectedOption() != "(None)" || slices.Contains(got.Options, shown) {
+			t.Errorf("a normal payee: the dialog shows %q of %q", got.SelectedOption(), got.Options)
+		}
+	}
+
+	// No change.
+	pick("Birch Books")
+	if _, cmd := a.payeeDialogAction(dialog.DialogActionSubmit); cmd != nil || a.payeeEdit.IsVisible() {
+		t.Error("a Save with no change ran a command or left the dialog open")
+	}
+	if got := storedDefault(t, a, "Birch Books"); got != system || a.undoManager.CanUndo() {
+		t.Errorf("a Save with no change: default = %v, want %v and nothing to undo", got, system)
+	}
+
+	// Clear, then undo.
+	openLoaded("edit payee")(t, f)
+	pick("Birch Books").SelectIndex(0)
+	focusSave(t, a)
+	a.Update(goodReply(t, pressKey(a, enterKey())))
+	if got := storedDefault(t, a, "Birch Books"); got.Valid {
+		t.Errorf("after the clear: default = %v, want none", got)
+	}
+	a.Update(a.performUndo()())
+	if got := storedDefault(t, a, "Birch Books"); got != system {
+		t.Errorf("after the undo: default = %v, want %v", got, system)
+	}
+}
+
+// A default category that is not on file shows as a clear text, not "(None)".
+func TestPayeeDialog_AnUnknownCategory(t *testing.T) {
+	p := payee.NewPayee("Corner Market")
+	p.DefaultCategoryID = types.NullableID{ID: types.NewID(), Valid: true}
+	var s payeeSurface
+	s.applyData(&payeeDialogData{payees: []*payee.Payee{p}})
+	s.dlg.Fields()[payeeFieldPayee].SelectIndex(1)
+	s.syncPayee()
+	if got := s.dlg.Fields()[payeeFieldDefaultCategory].SelectedOption(); got != "(unknown category)" {
+		t.Errorf("the dialog shows %q", got)
+	}
+}

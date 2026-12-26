@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/category"
@@ -41,13 +42,16 @@ type payeeDialogSavedMsg struct {
 // is closed.
 type payeeSurface struct {
 	modalSurface
-	payees      []*payee.Payee
-	categoryIDs []types.ID // parallel to the options of Default Category
+	payeeDialogData
+	// options and optionIDs are the categories that each payee can have.
+	options   []string
+	optionIDs []types.ID
+	// categoryIDs is parallel to the options that Default Category shows:
+	// optionIDs, and one more for a payee whose category is not in it (see
+	// syncPayee).
+	categoryIDs []types.ID
 	// shown is the Payee option whose default category the dialog shows.
 	shown int
-	// loadedCategory is the Default Category option set for that payee, so
-	// that a save with no change writes nothing.
-	loadedCategory int
 }
 
 func (s *payeeSurface) IsVisible() bool { return s != nil && s.dlg.IsVisible() }
@@ -64,7 +68,13 @@ func (s *payeeSurface) applyData(data *payeeDialogData) {
 	d.AddComboField("Payee", names, 0).Required = true
 	d.AddComboField("Default Category", options, 0)
 	d.SetVisible(true)
-	*s = payeeSurface{dlg: d, payees: data.payees, categoryIDs: ids}
+	*s = payeeSurface{
+		dlg:             d,
+		payeeDialogData: *data,
+		options:         options,
+		optionIDs:       ids,
+		categoryIDs:     ids,
+	}
 }
 
 // chosen returns the payee that the Payee field names, or nil for none.
@@ -78,22 +88,40 @@ func (s *payeeSurface) chosen() *payee.Payee {
 
 // syncPayee shows the default category of the payee when the Payee field has
 // changed, and reports whether it did.
+//
+// The list leaves out the system categories, but a payee can have one that was
+// stored before SetDefaultCategory refused it. The list then has one more
+// option for that payee, so that the dialog does not show "(None)" for a payee
+// that has a default category.
 func (s *payeeSurface) syncPayee() bool {
 	fields := s.dlg.Fields()
 	if fields[payeeFieldPayee].SelectedIndex == s.shown {
 		return false
 	}
 	s.shown = fields[payeeFieldPayee].SelectedIndex
-	s.loadedCategory = 0
+	options, ids := slices.Clone(s.options), slices.Clone(s.optionIDs)
+	selected := 0
 	if p := s.chosen(); p != nil && p.HasDefaultCategory() {
-		for i, id := range s.categoryIDs {
-			if id == p.DefaultCategoryID.ID {
-				s.loadedCategory = i
-			}
+		stored := p.DefaultCategoryID.ID
+		if selected = slices.Index(ids, stored); selected < 0 {
+			selected = len(ids)
+			options, ids = append(options, s.unlistedCategory(stored)), append(ids, stored)
 		}
 	}
-	fields[payeeFieldDefaultCategory].SelectIndex(s.loadedCategory)
+	s.categoryIDs = ids
+	fields[payeeFieldDefaultCategory].Options = options
+	fields[payeeFieldDefaultCategory].SelectIndex(selected)
 	return true
+}
+
+// unlistedCategory is the option text of a category that the list leaves out.
+func (s *payeeSurface) unlistedCategory(id types.ID) string {
+	for _, c := range s.categories {
+		if c.ID == id {
+			return c.Name + " [system]"
+		}
+	}
+	return "(unknown category)"
 }
 
 // loadPayeeDialogData returns a command that loads the lists of the dialog.
@@ -157,14 +185,13 @@ func (a *App) submitPayeeDialog() (tea.Model, tea.Cmd) {
 		fields[payeeFieldPayee].Error = "Choose a payee"
 		return a, nil
 	}
-	picked := fields[payeeFieldDefaultCategory].SelectedIndex
-	if picked == s.loadedCategory {
+	var categoryID types.NullableID
+	if id := s.categoryIDs[fields[payeeFieldDefaultCategory].SelectedIndex]; !id.IsNil() {
+		categoryID = types.NullableID{ID: id, Valid: true}
+	}
+	if categoryID == p.DefaultCategoryID {
 		a.closePayeeDialog() // no change
 		return a, nil
-	}
-	var categoryID types.NullableID
-	if id := s.categoryIDs[picked]; !id.IsNil() {
-		categoryID = types.NullableID{ID: id, Valid: true}
 	}
 
 	svc, undoManager, file := a.services, a.undoManager, a.fileOfOpen()
