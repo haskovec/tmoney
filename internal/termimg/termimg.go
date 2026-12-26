@@ -158,16 +158,29 @@ func Transmit(img image.Image, id ID, cols, rows int) (string, error) {
 // give its cell size.
 const defaultPiePixels = 600
 
+// The limits of a placement. A placeholder cell names its column with one of
+// kitty's 297 diacritics. The pixels are more than a cell of 200 px needs in
+// 20 rows, and keep the image at 64 MB or less.
+const (
+	maxPlacementCols   = 297
+	maxPlacementPixels = 4096
+)
+
 // Placement is the columns and the image pixels of a placement of rows rows,
 // for a terminal cell of cellW×cellH pixels: the columns make the image
 // round, and the image fills the cells, so that it is sharp. With no cell
-// size (0), a cell is 1:2 and the image is 600 px.
+// size (0), a cell is 1:2 and the image is 600 px. A cell size that gives no
+// column, or a placement past the limits, is a wrong reply: it counts as no
+// cell size.
 func Placement(rows, cellW, cellH int) (cols, w, h int) {
-	if cellW <= 0 || cellH <= 0 {
-		return 2 * rows, defaultPiePixels, defaultPiePixels
+	if cellW > 0 && cellH > 0 {
+		height := float64(rows) * float64(cellH) // a float does not overflow
+		c := math.Round(height / float64(cellW))
+		if c >= 1 && c <= maxPlacementCols && height <= maxPlacementPixels && c*float64(cellW) <= maxPlacementPixels {
+			return int(c), int(c) * cellW, rows * cellH
+		}
 	}
-	cols = int(math.Round(float64(rows*cellH) / float64(cellW)))
-	return cols, cols * cellW, rows * cellH
+	return 2 * rows, defaultPiePixels, defaultPiePixels
 }
 
 // Delete is the escape sequence that deletes the image with the ID.
