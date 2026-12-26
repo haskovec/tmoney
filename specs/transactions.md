@@ -254,7 +254,8 @@ was opened from, and `transfer edit --status` sets the leg that `--txn-id`
 names. `Create`, `Update` and `SetLegStatus` write cleared or uncleared only
 (`LegStatusError` for any other status), and `SetLegStatus` refuses a voided
 transfer. `Void` and `Restore` own the void status, because they move the
-amounts with it; a reconciliation owns reconciled. `Restore` is the undo of
+amounts with it; a reconciliation owns reconciled. `Void` replaces the memo of
+each leg with `**VOID**`, as `transaction.Service.VoidTransaction` does. `Restore` is the undo of
 `Void`: it accepts a transfer whose two legs are void, with one
 snapshot per leg whose amounts are non-zero, equal and opposite, and whose
 statuses are cleared or uncleared. `Update`, `Void` and `Delete` refuse a
