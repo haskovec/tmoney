@@ -117,6 +117,10 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 				refused = append(refused, fmt.Sprintf("line %d: %s", rec.SourceLine, reason))
 				continue
 			}
+			if sec.Hidden {
+				refused = append(refused, fmt.Sprintf("line %d: security %q is hidden", rec.SourceLine, rec.Ticker))
+				continue
+			}
 			prices = append(prices, price.NewPrice(sec.ID, rec.Date, rec.Price, price.SourceImport))
 			if !seen[sec.ID] {
 				seen[sec.ID] = true

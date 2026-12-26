@@ -6,7 +6,6 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
-	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	reportdom "github.com/haskovec/tmoney/internal/report"
@@ -284,8 +283,7 @@ func printHoldingSplit(w io.Writer, rpt *reportdom.Holdings, securityID types.ID
 	}
 
 	heading := "HOLDING: " + cmdutil.SecurityDisplay(ticker, name)
-	fmt.Fprintln(w, heading)
-	fmt.Fprintln(w, strings.Repeat("=", utf8.RuneCountInString(heading)))
+	cmdutil.PrintHeading(w, heading)
 	fmt.Fprintf(w, "As of: %s\n", rpt.AsOfDate.Time().Format("January 2, 2006"))
 	ref := cmdutil.SecurityRef(ticker, name)
 	for _, f := range rows {

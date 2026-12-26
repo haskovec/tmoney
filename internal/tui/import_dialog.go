@@ -617,7 +617,7 @@ func (a *App) applyImportResult(msg importCompletedMsg) tea.Cmd {
 		level = widget.NotificationAlert
 	}
 	a.statusbar.AddNotification(summary, level)
-	return a.reloadAfterBulkWrite()
+	return a.reloadAfterAccountWrite()
 }
 
 // newImportService assembles the import pipeline over the database and the

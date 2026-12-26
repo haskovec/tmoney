@@ -1096,7 +1096,8 @@ tmoney report spending --month 2024-03
 # Spending by category - yearly
 tmoney report spending --year 2024
 
-# Spending by category - custom date range
+# Spending by category - custom date range (give one period only: --month,
+# --year, or --from/--to)
 tmoney report spending --from 2024-01-01 --to 2024-06-30
 
 # Fold categorized transfers into the spending report (works with
@@ -1199,7 +1200,8 @@ file in more than one currency; without it, such a row is not imported
 and the import says why. Imported rows are stored with
 `source = import`. Existing prices on matching dates are skipped
 unless `--overwrite` is passed. The prices are stored together: when one
-of them cannot be stored, none is.
+of them cannot be stored, none is. A row of a hidden security is not
+imported, and the summary counts such rows on a line of their own.
 
 ### Update Prices
 

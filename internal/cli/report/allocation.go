@@ -6,7 +6,6 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
-	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
@@ -222,8 +221,7 @@ func printAllocationClass(w io.Writer, rpt *reportdom.Allocation, ac security.As
 	}
 
 	heading := "ASSET CLASS: " + ac.DisplayName()
-	fmt.Fprintln(w, heading)
-	fmt.Fprintln(w, strings.Repeat("=", utf8.RuneCountInString(heading)))
+	cmdutil.PrintHeading(w, heading)
 	fmt.Fprintf(w, "As of: %s\n", rpt.AsOfDate.Time().Format("January 2, 2006"))
 	for _, b := range blocks {
 		fmt.Fprintln(w)

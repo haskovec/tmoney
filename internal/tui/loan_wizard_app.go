@@ -76,8 +76,11 @@ type loanWizardDataMsg struct {
 }
 
 // loanWizardSavedMsg is emitted after a successful save so the app reloads the
-// affected views.
-type loanWizardSavedMsg struct{ fileOf }
+// affected views. edited tells the save of an edit from a new loan.
+type loanWizardSavedMsg struct {
+	edited bool
+	fileOf
+}
 
 // open returns the command that loads the accounts and categories a new
 // wizard needs. The wizard is built when the resulting message reaches

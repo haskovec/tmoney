@@ -111,12 +111,35 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
 
-		// showHidden is set by Update when the message comes: the user can
-		// flip it with "f" while the load runs.
+		// The filters are set when the message comes (applySecurityViewData):
+		// the user can change them while the load runs.
 		data := &securityViewData{securities: securities}
 
 		return securityViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
 	})
+}
+
+// applySecurityViewData installs freshly loaded securities. The hidden filter
+// and the search are the user's, not the load's, so they stay as they are now.
+//
+// A security that was just added must show. When the kept search leaves it out,
+// the search ends.
+func (a *App) applySecurityViewData(data *securityViewData) {
+	if old := a.securities.data; old != nil {
+		data.showHidden = old.showHidden
+		data.searchQuery, data.searching = old.searchQuery, old.searching
+	}
+	a.securities.data = data
+	a.buildSecurityTable()
+
+	added := a.securities.pendingSelectID // nil when the build selected it
+	if data.searching || data.searchQuery == "" || added.IsNil() {
+		return
+	}
+	if slices.ContainsFunc(data.securities, func(sec *security.Security) bool { return sec.ID == added }) {
+		data.searchQuery = ""
+		a.buildSecurityTable()
+	}
 }
 
 // buildSecurityTable creates and populates the table for the security view.

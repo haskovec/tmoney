@@ -292,6 +292,14 @@ func init() {
 					a.securities.table.SetFocused(true)
 				}
 			},
+			// A search entry ends with the view, or the view would return
+			// still taking every key as search text. The search itself is
+			// kept, so the way back from Prices shows the same securities.
+			leave: func(a *App) {
+				if a.securities.data != nil {
+					a.securities.data.searching = false
+				}
+			},
 			resume: resumeRule{name: "securities"},
 		},
 		{
@@ -328,6 +336,14 @@ func init() {
 				a.sidebar.SetFocused(false)
 				if a.prices.table != nil {
 					a.prices.table.SetFocused(true)
+				}
+			},
+			// The search only picks a security to open, so it ends with the
+			// view.
+			leave: func(a *App) {
+				if a.prices.data != nil {
+					a.prices.data.searching = false
+					a.prices.data.searchQuery = ""
 				}
 			},
 			resume: resumeRule{name: "prices"},

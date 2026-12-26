@@ -50,6 +50,11 @@ func newReportSpendingCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.fromDate, "from", "", "Start of custom date range (YYYY-MM-DD)")
 	cmd.Flags().StringVar(&opts.toDate, "to", "", "End of custom date range (YYYY-MM-DD); defaults to today")
 	cmd.Flags().BoolVar(&opts.includeTransfers, "include-transfers", false, "Fold categorized transfers into the spending totals (excluded by default)")
+	// A period is one of the three. Before, the report took the first and
+	// ignored the others.
+	for _, pair := range [][]string{{"month", "year"}, {"month", "from"}, {"month", "to"}, {"year", "from"}, {"year", "to"}} {
+		cmd.MarkFlagsMutuallyExclusive(pair...)
+	}
 	return cmd
 }
 

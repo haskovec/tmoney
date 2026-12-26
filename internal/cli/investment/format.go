@@ -3,7 +3,6 @@ package investment
 import (
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -48,8 +47,7 @@ func formatFeesPaid(fees types.Money, currency string) string {
 
 // printPortfolioSummary prints the investment portfolio summary with holdings.
 func printPortfolioSummary(w io.Writer, acct *account.Account, valuation *investmentdom.AccountValuation, securityMap map[types.ID]*security.Security) {
-	fmt.Fprintf(w, "PORTFOLIO: %s\n", acct.Name)
-	fmt.Fprintln(w, strings.Repeat("=", len("PORTFOLIO: ")+len(acct.Name)))
+	cmdutil.PrintHeading(w, "PORTFOLIO: "+acct.Name)
 	fmt.Fprintln(w)
 
 	open, closed := partitionHoldings(valuation.Holdings)
@@ -109,8 +107,7 @@ func printPortfolioSummary(w io.Writer, acct *account.Account, valuation *invest
 
 // printPortfolioWithLots prints the portfolio with lot detail for each holding.
 func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *investmentdom.AccountValuation, securityMap map[types.ID]*security.Security, svc *app.Services, asOf types.Date) {
-	fmt.Fprintf(w, "PORTFOLIO: %s (with lots)\n", acct.Name)
-	fmt.Fprintln(w, strings.Repeat("=", len("PORTFOLIO: ")+len(acct.Name)+len(" (with lots)")))
+	cmdutil.PrintHeading(w, fmt.Sprintf("PORTFOLIO: %s (with lots)", acct.Name))
 	fmt.Fprintln(w)
 
 	open, closed := partitionHoldings(valuation.Holdings)

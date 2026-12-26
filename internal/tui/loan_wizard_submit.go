@@ -425,7 +425,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 		if err := undoMgr.Execute(edit); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save loan edit: %w", err)}
 		}
-		return loanWizardSavedMsg{fileOf: file}
+		return loanWizardSavedMsg{edited: true, fileOf: file}
 	})
 }
 
@@ -458,16 +458,18 @@ func formatLoanDate(d types.Date) string {
 	return d.Time().Format("01/02/2006")
 }
 
-// afterLoanWizardSave toasts the creation and reloads every view the new loan
+// afterLoanWizardSave toasts the save and reloads every view that the loan
 // account and its schedule appear in.
-func (a *App) afterLoanWizardSave() tea.Cmd {
+func (a *App) afterLoanWizardSave(edited bool) tea.Cmd {
 	if a.statusbar != nil {
-		a.statusbar.SetToast("Loan created.", widget.NotificationInfo)
+		text := "Loan created."
+		if edited {
+			text = "Loan updated."
+		}
+		a.statusbar.SetToast(text, widget.NotificationInfo)
 	}
 	return tea.Batch(
-		a.loadSidebarData(),
-		a.dashboard.load(a.dashboardDeps()),
-		a.loadScheduledViewData(),
+		a.reloadAfterAccountWrite(),
 		a.loadScheduledDueCount(),
 		widget.ClearToastCmd(),
 	)

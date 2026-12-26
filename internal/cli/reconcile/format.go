@@ -3,7 +3,6 @@ package reconcile
 import (
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
@@ -12,8 +11,7 @@ import (
 
 // printReconcileStatus prints the reconciliation status for an account.
 func printReconcileStatus(w io.Writer, acct *account.Account, status *reconciliation.Status) {
-	fmt.Fprintf(w, "RECONCILIATION STATUS: %s\n", acct.Name)
-	fmt.Fprintln(w, strings.Repeat("=", len("RECONCILIATION STATUS: ")+len(acct.Name)))
+	cmdutil.PrintHeading(w, "RECONCILIATION STATUS: "+acct.Name)
 
 	if status.LastCompletedSession != nil {
 		fmt.Fprintf(w, "Last reconciled:  %s (balance: %s)\n",

@@ -259,13 +259,18 @@ func (a *App) afterRegisterSave(savedID types.ID) tea.Cmd {
 	)
 }
 
-// reloadAfterBulkWrite reloads the sidebar, the dashboard and the register the
-// user is looking at. Shared by the two bulk writers — import and transfer
-// linking — which can change any account's balance at once.
-func (a *App) reloadAfterBulkWrite() tea.Cmd {
-	cmds := []tea.Cmd{a.loadSidebarData(), a.dashboard.load(a.dashboardDeps())}
-	if a.currentView == ViewRegister && a.register.data != nil {
-		cmds = append(cmds, a.loadRegisterData(a.register.data.account.ID))
+// reloadAfterAccountWrite reloads the sidebar, the dashboard and the view on
+// screen. Shared by the writes that change an account or the balances of many
+// at once: an account save, close or reopen, a ledger move, a loan save, an
+// import and a transfer linking. The view on screen reloads by its own entry
+// in the view table, so no account view is left out.
+func (a *App) reloadAfterAccountWrite() tea.Cmd {
+	cmds := []tea.Cmd{a.loadSidebarData()}
+	if a.currentView != ViewDashboard { // the view's own reload loads it
+		cmds = append(cmds, a.dashboard.load(a.dashboardDeps()))
+	}
+	if e, ok := viewFor(a.currentView); ok {
+		cmds = append(cmds, e.reload(a)...)
 	}
 	return tea.Batch(cmds...)
 }

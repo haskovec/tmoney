@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/haskovec/tmoney/internal/backup"
@@ -49,8 +48,7 @@ func runDBListBackups(opts *dbListBackupsOptions, w io.Writer) error {
 	}
 
 	dbBase := filepath.Base(opts.file)
-	fmt.Fprintf(w, "BACKUPS: %s\n", dbBase)
-	fmt.Fprintln(w, strings.Repeat("=", len("BACKUPS: ")+len(dbBase)))
+	cmdutil.PrintHeading(w, "BACKUPS: "+dbBase)
 
 	if len(backups) == 0 {
 		fmt.Fprintln(w, "No backups found.")

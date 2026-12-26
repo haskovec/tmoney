@@ -3,7 +3,6 @@ package investment
 import (
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
@@ -126,8 +125,7 @@ func runInvestmentList(opts *investmentListOptions, w io.Writer) error {
 		tickers[sec.ID] = securityLabel(sec)
 	}
 
-	fmt.Fprintf(w, "INVESTMENT TRANSACTIONS: %s\n", acct.Name)
-	fmt.Fprintln(w, strings.Repeat("=", len("INVESTMENT TRANSACTIONS: ")+len(acct.Name)))
+	cmdutil.PrintHeading(w, "INVESTMENT TRANSACTIONS: "+acct.Name)
 
 	if len(txns) == 0 {
 		fmt.Fprintln(w, "No transactions found.")

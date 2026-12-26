@@ -170,20 +170,3 @@ func (a *App) reopenSelectedAccount() tea.Cmd {
 		return accountClosedMsg{fileOf: file}
 	})
 }
-
-// afterAccountClosed reloads the sidebar and dashboard, plus whichever
-// account-scoped view is on screen, so a closed account stops showing as open.
-func (a *App) afterAccountClosed() tea.Cmd {
-	cmds := []tea.Cmd{a.loadSidebarData(), a.dashboard.load(a.dashboardDeps())}
-	switch a.currentView {
-	case ViewRegister:
-		cmds = append(cmds, a.loadRegisterData(a.sidebar.SelectedAccountID()))
-	case ViewInvestmentRegister:
-		cmds = append(cmds, a.investmentRegister.load(a.investmentRegisterDeps(), a.sidebar.SelectedAccountID()))
-	case ViewPortfolio:
-		if a.portfolio.data != nil && a.portfolio.data.account != nil {
-			cmds = append(cmds, a.portfolio.load(a.portfolioDeps(), a.portfolio.data.account.ID))
-		}
-	}
-	return tea.Batch(cmds...)
-}

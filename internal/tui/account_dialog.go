@@ -635,14 +635,3 @@ func (a *App) deleteSelectedAccount() tea.Cmd {
 		return accountDeletedMsg{fileOf: file}
 	})
 }
-
-// afterAccountDialogSave reloads the sidebar and dashboard, plus the register
-// when one is on screen, because a rename or an opening-balance edit changes
-// every one of them.
-func (a *App) afterAccountDialogSave() tea.Cmd {
-	cmds := []tea.Cmd{a.loadSidebarData(), a.dashboard.load(a.dashboardDeps())}
-	if a.currentView == ViewRegister {
-		cmds = append(cmds, a.loadRegisterData(a.sidebar.SelectedAccountID()))
-	}
-	return tea.Batch(cmds...)
-}

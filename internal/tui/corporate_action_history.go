@@ -415,11 +415,11 @@ func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (tea.Model, tea
 		}
 	case msg.String() == "pgup":
 		if a.corporateActions.table != nil {
-			a.corporateActions.table.PageUp(a.height - 10)
+			a.corporateActions.table.PageUp(max(a.height-10, 1))
 		}
 	case msg.String() == "pgdown":
 		if a.corporateActions.table != nil {
-			a.corporateActions.table.PageDown(a.height - 10)
+			a.corporateActions.table.PageDown(max(a.height-10, 1))
 		}
 	case msg.String() == "/":
 		a.corporateActions.filterEditing = true

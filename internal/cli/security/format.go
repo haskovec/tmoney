@@ -3,9 +3,9 @@ package security
 import (
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	securitydom "github.com/haskovec/tmoney/internal/security"
 )
 
@@ -61,8 +61,7 @@ func printSecurityDetails(w io.Writer, sec *securitydom.Security) {
 	if title == "" {
 		title = sec.Name
 	}
-	fmt.Fprintf(w, "SECURITY: %s\n", title)
-	fmt.Fprintln(w, strings.Repeat("=", len("SECURITY: ")+len(title)))
+	cmdutil.PrintHeading(w, "SECURITY: "+title)
 
 	if sec.Ticker != "" {
 		fmt.Fprintf(w, "Ticker:      %s\n", sec.Ticker)

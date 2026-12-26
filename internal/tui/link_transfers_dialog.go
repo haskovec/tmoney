@@ -208,5 +208,5 @@ func (a *App) applyLinkTransfersResult(msg linkTransfersCompletedMsg) tea.Cmd {
 		summary += fmt.Sprintf(" (%d ambiguous left for review)", msg.ambiguous)
 	}
 	a.statusbar.AddNotification(summary, widget.NotificationInfo)
-	return a.reloadAfterBulkWrite()
+	return a.reloadAfterAccountWrite()
 }
