@@ -129,7 +129,7 @@ func (s *CorporateActionService) refuseSplitBeforeLotRow(securityID types.ID, sp
 // original_shares exactly. Keeping original_shares aligned also means the
 // buy/reinvest edit guard (shares != original_shares ⇒ "already sold against")
 // no longer mis-fires on a freshly-split lot. An open lot stays open, however
-// few shares it has (storedLotShares).
+// few shares it has (storedShares).
 func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types.Date, ratio SplitParams) error {
 	lots, err := s.lotRepo.ListOpenOnBySecurity(securityID, splitDate)
 	if err != nil {
@@ -254,7 +254,7 @@ func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account
 		return nil
 	}
 	cost := pos.CostBasis()
-	pos.Shares = pos.Shares.Sub(held).Add(ratio.ScaleShares(held))
+	pos.Shares = storedShares(pos.Shares.Sub(held).Add(ratio.ScaleShares(held)))
 	if !pos.Shares.IsPositive() {
 		return fmt.Errorf("the split leaves account %q with %s shares: its position does not hold the %s shares that its ledger held on %s",
 			acct.Name, pos.Shares, held, splitDate)

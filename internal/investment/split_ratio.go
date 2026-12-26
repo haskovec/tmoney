@@ -24,12 +24,12 @@ func (sp SplitParams) ScaleShares(q types.Quantity) types.Quantity {
 // smallestShares is the smallest share count that the share columns keep.
 var smallestShares = types.NewQuantityFromDecimal(alpacadecimal.New(1, -sharePlaces))
 
-// storedLotShares rounds the shares of a lot to the places that the share
-// columns keep. Shares that would round to 0 become the smallest count that
-// can be stored: an open lot of 0 shares stops a FIFO sale and a merger, and a
-// closed one would lose the lot and its cost (LOW-10). The count is then less
+// storedShares rounds the shares of a lot or a position to the places that the
+// share columns keep. Shares that would round to 0 become the smallest count
+// that can be stored: an open lot of 0 shares stops a FIFO sale and a merger,
+// and a closed lot, or a deleted position, would lose its cost (LOW-10). The count is then less
 // than one unit in the last place too high.
-func storedLotShares(q types.Quantity) types.Quantity {
+func storedShares(q types.Quantity) types.Quantity {
 	rounded := roundShares(q)
 	if q.IsPositive() && !rounded.IsPositive() {
 		return smallestShares
@@ -39,7 +39,7 @@ func storedLotShares(q types.Quantity) types.Quantity {
 
 // scaleLotCount applies the split to one share count of a lot.
 func (sp SplitParams) scaleLotCount(q types.Quantity) types.Quantity {
-	return storedLotShares(sp.ScaleShares(q))
+	return storedShares(sp.ScaleShares(q))
 }
 
 // scaleLotShares applies a split to the share counts of one lot: what it

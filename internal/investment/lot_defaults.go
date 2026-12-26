@@ -36,8 +36,11 @@ import (
 // reverses the old row before it writes the new row, sees the shares that the
 // old row took given back.
 func (s *Service) lotsOrFIFO(txnType TransactionType, acct *account.Account, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations, taken []SellLotAllocation) ([]SellLotAllocation, error) {
-	if !acct.TrackLots || len(lotAllocations) > 0 {
+	if !acct.TrackLots {
 		return lotAllocations, nil
+	}
+	if len(lotAllocations) > 0 {
+		return storableAllocations(lotAllocations)
 	}
 	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txnType, securityID, date); err != nil {
 		return nil, err
@@ -50,6 +53,22 @@ func (s *Service) lotsOrFIFO(txnType TransactionType, acct *account.Account, sec
 		return nil, fmt.Errorf("failed to load the open lots for a FIFO allocation: %w", err)
 	}
 	return fifoLotAllocations(securityID, open, shares)
+}
+
+// storableAllocations returns the allocations with their shares as the columns
+// keep them. allocatedLots then checks that these add up to the row's shares:
+// 0.123456785 and 0.376543215 add up to 0.5, but would be stored as
+// 0.50000001. It refuses one that rounds to 0 shares, because a transfer
+// opened a lot of 0 shares for it.
+func storableAllocations(allocs []SellLotAllocation) ([]SellLotAllocation, error) {
+	out := make([]SellLotAllocation, len(allocs))
+	for i, a := range allocs {
+		if err := checkStorableShares(a.Shares); err != nil {
+			return nil, fmt.Errorf("lot %s allocation: %w", a.LotID, err)
+		}
+		out[i] = SellLotAllocation{LotID: a.LotID, Shares: roundShares(a.Shares)}
+	}
+	return out, nil
 }
 
 // keptLotAllocations gives the lots of an edit that names no lots. taken is

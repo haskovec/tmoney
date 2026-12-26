@@ -7,6 +7,7 @@ import (
 
 	categorydom "github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/cli"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	payeedom "github.com/haskovec/tmoney/internal/payee"
 )
@@ -103,5 +104,32 @@ func TestPayeeEdit_Refuses(t *testing.T) {
 	}
 	if got := listed(t, path); got != "Corner Market Food" {
 		t.Errorf("after the refused edits: row = %q", got)
+	}
+}
+
+// A payee of an older file can have a system category as its default: the list
+// shows it, and an empty --default-category clears it.
+func TestPayeeEdit_ClearsAStoredSystemCategory(t *testing.T) {
+	path, _ := payeeFile(t)
+	if _, err := run(path, "edit", "--name", "Corner Market", "--default-category", "Food:Groceries"); err != nil {
+		t.Fatal(err)
+	}
+	database, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = database.Conn().Exec("UPDATE categories SET system_category = true WHERE name = 'Groceries'")
+	database.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(t, path); got != "Corner Market Food:Groceries" {
+		t.Errorf("row = %q, want the stored category", got)
+	}
+	if _, err := run(path, "edit", "--name", "Corner Market", "--default-category", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(t, path); got != "Corner Market -" {
+		t.Errorf("after the clear: row = %q", got)
 	}
 }
