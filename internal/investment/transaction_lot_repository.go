@@ -268,31 +268,32 @@ func (r *TransactionLotRepository) FirstTakenAfter(securityID types.ID, date typ
 	return txnType, txnDate, true, nil
 }
 
-// ScaleLotShares multiplies the lot_shares of every junction on the lot by the
-// ratio. A split calls it with the ratio by which it scales the lot's shares and
-// original_shares, so that the lot still holds original_shares − Σ lot_shares,
-// and a reversal of an earlier sell gives the lot back its shares in the
-// lot's units. shares and cost_per_share stay in the units of the transaction.
-func (r *TransactionLotRepository) ScaleLotShares(lotID types.ID, ratio SplitParams) error {
+// RewriteLotShares replaces the lot_shares of every junction on the lot with
+// what rewrite makes of them: one count for each one it gets, in the same
+// order (oldest junction first). A split uses it to scale them in step with
+// the lot's shares and original_shares (scaleLot), so that a reversal of an
+// earlier sell gives the lot back its shares in the lot's units. shares and
+// cost_per_share stay in the units of the transaction.
+func (r *TransactionLotRepository) RewriteLotShares(lotID types.ID, rewrite func(taken []types.Quantity) []types.Quantity) error {
 	rows, err := r.q().Query(`
 		SELECT CAST(id AS VARCHAR), COALESCE(lot_shares, shares)
 		FROM investment_transaction_lots
-		WHERE lot_id = CAST(? AS UUID)`, lotID.String())
+		WHERE lot_id = CAST(? AS UUID)
+		ORDER BY created_at, id`, lotID.String())
 	if err != nil {
 		return fmt.Errorf("failed to list junctions of lot %s: %w", lotID, err)
 	}
-	type junctionShares struct {
-		id     string
-		shares types.Quantity
-	}
-	var list []junctionShares
+	var ids []string
+	var taken []types.Quantity
 	for rows.Next() {
-		var j junctionShares
-		if err := rows.Scan(&j.id, &j.shares); err != nil {
+		var id string
+		var shares types.Quantity
+		if err := rows.Scan(&id, &shares); err != nil {
 			_ = rows.Close()
 			return fmt.Errorf("failed to scan junction of lot %s: %w", lotID, err)
 		}
-		list = append(list, j)
+		ids = append(ids, id)
+		taken = append(taken, shares)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -303,11 +304,11 @@ func (r *TransactionLotRepository) ScaleLotShares(lotID types.ID, ratio SplitPar
 	if err := rows.Close(); err != nil {
 		return fmt.Errorf("failed to close junctions of lot %s: %w", lotID, err)
 	}
-	for _, j := range list {
+	for i, shares := range rewrite(taken) {
 		if _, err := r.q().Exec(`
 			UPDATE investment_transaction_lots SET lot_shares = ?
-			WHERE id = CAST(? AS UUID)`, ratio.ScaleShares(j.shares).String(), j.id); err != nil {
-			return fmt.Errorf("failed to scale junction %s: %w", j.id, err)
+			WHERE id = CAST(? AS UUID)`, shares.String(), ids[i]); err != nil {
+			return fmt.Errorf("failed to update junction %s: %w", ids[i], err)
 		}
 	}
 	return nil

@@ -102,11 +102,11 @@ func scaleCost(perShare types.Money, splits []ranSplit) types.Money {
 	return m
 }
 
-// scaleShares applies the splits to a share count.
+// scaleShares applies the splits to the share count of a lot.
 func scaleShares(shares types.Quantity, splits []ranSplit) types.Quantity {
 	q := roundShares(shares)
 	for _, sp := range splits {
-		q = roundShares(sp.Ratio.ScaleShares(q))
+		q = sp.Ratio.scaleLotCount(q)
 	}
 	return q
 }
@@ -201,7 +201,7 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 			// The ratio is num/den. Multiply before the division, so shares
 			// that the edit did not change come back exactly.
 			num, den := oldLot.OriginalShares.Decimal(), oldShares.Decimal()
-			shares = roundShares(types.NewQuantityFromDecimal(lot.Shares.Decimal().Mul(num).Div(den)))
+			shares = storedShares(types.NewQuantityFromDecimal(lot.Shares.Decimal().Mul(num).Div(den)))
 			cost = oldLot.CostPerShare
 			if !oldCost.has(lot.CostPerShare) {
 				cost = types.NewMoneyFromDecimal(lot.CostPerShare.Decimal().Mul(den).Div(num).Round(types.PerSharePlaces))
@@ -209,11 +209,6 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 		}
 	}
 
-	// An open lot of no shares would stop the next split, a FIFO sale and a
-	// merger of the security.
-	if !shares.IsPositive() {
-		return &UnstorableLotSharesError{Shares: lot.Shares, Date: row.Date}
-	}
 	if shares.Equal(lot.Shares) && cost.Equal(lot.CostPerShare) {
 		return nil
 	}

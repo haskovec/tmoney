@@ -110,8 +110,8 @@ func TestSplit_ExactHalfRoundsUp(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum, err := f.env.transactionLotRepo.SumSharesByLot([]types.ID{lot.ID})
-		if err != nil || sum[lot.ID].String() != "16.66666668" {
-			t.Errorf("SumSharesByLot() = %s, %v; want 16.66666668", sum[lot.ID], err)
+		if err != nil || sum[lot.ID].String() != "16.66666667" { // the original less what is left
+			t.Errorf("SumSharesByLot() = %s, %v; want 16.66666667", sum[lot.ID], err)
 		}
 		f.wantPosition(t, plain, "16.66666668", "60")
 	})

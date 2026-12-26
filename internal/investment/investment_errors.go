@@ -210,20 +210,6 @@ func (e *UnstorableCostBasisError) Error() string {
 		e.Shares, e.PricePerShare, types.PerSharePlaces)
 }
 
-// UnstorableLotSharesError is returned when a split, or an edit or a share
-// transfer of a row dated before one, would leave an open lot with no shares:
-// they round to 0 at the 8 decimal places that tmoney keeps. Nothing is
-// written.
-type UnstorableLotSharesError struct {
-	Shares types.Quantity
-	Date   types.Date
-}
-
-func (e *UnstorableLotSharesError) Error() string {
-	return fmt.Sprintf("cannot apply the split ratio to the lot of %s shares dated %s: the result is 0 shares at the 8 decimal places that tmoney keeps; the lot was not changed",
-		e.Shares, e.Date)
-}
-
 // BrokenShareTransferError is returned when a share transfer's rows do not
 // form one intact pair that an edit can rewrite. Nothing is written.
 type BrokenShareTransferError struct {

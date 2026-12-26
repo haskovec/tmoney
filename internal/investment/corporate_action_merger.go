@@ -190,7 +190,7 @@ func (s *CorporateActionService) mergerProcessLots(sourceSecurityID, targetSecur
 
 	for _, lot := range lots {
 		oldShares := lot.Shares
-		newShares := oldShares.Mul(exchangeRatio)
+		newShares := mergerShares(oldShares, exchangeRatio)
 		// Cost basis preservation: new_cost_per_share = old ÷ exchange_ratio
 		newCostPerShare := mergerCostPerShare(lot.CostPerShare, exchangeRatio)
 
@@ -261,7 +261,7 @@ func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, target
 		}
 
 		oldShares := pos.Shares
-		newShares := oldShares.Mul(exchangeRatio)
+		newShares := mergerShares(oldShares, exchangeRatio)
 		newCostPerShare := mergerCostPerShare(pos.AverageCostPerShare, exchangeRatio)
 
 		// Create exchange transaction
@@ -318,6 +318,17 @@ const legacyPerSharePlaces = 4
 
 // sharePlaces is the scale of the share columns.
 const sharePlaces = 8
+
+// mergerShares returns the target's shares for the source's shares. Shares that
+// would round to 0 become the smallest count that can be stored, as in a split
+// (storedShares): the target would get an open lot, or a row, of 0 shares.
+func mergerShares(old types.Quantity, exchangeRatio alpacadecimal.Decimal) types.Quantity {
+	shares := old.Mul(exchangeRatio)
+	if roundShares(shares).IsPositive() {
+		return shares
+	}
+	return storedShares(shares)
+}
 
 // mergerCostPerShare carries a source cost per share onto the target: the
 // same basis spread over ratio-times as many shares.

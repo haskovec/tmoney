@@ -82,14 +82,22 @@ func (p *Position) AddShares(newShares types.Quantity, pricePerShare types.Money
 // 2:3 split, and 66.66666667 in the column. It does not round at the split,
 // because the stored position of a file did not: 100 shares are 333.33333333
 // after 1:3 and 10:1, and a row can have sold them.
+//
+// A split can leave less than half a stored share. The position then holds the
+// smallest count, as a lot does (storedShares): a position of 0 shares is
+// deleted, and its cost was lost with it.
 func (p *Position) heldShares() types.Quantity {
-	return roundShares(p.Shares)
+	return storedShares(p.Shares)
 }
 
 // removableShares returns the most shares that a recorded row can have
 // removed: heldShares, or more when the position has dust.
 func (p *Position) removableShares() types.Quantity {
-	return roundShares(p.Shares.Add(p.dust))
+	held, withDust := p.heldShares(), roundShares(p.Shares.Add(p.dust))
+	if withDust.Cmp(held) > 0 {
+		return withDust
+	}
+	return held
 }
 
 // RemoveShares reduces the share count without changing the average cost.
@@ -107,7 +115,7 @@ func (p *Position) RemoveShares(shares types.Quantity) error {
 		return fmt.Errorf("cannot remove %s shares: only %s held", shares, removable)
 	}
 	p.Shares = p.Shares.Sub(shares)
-	if !p.heldShares().IsPositive() {
+	if !roundShares(p.Shares).IsPositive() {
 		p.dust = p.dust.Add(p.Shares)
 		if p.dust.IsNegative() {
 			p.dust = types.ZeroQuantity

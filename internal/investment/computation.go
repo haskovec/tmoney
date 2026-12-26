@@ -77,8 +77,8 @@ func SmartCompute(
 	pricePerShare *types.Money,
 	commission types.Money,
 ) (*SmartComputeResult, error) {
-	if shares.IsZero() || shares.IsNegative() {
-		return nil, fmt.Errorf("shares must be positive")
+	if err := checkStorableShares(shares); err != nil {
+		return nil, err
 	}
 	if commission.IsNegative() {
 		return nil, fmt.Errorf("commission must not be negative, got %s", commission)
@@ -130,6 +130,19 @@ func checkCommission(side TradeSide, total, commission types.Money) error {
 	// A sell's total is its gross proceeds less the commission.
 	if !total.IsPositive() {
 		return fmt.Errorf("commission (%s) must be less than gross proceeds (%s)", commission, total.Add(commission))
+	}
+	return nil
+}
+
+// checkStorableShares refuses a share count that is not positive, also when
+// only its rounding to the places that the share columns keep makes it 0: a
+// purchase of such a count opened a lot of 0 shares.
+func checkStorableShares(shares types.Quantity) error {
+	if !shares.IsPositive() {
+		return fmt.Errorf("shares must be positive, got %s", shares)
+	}
+	if !roundShares(shares).IsPositive() {
+		return fmt.Errorf("shares must be at least %s, got %s", smallestShares.Decimal().StringFixed(sharePlaces), shares)
 	}
 	return nil
 }

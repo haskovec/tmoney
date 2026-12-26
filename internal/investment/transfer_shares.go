@@ -61,9 +61,10 @@ func (s *Service) transferShares(
 	replaced *Transaction,
 	replacedLot *Lot,
 ) (*ShareTransferResult, error) {
-	if !shares.IsPositive() {
-		return nil, fmt.Errorf("shares must be positive, got %s", shares)
+	if err := checkStorableShares(shares); err != nil {
+		return nil, err
 	}
+	shares = roundShares(shares) // what the legs and their lots store
 
 	// Validate both accounts are investment accounts
 	srcAcct, err := s.getInvestmentAccount(sourceAccountID)
