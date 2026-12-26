@@ -317,14 +317,6 @@ func TestSchemaTablesExist(t *testing.T) {
 		rows.Close()
 	})
 
-	t.Run("category_spending view exists", func(t *testing.T) {
-		rows, err := db.Conn().Query(`SELECT * FROM category_spending`)
-		if err != nil {
-			t.Errorf("Failed to query category_spending view: %v", err)
-		}
-		rows.Close()
-	})
-
 	t.Run("portfolio_holdings view exists", func(t *testing.T) {
 		rows, err := db.Conn().Query(`SELECT * FROM portfolio_holdings`)
 		if err != nil {
@@ -3215,12 +3207,8 @@ func TestMigration029TransferCategories(t *testing.T) {
 	}
 
 	t.Run("category_spending view excludes categorized transfer rows", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		db, err := Create(filepath.Join(tmpDir, "test.tdb"))
-		if err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		defer db.Close()
+		// Migration 048 drops the view, so check the last version that has it.
+		db := openAtVersion(t, 47)
 
 		seedTransferAndSpend(t, db)
 

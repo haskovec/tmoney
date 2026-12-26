@@ -383,7 +383,6 @@ See [specs/database.md](../specs/database.md) for the complete schema definition
 |------|---------|
 | `account_balances` | Register balance per account: current (opening balance + non-void register rows) and cleared (opening balance + `cleared` and `reconciled` rows). Not an investment account's value; see Balances on Two Ledgers |
 | `portfolio_holdings` | Open shares and cost basis per active investment account and security (lots for a lot-tracked account, positions otherwise) |
-| `category_spending` | Monthly spending aggregated by category |
 
 ## Testing
 

@@ -321,30 +321,6 @@ LEFT JOIN transactions t ON t.account_id = a.id
 GROUP BY a.id, a.name, a.type, a.opening_balance;
 ```
 
-### category_spending
-
-```sql
-CREATE VIEW category_spending AS
-SELECT
-    c.id,
-    c.name,
-    c.parent_id,
-    c.type,
-    DATE_TRUNC('month', t.date) AS month,
-    SUM(t.amount) AS total
-FROM categories c
-LEFT JOIN transactions t ON t.category_id = c.id
-GROUP BY c.id, c.name, c.parent_id, c.type, DATE_TRUNC('month', t.date);
-```
-
-> **Note — migration `029` recreates this view.** The join above is the
-> original, unguarded shape. Migration `029_transfer_categories.sql`
-> recreates `category_spending` with `AND t.status != 'void' AND
-> t.transfer_id IS NULL` in the `LEFT JOIN`, so voided rows and
-> categorized transfers stay out of its totals — matching the explicit
-> transfer guard the spending report gained. See
-> [`specs/transfer-categories.md`](transfer-categories.md).
-
 ## Backup and Recovery
 
 ### Backup Strategy
