@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -237,11 +239,40 @@ func TestPlacement(t *testing.T) {
 		{16, 10, 20, 32, 320, 320},
 		{8, 9, 20, 18, 162, 160},
 		{16, 0, 0, 32, 600, 600},
+		{8, 200, 10, 16, 600, 600},                   // 0.4 columns
+		{8, 160, 10, 1, 160, 80},                     // 0.5 columns round to 1
+		{16, 1, 18, 288, 288, 288},                   // the most columns are 297
+		{16, 1, 19, 32, 600, 600},                    // 304 columns
+		{16, 128, 256, 32, 4096, 4096},               // the most pixels
+		{16, 128, 257, 32, 600, 600},                 // one more pixel for each cell
+		{16, 300, 256, 32, 600, 600},                 // 14 columns are 4200 px wide
+		{16, math.MaxInt, math.MaxInt, 32, 600, 600}, // rows*cellH overflows
 	} {
 		cols, w, h := Placement(tc.rows, tc.cellW, tc.cellH)
 		if cols != tc.cols || w != tc.w || h != tc.h {
 			t.Errorf("Placement(%d, %d, %d) = %d, %d, %d; want %d, %d, %d",
 				tc.rows, tc.cellW, tc.cellH, cols, w, h, tc.cols, tc.w, tc.h)
 		}
+	}
+}
+
+// For any cell size a terminal can send, a placement has at least 1 column,
+// a diacritic for each column, and an image of a size that can be made.
+func TestPlacement_Property(t *testing.T) {
+	r := rand.New(rand.NewPCG(18, 2))
+	size := func() int { return int(math.Pow(2, r.Float64()*62)) - 1 }
+	for range 5000 {
+		rows, cellW, cellH := 1+r.IntN(20), size(), size()
+		if r.IntN(2) == 0 {
+			cellW, cellH = r.IntN(300), r.IntN(300)
+		}
+		cols, w, h := Placement(rows, cellW, cellH)
+		if cols < 1 || cols > maxPlacementCols || w < 1 || w > maxPlacementPixels || h < 1 || h > maxPlacementPixels {
+			t.Fatalf("Placement(%d, %d, %d) = %d, %d, %d", rows, cellW, cellH, cols, w, h)
+		}
+	}
+	last := kitty.Diacritic(maxPlacementCols - 1)
+	if last == kitty.Diacritic(0) || kitty.Diacritic(maxPlacementCols) != kitty.Diacritic(0) {
+		t.Errorf("kitty does not have %d diacritics", maxPlacementCols)
 	}
 }
