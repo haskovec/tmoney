@@ -29,9 +29,8 @@ func TestService_ReadOnce_Property(t *testing.T) {
 				}
 				payees = append(payees, p)
 			}
-			// Each pattern is different: two equal ones have no order.
-			for _, i := range r.Perm(4)[:r.IntN(4)] {
-				pattern := []string{"cafe", "Uno", "shop", "^x.*e$"}[i]
+			for range r.IntN(5) {
+				pattern := []string{"cafe", "Uno", "shop", "^x.*e$"}[r.IntN(4)]
 				insertAlias(t, repo, testAlias(payees[r.IntN(len(payees))].ID, pattern, matches[r.IntN(len(matches))]))
 			}
 

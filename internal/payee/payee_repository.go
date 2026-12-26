@@ -1,9 +1,13 @@
 package payee
 
 import (
+	"bytes"
+	"cmp"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -199,10 +203,10 @@ func (r *Repository) verifyDefaultCategory(catID types.NullableID) error {
 // =============================================================================
 
 // FindPayeeByPattern searches all aliases for a match against the input string.
-// Returns the matching payee, or nil if no match is found.
-// Matching is case-insensitive.
+// Returns the payee of the most specific alias that matches (see
+// compareAliases), or nil if no match is found. Matching is case-insensitive.
 func (r *Repository) FindPayeeByPattern(input string) (*Payee, error) {
-	// Get all aliases
+	// Get all aliases, the most specific first
 	aliases, err := r.listAllAliases()
 	if err != nil {
 		return nil, err
@@ -259,7 +263,41 @@ func (r *Repository) scanPayees(rows *sql.Rows) ([]*Payee, error) {
 	return payees, nil
 }
 
-// listAllAliases retrieves all aliases from the database.
+// compareAliases puts the more specific of two aliases first, so the first
+// alias that matches a name is the best one:
+//  1. An exact alias, then text to start with or to contain, then a regex. The
+//     length of a regex does not say how much it matches (".*" matches all).
+//  2. The longer pattern, in characters.
+//  3. For the same length, starts_with before contains.
+//
+// The pattern, the creation time and the ID settle a tie, so the order of the
+// rows in the file does not matter.
+func compareAliases(a, b *Alias) int {
+	return cmp.Or(
+		cmp.Compare(matchTypeRank(a.MatchType), matchTypeRank(b.MatchType)),
+		cmp.Compare(utf8.RuneCountInString(b.Pattern), utf8.RuneCountInString(a.Pattern)),
+		// "starts_with" comes after "contains" in the alphabet.
+		cmp.Compare(b.MatchType, a.MatchType),
+		cmp.Compare(a.Pattern, b.Pattern),
+		a.CreatedAt.Time().Compare(b.CreatedAt.Time()),
+		bytes.Compare(a.ID[:], b.ID[:]),
+	)
+}
+
+// matchTypeRank is the first key of compareAliases.
+func matchTypeRank(mt MatchType) int {
+	switch mt {
+	case MatchTypeExact:
+		return 0
+	case MatchTypeStartsWith, MatchTypeContains:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// listAllAliases retrieves all aliases from the database, the most specific
+// first (see compareAliases).
 func (r *Repository) listAllAliases() ([]*Alias, error) {
 	if r.once != nil && r.once.aliases != nil {
 		return r.once.aliases, nil
@@ -267,7 +305,6 @@ func (r *Repository) listAllAliases() ([]*Alias, error) {
 	query := `
 		SELECT id, payee_id, pattern, match_type, created_at
 		FROM payee_aliases
-		ORDER BY pattern
 	`
 
 	rows, err := r.q().Query(query)
@@ -280,6 +317,7 @@ func (r *Repository) listAllAliases() ([]*Alias, error) {
 	if err != nil {
 		return nil, err
 	}
+	slices.SortFunc(aliases, compareAliases)
 	if r.once != nil {
 		r.once.aliases = aliases
 	}
