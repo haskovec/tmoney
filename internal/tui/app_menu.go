@@ -101,6 +101,7 @@ func (a *App) handleMenuAction(action widget.MenuAction, data string) (tea.Model
 
 	case widget.MenuActionDashboard:
 		a.switchView(ViewDashboard)
+		return a, a.dashboard.load(a.dashboardDeps())
 
 	case widget.MenuActionNetWorth:
 		a.switchView(ViewReports)

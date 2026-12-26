@@ -192,8 +192,8 @@ func TestLoanWizard_CreatesLoanAccountAndSchedule(t *testing.T) {
 	env.set(loanEscrowAmtIndex(0), "650")
 
 	msg := env.submit(t)
-	if _, ok := msg.(loanWizardSavedMsg); !ok {
-		t.Fatalf("submit msg = %T (%v), want loanWizardSavedMsg", msg, msg)
+	if saved, ok := msg.(loanWizardSavedMsg); !ok || saved.edited {
+		t.Fatalf("submit msg = %T (%v), want loanWizardSavedMsg of a new loan", msg, msg)
 	}
 
 	// Loan account created with negated opening balance + APR + institution.
@@ -605,8 +605,12 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 	// Change APR and P&I, then save.
 	f[loanFieldAPR].Value = "7"
 	f[loanFieldPayment].Value = "2500"
-	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
+	saved, ok := env.submit(t).(loanWizardSavedMsg)
+	if !ok {
 		t.Fatal("edit save failed")
+	}
+	if !saved.edited {
+		t.Error("the save of an edit reports a new loan")
 	}
 
 	// Account APR updated.

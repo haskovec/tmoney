@@ -291,6 +291,11 @@ func (s *priceViewState) applyData(data *priceViewData) tea.Cmd {
 	if s.data != nil && s.data.historyCache != nil {
 		data.historyCache = s.data.historyCache
 	}
+	// A search being typed is the user's, not the load's: the reload at the
+	// end of a price refresh must not drop it.
+	if s.data != nil && s.data.searching && s.data.mode == data.mode {
+		data.searching, data.searchQuery = true, s.data.searchQuery
+	}
 	s.data = data
 	switch data.mode {
 	case pricesViewList:
