@@ -513,6 +513,9 @@ func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
 		if leg.Status != transaction.StatusVoid {
 			t.Errorf("voided leg %s status = %q, want void", leg.RowID, leg.Status)
 		}
+		if leg.Memo != transaction.VoidMemo {
+			t.Errorf("voided leg %s memo = %q, want %q", leg.RowID, leg.Memo, transaction.VoidMemo)
+		}
 	}
 
 	if _, err := h.svc.Restore(created.TransferID, snaps); err != nil {
@@ -523,6 +526,9 @@ func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
 		t.Fatalf("Get after restore: %v", err)
 	}
 	assertTransfer(t, restored, KindRegToReg, h.checking.ID, h.savings.ID, "500.00")
+	if got, want := render(restored), render(before); got != want {
+		t.Errorf("restored transfer = %s, want %s", got, want)
+	}
 	if restored.Status != transaction.StatusUncleared {
 		t.Errorf("restored status = %q, want uncleared", restored.Status)
 	}

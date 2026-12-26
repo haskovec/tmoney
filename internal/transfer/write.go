@@ -240,7 +240,10 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 }
 
 // Void zeroes both legs of a transfer while keeping the rows, so the transfer
-// stays visible in the register as a voided entry and can be restored.
+// stays visible in the register as a voided entry and can be restored. Each
+// leg's memo becomes transaction.VoidMemo, as VoidTransaction does for a plain
+// row. The result's Before has the memo that each leg had, which Restore writes
+// back.
 //
 // Only bank↔bank transfers can be voided: investment_transactions' status CHECK
 // has no `void` value. The refusal is typed, replacing the misleading "expected 2
@@ -267,6 +270,7 @@ func (s *Service) Void(transferID types.ID) (*Result, error) {
 				return fmt.Errorf("failed to load leg %s for void: %w", leg.RowID.String(), err)
 			}
 			row.Amount = types.ZeroMoney
+			row.SetMemo(transaction.VoidMemo)
 			row.Status = transaction.StatusVoid
 			if err := b.txnRepo.Update(row); err != nil {
 				return fmt.Errorf("failed to void leg %s: %w", leg.RowID.String(), err)

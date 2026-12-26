@@ -217,7 +217,7 @@ func (s *Service) MarkTransactionUncleared(id types.ID) error {
 	})
 }
 
-// VoidTransaction voids a transaction by setting its amount to 0, memo to **VOID**,
+// VoidTransaction voids a transaction by setting its amount to 0, memo to VoidMemo,
 // and status to void.
 // For split transactions, all splits are removed and any paired
 // counter-transactions minted from transfer-line splits are cascade-
@@ -271,7 +271,7 @@ func (s *Service) voidTx(id types.ID) error {
 
 	// Void the transaction
 	txn.Amount = types.ZeroMoney
-	txn.SetMemo("**VOID**")
+	txn.SetMemo(VoidMemo)
 	txn.Void()
 
 	// Cascade to paired counter-transactions, drop the splits, and void the

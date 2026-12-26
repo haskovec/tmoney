@@ -1102,6 +1102,10 @@ func TestApp_ShowVoidConfirmation_TransferMessage(t *testing.T) {
 	if !contains(msg, "transfer") {
 		t.Errorf("dialog message = %q, should mention 'transfer'", msg)
 	}
+	// The void replaces the memo of both legs, so the dialog must say so.
+	if !contains(msg, transaction.VoidMemo) {
+		t.Errorf("dialog message = %q, should say that the memo becomes %s", msg, transaction.VoidMemo)
+	}
 }
 
 func TestApp_VoidKey_InRegisterView(t *testing.T) {
