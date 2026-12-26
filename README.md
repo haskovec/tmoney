@@ -187,7 +187,10 @@ tmoney -f personal.tdb account balance
   spaces around it: `" Shop "` is the payee `Shop`. A longer name, or a
   `--payee` of only spaces, refuses the command, save or import row
 - A payee's default category goes on a new row that has no category (no command sets a default category yet)
-- Alias pattern matching for imports (no command creates an alias yet)
+- Alias pattern matching for imports (no command creates an alias yet). When
+  two or more aliases match a name, the most specific one wins: an exact
+  alias, then the longest text to start with or to contain, then a regular
+  expression
 
 ### Scheduled Transactions
 - Multiple frequencies: daily, weekly, fortnightly, semimonthly, monthly, quarterly, yearly

@@ -338,7 +338,7 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		}
 	})
 
-	t.Run("returns first matching payee", func(t *testing.T) {
+	t.Run("skips an alias that does not match", func(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
@@ -356,7 +356,6 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		insertAlias(t, repo, alias1)
 		insertAlias(t, repo, alias2)
 
-		// Should match first alias (aaa comes before bbb alphabetically)
 		found, err := repo.FindPayeeByPattern("test aaa test")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
