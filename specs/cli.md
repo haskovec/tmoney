@@ -2013,7 +2013,7 @@ column while its category is shown in the Category column, and a split
 
 `Use: transaction void <id>` · `Args: ExactArgs(1)`
 
-Void a transaction by ID. If the transaction is part of a transfer, the counterpart is voided as well.
+Void a transaction by ID: its amount becomes 0 and its memo becomes `**VOID**`. If the transaction is part of a transfer, the counterpart is voided as well, in the same way.
 
 ```bash
 tmoney transaction void <id>

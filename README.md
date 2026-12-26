@@ -819,7 +819,7 @@ tmoney transaction edit --txn-id <id> --category "Food:Groceries" --memo ""
 # rows are refused — prefer `void` to keep an auditable record)
 tmoney transaction delete <id>
 
-# Void a transaction by ID (transfer counterparts are voided too)
+# Void a transaction by ID (amount 0, memo **VOID**; transfer counterparts too)
 tmoney transaction void <id>
 
 # Create a transfer between accounts. Dispatches internally by the

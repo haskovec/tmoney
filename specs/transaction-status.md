@@ -39,7 +39,7 @@ When a transaction is voided:
 ### Voiding Transfers
 
 When voiding a transaction that is part of a transfer pair:
-- **Both sides are automatically voided** — the counterpart transaction is also voided
+- **Both sides are automatically voided** — the counterpart transaction is also voided (amount → 0, memo → `**VOID**` on each side)
 - This is a single atomic operation (one undo step)
 
 ### Voiding Split Transactions

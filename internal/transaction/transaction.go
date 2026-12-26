@@ -250,6 +250,11 @@ func (t *Transaction) MarkUncleared() {
 	t.SetStatus(StatusUncleared)
 }
 
+// VoidMemo is the memo of a voided row. A void writes it over the row's own
+// memo: VoidTransaction on a plain transaction, and transfer.Service.Void on
+// both legs of a transfer.
+const VoidMemo = "**VOID**"
+
 // Void marks the transaction as void.
 func (t *Transaction) Void() {
 	t.SetStatus(StatusVoid)

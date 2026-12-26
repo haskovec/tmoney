@@ -432,7 +432,7 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 	// Build confirmation message
 	msg := "Void this transaction? Amount will be set to $0.00 and memo replaced with **VOID**."
 	if txn.IsTransfer() {
-		msg = "Void this transfer? Both sides will be voided. Amount will be set to $0.00."
+		msg = "Void this transfer? Both sides will be voided. Amount will be set to $0.00 and memo replaced with **VOID**."
 	}
 
 	accountID := a.sidebar.SelectedAccountID()

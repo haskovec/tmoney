@@ -23,7 +23,7 @@ func newTransactionVoidCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "void <id>",
 		Short:        "Void a transaction by ID",
-		Long:         "Void a transaction, zeroing its amount and marking it as void. If the transaction is part of a transfer, the counterpart is voided as well.",
+		Long:         "Void a transaction, zeroing its amount, replacing its memo with **VOID** and marking it as void. If the transaction is part of a transfer, the counterpart is voided as well.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

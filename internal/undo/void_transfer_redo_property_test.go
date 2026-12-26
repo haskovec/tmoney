@@ -15,8 +15,8 @@ import (
 
 // TestVoidTransferCommand_UndoRedo_Property builds a ledger of random
 // transfers of the four shapes (bank↔bank, bank→investment,
-// investment→bank, investment↔investment), each with a random amount, memo
-// and leg statuses, and voids each of them in turn through a Manager.
+// investment→bank, investment↔investment), each with a random amount and with
+// a random memo and status on each leg, and voids each of them in turn through a Manager.
 //
 // Void refuses a transfer with an investment leg: the command must give a
 // VoidNotSupportedError, write nothing and not land on the stack. A bank↔bank
@@ -77,16 +77,11 @@ func runVoidTransferUndoRedo(t *testing.T, seed uint64) {
 		if i > 0 {
 			sh = shapes[rng.IntN(len(shapes))]
 		}
-		memo := ""
-		if rng.IntN(2) == 0 {
-			memo = fmt.Sprintf("memo %d", i)
-		}
 		res, err := env.transferSvc.Create(transfer.Spec{
 			FromAccountID: sh.from.ID,
 			ToAccountID:   sh.to.ID,
 			Date:          pastDate(),
 			Amount:        randomOutflow(rng).Neg(),
-			Memo:          memo,
 		})
 		if err != nil {
 			t.Fatalf("setup: create %s transfer: %v", sh.name, err)
@@ -95,12 +90,38 @@ func runVoidTransferUndoRedo(t *testing.T, seed uint64) {
 			if _, err := env.transferSvc.SetLegStatus(leg, statuses[rng.IntN(len(statuses))]); err != nil {
 				t.Fatalf("setup: set status of leg %s: %v", leg, err)
 			}
+			// Each leg has a memo of its own, or none: the legs of a linked
+			// pair can differ, and the void replaces both.
+			if rng.IntN(3) > 0 {
+				setLegMemo(t, env, leg, fmt.Sprintf("memo %d of %s", i, leg))
+			}
 		}
 		transfers = append(transfers, seeded{id: res.TransferID, shape: sh.name, voidable: sh.voidable})
 	}
 
 	for _, target := range transfers {
 		voidUndoRedo(t, rng, env, target.id, target.shape, target.voidable)
+	}
+}
+
+// setLegMemo writes the memo of one leg's row, in whichever ledger has it.
+func setLegMemo(t *testing.T, env *scheduledTestEnv, rowID types.ID, memo string) {
+	t.Helper()
+	var written int64
+	for _, table := range []string{"transactions", "investment_transactions"} {
+		res, err := env.database.Conn().Exec(
+			`UPDATE `+table+` SET memo = ? WHERE id = CAST(? AS UUID)`, memo, rowID.String())
+		if err != nil {
+			t.Fatalf("setup: set memo of leg %s in %s: %v", rowID, table, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			t.Fatalf("setup: rows affected in %s: %v", table, err)
+		}
+		written += n
+	}
+	if written != 1 {
+		t.Fatalf("setup: memo of leg %s written to %d rows, want 1", rowID, written)
 	}
 }
 
@@ -134,9 +155,9 @@ func voidUndoRedo(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, id types.
 		t.Fatalf("Get after the void: %v", err)
 	}
 	for _, leg := range voided.Legs() {
-		if leg.Status != transaction.StatusVoid || !leg.Amount.IsZero() {
-			t.Fatalf("leg %s after the void: status %s, amount %s; want void and 0",
-				leg.RowID, leg.Status, leg.Amount)
+		if leg.Status != transaction.StatusVoid || !leg.Amount.IsZero() || leg.Memo != transaction.VoidMemo {
+			t.Fatalf("leg %s after the void: status %s, amount %s, memo %q; want void, 0 and %q",
+				leg.RowID, leg.Status, leg.Amount, leg.Memo, transaction.VoidMemo)
 		}
 	}
 	afterVoid := ledgerTables(t, env.database)

@@ -231,6 +231,9 @@ func TestTransactionVoid_TransferLeg(t *testing.T) {
 		if !leg.Amount.IsZero() {
 			t.Errorf("%s leg amount = %s, want 0", label, leg.Amount)
 		}
+		if leg.Memo.String != transactiondom.VoidMemo {
+			t.Errorf("%s leg memo = %q, want %q", label, leg.Memo.String, transactiondom.VoidMemo)
+		}
 	}
 	_ = transferID
 }
