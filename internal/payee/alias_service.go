@@ -26,7 +26,12 @@ func ParseMatchType(s string) (MatchType, error) {
 	if slices.Contains(matchTypes, mt) {
 		return mt, nil
 	}
-	return "", fmt.Errorf("invalid match type %q: valid types are exact, starts-with, contains, regex", s)
+	return "", matchTypeError(s)
+}
+
+// matchTypeError is the error for a text that is not a match type.
+func matchTypeError(s string) error {
+	return fmt.Errorf("invalid match type %q: valid types are exact, starts-with, contains, regex", s)
 }
 
 // DisplayName is the match type as the commands write it.
@@ -83,8 +88,10 @@ func (a *Alias) Validate() types.ValidationErrors {
 	v.MaxLength("pattern", a.Pattern, MaxPatternLength)
 	errs := v.Errors()
 
-	if _, err := ParseMatchType(string(a.MatchType)); err != nil {
-		errs.Add("match_type", err.Error())
+	// Not ParseMatchType: it also accepts other spellings, such as "REGEX",
+	// that the column does not, and that the checks of a pattern do not know.
+	if !slices.Contains(matchTypes, a.MatchType) {
+		errs.Add("match_type", matchTypeError(string(a.MatchType)).Error())
 	}
 	if a.MatchType == MatchTypeRegex {
 		if _, err := regexp.Compile(a.Pattern); err != nil {

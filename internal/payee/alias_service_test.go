@@ -251,3 +251,55 @@ func TestParseMatchType(t *testing.T) {
 		}
 	}
 }
+
+// TestAlias_Validate_MatchTypeAgreesWithSchema: Validate accepts exactly the
+// match types that the CHECK of payee_aliases accepts. AddAlias refuses each
+// other one before the insert, also a spelling that ParseMatchType reads.
+func TestAlias_Validate_MatchTypeAgreesWithSchema(t *testing.T) {
+	svc := newTestService(t)
+	p := aliasPayees(t, svc.repo, "Contoso")[0]
+	accepted := 0
+	for _, mt := range []MatchType{
+		"exact", "starts_with", "contains", "regex",
+		"starts-with", "REGEX", "Exact", " exact ", "", "ends_with",
+	} {
+		t.Run(fmt.Sprintf("%q", mt), func(t *testing.T) {
+			a := testAlias(p.ID, "cts", mt)
+			insertErr := svc.repo.createAlias(a)
+			if insertErr == nil {
+				accepted++
+				if err := svc.repo.deleteAlias(a.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			errs := a.Validate()
+			if errs.HasErrors() != (insertErr != nil) {
+				t.Errorf("Validate() = %v, but the insert gives %v", errs, insertErr)
+			}
+
+			_, err := svc.AddAlias(p.ID, "cts", mt)
+			onFile, listErr := svc.ListAliases()
+			if listErr != nil {
+				t.Fatal(listErr)
+			}
+			if insertErr == nil {
+				if err != nil || len(onFile) != 1 {
+					t.Fatalf("AddAlias() error = %v, %d aliases on file; want one alias", err, len(onFile))
+				}
+				if _, err := svc.DeleteAlias(onFile[0].ID); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if _, ok := errors.AsType[types.ValidationErrors](err); !ok {
+				t.Errorf("AddAlias() error = %v, want types.ValidationErrors", err)
+			}
+			if len(onFile) != 0 {
+				t.Errorf("%d aliases on file after a refusal, want 0", len(onFile))
+			}
+		})
+	}
+	if accepted != len(matchTypes) {
+		t.Errorf("the schema accepts %d of the match types, want %d", accepted, len(matchTypes))
+	}
+}
