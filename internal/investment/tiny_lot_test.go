@@ -322,6 +322,100 @@ func TestSplit_TinyUnreplayablePositionStays(t *testing.T) {
 	assertStoredPosition(t, env, acct.ID, sec, "0.00000001", "400") // the same cost
 }
 
+// Each path that takes shares from named lots checks the shares as the columns
+// keep them. A refused row writes nothing.
+func TestLotAllocations_AsStored(t *testing.T) {
+	t.Parallel()
+	d, sold, p := day(time.March, 1), day(time.April, 1), bm("150")
+	type path struct {
+		name  string
+		write func(env *testCAServiceEnv, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error)
+		edit  func(env *testCAServiceEnv, id, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) error
+	}
+	paths := []path{
+		{"sell", func(env *testCAServiceEnv, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error) {
+			txn, err := env.invSvc.Sell(acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			if err != nil {
+				return types.ID{}, err
+			}
+			return txn.ID, nil
+		}, func(env *testCAServiceEnv, id, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) error {
+			_, err := env.editSvc.UpdateSell(id, acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			return err
+		}},
+		{"fee liquidation", func(env *testCAServiceEnv, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error) {
+			txn, err := env.invSvc.FeeLiquidation(acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			if err != nil {
+				return types.ID{}, err
+			}
+			return txn.ID, nil
+		}, func(env *testCAServiceEnv, id, acct, _, sec types.ID, q types.Quantity, a []SellLotAllocation) error {
+			_, err := env.editSvc.UpdateFeeLiquidation(id, acct, sec, sold, q, nil, &p, types.ZeroMoney, "", a)
+			return err
+		}},
+		{"transfer", func(env *testCAServiceEnv, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) (types.ID, error) {
+			res, err := env.invSvc.TransferShares(acct, dest, sec, sold, q, "", a)
+			if err != nil {
+				return types.ID{}, err
+			}
+			return res.SourceTransaction.ID, nil
+		}, func(env *testCAServiceEnv, id, acct, dest, sec types.ID, q types.Quantity, a []SellLotAllocation) error {
+			_, err := env.editSvc.UpdateTransferShares(id, acct, dest, sold, sec, q, "", a)
+			return err
+		}},
+	}
+	for _, pa := range paths {
+		t.Run(pa.name, func(t *testing.T) {
+			t.Parallel()
+			env, acct, sec := basisEnv(t)
+			dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
+			one := basisBuy(t, env, acct, sec, d, bq("10"), bm("100"))
+			two := basisBuy(t, env, acct, sec, d, bq("10"), bm("100"))
+			split := func(a, b string) []SellLotAllocation {
+				return []SellLotAllocation{{LotID: one.ID, Shares: bq(a)}, {LotID: two.ID, Shares: bq(b)}}
+			}
+			id, err := pa.write(env, acct, dest, sec, bq("2"), split("1", "1"))
+			if err != nil {
+				t.Fatalf("the first row: error = %v", err)
+			}
+			for _, tc := range []struct{ total, a, b, want string }{
+				{"1", "0.999999996", "0.000000004", "lot " + two.ID.String() + " allocation: shares must be at least 0.00000001"},
+				{"0.5", "0.123456785", "0.376543215", "0.50000001"}, // each part rounds up
+			} {
+				before := investmentTables(t, env)
+				if _, err := pa.write(env, acct, dest, sec, bq(tc.total), split(tc.a, tc.b)); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("new row of %s + %s: error = %v, want %q", tc.a, tc.b, err, tc.want)
+				}
+				if err := pa.edit(env, id, acct, dest, sec, bq(tc.total), split(tc.a, tc.b)); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("edit to %s + %s: error = %v, want %q", tc.a, tc.b, err, tc.want)
+				}
+				if after := investmentTables(t, env); after != before {
+					t.Errorf("%s + %s: a refused row wrote to the tables\nbefore:\n%s\nafter:\n%s", tc.a, tc.b, before, after)
+				}
+			}
+
+			// One lot for a count with more places than the columns keep, as
+			// the CLI gives for --lot <lot-id>, and the same with no lot named.
+			for _, a := range [][]SellLotAllocation{{{LotID: one.ID, Shares: bq("1.000000005")}}, nil} {
+				if _, err := pa.write(env, acct, dest, sec, bq("1.000000005"), a); err != nil {
+					t.Fatalf("row of 1.000000005 shares: error = %v", err)
+				}
+				assertLotBalances(t, env, one.ID, two.ID)
+			}
+			// What would leave less than half a stored share takes all of the lot.
+			lot, err := env.lotRepo.GetByID(two.ID)
+			if err != nil {
+				t.Fatalf("GetByID() error = %v", err)
+			}
+			nearlyAll := lot.Shares.Sub(bq("0.000000004"))
+			if _, err := pa.write(env, acct, dest, sec, nearlyAll, []SellLotAllocation{{LotID: two.ID, Shares: nearlyAll}}); err != nil {
+				t.Fatalf("row of %s shares: error = %v", nearlyAll, err)
+			}
+			assertLot(t, env, two.ID, "0", "10", true)
+		})
+	}
+}
+
 // Shares that round to 0 are refused at entry: a buy of them opened a lot of
 // 0 shares.
 func TestShareCountsThatRoundToZeroAreRefused(t *testing.T) {

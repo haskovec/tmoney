@@ -178,6 +178,7 @@ func (s *Service) sell(
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute sell fields: %w", err)
 	}
+	shares = roundShares(shares) // what the row and its lots store
 
 	// Create transaction with positive total (sell adds cash)
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeSell, computed.TotalAmount, securityID, shares)

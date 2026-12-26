@@ -155,6 +155,7 @@ func (s *Service) feeLiquidation(
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute fee liquidation fields: %w", err)
 	}
+	shares = roundShares(shares) // what the row and its lots store
 
 	// Create transaction — TotalAmount stored as positive for record-keeping (no cash effect)
 	txn := NewTransactionWithSecurity(accountID, date, TransactionTypeFeeLiquidation, computed.TotalAmount, securityID, shares)
