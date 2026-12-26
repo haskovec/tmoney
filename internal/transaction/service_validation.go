@@ -17,25 +17,32 @@ import (
 // The row must be in an account of the regular ledger (CheckRegisterAccount),
 // and, unless it is void, not dated before the account's opening date.
 func (s *Service) validateTransaction(transaction *Transaction) error {
+	_, err := s.validateInAccount(transaction)
+	return err
+}
+
+// validateInAccount is validateTransaction. It also returns the row's account,
+// for a caller that has more to check on it.
+func (s *Service) validateInAccount(transaction *Transaction) (*account.Account, error) {
 	if err := validateRestored(transaction); err != nil {
-		return err
+		return nil, err
 	}
 	acct, err := s.accountRepo.GetByID(transaction.AccountID)
 	if err != nil {
-		return fmt.Errorf("failed to load account for validation: %w", err)
+		return nil, fmt.Errorf("failed to load account for validation: %w", err)
 	}
 	if err := CheckRegisterAccount(acct); err != nil {
-		return err
+		return nil, err
 	}
 	// Reject activity dated before the account opened (catches mistyped years
 	// such as "0018" for "2018"). Voided rows retain their original date and
 	// are not re-validated here.
 	if !transaction.IsVoid() {
 		if err := acct.ValidateTransactionDate(transaction.Date); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return acct, nil
 }
 
 // CheckRegisterAccount refuses acct as the account of a register row with a
@@ -143,8 +150,13 @@ func (s *Service) ensureAccountOpen(id types.ID) error {
 	if err != nil {
 		return fmt.Errorf("failed to load account for closed check: %w", err)
 	}
+	return checkAccountOpen(acct)
+}
+
+// checkAccountOpen is ensureAccountOpen for an account that is loaded.
+func checkAccountOpen(acct *account.Account) error {
 	if acct.IsClosed() {
-		return &account.AccountClosedError{ID: id.String()}
+		return &account.AccountClosedError{ID: acct.ID.String()}
 	}
 	return nil
 }

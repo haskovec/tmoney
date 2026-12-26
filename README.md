@@ -316,7 +316,8 @@ tmoney -f personal.tdb account balance
   before any changes are written. The preview writes nothing, so a cancel
   leaves the file as it was. It lists the payees that are not on file; the
   import creates each one with the first row that names it, and a row that
-  is refused leaves no new payee
+  is refused leaves no new payee. It also lists each row that the import
+  will refuse, with the reason
 - A transfer in a CSV or QIF file is imported as one transfer, with a leg
   in both accounts, when the other account is on file
 - Export to CSV or QIF via `tmoney export` on the CLI
@@ -1989,7 +1990,7 @@ tmoney -f personal.tdb import register.csv --account "BoA Checking" \
   --source-account "Checking" --confirm
 ```
 
-The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee.
+The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee. It also lists each row that the import will refuse under `Refused rows`, with its row number and the reason, and it does not count that row as a row that it will create. The TUI shows the first five of these rows in the confirm step. The checks are those of the import, which makes them again on the file as it is then; only a value that the database itself cannot store shows first with `--confirm`.
 
 `--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A row names its category by the full path, as an export writes it and as the CLI takes it (`Food:Groceries`, or `Food` for a top-level category; spaces around the `:` are ignored); a bare subcategory name is not a path. A row whose category is not on file is imported with no category; the preview and the result list each such category with the number of its rows under `Categories not on file`, and the TUI shows them in the confirm step and in the notification after the import. A path that two categories have (a top-level `Travel:Air` and the subcategory `Air` of `Travel`) refuses that row alone, a plain row as a split row, and the other rows go in: rename one of the categories. A duplicate that the import skips or matches does not read its category. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line to an account that is not on file is refused too. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary with the header IMPORT INCOMPLETE and then exits with an error. The command takes an auto-backup only when it created or updated a row, or when it auto-posted a schedule.
 

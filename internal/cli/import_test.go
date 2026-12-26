@@ -975,3 +975,54 @@ func TestExportImport_QIFTransferBetweenAccounts(t *testing.T) {
 		t.Fatalf("Checking has %d rows and Savings %d; want the transfer once and one plain row", len(inChecking), len(inSavings))
 	}
 }
+
+// TestImport_DryRunListsTheRefusedRows: the dry run shows each row that the
+// import will refuse, with its reason, and counts it nowhere else. Before, it
+// counted such a row as a row that it will create, and only --confirm showed
+// the refusal (MED-25). --confirm then refuses the same rows.
+func TestImport_DryRunListsTheRefusedRows(t *testing.T) {
+	tmpDir := t.TempDir()
+	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := account.NewRepository(database).Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+	csvPath := filepath.Join(tmpDir, "import.csv")
+	csv := "Date,Amount,Payee\n" +
+		"2024-03-01,-5.00,Fourth Coffee\n" +
+		"2023-03-02,-80.00,Contoso Power\n" +
+		"2024-03-03,-12.00," + strings.Repeat("x", payee.MaxNameLength+1) + "\n"
+	if err := writeImportTestFile(csvPath, csv); err != nil {
+		t.Fatal(err)
+	}
+	early := `row 3: ` + (&account.DateBeforeOpeningError{
+		AccountName: "Checking", OpeningDate: acct.OpeningDate, Date: types.NewDate(2023, time.March, 2),
+	}).Error()
+
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	args := []string{"import", csvPath, "--file", dbPath, "--account", "Checking"}
+	if err := ExecuteWith(args, stdout, stderr); err != nil {
+		t.Fatalf("dry run: %v\nstderr=%s", err, stderr)
+	}
+	for _, want := range []string{
+		"  New:        1 transactions (will be created)\n",
+		"  Refused:    2 transactions (will not be imported)\n",
+		"\nRefused rows: 2 (will not be imported)\n  - " + early + "\n  - row 4: invalid payee: name: must be at most 255 characters\n",
+		"New payees: 1 (will be created)\n  Fourth Coffee\n",
+		"Total amount: $-5.00\n",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("the dry run does not show %q:\n%s", want, stdout)
+		}
+	}
+
+	stdout.Reset()
+	err := ExecuteWith(append(args, "--confirm"), stdout, stderr)
+	if err == nil || !strings.Contains(err.Error(), "2 of 3 rows were not imported") {
+		t.Errorf("import --confirm error = %v, want 2 of 3 rows not imported", err)
+	}
+	if strings.Contains(stdout.String(), "Refused") || !strings.Contains(stdout.String(), "Failed:    2 transactions (not imported)\n") {
+		t.Errorf("the result does not show the 2 rows as failed only:\n%s", stdout)
+	}
+}

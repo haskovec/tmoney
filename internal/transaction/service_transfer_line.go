@@ -143,7 +143,7 @@ func (s *Service) createTransferLineCounterpart(
 			s.q(),
 			targetAcctID, parentAcctID, date, counterAmount, memo, status, transferID, rowID,
 		); err != nil {
-			return fmt.Errorf("failed to create investment-side paired transfer transaction: %w", err)
+			return investmentCounterpartError(err)
 		}
 		return nil
 	}
@@ -159,10 +159,7 @@ func (s *Service) createTransferLineCounterpart(
 		}
 		validate = validateRestored
 	} else {
-		paired = NewTransaction(targetAcctID, parentDate, counterAmount)
-		if !split.CategoryID.IsNil() {
-			paired.SetCategory(split.CategoryID)
-		}
+		paired = newLineCounterpart(parentAcctID, parentDate, split)
 	}
 	paired.SetTransfer(transferID, parentAcctID)
 	if err := validate(paired); err != nil {
@@ -172,6 +169,40 @@ func (s *Service) createTransferLineCounterpart(
 		return fmt.Errorf("failed to create paired transfer transaction: %w", err)
 	}
 	return nil
+}
+
+// newLineCounterpart makes the new bank-side counterpart of a transfer line
+// whose parent is in parentAcctID on parentDate.
+func newLineCounterpart(parentAcctID types.ID, parentDate types.Date, split *Split) *Transaction {
+	paired := NewTransaction(split.TransferAccountID.ID, parentDate, split.Amount.Neg())
+	if !split.CategoryID.IsNil() {
+		paired.SetCategory(split.CategoryID)
+	}
+	paired.SetTransfer(split.TransferID.ID, parentAcctID)
+	return paired
+}
+
+// checkNewLineCounterpart returns the error that createTransferLineCounterpart
+// gives for a new counterpart (one that no undo writes back), or nil. It only
+// reads.
+func (s *Service) checkNewLineCounterpart(parentAcctID types.ID, parentDate types.Date, split *Split) error {
+	isInv, err := s.ensureTransferTargetRoutable(split.TransferAccountID.ID)
+	if err != nil {
+		return err
+	}
+	if !isInv {
+		return s.validateTransaction(newLineCounterpart(parentAcctID, parentDate, split))
+	}
+	if err := s.investmentCounterpart.CheckCounterpart(
+		s.q(), split.TransferAccountID.ID, parentAcctID, parentDate, split.Amount.Neg(),
+	); err != nil {
+		return investmentCounterpartError(err)
+	}
+	return nil
+}
+
+func investmentCounterpartError(err error) error {
+	return fmt.Errorf("failed to create investment-side paired transfer transaction: %w", err)
 }
 
 // targetIsInvestment reports whether the given account is an investment-

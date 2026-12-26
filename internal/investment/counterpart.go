@@ -77,11 +77,10 @@ func (s *CounterpartService) CreateCounterpart(
 		return types.ID{}, err
 	}
 
-	txn := NewTransaction(invAcctID, date, TransactionTypeTransferCash, amount)
+	txn := newCounterpart(invAcctID, otherAcctID, date, amount, transferID)
 	if !rowID.IsNil() {
 		txn.ID = rowID
 	}
-	txn.SetTransfer(transferID, otherAcctID)
 	if memo != "" {
 		txn.SetMemo(memo)
 	}
@@ -106,6 +105,23 @@ func (s *CounterpartService) CreateCounterpart(
 	}
 
 	return txn.ID, nil
+}
+
+// newCounterpart makes the row of a transfer line in the account invAcctID.
+func newCounterpart(invAcctID, otherAcctID types.ID, date types.Date, amount types.Money, transferID types.ID) *Transaction {
+	txn := NewTransaction(invAcctID, date, TransactionTypeTransferCash, amount)
+	txn.SetTransfer(transferID, otherAcctID)
+	return txn
+}
+
+// CheckCounterpart returns the error that CreateCounterpart gives for a new
+// row with these values, or nil. It only reads, on q.
+func (s *CounterpartService) CheckCounterpart(q db.Queryer, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error {
+	b := s.InTx(q)
+	if err := requireOpenInvestmentAccount(b.accountRepo, invAcctID); err != nil {
+		return err
+	}
+	return validateInvestmentTransaction(b.accountRepo, newCounterpart(invAcctID, otherAcctID, date, amount, types.NewID()))
 }
 
 // FindCounterpart returns the investment row linked to the given transferID,

@@ -22,10 +22,7 @@ import (
 // write is refused.
 func (s *Service) Create(transaction *Transaction) error {
 	return s.runInTx(func(b *Service) error {
-		if err := b.validateTransaction(transaction); err != nil {
-			return err
-		}
-		if err := b.ensureAccountOpen(transaction.AccountID); err != nil {
+		if err := b.CheckCreate(transaction); err != nil {
 			return err
 		}
 
@@ -38,6 +35,17 @@ func (s *Service) Create(transaction *Transaction) error {
 
 		return b.txnRepo.Create(transaction)
 	})
+}
+
+// CheckCreate returns the error that Create gives for transaction as the file
+// is now, or nil. It only reads, so a preview can ask it. Create makes the
+// same check in the transaction that writes.
+func (s *Service) CheckCreate(transaction *Transaction) error {
+	acct, err := s.validateInAccount(transaction)
+	if err != nil {
+		return err
+	}
+	return checkAccountOpen(acct)
 }
 
 // GetByID retrieves a transaction by its ID.

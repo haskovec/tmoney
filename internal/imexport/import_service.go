@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -57,6 +56,12 @@ type ImportRow struct {
 	UnknownTransferAccount bool
 	// Failed is true when Execute could not write the row (Errors names it).
 	Failed bool
+	// Refusal is why Execute will not write the row, as the preview found it, or
+	// nil. Execute checks the row again: the file can change between the two.
+	Refusal error
+	// keepsPayee is true when the row is the leg of a transfer on file that
+	// takes no payee from it, so Execute does not create its new payee.
+	keepsPayee bool
 	// categoryErr refuses the row in Execute: its category is the path of
 	// more than one category (AmbiguousCategoryError). A split line with
 	// such a category refuses its row the same way.
@@ -67,9 +72,16 @@ type ImportRow struct {
 	transferErr error
 }
 
-// creates reports whether Execute writes the row as a new transaction.
+// creates reports whether the row is to go in as a new transaction. A refused
+// row does not (see refused).
 func (r *ImportRow) creates() bool {
 	return r.Action == ImportActionNew || r.Action == ImportActionReview
+}
+
+// refused reports whether the row does not go in: the preview found that
+// Execute will refuse it, or Execute did not write it.
+func (r *ImportRow) refused() bool {
+	return r.Refusal != nil || r.Failed
 }
 
 // newPayee gives the name of the payee that Execute creates with the row, or
@@ -127,22 +139,37 @@ type ImportResult struct {
 	DateTo   types.Date
 }
 
-// TotalAmount returns the total amount of non-skipped rows.
+// TotalAmount returns the total amount of the rows that are not skipped and
+// not refused.
 func (r *ImportResult) TotalAmount() types.Money {
 	total := types.ZeroMoney
 	for _, row := range r.Rows {
-		if row.Action != ImportActionSkip {
+		if row.Action != ImportActionSkip && !row.refused() {
 			total = total.Add(row.Record.Amount)
 		}
 	}
 	return total
 }
 
-// NewCount returns the number of new rows.
+// Refusals gives, for each row that the preview found Execute will refuse, its
+// row number and the reason, in the order of the rows. After Execute it is
+// empty: Errors names the rows that failed.
+func (r *ImportResult) Refusals() []string {
+	var list []string
+	for _, row := range r.Rows {
+		if row.Refusal != nil {
+			list = append(list, fmt.Sprintf("row %d: %v", row.Record.SourceLine, row.Refusal))
+		}
+	}
+	return list
+}
+
+// NewCount returns the number of new rows that go in. A refused row counts only
+// in Refusals, as in MatchCount and ReviewCount.
 func (r *ImportResult) NewCount() int {
 	count := 0
 	for _, row := range r.Rows {
-		if row.Action == ImportActionNew {
+		if row.Action == ImportActionNew && !row.refused() {
 			count++
 		}
 	}
@@ -154,7 +181,7 @@ func (r *ImportResult) NewCount() int {
 func (r *ImportResult) MatchCount() int {
 	count := 0
 	for _, row := range r.Rows {
-		if row.Action == ImportActionMatch || row.Action == ImportActionOtherSide {
+		if (row.Action == ImportActionMatch || row.Action == ImportActionOtherSide) && !row.refused() {
 			count++
 		}
 	}
@@ -173,25 +200,22 @@ func (r *ImportResult) SkipCount() int {
 }
 
 // NewPayees returns the payees that Execute will create, in the order of
-// their first row, without the names that Payee.Validate refuses (Execute
-// refuses their rows): the names of the rows that it creates (new and review
-// rows), or whose transfer is on file, whose payee is not on file. Each name
+// their first row: the names of the rows that it creates (new and review
+// rows), or whose transfer is on file with a leg that takes a payee, whose
+// payee is not on file. A refused row creates no payee. Each name
 // comes once, as the first row that names it creates the payee and the next
 // rows find it by its name.
 func (r *ImportResult) NewPayees() []string {
 	var names []string
 	seen := make(map[string]bool)
 	for _, row := range r.Rows {
-		if !row.NewPayee || seen[row.Record.Payee] {
+		if !row.NewPayee || row.keepsPayee || row.refused() || seen[row.Record.Payee] {
 			continue
 		}
 		if !row.creates() && row.Action != ImportActionOtherSide {
 			continue
 		}
 		seen[row.Record.Payee] = true
-		if payee.NewPayee(row.Record.Payee).Validate().HasErrors() {
-			continue
-		}
 		names = append(names, row.Record.Payee)
 	}
 	return names
@@ -200,7 +224,7 @@ func (r *ImportResult) NewPayees() []string {
 // UnknownCategories gives each category name that is not on file, with the
 // number of rows that name it, in the order of the first such row. It counts
 // the rows that go in with no category: the rows that Execute creates (new
-// and review rows), and after Execute only the rows that did not fail. A
+// and review rows), without the refused ones. A
 // split row is not counted: a line whose category is not on file refuses it.
 func (r *ImportResult) UnknownCategories() []UnknownCategory {
 	return r.unknownNames(func(row *ImportRow) (string, bool) {
@@ -225,7 +249,7 @@ func (r *ImportResult) unknownNames(nameOf func(*ImportRow) (string, bool)) []Un
 	for ri := range r.Rows {
 		row := &r.Rows[ri]
 		name, unknown := nameOf(row)
-		if !unknown || row.Failed || !row.creates() {
+		if !unknown || row.refused() || !row.creates() {
 			continue
 		}
 		name = strings.TrimSpace(name)
@@ -244,7 +268,7 @@ func (r *ImportResult) unknownNames(nameOf func(*ImportRow) (string, bool)) []Un
 func (r *ImportResult) ReviewCount() int {
 	count := 0
 	for _, row := range r.Rows {
-		if row.Action == ImportActionReview {
+		if row.Action == ImportActionReview && !row.refused() {
 			count++
 		}
 	}
@@ -307,7 +331,14 @@ type TransactionStore interface {
 }
 
 // TransactionCreator creates or updates transactions during import execution.
-// Only Execute calls it.
+// Only Execute calls the methods that write.
+//
+// Each of them has a Check method that gives the error that the write gives for
+// the row as the file is now, or nil. The preview calls it, so it only reads.
+// The write makes the same checks again, in its database transaction. A Check
+// does not see what only the database refuses at the write (such as an amount
+// that its column cannot hold). taken holds the rows on file that the rows
+// before this one take as the other side of their transfers.
 type TransactionCreator interface {
 	// CreateTransaction writes txn with its splits (none for a plain row).
 	// When newPayee is not "", it first gives txn the payee of that name,
@@ -329,6 +360,17 @@ type TransactionCreator interface {
 	// and leaves a void or a reconciled row as it is. It returns true when it
 	// changed the row (see transaction.Service.MarkImportMatch).
 	MarkMatched(id types.ID, bankReferenceID string) (changed bool, err error)
+
+	// CheckTransaction is the check of CreateTransaction.
+	CheckTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error
+	// CheckTransferRow is the check of CreateTransferRow. partner is the row on
+	// file that becomes the other side, or the nil ID when there is none.
+	CheckTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (partner types.ID, err error)
+	// CheckFillTransferRow is the check of FillTransferRow. takesPayee is true
+	// when the leg gets newPayee.
+	CheckFillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (takesPayee bool, err error)
+	// CheckMarkMatched is the check of MarkMatched.
+	CheckMarkMatched(id types.ID, bankReferenceID string) error
 }
 
 // RowsFailedError is the error of an Execute that could not write each row
@@ -445,7 +487,8 @@ func (s *ImportService) Parse(r io.Reader, format Format) (*ParseResult, error) 
 // Preview parses the file, runs matching and auto-categorization, and returns
 // the import result ready for user review. It only reads: it writes nothing to
 // the database, so a cancel after it leaves the file as it was. A payee that
-// is not on file is marked NewPayee, and Execute creates it.
+// is not on file is marked NewPayee, and Execute creates it. A row that Execute
+// will refuse has its Refusal set.
 //
 // Callers that need to inspect or filter the parsed records before running
 // the preview (e.g. picking one source account out of a multi-account CSV)
@@ -541,11 +584,50 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		result.Rows[i] = row
 	}
 	refuseSimilarTransfers(result.Rows, transfers, existing)
+	s.findRefusals(result.Rows, accountID)
 
 	// Calculate date range
 	s.calculateDateRange(result)
 
 	return result, nil
+}
+
+// findRefusals sets the Refusal of each row that Execute will not write. It
+// builds each row as Execute does, and asks the check of the write that
+// Execute makes (see TransactionCreator). It goes through the rows in the order
+// of Execute, because a row that takes a row on file as its other side takes it
+// from the rows after it.
+func (s *ImportService) findRefusals(rows []ImportRow, accountID types.ID) {
+	taken := make(map[types.ID]bool)
+	for i := range rows {
+		row := &rows[i]
+		switch row.Action {
+		case ImportActionNew, ImportActionReview:
+			txn, splits, err := s.buildTransaction(row, accountID)
+			switch {
+			case err != nil:
+				row.Refusal = err
+			case row.TransferAccountID.Valid:
+				var partner types.ID
+				partner, row.Refusal = s.transactionCreator.CheckTransferRow(txn, row.TransferAccountID.ID, row.newPayee(), taken)
+				if row.Refusal == nil && !partner.IsNil() {
+					taken[partner] = true
+				}
+			default:
+				row.Refusal = s.transactionCreator.CheckTransaction(txn, splits, row.newPayee(), taken)
+			}
+		case ImportActionOtherSide:
+			txn, _, err := s.buildTransaction(row, accountID)
+			if err != nil {
+				row.Refusal = err
+				continue
+			}
+			takesPayee, err := s.transactionCreator.CheckFillTransferRow(row.Match.MatchedTransaction.ID, txn, row.newPayee())
+			row.Refusal, row.keepsPayee = err, !takesPayee
+		case ImportActionMatch:
+			row.Refusal = s.transactionCreator.CheckMarkMatched(row.Match.MatchedTransaction.ID, row.Record.BankReferenceID)
+		}
+	}
 }
 
 // Execute applies the import actions to the database: it creates the new and
@@ -564,6 +646,7 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 
 	for i := range result.Rows {
 		result.Rows[i].Failed = false
+		result.Rows[i].Refusal = nil // each row is checked again
 	}
 	fail := func(row *ImportRow, format string, args ...any) {
 		row.Failed = true

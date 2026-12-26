@@ -66,19 +66,8 @@ func (s *Service) checkStatusToggle(id types.ID) error {
 func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, error) {
 	changed := false
 	err := s.runInTx(func(b *Service) error {
-		txn, err := b.txnRepo.GetByID(id)
-		if err != nil {
-			return err
-		}
-		if txn.IsVoid() || txn.IsReconciled() {
-			return nil
-		}
-		clear := txn.Status == StatusUncleared
-		setRef := bankReferenceID != "" && !txn.HasBankReferenceID()
-		if !clear && !setRef {
-			return nil
-		}
-		if err := b.ensureAccountOpen(txn.AccountID); err != nil {
+		txn, clear, setRef, err := b.planImportMatch(id, bankReferenceID)
+		if err != nil || (!clear && !setRef) {
 			return err
 		}
 		if !setRef {
@@ -106,6 +95,35 @@ func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, er
 	return changed, nil
 }
 
+// CheckImportMatch returns the error that MarkImportMatch gives for the row as
+// it is now, or nil. It only reads, so a preview can ask it.
+func (s *Service) CheckImportMatch(id types.ID, bankReferenceID string) error {
+	_, _, _, err := s.planImportMatch(id, bankReferenceID)
+	return err
+}
+
+// planImportMatch reads the row id and says what MarkImportMatch changes on
+// it: clear for its status, setRef for its bank reference ID. It refuses a
+// change in a closed account.
+func (s *Service) planImportMatch(id types.ID, bankReferenceID string) (txn *Transaction, clear, setRef bool, err error) {
+	txn, err = s.txnRepo.GetByID(id)
+	if err != nil {
+		return nil, false, false, err
+	}
+	if txn.IsVoid() || txn.IsReconciled() {
+		return txn, false, false, nil
+	}
+	clear = txn.Status == StatusUncleared
+	setRef = bankReferenceID != "" && !txn.HasBankReferenceID()
+	if !clear && !setRef {
+		return txn, false, false, nil
+	}
+	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
+		return nil, false, false, err
+	}
+	return txn, clear, setRef, nil
+}
+
 // FillImportLeg gives the leg id of a transfer the fields that its own row in
 // an import file has and that the leg does not: an import of the other
 // account's rows made the leg, so it has only what the other side knew. file
@@ -120,48 +138,67 @@ func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, er
 func (s *Service) FillImportLeg(id types.ID, file *Transaction) (bool, error) {
 	changed := false
 	err := s.runInTx(func(b *Service) error {
-		leg, err := b.txnRepo.GetByID(id)
-		if err != nil {
+		leg, fill, err := b.planImportLeg(id, file)
+		if err != nil || !fill {
 			return err
 		}
-		if leg.IsVoid() || leg.IsReconciled() {
-			return nil
-		}
-		if !leg.HasPayee() && file.HasPayee() {
-			leg.SetPayee(file.PayeeID.ID)
-			changed = true
-		}
-		if !leg.Memo.Valid && file.Memo.Valid {
-			leg.SetMemo(file.Memo.String)
-			changed = true
-		}
-		if !leg.CheckNumber.Valid && file.CheckNumber.Valid {
-			leg.SetCheckNumber(file.CheckNumber.String)
-			changed = true
-		}
-		if !leg.HasBankReferenceID() && file.HasBankReferenceID() {
-			leg.SetBankReferenceID(file.BankReferenceID.String)
-			changed = true
-		}
-		if leg.Status == StatusUncleared && (file.Status == StatusCleared || file.Status == StatusReconciled) {
-			leg.SetStatus(file.Status)
-			changed = true
-		}
-		if !changed {
-			return nil
-		}
-		if err := validateRestored(leg); err != nil {
-			return err
-		}
-		if err := b.ensureAccountOpen(leg.AccountID); err != nil {
-			return err
-		}
+		changed = true
 		return b.txnRepo.Update(leg)
 	})
 	if err != nil {
 		return false, err
 	}
 	return changed, nil
+}
+
+// CheckImportLeg returns the error that FillImportLeg gives for the leg as it
+// is now, or nil. It only reads, so a preview can ask it.
+func (s *Service) CheckImportLeg(id types.ID, file *Transaction) error {
+	_, _, err := s.planImportLeg(id, file)
+	return err
+}
+
+// planImportLeg reads the leg id and gives it the fields of file that it does
+// not have. changed is false when there is none. It refuses a leg that is then
+// not valid, and a change in a closed account.
+func (s *Service) planImportLeg(id types.ID, file *Transaction) (leg *Transaction, changed bool, err error) {
+	leg, err = s.txnRepo.GetByID(id)
+	if err != nil {
+		return nil, false, err
+	}
+	if leg.IsVoid() || leg.IsReconciled() {
+		return leg, false, nil
+	}
+	if !leg.HasPayee() && file.HasPayee() {
+		leg.SetPayee(file.PayeeID.ID)
+		changed = true
+	}
+	if !leg.Memo.Valid && file.Memo.Valid {
+		leg.SetMemo(file.Memo.String)
+		changed = true
+	}
+	if !leg.CheckNumber.Valid && file.CheckNumber.Valid {
+		leg.SetCheckNumber(file.CheckNumber.String)
+		changed = true
+	}
+	if !leg.HasBankReferenceID() && file.HasBankReferenceID() {
+		leg.SetBankReferenceID(file.BankReferenceID.String)
+		changed = true
+	}
+	if leg.Status == StatusUncleared && (file.Status == StatusCleared || file.Status == StatusReconciled) {
+		leg.SetStatus(file.Status)
+		changed = true
+	}
+	if !changed {
+		return leg, false, nil
+	}
+	if err := validateRestored(leg); err != nil {
+		return nil, false, err
+	}
+	if err := s.ensureAccountOpen(leg.AccountID); err != nil {
+		return nil, false, err
+	}
+	return leg, true, nil
 }
 
 // MarkTransactionUncleared marks a transaction as uncleared.

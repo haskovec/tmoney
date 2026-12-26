@@ -72,36 +72,8 @@ func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, co
 
 // createWithSplitsTx is createWithSplits on a bound service.
 func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	validate, checkSplits := s.validateTransaction, s.validateSplits
-	if restore {
-		validate, checkSplits = validateRestored, s.validateSplitLines
-	}
-	if err := validate(transaction); err != nil {
+	if err := s.checkSplitCreate(transaction, splits, restore); err != nil {
 		return err
-	}
-
-	if err := checkSplits(transaction, splits); err != nil {
-		return err
-	}
-	if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
-		return err
-	}
-
-	if !restore && transaction.HasCategory() && len(splits) > 0 {
-		return &HasSplitsError{ID: transaction.ID.String()}
-	}
-
-	if transaction.IsTransfer() && len(splits) > 0 {
-		return &IsTransferError{ID: transaction.ID.String()}
-	}
-
-	if !restore {
-		if err := s.ensureLineCurrencies(transaction.AccountID, splits); err != nil {
-			return err
-		}
-		if err := s.ensureTransferLineCategories(splits); err != nil {
-			return err
-		}
 	}
 
 	// Mint transfer_ids for transfer-lines so the split row and its paired
@@ -136,6 +108,62 @@ func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, 
 		}
 	}
 
+	return nil
+}
+
+// CheckCreateWithSplits returns the error that CreateWithSplits gives for
+// transaction and splits as the file is now, or nil. It only reads, so a
+// preview can ask it. CreateWithSplits makes the same checks in the
+// transaction that writes.
+func (s *Service) CheckCreateWithSplits(transaction *Transaction, splits []*Split) error {
+	if err := s.checkSplitCreate(transaction, splits, false); err != nil {
+		return err
+	}
+	for _, split := range splits {
+		if !split.TransferAccountID.Valid {
+			continue
+		}
+		if err := s.checkNewLineCounterpart(transaction.AccountID, transaction.Date, split); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSplitCreate runs the checks of createWithSplits that come before its
+// first write. createTransferLineCounterpart checks each counterpart.
+func (s *Service) checkSplitCreate(transaction *Transaction, splits []*Split, restore bool) error {
+	validate, checkSplits := s.validateTransaction, s.validateSplits
+	if restore {
+		validate, checkSplits = validateRestored, s.validateSplitLines
+	}
+	if err := validate(transaction); err != nil {
+		return err
+	}
+
+	if err := checkSplits(transaction, splits); err != nil {
+		return err
+	}
+	if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
+		return err
+	}
+
+	if !restore && transaction.HasCategory() && len(splits) > 0 {
+		return &HasSplitsError{ID: transaction.ID.String()}
+	}
+
+	if transaction.IsTransfer() && len(splits) > 0 {
+		return &IsTransferError{ID: transaction.ID.String()}
+	}
+
+	if !restore {
+		if err := s.ensureLineCurrencies(transaction.AccountID, splits); err != nil {
+			return err
+		}
+		if err := s.ensureTransferLineCategories(splits); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -64,12 +64,30 @@ func (s *Service) GetOrCreate(name string) (*Payee, bool, error) {
 	return s.create(name)
 }
 
+// CheckNewName returns the error that the auto-create methods give for the
+// name of a payee that is not on file, or nil. A preview asks it, because it
+// must not create the payee.
+func CheckNewName(name string) error {
+	_, err := newValidPayee(name)
+	return err
+}
+
+// newValidPayee makes a payee with the name, without the spaces around it, and
+// refuses a name that Payee.Validate refuses.
+func newValidPayee(name string) (*Payee, error) {
+	p := NewPayee(strings.TrimSpace(name))
+	if errs := p.Validate(); errs.HasErrors() {
+		return nil, fmt.Errorf("invalid payee: %w", errs)
+	}
+	return p, nil
+}
+
 // create stores a new payee with the name, without the spaces around it. It
 // returns the payee and true, as the auto-create methods do.
 func (s *Service) create(name string) (*Payee, bool, error) {
-	p := NewPayee(strings.TrimSpace(name))
-	if errs := p.Validate(); errs.HasErrors() {
-		return nil, false, fmt.Errorf("invalid payee: %w", errs)
+	p, err := newValidPayee(name)
+	if err != nil {
+		return nil, false, err
 	}
 	if err := s.repo.Create(p); err != nil {
 		return nil, false, fmt.Errorf("failed to create payee: %w", err)

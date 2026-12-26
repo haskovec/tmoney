@@ -4,11 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/config"
@@ -478,5 +480,73 @@ func TestImport_SummaryListsTransferAccountsNotOnFile(t *testing.T) {
 	want := "Imported: 1 created, 0 updated, 0 unchanged, 0 skipped; not a transfer (account not on file): Old Bank (1 row)"
 	if len(notes) == 0 || notes[len(notes)-1].Text != want || notes[len(notes)-1].Level != widget.NotificationAlert {
 		t.Errorf("notifications = %+v, want %q as an alert", notes, want)
+	}
+}
+
+// TestImport_ConfirmStepListsTheRefusedRows: the confirm step counts the rows
+// that the import will refuse, and shows the first five with their whole
+// reason: a reason is longer than a field, so it is in the message of the
+// dialog, which wraps. Before, the step counted them as rows that it will
+// create (MED-25).
+func TestImport_ConfirmStepListsTheRefusedRows(t *testing.T) {
+	a := NewApp(dbtest.New(t), &config.Config{})
+	a.width, a.height = 100, 30
+	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
+	if err := a.services.Account.Create(acct); err != nil {
+		t.Fatal(err)
+	}
+	for _, refused := range []int{0, 1, 7} {
+		var csv strings.Builder
+		csv.WriteString("Date,Amount,Payee\n2024-03-01,-5.00,Fourth Coffee\n")
+		for i := range refused {
+			csv.WriteString("2023-03-0" + string(rune('1'+i)) + ",-6.00,Bakery\n")
+		}
+		path := filepath.Join(t.TempDir(), "bank.csv")
+		if err := os.WriteFile(path, []byte(csv.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		msg, ok := a.runImportPreview(importDialogState{
+			step: importStepOptions, filePath: path, format: imexport.FormatCSV, accountID: acct.ID,
+			accountName: acct.Name, duplicateHandling: imexport.DuplicateHandlingNone,
+		})().(importPreviewedMsg)
+		if !ok {
+			t.Fatal("preview did not give importPreviewedMsg")
+		}
+		a.Update(msg)
+		d := a.importer.dlg
+		if got := d.FieldByLabel("Will create").Value; got != "1 new" {
+			t.Errorf("%d refused: Will create = %q, want 1 new", refused, got)
+		}
+		field := d.FieldByLabel("Will refuse")
+		if refused == 0 {
+			if field != nil || d.Message() != "" {
+				t.Errorf("no refused row, but the step shows %v and %q", field, d.Message())
+			}
+			continue
+		}
+		if want := strconv.Itoa(refused) + " (will not be imported)"; field == nil || field.Value != want {
+			t.Errorf("Will refuse = %v, want %q", field, want)
+		}
+		lines := strings.Split(d.Message(), "\n")
+		wantLines := 1 + min(refused, 5)
+		if refused > 5 {
+			wantLines++
+			if last := lines[len(lines)-1]; last != "… and 2 more" {
+				t.Errorf("last line = %q, want the 2 rows that are not shown", last)
+			}
+		}
+		if len(lines) != wantLines {
+			t.Fatalf("message has %d lines, want %d:\n%s", len(lines), wantLines, d.Message())
+		}
+		// The drawn dialog holds the whole reason of the first refused row, over
+		// two or more lines, and fits the screen.
+		reason := msg.result.Refusals()[0]
+		text := strings.NewReplacer("│", " ", "║", " ", "█", " ").Replace(ansi.Strip(d.Render(a.styles)))
+		if joined := strings.Join(strings.Fields(text), " "); !strings.Contains(joined, reason) {
+			t.Errorf("the dialog does not show %q:\n%s", reason, text)
+		}
+		if d.SetMaxHeight(24); d.RenderedHeight() > 24 {
+			t.Errorf("the dialog has %d rows on a screen of 24", d.RenderedHeight())
+		}
 	}
 }

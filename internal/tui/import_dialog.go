@@ -181,6 +181,10 @@ func buildImportConfirmDialog(state *importDialogState) *dialog.Dialog {
 	if r.ReviewCount() > 0 {
 		d.AddTextField("Needs review", fmt.Sprintf("%d (will be created)", r.ReviewCount()), "", 0)
 	}
+	if refusals := r.Refusals(); len(refusals) > 0 {
+		d.AddTextField("Will refuse", fmt.Sprintf("%d (will not be imported)", len(refusals)), "", 0)
+		d.SetMessage(importRefusalsMessage(refusals))
+	}
 	if n := len(r.NewPayees()); n > 0 {
 		d.AddTextField("New payees", fmt.Sprintf("%d (will be created)", n), "", 0)
 	}
@@ -216,6 +220,22 @@ func buildImportConfirmDialog(state *importDialogState) *dialog.Dialog {
 	d.SetFocusIndex(len(d.Fields()))
 	d.SetVisible(true)
 	return d
+}
+
+// importRefusalsMessage lists the first rows that the import will refuse. It
+// is the message of the dialog, which wraps, as a reason is longer than a
+// field.
+func importRefusalsMessage(refusals []string) string {
+	lines := []string{"These rows will not be imported:"}
+	if len(refusals) == 1 {
+		lines[0] = "This row will not be imported:"
+	}
+	shown := min(5, len(refusals))
+	lines = append(lines, refusals[:shown]...)
+	if more := len(refusals) - shown; more > 0 {
+		lines = append(lines, fmt.Sprintf("… and %d more", more))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // importFormatFromIndex maps a select-field index to the corresponding
