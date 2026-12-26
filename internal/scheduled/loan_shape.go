@@ -14,6 +14,9 @@ const (
 	LoanSectionEscrow    = "escrow"
 )
 
+// loanSections are the values that a set loan_section can have.
+var loanSections = []string{LoanSectionInterest, LoanSectionPrincipal, LoanSectionEscrow}
+
 // AccountLookup resolves an account by ID. Loan-shape detection needs it to
 // verify a principal transfer line targets an active loan-type account. The
 // scheduled service backs it with account.Repository.GetByID; the TUI supplies

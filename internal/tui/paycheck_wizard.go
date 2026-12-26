@@ -8,6 +8,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/scheduled"
+	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/tui/dialog"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -135,15 +136,15 @@ const (
 func (s PaycheckSection) tagString() string {
 	switch s {
 	case PaycheckEarnings:
-		return "earnings"
+		return transaction.PaycheckSectionEarnings
 	case PaycheckPreTax:
-		return "pre_tax"
+		return transaction.PaycheckSectionPreTax
 	case PaycheckTax:
-		return "tax"
+		return transaction.PaycheckSectionTax
 	case PaycheckPostTax:
-		return "post_tax"
+		return transaction.PaycheckSectionPostTax
 	case PaycheckNetPayDestination:
-		return "net_pay_destination"
+		return transaction.PaycheckSectionNetPayDestination
 	}
 	return ""
 }

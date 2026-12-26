@@ -3,6 +3,7 @@ package scheduled
 import (
 	"fmt"
 
+	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -110,6 +111,14 @@ func (s *Split) Validate() types.ValidationErrors {
 
 	if s.Amount.IsZero() {
 		v.AddError("amount", "cannot be zero")
+	}
+
+	transaction.ValidatePaycheckSection(v, s.PaycheckSection)
+	if s.LoanSection.Valid {
+		v.OneOf("loan_section", s.LoanSection.String, loanSections)
+	}
+	if s.PaycheckSection.Valid && s.LoanSection.Valid {
+		v.AddError("loan_section", "cannot be set together with paycheck_section")
 	}
 
 	if s.Memo.Valid {

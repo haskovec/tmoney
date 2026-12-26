@@ -458,6 +458,8 @@ func (s *Split) Validate() types.ValidationErrors {
 		v.AddError("amount", "cannot be zero")
 	}
 
+	ValidatePaycheckSection(v, s.PaycheckSection)
+
 	if s.Memo.Valid {
 		v.MaxLength("memo", s.Memo.String, 500)
 	}
