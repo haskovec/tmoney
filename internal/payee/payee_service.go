@@ -34,6 +34,12 @@ func (s *Service) GetByID(id types.ID) (*Payee, error) {
 	return s.repo.GetByID(id)
 }
 
+// GetByName retrieves a payee by its name (see Repository.GetByName). It does
+// not match aliases; ResolvePayee does.
+func (s *Service) GetByName(name string) (*Payee, error) {
+	return s.repo.GetByName(name)
+}
+
 // List returns all payees ordered by name.
 func (s *Service) List() ([]*Payee, error) {
 	return s.repo.List()

@@ -160,6 +160,7 @@ func TestReadCommands_DoNotChangeTheFile(t *testing.T) {
 		{"account", "balance"},
 		{"account", "show", "Cedar Checking"},
 		{"category", "list"},
+		{"payee", "list"},
 		{"transaction", "list", "--account", "Cedar Checking"},
 		{"transaction", "search", "shop"},
 		{"scheduled", "list"},
