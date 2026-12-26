@@ -128,7 +128,8 @@ func (s *CorporateActionService) refuseSplitBeforeLotRow(securityID types.ID, sp
 // passes the inverse ratio, so a forward-then-reverse round-trips
 // original_shares exactly. Keeping original_shares aligned also means the
 // buy/reinvest edit guard (shares != original_shares ⇒ "already sold against")
-// no longer mis-fires on a freshly-split lot.
+// no longer mis-fires on a freshly-split lot. An open lot stays open, however
+// few shares it has (storedLotShares).
 func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types.Date, ratio SplitParams) error {
 	lots, err := s.lotRepo.ListOpenOnBySecurity(securityID, splitDate)
 	if err != nil {
@@ -136,9 +137,6 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 	}
 
 	for _, lot := range lots {
-		if err := checkScaledShares(lot, ratio); err != nil {
-			return err
-		}
 		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, ratio); err != nil {
 			return err
 		}
@@ -146,37 +144,24 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 	return nil
 }
 
-// checkScaledShares refuses a split that would leave an open lot with 0 shares
-// at the 8 places that the column keeps. A FIFO sale and a merger fail on such
-// a lot (LOW-10).
-func checkScaledShares(lot *Lot, ratio SplitParams) error {
-	if roundShares(ratio.ScaleShares(lot.Shares)).IsPositive() {
-		return nil
-	}
-	return &UnstorableLotSharesError{Shares: lot.Shares, Date: lot.PurchaseDate}
-}
-
 // scaleLot applies one split to one lot: shares, original_shares and the
-// lot_shares of its junctions are multiplied by the ratio, and cost_per_share
-// is divided by it. adjustLots calls it for each open lot, and a reversal
-// calls it for a closed lot that a split skipped, before the lot opens again
-// (catchUpClosedLot), so both give the same lot.
+// lot_shares of its junctions are multiplied by the ratio (scaleLotShares),
+// and cost_per_share is divided by it. adjustLots calls it for each open lot,
+// SplitLot for one lot, and a reversal calls it for a closed lot that a split
+// skipped, before the lot opens again (catchUpClosedLot), so all give the same
+// lot.
 func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotRepository, lot *Lot, ratio SplitParams) error {
-	scaleLotFields(lot, ratio)
+	if err := transactionLotRepo.RewriteLotShares(lot.ID, func(taken []types.Quantity) []types.Quantity {
+		lot.OriginalShares, lot.Shares, taken = scaleLotShares(lot.OriginalShares, lot.Shares, taken, ratio)
+		return taken
+	}); err != nil {
+		return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
+	}
+	lot.CostPerShare = ratio.scalePerShare(lot.CostPerShare)
 	if err := lotRepo.Update(lot); err != nil {
 		return fmt.Errorf("failed to update lot %s: %w", lot.ID.String(), err)
 	}
-	if err := transactionLotRepo.ScaleLotShares(lot.ID, ratio); err != nil {
-		return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
-	}
 	return nil
-}
-
-// scaleLotFields applies the ratio to the lot in memory.
-func scaleLotFields(lot *Lot, ratio SplitParams) {
-	lot.Shares = ratio.ScaleShares(lot.Shares)
-	lot.OriginalShares = ratio.ScaleShares(lot.OriginalShares)
-	lot.CostPerShare = ratio.scalePerShare(lot.CostPerShare)
 }
 
 // splitPositions brings the positions of the accounts that do not track lots
@@ -371,13 +356,8 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 		return nil, fmt.Errorf("cannot split lot %s: security has no recorded split; a per-lot split is only durable alongside one — record it with `investment split` first, or enter the lot already split-adjusted", lotID)
 	}
 
-	if err := checkScaledShares(lot, params); err != nil {
+	if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, params); err != nil {
 		return nil, err
-	}
-	scaleLotFields(lot, params)
-
-	if err := s.lotRepo.Update(lot); err != nil {
-		return nil, fmt.Errorf("failed to update lot %s: %w", lotID, err)
 	}
 	return lot, nil
 }

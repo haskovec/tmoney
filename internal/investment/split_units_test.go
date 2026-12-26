@@ -249,23 +249,6 @@ func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 	})
 }
 
-// An edit that would leave an open lot of no shares is refused: such a lot
-// stops the next split of the security.
-func TestEdit_LotSharesThatRoundToZero(t *testing.T) {
-	t.Parallel()
-	env, acct, sec := basisEnv(t)
-	d := day(time.March, 1)
-	txn := enterBuy(t, env, acct, sec, d, "1", "100")
-	runSplit(t, env, sec, day(time.June, 3), 1, 10)
-	before := investmentTables(t, env)
-	p := bm("100")
-	_, err := env.editSvc.UpdateBuy(txn.ID, acct, sec, d, bq("0.00000004"), nil, &p, types.ZeroMoney, "")
-	assertRefusedUnchanged[*UnstorableLotSharesError](t, env, "an edit to a lot of no shares", err, before)
-	txn = editBuy(t, env, txn, acct, sec, d, "0.00000005", "100")
-	assertLotOf(t, env, txn, "0.00000001 of 0.00000001 @ 1000.0000")
-	runSplit(t, env, sec, day(time.July, 1), 2, 1)
-}
-
 // --catch-up-splits gives a late buy the splits in the order they ran, so its
 // lot is the one of a buy that was there before them.
 func TestCatchUpSplits_InTheOrderTheyRan(t *testing.T) {

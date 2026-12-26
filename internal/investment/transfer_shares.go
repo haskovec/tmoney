@@ -61,8 +61,8 @@ func (s *Service) transferShares(
 	replaced *Transaction,
 	replacedLot *Lot,
 ) (*ShareTransferResult, error) {
-	if !shares.IsPositive() {
-		return nil, fmt.Errorf("shares must be positive, got %s", shares)
+	if err := checkStorableShares(shares); err != nil {
+		return nil, err
 	}
 
 	// Validate both accounts are investment accounts

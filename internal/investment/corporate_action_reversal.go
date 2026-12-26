@@ -24,11 +24,10 @@ import (
 // refuses when a later merger or spin-off applied to what the action gave
 // (refuseReversalBeforeAction, an *ActionBeforeLaterEventError).
 //
-// In v1, only stock-split and reverse-split actions are reversible.
-// Merger and spin-off reversals create new transactions, lots, and
-// (for mergers) hide the source security; safely undoing all of that
-// requires careful per-account choreography and is deferred — those
-// types return an *UnsupportedReversalError.
+// A split, a reverse split and a spin-off (reverseSpinOff) are reversible. A
+// merger is not: it closes the lots of its source, writes exchange rows, opens
+// lots of its target and hides the source, and no code undoes that. It returns
+// an *UnsupportedReversalError.
 //
 // The read of the action, the guards, the reversal and the delete of the audit
 // row are one transaction.

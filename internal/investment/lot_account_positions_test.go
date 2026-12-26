@@ -177,39 +177,6 @@ func TestLotAccount_SwitchMovesThePositions(t *testing.T) {
 	}
 }
 
-// A lot that a split rounds to 0 shares refuses the split, and nothing is
-// written (LOW-10). The rebuild of the position refused it before.
-func TestSplit_LotThatRoundsToZeroShares(t *testing.T) {
-	t.Parallel()
-	d := day(time.March, 1)
-	env, acct, sec := basisEnv(t)
-	tiny := enterBuy(t, env, acct, sec, d, "0.00000004", "1000000")
-	whole := enterBuy(t, env, acct, sec, d, "10", "100")
-	assertRefused := func(err error) {
-		t.Helper()
-		if _, ok := errors.AsType[*UnstorableLotSharesError](err); !ok {
-			t.Errorf("error = %v, want an UnstorableLotSharesError", err)
-		}
-		assertLotOf(t, env, tiny, "0.00000004 of 0.00000004 @ 1000000.0000")
-		assertLotOf(t, env, whole, "10 of 10 @ 100.0000")
-		assertStoredPrice(t, env, sec, d, "1000000.0000")
-	}
-	_, err := env.caSvc.Split(sec, day(time.June, 3), SplitParams{Numerator: 1, Denominator: 10})
-	assertRefused(err)
-	if actions, err := env.caRepo.ListBySecurity(sec); err != nil || len(actions) != 0 {
-		t.Errorf("recorded actions = %d, %v; want none", len(actions), err)
-	}
-
-	// A split dated before the lots does not touch them, so split-lot can run.
-	runSplit(t, env, sec, day(time.February, 1), 1, 10)
-	lots, err := env.lotRepo.ListBySourceTransaction(tiny.ID)
-	if err != nil || len(lots) != 1 {
-		t.Fatalf("ListBySourceTransaction() = %d lots, %v", len(lots), err)
-	}
-	_, err = env.caSvc.SplitLot(lots[0].ID, SplitParams{Numerator: 1, Denominator: 10})
-	assertRefused(err)
-}
-
 // The reversal of a spin-off gives the lots their cost back, and writes no
 // position.
 func TestLotAccount_ReverseSpinOff(t *testing.T) {
@@ -602,21 +569,6 @@ func TestLotRemoval_OneRuleForTheDate(t *testing.T) {
 			}
 		})
 	}
-}
-
-// The catch-up gives a lot all of its splits or none. The second split here
-// rounds the lot to 0 shares, and the lot kept the first one.
-func TestCatchUpSplits_AllOrNone(t *testing.T) {
-	t.Parallel()
-	env, acct, sec := basisEnv(t)
-	runSplit(t, env, sec, day(time.June, 3), 1, 2)
-	runSplit(t, env, sec, day(time.September, 2), 1, 10)
-	txn := enterBuy(t, env, acct, sec, day(time.March, 1), "0.00000005", "1000000")
-	n, err := env.caSvc.CatchUpSplitsForTransaction(txn.ID)
-	if _, ok := errors.AsType[*UnstorableLotSharesError](err); !ok || n != 0 {
-		t.Errorf("CatchUpSplitsForTransaction() = %d, %v; want 0 and an UnstorableLotSharesError", n, err)
-	}
-	assertLotOf(t, env, txn, "0.00000005 of 0.00000005 @ 1000000.0000")
 }
 
 // The rebuild of an account that tracks lots repairs the lots of a security

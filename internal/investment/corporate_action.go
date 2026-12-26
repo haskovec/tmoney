@@ -361,14 +361,14 @@ func (e *DownstreamEventsError) Error() string {
 }
 
 // UnsupportedReversalError is returned when the user tries to reverse
-// a corporate-action type for which reversal is not yet implemented.
+// a corporate action of a type that cannot be reversed: a merger.
 type UnsupportedReversalError struct {
 	ActionType ActionType
 }
 
 func (e *UnsupportedReversalError) Error() string {
 	return fmt.Sprintf(
-		"reversing %s corporate actions is not yet supported — only splits and reverse splits can be undone in this version",
-		e.ActionType.DisplayName(),
+		"cannot reverse a %s: only splits, reverse splits and spin-offs can be reversed",
+		strings.ToLower(e.ActionType.DisplayName()),
 	)
 }

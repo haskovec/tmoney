@@ -323,11 +323,11 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 	})
 }
 
-// ScaleLotShares scales the lot_shares of the junctions on one lot, and leaves
+// RewriteLotShares replaces the lot_shares of the junctions on one lot, and leaves
 // their shares and cost_per_share, and the junctions of other lots, alone. A
-// junction written before migration 041 with a NULL lot_shares is scaled from
+// junction written before migration 041 with a NULL lot_shares is rewritten from
 // its shares. SumSharesByLot sums lot_shares.
-func TestTransactionLotRepository_ScaleLotShares(t *testing.T) {
+func TestTransactionLotRepository_RewriteLotShares(t *testing.T) {
 	t.Parallel()
 	database := createTestDB(t)
 	accountRepo := account.NewRepository(database)
@@ -361,8 +361,13 @@ func TestTransactionLotRepository_ScaleLotShares(t *testing.T) {
 		t.Fatalf("insert legacy junction: %v", err)
 	}
 
-	if err := tlRepo.ScaleLotShares(lot.ID, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
-		t.Fatalf("ScaleLotShares() error = %v", err)
+	if err := tlRepo.RewriteLotShares(lot.ID, func(taken []types.Quantity) []types.Quantity {
+		for i, q := range taken {
+			taken[i] = q.Add(q)
+		}
+		return taken
+	}); err != nil {
+		t.Fatalf("RewriteLotShares() error = %v", err)
 	}
 
 	got, err := tlRepo.GetByTransaction(sell.ID)
