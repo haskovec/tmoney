@@ -411,6 +411,9 @@ var (
 // heldElsewhere is db.HeldElsewhere; a test can make it fail.
 var heldElsewhere = db.HeldElsewhere
 
+// removeFile is os.Remove for enforceRetention; a test can make it fail.
+var removeFile = os.Remove
+
 // stateOf returns the size and the modification time of the database file
 // and of each of its WAL files: a write to the database changes one of them.
 func stateOf(file string) string {
@@ -525,7 +528,9 @@ func parseBackupFilename(dbBase, filename string) (BackupInfo, bool) {
 
 // enforceRetention deletes the oldest auto-backups if there are more than
 // MaxAutoBackups, and the stale partial files of dbPath. The files in keep are
-// never deleted, and a kept backup does not count toward the limit.
+// never deleted, and a kept backup does not count toward the limit. A file that
+// it cannot delete does not stop it: it deletes the others, and the error names
+// every file that stays. The next pass tries an old backup that stays again.
 func enforceRetention(dbPath string, keep ...string) error {
 	removeStalePartials(dbPath, time.Now(), keep...)
 
@@ -547,16 +552,21 @@ func enforceRetention(dbPath string, keep ...string) error {
 		return nil
 	}
 
+	var errs []error
 	for _, b := range autoBackups[MaxAutoBackups:] {
-		if err := os.Remove(b.Path); err != nil {
-			return fmt.Errorf("failed to remove old backup %s: %w", b.Path, err)
+		// A file that is gone (another process deleted it) is not an error.
+		if err := removeFile(b.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("failed to remove old backup %s: %w", b.Path, err))
+			continue // the backup stays, so its raw logs stay too
 		}
 		for _, suffix := range db.WALSuffixes { // raw logs of a raw safety backup
-			_ = os.Remove(b.Path + suffix)
+			if err := removeFile(b.Path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, fmt.Errorf("failed to remove the log of old backup %s: %w", b.Path, err))
+			}
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 // isKept reports whether path is one of keep.
