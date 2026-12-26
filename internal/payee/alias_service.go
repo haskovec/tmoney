@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -112,17 +111,6 @@ func (a *Alias) samePattern(b *Alias) bool {
 	return lowerA == lowerB
 }
 
-// inAliasTx runs fn in one transaction: the one that the service is bound to,
-// or a new one.
-func (s *Service) inAliasTx(fn func(repo *Repository) error) error {
-	if s.repo.tx != nil {
-		return fn(s.repo)
-	}
-	return s.repo.db.WithTx(func(tx db.Queryer) error {
-		return fn(s.repo.WithTx(tx))
-	})
-}
-
 // AddAlias stores a new alias of the payee. It refuses a pattern that is blank
 // or too long, a regex that does not compile, a pattern that an alias on file
 // has (AliasTakenError), and an exact pattern that is the name of another
@@ -132,14 +120,14 @@ func (s *Service) AddAlias(payeeID types.ID, pattern string, mt MatchType) (*Ali
 	if err != nil {
 		return nil, err
 	}
-	err = s.inAliasTx(func(repo *Repository) error {
-		if _, err := repo.GetByID(payeeID); err != nil {
+	err = s.runInTx(func(b *Service) error {
+		if _, err := b.repo.GetByID(payeeID); err != nil {
 			return err
 		}
-		if err := repo.checkAliasFree(alias); err != nil {
+		if err := b.repo.checkAliasFree(alias); err != nil {
 			return err
 		}
-		return repo.createAlias(alias)
+		return b.repo.createAlias(alias)
 	})
 	if err != nil {
 		return nil, err
@@ -156,15 +144,15 @@ func (s *Service) ListAliases() ([]*Alias, error) {
 // DeleteAlias deletes an alias and returns it.
 func (s *Service) DeleteAlias(id types.ID) (*Alias, error) {
 	var deleted *Alias
-	err := s.inAliasTx(func(repo *Repository) error {
-		aliases, err := repo.listAllAliases()
+	err := s.runInTx(func(b *Service) error {
+		aliases, err := b.repo.listAllAliases()
 		if err != nil {
 			return err
 		}
 		for _, a := range aliases {
 			if a.ID == id {
 				deleted = a
-				return repo.deleteAlias(id)
+				return b.repo.deleteAlias(id)
 			}
 		}
 		return &dberrors.NotFoundError{Entity: "alias", ID: id.String()}

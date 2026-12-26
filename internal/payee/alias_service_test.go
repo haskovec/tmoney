@@ -63,8 +63,8 @@ func TestAddAlias_Refusals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := NewRepository(createTestDB(t))
-			svc := NewService(repo)
+			svc := newTestService(t)
+			repo := svc.repo
 			payees := aliasPayees(t, repo, "Contoso", "Fabrikam")
 			for _, a := range tt.onFile {
 				if _, err := svc.AddAlias(payees[0].ID, a.pattern, a.match); err != nil {
@@ -100,7 +100,7 @@ func TestAddAlias_Refusals(t *testing.T) {
 }
 
 func TestAddAlias_MissingPayee(t *testing.T) {
-	svc := NewService(NewRepository(createTestDB(t)))
+	svc := newTestService(t)
 	_, err := svc.AddAlias(types.NewID(), "fab", MatchTypeContains)
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("AddAlias() error = %v, want a NotFoundError", err)
@@ -108,8 +108,8 @@ func TestAddAlias_MissingPayee(t *testing.T) {
 }
 
 func TestDeleteAlias(t *testing.T) {
-	repo := NewRepository(createTestDB(t))
-	svc := NewService(repo)
+	svc := newTestService(t)
+	repo := svc.repo
 	p := aliasPayees(t, repo, "Contoso")[0]
 	gone, err := svc.AddAlias(p.ID, "cts", MatchTypeContains)
 	if err != nil {
@@ -139,7 +139,7 @@ func TestDeleteAlias(t *testing.T) {
 func TestAliasWrites_JoinCallerTx(t *testing.T) {
 	database := createTestDB(t)
 	repo := NewRepository(database)
-	svc := NewService(repo)
+	svc := NewService(repo, database)
 	p := aliasPayees(t, repo, "Contoso")[0]
 	kept, err := svc.AddAlias(p.ID, "cts", MatchTypeContains)
 	if err != nil {
@@ -174,8 +174,8 @@ func TestAddAlias_Property(t *testing.T) {
 	for seed := range uint64(8) {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 			r := rand.New(rand.NewPCG(seed, 23))
-			repo := NewRepository(createTestDB(t))
-			svc := NewService(repo)
+			svc := newTestService(t)
+			repo := svc.repo
 			payees := aliasPayees(t, repo, names...)
 			for range 40 {
 				before, err := svc.ListAliases()

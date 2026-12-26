@@ -482,6 +482,53 @@ Renamed category "Groceries" to "Food & Groceries"
 Payees are created by the first transaction, schedule or import that names
 them, so there is no `payee add`.
 
+### `payee alias add`
+
+`Use: payee alias add` · `Args: NoArgs`
+
+Add an alias to a payee that is on file. An import gives the payee to a name
+that the pattern matches, when no payee has exactly that name. Rows on file do
+not change. Letter case does not matter.
+
+**Required flags:** `--payee` (the name of the payee, or its UUID), `--pattern`
+
+**Optional flags:**
+- `--match string` — `contains` (default), `starts-with`, `exact`, or `regex`
+
+Refused: a blank pattern or one of more than 255 characters, a regular
+expression that is not valid, a pattern that an alias with the same match type
+already has, and an `exact` pattern that is the name of another payee (the name
+comes before an alias).
+
+```bash
+tmoney payee alias add --payee "Contoso Market" --pattern "CONTOSO MKT"
+tmoney payee alias add --payee "Contoso Fuel" --pattern "^CONTOSO (GAS|FUEL)" --match regex
+```
+
+```
+Alias added successfully!
+  ID: 0197…
+  Payee: Contoso Market
+  Pattern: "CONTOSO MKT"
+  Match: contains
+```
+
+### `payee alias delete`
+
+`Use: payee alias delete <id>` · `Args: ExactArgs(1)`
+
+Delete the alias with this UUID. The payee and the rows on file stay as they are.
+
+### `payee alias list`
+
+`Use: payee alias list` · `Args: NoArgs`
+
+List the aliases with their UUIDs, in the order in which an import tries them:
+the first one that matches a name gives the payee.
+
+**Optional flags:**
+- `--payee string` — Show only the aliases of this payee (name or UUID)
+
 ### `payee edit`
 
 `Use: payee edit` · `Args: NoArgs`

@@ -146,7 +146,7 @@ CREATE INDEX idx_payees_name ON payees(name);
 CREATE TABLE payee_aliases (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     payee_id UUID NOT NULL,  -- no FK by design (see migration 039)
-    pattern TEXT NOT NULL UNIQUE,
+    pattern TEXT NOT NULL,
     match_type TEXT NOT NULL CHECK (match_type IN (
         'exact', 'contains', 'starts_with', 'regex'
     )),
@@ -159,10 +159,9 @@ CREATE INDEX idx_payee_aliases_pattern ON payee_aliases(pattern);
 
 > Migration `039` dropped the `payee_id` FK. DuckDB refuses to delete a payee
 > in the same transaction that deleted its aliases, so with the FK a payee and
-> its aliases could not be deleted atomically. `payee.Repository.CreateAlias`
-> and `UpdateAlias` check that the payee exists, and `payee.Service.Delete`
-> checks every dependent and then deletes the aliases and the payee in one
-> transaction.
+> its aliases could not be deleted atomically. `payee.Service.AddAlias` checks,
+> in the transaction of the insert, that the payee exists and that no alias has
+> the same match type and pattern. No command deletes a payee.
 
 ### transactions
 

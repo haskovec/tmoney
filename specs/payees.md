@@ -10,14 +10,14 @@ Payees represent entities you pay money to or receive money from. They enable qu
 |----------|------|----------|-------------|
 | `id` | UUID | Yes | Unique identifier |
 | `name` | string | Yes | Display name (e.g., "Amazon") |
-| `default_category_id` | UUID | No | Category to auto-fill |
+| `default_category_id` | UUID | No | Category for a new row that has none |
 | `notes` | string | No | User notes about this payee |
 | `created_at` | timestamp | Yes | When record was created |
 | `updated_at` | timestamp | Yes | When record was last updated |
 
 ## Payee Aliases
 
-Aliases allow multiple variations to map to a single payee. This is essential for imported transactions where bank descriptions vary.
+An alias is a pattern that gives a payee for a name in an imported file, where the descriptions of a bank vary. Only an import reads the aliases: a payee that a user types is found by its name. The user adds each alias; the program makes none by itself.
 
 ### Alias Properties
 
@@ -31,102 +31,51 @@ Aliases allow multiple variations to map to a single payee. This is essential fo
 
 ### Alias Match Types
 
+Letter case does not matter to any type, and the spaces around the imported name are ignored.
+
 | Type | Description | Example Pattern | Matches |
 |------|-------------|-----------------|---------|
-| `exact` | Exact string match | "AMAZON.COM" | "AMAZON.COM" only |
-| `contains` | Substring match | "AMZN" | "AMZN*1234", "AMZN MKTP" |
-| `starts_with` | Prefix match | "KROGER" | "KROGER #123", "KROGER FUEL" |
-| `regex` | Regular expression | `^AMZN.*MKTP` | "AMZN MKTP US", "AMZN*MKTP" |
+| `exact` | The whole name | "CONTOSO.COM" | "CONTOSO.COM", "contoso.com" |
+| `contains` | Text in the name | "CTSO" | "CTSO*1234", "POS CTSO MKT" |
+| `starts_with` | Text at the start | "FABRIKAM" | "FABRIKAM #123", "FABRIKAM FUEL" |
+| `regex` | Go regular expression | `^CTSO.*MKT` | "CTSO MKT US", "CTSO*MKT" |
 
 ### Alias Matching Order
 
-When matching an imported transaction description:
-1. Try exact matches first
-2. Then starts_with matches (longest pattern first)
-3. Then contains matches (longest pattern first)
-4. Finally regex matches (in order defined)
+An import looks for the payee of an imported name in this order:
+1. The payee that has exactly this name (letter case matters)
+2. An `exact` alias
+3. The longest `starts_with` or `contains` pattern; for the same length, `starts_with` first
+4. The longest `regex` pattern
 
 ## Auto-Creation
 
-When a user enters a new payee name that doesn't exist:
-1. Create new payee with that name
-2. Set default_category_id to the category used in this transaction
-3. Add the exact name as an alias (match_type: exact)
+When a user or an imported row names a payee that does not exist, the payee is created with that name, in the same write as the row. It gets no default category and no alias.
 
 ## Default Category Behavior
 
-When a payee is selected during transaction entry:
-1. If payee has default_category_id set, auto-populate the category field
-2. User can override the auto-populated category
-3. Optionally update payee's default to the new category (prompt or setting)
-
-### Learning Default Category
-
-The default category can be updated based on usage:
-- Option 1: Always use the last category used with this payee
-- Option 2: Use the most frequently used category
-- Option 3: Never auto-update (user must manually set)
-
-For v1: Use the category from the most recent transaction with this payee.
+1. A new row of the payee that has no category gets the default category
+2. In the TUI transaction dialog, the payee's default category shows in the Category field when the payee is entered; the user can choose another
+3. The default category changes only when the user sets or clears it (`payee edit`, or Transactions → Edit Payee… in the TUI), or when `category merge` moves it to the target category. The program does not learn it from rows
+4. A system category cannot be a default
 
 ## Validation Rules
 
 1. `name` must be unique
 2. `name` cannot be empty
-3. Alias `pattern` must be unique across all aliases
-4. Alias `pattern` cannot be empty
+3. Alias `pattern` cannot be blank, and has at most 255 characters
+4. Two aliases cannot have the same match type and the same pattern. Text is compared without letter case; a regex must be equal as written, because case can change what it means (`\d` and `\D`)
 5. Regex patterns must be valid
+6. An `exact` pattern cannot be the name of another payee: the name comes before an alias, so the alias would have no effect
+7. The spaces of a pattern count, but those that would keep it from ever matching are removed: around an `exact` pattern, and before a `starts_with` pattern
 
 ## Operations
 
-### Create Payee
+- **List payees:** `payee list`
+- **Set or clear the default category:** `payee edit`, or Edit Payee… in the TUI
+- **Add, list or delete an alias:** `payee alias add`, `payee alias list`, `payee alias delete`. To change an alias, delete it and add a new one. An alias changes later imports only, not the rows on file
 
-Required: name
-Optional: default_category_id, notes
-
-Automatically creates an exact-match alias for the name.
-
-### Edit Payee
-
-- `name` can be changed (updates the auto-created alias too)
-- `default_category_id` can be changed
-- `notes` can be changed
-
-### Delete Payee
-
-1. Check for transactions using this payee
-2. If transactions exist, prompt:
-   - Delete anyway (transactions keep payee name as text, lose link)
-   - Reassign to another payee
-   - Cancel
-3. Delete all associated aliases
-
-### Merge Payees
-
-1. Select source and target payees
-2. Move all aliases from source to target
-3. Update all transactions from source to target
-4. Delete source payee
-
-## Alias Management
-
-### Add Alias
-
-When user notices an unmatched import:
-1. Select the imported transaction
-2. Choose "Assign to Payee"
-3. Select existing payee or create new
-4. The import description becomes a new alias
-
-### Edit Alias
-
-- Pattern can be changed
-- Match type can be changed
-
-### Delete Alias
-
-- Cannot delete the primary alias (same as payee name) unless renaming payee
-- Other aliases can be deleted freely
+No command renames, deletes or merges payees.
 
 ## Usage in Transaction Entry
 
@@ -135,25 +84,24 @@ When user notices an unmatched import:
 1. User starts typing payee name
 2. Autocomplete shows matching payees
 3. User selects payee (or types new name)
-4. If existing payee: category auto-fills
+4. If the payee has a default category: the Category field shows it
 5. If new payee: created after transaction is saved
 
 ### CLI Flow
 
 ```
-tmoney --add-transaction --account "Checking" --date 2024-01-15 \
-       --amount -50.00 --payee "Kroger" --category "Food:Groceries"
+tmoney transaction add --account "Checking" --date 2024-01-15 \
+       --amount -50.00 --payee "Fabrikam" --category "Food:Groceries"
 ```
 
-If "Kroger" doesn't exist, it's created with "Food:Groceries" as default.
+If "Fabrikam" doesn't exist, it is created with no default category.
 
 ## Import Matching
 
-During import (v1.5):
-1. For each imported transaction description
-2. Run through alias matching
-3. If match found: assign payee and default category
-4. If no match: leave payee blank for user review
+For each imported row:
+1. Look for the payee by name, then by alias
+2. If a payee is found: assign it, and its default category if the row has no category
+3. If none is found: the preview shows the name as a new payee, and the import creates it
 
 ## Suggested Payee Improvements (v1.5+)
 
