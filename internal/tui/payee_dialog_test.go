@@ -144,9 +144,14 @@ func TestPayeeDialog_NeedsAPayee(t *testing.T) {
 	a := f.app
 	addPayees(t, a)
 	openLoaded("edit payee")(t, f)
-	a.payeeEdit.dlg.Fields()[payeeFieldDefaultCategory].SelectIndex(1)
+	categoryField := a.payeeEdit.dlg.Fields()[payeeFieldDefaultCategory]
+	categoryField.SelectIndex(1)
+	categoryField.Error = "the error of an earlier Save"
 	if _, cmd := a.payeeDialogAction(dialog.DialogActionSubmit); cmd != nil {
 		t.Error("a Save with no payee ran a command")
+	}
+	if categoryField.Error != "" {
+		t.Errorf("the Default Category field still shows %q", categoryField.Error)
 	}
 	if a.payeeEdit.dlg.Fields()[payeeFieldPayee].Error == "" {
 		t.Error("the Payee field shows no error")

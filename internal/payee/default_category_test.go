@@ -159,3 +159,37 @@ func TestService_SetDefaultCategory_JoinsTheTransaction(t *testing.T) {
 		t.Errorf("after the rollback: payee = %+v, error = %v", got, err)
 	}
 }
+
+// Both writes move updated_at of that payee, and of no other payee.
+func TestService_SetDefaultCategory_UpdatedAt(t *testing.T) {
+	svc := newTestService(t)
+	garden := valid(addCategory(t, svc.db, "Garden", false))
+	var ids []types.ID
+	for _, name := range []string{"Corner Market", "Cedar Books"} {
+		p, _, err := svc.GetOrCreate(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	for name, write := range map[string]func() error{
+		"set":     func() error { _, err := svc.SetDefaultCategory(ids[0], garden); return err },
+		"restore": func() error { return svc.RestoreDefaultCategory(ids[0], types.NullableID{}) },
+	} {
+		if _, err := svc.db.Conn().Exec("UPDATE payees SET updated_at = TIMESTAMP '2020-01-02 03:04:05'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for i, id := range ids {
+			var old bool
+			if err := svc.db.Conn().QueryRow("SELECT year(updated_at) = 2020 FROM payees WHERE id = CAST(? AS UUID)", id.String()).Scan(&old); err != nil {
+				t.Fatal(err)
+			}
+			if want := i == 1; old != want {
+				t.Errorf("%s: payee %d keeps the old updated_at = %v, want %v", name, i, old, want)
+			}
+		}
+	}
+}
