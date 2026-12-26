@@ -7,6 +7,7 @@ import (
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/payee"
 	"github.com/haskovec/tmoney/internal/scheduled"
+	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -157,7 +158,7 @@ func looksLikePaycheck(st *scheduled.Transaction) bool {
 		if sp == nil || !sp.PaycheckSection.Valid {
 			return false
 		}
-		if sp.PaycheckSection.String == "earnings" {
+		if sp.PaycheckSection.String == transaction.PaycheckSectionEarnings {
 			hasEarnings = true
 		}
 	}
@@ -171,15 +172,15 @@ func looksLikePaycheck(st *scheduled.Transaction) bool {
 // so the Edit-as-paycheck affordance never opens such a schedule.
 func sectionForTag(tag string) PaycheckSection {
 	switch tag {
-	case "earnings":
+	case transaction.PaycheckSectionEarnings:
 		return PaycheckEarnings
-	case "pre_tax":
+	case transaction.PaycheckSectionPreTax:
 		return PaycheckPreTax
-	case "tax":
+	case transaction.PaycheckSectionTax:
 		return PaycheckTax
-	case "post_tax":
+	case transaction.PaycheckSectionPostTax:
 		return PaycheckPostTax
-	case "net_pay_destination":
+	case transaction.PaycheckSectionNetPayDestination:
 		return PaycheckNetPayDestination
 	}
 	return PaycheckPostTax
