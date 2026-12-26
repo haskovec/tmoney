@@ -51,7 +51,7 @@ func (r *HoldingsRepository) ListByAccount(accountID types.ID) ([]ViewHolding, e
 	query := `
 		SELECT account_id, account_name, security_id, ticker, security_name, total_shares, total_cost_basis
 		FROM portfolio_holdings
-		WHERE CAST(account_id AS VARCHAR) = ? AND total_shares > 0
+		WHERE account_id = CAST(? AS UUID) AND total_shares > 0
 		ORDER BY ticker ASC
 	`
 	rows, err := r.q().Query(query, accountID.String())

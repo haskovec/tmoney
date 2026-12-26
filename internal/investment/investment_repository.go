@@ -116,7 +116,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	t, err := scanTransaction(r.q().QueryRow(query, id.String()))
@@ -135,7 +135,7 @@ func (r *Repository) ListByAccount(accountID types.ID, filter TransactionFilter)
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
-		WHERE CAST(account_id AS VARCHAR) = ?
+		WHERE account_id = CAST(? AS UUID)
 	`
 	args := []any{accountID.String()}
 
@@ -144,7 +144,7 @@ func (r *Repository) ListByAccount(accountID types.ID, filter TransactionFilter)
 		args = append(args, filter.Type.String())
 	}
 	if filter.SecurityID != nil {
-		query += " AND CAST(security_id AS VARCHAR) = ?"
+		query += " AND security_id = CAST(? AS UUID)"
 		args = append(args, filter.SecurityID.String())
 	}
 	if filter.FromDate != nil {
@@ -189,7 +189,7 @@ func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, erro
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
-		WHERE CAST(transfer_id AS VARCHAR) = ?
+		WHERE transfer_id = CAST(? AS UUID)
 		ORDER BY created_at ASC
 	`
 
@@ -224,7 +224,7 @@ func (r *Repository) EarliestSinceDate(securityID types.ID, since types.Date) (*
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
-		WHERE CAST(security_id AS VARCHAR) = ? AND date >= ?
+		WHERE security_id = CAST(? AS UUID) AND date >= ?
 		ORDER BY date ASC, created_at ASC
 		LIMIT 1
 	`
@@ -246,7 +246,7 @@ func (r *Repository) ListBySecurity(securityID types.ID) ([]*Transaction, error)
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
-		WHERE CAST(security_id AS VARCHAR) = ?
+		WHERE security_id = CAST(? AS UUID)
 		ORDER BY date ASC, created_at ASC
 	`
 	rows, err := r.q().Query(query, securityID.String())
@@ -288,7 +288,7 @@ func (r *Repository) Update(txn *Transaction) error {
 			transfer_id = ` + dbutil.NullUUIDCast(txn.TransferID) + `,
 			transfer_account_id = ` + dbutil.NullUUIDCast(txn.TransferAccountID) + `,
 			updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	result, err := r.q().Exec(query,
@@ -333,7 +333,7 @@ func (r *Repository) Update(txn *Transaction) error {
 func (r *Repository) UpdateStatus(id types.ID, status TransactionStatus) error {
 	result, err := r.q().Exec(`
 		UPDATE investment_transactions SET status = ?, updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`, status.String(), types.Now().Time(), id.String())
 	if err != nil {
 		return fmt.Errorf("failed to update investment transaction status: %w", err)
@@ -375,7 +375,7 @@ func (r *Repository) UpdateTotalAmount(id types.ID, amount types.Money) error {
 func (r *Repository) Delete(id types.ID) error {
 	// Delete junction records first
 	_, err := r.q().Exec(
-		`DELETE FROM investment_transaction_lots WHERE CAST(transaction_id AS VARCHAR) = ?`,
+		`DELETE FROM investment_transaction_lots WHERE transaction_id = CAST(? AS UUID)`,
 		id.String(),
 	)
 	if err != nil {
@@ -384,7 +384,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 	// Delete the transaction
 	result, err := r.q().Exec(
-		`DELETE FROM investment_transactions WHERE CAST(id AS VARCHAR) = ?`,
+		`DELETE FROM investment_transactions WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
 	if err != nil {
