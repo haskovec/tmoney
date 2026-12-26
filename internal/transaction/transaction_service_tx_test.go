@@ -141,7 +141,7 @@ func TestReplaceSplits_FaultRollsBack(t *testing.T) {
 	}
 }
 
-// TestCreateWithSplits_HappyPath_RegularTransferLine exercises the runInTx happy
+// TestCreateWithSplits_HappyPath_RegularTransferLine exercises the RunInTx happy
 // path with a transfer-line split whose target is a REGULAR account: the parent,
 // its splits, and the paired counterpart all commit in one transaction, linked
 // by a shared transfer_id.

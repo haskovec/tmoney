@@ -20,7 +20,7 @@ import (
 // ClearTransaction marks a transaction as cleared.
 // Void and reconciled transactions cannot be cleared directly.
 func (s *Service) ClearTransaction(id types.ID) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		if err := b.checkStatusToggle(id); err != nil {
 			return err
 		}
@@ -65,7 +65,7 @@ func (s *Service) checkStatusToggle(id types.ID) error {
 // in a closed account is refused, as ClearTransaction refuses it.
 func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, error) {
 	changed := false
-	err := s.runInTx(func(b *Service) error {
+	err := s.RunInTx(func(b *Service) error {
 		txn, err := b.txnRepo.GetByID(id)
 		if err != nil {
 			return err
@@ -137,7 +137,7 @@ func (s *Service) planImportMatch(txn *Transaction, bankReferenceID string) (cle
 // belong to the pair.
 func (s *Service) FillImportLeg(id types.ID, file *Transaction) (bool, error) {
 	changed := false
-	err := s.runInTx(func(b *Service) error {
+	err := s.RunInTx(func(b *Service) error {
 		leg, err := b.txnRepo.GetByID(id)
 		if err != nil {
 			return err
@@ -208,7 +208,7 @@ func (s *Service) planImportLeg(leg, file *Transaction) (changed bool, err error
 // A reconciled transaction is unlocked by reconciliation.Service, which writes
 // the prior status back through Repository.UpdateStatus, not by this package.
 func (s *Service) MarkTransactionUncleared(id types.ID) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		if err := b.checkStatusToggle(id); err != nil {
 			return err
 		}
@@ -229,7 +229,7 @@ func (s *Service) MarkTransactionUncleared(id types.ID) error {
 // legs), and the counterpart of a split's transfer line with
 // SplitLineCounterpartError.
 func (s *Service) VoidTransaction(id types.ID) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		return b.voidTx(id)
 	})
 }
@@ -314,7 +314,7 @@ func (s *Service) voidTx(id types.ID) error {
 // A bound service (InTx) joins the caller's transaction:
 // RestoreVoidedTransactionWithSplits writes the splits back in the same one.
 func (s *Service) RestoreVoidedTransaction(id types.ID, amount types.Money, memo types.NullableString, status Status) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		txn, err := b.txnRepo.GetByID(id)
 		if err != nil {
 			return err
@@ -358,7 +358,7 @@ func (s *Service) RestoreVoidedTransaction(id types.ID, amount types.Money, memo
 // check existed comes back as it was, or the undo of the void stays on top of
 // the undo stack. For the same reason the lines need not add up to amount.
 func (s *Service) RestoreVoidedTransactionWithSplits(id types.ID, amount types.Money, memo types.NullableString, status Status, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		if err := b.RestoreVoidedTransaction(id, amount, memo, status); err != nil {
 			return err
 		}

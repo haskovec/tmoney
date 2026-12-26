@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -17,6 +18,8 @@ func (m *mockLotChecker) HasOpenLots(_ types.ID) (bool, error) {
 	return m.hasLots, m.err
 }
 
+func (m *mockLotChecker) WithTx(db.Queryer) *mockLotChecker { return m }
+
 // mockPositionChecker implements OpenPositionChecker for testing.
 type mockPositionChecker struct {
 	hasPositions bool
@@ -26,6 +29,8 @@ type mockPositionChecker struct {
 func (m *mockPositionChecker) HasOpenPositions(_ types.ID) (bool, error) {
 	return m.hasPositions, m.err
 }
+
+func (m *mockPositionChecker) WithTx(db.Queryer) *mockPositionChecker { return m }
 
 // =============================================================================
 // SM-015: Service.Create

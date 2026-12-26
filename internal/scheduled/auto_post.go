@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -105,7 +106,7 @@ func (s *Service) autoPostExcept(except types.ID) (*AutoPostSummary, error) {
 			continue
 		}
 		due := st.NextDate
-		result, occurrences, err := s.autoPostCandidate(st, today)
+		result, occurrences, err := s.autoPostCandidate(st.ID, today)
 		if err != nil {
 			err = fmt.Errorf("schedule %s, due %s: %w", st.ID, due, err)
 			if s.tx != nil {
@@ -184,33 +185,16 @@ func (s *Service) wouldAutoPost(st *Transaction) (bool, error) {
 	return true, nil
 }
 
-// autoPostCandidate posts every overdue occurrence of one due schedule st, or
-// skips it with a reason, in one transaction. It returns the result and the
+// autoPostCandidate posts every overdue occurrence of the due schedule id, or
+// skips it with a reason, in one transaction. It reads the schedule again in
+// that transaction: a post, an edit or a delete that came after the list of
+// due schedules was read can have left nothing to post. It returns the result and the
 // number of occurrences that it posted. An error means that st could not
 // post: its transaction rolled back, so it wrote nothing, and the result is
 // not valid.
-func (s *Service) autoPostCandidate(st *Transaction, today types.Date) (AutoPostResult, int, error) {
+func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResult, int, error) {
 	result := AutoPostResult{
-		ScheduledTransactionID: st.ID,
-	}
-
-	// Capture schedule state before any modifications (deep copy for undo).
-	// Splits is a slice of pointers, so a struct copy alone would share the
-	// lines with the live schedule.
-	beforeSchedule := *st
-	beforeSchedule.Splits = st.Splits.Clone()
-	result.BeforeSchedule = &beforeSchedule
-
-	// Skip, and don't error the batch, a schedule that no post can write; it
-	// is left due and unadvanced. This is a read, so it runs outside the
-	// per-candidate tx.
-	reason, err := s.autoPostRefusal(st)
-	if err != nil {
-		return result, 0, err
-	}
-	if reason != "" {
-		result.Skipped = true
-		result.SkipReason = reason
+		ScheduledTransactionID: id,
 	}
 
 	// One transaction per candidate: every overdue occurrence's posted rows
@@ -231,7 +215,36 @@ func (s *Service) autoPostCandidate(st *Transaction, today types.Date) (AutoPost
 	// because the persist gate and the caller's reporting gate both read it.
 	occurrences := 0
 
-	postErr := s.runInTx(func(b *Service) error {
+	postErr := s.RunInTx(func(b *Service) error {
+		st, err := b.repo.GetByID(id)
+		if _, gone := errors.AsType[*dberrors.NotFoundError](err); gone {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !st.AutoPost || st.IsCompleted() || !b.isAutoPostDue(st, today) {
+			return nil
+		}
+
+		// Capture schedule state before any modifications (deep copy for undo).
+		// Splits is a slice of pointers, so a struct copy alone would share the
+		// lines with the live schedule.
+		beforeSchedule := *st
+		beforeSchedule.Splits = st.Splits.Clone()
+		result.BeforeSchedule = &beforeSchedule
+
+		// Skip, and don't error the batch, a schedule that no post can write;
+		// it is left due and unadvanced.
+		reason, err := b.autoPostRefusal(st)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			result.Skipped = true
+			result.SkipReason = reason
+		}
+
 		// Post all overdue occurrences for this scheduled transaction
 		for !result.Skipped && !st.IsCompleted() && b.isAutoPostDue(st, today) {
 			// Price this occurrence before writing anything: a variable-amount
@@ -326,8 +339,7 @@ func (s *Service) autoPostCandidate(st *Transaction, today types.Date) (AutoPost
 // any occurrence, or "" when no such reason exists. It only reads.
 func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 	// Skip — don't error the batch — a schedule that references a closed
-	// account; it is left due and unadvanced (decision 8). This is a read,
-	// so it runs outside the per-candidate tx.
+	// account; it is left due and unadvanced (decision 8).
 	if cerr := s.ensureNoClosedAccounts(st); cerr != nil {
 		if _, ok := errors.AsType[*ClosedAccountError](cerr); !ok {
 			return "", cerr

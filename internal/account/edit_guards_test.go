@@ -9,6 +9,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
+	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -239,57 +240,6 @@ func TestService_GetBalance_UnknownAccount(t *testing.T) {
 	}
 }
 
-// holdOpenTx starts a database transaction on another goroutine, runs work in
-// it, and keeps it open until the returned release is called. release waits
-// for the commit and fails the test on its error.
-func holdOpenTx(t *testing.T, database *db.DB, work func(tx db.Queryer) error) (release func()) {
-	t.Helper()
-	started := make(chan error, 1)
-	proceed := make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- database.WithTx(func(tx db.Queryer) error {
-			err := work(tx)
-			started <- err
-			if err != nil {
-				return err
-			}
-			<-proceed
-			return nil
-		})
-	}()
-	if err := <-started; err != nil {
-		t.Fatalf("work in the open transaction: %v", err)
-	}
-	return func() {
-		close(proceed)
-		if err := <-done; err != nil {
-			t.Fatalf("commit of the open transaction: %v", err)
-		}
-	}
-}
-
-// runBehindOpenTx runs op while another transaction holds the writer lock of
-// the database, and returns op's error. It fails the test when op returns
-// before that transaction ends: op must read and write in one transaction of
-// its own, which waits for the writer lock.
-func runBehindOpenTx(t *testing.T, database *db.DB, work func(tx db.Queryer) error, op func() error) error {
-	t.Helper()
-	release := holdOpenTx(t, database, work)
-	opDone := make(chan error, 1)
-	go func() { opDone <- op() }()
-
-	select {
-	case err := <-opDone:
-		release()
-		t.Fatalf("the write ran while another transaction was open (error %v); it must wait for that transaction", err)
-		return err
-	case <-time.After(150 * time.Millisecond):
-	}
-	release()
-	return <-opDone
-}
-
 // TestService_Close_ReadsAndWritesInOneTransaction pins that Close checks the
 // balance and writes the close in one transaction. A register row that
 // another transaction wrote while Close ran was not seen by Close, which then
@@ -303,7 +253,7 @@ func TestService_Close_ReadsAndWritesInOneTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := runBehindOpenTx(t, database, func(tx db.Queryer) error {
+	err := dbtest.RunBehindOpenTx(t, database, func(tx db.Queryer) error {
 		_, err := tx.Exec(`INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, 'uncleared')`,
 			types.NewID(), a.ID, types.NewDate(2024, time.February, 1), types.MustNewMoney("42.00"))
 		return err
@@ -330,7 +280,7 @@ func TestService_Update_ReadsAndWritesInOneTransaction(t *testing.T) {
 
 	edited := *a
 	edited.Type = TypeInvestment
-	err := runBehindOpenTx(t, database, func(tx db.Queryer) error {
+	err := dbtest.RunBehindOpenTx(t, database, func(tx db.Queryer) error {
 		_, err := tx.Exec(`INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, 'uncleared')`,
 			types.NewID(), a.ID, types.NewDate(2024, time.February, 1), types.MustNewMoney("42.00"))
 		return err
@@ -387,7 +337,7 @@ func TestService_AccountWritesWaitForOpenTransaction(t *testing.T) {
 			if err := repo.Create(a); err != nil {
 				t.Fatal(err)
 			}
-			err := runBehindOpenTx(t, database,
+			err := dbtest.RunBehindOpenTx(t, database,
 				func(tx db.Queryer) error { _, err := tx.Exec(`SELECT 1`); return err },
 				func() error { return tc.op(svc, a) })
 			if err != nil {

@@ -117,7 +117,7 @@ var prepareKinds = []struct {
 	{"create loan compound", func(t *testing.T, f prepareFixture, date types.Date) (undo.Joinable, func(types.ID)) {
 		loan := account.NewAccount("Fabrikam Loan", account.TypeLoan, "USD", types.MustNewMoney("-5000"), prepareOpening)
 		st := scheduled.NewTransactionWithAmount(f.checking.ID, scheduled.FrequencyMonthly, date, types.MustNewMoney("-250"))
-		return undo.NewCompoundCommand("Create loan",
+		return undo.NewCompoundCommand(f.env.database, "Create loan",
 			undo.NewCreateAccountCommand(f.accounts, loan),
 			undo.NewCreateScheduledTransactionCommand(f.env.scheduledSvc, st),
 		), st.SetPayee
@@ -127,7 +127,7 @@ var prepareKinds = []struct {
 		acct.Name = "Contoso Checking Renamed"
 		st := f.sched.Clone()
 		st.StartDate, st.NextDate = date, date
-		return undo.NewCompoundCommand("Edit loan",
+		return undo.NewCompoundCommand(f.env.database, "Edit loan",
 			undo.NewEditAccountCommand(f.accounts, &acct),
 			undo.NewEditScheduledTransactionCommand(f.env.scheduledSvc, st),
 		), st.SetPayee
@@ -282,37 +282,6 @@ func countRows(t *testing.T, database *db.DB, table, where string) int {
 	return n
 }
 
-// notJoinable is a step that cannot join a caller's transaction.
-type notJoinable struct{}
-
-func (notJoinable) Execute() error      { return nil }
-func (notJoinable) Undo() error         { return nil }
-func (notJoinable) Description() string { return "Not joinable" }
-
-// TestCompoundCommand_ExecuteInRefusesAStepThatCannotJoin: a compound in a
-// PrepareCommand runs its steps in the caller's transaction, so a step that
-// cannot join it is refused, and the steps before it roll back with the
-// transaction.
-func TestCompoundCommand_ExecuteInRefusesAStepThatCannotJoin(t *testing.T) {
-	t.Parallel()
-	f := newPrepareFixture(t)
-	beforeNames, beforeLedger := prepareState(t, f.env.database)
-	loan := account.NewAccount("Fabrikam Loan", account.TypeLoan, "USD", types.MustNewMoney("-5000"), prepareOpening)
-	cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-		return undo.NewCompoundCommand("Create loan", undo.NewCreateAccountCommand(f.accounts, loan), notJoinable{}), nil
-	})
-	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "cannot join a transaction") {
-		t.Fatalf("Execute() = %v, want the refusal of the step that cannot join", err)
-	}
-	if names, ledger := prepareState(t, f.env.database); names != beforeNames || ledger != beforeLedger {
-		t.Fatalf("the refused compound changed the file:\n%s", ledger)
-	}
-	if err := cmd.Undo(); err == nil {
-		t.Fatal("Undo() before a write = nil, want an error")
-	}
-}
-
 // TestPrepareCommand_NilGuards: a PrepareCommand built with a nil input, or
 // whose prepare step gives no command and no error, returns an error and
 // writes nothing; it used to panic. A command that the prepare step gives as a
@@ -379,14 +348,14 @@ func TestPrepareCommand_NilGuards(t *testing.T) {
 // with the transaction.
 func TestCompoundCommand_ExecuteInRefusesANilStep(t *testing.T) {
 	t.Parallel()
-	for _, step := range []undo.Command{nil, (*undo.CreateAccountCommand)(nil)} {
+	for _, step := range []undo.Step{nil, (*undo.CreateAccountCommand)(nil)} {
 		t.Run(fmt.Sprintf("%T", step), func(t *testing.T) {
 			t.Parallel()
 			f := newPrepareFixture(t)
 			beforeNames, beforeLedger := prepareState(t, f.env.database)
 			loan := account.NewAccount("Fabrikam Loan", account.TypeLoan, "USD", types.MustNewMoney("-5000"), prepareOpening)
 			cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-				return undo.NewCompoundCommand("Create loan", undo.NewCreateAccountCommand(f.accounts, loan), step), nil
+				return undo.NewCompoundCommand(f.env.database, "Create loan", undo.NewCreateAccountCommand(f.accounts, loan), step), nil
 			})
 			err := cmd.Execute()
 			if err == nil || !strings.Contains(err.Error(), "step 2 is nil") {

@@ -21,7 +21,7 @@ import (
 // transaction that writes, so an account closed between the check and the
 // write is refused.
 func (s *Service) Create(transaction *Transaction) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		if err := b.CheckCreate(transaction); err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // reconciled counterpart, one in a closed account, or one whose account opens
 // after the new date refuses the edit (see redateLineCounterparts).
 func (s *Service) Update(transaction *Transaction) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		existing, splits, err := b.updateRow(transaction, rowEdit)
 		if err != nil {
 			return err
@@ -103,7 +103,7 @@ func (s *Service) Update(transaction *Transaction) error {
 // back, the row's or a counterpart's, is checked against its account's
 // opening date (see validateRestored).
 func (s *Service) Revert(transaction *Transaction, counterparts map[types.ID]LineCounterpart) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		_, splits, err := b.updateRow(transaction, rowRestore)
 		if err != nil {
 			return err
@@ -273,7 +273,7 @@ func sameNullableID(a, b types.NullableID) bool {
 //
 // It reads the row and checks it in the database transaction that deletes it.
 func (s *Service) Delete(id types.ID) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		return b.deleteTx(id)
 	})
 }

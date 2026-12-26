@@ -95,11 +95,11 @@ func (s *Service) q() db.Queryer {
 	return s.db.Conn()
 }
 
-// runInTx begins a new transaction if the service is unbound, or joins the
+// RunInTx begins a new transaction if the service is unbound, or joins the
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) RunInTx(fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
@@ -342,7 +342,7 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 	// failure rolls the whole thing back, so a parent never lands without its
 	// splits and no compensation delete is needed. The checks read the accounts
 	// in it too, so an account cannot close between its check and the write.
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		if checkNew {
 			if err := b.ensureNoClosedAccounts(st); err != nil {
 				return err
@@ -409,7 +409,7 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 	// half-inserted. Clear existing children first: the parent's DELETE+INSERT
 	// (under the hood of repo.Update) would otherwise trip the FK from
 	// scheduled_split_items. The checks run in it too, as in create.
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		if checkNew {
 			if err := b.ensureNoNewClosedAccounts(st); err != nil {
 				return err
@@ -447,7 +447,7 @@ func updatedNextDate(st *Transaction) types.Date {
 // Delete removes a scheduled transaction and its lines in one transaction: a
 // delete that fails leaves the schedule with all of its lines.
 func (s *Service) Delete(id types.ID) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		return b.repo.Delete(id)
 	})
 }
@@ -473,37 +473,43 @@ func (s *Service) HealNextDates() (int, error) {
 //
 // Clearing the label loses nothing that was ever stored on the posted rows.
 // Intended to run once on file open, alongside HealNextDates. Returns the count
-// of rows healed; a nil transfer port heals nothing.
+// of rows healed; a nil transfer port heals nothing. The heal runs in one
+// transaction, so a failure heals none.
 func (s *Service) HealTransferCategories() (int, error) {
 	if s.transferPort == nil {
 		return 0, nil
 	}
-	all, err := s.repo.List()
-	if err != nil {
-		return 0, fmt.Errorf("failed to list schedules for category heal: %w", err)
-	}
-
 	healed := 0
-	for _, st := range all {
-		if !st.IsTransfer() || !st.HasCategory() {
-			continue
+	err := s.RunInTx(func(b *Service) error {
+		all, err := b.repo.List()
+		if err != nil {
+			return fmt.Errorf("failed to list schedules for category heal: %w", err)
 		}
-		from, ferr := s.accountRepo.GetByID(st.AccountID)
-		if ferr != nil {
-			continue // a schedule pointing at a missing account is a different problem
+		for _, st := range all {
+			if !st.IsTransfer() || !st.HasCategory() {
+				continue
+			}
+			from, ferr := b.accountRepo.GetByID(st.AccountID)
+			if ferr != nil {
+				continue // a schedule pointing at a missing account is a different problem
+			}
+			to, terr := b.accountRepo.GetByID(st.TransferAccountID.ID)
+			if terr != nil {
+				continue
+			}
+			if b.transferPort.StoresCategory(from.Type, to.Type) {
+				continue
+			}
+			st.ClearCategory()
+			if uerr := b.repo.Update(st); uerr != nil {
+				return fmt.Errorf("failed to clear unusable category on schedule %s: %w", st.ID, uerr)
+			}
+			healed++
 		}
-		to, terr := s.accountRepo.GetByID(st.TransferAccountID.ID)
-		if terr != nil {
-			continue
-		}
-		if s.transferPort.StoresCategory(from.Type, to.Type) {
-			continue
-		}
-		st.ClearCategory()
-		if uerr := s.repo.Update(st); uerr != nil {
-			return healed, fmt.Errorf("failed to clear unusable category on schedule %s: %w", st.ID, uerr)
-		}
-		healed++
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
 	return healed, nil
 }

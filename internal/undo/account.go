@@ -38,6 +38,11 @@ func (c *CreateAccountCommand) Undo() error {
 	return c.svc.Delete(c.acct.ID)
 }
 
+// UndoIn is Undo in tx.
+func (c *CreateAccountCommand) UndoIn(tx db.Queryer) error {
+	return c.svc.InTx(tx).Delete(c.acct.ID)
+}
+
 func (c *CreateAccountCommand) Description() string {
 	return "Create account"
 }
@@ -64,7 +69,7 @@ func NewEditAccountCommand(svc *account.Service, after *account.Account) *EditAc
 }
 
 func (c *EditAccountCommand) Execute() error {
-	return c.edit(c.svc)
+	return c.svc.RunInTx(c.edit)
 }
 
 // ExecuteIn is Execute in tx.
@@ -72,7 +77,8 @@ func (c *EditAccountCommand) ExecuteIn(tx db.Queryer) error {
 	return c.edit(c.svc.InTx(tx))
 }
 
-// edit reads the state that Undo writes back and writes the edit, through svc.
+// edit reads the state that Undo writes back and writes the edit, through svc,
+// which is bound to one transaction: no other write can come between the two.
 func (c *EditAccountCommand) edit(svc *account.Service) error {
 	before, err := svc.GetByID(c.after.ID)
 	if err != nil {
@@ -85,6 +91,11 @@ func (c *EditAccountCommand) edit(svc *account.Service) error {
 
 func (c *EditAccountCommand) Undo() error {
 	return c.svc.Revert(c.before)
+}
+
+// UndoIn is Undo in tx.
+func (c *EditAccountCommand) UndoIn(tx db.Queryer) error {
+	return c.svc.InTx(tx).Revert(c.before)
 }
 
 func (c *EditAccountCommand) Description() string {
@@ -102,11 +113,11 @@ func (c *EditAccountCommand) Description() string {
 type DeleteAccountCommand struct {
 	svc    *account.Service
 	id     types.ID
-	before *account.Account // full entity captured on Execute for undo
+	before *account.Account // the account that Execute deleted, for undo
 }
 
 // NewDeleteAccountCommand creates a command that will delete an account.
-// The full entity is captured at execute time so it can be recreated on undo.
+// The delete returns the full entity, so it can be recreated on undo.
 func NewDeleteAccountCommand(svc *account.Service, id types.ID) *DeleteAccountCommand {
 	return &DeleteAccountCommand{
 		svc: svc,
@@ -115,14 +126,12 @@ func NewDeleteAccountCommand(svc *account.Service, id types.ID) *DeleteAccountCo
 }
 
 func (c *DeleteAccountCommand) Execute() error {
-	// Capture full entity before deleting
-	acct, err := c.svc.GetByID(c.id)
+	deleted, err := c.svc.DeleteUndoable(c.id)
 	if err != nil {
 		return err
 	}
-	c.before = acct
-
-	return c.svc.Delete(c.id)
+	c.before = deleted
+	return nil
 }
 
 func (c *DeleteAccountCommand) Undo() error {
@@ -190,12 +199,16 @@ func NewReopenAccountCommand(svc *account.Service, id types.ID) *ReopenAccountCo
 }
 
 func (c *ReopenAccountCommand) Execute() error {
-	acct, err := c.svc.GetByID(c.id)
-	if err != nil {
-		return err
-	}
-	c.before = acct.ClosedDate
-	return c.svc.Reopen(c.id)
+	// The close date that Undo writes back is read in the transaction that
+	// clears it.
+	return c.svc.RunInTx(func(svc *account.Service) error {
+		acct, err := svc.GetByID(c.id)
+		if err != nil {
+			return err
+		}
+		c.before = acct.ClosedDate
+		return svc.Reopen(c.id)
+	})
 }
 
 func (c *ReopenAccountCommand) Undo() error {

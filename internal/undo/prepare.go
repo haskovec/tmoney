@@ -2,7 +2,6 @@ package undo
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/wiring"
@@ -96,24 +95,4 @@ func (c *PrepareCommand) Description() string {
 		return "Write"
 	}
 	return c.inner.Description()
-}
-
-// ExecuteIn runs each step's ExecuteIn in order, in tx. A step that fails
-// stops the run, and the caller's transaction then rolls back the steps that
-// ran, so no compensation is needed, as it is in Execute. Each step must be
-// Joinable and not nil.
-func (c *CompoundCommand) ExecuteIn(tx db.Queryer) error {
-	for i, cmd := range c.commands {
-		if wiring.IsNil(cmd) {
-			return fmt.Errorf("%s: step %d is nil", c.description, i+1)
-		}
-		j, ok := cmd.(Joinable)
-		if !ok {
-			return fmt.Errorf("%s: step %q cannot join a transaction", c.description, cmd.Description())
-		}
-		if err := j.ExecuteIn(tx); err != nil {
-			return err
-		}
-	}
-	return nil
 }

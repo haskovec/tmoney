@@ -18,6 +18,8 @@
 //     keep the DB beside other files (an export target, an import source).
 //   - OpenElsewhere opens a database once in another process, as another
 //     tmoney would, for tests of the gate of a file (see child.go).
+//   - RunBehindOpenTx runs a write while another transaction is open, for
+//     tests that a write reads what it checks in its own transaction.
 //   - Closed    returns a queryer on which every call fails, for tests of
 //     how a read error is reported.
 package dbtest

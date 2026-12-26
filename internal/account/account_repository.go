@@ -171,6 +171,59 @@ func (r *Repository) GetByName(name string) (*Account, error) {
 	return account, nil
 }
 
+// GetBalance returns the current and the cleared balance of an account, from
+// the account_balances view.
+func (r *Repository) GetBalance(id types.ID) (*Balance, error) {
+	b := &Balance{AccountID: id}
+	err := r.q().QueryRow(`
+		SELECT current_balance, cleared_balance
+		FROM account_balances
+		WHERE CAST(id AS VARCHAR) = ?
+	`, id.String()).Scan(&b.CurrentBalance, &b.ClearedBalance)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get account balance: %w", err)
+	}
+	return b, nil
+}
+
+// RegisterRowsTotal sums the account's non-void register rows, the same rows
+// account_balances adds, without the opening balance.
+func (r *Repository) RegisterRowsTotal(id types.ID) (types.Money, error) {
+	var total types.Money
+	err := r.q().QueryRow(
+		`SELECT COALESCE(SUM(amount), 0) FROM transactions
+		 WHERE CAST(account_id AS VARCHAR) = ? AND status != 'void'`,
+		id.String(),
+	).Scan(&total)
+	if err != nil {
+		return types.ZeroMoney, fmt.Errorf("failed to total register rows: %w", err)
+	}
+	return total, nil
+}
+
+// LatestTransactionDate returns the most recent transaction date for an
+// account on either ledger, or an invalid NullableDate when it has none. An
+// account keeps rows on one ledger at a time, but reading both means a close
+// can never be dated before the account's last row.
+func (r *Repository) LatestTransactionDate(id types.ID) (types.NullableDate, error) {
+	var d types.NullableDate
+	err := r.q().QueryRow(
+		`SELECT MAX(date) FROM (
+			SELECT date FROM transactions WHERE CAST(account_id AS VARCHAR) = ?
+			UNION ALL
+			SELECT date FROM investment_transactions WHERE CAST(account_id AS VARCHAR) = ?
+		)`,
+		id.String(), id.String(),
+	).Scan(&d)
+	if err != nil {
+		return types.NullableDate{}, fmt.Errorf("failed to get latest transaction date: %w", err)
+	}
+	return d, nil
+}
+
 // BalanceAsOf returns the account's signed balance as of the given date:
 // opening_balance + Σ of the non-void transaction amounts dated on or before
 // asOf. It is the single-account form of the net-worth report's as-of query
@@ -388,6 +441,20 @@ func (r *Repository) DeleteCompletedSessions(id types.ID) error {
 		return fmt.Errorf("failed to delete completed reconciliation sessions: %w", err)
 	}
 	return nil
+}
+
+// CountCompletedSessions counts the account's completed reconciliation
+// sessions, the rows that DeleteCompletedSessions deletes.
+func (r *Repository) CountCompletedSessions(id types.ID) (int, error) {
+	var count int
+	err := r.q().QueryRow(
+		`SELECT COUNT(*) FROM reconciliation_sessions
+		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'completed'`, id.String(),
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count completed reconciliation sessions: %w", err)
+	}
+	return count, nil
 }
 
 // DeleteBlocker returns the first reason the account cannot be deleted, or nil

@@ -17,6 +17,11 @@ and never saw it). Write serialization comes from the WithTx mutex alone; a
 pool access inside a tx now silently misses in-tx writes instead of
 deadlocking, so the q()/bound-repo discipline is enforced by review and the
 per-flow fault-injection tests, not by a runtime tripwire.
+CORRECTION (2026-12-26, ARCH-03): the rule "validation and account lookups
+stay outside the tx" below is replaced. A read that decides a write runs in the
+transaction of that write. Only checks of the arguments, which read no row, stay
+outside. A compound undo step runs in one transaction too, with no
+compensation.
 **Addresses:** `specs/code-quality-review.md` item 1 (no domain SQL transactions — compensate-and-pray)
 
 ---

@@ -43,6 +43,11 @@ func (c *CreateScheduledTransactionCommand) Undo() error {
 	return c.svc.Delete(c.st.ID)
 }
 
+// UndoIn is Undo in tx.
+func (c *CreateScheduledTransactionCommand) UndoIn(tx db.Queryer) error {
+	return c.svc.InTx(tx).Delete(c.st.ID)
+}
+
 func (c *CreateScheduledTransactionCommand) Description() string {
 	return "Create scheduled transaction"
 }
@@ -70,7 +75,7 @@ func NewEditScheduledTransactionCommand(svc *scheduled.Service, after *scheduled
 }
 
 func (c *EditScheduledTransactionCommand) Execute() error {
-	return c.edit(c.svc)
+	return c.svc.RunInTx(c.edit)
 }
 
 // ExecuteIn is Execute in tx.
@@ -78,7 +83,8 @@ func (c *EditScheduledTransactionCommand) ExecuteIn(tx db.Queryer) error {
 	return c.edit(c.svc.InTx(tx))
 }
 
-// edit reads the state that Undo writes back and writes the edit, through svc.
+// edit reads the state that Undo writes back and writes the edit, through svc,
+// which is bound to one transaction: no other write can come between the two.
 func (c *EditScheduledTransactionCommand) edit(svc *scheduled.Service) error {
 	before, err := svc.GetByID(c.after.ID)
 	if err != nil {
@@ -91,6 +97,11 @@ func (c *EditScheduledTransactionCommand) edit(svc *scheduled.Service) error {
 
 func (c *EditScheduledTransactionCommand) Undo() error {
 	return c.svc.Revert(c.before)
+}
+
+// UndoIn is Undo in tx.
+func (c *EditScheduledTransactionCommand) UndoIn(tx db.Queryer) error {
+	return c.svc.InTx(tx).Revert(c.before)
 }
 
 func (c *EditScheduledTransactionCommand) Description() string {
@@ -120,14 +131,16 @@ func NewDeleteScheduledTransactionCommand(svc *scheduled.Service, id types.ID) *
 }
 
 func (c *DeleteScheduledTransactionCommand) Execute() error {
-	// Capture full entity before deleting
-	st, err := c.svc.GetByID(c.id)
-	if err != nil {
-		return err
-	}
-	c.before = st
+	return c.svc.RunInTx(func(svc *scheduled.Service) error {
+		// Capture full entity before deleting
+		st, err := svc.GetByID(c.id)
+		if err != nil {
+			return err
+		}
+		c.before = st
 
-	return c.svc.Delete(c.id)
+		return svc.Delete(c.id)
+	})
 }
 
 func (c *DeleteScheduledTransactionCommand) Undo() error {
@@ -469,14 +482,16 @@ func NewSkipScheduledTransactionCommand(svc *scheduled.Service, id types.ID) *Sk
 }
 
 func (c *SkipScheduledTransactionCommand) Execute() error {
-	// Capture schedule state before skipping
-	before, err := c.svc.GetByID(c.id)
-	if err != nil {
-		return err
-	}
-	c.beforeST = before
+	return c.svc.RunInTx(func(svc *scheduled.Service) error {
+		// Capture schedule state before skipping
+		before, err := svc.GetByID(c.id)
+		if err != nil {
+			return err
+		}
+		c.beforeST = before
 
-	return c.svc.Skip(c.id)
+		return svc.Skip(c.id)
+	})
 }
 
 func (c *SkipScheduledTransactionCommand) Undo() error {

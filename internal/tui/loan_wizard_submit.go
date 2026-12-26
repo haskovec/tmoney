@@ -254,14 +254,14 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 
 			// The single-undo compound: loan account → optional asset account
 			// → schedule. Its first run joins this transaction; its undo and
-			// redo roll back a failed step by compensation.
-			cmds := []undo.Command{undo.NewCreateAccountCommand(accountSvc, loanAcct)}
+			// its redo each run in one of their own.
+			steps := []undo.Step{undo.NewCreateAccountCommand(accountSvc, loanAcct)}
 			if trackAsset {
 				assetAcct := account.NewAccount(assetName, account.TypeAsset, currency, assetValue, openingDate)
-				cmds = append(cmds, undo.NewCreateAccountCommand(accountSvc, assetAcct))
+				steps = append(steps, undo.NewCreateAccountCommand(accountSvc, assetAcct))
 			}
-			cmds = append(cmds, undo.NewCreateScheduledTransactionCommand(schedSvc, schedule))
-			return undo.NewCompoundCommand("Create loan", cmds...), nil
+			steps = append(steps, undo.NewCreateScheduledTransactionCommand(schedSvc, schedule))
+			return undo.NewCompoundCommand(deps.database(), "Create loan", steps...), nil
 		})
 		if err := undoMgr.Execute(create); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create loan: %w", err)}
@@ -417,7 +417,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 			schedule.Splits = scheduled.SplitCollection(splits)
 
 			// One single-undo operation: account edit + template rewrite.
-			return undo.NewCompoundCommand("Edit loan",
+			return undo.NewCompoundCommand(deps.database(), "Edit loan",
 				undo.NewEditAccountCommand(accountSvc, loanAcct),
 				undo.NewEditScheduledTransactionCommand(schedSvc, schedule),
 			), nil
