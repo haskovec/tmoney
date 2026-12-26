@@ -14,8 +14,9 @@ import (
 
 // Repository provides database operations for accounts.
 type Repository struct {
-	db *db.DB
-	tx db.Queryer // nil outside a transaction
+	db   *db.DB
+	tx   db.Queryer   // nil outside a transaction
+	once *accountList // nil but in a ReadOnce copy
 }
 
 // NewRepository creates a new Repository.
@@ -37,6 +38,7 @@ func (r *Repository) q() db.Queryer {
 func (r *Repository) WithTx(tx db.Queryer) *Repository {
 	c := *r
 	c.tx = tx
+	c.once = nil
 	return &c
 }
 
@@ -87,6 +89,9 @@ func (r *Repository) Create(account *Account) error {
 
 // GetByID retrieves an account by its ID.
 func (r *Repository) GetByID(id types.ID) (*Account, error) {
+	if r.once != nil {
+		return r.find(id.String(), func(l *accountList) *Account { return l.byID[id] })
+	}
 	query := `
 		SELECT id, name, type, currency, institution, account_number,
 			opening_balance, opening_date, credit_limit, interest_rate,
@@ -126,6 +131,9 @@ func (r *Repository) GetByID(id types.ID) (*Account, error) {
 
 // GetByName retrieves an account by its name.
 func (r *Repository) GetByName(name string) (*Account, error) {
+	if r.once != nil {
+		return r.find(name, func(l *accountList) *Account { return l.byName[name] })
+	}
 	query := `
 		SELECT id, name, type, currency, institution, account_number,
 			opening_balance, opening_date, credit_limit, interest_rate,

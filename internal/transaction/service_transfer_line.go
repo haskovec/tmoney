@@ -194,7 +194,7 @@ func (s *Service) checkNewLineCounterpart(parentAcctID types.ID, parentDate type
 		return s.validateTransaction(newLineCounterpart(parentAcctID, parentDate, split))
 	}
 	if err := s.investmentCounterpart.CheckCounterpart(
-		s.q(), split.TransferAccountID.ID, parentAcctID, parentDate, split.Amount.Neg(),
+		s.accountRepo, split.TransferAccountID.ID, parentAcctID, parentDate, split.Amount.Neg(),
 	); err != nil {
 		return investmentCounterpartError(err)
 	}

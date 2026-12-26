@@ -13,8 +13,9 @@ import (
 
 // Repository provides database operations for payees and aliases.
 type Repository struct {
-	db *db.DB
-	tx db.Queryer // nil outside a transaction
+	db   *db.DB
+	tx   db.Queryer  // nil outside a transaction
+	once *payeeLists // nil but in a ReadOnce copy
 }
 
 // NewRepository creates a new Repository.
@@ -36,6 +37,7 @@ func (r *Repository) q() db.Queryer {
 func (r *Repository) WithTx(tx db.Queryer) *Repository {
 	c := *r
 	c.tx = tx
+	c.once = nil
 	return &c
 }
 
@@ -83,6 +85,9 @@ func (r *Repository) Create(payee *Payee) error {
 
 // GetByID retrieves a payee by its ID.
 func (r *Repository) GetByID(id types.ID) (*Payee, error) {
+	if r.once != nil {
+		return r.findByID(id)
+	}
 	query := `
 		SELECT id, name, default_category_id, notes,
 			created_at, updated_at
@@ -123,6 +128,9 @@ func (r *Repository) GetByName(name string) (*Payee, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, &dberrors.NotFoundError{Entity: "payee", ID: name}
+	}
+	if r.once != nil {
+		return r.findByName(name, trimmed)
 	}
 
 	query := `
@@ -253,6 +261,9 @@ func (r *Repository) scanPayees(rows *sql.Rows) ([]*Payee, error) {
 
 // listAllAliases retrieves all aliases from the database.
 func (r *Repository) listAllAliases() ([]*Alias, error) {
+	if r.once != nil && r.once.aliases != nil {
+		return r.once.aliases, nil
+	}
 	query := `
 		SELECT id, payee_id, pattern, match_type, created_at
 		FROM payee_aliases
@@ -265,12 +276,19 @@ func (r *Repository) listAllAliases() ([]*Alias, error) {
 	}
 	defer rows.Close()
 
-	return r.scanAliases(rows)
+	aliases, err := r.scanAliases(rows)
+	if err != nil {
+		return nil, err
+	}
+	if r.once != nil {
+		r.once.aliases = aliases
+	}
+	return aliases, nil
 }
 
 // scanAliases scans rows into a slice of aliases.
 func (r *Repository) scanAliases(rows *sql.Rows) ([]*Alias, error) {
-	var aliases []*Alias
+	aliases := []*Alias{}
 	for rows.Next() {
 		alias := &Alias{}
 		err := rows.Scan(

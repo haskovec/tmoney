@@ -233,7 +233,7 @@ func (s *Service) listOtherSides(acct *account.Account, amount types.Money, date
 	}
 
 	if LedgerFor(acct.Type) == LedgerInvestment {
-		rows, err := s.invRepo.ListByAccount(acct.ID, investment.TransactionFilter{FromDate: &first, ToDate: &last})
+		rows, err := s.investmentRows(acct.ID, first, last)
 		if err != nil {
 			return nil, err
 		}
@@ -246,7 +246,7 @@ func (s *Service) listOtherSides(acct *account.Account, amount types.Money, date
 		return out, nil
 	}
 
-	rows, err := s.txnRepo.ListByAccountAndDateRange(acct.ID, first, last)
+	rows, err := s.bankRows(acct.ID, first, last)
 	if err != nil {
 		return nil, err
 	}

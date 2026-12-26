@@ -70,7 +70,7 @@ func (f *fakeInvCounterpart) CreateCounterpart(
 	return id, nil
 }
 
-func (f *fakeInvCounterpart) CheckCounterpart(db.Queryer, types.ID, types.ID, types.Date, types.Money) error {
+func (f *fakeInvCounterpart) CheckCounterpart(*account.Repository, types.ID, types.ID, types.Date, types.Money) error {
 	return f.createErr
 }
 
