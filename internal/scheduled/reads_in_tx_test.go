@@ -66,8 +66,9 @@ func TestScheduleWrites_ReadInTheWriteTransaction(t *testing.T) {
 
 // TestAutoPost_ReadsTheScheduleInTheWriteTransaction runs AutoPost while
 // another transaction posts, deletes, or turns off the auto-post of the one due
-// schedule. The list of due schedules is read before, and names it; AutoPost
-// must then post nothing for it, and report nothing.
+// schedule, or skips it and closes its account. The list of due schedules is
+// read before, and names it; AutoPost must then post nothing for it, and report
+// nothing.
 func TestAutoPost_ReadsTheScheduleInTheWriteTransaction(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -84,6 +85,18 @@ func TestAutoPost_ReadsTheScheduleInTheWriteTransaction(t *testing.T) {
 			off := st.Clone()
 			off.SetAutoPost(false)
 			return b.Update(off)
+		}, 0},
+		// Not due now, so the closed account is no reason to report a skip.
+		{"skipped, account closed", func(b *Service, st *Transaction) error {
+			if err := b.Skip(st.ID); err != nil {
+				return err
+			}
+			acct, err := b.accountRepo.GetByID(st.AccountID)
+			if err != nil {
+				return err
+			}
+			acct.Close(types.Today())
+			return b.accountRepo.Update(acct)
 		}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
