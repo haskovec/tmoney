@@ -129,6 +129,9 @@ func surfaceSetters() map[string]func(*App) {
 			a.acct.dlg = visibleDialog("Account")
 			a.acct.data = &accountDialogData{}
 		},
+		"payee": func(a *App) {
+			a.payeeEdit.applyData(&payeeDialogData{})
+		},
 		"reconciliation": func(a *App) { a.reconDialog = visibleDialog("Reconcile") },
 		"closeAccount": func(a *App) {
 			a.closeAcct = closeAcctSurface{modalSurface: visibleSurface("Close Account")}

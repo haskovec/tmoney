@@ -262,6 +262,13 @@ func (a *App) modals() []modalEntry {
 			close:    (*App).closeAccountDialog,
 		},
 		{
+			name:     "payee",
+			modal:    &a.payeeEdit,
+			onKey:    (*App).handlePayeeDialogKey,
+			onAction: (*App).payeeDialogAction,
+			close:    (*App).closePayeeDialog,
+		},
+		{
 			name:     "reconciliation",
 			modal:    a.reconDialog,
 			onKey:    (*App).handleReconDialogKey,

@@ -186,7 +186,10 @@ tmoney -f personal.tdb account balance
 - A new payee's name has at most 255 characters and is stored without the
   spaces around it: `" Shop "` is the payee `Shop`. A longer name, or a
   `--payee` of only spaces, refuses the command, save or import row
-- A payee's default category goes on a new row that has no category (no command sets a default category yet)
+- A payee's default category goes on a new row that has no category. Set or
+  clear it with `payee edit --default-category`, or in the TUI with
+  Transactions → Edit Payee…, which Undo can reverse. Rows on file do not
+  change. A system category cannot be a default
 - Alias pattern matching for imports (no command creates an alias yet). When
   two or more aliases match a name, the most specific one wins: an exact
   alias, then the longest text to start with or to contain, then a regular
@@ -379,7 +382,7 @@ Press `?` at any time to show the help overlay.
 | `Alt+E` | Edit menu |
 | `Alt+V` | View menu (Theme switcher, Show closed positions toggle) |
 | `Alt+A` | Accounts menu (also has New Loan…) |
-| `Alt+T` | Transactions menu (also has Link Transfers… and New Paycheck Schedule…) |
+| `Alt+T` | Transactions menu (also has Link Transfers…, New Paycheck Schedule… and Edit Payee…) |
 | `Alt+S` | Securities menu (also has Stock Split…, Merger…, Spin-Off…, Corporate Action History…) |
 | `Alt+R` | Reports menu |
 | `Alt+H` | Help menu |
@@ -882,7 +885,7 @@ tmoney category merge --from Dining --to "Dining Out"
 ```
 
 Categories form a two-level tree. A category reference is the same in every
-command that takes one (the `category` commands, `--category` and the
+command that takes one (the `category` commands, `--default-category` of `payee edit`, `--category` and the
 `--split` lines of `transaction add`, `--category` of `transaction edit`,
 `scheduled add`/`edit` and `transfer add`/`edit`): a UUID, a `Parent:Child`
 path (spaces around the `:` are ignored), the name of a top-level category,
@@ -896,6 +899,21 @@ are shown in `category list` but cannot be renamed, deleted, or merged.
 referenced by transactions, split lines, or scheduled transactions; when
 references block it, use `category merge` to reassign them onto another category
 first.
+
+### Payees
+
+```bash
+# List the payees with their default categories
+tmoney payee list
+tmoney payee list --show-ids
+
+# Set the default category of a payee: a new row of the payee that has no
+# category gets it. --name takes the payee's name or its UUID.
+tmoney payee edit --name "Corner Market" --default-category Food:Groceries
+
+# Clear it
+tmoney payee edit --name "Corner Market" --default-category ""
+```
 
 ### Scheduled Transactions
 

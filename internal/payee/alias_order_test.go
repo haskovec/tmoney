@@ -46,7 +46,7 @@ func TestResolvePayee_MostSpecificAlias(t *testing.T) {
 					t.Fatalf("alias %q does not match %q, so the case tests nothing", a.pattern, tt.input)
 				}
 			}
-			got, err := NewService(repo).ResolvePayee(tt.input)
+			got, err := NewService(repo, repo.db).ResolvePayee(tt.input)
 			if err != nil || got == nil || got.ID != best.ID {
 				t.Errorf("ResolvePayee(%q) = %+v, %v; want the payee of %q", tt.input, got, err, tt.best.pattern)
 			}

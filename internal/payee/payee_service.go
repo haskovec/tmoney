@@ -12,12 +12,15 @@ import (
 // Service provides business logic for payee operations.
 type Service struct {
 	repo *Repository
+	db   *db.DB
+	tx   db.Queryer // nil outside a transaction
 }
 
-// NewService creates a new Service. No payee method opens a transaction of its
-// own: a caller binds one with InTx.
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+// NewService creates a new Service. The auto-create methods open no
+// transaction of their own: a caller binds one with InTx. A method that
+// changes a payee does (runInTx).
+func NewService(repo *Repository, database *db.DB) *Service {
+	return &Service{repo: repo, db: database}
 }
 
 // InTx returns a copy of the service bound to tx, with its repository rebound to
@@ -26,7 +29,19 @@ func NewService(repo *Repository) *Service {
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.repo = s.repo.WithTx(tx)
+	c.tx = tx
 	return &c
+}
+
+// runInTx runs fn in a new transaction, or in the bound one when the service
+// has one (db.WithTx must not be nested).
+func (s *Service) runInTx(fn func(b *Service) error) error {
+	if s.tx != nil {
+		return fn(s)
+	}
+	return s.db.WithTx(func(tx db.Queryer) error {
+		return fn(s.InTx(tx))
+	})
 }
 
 // GetByID retrieves a payee by its ID.
@@ -34,9 +49,62 @@ func (s *Service) GetByID(id types.ID) (*Payee, error) {
 	return s.repo.GetByID(id)
 }
 
+// GetByName retrieves a payee by its name (see Repository.GetByName). It does
+// not match aliases; ResolvePayee does.
+func (s *Service) GetByName(name string) (*Payee, error) {
+	return s.repo.GetByName(name)
+}
+
 // List returns all payees ordered by name.
 func (s *Service) List() ([]*Payee, error) {
 	return s.repo.List()
+}
+
+// =============================================================================
+// Default Category
+// =============================================================================
+
+// SetDefaultCategory sets the default category of the payee, or clears it when
+// categoryID is not valid. A new row of the payee that has no category gets
+// it. It refuses a system category: Value Adjustment is for asset accounts
+// only, and a payee's rows can be in any account. It returns the payee as it
+// was before, for RestoreDefaultCategory.
+func (s *Service) SetDefaultCategory(id types.ID, categoryID types.NullableID) (before *Payee, err error) {
+	err = s.runInTx(func(b *Service) error {
+		before, err = b.repo.GetByID(id)
+		if err != nil {
+			return err
+		}
+		if errs := before.Validate(); errs.HasErrors() {
+			return &types.ServiceValidationError{Errors: errs}
+		}
+		if categoryID.Valid {
+			name, system, err := b.repo.defaultCategoryKind(categoryID.ID)
+			if err != nil {
+				return err
+			}
+			if system {
+				errs := types.ValidationErrors{}
+				errs.Add("default_category", fmt.Sprintf("%q is a system category and cannot be a default", name))
+				return &types.ServiceValidationError{Errors: errs}
+			}
+		}
+		return b.repo.UpdateDefaultCategory(id, categoryID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return before, nil
+}
+
+// RestoreDefaultCategory writes back a default category that the payee had. It
+// is for an undo, so it does not run the checks of SetDefaultCategory: the
+// payee had the value, and an undo that refuses stops every undo under it. The
+// category must still be on file.
+func (s *Service) RestoreDefaultCategory(id types.ID, categoryID types.NullableID) error {
+	return s.runInTx(func(b *Service) error {
+		return b.repo.UpdateDefaultCategory(id, categoryID)
+	})
 }
 
 // =============================================================================

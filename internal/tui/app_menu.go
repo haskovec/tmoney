@@ -216,6 +216,10 @@ func (a *App) handleMenuAction(action widget.MenuAction, data string) (tea.Model
 		a.menubar.Deactivate()
 		return a, a.paycheck.open(a.paycheckDeps())
 
+	case widget.MenuActionEditPayee:
+		a.menubar.Deactivate()
+		return a, a.loadPayeeDialogData()
+
 	case widget.MenuActionUndo:
 		a.menubar.Deactivate()
 		return a, a.performUndo()

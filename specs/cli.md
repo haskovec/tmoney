@@ -477,6 +477,46 @@ Renamed category "Groceries" to "Food & Groceries"
 
 ---
 
+## `payee`
+
+Payees are created by the first transaction, schedule or import that names
+them, so there is no `payee add`.
+
+### `payee edit`
+
+`Use: payee edit` · `Args: NoArgs`
+
+Set or clear the default category of a payee: the category that a new row of
+the payee gets when it has none. Rows on file do not change. A system category
+cannot be a default.
+
+**Required flags:** `--name` (the name of the payee, or its UUID)
+
+**Optional flags** (at least one):
+- `--default-category string` — Category name, UUID, or `Parent:Child` path; pass an empty string to clear
+
+```bash
+tmoney payee edit --name "Corner Market" --default-category Food:Groceries
+tmoney payee edit --name "Corner Market" --default-category ""
+```
+
+```
+Payee updated successfully!
+  Name: Corner Market
+  Default category: Food:Groceries
+```
+
+### `payee list`
+
+`Use: payee list` · `Args: NoArgs`
+
+List every payee by name, with its default category (`-` for none).
+
+**Optional flags:**
+- `--show-ids` — Prefix each row with the payee's full UUID
+
+---
+
 ## `db`
 
 Database file management.

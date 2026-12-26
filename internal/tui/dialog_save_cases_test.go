@@ -232,6 +232,11 @@ func savedDialogs() []savedDialog {
 				a.Update(reply(t, pressKey(a, enterKey())))
 			},
 		},
+		refusedWhen(savedDialog{
+			name: "edit payee", want: "payee", view: ViewRegister, open: openEditPayee,
+		}, "is a system", setSQL(
+			"UPDATE categories SET system_category = true WHERE name = 'Fictional Garden'",
+			"UPDATE categories SET system_category = false WHERE name = 'Fictional Garden'")),
 		{
 			name: "new account", want: "account", view: ViewRegister, text: acctInstitution, adds: 1,
 			open: func(t *testing.T, f *raceFixture) {

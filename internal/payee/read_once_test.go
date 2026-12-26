@@ -34,7 +34,7 @@ func TestService_ReadOnce_Property(t *testing.T) {
 				insertAlias(t, repo, testAlias(payees[r.IntN(len(payees))].ID, pattern, matches[r.IntN(len(matches))]))
 			}
 
-			svc := NewService(repo)
+			svc := NewService(repo, repo.db)
 			once := svc.ReadOnce()
 			for _, name := range asked {
 				want, wantErr := svc.ResolvePayee(name)

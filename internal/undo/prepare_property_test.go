@@ -39,7 +39,7 @@ func newPrepareFixture(t *testing.T) prepareFixture {
 	f := prepareFixture{
 		env:      env,
 		accounts: account.NewService(env.accountRepo, env.database),
-		payees:   payee.NewService(env.payeeRepo),
+		payees:   payee.NewService(env.payeeRepo, env.database),
 		cats:     category.NewService(env.categoryRepo, env.database),
 	}
 	f.checking = account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.MustNewMoney("900"), prepareOpening)
