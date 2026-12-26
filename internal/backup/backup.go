@@ -414,6 +414,9 @@ var heldElsewhere = db.HeldElsewhere
 // removeFile is os.Remove for enforceRetention; a test can make it fail.
 var removeFile = os.Remove
 
+// lstat is os.Lstat for sweepOrphanedLogs; a test can make it fail.
+var lstat = os.Lstat
+
 // stateOf returns the size and the modification time of the database file
 // and of each of its WAL files: a write to the database changes one of them.
 func stateOf(file string) string {
@@ -530,13 +533,16 @@ func parseBackupFilename(dbBase, filename string) (BackupInfo, bool) {
 // MaxAutoBackups, and the stale partial files of dbPath. The files in keep are
 // never deleted, and a kept backup does not count toward the limit. A file that
 // it cannot delete does not stop it: it deletes the others, and the error names
-// every file that stays. The next pass tries an old backup that stays again.
+// every file that stays. The next pass tries an old backup that stays again,
+// and a later one the log of a backup that is gone (see sweepOrphanedLogs).
 func enforceRetention(dbPath string, keep ...string) error {
-	removeStalePartials(dbPath, time.Now(), keep...)
+	now := time.Now()
+	removeStalePartials(dbPath, now, keep...)
+	errs := sweepOrphanedLogs(dbPath, now, keep)
 
 	backups, err := ListBackups(dbPath)
 	if err != nil {
-		return err
+		return errors.Join(append(errs, err)...)
 	}
 
 	// Filter to auto-backups only
@@ -549,10 +555,9 @@ func enforceRetention(dbPath string, keep ...string) error {
 
 	// Already sorted newest first; delete any beyond the limit
 	if len(autoBackups) <= MaxAutoBackups {
-		return nil
+		return errors.Join(errs...)
 	}
 
-	var errs []error
 	for _, b := range autoBackups[MaxAutoBackups:] {
 		// A file that is gone (another process deleted it) is not an error.
 		if err := removeFile(b.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -567,6 +572,61 @@ func enforceRetention(dbPath string, keep ...string) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// sweepOrphanedLogs deletes the raw logs of the auto-backups of dbPath that are
+// gone: retention deletes a backup before its logs, and the delete of a log can
+// fail. It returns an error for each log that it cannot delete.
+//
+// It deletes a log only when it is sure that the backup is not there, because
+// a backup without its log restores old data with no warning: an error of the
+// check other than "does not exist" keeps the log. A copy gives a backup its
+// name before its logs, and the caller holds the gate, so a log with no backup
+// is not a copy in progress; the age limit of the partial files guards against
+// a program that does not follow this. The logs of a manual backup stay:
+// retention never deletes one, so a person moved or deleted it.
+func sweepOrphanedLogs(dbPath string, now time.Time, keep []string) []error {
+	dir, base := filepath.Dir(dbPath), filepath.Base(dbPath)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil // ListBackups reads the same folder and reports it
+	}
+	var errs []error
+	for _, entry := range entries {
+		name, ok := autoBackupOfLog(base, entry.Name())
+		if !ok || !entry.Type().IsRegular() {
+			continue
+		}
+		backupPath := filepath.Join(dir, name)
+		if isKept(backupPath, keep) {
+			continue
+		}
+		if _, err := lstat(backupPath); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || now.Sub(info.ModTime()) < stalePartialAge {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if err := removeFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("failed to remove the log of a deleted backup %s: %w", path, err))
+		}
+	}
+	return errs
+}
+
+// autoBackupOfLog returns the name of the auto-backup of dbBase that the file
+// name is a raw log of, and false when it is not such a log.
+func autoBackupOfLog(dbBase, name string) (string, bool) {
+	for _, suffix := range db.WALSuffixes {
+		if backup, ok := strings.CutSuffix(name, suffix); ok {
+			if info, ok := parseBackupFilename(dbBase, backup); ok && info.Type == BackupTypeAuto {
+				return backup, true
+			}
+		}
+	}
+	return "", false
 }
 
 // isKept reports whether path is one of keep.
