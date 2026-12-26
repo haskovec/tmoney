@@ -181,6 +181,33 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 	return results, nil
 }
 
+// ListByAccount returns the junctions of every transaction of an account,
+// oldest first: GetByTransaction for all of them in one read.
+func (r *TransactionLotRepository) ListByAccount(accountID types.ID) ([]*TransactionLot, error) {
+	rows, err := r.q().Query(`
+		SELECT `+transactionLotColumns+`
+		FROM investment_transaction_lots
+		WHERE transaction_id IN (SELECT id FROM investment_transactions WHERE account_id = CAST(? AS UUID))
+		ORDER BY created_at ASC`, accountID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list junctions of account %s: %w", accountID, err)
+	}
+	defer rows.Close()
+
+	results := make([]*TransactionLot, 0)
+	for rows.Next() {
+		tl, err := scanTransactionLot(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan junction of account %s: %w", accountID, err)
+		}
+		results = append(results, tl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating junctions of account %s: %w", accountID, err)
+	}
+	return results, nil
+}
+
 // ListByLot returns every junction that took shares from the lot, oldest
 // first.
 func (r *TransactionLotRepository) ListByLot(lotID types.ID) ([]*TransactionLot, error) {

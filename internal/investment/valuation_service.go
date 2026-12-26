@@ -18,8 +18,8 @@ import (
 // (RealizedGain, DividendsReceived, InterestReceived, FeesPaid,
 // TotalCostDeployed, TotalReturn, TotalReturnPct). InterestReceived,
 // FeesPaid (per-security commissions + account-level fee transactions),
-// and TotalCostDeployed are pulled from authoritative account-level
-// helpers. RealizedGain and DividendsReceived are summed across the
+// and TotalCostDeployed come from the whole ledger of the
+// account. RealizedGain and DividendsReceived are summed across the
 // per-holding values produced by enrichHoldingTotalReturn, **including
 // synthesized rows for closed positions** — so an account whose positions
 // have all been sold still reports the realized gains and dividends those
@@ -112,16 +112,17 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 		return nil, err
 	}
 
-	cashBalance, err := cashBalanceOf(s.repo, acct)
+	book, err := s.openBook(acct)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get cash balance: %w", err)
+		return nil, err
 	}
+	cashBalance := ledgerCash(acct, book.txns)
 
 	// Always pull the full holdings list (open + closed) for accumulation
 	// so closed positions contribute their realized gain and dividends to
 	// the account-level totals. Filter to open-only for the returned slice
 	// when the caller didn't ask for closed.
-	holdingsAll, err := s.getHoldings(acct, asOf, ValuationOptions{IncludeClosed: true})
+	holdingsAll, err := book.getHoldings(asOf, ValuationOptions{IncludeClosed: true})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get holdings: %w", err)
 	}
@@ -155,18 +156,9 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 	totalGainLoss := marketValue.Sub(totalCostBasis)
 	totalGainPct := computeGainPct(marketValue, totalCostBasis)
 
-	interestReceived, err := s.sumInterestForAccount(accountID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sum interest for account: %w", err)
-	}
-	feesPaid, err := s.sumFeesForAccount(accountID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sum fees for account: %w", err)
-	}
-	totalCostDeployed, err := s.totalCostDeployedForAccount(accountID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sum total cost deployed for account: %w", err)
-	}
+	interestReceived := book.interest()
+	feesPaid := book.fees()
+	totalCostDeployed := costDeployed(book.txns)
 
 	// HasClosedPositions advises callers (CLI footer, TUI affordance) that
 	// the account has at least one fully-sold security. It is set
@@ -180,11 +172,7 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 			openCount++
 		}
 	}
-	everHeld, err := s.listEverHeldSecurities(accountID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list ever-held securities: %w", err)
-	}
-	closedPositionCount := max(len(everHeld)-openCount, 0)
+	closedPositionCount := max(len(book.everHeld())-openCount, 0)
 	hasClosedPositions := closedPositionCount > 0
 
 	totalReturn := totalGainLoss.
@@ -198,7 +186,7 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 		totalReturnPct = &pct
 	}
 
-	perf, err := s.computeAccountPerformance(accountID, asOf)
+	perf, err := book.computeAccountPerformance(asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +230,11 @@ func (s *ValuationService) GetHoldings(accountID types.ID, asOf types.Date, opts
 		return nil, err
 	}
 
-	return s.getHoldings(acct, asOf, opts)
+	book, err := s.openBook(acct)
+	if err != nil {
+		return nil, err
+	}
+	return book.getHoldings(asOf, opts)
 }
 
 // GetTransaction returns one investment transaction by id, as stored. It is a

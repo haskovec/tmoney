@@ -34,14 +34,18 @@ func cashBalanceOf(repo *Repository, acct *account.Account) (types.Money, error)
 		return types.ZeroMoney, fmt.Errorf("failed to list transactions: %w", err)
 	}
 
+	return ledgerCash(acct, txns), nil
+}
+
+// ledgerCash is cashBalanceOf for the rows of the account's whole ledger.
+func ledgerCash(acct *account.Account, txns []*Transaction) types.Money {
 	balance := acct.OpeningBalance
 	for _, txn := range txns {
 		if txn.Type.AffectsCash() {
 			balance = balance.Add(txn.TotalAmount)
 		}
 	}
-
-	return balance, nil
+	return balance
 }
 
 // CashBalanceAsOf returns the cash of an investment account as of a date: the
