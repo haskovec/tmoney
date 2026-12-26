@@ -177,6 +177,48 @@ func (r *Repository) List() ([]*Payee, error) {
 	return r.queryPayees(query)
 }
 
+// UpdateDefaultCategory sets or clears the default category of one payee. It is
+// an in-place UPDATE, so it works for a payee that rows refer to (see
+// migration 038).
+func (r *Repository) UpdateDefaultCategory(id types.ID, categoryID types.NullableID) error {
+	if err := r.verifyDefaultCategory(categoryID); err != nil {
+		return err
+	}
+	result, err := r.q().Exec(fmt.Sprintf(`
+		UPDATE payees
+		SET default_category_id = %s, updated_at = ?
+		WHERE id = CAST(? AS UUID)
+	`, dbutil.NullUUIDCast(categoryID)),
+		dbutil.NullID(categoryID), types.Now(), id.String())
+	if err != nil {
+		return fmt.Errorf("failed to update the default category of the payee: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if rows == 0 {
+		return &dberrors.NotFoundError{Entity: "payee", ID: id.String()}
+	}
+	return nil
+}
+
+// defaultCategoryKind returns the name of a category and whether it is a
+// system category.
+func (r *Repository) defaultCategoryKind(id types.ID) (name string, system bool, err error) {
+	err = r.q().QueryRow(
+		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
+		id.String(),
+	).Scan(&name, &system)
+	if err == sql.ErrNoRows {
+		return "", false, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("failed to read the default category: %w", err)
+	}
+	return name, system, nil
+}
+
 // verifyDefaultCategory confirms that an assigned default_category_id refers
 // to an existing category row (the outbound FK was dropped in migration 038 so
 // referenced payees can be updated in place).

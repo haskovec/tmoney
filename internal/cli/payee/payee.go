@@ -19,13 +19,15 @@ func NewCmd() *cobra.Command {
 		Short: "Manage TMoney payees",
 		Long: "Subcommands for the payees of a file. A payee is created by the " +
 			"first transaction, schedule or import that names it.",
-		Example:      "  tmoney payee list --file personal.tdb",
+		Example: "  tmoney payee list --file personal.tdb\n" +
+			"  tmoney payee edit --name \"Corner Market\" --default-category Food:Groceries",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
 	}
+	cmd.AddCommand(newPayeeEditCmd())
 	cmd.AddCommand(newPayeeListCmd())
 	return cmd
 }

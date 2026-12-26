@@ -29,7 +29,7 @@ func TestAutoCreate_Property(t *testing.T) {
 
 	for method, call := range autoCreateMethods {
 		t.Run(method, func(t *testing.T) {
-			svc := NewService(NewRepository(createTestDB(t)))
+			svc := newTestService(t)
 			rng := rand.New(rand.NewPCG(2026, 5))
 			onFile := map[string]types.ID{}
 			for range 200 {
@@ -87,7 +87,7 @@ func TestAutoCreate_FindsAPayeeThatValidateRefuses(t *testing.T) {
 				if err := repo.Create(old); err != nil {
 					t.Fatal(err)
 				}
-				p, created, err := call(NewService(repo), tc.typed)
+				p, created, err := call(NewService(repo, repo.db), tc.typed)
 				if err != nil {
 					t.Fatalf("%q with %q on file: %v", tc.typed, tc.stored, err)
 				}
@@ -139,7 +139,7 @@ func TestAutoCreate_BlankNameFindsNoBlankPayee(t *testing.T) {
 			if err := repo.Create(NewPayee("  ")); err != nil {
 				t.Fatal(err)
 			}
-			if p, _, err := call(NewService(repo), "  "); err == nil {
+			if p, _, err := call(NewService(repo, repo.db), "  "); err == nil {
 				t.Fatalf("a blank name gave the payee %q, want an error", p.Name)
 			}
 		})
@@ -160,7 +160,7 @@ func TestResolve_SpacesAroundANameThatAnAliasMatches(t *testing.T) {
 	} {
 		t.Run(string(tc.match), func(t *testing.T) {
 			repo := NewRepository(createTestDB(t))
-			svc := NewService(repo)
+			svc := NewService(repo, repo.db)
 			want := NewPayee("Amazon")
 			if err := repo.Create(want); err != nil {
 				t.Fatal(err)
@@ -195,7 +195,7 @@ func TestResolvePayee_BlankNameMatchesNoAlias(t *testing.T) {
 	}
 	insertAlias(t, repo, testAlias(p.ID, ".*", MatchTypeRegex))
 	for _, name := range []string{"", "  "} {
-		if got, err := NewService(repo).ResolvePayee(name); err != nil || got != nil {
+		if got, err := NewService(repo, repo.db).ResolvePayee(name); err != nil || got != nil {
 			t.Errorf("ResolvePayee(%q) = %v, %v; want no payee", name, got, err)
 		}
 	}

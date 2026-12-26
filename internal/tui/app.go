@@ -165,6 +165,9 @@ type App struct {
 	// Account dialog state
 	acct acctSurface
 
+	// Payee dialog state
+	payeeEdit payeeSurface
+
 	// Scheduled dialog state
 	sched schedSurface
 

@@ -83,6 +83,7 @@ func loadedDialogs() []loadedDialog {
 		{"paycheck wizard", "paycheckWizard", ViewRegister, menu(widget.MenuActionNewPaycheckSchedule)},
 		{"import", "import", ViewRegister, menu(widget.MenuActionImportTransactions)},
 		{"link transfers", "linkTransfers", ViewRegister, menu(widget.MenuActionLinkTransfers)},
+		{"edit payee", "payee", ViewRegister, menu(widget.MenuActionEditPayee)},
 		{"stock split", "stockSplit", ViewSecurities, key('s')},
 		{"merger", "merger", ViewSecurities, key('m')},
 		{"spin-off", "spinOff", ViewSecurities, key('o')},

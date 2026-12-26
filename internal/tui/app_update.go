@@ -372,6 +372,14 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case accountDialogSavedMsg:
 		return a, a.reloadAfterAccountWrite()
 
+	case payeeDialogDataMsg:
+		a.payeeEdit.applyData(msg.data)
+		return a, nil
+
+	case payeeDialogSavedMsg:
+		a.statusbar.AddNotification("Payee updated: "+msg.name, widget.NotificationInfo)
+		return a, a.reloadCurrentView()
+
 	case ledgerMoveSavedMsg:
 		// The move is one-way, so the undo history of its file is cleared,
 		// as after a restore. Update drops the message of a move of a file

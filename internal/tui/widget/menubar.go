@@ -44,6 +44,7 @@ const (
 	MenuActionSearch
 	MenuActionLinkTransfers
 	MenuActionNewPaycheckSchedule
+	MenuActionEditPayee
 
 	// Reports menu actions
 	MenuActionDashboard
@@ -193,6 +194,7 @@ func DefaultMenus() []Menu {
 				{Label: "Search...", Action: MenuActionSearch},
 				{Label: "Link Transfers...", Action: MenuActionLinkTransfers},
 				{Label: "New Paycheck Schedule...", Action: MenuActionNewPaycheckSchedule},
+				{Label: "Edit Payee...", Action: MenuActionEditPayee},
 			},
 		},
 		{

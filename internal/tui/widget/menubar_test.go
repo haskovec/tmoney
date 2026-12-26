@@ -486,6 +486,7 @@ func TestMenuBar_TransactionsMenuItems(t *testing.T) {
 		{"Search...", MenuActionSearch},
 		{"Link Transfers...", MenuActionLinkTransfers},
 		{"New Paycheck Schedule...", MenuActionNewPaycheckSchedule},
+		{"Edit Payee...", MenuActionEditPayee},
 	}
 
 	if len(txnMenu.Items) != len(expectedItems) {

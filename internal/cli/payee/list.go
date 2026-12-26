@@ -58,13 +58,9 @@ func runPayeeList(opts *payeeListOptions, w io.Writer) error {
 		fmt.Fprintln(w, "No payees found.")
 		return nil
 	}
-	categories, err := svc.Category.List()
+	defaults, err := defaultCategoryText(svc.Category)
 	if err != nil {
-		return fmt.Errorf("failed to list categories: %w", err)
-	}
-	byID := make(map[types.ID]*categorydom.Category, len(categories))
-	for _, c := range categories {
-		byID[c.ID] = c
+		return err
 	}
 
 	fmt.Fprintln(w, "PAYEES")
@@ -82,16 +78,31 @@ func runPayeeList(opts *payeeListOptions, w io.Writer) error {
 		if opts.showIDs {
 			fmt.Fprintf(tw, "%s\t", p.ID)
 		}
-		def := "-"
-		if p.HasDefaultCategory() {
-			def = "(unknown category)"
-			if c := byID[p.DefaultCategoryID.ID]; c != nil {
-				def = categorydom.Path(c, byID)
-			}
-		}
-		fmt.Fprintf(tw, "%s\t%s\n", p.Name, def)
+		fmt.Fprintf(tw, "%s\t%s\n", p.Name, defaults(p.DefaultCategoryID))
 	}
 	tw.Flush()
 	fmt.Fprintf(w, "\nShowing %d payee(s)\n", len(payees))
 	return nil
+}
+
+// defaultCategoryText reads the categories and returns a func that gives the
+// path of a default category, or "-" for none.
+func defaultCategoryText(svc *categorydom.Service) (func(types.NullableID) string, error) {
+	categories, err := svc.List()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list categories: %w", err)
+	}
+	byID := make(map[types.ID]*categorydom.Category, len(categories))
+	for _, c := range categories {
+		byID[c.ID] = c
+	}
+	return func(id types.NullableID) string {
+		if !id.Valid {
+			return "-"
+		}
+		if c := byID[id.ID]; c != nil {
+			return categorydom.Path(c, byID)
+		}
+		return "(unknown category)"
+	}, nil
 }
