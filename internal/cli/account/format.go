@@ -58,8 +58,7 @@ func printAccountsTable(w io.Writer, accounts []*accountdom.Account, figs []repo
 // register balance is not what it holds, and the investment ledger has no
 // cleared state.
 func printAccountDetails(w io.Writer, acct *accountdom.Account, bal *accountdom.Balance, fig reportdom.AccountFigure) {
-	fmt.Fprintf(w, "ACCOUNT: %s\n", acct.Name)
-	fmt.Fprintln(w, strings.Repeat("=", len("ACCOUNT: ")+len(acct.Name)))
+	cmdutil.PrintHeading(w, "ACCOUNT: "+acct.Name)
 
 	fmt.Fprintf(w, "Type:            %s\n", acct.Type.DisplayName())
 	fmt.Fprintf(w, "Currency:        %s\n", acct.Currency)

@@ -92,6 +92,23 @@ type Menu struct {
 	Items       []MenuItem
 }
 
+// barWidth is the cells that the menu takes on the bar: its label with a
+// space on each side. It counts cells, not bytes: a theme name is a menu label
+// too, and it can hold letters of more than one byte.
+func (mn Menu) barWidth() int {
+	return lipgloss.Width(mn.Label) + 2
+}
+
+// dropdownWidth is the cells that the open dropdown takes: its widest item and
+// 4 cells of padding.
+func (mn Menu) dropdownWidth() int {
+	widest := 0
+	for _, item := range mn.Items {
+		widest = max(widest, lipgloss.Width(item.Label))
+	}
+	return widest + 4
+}
+
 // MenuBar manages the menu bar state and rendering.
 type MenuBar struct {
 	menus []Menu
@@ -368,7 +385,7 @@ func (m *MenuBar) HitTestBar(x int) int {
 	}
 	offset := 0
 	for i, mn := range m.menus {
-		w := len(mn.Label) + 2 // " label " format
+		w := mn.barWidth()
 		if x >= offset && x < offset+w {
 			return i
 		}
@@ -407,17 +424,11 @@ func (m *MenuBar) DropdownBounds() (colOffset, dropdownWidth, itemCount int) {
 
 	// Calculate column offset (same as RenderDropdown)
 	for i := 0; i < m.cursor; i++ {
-		colOffset += len(m.menus[i].Label) + 2
+		colOffset += m.menus[i].barWidth()
 	}
 
 	// Calculate dropdown width (same as RenderDropdown)
-	maxWidth := 0
-	for _, item := range current.Items {
-		if len(item.Label) > maxWidth {
-			maxWidth = len(item.Label)
-		}
-	}
-	dropdownWidth = maxWidth + 4
+	dropdownWidth = current.dropdownWidth()
 
 	itemCount = len(current.Items)
 	return
@@ -493,28 +504,16 @@ func (m *MenuBar) RenderDropdown(styles Styles) (string, int) {
 	// Calculate horizontal offset based on menu label positions
 	offset := 0
 	for i := 0; i < m.cursor; i++ {
-		// Each label is " label " so len + 2 spaces
-		offset += len(m.menus[i].Label) + 2
+		offset += m.menus[i].barWidth()
 	}
 
-	// Find the widest item for dropdown width
-	maxWidth := 0
-	for _, item := range current.Items {
-		if len(item.Label) > maxWidth {
-			maxWidth = len(item.Label)
-		}
-	}
-	// Add padding
-	dropdownWidth := maxWidth + 4
+	dropdownWidth := current.dropdownWidth()
 
 	var lines []string
 	for i, item := range current.Items {
 		label := " " + item.Label
 		// Pad to dropdown width
-		if len(label) < dropdownWidth-1 {
-			label = label + strings.Repeat(" ", dropdownWidth-1-len(label))
-		}
-		label = label + " "
+		label += strings.Repeat(" ", max(dropdownWidth-lipgloss.Width(label), 0))
 
 		if i == m.itemCursor {
 			lines = append(lines, styles.MenuDropdownActive.Render(label))

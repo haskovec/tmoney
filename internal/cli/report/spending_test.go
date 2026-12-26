@@ -364,3 +364,25 @@ func TestReportSpending_TwoCurrencies(t *testing.T) {
 		}
 	}
 }
+
+// Two periods in one command are refused; before, all but the first were
+// ignored with no word.
+func TestReportSpending_RefusesTwoPeriods(t *testing.T) {
+	database, dbPath := dbtest.NewFile(t, "test.tdb")
+	database.Close()
+	month, year := []string{"--month", "2024-01"}, []string{"--year", "2024"}
+	from, to := []string{"--from", "2024-01-01"}, []string{"--to", "2024-06-30"}
+	for _, pair := range [][2][]string{{month, year}, {month, from}, {month, to}, {year, from}, {year, to}} {
+		args := append([]string{"report", "spending", "--file", dbPath}, append(pair[0], pair[1]...)...)
+		err := cli.ExecuteWith(args, &bytes.Buffer{}, &bytes.Buffer{})
+		if err == nil {
+			t.Errorf("%v was not refused", args[4:])
+			continue
+		}
+		for _, flag := range []string{pair[0][0][2:], pair[1][0][2:]} {
+			if !strings.Contains(err.Error(), flag) {
+				t.Errorf("%v: the error does not name %s: %v", args[4:], flag, err)
+			}
+		}
+	}
+}

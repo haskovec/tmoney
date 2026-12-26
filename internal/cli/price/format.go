@@ -3,9 +3,9 @@ package price
 import (
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
+	"github.com/haskovec/tmoney/internal/cli/cmdutil"
 	pricedom "github.com/haskovec/tmoney/internal/price"
 )
 
@@ -16,8 +16,7 @@ func printPricesTable(w io.Writer, ticker string, prices []*pricedom.Price) {
 		return
 	}
 
-	fmt.Fprintf(w, "PRICES: %s\n", ticker)
-	fmt.Fprintln(w, strings.Repeat("=", len("PRICES: ")+len(ticker)))
+	cmdutil.PrintHeading(w, "PRICES: "+ticker)
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "Date\tPrice\tSource")

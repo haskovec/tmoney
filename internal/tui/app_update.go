@@ -360,7 +360,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case loanWizardSavedMsg:
-		return a, a.afterLoanWizardSave()
+		return a, a.afterLoanWizardSave(msg.edited)
 
 	case autoPostCompletedMsg:
 		return a, a.applyAutoPostResult(msg.summary)
@@ -370,7 +370,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case accountDialogSavedMsg:
-		return a, a.afterAccountDialogSave()
+		return a, a.reloadAfterAccountWrite()
 
 	case ledgerMoveSavedMsg:
 		// The move is one-way, so the undo history of its file is cleared,
@@ -383,7 +383,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			fmt.Sprintf("Backup created before the move: %s", backupFilename(msg.backupPath)),
 			widget.NotificationInfo,
 		)
-		return a, a.afterAccountDialogSave()
+		return a, a.reloadAfterAccountWrite()
 
 	case fileDialogSavedMsg:
 		a.endFileOperation(msg.path)
@@ -465,17 +465,13 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Batch(a.loadSidebarData(), a.dashboard.load(a.dashboardDeps()))
 
 	case accountClosedMsg:
-		return a, a.afterAccountClosed()
+		return a, a.reloadAfterAccountWrite()
 
 	case undoResultMsg:
 		return a, a.applyUndoResult(msg)
 
 	case securityViewDataLoadedMsg:
-		if a.securities.data != nil {
-			msg.data.showHidden = a.securities.data.showHidden
-		}
-		a.securities.data = msg.data
-		a.buildSecurityTable()
+		a.applySecurityViewData(msg.data)
 		return a, nil
 
 	case securityAddedMsg:
