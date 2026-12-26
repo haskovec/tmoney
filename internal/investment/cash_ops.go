@@ -46,6 +46,11 @@ func (s *Service) Dividend(accountID types.ID, securityID types.ID, date types.D
 // CreatedAt, which orders it among the rows of its date in the register; an
 // edit that keeps the date keeps the old row's place.
 func (s *Service) cashOp(txnType TransactionType, accountID types.ID, securityID types.NullableID, date types.Date, amount types.Money, memo string, placedAt types.Timestamp) (*Transaction, error) {
+	if s.tx == nil {
+		return inOwnTx(s, func(b *Service) (*Transaction, error) {
+			return b.cashOp(txnType, accountID, securityID, date, amount, memo, placedAt)
+		})
+	}
 	if err := s.requireInvestmentAccount(accountID); err != nil {
 		return nil, err
 	}

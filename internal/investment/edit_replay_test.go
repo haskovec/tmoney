@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -507,24 +508,49 @@ func (m *histModel) row() (histRow, bool) {
 	return r, true
 }
 
-// change gives row i with a new day, new shares or a new price.
+// soldAgainst reports whether a later row took shares from the lot that row i
+// opened.
+func (m *histModel) soldAgainst(i int) bool {
+	return slices.ContainsFunc(m.hist, func(h histRow) bool {
+		return slices.ContainsFunc(h.lots, func(hl histLot) bool { return hl.row == i })
+	})
+}
+
+// pick gives a row to edit, 4 times in 5 one that was sold against.
+func (m *histModel) pick() int {
+	var sold []int
+	for i := range m.hist {
+		if m.soldAgainst(i) {
+			sold = append(sold, i)
+		}
+	}
+	if len(sold) > 0 && m.rng.IntN(5) > 0 {
+		return sold[m.rng.IntN(len(sold))]
+	}
+	return m.rng.IntN(len(m.hist))
+}
+
+// change gives row i with a new day, new shares or a new price. Most changes
+// of a row that was sold against leave the later rows their shares: an
+// earlier day, and more shares.
 func (m *histModel) change(i int) histRow {
 	r := m.hist[i]
 	r.lots = slices.Clone(r.lots)
-	if m.rng.IntN(2) == 0 {
-		if day := max(0, min(50, r.day+m.rng.IntN(21)-10)); day != r.day {
-			r.day, r.seq = day, m.next()
-		}
+	days, shares := m.rng.IntN(21)-10, m.rng.IntN(9)-4
+	if m.soldAgainst(i) && m.rng.IntN(6) > 0 {
+		days, shares = -m.rng.IntN(5), m.rng.IntN(5)
+	}
+	if day := max(0, min(50, r.day+days)); day != r.day && m.rng.IntN(2) == 0 {
+		r.day, r.seq = day, m.next()
 	}
 	if m.rng.IntN(2) == 0 {
-		by := m.rng.IntN(9) - 4
 		if len(r.lots) > 0 {
-			by = max(by, 1-r.lots[0].shares)
-			r.lots[0].shares += by
+			shares = max(shares, 1-r.lots[0].shares)
+			r.lots[0].shares += shares
 		}
-		r.shares = max(1, r.shares+by)
+		r.shares = max(1, r.shares+shares)
 	}
-	if m.rng.IntN(2) == 0 {
+	if m.rng.IntN(4) > 0 {
 		r.price = m.price()
 	}
 	return r
@@ -532,24 +558,34 @@ func (m *histModel) change(i int) histRow {
 
 // TestEditReplay_Property makes a random history in two accounts that track
 // lots and two that do not, with lots that the user chose, and edits random
-// rows of it. After each edit the accounts must hold what a fresh ledger with
-// the edited history gives: the lots, the positions, the cash, the basis of
-// each row and the realized gains. An edit is refused only when the fresh
-// ledger refuses the history too, and it then changes nothing. Every third
-// history has a split after its rows; an edit can then be refused, because a
-// new row before a split cannot take shares from lots. A failure names its
-// seed; run it again with -run 'TestEditReplay_Property/seed=N$'.
+// rows of it, most of them rows whose lot a later row took shares from. After
+// the edits the accounts must hold what a fresh ledger with the edited history
+// gives: the lots, the positions, the cash, the basis of each row and the
+// realized gains. A refused edit is not in that history, so it must have
+// changed nothing, and a fresh ledger must refuse it too. Every third history
+// has a split after its rows; an edit can then be refused for other reasons,
+// because a new row before a split cannot take shares from lots. A failure
+// names its seed; run it again with -run 'TestEditReplay_Property/seed=N$'.
 func TestEditReplay_Property(t *testing.T) {
 	t.Parallel()
-	cases := uint64(12)
+	cases, want := 9, int64(30)
 	if testing.Short() {
-		cases = 4
+		cases, want = 3, 6
 	}
-	env := createFullTestService(t)
-	soldAgainst := 0
+	// Each history has its own file, and the count is read after the last one.
+	var soldAgainst, ran atomic.Int64
+	t.Cleanup(func() {
+		t.Logf("%d accepted edits of a row whose lot was sold against", soldAgainst.Load())
+		if ran.Load() == int64(cases) && soldAgainst.Load() < want {
+			t.Errorf("%d accepted edits of a row whose lot was sold against, want %d or more", soldAgainst.Load(), want)
+		}
+	})
 	for seed := range cases {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
-			m := &histModel{rng: rand.New(rand.NewPCG(seed, 0x6172636834))}
+			t.Parallel()
+			ran.Add(1)
+			env := createFullTestService(t)
+			m := &histModel{rng: rand.New(rand.NewPCG(uint64(seed), 0x6172636834))}
 			split := seed%3 == 2
 			l := newHistLedger(t, env, fmt.Sprintf("ER%d", seed))
 			for a := range 4 {
@@ -567,44 +603,35 @@ func TestEditReplay_Property(t *testing.T) {
 			if split {
 				l.split(t, types.NewDate(2024, time.January, 1).AddDays(histSplitDay))
 			}
-			for n := range 3 {
-				i := m.rng.IntN(len(m.hist))
-				if n == 0 {
-					i = 1 // the first buy of an account that tracks lots
-				}
-				old, r := m.hist[i], m.change(i)
-				before := l.state(t)
-				sold := slices.ContainsFunc(m.hist, func(h histRow) bool {
-					return slices.ContainsFunc(h.lots, func(hl histLot) bool { return hl.row == i })
-				})
-				err := l.put(i, r)
+			var done []string
+			for n := range 8 {
+				i := m.pick()
+				old, r, sold := m.hist[i], m.change(i), m.soldAgainst(i)
 				edited := slices.Clone(m.hist)
 				edited[i] = r
-				fresh, freshErr := freshLedger(t, env, fmt.Sprintf("ER%d-%d", seed, n), edited, split)
-				if err != nil {
-					if after := l.state(t); after != before {
-						t.Fatalf("refused edit of %s to %s (%v) changed\n%s\nto\n%s", old, r, err, before, after)
-					}
-					if freshErr == nil && !split {
-						t.Fatalf("edit of %s to %s: error = %v, but a fresh ledger takes it", old, r, err)
+				err := l.put(i, r)
+				done = append(done, fmt.Sprintf("%s to %s: %v", old, r, err))
+				if err == nil {
+					m.hist = edited
+					if sold {
+						soldAgainst.Add(1)
 					}
 					continue
 				}
-				if freshErr != nil {
-					t.Fatalf("edit of %s to %s was accepted, but a fresh ledger refuses it: %v", old, r, freshErr)
+				if split {
+					continue
 				}
-				if got, want := l.state(t), fresh.state(t); got != want {
-					t.Fatalf("after the edit of %s to %s:\n%s\nwant\n%s", old, r, got, want)
+				if _, freshErr := freshLedger(t, env, fmt.Sprintf("ER%d-%d", seed, n), edited, split); freshErr == nil {
+					t.Fatalf("edit of %s to %s: error = %v, but a fresh ledger takes it", old, r, err)
 				}
-				if sold {
-					soldAgainst++
-				}
-				m.hist = edited
+			}
+			fresh, err := freshLedger(t, env, fmt.Sprintf("ER%d-fresh", seed), m.hist, split)
+			if err != nil {
+				t.Fatalf("a fresh ledger refuses the edited history: %v\nedits:\n%s", err, strings.Join(done, "\n"))
+			}
+			if got, want := l.state(t), fresh.state(t); got != want {
+				t.Fatalf("after the edits\n%s\nthe accounts hold\n%s\nwant\n%s", strings.Join(done, "\n"), got, want)
 			}
 		})
-	}
-	t.Logf("%d accepted edits of a row whose lot was sold against", soldAgainst)
-	if soldAgainst == 0 {
-		t.Error("no edit of a row whose lot was sold against was accepted")
 	}
 }

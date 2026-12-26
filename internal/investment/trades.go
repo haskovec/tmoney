@@ -61,6 +61,11 @@ func (s *Service) buy(
 	if err := s.healInOwnTx(accountID, securityID); err != nil {
 		return nil, err
 	}
+	if s.tx == nil {
+		return inOwnTx(s, func(b *Service) (*Transaction, error) {
+			return b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, placedAt)
+		})
+	}
 
 	// Smart compute missing fields
 	computed, err := SmartCompute(BuySide, shares, totalAmount, pricePerShare, commission)
@@ -95,25 +100,23 @@ func (s *Service) buy(
 	// either fully lands or not at all (no orphan transaction on a lot failure).
 	// A back-dated buy moves the average that a later share transfer sent
 	// shares at: keepSentBases moves the transfer's basis with it.
-	if err := s.runInTx(func(b *Service) error {
-		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
-			if err := b.repo.Create(txn); err != nil {
-				return fmt.Errorf("failed to create buy transaction: %w", err)
-			}
+	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+		if err := s.repo.Create(txn); err != nil {
+			return fmt.Errorf("failed to create buy transaction: %w", err)
+		}
 
-			// Update position or create lot based on account tracking mode
-			if acct.TrackLots {
-				lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
-				if err := b.lotRepo.Create(&lot); err != nil {
-					return fmt.Errorf("failed to create lot: %w", err)
-				}
-			} else if err := b.addToPosition(acct, txn, computed.PricePerShare); err != nil {
-				return err
+		// Update position or create lot based on account tracking mode
+		if acct.TrackLots {
+			lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
+			if err := s.lotRepo.Create(&lot); err != nil {
+				return fmt.Errorf("failed to create lot: %w", err)
 			}
+		} else if err := s.addToPosition(acct, txn, computed.PricePerShare); err != nil {
+			return err
+		}
 
-			// Auto-create price record from transaction
-			return b.autoCreatePrice(securityID, date, computed.PricePerShare)
-		})
+		// Auto-create price record from transaction
+		return s.autoCreatePrice(securityID, date, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -172,6 +175,11 @@ func (s *Service) sell(
 	if err := s.healInOwnTx(accountID, securityID); err != nil {
 		return nil, err
 	}
+	if s.tx == nil {
+		return inOwnTx(s, func(b *Service) (*Transaction, error) {
+			return b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
+		})
+	}
 
 	// Smart compute missing fields
 	computed, err := SmartCompute(SellSide, shares, totalAmount, pricePerShare, commission)
@@ -201,19 +209,17 @@ func (s *Service) sell(
 	// Persist the row, the lot/position changes, and the auto-price atomically.
 	// A sell that empties the position before a later buy moves the average
 	// that a share transfer after both sent shares at (keepSentBases).
-	if err := s.runInTx(func(b *Service) error {
-		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
-			if acct.TrackLots {
-				if err := b.removeFromLots(txn, lotAllocations); err != nil {
-					return err
-				}
-			} else if err := b.removeFromPosition(acct, txn); err != nil {
+	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+		if acct.TrackLots {
+			if err := s.removeFromLots(txn, lotAllocations); err != nil {
 				return err
 			}
+		} else if err := s.removeFromPosition(acct, txn); err != nil {
+			return err
+		}
 
-			// Auto-create price record from transaction
-			return b.autoCreatePrice(securityID, date, computed.PricePerShare)
-		})
+		// Auto-create price record from transaction
+		return s.autoCreatePrice(securityID, date, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}

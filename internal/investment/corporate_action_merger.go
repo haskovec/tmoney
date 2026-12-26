@@ -35,9 +35,6 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid merger parameters: %s", errs.Error())
 	}
-	if err := s.checkActionSecurities(ActionTypeMerger, sourceSecurityID, targetSecurityID); err != nil {
-		return nil, err
-	}
 
 	exchangeRatio := params.ExchangeRatio.Decimal()
 
@@ -54,6 +51,9 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 	// consideration rows, source-security hide, and the audit row — commits
 	// atomically. Every refusal comes before the first write.
 	if err := s.runInTx(func(b *CorporateActionService) error {
+		if err := b.checkActionSecurities(ActionTypeMerger, sourceSecurityID, targetSecurityID); err != nil {
+			return err
+		}
 		if err := b.refuseMergerDate(sourceSecurityID, targetSecurityID, mergerDate); err != nil {
 			return err
 		}

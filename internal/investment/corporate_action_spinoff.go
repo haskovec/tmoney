@@ -55,9 +55,6 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 	if !spinOffPrice.IsPositive() {
 		return nil, fmt.Errorf("spin-off price must be positive")
 	}
-	if err := s.checkActionSecurities(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID); err != nil {
-		return nil, err
-	}
 
 	// Create audit record
 	paramsJSON, err := params.ToJSON()
@@ -73,6 +70,9 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 	// and the audit row — commits atomically. Every refusal comes before the
 	// first write.
 	if err := s.runInTx(func(b *CorporateActionService) error {
+		if err := b.checkActionSecurities(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID); err != nil {
+			return err
+		}
 		positions, err := b.refuseSpinOffDate(parentSecurityID, spinOffSecurityID, spinOffDate, params)
 		if err != nil {
 			return err

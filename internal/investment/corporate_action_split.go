@@ -333,6 +333,19 @@ func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate typ
 // consumed lot without also scaling its junction records would corrupt realized
 // gain on the dependent sells.
 func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*Lot, error) {
+	var lot *Lot
+	if err := s.runInTx(func(b *CorporateActionService) error {
+		var err error
+		lot, err = b.splitLot(lotID, params)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return lot, nil
+}
+
+// splitLot is the body of SplitLot, on the service bound to its transaction.
+func (s *CorporateActionService) splitLot(lotID types.ID, params SplitParams) (*Lot, error) {
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid split parameters: %s", errs.Error())
 	}
@@ -420,7 +433,7 @@ func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error
 		if params.changesNothing() {
 			continue // recorded before Validate refused it
 		}
-		if _, err := s.SplitLot(lotID, *params); err != nil {
+		if _, err := s.splitLot(lotID, *params); err != nil {
 			return 0, err
 		}
 		applied++

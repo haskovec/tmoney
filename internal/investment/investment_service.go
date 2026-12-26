@@ -102,6 +102,24 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 	})
 }
 
+// inOwnTx is runInTx for a write that gives a result. A write that heals first
+// (healInOwnTx) calls itself through it once the heal is committed: it then
+// reads everything that decides what it writes in the transaction of the
+// write. The checks that it made before the heal only keep a refused write
+// from committing the heal.
+func inOwnTx[T any](s *Service, write func(b *Service) (T, error)) (T, error) {
+	var out T
+	if err := s.runInTx(func(b *Service) error {
+		var err error
+		out, err = write(b)
+		return err
+	}); err != nil {
+		var none T
+		return none, err
+	}
+	return out, nil
+}
+
 // healInOwnTx runs syncPositionAndLots for (accountID, securityID) in its own
 // committed transaction, before a trade's transaction is opened. The heal is
 // idempotent repair — committing it is desirable even when the trade then
