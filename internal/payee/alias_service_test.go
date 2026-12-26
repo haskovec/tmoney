@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -301,5 +302,85 @@ func TestAlias_Validate_MatchTypeAgreesWithSchema(t *testing.T) {
 	}
 	if accepted != len(matchTypes) {
 		t.Errorf("the schema accepts %d of the match types, want %d", accepted, len(matchTypes))
+	}
+}
+
+// TestResolvePayee_NameBeforeAlias: a payee's exact name gives that payee,
+// also when an alias of another payee matches it. AddAlias depends on this
+// order when it refuses an exact alias for the name of another payee.
+func TestResolvePayee_NameBeforeAlias(t *testing.T) {
+	for _, mt := range matchTypes {
+		t.Run(string(mt), func(t *testing.T) {
+			svc := newTestService(t)
+			payees := aliasPayees(t, svc.repo, "Contoso", "Fabrikam")
+			insertAlias(t, svc.repo, testAlias(payees[1].ID, "Contoso", mt))
+			for kind, from := range map[string]*Service{"service": svc, "ReadOnce": svc.ReadOnce()} {
+				for input, want := range map[string]*Payee{"Contoso": payees[0], " Contoso ": payees[0], "CONTOSO": payees[1]} {
+					got, err := from.ResolvePayee(input)
+					if err != nil || got == nil || got.ID != want.ID {
+						t.Errorf("%s: ResolvePayee(%q) = %+v, %v; want %s", kind, input, got, err, want.Name)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestAliasWrites_AtTheSameTime: the check and the write of an alias are one
+// transaction, so of many equal writes at the same time only one succeeds.
+func TestAliasWrites_AtTheSameTime(t *testing.T) {
+	svc := newTestService(t)
+	p := aliasPayees(t, svc.repo, "Contoso")[0]
+
+	// atOnce runs write in many goroutines and returns their errors.
+	atOnce := func(write func() error) []error {
+		errs := make([]error, 16)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() {
+				<-start
+				errs[i] = write()
+			})
+		}
+		close(start)
+		wg.Wait()
+		return errs
+	}
+
+	for round := range 5 {
+		added := 0
+		for _, err := range atOnce(func() error {
+			_, err := svc.AddAlias(p.ID, "cts", MatchTypeContains)
+			return err
+		}) {
+			if err == nil {
+				added++
+			} else if _, ok := errors.AsType[*AliasTakenError](err); !ok {
+				t.Errorf("round %d: AddAlias() error = %v, want an AliasTakenError", round, err)
+			}
+		}
+		onFile, err := svc.ListAliases()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if added != 1 || len(onFile) != 1 {
+			t.Fatalf("round %d: %d adds succeeded and %d aliases are on file, want 1 and 1", round, added, len(onFile))
+		}
+
+		deleted := 0
+		for _, err := range atOnce(func() error {
+			_, err := svc.DeleteAlias(onFile[0].ID)
+			return err
+		}) {
+			if err == nil {
+				deleted++
+			} else if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+				t.Errorf("round %d: DeleteAlias() error = %v, want a NotFoundError", round, err)
+			}
+		}
+		if deleted != 1 {
+			t.Fatalf("round %d: %d deletes succeeded, want 1", round, deleted)
+		}
 	}
 }
