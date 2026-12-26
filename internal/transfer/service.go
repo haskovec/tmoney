@@ -20,7 +20,8 @@ type Service struct {
 	categoryRepo *category.Repository
 	db           *db.DB
 
-	tx db.Queryer // nil outside a transaction
+	tx   db.Queryer   // nil outside a transaction
+	once *accountRows // nil but in a ReadOnce copy
 }
 
 // NewService wires the transfer owner. It takes repositories rather than the
@@ -54,6 +55,7 @@ func NewService(
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
+	c.once = nil
 	c.txnRepo = s.txnRepo.WithTx(tx)
 	c.invRepo = s.invRepo.WithTx(tx)
 	c.splitRepo = s.splitRepo.WithTx(tx)

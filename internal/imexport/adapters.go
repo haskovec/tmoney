@@ -87,6 +87,11 @@ type serviceAccountResolver struct {
 	svc *account.Service
 }
 
+// ReadOnce implements readsOnce.
+func (r *serviceAccountResolver) ReadOnce() AccountResolver {
+	return &serviceAccountResolver{svc: r.svc.ReadOnce()}
+}
+
 func (r *serviceAccountResolver) ResolveAccountByName(name string) (types.ID, error) {
 	acct, err := r.svc.GetByName(name)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
@@ -106,6 +111,11 @@ func NewServicePayeeFinder(svc *payee.Service) PayeeFinder {
 
 type servicePayeeFinder struct {
 	svc *payee.Service
+}
+
+// ReadOnce implements readsOnce.
+func (r *servicePayeeFinder) ReadOnce() PayeeFinder {
+	return &servicePayeeFinder{svc: r.svc.ReadOnce()}
 }
 
 func (r *servicePayeeFinder) FindPayee(name string) (types.ID, types.NullableID, error) {
@@ -133,6 +143,12 @@ func NewServiceTransactionStore(transactions *transaction.Service, payees *payee
 type serviceTransactionStore struct {
 	transactions *transaction.Service
 	payees       *payee.Service
+}
+
+// ReadOnce implements readsOnce. The store reads the payees once; the preview
+// asks for the rows of the account one time.
+func (s *serviceTransactionStore) ReadOnce() TransactionStore {
+	return &serviceTransactionStore{transactions: s.transactions, payees: s.payees.ReadOnce()}
 }
 
 func (s *serviceTransactionStore) ListByAccount(accountID types.ID) ([]*transaction.Transaction, error) {
@@ -174,6 +190,15 @@ type serviceTransactionCreator struct {
 	transactions *transaction.Service
 	payees       *payee.Service
 	transfers    *transfer.Service
+}
+
+// ReadOnce implements readsOnce, for the Check methods. A write of the copy
+// reads the database, as its services are bound to a transaction (InTx).
+func (c *serviceTransactionCreator) ReadOnce() TransactionCreator {
+	r := *c
+	r.transactions = c.transactions.ReadOnce()
+	r.transfers = c.transfers.ReadOnce()
+	return &r
 }
 
 func (c *serviceTransactionCreator) CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
@@ -236,11 +261,11 @@ func (c *serviceTransactionCreator) FillTransferRow(id types.ID, txn *transactio
 	changed := false
 	err := c.db.WithTx(func(tx db.Queryer) error {
 		transactions := c.transactions.InTx(tx)
-		takes, err := takesNewPayee(transactions, id, newPayee)
+		leg, err := transactions.GetByID(id)
 		if err != nil {
 			return err
 		}
-		if takes {
+		if takesNewPayee(leg, newPayee) {
 			if err := c.setNewPayee(tx, txn, newPayee); err != nil {
 				return err
 			}
@@ -251,30 +276,20 @@ func (c *serviceTransactionCreator) FillTransferRow(id types.ID, txn *transactio
 	return changed && err == nil, err
 }
 
-func (c *serviceTransactionCreator) CheckFillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (bool, error) {
-	takes, err := takesNewPayee(c.transactions, id, newPayee)
-	if err != nil {
-		return false, err
-	}
+func (c *serviceTransactionCreator) CheckFillTransferRow(leg, txn *transaction.Transaction, newPayee string) (bool, error) {
+	takes := takesNewPayee(leg, newPayee)
 	if takes {
 		if err := checkNewPayee(txn, newPayee); err != nil {
 			return false, err
 		}
 	}
-	return takes, c.transactions.CheckImportLeg(id, txn)
+	return takes, c.transactions.CheckImportLeg(leg, txn)
 }
 
-// takesNewPayee reports whether the leg id gets the payee of the name newPayee.
+// takesNewPayee reports whether leg gets the payee of the name newPayee.
 // A leg that keeps its own payee, or that is locked, needs no new one.
-func takesNewPayee(transactions *transaction.Service, id types.ID, newPayee string) (bool, error) {
-	if newPayee == "" {
-		return false, nil
-	}
-	leg, err := transactions.GetByID(id)
-	if err != nil {
-		return false, err
-	}
-	return !leg.HasPayee() && !leg.IsVoid() && !leg.IsReconciled(), nil
+func takesNewPayee(leg *transaction.Transaction, newPayee string) bool {
+	return newPayee != "" && !leg.HasPayee() && !leg.IsVoid() && !leg.IsReconciled()
 }
 
 // checkNewPayee is setNewPayee for a check: it creates no payee, but refuses the
@@ -318,6 +333,6 @@ func (c *serviceTransactionCreator) MarkMatched(id types.ID, bankReferenceID str
 	return c.transactions.MarkImportMatch(id, bankReferenceID)
 }
 
-func (c *serviceTransactionCreator) CheckMarkMatched(id types.ID, bankReferenceID string) error {
-	return c.transactions.CheckImportMatch(id, bankReferenceID)
+func (c *serviceTransactionCreator) CheckMarkMatched(matched *transaction.Transaction, bankReferenceID string) error {
+	return c.transactions.CheckImportMatch(matched, bankReferenceID)
 }

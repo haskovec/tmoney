@@ -63,8 +63,10 @@ type InvestmentCounterpartPort interface {
 	) (types.ID, error)
 
 	// CheckCounterpart returns the error that CreateCounterpart gives for a
-	// new row (no rowID) with these values, or nil. It only reads, on q.
-	CheckCounterpart(q db.Queryer, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error
+	// new row (no rowID) with these values, or nil. It reads only accounts,
+	// from accounts: a ReadOnce service gives a repository that reads them one
+	// time.
+	CheckCounterpart(accounts *account.Repository, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error
 
 	// FindCounterpart returns the investment row linked to transferID.
 	// found=false means no investment-side row exists for it (the counterpart
@@ -150,6 +152,19 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 	c.splitRepo = s.splitRepo.WithTx(tx)
 	c.payeeRepo = s.payeeRepo.WithTx(tx)
 	c.accountRepo = s.accountRepo.WithTx(tx)
+	return &c
+}
+
+// ReadOnce returns a copy of the service that reads the accounts one time and
+// then answers from memory. It is for the checks of an import preview
+// (CheckCreate, CheckCreateWithSplits, CheckImportMatch and CheckImportLeg),
+// which ask for each row of a file. The copy does not see a later write, so
+// make a new one for each preview. One goroutine at a time can use it.
+//
+// InTx on the copy gives a service that reads the database each time.
+func (s *Service) ReadOnce() *Service {
+	c := *s
+	c.accountRepo = s.accountRepo.ReadOnce()
 	return &c
 }
 

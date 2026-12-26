@@ -115,13 +115,12 @@ func newCounterpart(invAcctID, otherAcctID types.ID, date types.Date, amount typ
 }
 
 // CheckCounterpart returns the error that CreateCounterpart gives for a new
-// row with these values, or nil. It only reads, on q.
-func (s *CounterpartService) CheckCounterpart(q db.Queryer, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error {
-	b := s.InTx(q)
-	if err := requireOpenInvestmentAccount(b.accountRepo, invAcctID); err != nil {
+// row with these values, or nil. It reads only the account, from accounts.
+func (s *CounterpartService) CheckCounterpart(accounts *account.Repository, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error {
+	if err := requireOpenInvestmentAccount(accounts, invAcctID); err != nil {
 		return err
 	}
-	return validateInvestmentTransaction(b.accountRepo, newCounterpart(invAcctID, otherAcctID, date, amount, types.NewID()))
+	return validateInvestmentTransaction(accounts, newCounterpart(invAcctID, otherAcctID, date, amount, types.NewID()))
 }
 
 // FindCounterpart returns the investment row linked to the given transferID,

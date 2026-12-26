@@ -66,7 +66,11 @@ func (s *Service) checkStatusToggle(id types.ID) error {
 func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, error) {
 	changed := false
 	err := s.runInTx(func(b *Service) error {
-		txn, clear, setRef, err := b.planImportMatch(id, bankReferenceID)
+		txn, err := b.txnRepo.GetByID(id)
+		if err != nil {
+			return err
+		}
+		clear, setRef, err := b.planImportMatch(txn, bankReferenceID)
 		if err != nil || (!clear && !setRef) {
 			return err
 		}
@@ -95,33 +99,29 @@ func (s *Service) MarkImportMatch(id types.ID, bankReferenceID string) (bool, er
 	return changed, nil
 }
 
-// CheckImportMatch returns the error that MarkImportMatch gives for the row as
-// it is now, or nil. It only reads, so a preview can ask it.
-func (s *Service) CheckImportMatch(id types.ID, bankReferenceID string) error {
-	_, _, _, err := s.planImportMatch(id, bankReferenceID)
+// CheckImportMatch returns the error that MarkImportMatch gives for txn, a row
+// as the caller read it, or nil. It only reads, so a preview can ask it.
+func (s *Service) CheckImportMatch(txn *Transaction, bankReferenceID string) error {
+	_, _, err := s.planImportMatch(txn, bankReferenceID)
 	return err
 }
 
-// planImportMatch reads the row id and says what MarkImportMatch changes on
-// it: clear for its status, setRef for its bank reference ID. It refuses a
-// change in a closed account.
-func (s *Service) planImportMatch(id types.ID, bankReferenceID string) (txn *Transaction, clear, setRef bool, err error) {
-	txn, err = s.txnRepo.GetByID(id)
-	if err != nil {
-		return nil, false, false, err
-	}
+// planImportMatch says what MarkImportMatch changes on the row txn: clear for
+// its status, setRef for its bank reference ID. It refuses a change in a
+// closed account.
+func (s *Service) planImportMatch(txn *Transaction, bankReferenceID string) (clear, setRef bool, err error) {
 	if txn.IsVoid() || txn.IsReconciled() {
-		return txn, false, false, nil
+		return false, false, nil
 	}
 	clear = txn.Status == StatusUncleared
 	setRef = bankReferenceID != "" && !txn.HasBankReferenceID()
 	if !clear && !setRef {
-		return txn, false, false, nil
+		return false, false, nil
 	}
 	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
-		return nil, false, false, err
+		return false, false, err
 	}
-	return txn, clear, setRef, nil
+	return clear, setRef, nil
 }
 
 // FillImportLeg gives the leg id of a transfer the fields that its own row in
@@ -138,7 +138,11 @@ func (s *Service) planImportMatch(id types.ID, bankReferenceID string) (txn *Tra
 func (s *Service) FillImportLeg(id types.ID, file *Transaction) (bool, error) {
 	changed := false
 	err := s.runInTx(func(b *Service) error {
-		leg, fill, err := b.planImportLeg(id, file)
+		leg, err := b.txnRepo.GetByID(id)
+		if err != nil {
+			return err
+		}
+		fill, err := b.planImportLeg(leg, file)
 		if err != nil || !fill {
 			return err
 		}
@@ -151,23 +155,21 @@ func (s *Service) FillImportLeg(id types.ID, file *Transaction) (bool, error) {
 	return changed, nil
 }
 
-// CheckImportLeg returns the error that FillImportLeg gives for the leg as it
-// is now, or nil. It only reads, so a preview can ask it.
-func (s *Service) CheckImportLeg(id types.ID, file *Transaction) error {
-	_, _, err := s.planImportLeg(id, file)
+// CheckImportLeg returns the error that FillImportLeg gives for leg, a row as
+// the caller read it, or nil. It only reads, and does not change leg, so a
+// preview can ask it.
+func (s *Service) CheckImportLeg(leg, file *Transaction) error {
+	filled := *leg
+	_, err := s.planImportLeg(&filled, file)
 	return err
 }
 
-// planImportLeg reads the leg id and gives it the fields of file that it does
-// not have. changed is false when there is none. It refuses a leg that is then
-// not valid, and a change in a closed account.
-func (s *Service) planImportLeg(id types.ID, file *Transaction) (leg *Transaction, changed bool, err error) {
-	leg, err = s.txnRepo.GetByID(id)
-	if err != nil {
-		return nil, false, err
-	}
+// planImportLeg gives leg the fields of file that it does not have. changed is
+// false when there is none. It refuses a leg that is then not valid, and a
+// change in a closed account.
+func (s *Service) planImportLeg(leg, file *Transaction) (changed bool, err error) {
 	if leg.IsVoid() || leg.IsReconciled() {
-		return leg, false, nil
+		return false, nil
 	}
 	if !leg.HasPayee() && file.HasPayee() {
 		leg.SetPayee(file.PayeeID.ID)
@@ -190,15 +192,15 @@ func (s *Service) planImportLeg(id types.ID, file *Transaction) (leg *Transactio
 		changed = true
 	}
 	if !changed {
-		return leg, false, nil
+		return false, nil
 	}
 	if err := validateRestored(leg); err != nil {
-		return nil, false, err
+		return false, err
 	}
 	if err := s.ensureAccountOpen(leg.AccountID); err != nil {
-		return nil, false, err
+		return false, err
 	}
-	return leg, true, nil
+	return true, nil
 }
 
 // MarkTransactionUncleared marks a transaction as uncleared.

@@ -366,11 +366,12 @@ type TransactionCreator interface {
 	// CheckTransferRow is the check of CreateTransferRow. partner is the row on
 	// file that becomes the other side, or the nil ID when there is none.
 	CheckTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (partner types.ID, err error)
-	// CheckFillTransferRow is the check of FillTransferRow. takesPayee is true
-	// when the leg gets newPayee.
-	CheckFillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (takesPayee bool, err error)
-	// CheckMarkMatched is the check of MarkMatched.
-	CheckMarkMatched(id types.ID, bankReferenceID string) error
+	// CheckFillTransferRow is the check of FillTransferRow. leg is the row on
+	// file as the preview read it. takesPayee is true when the leg gets newPayee.
+	CheckFillTransferRow(leg, txn *transaction.Transaction, newPayee string) (takesPayee bool, err error)
+	// CheckMarkMatched is the check of MarkMatched. matched is the row on file as
+	// the preview read it.
+	CheckMarkMatched(matched *transaction.Transaction, bankReferenceID string) error
 }
 
 // RowsFailedError is the error of an Execute that could not write each row
@@ -470,6 +471,34 @@ func NewImportService(
 	}
 }
 
+// readsOnce is a dependency of the import service, of the interface T, that can
+// give a copy of itself for one preview: the copy reads the accounts, the
+// payees and the rows on file one time, not again for each row of the file.
+type readsOnce[T any] interface {
+	ReadOnce() T
+}
+
+// readOnce gives the ReadOnce copy of dep, or dep when it has none.
+func readOnce[T any](dep T) T {
+	if r, ok := any(dep).(readsOnce[T]); ok {
+		return r.ReadOnce()
+	}
+	return dep
+}
+
+// forPreview gives a copy of the service whose dependencies read once. Each
+// preview gets a new one, so it sees the file as it is then. Execute does not
+// use one: its checks run in the database transaction of each row, and must see
+// the rows that it wrote before.
+func (s *ImportService) forPreview() *ImportService {
+	c := *s
+	c.accountResolver = readOnce(s.accountResolver)
+	c.payeeFinder = readOnce(s.payeeFinder)
+	c.transactionStore = readOnce(s.transactionStore)
+	c.transactionCreator = readOnce(s.transactionCreator)
+	return &c
+}
+
 // Parse reads and parses an import file, returning the intermediate records.
 func (s *ImportService) Parse(r io.Reader, format Format) (*ParseResult, error) {
 	switch format {
@@ -513,6 +542,7 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		return nil, fmt.Errorf("no transactions found in import file")
 	}
 
+	s = s.forPreview()
 	result := &ImportResult{}
 
 	// Collect parse errors
@@ -622,10 +652,10 @@ func (s *ImportService) findRefusals(rows []ImportRow, accountID types.ID) {
 				row.Refusal = err
 				continue
 			}
-			takesPayee, err := s.transactionCreator.CheckFillTransferRow(row.Match.MatchedTransaction.ID, txn, row.newPayee())
+			takesPayee, err := s.transactionCreator.CheckFillTransferRow(row.Match.MatchedTransaction, txn, row.newPayee())
 			row.Refusal, row.keepsPayee = err, !takesPayee
 		case ImportActionMatch:
-			row.Refusal = s.transactionCreator.CheckMarkMatched(row.Match.MatchedTransaction.ID, row.Record.BankReferenceID)
+			row.Refusal = s.transactionCreator.CheckMarkMatched(row.Match.MatchedTransaction, row.Record.BankReferenceID)
 		}
 	}
 }
