@@ -45,7 +45,7 @@ func (r *Repository) Create(category *Category) error {
 	var exists bool
 	if category.ParentID.Valid {
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM categories WHERE name = ? AND CAST(parent_id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM categories WHERE name = ? AND parent_id = CAST(? AS UUID))`,
 			category.Name, category.ParentID.ID.String(),
 		).Scan(&exists)
 		if err != nil {
@@ -110,7 +110,7 @@ func (r *Repository) GetByID(id types.ID) (*Category, error) {
 		SELECT id, name, parent_id, type, system_category,
 			created_at, updated_at
 		FROM categories
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	category := &Category{}
@@ -144,7 +144,7 @@ func (r *Repository) GetByName(name string, parentID *types.ID) (*Category, erro
 			SELECT id, name, parent_id, type, system_category,
 				created_at, updated_at
 			FROM categories
-			WHERE name = ? AND CAST(parent_id AS VARCHAR) = ?
+			WHERE name = ? AND parent_id = CAST(? AS UUID)
 		`
 		args = []any{name, parentID.String()}
 	} else {
@@ -228,7 +228,7 @@ func (r *Repository) ListChildren(parentID types.ID) ([]*Category, error) {
 		SELECT id, name, parent_id, type, system_category,
 			created_at, updated_at
 		FROM categories
-		WHERE CAST(parent_id AS VARCHAR) = ?
+		WHERE parent_id = CAST(? AS UUID)
 		ORDER BY name
 	`
 

@@ -266,8 +266,8 @@ CREATE TABLE scheduled_transactions (
     transfer_account_id UUID  -- no FK/index by design (see migration 022)
 );
 
--- idx_scheduled_account was dropped by migration 033: both queries on that
--- column compare CAST(account_id AS VARCHAR), so the index was unreachable.
+-- idx_scheduled_account was dropped by migration 033: the table is small, and
+-- the two queries on that column did not use the index.
 CREATE INDEX idx_scheduled_next_date ON scheduled_transactions(next_date);
 ```
 
@@ -473,8 +473,9 @@ that can desync and block a write:
   **in place** — no rewrite, no index maintenance — via
   `transaction.Repository.UpdateStatus` and `reconciliation.Repository.UpdateStatus`.
 - Migration 033 drops `scheduled_transactions(account_id)`. Both queries on that
-  column compare `CAST(account_id AS VARCHAR)`, which hides the column from the
-  index, so it was never reachable and cost only risk.
+  column compared `CAST(account_id AS VARCHAR)` then, which hides the column from
+  the index, so it was never reachable and cost only risk. The queries compare
+  the column itself now (ARCH-02), but the table is small and does not need it.
 - Migration 037 rebuilds `securities` (to add `mid_cap_stock` and remove
   `index`) and does not create its five secondary indexes again. The table is
   small, none of the indexes was UNIQUE, and the asset allocation report
@@ -496,6 +497,18 @@ need `db reindex` after a desync.
 2. Views for common calculations
 3. DuckDB is columnar - good for analytics
 4. Consider VACUUM periodically for large files
+
+**Compare the id column, not a cast of it.** Write `id = CAST(? AS UUID)`, not
+`CAST(id AS VARCHAR) = ?`: a cast of the column hides it from the index and
+turns each id of the table into text. The value must be a UUID, or the query
+fails with a conversion error, so pass the `String()` of a `types.ID`.
+
+**An index is slow for many rows.** DuckDB fetches the rows of an index scan one
+by one, for up to 2048 rows by default. For all rows of an account that was
+about four times slower than a scan of the table. So `openPoolAt` sets
+`index_scan_max_count` to 128: a lookup that matches more rows scans the table.
+`internal/db/uuid_lookup_test.go` pins both plans, and pins that a lookup
+through an index sees what its own transaction wrote.
 
 ## File Validation
 

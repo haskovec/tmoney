@@ -85,8 +85,8 @@ func (s *Service) recentPayeeAmounts(accountID, payeeID types.ID, limit int) ([]
 	query := `
 		SELECT amount
 		FROM transactions
-		WHERE CAST(account_id AS VARCHAR) = ?
-		  AND CAST(payee_id AS VARCHAR) = ?
+		WHERE account_id = CAST(? AS UUID)
+		  AND payee_id = CAST(? AS UUID)
 		  AND status <> ?
 		ORDER BY date DESC, created_at DESC
 		LIMIT ?

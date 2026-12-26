@@ -51,7 +51,7 @@ const splitColumns = `id, scheduled_transaction_id, category_id, transfer_accoun
 func (r *SplitRepository) verifyReferences(split *Split) error {
 	var exists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM scheduled_transactions WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM scheduled_transactions WHERE id = CAST(? AS UUID))`,
 		split.ScheduledTransactionID.String(),
 	).Scan(&exists)
 	if err != nil {
@@ -66,7 +66,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 
 	if split.TransferAccountID.Valid {
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			split.TransferAccountID.ID.String(),
 		).Scan(&exists)
 		if err != nil {
@@ -84,7 +84,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 
 	if split.CategoryID.Valid {
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM categories WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			split.CategoryID.ID.String(),
 		).Scan(&exists)
 		if err != nil {
@@ -136,7 +136,7 @@ func (r *SplitRepository) GetByID(id types.ID) (*Split, error) {
 	query := `
 		SELECT ` + splitColumns + `
 		FROM scheduled_split_items
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	rows, err := r.q().Query(query, id.String())
@@ -162,7 +162,7 @@ func (r *SplitRepository) ListByScheduledTransaction(scheduledTransactionID type
 	query := `
 		SELECT ` + splitColumns + `
 		FROM scheduled_split_items
-		WHERE CAST(scheduled_transaction_id AS VARCHAR) = ?
+		WHERE scheduled_transaction_id = CAST(? AS UUID)
 		ORDER BY created_at
 	`
 
@@ -187,7 +187,7 @@ func (r *SplitRepository) Update(split *Split) error {
 			memo = ?,
 			paycheck_section = ?,
 			loan_section = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`, catCast, xferAcctCast)
 
 	result, err := r.q().Exec(query,
@@ -218,7 +218,7 @@ func (r *SplitRepository) Update(split *Split) error {
 // Delete removes a scheduled split from the database.
 func (r *SplitRepository) Delete(id types.ID) error {
 	result, err := r.q().Exec(
-		`DELETE FROM scheduled_split_items WHERE CAST(id AS VARCHAR) = ?`,
+		`DELETE FROM scheduled_split_items WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
 	if err != nil {
@@ -239,7 +239,7 @@ func (r *SplitRepository) Delete(id types.ID) error {
 // DeleteByScheduledTransaction removes all splits for a scheduled transaction.
 func (r *SplitRepository) DeleteByScheduledTransaction(scheduledTransactionID types.ID) (int, error) {
 	result, err := r.q().Exec(
-		`DELETE FROM scheduled_split_items WHERE CAST(scheduled_transaction_id AS VARCHAR) = ?`,
+		`DELETE FROM scheduled_split_items WHERE scheduled_transaction_id = CAST(? AS UUID)`,
 		scheduledTransactionID.String(),
 	)
 	if err != nil {
@@ -258,7 +258,7 @@ func (r *SplitRepository) DeleteByScheduledTransaction(scheduledTransactionID ty
 func (r *SplitRepository) CountByScheduledTransaction(scheduledTransactionID types.ID) (int, error) {
 	var count int
 	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM scheduled_split_items WHERE CAST(scheduled_transaction_id AS VARCHAR) = ?
+		SELECT COUNT(*) FROM scheduled_split_items WHERE scheduled_transaction_id = CAST(? AS UUID)
 	`, scheduledTransactionID.String()).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count scheduled splits: %w", err)

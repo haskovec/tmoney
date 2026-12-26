@@ -225,9 +225,9 @@ func (s *Service) rowExists(legRowID types.ID) (bool, error) {
 	var exists bool
 	err := s.q().QueryRow(`
 		SELECT EXISTS(
-			SELECT 1 FROM transactions WHERE CAST(id AS VARCHAR) = ?
+			SELECT 1 FROM transactions WHERE id = CAST(? AS UUID)
 			UNION ALL
-			SELECT 1 FROM investment_transactions WHERE CAST(id AS VARCHAR) = ?
+			SELECT 1 FROM investment_transactions WHERE id = CAST(? AS UUID)
 		)`,
 		legRowID.String(), legRowID.String(),
 	).Scan(&exists)

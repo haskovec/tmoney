@@ -148,7 +148,7 @@ func (s *Service) GetCandidateTransactions(accountID types.ID, statementDate typ
 			memo, check_number, status, transfer_id, transfer_account_id,
 			created_at, updated_at
 		FROM transactions
-		WHERE CAST(account_id AS VARCHAR) = ?
+		WHERE account_id = CAST(? AS UUID)
 			AND date <= ?
 			AND status IN ('uncleared', 'cleared')
 		ORDER BY date ASC, created_at ASC
@@ -281,7 +281,7 @@ func (s *Service) clearedTotal(acct *account.Account, rows []*transaction.Transa
 	var reconciledSum types.Money
 	err := s.q().QueryRow(
 		`SELECT COALESCE(SUM(amount), 0) FROM transactions
-		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'reconciled'`,
+		 WHERE account_id = CAST(? AS UUID) AND status = 'reconciled'`,
 		acct.ID.String(),
 	).Scan(&reconciledSum)
 	if err != nil {

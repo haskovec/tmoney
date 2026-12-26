@@ -77,7 +77,7 @@ func (s *Service) checkTransferCategory(id types.ID) error {
 	var name string
 	var isSystem bool
 	err := s.q().QueryRow(
-		`SELECT name, system_category FROM categories WHERE CAST(id AS VARCHAR) = ?`,
+		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	).Scan(&name, &isSystem)
 	if errors.Is(err, sql.ErrNoRows) {

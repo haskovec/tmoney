@@ -125,7 +125,7 @@ func (r *Repository) ensureUnique(s *Security) error {
 	if s.Ticker != "" {
 		var exists bool
 		if err := conn.QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM securities WHERE ticker = ? AND currency = ? AND CAST(id AS VARCHAR) != ?)`,
+			`SELECT EXISTS(SELECT 1 FROM securities WHERE ticker = ? AND currency = ? AND id != CAST(? AS UUID))`,
 			s.Ticker, s.Currency, id,
 		).Scan(&exists); err != nil {
 			return fmt.Errorf("failed to check ticker uniqueness: %w", err)
@@ -136,7 +136,7 @@ func (r *Repository) ensureUnique(s *Security) error {
 	} else {
 		var exists bool
 		if err := conn.QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM securities WHERE ticker = '' AND LOWER(name) = LOWER(?) AND currency = ? AND CAST(id AS VARCHAR) != ?)`,
+			`SELECT EXISTS(SELECT 1 FROM securities WHERE ticker = '' AND LOWER(name) = LOWER(?) AND currency = ? AND id != CAST(? AS UUID))`,
 			s.Name, s.Currency, id,
 		).Scan(&exists); err != nil {
 			return fmt.Errorf("failed to check name uniqueness: %w", err)
@@ -149,7 +149,7 @@ func (r *Repository) ensureUnique(s *Security) error {
 	if s.ISIN != "" {
 		var exists bool
 		if err := conn.QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM securities WHERE COALESCE(isin, '') != '' AND UPPER(isin) = UPPER(?) AND CAST(id AS VARCHAR) != ?)`,
+			`SELECT EXISTS(SELECT 1 FROM securities WHERE COALESCE(isin, '') != '' AND UPPER(isin) = UPPER(?) AND id != CAST(? AS UUID))`,
 			s.ISIN, id,
 		).Scan(&exists); err != nil {
 			return fmt.Errorf("failed to check ISIN uniqueness: %w", err)
@@ -164,7 +164,7 @@ func (r *Repository) ensureUnique(s *Security) error {
 
 // GetByID retrieves a security by its ID.
 func (r *Repository) GetByID(id types.ID) (*Security, error) {
-	query := `SELECT ` + securityColumns + ` FROM securities WHERE CAST(id AS VARCHAR) = ?`
+	query := `SELECT ` + securityColumns + ` FROM securities WHERE id = CAST(? AS UUID)`
 
 	sec, err := scanSecurity(r.q().QueryRow(query, id.String()).Scan)
 	if err == sql.ErrNoRows {
@@ -293,7 +293,7 @@ func (r *Repository) Update(security *Security) error {
 			exchange = ?,
 			hidden = ?,
 			updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`,
 		security.Ticker,
 		security.Name,

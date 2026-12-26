@@ -96,7 +96,7 @@ func (r *Repository) GetByID(id types.ID) (*Payee, error) {
 		SELECT id, name, default_category_id, notes,
 			created_at, updated_at
 		FROM payees
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	payee := &Payee{}
