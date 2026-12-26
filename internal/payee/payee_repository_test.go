@@ -469,9 +469,8 @@ func TestRepository_ComplexPatternMatching(t *testing.T) {
 	})
 }
 
-// insertAlias writes an alias row. No production path writes an alias (the
-// alias writes had no caller and were deleted), but ResolvePayee still matches
-// the aliases that a file has, so the tests write them here.
+// insertAlias writes an alias row with none of the checks of AddAlias. An old
+// file can hold aliases that AddAlias refuses, such as two equal ones.
 func insertAlias(t *testing.T, repo *Repository, a *Alias) {
 	t.Helper()
 	if _, err := repo.q().Exec(

@@ -190,10 +190,11 @@ tmoney -f personal.tdb account balance
   clear it with `payee edit --default-category`, or in the TUI with
   Transactions → Edit Payee…, which Undo can reverse. Rows on file do not
   change. A system category cannot be a default
-- Alias pattern matching for imports (no command creates an alias yet). When
-  two or more aliases match a name, the most specific one wins: an exact
-  alias, then the longest text to start with or to contain, then a regular
-  expression
+- Aliases for imports: a pattern gives a payee for the names that a bank
+  writes (`CONTOSO MKT 0042` is `Contoso Market`). `payee alias add`, `list`
+  and `delete` manage them. When two or more aliases match a name, the most
+  specific one wins: an exact alias, then the longest text to start with or to
+  contain, then a regular expression
 
 ### Scheduled Transactions
 - Multiple frequencies: daily, weekly, fortnightly, semimonthly, monthly, quarterly, yearly
@@ -914,6 +915,33 @@ tmoney payee edit --name "Corner Market" --default-category Food:Groceries
 # Clear it
 tmoney payee edit --name "Corner Market" --default-category ""
 ```
+
+### Payee Aliases
+
+```bash
+# Give a payee for the names that a bank writes (--match is contains by
+# default; also starts-with, exact, or regex)
+tmoney payee alias add --payee "Contoso Market" --pattern "CONTOSO MKT"
+tmoney payee alias add --payee "Contoso Fuel" --pattern "^CONTOSO (GAS|FUEL)" --match regex
+
+# List the aliases with their IDs, in the order in which an import tries them
+tmoney payee alias list
+tmoney payee alias list --payee "Contoso Market"
+
+# Delete an alias by ID
+tmoney payee alias delete <alias-id>
+```
+
+An import looks for a payee of exactly the imported name first, and only then
+for an alias. So an exact alias for the name of another payee is refused,
+because it would have no effect. Letter case does not matter to an alias, and
+the spaces around an imported name are ignored. The spaces in a pattern count
+(`"AB "` with `starts-with` does not match `ABC`), except those that would keep
+it from ever matching: around an exact pattern, and before a `starts-with`
+pattern. A pattern that is blank, a regular expression that is not valid, and a
+pattern that an alias with the same match type already has are refused. The
+same text with another match type is another alias. An alias changes later
+imports only, not the rows on file.
 
 ### Scheduled Transactions
 
@@ -2013,7 +2041,7 @@ tmoney -f personal.tdb import register.csv --account "BoA Checking" \
   --source-account "Checking" --confirm
 ```
 
-The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee. It also lists each row that the import will refuse under `Refused rows`, with its row number and the reason, and it does not count that row as a row that it will create. The TUI shows the first five of these rows in the confirm step. The checks are those of the import, which makes them again on the file as it is then; only a value that the database itself cannot store shows first with `--confirm`.
+The dry-run writes nothing to the file. It shows the payees that the import will create (a payee name that matches no payee and no alias; see [Payee Aliases](#payee-aliases)); `--confirm` creates each one in the same database transaction as the first row that names it, so a row that is refused (for example, dated before the account's opening date) leaves no new payee. It also lists each row that the import will refuse under `Refused rows`, with its row number and the reason, and it does not count that row as a row that it will create. The TUI shows the first five of these rows in the confirm step. The checks are those of the import, which makes them again on the file as it is then; only a value that the database itself cannot store shows first with `--confirm`.
 
 `--update-duplicates` changes only the status and the FITID of a matched row. It leaves a reconciled or a void row as it is, and it clears one leg of a transfer on its own, as each side of a transfer clears on its own. The summary counts each row once: created, updated, unchanged (a matched row that needed no change), skipped, or failed. A row names its category by the full path, as an export writes it and as the CLI takes it (`Food:Groceries`, or `Food` for a top-level category; spaces around the `:` are ignored); a bare subcategory name is not a path. A row whose category is not on file is imported with no category; the preview and the result list each such category with the number of its rows under `Categories not on file`, and the TUI shows them in the confirm step and in the notification after the import. A path that two categories have (a top-level `Travel:Air` and the subcategory `Air` of `Travel`) refuses that row alone, a plain row as a split row, and the other rows go in: rename one of the categories. A duplicate that the import skips or matches does not read its category. A split row whose line names a category that is not on file is refused, not written without the line: create the category, then import the file again with `--skip-duplicates`. A split row with a transfer line to an account that is not on file is refused too. Each row is written on its own, so a row that fails does not stop the next rows; when a row fails, the command prints the summary with the header IMPORT INCOMPLETE and then exits with an error. The command takes an auto-backup only when it created or updated a row, or when it auto-posted a schedule.
 

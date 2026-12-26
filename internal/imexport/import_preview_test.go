@@ -211,13 +211,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 				found[name] = e.createPayee(t, name, def)
 			}
 			if p := found[powerName]; p != nil && r.IntN(3) > 0 {
-				// No production path writes an alias; the import still
-				// matches the aliases that a file has.
-				alias := &payee.Alias{BaseModel: types.NewBaseModel(), PayeeID: p.ID, Pattern: "contoso", MatchType: payee.MatchTypeStartsWith}
-				if _, err := e.db.Conn().Exec(
-					`INSERT INTO payee_aliases (id, payee_id, pattern, match_type, created_at) VALUES (?, ?, ?, ?, ?)`,
-					alias.ID, alias.PayeeID, alias.Pattern, alias.MatchType, alias.CreatedAt,
-				); err != nil {
+				if _, err := e.svc.Payee.AddAlias(p.ID, "contoso", payee.MatchTypeStartsWith); err != nil {
 					t.Fatalf("create alias: %v", err)
 				}
 				found[powerAliasInput] = p
