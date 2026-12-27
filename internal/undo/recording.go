@@ -68,11 +68,15 @@ func recordChanges(ctx context.Context, committed, tx db.Queryer, work func() er
 	if rec.columns, err = readColumns(ctx, tx); err != nil {
 		return rec, err
 	}
-	was, err := readHashes(ctx, committed)
+	var tables []string
+	for _, t := range recordedTables {
+		tables = append(tables, t.name)
+	}
+	was, err := readHashes(ctx, committed, tables)
 	if err != nil {
 		return rec, err
 	}
-	is, err := readHashes(ctx, tx)
+	is, err := readHashes(ctx, tx, tables)
 	if err != nil {
 		return rec, err
 	}
@@ -121,36 +125,43 @@ type bucketKey struct {
 	bucket uint64
 }
 
-// readHashes returns one hash of all the rows of each bucket.
-func readHashes(ctx context.Context, q db.Queryer) (map[bucketKey]uint64, error) {
+// bucketSum is the number of rows of a bucket and one hash of them all.
+type bucketSum struct{ rows, hash uint64 }
+
+// readHashes returns the sum of each bucket of the tables.
+//
+// The hash of a row is hashed again. DuckDB adds the hash of the last column to
+// that of a row with a plain XOR, so when two rows of a bucket get the same new
+// value there from the same old one, the two differences cancel out.
+func readHashes(ctx context.Context, q db.Queryer, tables []string) (map[bucketKey]bucketSum, error) {
 	var parts []string
-	for _, t := range recordedTables {
-		parts = append(parts, `SELECT '`+t.name+`', `+bucketOf+` AS b, bit_xor(hash(r)) FROM `+t.name+` r GROUP BY b`)
+	for _, table := range tables {
+		parts = append(parts, `SELECT '`+table+`', `+bucketOf+` AS b, count(*), bit_xor(hash(hash(r))) FROM `+table+` r GROUP BY b`)
 	}
 	rows, err := q.QueryContext(ctx, strings.Join(parts, ` UNION ALL `))
 	if err != nil {
 		return nil, fmt.Errorf("failed to compare the tables for undo: %w", err)
 	}
 	defer rows.Close()
-	out := map[bucketKey]uint64{}
+	out := map[bucketKey]bucketSum{}
 	for rows.Next() {
 		var key bucketKey
-		var hash uint64
-		if err := rows.Scan(&key.table, &key.bucket, &hash); err != nil {
+		var sum bucketSum
+		if err := rows.Scan(&key.table, &key.bucket, &sum.rows, &sum.hash); err != nil {
 			return nil, err
 		}
-		out[key] = hash
+		out[key] = sum
 	}
 	return out, rows.Err()
 }
 
 // differentBuckets returns the buckets of table that are not equal in a and b,
 // as an IN list.
-func differentBuckets(a, b map[bucketKey]uint64, table string) string {
+func differentBuckets(a, b map[bucketKey]bucketSum, table string) string {
 	different := map[string]bool{}
-	for _, side := range []struct{ from, to map[bucketKey]uint64 }{{a, b}, {b, a}} {
-		for key, hash := range side.from {
-			if other, ok := side.to[key]; key.table == table && (!ok || other != hash) {
+	for _, side := range []struct{ from, to map[bucketKey]bucketSum }{{a, b}, {b, a}} {
+		for key, sum := range side.from {
+			if other, ok := side.to[key]; key.table == table && (!ok || other != sum) {
 				different[strconv.FormatUint(key.bucket, 10)] = true
 			}
 		}

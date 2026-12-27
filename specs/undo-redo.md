@@ -222,6 +222,8 @@ Undo and redo are refused, and change nothing, when the result is not there any 
 - the undo of a create would delete a security that has prices or other rows now;
 - the undo of a delete would give back a price on a date that has another price now.
 
+When an action saves one transaction and then fails, the user sees its error, and the part that was saved goes on the stack with the name "… (the part that was saved)". So the next undo does not take back the action before it.
+
 The message names the reason, and the command stays on the stack. An action that changed no row, such as an import that skipped each price, does not go on the stack.
 
 ### Error Handling

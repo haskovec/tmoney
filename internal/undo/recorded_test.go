@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -319,5 +320,126 @@ func TestRecordedTables_NoForeignKeyPointsAtThem(t *testing.T) {
 		if n := keysTo(table.name); n != 0 {
 			t.Errorf("%d foreign keys point at %s", n, table.name)
 		}
+	}
+}
+
+// TestReadHashes_TheSameChangeInTwoRows: two rows of one bucket get the same
+// new value in one column, from the same old one. The two changes must not
+// cancel out, in any column of any recorded table. With one hash of the row,
+// they do in the last column.
+func TestReadHashes_TheSameChangeInTwoRows(t *testing.T) {
+	conn := dbtest.New(t).Conn()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	columns, err := readColumns(t.Context(), conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string][2]string{
+		"VARCHAR": {"old", "new"}, "BOOLEAN": {"false", "true"}, "INTEGER": {"1", "2"},
+		"DATE": {"2024-01-01", "2024-01-02"}, "TIMESTAMP": {"2024-01-01 10:00:00", "2024-01-01 11:00:00"},
+		"UUID": {"01a2b651-512b-7c14-99f5-063436ed781a", "01a2b651-512b-7c14-99f5-063436ed781b"},
+	}
+	for _, table := range recordedTables {
+		probe := []string{"probe_" + table.name}
+		exec(`CREATE TABLE ` + probe[0] + ` AS SELECT * FROM ` + table.name + ` LIMIT 0`)
+		exec(`INSERT INTO ` + probe[0] + ` (id) SELECT uuidv7() FROM range(5000)`)
+		exec(`CREATE OR REPLACE TABLE pair AS SELECT id FROM ` + probe[0] + `
+			WHERE ` + bucketOf + ` = (SELECT ` + bucketOf + ` AS b FROM ` + probe[0] + ` GROUP BY b HAVING count(*) > 1 ORDER BY b LIMIT 1)
+			ORDER BY id LIMIT 2`)
+		for _, col := range columns[table.name] {
+			if col.name == "id" {
+				continue
+			}
+			pair, ok := values[col.dataType]
+			if strings.HasPrefix(col.dataType, "DECIMAL") {
+				pair, ok = values["INTEGER"], true
+			}
+			if !ok {
+				t.Fatalf("no values for %s.%s, a %s", table.name, col.name, col.dataType)
+			}
+			var sums [2]map[bucketKey]bucketSum
+			for i, value := range pair {
+				exec(`UPDATE `+probe[0]+` SET "`+col.name+`" = CAST(? AS `+col.dataType+`) WHERE id IN (SELECT id FROM pair)`, value)
+				if sums[i], err = readHashes(t.Context(), conn, probe); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if differentBuckets(sums[0], sums[1], probe[0]) == "" {
+				t.Errorf("the change of %s.%s in two rows is not seen", table.name, col.name)
+			}
+		}
+	}
+}
+
+// TestRecordedCommand_PartlySaved: an action that saves one transaction and
+// then fails goes on the stack with the part that it saved. So the next undo
+// takes back this part, not the action before it.
+func TestRecordedCommand_PartlySaved(t *testing.T) {
+	f := newMarketFixture(t)
+	sec := f.security(t, "AAA")
+	f.price(t, sec.ID, "2025-03-03", "5")
+	before := dbtest.Dump(t, f.db)
+	failure := errors.New("the second transaction failed")
+
+	err := f.run(t, "Edit security", func(ctx context.Context) error {
+		if err := f.securities.Hide(ctx, sec.ID); err != nil {
+			return err
+		}
+		return f.db.WithTx(ctx, func(tx db.Queryer) error {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM security_prices`); err != nil {
+				return err
+			}
+			return failure
+		})
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("error = %v, want that of the action", err)
+	}
+	after := dbtest.Dump(t, f.db)
+	if dbtest.DiffDumps(before, after) == "" {
+		t.Fatal("the first transaction saved nothing")
+	}
+	if got, want := f.m.UndoDescription(), "Edit security (the part that was saved)"; got != want {
+		t.Errorf("description = %q, want %q", got, want)
+	}
+	for _, step := range []struct {
+		run  func(context.Context) (string, error)
+		want []string
+	}{{f.m.Undo, before}, {f.m.Redo, after}, {f.m.Undo, before}} {
+		if _, err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if diff := dbtest.DiffDumps(step.want, dbtest.Dump(t, f.db)); diff != "" {
+			t.Errorf("the file is not as it was:%s", diff)
+		}
+	}
+}
+
+// TestAroundTx_FailedCommit: a transaction that did its work and then did not
+// commit saved nothing, so it is not recorded.
+func TestAroundTx_FailedCommit(t *testing.T) {
+	f := newMarketFixture(t)
+	f.security(t, "AAA")
+	before := dbtest.Dump(t, f.db)
+	ctx, cancel := context.WithCancel(t.Context())
+	// The cancel comes after the work and before the commit.
+	around := db.AroundTx(ctx, func(_ context.Context, _ db.Queryer, work func() error) (func(), error) {
+		err := work()
+		cancel()
+		return func() { t.Error("saved ran for a transaction that did not commit") }, err
+	})
+	if err := f.db.WithTx(around, func(tx db.Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `UPDATE securities SET name = 'Other'`)
+		return err
+	}); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want the cancel", err)
+	}
+	if diff := dbtest.DiffDumps(before, dbtest.Dump(t, f.db)); diff != "" {
+		t.Errorf("the failed commit changed the file:%s", diff)
 	}
 }

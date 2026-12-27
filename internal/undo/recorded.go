@@ -58,18 +58,21 @@ func (c *RecordedCommand) Execute(ctx context.Context) error {
 		})
 	}
 	recorded := []recording{}
-	err := c.action(db.AroundTx(ctx, func(ctx context.Context, tx db.Queryer, work func() error) error {
+	err := c.action(db.AroundTx(ctx, func(ctx context.Context, tx db.Queryer, work func() error) (func(), error) {
 		rec, err := recordChanges(ctx, c.db.Conn(), tx, work)
-		if err == nil && len(rec.changes) > 0 {
-			recorded = append(recorded, rec)
+		if err != nil || len(rec.changes) == 0 {
+			return nil, err
 		}
-		return err
+		return func() { recorded = append(recorded, rec) }, nil
 	}))
 	if err != nil {
-		return err
+		if len(recorded) == 0 {
+			return err
+		}
+		c.description += " (the part that was saved)"
 	}
 	c.recorded = recorded
-	return nil
+	return err
 }
 
 // Undo writes back the rows as they were before the action.
