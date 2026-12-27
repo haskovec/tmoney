@@ -16,7 +16,6 @@ package loan
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/alpacahq/alpacadecimal"
 
@@ -263,22 +262,8 @@ func powInt(base alpacadecimal.Decimal, n int) alpacadecimal.Decimal {
 // payment is still in that month.
 func nextPaymentDate(current types.Date, dayOfMonth int) types.Date {
 	year, month := current.Year(), current.Month()
-	if d := dateInMonth(year, month, dayOfMonth); d.After(current) {
+	if d := types.DateInMonth(year, month, dayOfMonth); d.After(current) {
 		return d
 	}
-	if month == time.December {
-		return dateInMonth(year+1, time.January, dayOfMonth)
-	}
-	return dateInMonth(year, month+1, dayOfMonth)
-}
-
-// dateInMonth returns dayOfMonth in the given month: -1, or a day past the end of
-// the month, gives the month's last day.
-func dateInMonth(year int, month time.Month, dayOfMonth int) types.Date {
-	// Day 0 of the next month is the last day of this month.
-	last := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	if dayOfMonth == -1 || dayOfMonth > last {
-		dayOfMonth = last
-	}
-	return types.NewDate(year, month, dayOfMonth)
+	return types.DateInMonth(year, month+1, dayOfMonth)
 }

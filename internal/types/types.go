@@ -651,6 +651,24 @@ func (d Date) AddYears(n int) Date {
 	return Date(time.Time(d).AddDate(n, 0, 0))
 }
 
+// LastDayOf returns the number of the last day of the month. A month past
+// December is a month of a later year, as in time.Date.
+func LastDayOf(year int, month time.Month) int {
+	// Day 0 of the next month is the last day of this month.
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+}
+
+// DateInMonth returns the day of the month, clamped to the month: -1, or a day
+// past its end, gives its last day, and any other day before 1 gives the 1st.
+// A month past December is a month of a later year, as in time.Date.
+func DateInMonth(year int, month time.Month, day int) Date {
+	last := LastDayOf(year, month)
+	if day == -1 || day > last {
+		day = last
+	}
+	return NewDate(year, month, max(day, 1))
+}
+
 // Year returns the year of the Date.
 func (d Date) Year() int {
 	return time.Time(d).Year()
