@@ -164,7 +164,7 @@ func TestRegister_SplitLineCounterpart_RefusedBeforeAsking(t *testing.T) {
 
 	for _, tc := range []struct {
 		verb string
-		show func() (tea.Model, tea.Cmd)
+		show func() tea.Cmd
 	}{
 		{"void", a.showVoidConfirmation},
 		{"delete", a.showDeleteConfirmation},
@@ -173,7 +173,7 @@ func TestRegister_SplitLineCounterpart_RefusedBeforeAsking(t *testing.T) {
 			a.confirm.dlg, a.confirm.action = nil, nil
 			a.statusbar = widget.NewStatusBar()
 			a.register.table.SetCursor(lineRow)
-			if _, cmd := tc.show(); cmd != nil {
+			if cmd := tc.show(); cmd != nil {
 				t.Errorf("the refused %s returned a command", tc.verb)
 			}
 			assertRefusedBeforeAsking(t, a, tc.verb)
@@ -181,7 +181,7 @@ func TestRegister_SplitLineCounterpart_RefusedBeforeAsking(t *testing.T) {
 			// A whole transfer in the same register still asks.
 			a.confirm.dlg, a.confirm.action = nil, nil
 			a.register.table.SetCursor(wholeRow)
-			_, _ = tc.show()
+			tc.show()
 			if a.confirm.dlg == nil {
 				t.Errorf("the %s of a whole transfer opened no confirmation", tc.verb)
 			}

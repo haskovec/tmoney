@@ -29,7 +29,7 @@ type investmentRegisterViewState struct {
 	// security locks the filter (searching=false, query cleared) to
 	// filterLockedSec. NilID means no security is locked; the filter is active
 	// when either searching or a security is locked. Cleared when the user
-	// leaves the register (the view's leave hook) or presses Esc.
+	// leaves the register (the view's onLeave) or presses Esc.
 	filterSearching bool
 	filterQuery     string
 	filterLockedSec types.ID
@@ -48,6 +48,9 @@ type investmentRegisterViewState struct {
 	// loads orders the loads of the view (see loadOf).
 	loads loadSeq
 }
+
+// reset gives the view the state that it has before its first load.
+func (s *investmentRegisterViewState) reset() { *s = investmentRegisterViewState{} }
 
 // investmentRegisterData holds the loaded data for the investment account register view.
 type investmentRegisterData struct {
@@ -206,13 +209,13 @@ func (s *investmentRegisterViewState) selectedTransaction() *investment.Transact
 }
 
 // handleInvestmentRegisterKeys handles key presses in the investment register view.
-func (a *App) handleInvestmentRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleInvestmentRegisterKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	// While typing a security filter query, every key drives the filter
 	// (see handleSearchKey). handleKeyPress routes here
 	// with an early guard so global bindings don't steal keystrokes.
 	if a.investmentRegister.filterSearching {
 		a.investmentRegister.handleSearchKey(msg, a.keys, a.styles, a.height)
-		return a, nil
+		return true, nil
 	}
 
 	// Esc clears a locked filter regardless of which pane has focus. This must
@@ -222,7 +225,7 @@ func (a *App) handleInvestmentRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.
 	if key.Matches(msg, a.keys.Escape) && a.investmentRegister.filterActive() {
 		a.investmentRegister.resetFilter()
 		a.investmentRegister.buildTable(a.styles)
-		return a, nil
+		return true, nil
 	}
 
 	// Handle Tab to switch focus between sidebar and table
@@ -238,7 +241,7 @@ func (a *App) handleInvestmentRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.
 				a.investmentRegister.table.SetFocused(false)
 			}
 		}
-		return a, nil
+		return true, nil
 	}
 
 	// If sidebar has focus, delegate to sidebar handling
@@ -248,7 +251,7 @@ func (a *App) handleInvestmentRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.
 
 	// widget.Table-focused key handling
 	if a.investmentRegister.table == nil || a.investmentRegister.data == nil {
-		return a, nil
+		return false, nil
 	}
 
 	switch {
@@ -273,25 +276,27 @@ func (a *App) handleInvestmentRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.
 		// A closed account is frozen: navigation and `p` (portfolio) still
 		// work, but mutating actions are a no-op with an explanatory toast.
 		a.statusbar.AddNotification(closedAccountChangesNotice, widget.NotificationAlert)
-		return a, nil
+		return true, nil
 	case key.Matches(msg, a.keys.New):
 		a.openInvestmentTypeSelector(false)
 	case key.Matches(msg, a.keys.Enter):
-		return a.editInvestmentTransaction()
+		return true, a.editInvestmentTransaction()
 	case msg.String() == "c":
-		return a.toggleInvestmentTransactionStatus()
+		return true, a.toggleInvestmentTransactionStatus()
 	case msg.String() == "p":
 		// Switch to portfolio view
 		if a.investmentRegister.data != nil && a.investmentRegister.data.account != nil {
 			a.portfolio.data = nil // Clear old data while loading
 			a.switchView(ViewPortfolio)
-			return a, a.portfolio.load(a.portfolioDeps(), a.investmentRegister.data.account.ID)
+			return true, a.portfolio.load(a.portfolioDeps(), a.investmentRegister.data.account.ID)
 		}
 	case key.Matches(msg, a.keys.Delete):
-		return a.confirmDeleteInvestmentTransaction()
+		return true, a.confirmDeleteInvestmentTransaction()
+	default:
+		return false, nil
 	}
 
-	return a, nil
+	return true, nil
 }
 
 // startInvestmentRegisterFilter starts the security filter: / in the
@@ -309,34 +314,34 @@ func (a *App) startInvestmentRegisterFilter() {
 
 // editInvestmentTransaction opens the edit flow for the selected row: Enter in
 // the investment register, and Transactions → Edit Transaction.
-func (a *App) editInvestmentTransaction() (tea.Model, tea.Cmd) {
+func (a *App) editInvestmentTransaction() tea.Cmd {
 	txn := a.investmentRegister.selectedTransaction()
 	if txn != nil {
 		if notice, refused := lockedRowRefusal("edit", txn); refused {
 			a.statusbar.AddNotification(notice, widget.NotificationAlert)
-			return a, nil
+			return nil
 		}
 		if notice, refused := a.investmentRegister.shareTransferEditRefusal(a.investmentRegisterDeps(), txn); refused {
 			a.statusbar.AddNotification(notice, widget.NotificationAlert)
-			return a, nil
+			return nil
 		}
 		a.openInvestmentTypeSelector(true)
 	}
-	return a, nil
+	return nil
 }
 
 // confirmDeleteInvestmentTransaction asks to delete the selected row: d in the
 // investment register, and Transactions → Delete Transaction.
-func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
+func (a *App) confirmDeleteInvestmentTransaction() tea.Cmd {
 	txn := a.investmentRegister.selectedTransaction()
 	if txn != nil {
 		if p, ok := a.investmentRegister.data.splitLineParent(txn); ok {
 			a.statusbar.AddNotification(splitLineRefusal("delete", p), widget.NotificationAlert)
-			return a, nil
+			return nil
 		}
 		if notice, refused := lockedRowRefusal("delete", txn); refused {
 			a.statusbar.AddNotification(notice, widget.NotificationAlert)
-			return a, nil
+			return nil
 		}
 		txnID := txn.ID
 		// Transfer-typed rows have a paired counterpart in another
@@ -390,7 +395,7 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 			}),
 		)
 	}
-	return a, nil
+	return nil
 }
 
 // preselectSecurityCombo sets a freshly-built investment dialog's "Security"
@@ -412,14 +417,14 @@ func preselectSecurityCombo(d *dialog.Dialog, secIDs []types.ID, secID types.ID)
 }
 
 // toggleInvestmentTransactionStatus toggles the cleared status of the selected investment transaction.
-func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
+func (a *App) toggleInvestmentTransactionStatus() tea.Cmd {
 	txn := a.investmentRegister.selectedTransaction()
 	if txn == nil {
-		return a, nil
+		return nil
 	}
 	if txn.IsReconciled() {
 		a.statusbar.AddNotification("Cannot change the status of a reconciled transaction", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	txnID := txn.ID
@@ -430,7 +435,7 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}

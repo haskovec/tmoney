@@ -7,14 +7,17 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
-// The global Esc in handleKeyPress goes back to the view before. It runs
-// before the view's key handler, so an Esc branch in a view's handler runs
-// only when the view's claimsEsc (views.go) says that it takes the key. The
-// Portfolio's lot detail had an Esc branch and no such hook, so Esc left the
-// view and the lot detail never closed (HIGH-41). This guard finds each Esc
-// branch in the package and requires that its route is known.
+// The global Esc in handleKeyPress asks the key handler of the view first, and
+// goes back to the view before only when the handler did not take the key
+// (viewEntry.onKey). The Portfolio's lot detail had an Esc branch that the
+// global Esc did not ask, so Esc left the view and the lot detail never closed
+// (HIGH-41). This guard finds each Esc branch in the package and requires that
+// its route is known; TestGuard_EscLeavesAViewWithNoLevelOpen requires that a
+// view lets go of Esc.
 
 // escRoute is how Esc gets to a function that has an Esc branch.
 type escRoute int
@@ -26,8 +29,7 @@ const (
 	// escRouteSearch: a search or a filter being typed. The view's searching
 	// is true, and searchKeyHandler gives it every key before the global keys.
 	escRouteSearch
-	// escRouteView: a view's key handler. The global Esc gives it the key
-	// only when the view's claimsEsc is true.
+	// escRouteView: a view's key handler. The global Esc asks it first.
 	escRouteView
 	// escRouteRouting: the key routing itself, the key map, the menu bar
 	// (which takes every key while it is active) and the Reconciliation view
@@ -44,8 +46,7 @@ type escBranch struct {
 
 // escBranchRoutes is each function of the package that has an Esc branch,
 // by its name as escBranchFuncs gives it. A new Esc branch fails the guard
-// until it is listed here. For a view's key handler, give its view a
-// claimsEsc first: else the global Esc takes the key.
+// until it is listed here.
 var escBranchRoutes = map[string]escBranch{
 	"defaultKeyMap":                               {route: escRouteRouting},
 	"App.handleKeyPress":                          {route: escRouteRouting},
@@ -75,9 +76,8 @@ var escBranchRoutes = map[string]escBranch{
 
 // TestGuard_EveryEscBranchIsReached: each function of the package that has
 // an Esc branch is in escBranchRoutes, and each listed function still has
-// one. A view's key handler with an Esc branch needs the view's claimsEsc,
-// and a search handler needs the view's searching: else the global Esc
-// takes the key first and the branch never runs.
+// one. A search handler needs the view's searching: else a global key takes
+// the key first.
 func TestGuard_EveryEscBranchIsReached(t *testing.T) {
 	found := map[string]bool{}
 	for _, path := range productionGoFiles(t) {
@@ -91,16 +91,14 @@ func TestGuard_EveryEscBranchIsReached(t *testing.T) {
 	for _, name := range slices.Sorted(maps.Keys(found)) {
 		b, ok := escBranchRoutes[name]
 		if !ok {
-			t.Errorf("%s has an Esc branch that escBranchRoutes does not list. If it is a "+
-				"view's key handler, give the view a claimsEsc in allViews (views.go), or "+
-				"the global Esc in handleKeyPress takes the key first; then list it here", name)
+			t.Errorf("%s has an Esc branch that escBranchRoutes does not list; list it "+
+				"with the route that brings Esc to it", name)
 			continue
 		}
 		e, ok := viewFor(b.view)
 		switch {
-		case b.route == escRouteView && (!ok || e.claimsEsc == nil):
-			t.Errorf("%s is the Esc branch of the %v view, which has no claimsEsc: "+
-				"the global Esc takes the key first, so the branch never runs", name, b.view)
+		case b.route == escRouteView && !ok:
+			t.Errorf("%s is the Esc branch of %v, which is not a view", name, b.view)
 		case b.route == escRouteSearch && (!ok || e.searching == nil):
 			t.Errorf("%s is the search Esc branch of the %v view, which has no searching: "+
 				"the global Esc takes the key first, so the branch never runs", name, b.view)
@@ -111,6 +109,46 @@ func TestGuard_EveryEscBranchIsReached(t *testing.T) {
 			t.Errorf("escBranchRoutes lists %s, which has no Esc branch now; remove it", name)
 		}
 	}
+}
+
+// TestGuard_EscLeavesAViewWithNoLevelOpen: a view with no level open inside
+// it does not take Esc, before its first load and with its rows on screen.
+// Else the global Esc never goes back, and the view has no way out. The
+// Reconciliation view takes every key and leaves by its own Esc.
+func TestGuard_EscLeavesAViewWithNoLevelOpen(t *testing.T) {
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	for _, e := range views() {
+		if e.id == ViewReconciliation {
+			continue
+		}
+		for _, state := range []struct {
+			name string
+			set  func(*App)
+		}{
+			{"before the first load", func(*App) {}},
+			{"with rows on screen", func(a *App) { fillRowState(a); closeLevels(a) }},
+		} {
+			t.Run(e.name+" "+state.name, func(t *testing.T) {
+				a := newModalTestApp()
+				a.currentView = e.id
+				state.set(a)
+				if handled, _ := e.onKey(a, esc); handled {
+					t.Errorf("the %s view takes Esc with no level open, so Esc never leaves it", e.name)
+				}
+			})
+		}
+	}
+}
+
+// closeLevels closes each level that fillRowState opened inside a view.
+func closeLevels(a *App) {
+	a.register.resetSearch()
+	a.investmentRegister.resetFilter()
+	a.reports.closeDrillDowns()
+	a.portfolio.mode = portfolioViewHoldings
+	a.corporateActions.detail = nil
+	a.corporateActions.filter = ""
+	a.corporateActions.filterEditing = false
 }
 
 // escBranchFuncs returns the name of each function in src that has an Esc

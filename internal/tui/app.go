@@ -454,7 +454,10 @@ func (a *App) searchKeyHandler() func(tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if !ok || e.searching == nil || !e.searching(a) {
 		return nil
 	}
-	return func(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { return e.onKey(a, msg) }
+	return func(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+		_, cmd := e.onKey(a, msg)
+		return a, cmd
+	}
 }
 
 // handleKeyPress handles keyboard input.
@@ -535,7 +538,8 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.showHelp = true
 			return a, nil
 		}
-		return a.handleReconciliationKeys(msg)
+		_, cmd := a.handleReconciliationKeys(msg)
+		return a, cmd
 	}
 
 	// Global key bindings
@@ -580,10 +584,12 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, a.keys.Escape):
 		// A view with a level open inside it (a detail, a drill-down, a kept
-		// search or filter) takes Esc and stays: its claimsEsc says when.
-		// (A search or filter being typed took its keys above.)
-		if e, ok := viewFor(a.currentView); ok && e.claimsEsc != nil && e.claimsEsc(a) {
-			return e.onKey(a, msg)
+		// search or filter) takes Esc and stays (see viewEntry.onKey). (A
+		// search or filter being typed took its keys above.)
+		if e, ok := viewFor(a.currentView); ok {
+			if handled, cmd := e.onKey(a, msg); handled {
+				return a, cmd
+			}
 		}
 		// Go back to previous view or dashboard, and refresh that view's
 		// data so changes made in the view we're leaving (e.g. a new
@@ -597,7 +603,8 @@ func (a *App) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// View-specific key handling
 	if e, ok := viewFor(a.currentView); ok {
-		return e.onKey(a, msg)
+		_, cmd := e.onKey(a, msg)
+		return a, cmd
 	}
 	return a, nil
 }

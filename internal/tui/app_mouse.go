@@ -186,7 +186,7 @@ func (a *App) handleMouseTable(msg tea.MouseMsg, contentY int) (tea.Model, tea.C
 	// Reconciliation: clicking a row toggles its cleared checkbox — the
 	// primary action on this view (Space does the same on the keyboard).
 	if a.currentView == ViewReconciliation {
-		return a.toggleReconciliationCheck()
+		return a, a.toggleReconciliationCheck()
 	}
 
 	// Holdings and allocation reports: a click selects the row, and a

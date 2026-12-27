@@ -321,8 +321,8 @@ func (a *App) switchView(v View) {
 		// The user, or the resume itself, chose the screen: the resume
 		// report names the screen on display again (see resumeValue).
 		a.resumeInFlight = nil
-		if e, ok := viewFor(a.currentView); ok && e.leave != nil {
-			e.leave(a)
+		if e, ok := viewFor(a.currentView); ok {
+			e.onLeave(a)
 		}
 		a.previousView = a.currentView
 		a.currentView = v

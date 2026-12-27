@@ -105,7 +105,7 @@ func TestCorporateActions_LeavingEndsFilterEntry(t *testing.T) {
 }
 
 // A round trip through another view keeps the ticker filter, but closes the
-// details panel and ends a filter entry: the view's leave hook drops only
+// details panel and ends a filter entry: the view's onLeave drops only
 // those two.
 func TestCorporateActions_RoundTripKeepsTheFilter(t *testing.T) {
 	a := corporateActionsApp(t)

@@ -198,8 +198,7 @@ func TestRegisterKey_A_OpensAmortizationForLoan(t *testing.T) {
 	env.app.sidebar.SetFocused(false)
 	env.app.register.table.SetFocused(true)
 
-	model, cmd := env.app.handleRegisterKeys(tea.KeyPressMsg{Code: 'a', Text: "a"})
-	env.app = model.(*App)
+	_, cmd := env.app.handleRegisterKeys(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if env.app.currentView != ViewAmortization {
 		t.Fatalf("currentView = %v; want ViewAmortization", env.app.currentView)
 	}
@@ -207,8 +206,7 @@ func TestRegisterKey_A_OpensAmortizationForLoan(t *testing.T) {
 		t.Fatal("expected a load command from pressing 'a' on a loan register")
 	}
 	// Drive the returned load command through Update to confirm it wires up.
-	model, _ = env.app.Update(cmd())
-	env.app = model.(*App)
+	env.app.Update(cmd())
 	if env.app.amortization.data == nil || !env.app.amortization.data.hasSchedule {
 		t.Error("amortization data not loaded after opening the view")
 	}
@@ -223,8 +221,7 @@ func TestRegisterKey_A_NoOpForNonLoan(t *testing.T) {
 	env.app.sidebar.SetFocused(false)
 	env.app.register.table.SetFocused(true)
 
-	model, cmd := env.app.handleRegisterKeys(tea.KeyPressMsg{Code: 'a', Text: "a"})
-	env.app = model.(*App)
+	_, cmd := env.app.handleRegisterKeys(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if env.app.currentView != ViewRegister {
 		t.Errorf("currentView = %v; want ViewRegister (no-op on non-loan)", env.app.currentView)
 	}

@@ -26,6 +26,9 @@ type amortizationViewState struct {
 	loads loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *amortizationViewState) reset() { *s = amortizationViewState{} }
+
 // amortizationViewData holds the live amortization projection for a loan
 // account's drill-in view (register → 'a'). Everything is derived from the
 // loan's balance, its APR, and its loan-shaped schedule's derived P&I payment;
@@ -367,9 +370,9 @@ func (s *amortizationViewState) render(styles widget.Styles, width, height int) 
 // handleKey handles navigation in the amortization view. height is the screen
 // height, for the page size. Esc is claimed by the global handler (returns to
 // the register and reloads it), so it is intentionally not handled here.
-func (s *amortizationViewState) handleKey(msg tea.KeyPressMsg, keys keyMap, height int) {
+func (s *amortizationViewState) handleKey(msg tea.KeyPressMsg, keys keyMap, height int) (handled bool) {
 	if s.table == nil {
-		return
+		return false
 	}
 	switch {
 	case key.Matches(msg, keys.Up):
@@ -384,7 +387,10 @@ func (s *amortizationViewState) handleKey(msg tea.KeyPressMsg, keys keyMap, heig
 		s.table.PageUp(max(height-10, 1))
 	case msg.String() == "pgdown":
 		s.table.PageDown(max(height-10, 1))
+	default:
+		return false
 	}
+	return true
 }
 
 // amortizationShortcuts returns the shortcut section for the amortization help

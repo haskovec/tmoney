@@ -21,7 +21,6 @@ type viewEntry struct {
 	fullScreen bool
 
 	render func(*App) string
-	onKey  func(*App, tea.KeyPressMsg) (tea.Model, tea.Cmd)
 	hints  func(*App) string // the status-bar key hints
 
 	// searching reports whether the view's search or filter is being typed.
@@ -30,13 +29,13 @@ type viewEntry struct {
 	// view with no search.
 	searching func(*App) bool
 
-	// claimsEsc reports whether Esc goes back one level inside the view now:
-	// it closes a detail, a drill-down, a kept search or a filter, and the
-	// view stays. Then the global Esc gives the key to onKey; else Esc goes
-	// back to the view before. It is nil for a view whose Esc always goes
-	// back. A view key handler that has an Esc branch needs it, or the
-	// global Esc takes the key first (TestGuard_EveryEscBranchIsReached).
-	claimsEsc func(*App) bool
+	// onKey gives the view a key. handled is true when the view took it: the
+	// key did something, or the view refused it and said so. The global Esc
+	// asks the view first and goes back to the view before only when handled
+	// is false, so a view that closes a level inside itself (a detail, a
+	// drill-down, a kept search or a filter) returns true for Esc then, and
+	// false when no level is open.
+	onKey func(a *App, msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd)
 
 	shortcuts func() shortcutSection // the view's section in the help overlay
 
@@ -66,10 +65,14 @@ type viewEntry struct {
 	// when data arrives.
 	focus func(*App)
 
-	// leave is what switchView does on departure: the view state to forget
-	// on the way out. It is nil for a view that keeps everything, and
-	// switchView checks for that.
-	leave func(*App)
+	// onLeave is what switchView does on departure: the view state to forget
+	// on the way out. A view that keeps everything has keepOnLeave.
+	onLeave func(*App)
+
+	// reset gives the state of the view the value that it has before its
+	// first load. resetForNewDatabase calls it on every view when the rows
+	// that the state names are gone.
+	reset func(*App)
 
 	// resume is the view's part of the program resume report: its fixed
 	// name in the --resume value, and how a resume opens it (resume.go).
@@ -104,7 +107,9 @@ func init() {
 					a.register.table.SetFocused(false)
 				}
 			},
-			resume: resumeRule{name: resumeDashboard},
+			onLeave: keepOnLeave,
+			reset:   func(a *App) { a.dashboard.reset() },
+			resume:  resumeRule{name: resumeDashboard},
 		},
 		{
 			id:        ViewRegister,
@@ -112,8 +117,6 @@ func init() {
 			render:    (*App).renderRegister,
 			onKey:     (*App).handleRegisterKeys,
 			searching: func(a *App) bool { return a.register.searching },
-			// A kept search: Esc clears it and stays.
-			claimsEsc: func(a *App) bool { return a.register.searchActive() },
 			hints: func(*App) string {
 				return "↑↓ navigate  enter edit  n new  t transfer  c clear  v void  r reconcile  d delete  / search  esc back  " + commonKeyHints
 			},
@@ -143,11 +146,12 @@ func init() {
 			// Leaving the register drops its search and shows every row
 			// again, so the account shows them all when it opens again, also
 			// before its reload ends.
-			leave: func(a *App) {
+			onLeave: func(a *App) {
 				if a.register.searchActive() {
 					a.clearRegisterSearch()
 				}
 			},
+			reset: func(a *App) { a.register.reset() },
 			resume: resumeRule{
 				name:    "register",
 				subject: resumeAccount,
@@ -180,24 +184,23 @@ func init() {
 					a.scheduled.table.SetFocused(true)
 				}
 			},
-			resume: resumeRule{name: "scheduled"},
+			onLeave: keepOnLeave,
+			reset:   func(a *App) { a.scheduled.reset() },
+			resume:  resumeRule{name: "scheduled"},
 		},
 		{
 			id:     ViewReports,
 			name:   "Reports",
 			render: func(a *App) string { return a.reports.render(a.styles, a.height, a.reportsLook()) },
-			onKey: func(a *App, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+			onKey: func(a *App, msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 				// Keys always go to the report. A click in the sidebar took
 				// the focus, and with it the report's cursor, so take it back.
 				if a.sidebar.IsFocused() {
 					a.focusContent()
 				}
-				return a, a.reports.handleKey(a.reportsDeps(), msg, a.keys)
+				return a.reports.handleKey(a.reportsDeps(), msg, a.keys)
 			},
-			hints: func(a *App) string { return a.reports.hints() + "  " + commonKeyHints },
-			// With a holdings row's split, or a class drill-down, open, Esc
-			// goes back one level.
-			claimsEsc: func(a *App) bool { return a.reports.claimsEsc() },
+			hints:     func(a *App) string { return a.reports.hints() + "  " + commonKeyHints },
 			shortcuts: reportsShortcuts,
 			table:     func(a *App) *widget.Table { return a.reports.tableOnScreen() },
 			reload: func(a *App) []tea.Cmd {
@@ -208,7 +211,7 @@ func init() {
 			},
 			// An open split or class drill-down is a drill-down, not a place:
 			// coming back to Reports shows the report's top table.
-			leave: func(a *App) { a.reports.closeDrillDowns() },
+			onLeave: func(a *App) { a.reports.closeDrillDowns() },
 			focus: func(a *App) {
 				// Reports view doesn't use sidebar focus
 				a.sidebar.SetFocused(false)
@@ -216,6 +219,7 @@ func init() {
 					a.register.table.SetFocused(false)
 				}
 			},
+			reset: func(a *App) { a.reports.reset() },
 			resume: resumeRule{
 				name:    "reports",
 				subject: resumeReport,
@@ -257,6 +261,8 @@ func init() {
 					a.reconciliation.table.SetFocused(true)
 				}
 			},
+			onLeave: keepOnLeave,
+			reset:   func(a *App) { a.reconciliation.reset() },
 			resume: resumeRule{
 				name:    "reconciliation",
 				subject: resumeAccount,
@@ -276,8 +282,6 @@ func init() {
 			render:     (*App).renderSecurityView,
 			onKey:      (*App).handleSecurityViewKeys,
 			searching:  func(a *App) bool { return a.securities.data != nil && a.securities.data.searching },
-			// A kept search: Esc clears it and stays.
-			claimsEsc: func(a *App) bool { return a.securities.data != nil && a.securities.data.searchQuery != "" },
 			hints: func(*App) string {
 				return "↑↓ navigate  n new  enter edit  h hide/unhide  d delete  f filter hidden  u update prices  a actions  / search  esc back  " + commonKeyHints
 			},
@@ -295,11 +299,12 @@ func init() {
 			// A search entry ends with the view, or the view would return
 			// still taking every key as search text. The search itself is
 			// kept, so the way back from Prices shows the same securities.
-			leave: func(a *App) {
+			onLeave: func(a *App) {
 				if a.securities.data != nil {
 					a.securities.data.searching = false
 				}
 			},
+			reset:  func(a *App) { a.securities.reset() },
 			resume: resumeRule{name: "securities"},
 		},
 		{
@@ -311,8 +316,6 @@ func init() {
 			},
 			onKey:     (*App).handlePriceViewKeys,
 			searching: func(a *App) bool { return a.prices.data != nil && a.prices.data.searching },
-			// In the price history of a security, Esc goes back to the list.
-			claimsEsc: func(a *App) bool { return a.prices.data != nil && a.prices.data.mode == pricesViewDetail },
 			hints: func(a *App) string {
 				if a.prices.data != nil && a.prices.data.mode == pricesViewDetail {
 					return "↑↓ navigate  enter edit  n new  d delete  i import  / search  esc back  " + commonKeyHints
@@ -340,12 +343,13 @@ func init() {
 			},
 			// The search only picks a security to open, so it ends with the
 			// view.
-			leave: func(a *App) {
+			onLeave: func(a *App) {
 				if a.prices.data != nil {
 					a.prices.data.searching = false
 					a.prices.data.searchQuery = ""
 				}
 			},
+			reset:  func(a *App) { a.prices.reset() },
 			resume: resumeRule{name: "prices"},
 		},
 		{
@@ -354,8 +358,6 @@ func init() {
 			render:    func(a *App) string { return a.investmentRegister.render(a.styles, a.height) },
 			onKey:     (*App).handleInvestmentRegisterKeys,
 			searching: func(a *App) bool { return a.investmentRegister.filterSearching },
-			// A locked security filter: Esc clears it and stays.
-			claimsEsc: func(a *App) bool { return a.investmentRegister.filterActive() },
 			hints: func(*App) string {
 				return "↑↓ navigate  enter edit  n new  c clear  d delete  p portfolio  esc back  " + commonKeyHints
 			},
@@ -378,7 +380,8 @@ func init() {
 			},
 			// Leaving the investment register drops its (transient) security
 			// filter, so reopening the account later shows the full register.
-			leave: func(a *App) { a.investmentRegister.resetFilter() },
+			onLeave: func(a *App) { a.investmentRegister.resetFilter() },
+			reset:   func(a *App) { a.investmentRegister.reset() },
 			resume: resumeRule{
 				name:    "investment-register",
 				subject: resumeAccount,
@@ -403,10 +406,9 @@ func init() {
 			render: func(a *App) string {
 				return a.portfolio.render(a.styles, a.height)
 			},
-			onKey:     (*App).handlePortfolioKeys,
-			claimsEsc: func(a *App) bool { return a.portfolio.claimsEsc() },
+			onKey: (*App).handlePortfolioKeys,
 			hints: func(a *App) string {
-				if a.portfolio.claimsEsc() {
+				if a.portfolio.inLotDetail() {
 					return "↑↓ navigate  r register  esc back to holdings  " + commonKeyHints
 				}
 				return "↑↓ navigate  enter lot detail  r register  esc back  " + commonKeyHints
@@ -433,6 +435,8 @@ func init() {
 				a.sidebar.SetFocused(false)
 				a.portfolio.setTableFocused(true)
 			},
+			onLeave: keepOnLeave,
+			reset:   func(a *App) { a.portfolio.reset() },
 			resume: resumeRule{
 				name:    "portfolio",
 				subject: resumeAccount,
@@ -454,10 +458,6 @@ func init() {
 			},
 			onKey:     (*App).handleCorporateActionViewKeys,
 			searching: func(a *App) bool { return a.corporateActions.filterEditing },
-			// With the details panel open, Esc closes it and stays; with a
-			// kept filter (typed, or set by the drill-in from Securities),
-			// Esc clears it and stays.
-			claimsEsc: func(a *App) bool { return a.corporateActions.detail != nil || a.corporateActions.filter != "" },
 			hints: func(*App) string {
 				return "↑↓ navigate  / filter  enter details  d delete  esc back  " + commonKeyHints
 			},
@@ -476,7 +476,7 @@ func init() {
 					a.corporateActions.table.SetFocused(true)
 				}
 			},
-			leave: func(a *App) {
+			onLeave: func(a *App) {
 				// The details panel goes. Left set, isDialogVisible stays
 				// true on the next view, which routes every click into the
 				// dialog cascade — a dead mouse with no modal on screen.
@@ -486,6 +486,7 @@ func init() {
 				// filter itself is kept: a drill-in from Securities set it.
 				a.corporateActions.filterEditing = false
 			},
+			reset:  func(a *App) { a.corporateActions.reset() },
 			resume: resumeRule{name: "corporate-actions"},
 		},
 		{
@@ -495,9 +496,8 @@ func init() {
 			render: func(a *App) string {
 				return a.amortization.render(a.styles, a.width, a.height)
 			},
-			onKey: func(a *App, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-				a.amortization.handleKey(msg, a.keys, a.height)
-				return a, nil
+			onKey: func(a *App, msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
+				return a.amortization.handleKey(msg, a.keys, a.height), nil
 			},
 			hints:          func(*App) string { return "↑↓ navigate  g/G first/last  esc back  " + commonKeyHints },
 			shortcuts:      amortizationShortcuts,
@@ -514,6 +514,8 @@ func init() {
 				// once its data loads (buildTable focuses it then).
 				a.sidebar.SetFocused(false)
 			},
+			onLeave: keepOnLeave,
+			reset:   func(a *App) { a.amortization.reset() },
 			resume: resumeRule{
 				name:    "amortization",
 				subject: resumeAccount,
@@ -534,6 +536,9 @@ func init() {
 		},
 	}
 }
+
+// keepOnLeave is the onLeave of a view that keeps its whole state.
+func keepOnLeave(*App) {}
 
 // views returns every view entry, in View order.
 func views() []viewEntry { return allViews }

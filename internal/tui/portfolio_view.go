@@ -30,6 +30,9 @@ type portfolioViewState struct {
 	loads, lots loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *portfolioViewState) reset() { *s = portfolioViewState{} }
+
 // portfolioViewData holds the loaded data for the portfolio view.
 type portfolioViewData struct {
 	account       *account.Account
@@ -572,14 +575,13 @@ func (s *portfolioViewState) selectedHolding() *investment.Holding {
 }
 
 // handlePortfolioKeys handles key presses in the portfolio view.
-func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	// Esc in the lot detail shows the holdings again, also when the sidebar
-	// has the focus (the sidebar has no Esc). The global Esc sends the key
-	// here only then (claimsEsc); on the holdings, Esc goes back to the view
-	// before, as in the other views.
-	if key.Matches(msg, a.keys.Escape) && a.portfolio.claimsEsc() {
+	// has the focus (the sidebar has no Esc). On the holdings, the view does
+	// not take Esc, so it goes back to the view before.
+	if key.Matches(msg, a.keys.Escape) && a.portfolio.inLotDetail() {
 		a.portfolio.showHoldings(a.portfolioTableFocused())
-		return a, nil
+		return true, nil
 	}
 
 	// Handle Tab to switch focus between sidebar and table
@@ -591,7 +593,7 @@ func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.sidebar.SetFocused(true)
 			a.portfolio.setTableFocused(false)
 		}
-		return a, nil
+		return true, nil
 	}
 
 	// If sidebar has focus, delegate to sidebar handling
@@ -601,7 +603,7 @@ func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// widget.Table-focused key handling
 	if a.portfolio.data == nil {
-		return a, nil
+		return false, nil
 	}
 
 	switch {
@@ -624,25 +626,27 @@ func (a *App) handlePortfolioKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if a.portfolio.mode == portfolioViewHoldings {
 			h := a.portfolio.selectedHolding()
 			if h != nil && a.portfolio.data.account.TrackLots {
-				return a, a.portfolio.openLots(a.portfolioDeps(), a.portfolio.data.account.ID, h.SecurityID)
+				return true, a.portfolio.openLots(a.portfolioDeps(), a.portfolio.data.account.ID, h.SecurityID)
 			}
 		}
 	case msg.String() == "r":
 		// Switch to register view
 		a.switchView(ViewInvestmentRegister)
-		return a, a.investmentRegister.load(a.investmentRegisterDeps(), a.portfolio.data.account.ID)
+		return true, a.investmentRegister.load(a.investmentRegisterDeps(), a.portfolio.data.account.ID)
 	case msg.String() == "s":
 		// Open stock split dialog pre-selected to the highlighted holding's security
 		if a.portfolio.mode == portfolioViewHoldings {
 			if h := a.portfolio.selectedHolding(); h != nil {
 				secID := h.SecurityID
 				a.stockSplit.preSelectedID = &secID
-				return a, a.loadStockSplitDialogData()
+				return true, a.loadStockSplitDialogData()
 			}
 		}
+	default:
+		return false, nil
 	}
 
-	return a, nil
+	return true, nil
 }
 
 // tableOnScreen returns the table that the view shows: the holdings, or in
@@ -680,10 +684,8 @@ func (s *portfolioViewState) setTableFocused(focused bool) {
 	}
 }
 
-// claimsEsc reports whether Esc goes back one level inside the view: in the
-// lot detail of a holding, Esc shows the holdings again. On the holdings, Esc
-// goes back to the view before.
-func (s *portfolioViewState) claimsEsc() bool {
+// inLotDetail reports whether the lots of a holding are on screen.
+func (s *portfolioViewState) inLotDetail() bool {
 	return s.data != nil && s.mode == portfolioViewLots
 }
 

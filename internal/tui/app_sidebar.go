@@ -39,19 +39,19 @@ func (a *App) loadSidebarData() tea.Cmd {
 }
 
 // handleSidebarKeys handles keyboard navigation for the sidebar.
-func (a *App) handleSidebarKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleSidebarKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	if !a.sidebar.IsFocused() {
-		return a, nil
+		return false, nil
 	}
 
 	switch {
 	case key.Matches(msg, a.keys.Up):
 		a.sidebar.MoveUp()
-		return a, nil
+		return true, nil
 
 	case key.Matches(msg, a.keys.Down):
 		a.sidebar.MoveDown()
-		return a, nil
+		return true, nil
 
 	case key.Matches(msg, a.keys.Enter):
 		if a.sidebar.Select() {
@@ -60,19 +60,19 @@ func (a *App) handleSidebarKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if acct != nil && acct.Type.IsInvestmentType() {
 				a.portfolio.data = nil // Clear old data while loading
 				a.switchView(ViewPortfolio)
-				return a, a.portfolio.load(a.portfolioDeps(), accountID)
+				return true, a.portfolio.load(a.portfolioDeps(), accountID)
 			}
 			a.register.clearForLoad() // Clear old data while loading
 			a.switchView(ViewRegister)
-			return a, a.loadRegisterData(accountID)
+			return true, a.loadRegisterData(accountID)
 		}
-		return a, nil
+		return true, nil
 
 	case key.Matches(msg, a.keys.New):
-		return a, a.loadNewAccountDialogData()
+		return true, a.loadNewAccountDialogData()
 	}
 
-	return a, nil
+	return false, nil
 }
 
 // handleMouseSidebar handles mouse clicks in the sidebar area.

@@ -226,7 +226,7 @@ func restoreFile(database *db.DB, backupPath string, restore func(dbPath, backup
 // afterRestore follows a restore that replaced a file, and reports where the
 // safety copy of the rows before went. When it is the open file, the App drops
 // what it derived from the rows before — the dialogs, the selection and the
-// view data (forgetFileContents), and the undo history, whose commands
+// view data (resetForNewDatabase), and the undo history, whose commands
 // describe rows that are gone — and opens the file again on a new handle (see
 // reopenRestored). Until that open lands, the input waits (see restoring).
 func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
@@ -244,7 +244,7 @@ func (a *App) afterRestore(msg restoreConfirmedMsg) (tea.Model, tea.Cmd) {
 	// The notes of the rows before go, the due count too; the reload after
 	// the open counts the restored rows.
 	a.statusbar.ClearNotifications()
-	a.forgetFileContents(restoreClosedADialog)
+	a.resetForNewDatabase(restoreClosedADialog)
 	// The view on screen is empty now (a full-screen Reconciliation, say):
 	// show the Dashboard while the file opens again, and if that open fails.
 	a.switchView(ViewDashboard)

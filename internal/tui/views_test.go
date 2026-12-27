@@ -101,7 +101,7 @@ func TestSwitchView_AllTablesNil(t *testing.T) {
 	}
 }
 
-// The investment register's leave hook resets all three filter fields when
+// The investment register's onLeave resets all three filter fields when
 // switchView moves to another view. A switchView to the view already on
 // screen is not a departure and keeps them.
 func TestSwitchView_LeavingTheInvestmentRegisterClearsItsFilter(t *testing.T) {

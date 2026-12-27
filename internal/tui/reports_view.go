@@ -41,6 +41,14 @@ type reportsViewState struct {
 	asked *reportRequest
 }
 
+// reset gives the view the state that it has before its first load. The e
+// press that waits for its security keeps its number, one up, so that its
+// late reply opens no dialog: from zero, the next e press could take the
+// number of that reply.
+func (s *reportsViewState) reset() {
+	*s = reportsViewState{allocation: allocationViewState{editRequest: s.allocation.editRequest + 1}}
+}
+
 // reportRequest is what a load of the Reports view asks for.
 type reportRequest struct {
 	rtype            reportType
@@ -160,30 +168,30 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 }
 
 // handleKey handles key presses in the reports view.
-func (s *reportsViewState) handleKey(d reportsDeps, msg tea.KeyPressMsg, keys keyMap) tea.Cmd {
+func (s *reportsViewState) handleKey(d reportsDeps, msg tea.KeyPressMsg, keys keyMap) (handled bool, cmd tea.Cmd) {
 	if s.data == nil {
-		return nil
+		return false, nil
 	}
 	if s.handleHoldingsKey(msg, keys) {
-		return nil
+		return true, nil
 	}
 	if took, cmd := s.handleAllocationKey(d, msg, keys); took {
-		return cmd
+		return true, cmd
 	}
 
 	switch {
 	case key.Matches(msg, keys.Left):
 		// Navigate to previous period
-		return s.previousPeriod(d)
+		return true, s.previousPeriod(d)
 
 	case key.Matches(msg, keys.Right):
 		// Navigate to next period
-		return s.nextPeriod(d)
+		return true, s.nextPeriod(d)
 
 	case msg.String() == "n":
 		// Switch to net worth report
 		now := time.Now()
-		return s.load(d, reportTypeNetWorth, now.Year(), int(now.Month()), s.data.includeTransfers)
+		return true, s.load(d, reportTypeNetWorth, now.Year(), int(now.Month()), s.data.includeTransfers)
 
 	case msg.String() == "s":
 		// Switch to spending report
@@ -192,36 +200,39 @@ func (s *reportsViewState) handleKey(d reportsDeps, msg tea.KeyPressMsg, keys ke
 		if month == 0 {
 			month = int(time.Now().Month())
 		}
-		return s.load(d, reportTypeSpending, year, month, s.data.includeTransfers)
+		return true, s.load(d, reportTypeSpending, year, month, s.data.includeTransfers)
 
 	case msg.String() == "i":
 		// Switch to the holdings report
-		return s.load(d, reportTypeHoldings, s.data.year, s.data.month, s.data.includeTransfers)
+		return true, s.load(d, reportTypeHoldings, s.data.year, s.data.month, s.data.includeTransfers)
 
 	case msg.String() == "a":
 		// Switch to the asset allocation report
-		return s.load(d, reportTypeAllocation, s.data.year, s.data.month, s.data.includeTransfers)
+		return true, s.load(d, reportTypeAllocation, s.data.year, s.data.month, s.data.includeTransfers)
 
 	case msg.String() == "y":
 		// Toggle to yearly spending view (only for spending)
 		if s.data.rtype == reportTypeSpending {
-			return s.load(d, reportTypeSpending, s.data.year, 0, s.data.includeTransfers)
+			return true, s.load(d, reportTypeSpending, s.data.year, 0, s.data.includeTransfers)
 		}
 
 	case msg.String() == "m":
 		// Toggle to monthly spending view (only for spending)
 		if s.data.rtype == reportTypeSpending && s.data.month == 0 {
-			return s.load(d, reportTypeSpending, s.data.year, int(time.Now().Month()), s.data.includeTransfers)
+			return true, s.load(d, reportTypeSpending, s.data.year, int(time.Now().Month()), s.data.includeTransfers)
 		}
 
 	case msg.String() == "t":
 		// Toggle folding categorized transfers into the spending report
 		if s.data.rtype == reportTypeSpending {
-			return s.load(d, reportTypeSpending, s.data.year, s.data.month, !s.data.includeTransfers)
+			return true, s.load(d, reportTypeSpending, s.data.year, s.data.month, !s.data.includeTransfers)
 		}
+
+	default:
+		return false, nil
 	}
 
-	return nil
+	return true, nil
 }
 
 // request returns what the view asked for last: asked, or, for a report put
@@ -573,12 +584,6 @@ func (s *reportsViewState) tableOnScreen() *widget.Table {
 func (s *reportsViewState) clickRow(row int) {
 	s.clickHoldingsRow(row)
 	s.clickAllocationRow(row)
-}
-
-// claimsEsc reports whether Esc goes back inside the view: from a holdings
-// split, or from a class drill-down or its split.
-func (s *reportsViewState) claimsEsc() bool {
-	return s.splitOpen() || s.drillOpen()
 }
 
 // closeDrillDowns goes back to the top table of the report on screen.

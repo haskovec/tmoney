@@ -34,6 +34,9 @@ type corporateActionViewState struct {
 	loads loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *corporateActionViewState) reset() { *s = corporateActionViewState{} }
+
 // corporateActionViewData holds the loaded data for the global
 // corporate-action register.
 type corporateActionViewData struct {
@@ -357,20 +360,20 @@ func corporateActionShortcuts() shortcutSection {
 }
 
 // handleCorporateActionViewKeys handles key presses in the global register.
-func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	// Details modal handling takes precedence
 	if a.corporateActions.detail != nil {
 		if key.Matches(msg, a.keys.Escape) {
 			a.corporateActions.detail = nil
 		}
-		return a, nil
+		return true, nil
 	}
 
 	// Esc clears the filter, while it is typed and when it is kept, and the
 	// view stays, as in the register.
-	if key.Matches(msg, a.keys.Escape) {
+	if key.Matches(msg, a.keys.Escape) && (a.corporateActions.filterEditing || a.corporateActions.filter != "") {
 		a.corporateActions.clearFilter()
-		return a, nil
+		return true, nil
 	}
 
 	// Filter-entry mode (when filter is being typed)
@@ -389,7 +392,7 @@ func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (tea.Model, tea
 				a.corporateActions.buildTable()
 			}
 		}
-		return a, nil
+		return true, nil
 	}
 
 	// Esc with no filter is not handled here: handleKeyPress's global Esc
@@ -432,8 +435,10 @@ func (a *App) handleCorporateActionViewKeys(msg tea.KeyPressMsg) (tea.Model, tea
 		if ca := a.corporateActions.selected(); ca != nil {
 			a.confirmDeleteCorporateAction(ca)
 		}
+	default:
+		return false, nil
 	}
-	return a, nil
+	return true, nil
 }
 
 // confirmDeleteCorporateAction shows a confirmation dialog that names

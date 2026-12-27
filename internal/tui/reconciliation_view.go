@@ -34,6 +34,9 @@ type reconciliationViewState struct {
 	loads, totals loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *reconciliationViewState) reset() { *s = reconciliationViewState{} }
+
 // reconciliationViewData holds the loaded data for the reconciliation view.
 type reconciliationViewData struct {
 	session       *reconciliation.Session
@@ -566,7 +569,7 @@ func (a *App) canRetryReconciliation() bool {
 func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 	acct := a.reconciliation.opening.account
 	// A load in flight is dropped (see loadOf).
-	a.reconciliation = reconciliationViewState{}
+	a.reconciliation.reset()
 	a.switchView(ViewRegister)
 	if acct != nil {
 		a.statusbar.AddNotification(
@@ -578,19 +581,19 @@ func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 }
 
 // handleReconciliationKeys handles key presses in the reconciliation view.
-func (a *App) handleReconciliationKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleReconciliationKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	if a.reconciliation.data == nil {
 		switch {
 		case key.Matches(msg, a.keys.Escape):
-			return a, a.leaveUnloadedReconciliation()
+			return true, a.leaveUnloadedReconciliation()
 		case msg.String() == "r" && a.canRetryReconciliation():
 			o := a.reconciliation.opening
-			return a, a.openReconciliation(o.session, o.account)
+			return true, a.openReconciliation(o.session, o.account)
 		}
-		return a, nil
+		return false, nil
 	}
 	if a.reconciliation.table == nil {
-		return a, nil
+		return false, nil
 	}
 
 	switch {
@@ -610,29 +613,31 @@ func (a *App) handleReconciliationKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 		a.reconciliation.table.PageDown(tableHeight)
 	case msg.String() == "space":
 		// Toggle checkbox on selected transaction
-		return a.toggleReconciliationCheck()
+		return true, a.toggleReconciliationCheck()
 	case msg.String() == "a":
 		// Check all
-		return a.checkAllReconciliation()
+		return true, a.checkAllReconciliation()
 	case msg.String() == "u":
 		// Uncheck all
-		return a.uncheckAllReconciliation()
+		return true, a.uncheckAllReconciliation()
 	case key.Matches(msg, a.keys.Enter):
 		// Finish reconciliation
-		return a.finishReconciliation()
+		return true, a.finishReconciliation()
 	case key.Matches(msg, a.keys.Escape):
 		// Cancel reconciliation
-		return a.cancelReconciliation()
+		return true, a.cancelReconciliation()
+	default:
+		return false, nil
 	}
 
-	return a, nil
+	return true, nil
 }
 
 // toggleReconciliationCheck toggles the checked state of the selected transaction.
-func (a *App) toggleReconciliationCheck() (tea.Model, tea.Cmd) {
+func (a *App) toggleReconciliationCheck() tea.Cmd {
 	cursor := a.reconciliation.table.Cursor()
 	if cursor < 0 || cursor >= len(a.reconciliation.data.candidates) {
-		return a, nil
+		return nil
 	}
 
 	txn := a.reconciliation.data.candidates[cursor]
@@ -642,29 +647,29 @@ func (a *App) toggleReconciliationCheck() (tea.Model, tea.Cmd) {
 	}
 
 	a.updateReconciliationCheckboxes()
-	return a, a.recalculateClearedTotal()
+	return a.recalculateClearedTotal()
 }
 
 // checkAllReconciliation checks all candidate transactions.
-func (a *App) checkAllReconciliation() (tea.Model, tea.Cmd) {
+func (a *App) checkAllReconciliation() tea.Cmd {
 	for _, txn := range a.reconciliation.data.candidates {
 		a.reconciliation.data.checkedIDs[txn.ID] = true
 	}
 	a.updateReconciliationCheckboxes()
-	return a, a.recalculateClearedTotal()
+	return a.recalculateClearedTotal()
 }
 
 // uncheckAllReconciliation unchecks all candidate transactions.
-func (a *App) uncheckAllReconciliation() (tea.Model, tea.Cmd) {
+func (a *App) uncheckAllReconciliation() tea.Cmd {
 	a.reconciliation.data.checkedIDs = make(map[types.ID]bool)
 	a.updateReconciliationCheckboxes()
-	return a, a.recalculateClearedTotal()
+	return a.recalculateClearedTotal()
 }
 
 // finishReconciliation attempts to finish the reconciliation session.
-func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
+func (a *App) finishReconciliation() tea.Cmd {
 	if a.reconciliation.data == nil {
-		return a, nil
+		return nil
 	}
 
 	// Check difference first (before needing the service)
@@ -675,11 +680,11 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 			fmt.Sprintf("Cannot finish: difference is %s (must be %s)", diffStr, accountMoney(types.ZeroMoney, a.reconciliation.data.account)),
 			widget.NotificationAlert,
 		)
-		return a, nil
+		return nil
 	}
 
 	if a.services.Reconciliation == nil || a.undoManager == nil {
-		return a, nil
+		return nil
 	}
 
 	accountID := a.reconciliation.data.session.AccountID
@@ -688,7 +693,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		cmd := undo.NewFinishReconciliationCommand(svc.Reconciliation, accountID, txnIDs)
 		if err := undoManager.Execute(ctx, cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
@@ -698,16 +703,16 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 }
 
 // cancelReconciliation cancels the current reconciliation session.
-func (a *App) cancelReconciliation() (tea.Model, tea.Cmd) {
+func (a *App) cancelReconciliation() tea.Cmd {
 	if a.reconciliation.data == nil || a.services.Reconciliation == nil {
-		return a, nil
+		return nil
 	}
 
 	accountID := a.reconciliation.data.session.AccountID
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		err := svc.Reconciliation.CancelReconciliation(ctx, accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to cancel reconciliation: %w", err)}

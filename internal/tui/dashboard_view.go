@@ -36,6 +36,9 @@ type dashboardViewState struct {
 	loads loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *dashboardViewState) reset() { *s = dashboardViewState{} }
+
 // dashboardData holds the loaded data for the dashboard view.
 type dashboardData struct {
 	netWorth           *report.NetWorth
@@ -194,15 +197,15 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 // handleDashboardKeys handles key presses in the dashboard view. Left/Right
 // (h/l) collapse/expand the selected investment account's holdings on the
 // dashboard; every other key is delegated to the shared sidebar handler.
-func (a *App) handleDashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleDashboardKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	if a.sidebar.IsFocused() {
 		switch {
 		case key.Matches(msg, a.keys.Left):
 			a.setDashboardAccountExpanded(false)
-			return a, nil
+			return true, nil
 		case key.Matches(msg, a.keys.Right):
 			a.setDashboardAccountExpanded(true)
-			return a, nil
+			return true, nil
 		}
 	}
 	return a.handleSidebarKeys(msg)

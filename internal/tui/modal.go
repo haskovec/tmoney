@@ -108,7 +108,7 @@ type modalEntry struct {
 	onMouse func(*App, tea.MouseMsg) (tea.Model, tea.Cmd)
 
 	// close shuts the surface with no save. A file switch and a restore call
-	// it on every surface that has one, hidden or not (forgetFileContents):
+	// it on every surface that has one, hidden or not (resetForNewDatabase):
 	// each acts on the rows of the open file, and its IDs, its data and its
 	// Save belong to the rows that are gone. Nil means that the surface shows
 	// nothing of a file (help, about), and a switch or a restore leaves it
