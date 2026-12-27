@@ -154,6 +154,7 @@ func runTransactionEdit(ctx context.Context, opts *transactionEditOptions, w, er
 		txn.Status = newStatus
 	}
 
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	printTransactionSummary(ctx, w, svc, "Transaction updated successfully!", txn)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)

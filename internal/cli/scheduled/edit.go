@@ -144,6 +144,7 @@ func runScheduledEdit(ctx context.Context, opts *scheduledEditOptions, w, errW i
 		return err
 	}
 
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	printScheduledSummary(ctx, w, svc, "Scheduled transaction updated successfully!", st)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)

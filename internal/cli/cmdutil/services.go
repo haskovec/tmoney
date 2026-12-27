@@ -23,6 +23,10 @@ import (
 // writes calls OpenForDecision. There is no plain open, so a new command must
 // choose (TestGuard_CommandsOpenForWhatTheyDo checks the choice).
 //
+// A cancel of ctx (Ctrl-C) ends the open with the error of ctx, also when it
+// comes during the repairs or the auto-post. What the auto-post saved before
+// it stays, and gets its auto-backup (BackupAutoPosted).
+//
 // Each func here prints its notices and warnings on errW, the stderr of the
 // command (cobra's cmd.ErrOrStderr).
 
@@ -34,7 +38,7 @@ func OpenForRead(ctx context.Context, file string, errW io.Writer) (*db.DB, *app
 		return nil, nil, err
 	}
 	NoticeAutoPostDue(ctx, svc, errW)
-	return database, svc, nil
+	return unlessCancelled(ctx, database, svc)
 }
 
 // OpenForWrite opens the file for a command that writes data. It auto-posts
@@ -45,6 +49,16 @@ func OpenForWrite(ctx context.Context, file string, errW io.Writer) (*db.DB, *ap
 		return nil, nil, err
 	}
 	AutoPost(ctx, database, svc, errW)
+	return unlessCancelled(ctx, database, svc)
+}
+
+// unlessCancelled returns the open database and its services, or closes it and
+// returns the error of ctx when ctx is cancelled.
+func unlessCancelled(ctx context.Context, database *db.DB, svc *app.Services) (*db.DB, *app.Services, error) {
+	if err := ctx.Err(); err != nil {
+		_ = database.Close()
+		return nil, nil, err
+	}
 	return database, svc, nil
 }
 
@@ -66,8 +80,8 @@ func OpenForScheduleWrite(ctx context.Context, file string, id types.ID, errW io
 	if err != nil {
 		return nil, nil, err
 	}
-	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(ctx, id) }, errW)
-	return database, svc, nil
+	autoPost(ctx, database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(ctx, id) }, errW)
+	return unlessCancelled(ctx, database, svc)
 }
 
 // OpenForDecision opens the file for a command that must read it to know
@@ -89,7 +103,7 @@ func NoticeAutoPostDue(ctx context.Context, svc *app.Services, errW io.Writer) {
 	case count > 1:
 		fmt.Fprintf(errW, "%d schedules are due to auto-post\n", count)
 	}
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		fmt.Fprintf(errW, "warning: check for schedules due to auto-post failed: %v\n", err)
 	}
 }
@@ -99,14 +113,14 @@ func NoticeAutoPostDue(ctx context.Context, svc *app.Services, errW io.Writer) {
 // schedules fail prints both the summary of the others and a warning, and the
 // command still runs.
 func AutoPost(ctx context.Context, database *db.DB, svc *app.Services, errW io.Writer) {
-	autoPost(database, func() (*scheduled.AutoPostSummary, error) {
+	autoPost(ctx, database, func() (*scheduled.AutoPostSummary, error) {
 		return svc.Scheduled.AutoPost(ctx)
 	}, errW)
 }
 
 // autoPost runs post, shows its result, and records that the database needs an
-// auto-backup (autoPosted).
-func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error), errW io.Writer) {
+// auto-backup (autoPosted). A cancel of ctx is no warning: it ends the command.
+func autoPost(ctx context.Context, database *db.DB, post func() (*scheduled.AutoPostSummary, error), errW io.Writer) {
 	// A schedule that fails does not stop the others, so a failure can come
 	// with a summary of what did post: show both.
 	summary, err := post()
@@ -114,7 +128,7 @@ func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error), 
 		autoPosted.Store(database, database.Path())
 		fmt.Fprintf(errW, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
 	}
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		fmt.Fprintf(errW, "warning: auto-post of scheduled transactions failed: %v\n", err)
 	}
 }
@@ -146,11 +160,11 @@ func openPrepared(ctx context.Context, file string, errW io.Writer) (*db.DB, *ap
 	// would also lock the user out of the commands that fix it
 	// (`investment rebuild-positions`, backup, export), and writes do not
 	// depend on these repairs. Printing it means no command hides it.
-	if err := svc.Prepare(ctx); err != nil {
+	if err := svc.Prepare(ctx); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(errW, "warning: startup repair failed: %v\n", err)
 	}
 
-	return database, svc, nil
+	return unlessCancelled(ctx, database, svc)
 }
 
 // WaitNotice returns the waiting func of a CLI command's wait for the gate

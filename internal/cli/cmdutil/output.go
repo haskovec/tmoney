@@ -72,6 +72,9 @@ func MarkSaved(w io.Writer) {
 	}
 }
 
+// Saved reports whether the command saved a change (MarkSaved).
+func (o *Output) Saved() bool { return o.saved }
+
 // OutputError says that the output of a command is not complete.
 type OutputError struct {
 	Saved bool  // the command saved its change

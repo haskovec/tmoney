@@ -69,6 +69,7 @@ func runScheduledDelete(ctx context.Context, opts *scheduledDeleteOptions, w, er
 		return fmt.Errorf("failed to delete scheduled transaction: %w", err)
 	}
 
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	printScheduledSummary(ctx, w, svc, "Scheduled transaction deleted successfully!", st)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)

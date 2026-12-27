@@ -78,6 +78,7 @@ func runReconcileStart(ctx context.Context, opts *reconcileStartOptions, w, errW
 		return fmt.Errorf("failed to start reconciliation: %w", err)
 	}
 
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	candidates, err := svc.Reconciliation.GetCandidateTransactions(ctx, account.ID, stmtDate)
 	if err != nil {
 		return fmt.Errorf("failed to get candidate transactions: %w", err)

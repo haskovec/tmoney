@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -458,4 +459,24 @@ func contains(haystack, needle string) bool {
 		}
 	}
 	return false
+}
+
+// A cancel ends a request that the server does not answer.
+func TestYahooProvider_ACancelEndsTheRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	asked := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	go func() {
+		<-asked
+		cancel()
+	}()
+	p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
+	if _, err := p.FetchQuote(ctx, "ACME"); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want the cancel", err)
+	}
 }

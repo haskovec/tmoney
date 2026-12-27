@@ -188,6 +188,9 @@ func applyCleanup(ctx context.Context, w, errW io.Writer, database *db.DB, svc *
 		var replacements []*pricedom.Price
 		for _, c := range candidates {
 			r := refetchOne(ctx, provider, c)
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("refetch prices (nothing was changed): %w", err)
+			}
 			if r.replacement != nil {
 				replacements = append(replacements, r.replacement)
 			}

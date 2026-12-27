@@ -109,11 +109,15 @@ func runInvestmentDisableLots(ctx context.Context, opts *investmentDisableLotsOp
 			if opts.account != "" {
 				return err
 			}
+			if ctx.Err() != nil { // the accounts before this one are saved
+				failed = true
+				break
+			}
 			fmt.Fprintf(w, "%s: error: %v\n", acct.Name, err)
 			failed = true
 			continue
 		}
-		printDisableLotsResult(ctx, w, svc, res)
+		printDisableLotsResult(context.WithoutCancel(ctx), w, svc, res)
 		if res.Applied {
 			anyApplied = true
 		}

@@ -92,6 +92,9 @@ func runTransferLink(ctx context.Context, opts *transferLinkOptions, w, errW io.
 		for _, e := range errs {
 			fmt.Fprintf(w, "  - %s\n", e)
 		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("stopped after %d of %d pairs: %w", linked, len(result.Clean), err)
+		}
 		return fmt.Errorf("%d link errors", len(errs))
 	}
 

@@ -452,6 +452,71 @@ func TestService_RefreshPrices_DelaysBetweenFetches(t *testing.T) {
 	}
 }
 
+// cancelProvider cancels the refresh in its request number at, and waits in
+// that request until the cancel, as an HTTP request does. With at -1 it
+// cancels just after its first request.
+type cancelProvider struct {
+	*fakeProvider
+	cancel context.CancelFunc
+	at     int
+}
+
+func (p *cancelProvider) FetchQuote(ctx context.Context, ticker string) (*Quote, error) {
+	if len(p.calls)+1 == p.at {
+		p.cancel()
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if p.at == -1 {
+		time.AfterFunc(20*time.Millisecond, p.cancel)
+	}
+	return p.fakeProvider.FetchQuote(ctx, ticker)
+}
+
+// A cancelled refresh stops in a request, and also in the delay between two
+// requests. It keeps the prices that it stored, and gives their outcomes.
+func TestService_RefreshPrices_ACancelStopsItAndKeepsThePrices(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		at    int
+		sleep time.Duration
+	}{
+		{"in the second request", 2, 0},
+		{"in the delay", -1, time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, fp, secRepo := setupRefreshTest(t)
+			svc.SetRefreshSleep(tc.sleep)
+			for _, ticker := range []string{"AAA", "BBB", "CCC"} {
+				mustCreateSecurity(t, secRepo, ticker, "USD")
+				fp.quotes[ticker] = quoteUSD("2026-04-22", "12.50")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			svc.ProviderRegistry().Register(&cancelProvider{fakeProvider: fp, cancel: cancel, at: tc.at})
+
+			start := time.Now()
+			result, err := svc.RefreshPrices(ctx, "fake", nil)
+			if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "are kept") {
+				t.Errorf("error = %v, want a cancel that says that the prices are kept", err)
+			}
+			if took := time.Since(start); took > tc.sleep/2 && tc.sleep > 0 {
+				t.Errorf("the refresh ended after %v", took)
+			}
+			if result == nil || len(result.Entries) != 1 || result.Entries[0].Outcome != OutcomeUpdated {
+				t.Fatalf("result = %+v, want the one price that was stored", result)
+			}
+			if len(fp.calls) != 1 {
+				t.Errorf("requests that ended: %v, want one", fp.calls)
+			}
+			prices, err := svc.repo.GetLatestPrices(t.Context())
+			if err != nil || len(prices) != 1 {
+				t.Errorf("%d prices on file (%v), want 1", len(prices), err)
+			}
+		})
+	}
+}
+
 func TestRefreshResult_Helpers(t *testing.T) {
 	r := &RefreshResult{Entries: []RefreshEntry{
 		{Outcome: OutcomeUpdated},

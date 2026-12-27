@@ -108,6 +108,7 @@ func runAccountClose(ctx context.Context, opts *accountCloseOptions, w, errW io.
 
 	// Soft warning (print and proceed): schedules still pointed at this account
 	// will be skipped on auto-post and refused on manual post.
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	if refs, rerr := svc.Scheduled.ListReferencing(ctx, acct.ID); rerr == nil && len(refs) > 0 {
 		fmt.Fprintf(w, "\nWarning: %d scheduled transaction(s) reference this account; "+
 			"they will be skipped on auto-post and refused on manual post until "+

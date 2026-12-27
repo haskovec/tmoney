@@ -157,6 +157,7 @@ func runInvestmentEdit(ctx context.Context, opts *investmentEditOptions, w, errW
 		if err != nil {
 			return fmt.Errorf("failed to update %s transaction: %w", old.Type.DisplayName(), err)
 		}
+		ctx = context.WithoutCancel(ctx) // the edit is saved: the status change must follow it
 	}
 
 	finalStatus := newTxn.Status

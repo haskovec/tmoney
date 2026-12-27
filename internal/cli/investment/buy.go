@@ -155,6 +155,7 @@ func runInvestmentBuy(ctx context.Context, opts *investmentBuyOptions, w, errW i
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(txn.TotalAmount.Neg(), acct.Currency))
 
 	if opts.catchUpSplits {
+		ctx := context.WithoutCancel(ctx) // the buy is saved: a cancel must not leave it without its splits
 		applied, err := svc.CorporateAction.CatchUpSplitsForTransaction(ctx, txn.ID)
 		if err != nil {
 			return fmt.Errorf("buy saved, but catching up splits failed: %w", err)

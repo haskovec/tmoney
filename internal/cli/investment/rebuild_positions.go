@@ -87,6 +87,9 @@ func runInvestmentRebuildPositions(ctx context.Context, opts *investmentRebuildP
 		}
 		res, err := svc.Investment.RebuildPositions(ctx, acct.ID)
 		if err != nil {
+			if processed > 0 { // the accounts before this one are saved
+				cmdutil.AutoBackupAfterModification(database, w, errW)
+			}
 			return fmt.Errorf("rebuild for %q failed: %w", acct.Name, err)
 		}
 		printRebuildResult(w, res)

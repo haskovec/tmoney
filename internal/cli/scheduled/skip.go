@@ -83,6 +83,7 @@ func runScheduledSkip(ctx context.Context, opts *scheduledSkipOptions, w, errW i
 
 	// Read back the schedule for its next date. The skip is already saved, so
 	// a failed read is shown in the summary and does not fail the command.
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	stUpdated, readErr := svc.Scheduled.GetByID(ctx, stID)
 
 	fmt.Fprintln(w, "Scheduled transaction skipped!")

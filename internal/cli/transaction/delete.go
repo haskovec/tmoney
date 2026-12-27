@@ -73,6 +73,7 @@ func runTransactionDelete(ctx context.Context, opts *transactionDeleteOptions, w
 		return fmt.Errorf("failed to delete transaction: %w", err)
 	}
 
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
 	printTransactionSummary(ctx, w, svc, "Transaction deleted successfully!", txn)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)

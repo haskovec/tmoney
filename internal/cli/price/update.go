@@ -80,15 +80,19 @@ func runPriceUpdate(ctx context.Context, opts *priceUpdateOptions, w, errW io.Wr
 	registerPriceProviders(svc)
 
 	result, err := svc.Price.RefreshPrices(ctx, providerName, opts.tickers)
-	if err != nil {
+	if result == nil {
 		return err
 	}
 
+	// A refresh that was cancelled gives the outcomes up to the cancel.
 	printRefreshResult(w, result)
 	if result.CountByOutcome()[pricedom.OutcomeUpdated] > 0 {
 		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 
+	if err != nil {
+		return err
+	}
 	if result.HasFailures() {
 		return errors.New("one or more tickers failed to update")
 	}

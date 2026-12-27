@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"syscall"
 
 	"github.com/haskovec/tmoney/internal/cli/account"
@@ -66,8 +67,23 @@ func SwapTUILauncher(fn func(string) error) (restore func()) {
 
 // Execute is the entry point used by main.go. It dispatches to the
 // Cobra root command for all invocations.
+//
+// Ctrl-C cancels the context of a command. The TUI has its own signals.
 func Execute() error {
-	return ExecuteWith(os.Args[1:], os.Stdout, os.Stderr)
+	return execute(context.Background(), os.Args[1:], os.Stdout, os.Stderr, cancelOnInterrupt)
+}
+
+// cancelOnInterrupt returns a context that the first Ctrl-C cancels. The
+// second Ctrl-C ends the process, for a command that does not stop. A process
+// that ignores Ctrl-C (a job that a script starts in the background) still
+// ignores it.
+func cancelOnInterrupt(ctx context.Context) (context.Context, context.CancelFunc) {
+	if signal.Ignored(os.Interrupt) {
+		return context.WithCancel(ctx)
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
 }
 
 // ExecuteWith builds the root command, runs it with args, and writes
@@ -81,21 +97,62 @@ func Execute() error {
 //
 // A command whose output failed (a full disk) fails too, also when it saved
 // its change: the error then says so (cmdutil.OutputError).
+//
+// A command whose context is cancelled (Ctrl-C) always fails, with an
+// *InterruptedError, also when its work was done before the cancel.
 func ExecuteWith(args []string, stdout, stderr io.Writer) error {
+	return execute(context.Background(), args, stdout, stderr, context.WithCancel)
+}
+
+// execute is ExecuteWith in the context that cancelable makes for a command.
+// The TUI runs in ctx.
+func execute(ctx context.Context, args []string, stdout, stderr io.Writer, cancelable func(context.Context) (context.Context, context.CancelFunc)) error {
 	cmd := newRootCmd()
 	cmd.SetArgs(args)
+	if target, _, err := cmd.Find(args); err == nil && target != cmd {
+		var stop context.CancelFunc
+		ctx, stop = cancelable(ctx)
+		defer stop()
+	}
 	out := cmdutil.NewOutput(stdout)
 	cmd.SetOut(out)
 	cmd.SetErr(stderr)
-	err := cmd.Execute()
+	err := cmd.ExecuteContext(ctx)
 	file, _ := cmd.PersistentFlags().GetString("file") // expanded by expandFileFlag
 	cmdutil.BackupAutoPosted(file, stderr)
-	return out.Finish(err)
+	err = out.Finish(err)
+	if ctx.Err() != nil {
+		return &InterruptedError{Saved: out.Saved(), Err: err}
+	}
+	return err
 }
+
+// InterruptedError says that the user stopped a command with Ctrl-C.
+type InterruptedError struct {
+	Saved bool  // the command saved a change
+	Err   error // the error of the command, or nil when it finished its work
+}
+
+func (e *InterruptedError) Error() string {
+	switch {
+	case e.Err != nil && e.Err.Error() != context.Canceled.Error():
+		return fmt.Sprintf("interrupted: %v", e.Err)
+	case e.Saved:
+		return "interrupted, but the change is saved. Do not run the command again"
+	default:
+		return "interrupted"
+	}
+}
+
+func (e *InterruptedError) Unwrap() error { return e.Err }
 
 // exitBrokenPipe is the exit code of a process that SIGPIPE ended, as a shell
 // reports it.
 const exitBrokenPipe = 128 + int(syscall.SIGPIPE)
+
+// exitInterrupted is the exit code of a command that Ctrl-C stopped, as a
+// shell reports it.
+const exitInterrupted = 128 + int(syscall.SIGINT)
 
 // Exit prints the error of Execute on stderr and returns the exit code of the
 // process. A command that only read and whose reader went away
@@ -104,6 +161,10 @@ const exitBrokenPipe = 128 + int(syscall.SIGPIPE)
 func Exit(err error, stderr io.Writer) int {
 	if err == nil {
 		return 0
+	}
+	if _, ok := errors.AsType[*InterruptedError](err); ok {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return exitInterrupted
 	}
 	if outErr, ok := errors.AsType[*cmdutil.OutputError](err); ok && !outErr.Saved && errors.Is(err, syscall.EPIPE) {
 		return exitBrokenPipe
