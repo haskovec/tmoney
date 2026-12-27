@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -80,12 +81,12 @@ func runInvestmentDividend(opts *investmentDividendOptions, w, errW io.Writer) e
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func runInvestmentDividend(opts *investmentDividendOptions, w, errW io.Writer) e
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	if _, err := svc.Investment.Dividend(acct.ID, sec.ID, date, amount, opts.memo); err != nil {
+	if _, err := svc.Investment.Dividend(context.TODO(), acct.ID, sec.ID, date, amount, opts.memo); err != nil {
 		return fmt.Errorf("failed to create dividend transaction: %w", err)
 	}
 

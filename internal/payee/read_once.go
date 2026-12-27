@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -29,11 +30,11 @@ func (r *Repository) ReadOnce() *Repository {
 }
 
 // loadPayees reads the payees into the lists, if they are not there.
-func (r *Repository) loadPayees() error {
+func (r *Repository) loadPayees(ctx context.Context) error {
 	if r.once.byID != nil {
 		return nil
 	}
-	all, err := r.List()
+	all, err := r.List(ctx)
 	if err != nil {
 		return err
 	}
@@ -48,8 +49,8 @@ func (r *Repository) loadPayees() error {
 }
 
 // findByID is GetByID from the lists.
-func (r *Repository) findByID(id types.ID) (*Payee, error) {
-	if err := r.loadPayees(); err != nil {
+func (r *Repository) findByID(ctx context.Context, id types.ID) (*Payee, error) {
+	if err := r.loadPayees(ctx); err != nil {
 		return nil, err
 	}
 	found, ok := r.once.byID[id]
@@ -62,8 +63,8 @@ func (r *Repository) findByID(id types.ID) (*Payee, error) {
 
 // findByName is GetByName from the lists, for a name that is not blank. It
 // picks from two or more payees as the ORDER BY of GetByName does.
-func (r *Repository) findByName(name, trimmed string) (*Payee, error) {
-	if err := r.loadPayees(); err != nil {
+func (r *Repository) findByName(ctx context.Context, name, trimmed string) (*Payee, error) {
+	if err := r.loadPayees(ctx); err != nil {
 		return nil, err
 	}
 	same := r.once.byName[trimmed]

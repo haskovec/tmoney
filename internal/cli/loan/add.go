@@ -1,6 +1,7 @@
 package loan
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -240,7 +241,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 	defer database.Close()
 
 	// Funding account must be an active, non-investment account.
-	fundingAcct, err := svc.Account.GetByName(opts.fromAccount)
+	fundingAcct, err := svc.Account.GetByName(cmd.Context(), opts.fromAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "funding account %q", opts.fromAccount)
 	}
@@ -256,7 +257,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 		return fmt.Errorf("--next-payment-date %s is before funding account %q's opening date %s, so that payment could never post",
 			nextDate, fundingAcct.Name, fundingAcct.OpeningDate)
 	}
-	if _, err := svc.Account.GetByName(opts.name); err == nil {
+	if _, err := svc.Account.GetByName(cmd.Context(), opts.name); err == nil {
 		return fmt.Errorf("account %q already exists", opts.name)
 	}
 	currency := fundingAcct.Currency
@@ -298,7 +299,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 				}
 				interestCatID = id
 			} else {
-				cat, err := cats.GetOrCreateLoanInterestCategory()
+				cat, err := cats.GetOrCreateLoanInterestCategory(cmd.Context())
 				if err != nil {
 					return nil, fmt.Errorf("failed to resolve default interest category: %w", err)
 				}
@@ -319,7 +320,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 				principalCatID = id
 			}
 		} else {
-			cat, err := cats.GetOrCreateLoanPrincipalCategory()
+			cat, err := cats.GetOrCreateLoanPrincipalCategory(cmd.Context())
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve default principal category: %w", err)
 			}
@@ -333,7 +334,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 
 		payeeID := types.NilID
 		if opts.payee != "" {
-			py, _, err := svc.Payee.InTx(tx).GetOrCreate(opts.payee)
+			py, _, err := svc.Payee.InTx(tx).GetOrCreate(cmd.Context(), opts.payee)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve payee: %w", err)
 			}
@@ -364,7 +365,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 		steps = append(steps, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, schedule))
 		return undo.NewCompoundCommand(database, "Create loan", steps...), nil
 	})
-	if err := create.Execute(); err != nil {
+	if err := create.Execute(cmd.Context()); err != nil {
 		return fmt.Errorf("failed to create loan: %w", err)
 	}
 
@@ -416,7 +417,7 @@ func getOrCreateCategoryPath(cats *categorydom.Service, path string) (types.ID, 
 // (nil for a top-level category), creating it (expense-classified) if no such
 // category exists. A lookup failure other than not-found is surfaced.
 func getOrCreateCategory(cats *categorydom.Service, name string, parentID *types.ID) (types.ID, error) {
-	cat, err := cats.GetByName(name, parentID)
+	cat, err := cats.GetByName(context.TODO(), name, parentID)
 	if err == nil {
 		return cat.ID, nil
 	}
@@ -430,7 +431,7 @@ func getOrCreateCategory(cats *categorydom.Service, name string, parentID *types
 	} else {
 		newCat = categorydom.NewSubcategory(name, *parentID, categorydom.TypeExpense)
 	}
-	if cErr := cats.Create(newCat); cErr != nil {
+	if cErr := cats.Create(context.TODO(), newCat); cErr != nil {
 		return types.NilID, fmt.Errorf("failed to create category %q: %w", name, cErr)
 	}
 	return newCat.ID, nil

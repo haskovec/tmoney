@@ -17,15 +17,15 @@ func TestService_StartReconciliation_RefusesInvestmentAccounts(t *testing.T) {
 		t.Run(string(typ), func(t *testing.T) {
 			svc, _, accountRepo := createTestReconciliationService(t)
 			acct := account.NewAccount("Northwind Brokerage", typ, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-			if err := accountRepo.Create(acct); err != nil {
+			if err := accountRepo.Create(t.Context(), acct); err != nil {
 				t.Fatal(err)
 			}
 
-			_, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 1), types.MustNewMoney("100.00"))
+			_, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 2, 1), types.MustNewMoney("100.00"))
 			if _, ok := errors.AsType[*InvestmentAccountError](err); !ok {
 				t.Fatalf("StartReconciliation() error = %v, want InvestmentAccountError", err)
 			}
-			if s, err := svc.GetActiveSession(acct.ID); err != nil || s != nil {
+			if s, err := svc.GetActiveSession(t.Context(), acct.ID); err != nil || s != nil {
 				t.Errorf("a session was created: %v, %v", s, err)
 			}
 		})
@@ -36,10 +36,10 @@ func TestService_StartReconciliation_RefusesInvestmentAccounts(t *testing.T) {
 		t.Run(string(typ)+" still starts", func(t *testing.T) {
 			svc, _, accountRepo := createTestReconciliationService(t)
 			acct := account.NewAccount("Contoso Checking", typ, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-			if err := accountRepo.Create(acct); err != nil {
+			if err := accountRepo.Create(t.Context(), acct); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 1), types.ZeroMoney); err != nil {
+			if _, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 2, 1), types.ZeroMoney); err != nil {
 				t.Fatalf("StartReconciliation() error = %v", err)
 			}
 		})

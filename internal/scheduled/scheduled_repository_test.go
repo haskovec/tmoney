@@ -33,19 +33,19 @@ func TestRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		startDate := types.Today()
 		st := NewTransaction(acct.ID, FrequencyMonthly, startDate)
-		err := repo.Create(st)
+		err := repo.Create(t.Context(), st)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify it was created
-		retrieved, err := repo.GetByID(st.ID)
+		retrieved, err := repo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -68,17 +68,17 @@ func TestRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		py := payee.NewPayee("Electric Company")
-		if err := payeeRepo.Create(py); err != nil {
+		if err := payeeRepo.Create(t.Context(), py); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
 		cat := category.NewCategory("Utilities", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
@@ -87,12 +87,12 @@ func TestRepository_Create(t *testing.T) {
 		amount := types.MustNewMoney("-125.50")
 		st := NewTransactionFull(acct.ID, FrequencyMonthly, startDate, amount, py.ID, cat.ID, "Monthly electric bill")
 
-		err := repo.Create(st)
+		err := repo.Create(t.Context(), st)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(st.ID)
+		retrieved, err := repo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -119,7 +119,7 @@ func TestRepository_Create(t *testing.T) {
 		startDate := types.Today()
 		st := NewTransaction(fakeAccountID, FrequencyMonthly, startDate)
 
-		err := repo.Create(st)
+		err := repo.Create(t.Context(), st)
 		if err == nil {
 			t.Error("Create() expected error for non-existent account")
 		}
@@ -136,7 +136,7 @@ func TestRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
@@ -144,7 +144,7 @@ func TestRepository_Create(t *testing.T) {
 		st := NewTransaction(acct.ID, FrequencyMonthly, startDate)
 		st.PayeeID = types.NullableID{ID: types.NewID(), Valid: true} // Non-existent payee
 
-		err := repo.Create(st)
+		err := repo.Create(t.Context(), st)
 		if err == nil {
 			t.Error("Create() expected error for non-existent payee")
 		}
@@ -161,7 +161,7 @@ func TestRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
@@ -169,7 +169,7 @@ func TestRepository_Create(t *testing.T) {
 		st := NewTransaction(acct.ID, FrequencyMonthly, startDate)
 		st.CategoryID = types.NullableID{ID: types.NewID(), Valid: true} // Non-existent category
 
-		err := repo.Create(st)
+		err := repo.Create(t.Context(), st)
 		if err == nil {
 			t.Error("Create() expected error for non-existent category")
 		}
@@ -188,17 +188,17 @@ func TestRepository_GetByID(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		startDate := types.Today()
 		st := NewTransaction(acct.ID, FrequencyWeekly, startDate)
-		if err := repo.Create(st); err != nil {
+		if err := repo.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(st.ID)
+		retrieved, err := repo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -215,7 +215,7 @@ func TestRepository_GetByID(t *testing.T) {
 		repo := NewRepository(database)
 
 		fakeID := types.NewID()
-		_, err := repo.GetByID(fakeID)
+		_, err := repo.GetByID(t.Context(), fakeID)
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent scheduled transaction")
 		}
@@ -230,7 +230,7 @@ func TestRepository_List(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		schedules, err := repo.List()
+		schedules, err := repo.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -247,7 +247,7 @@ func TestRepository_List(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
@@ -261,12 +261,12 @@ func TestRepository_List(t *testing.T) {
 		st3 := NewTransaction(acct.ID, FrequencyDaily, date3)
 
 		for _, s := range []*Transaction{st1, st2, st3} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
-		schedules, err := repo.List()
+		schedules, err := repo.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -298,10 +298,10 @@ func TestRepository_ListByAccount(t *testing.T) {
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
 		acct2 := account.NewAccount("Savings", account.TypeSavings, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct1); err != nil {
+		if err := accountRepo.Create(t.Context(), acct1); err != nil {
 			t.Fatalf("Create account1 error = %v", err)
 		}
-		if err := accountRepo.Create(acct2); err != nil {
+		if err := accountRepo.Create(t.Context(), acct2); err != nil {
 			t.Fatalf("Create account2 error = %v", err)
 		}
 
@@ -311,12 +311,12 @@ func TestRepository_ListByAccount(t *testing.T) {
 		st3 := NewTransaction(acct2.ID, FrequencyDaily, startDate)
 
 		for _, s := range []*Transaction{st1, st2, st3} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
-		schedules, err := repo.ListByAccount(acct1.ID)
+		schedules, err := repo.ListByAccount(t.Context(), acct1.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -341,13 +341,13 @@ func TestRepository_Update(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		startDate := types.Today()
 		st := NewTransaction(acct.ID, FrequencyMonthly, startDate)
-		if err := repo.Create(st); err != nil {
+		if err := repo.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
@@ -357,11 +357,11 @@ func TestRepository_Update(t *testing.T) {
 		amount := types.MustNewMoney("-100.00")
 		st.SetAmount(amount)
 
-		if err := repo.Update(st); err != nil {
+		if err := repo.Update(t.Context(), st); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(st.ID)
+		retrieved, err := repo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -384,7 +384,7 @@ func TestRepository_Update(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
@@ -392,7 +392,7 @@ func TestRepository_Update(t *testing.T) {
 		st := NewTransaction(acct.ID, FrequencyMonthly, startDate)
 		// Don't create it, just try to update
 
-		err := repo.Update(st)
+		err := repo.Update(t.Context(), st)
 		if err == nil {
 			t.Error("Update() expected error for non-existent scheduled transaction")
 		}
@@ -411,21 +411,21 @@ func TestRepository_Delete(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		startDate := types.Today()
 		st := NewTransaction(acct.ID, FrequencyMonthly, startDate)
-		if err := repo.Create(st); err != nil {
+		if err := repo.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := repo.Delete(st.ID); err != nil {
+		if err := repo.Delete(t.Context(), st.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := repo.GetByID(st.ID)
+		_, err := repo.GetByID(t.Context(), st.ID)
 		if err == nil {
 			t.Error("GetByID() expected error after delete")
 		}
@@ -436,7 +436,7 @@ func TestRepository_Delete(t *testing.T) {
 		repo := NewRepository(database)
 
 		fakeID := types.NewID()
-		err := repo.Delete(fakeID)
+		err := repo.Delete(t.Context(), fakeID)
 		if err == nil {
 			t.Error("Delete() expected error for non-existent scheduled transaction")
 		}
@@ -455,7 +455,7 @@ func TestRepository_AllFrequencies(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
@@ -465,11 +465,11 @@ func TestRepository_AllFrequencies(t *testing.T) {
 		for _, freq := range frequencies {
 			t.Run(string(freq), func(t *testing.T) {
 				st := NewTransaction(acct.ID, freq, startDate)
-				if err := repo.Create(st); err != nil {
+				if err := repo.Create(t.Context(), st); err != nil {
 					t.Fatalf("Create() error = %v", err)
 				}
 
-				retrieved, err := repo.GetByID(st.ID)
+				retrieved, err := repo.GetByID(t.Context(), st.ID)
 				if err != nil {
 					t.Fatalf("GetByID() error = %v", err)
 				}

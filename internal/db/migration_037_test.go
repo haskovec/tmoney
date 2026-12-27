@@ -33,7 +33,7 @@ func TestMigration037(t *testing.T) {
 		        ('` + acct + `', '` + umbr + `', 410, 76.10)`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -107,12 +107,12 @@ func TestMigration037(t *testing.T) {
 	})
 
 	t.Run("asset_class updates on a held, priced security", func(t *testing.T) {
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`UPDATE securities SET asset_class = 'mid_cap_stock', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, acme); err != nil {
 			t.Fatalf("update asset_class: %v", err)
 		}
 		var class string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT asset_class FROM securities WHERE id = ?`, acme).Scan(&class); err != nil {
 			t.Fatal(err)
 		}
@@ -122,11 +122,11 @@ func TestMigration037(t *testing.T) {
 	})
 
 	t.Run("the CHECK takes mid_cap_stock and rejects index", func(t *testing.T) {
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO securities (ticker, name, security_type, asset_class) VALUES ('MIDX', 'Maple Mid Cap Index', 'etf', 'mid_cap_stock')`); err != nil {
 			t.Errorf("insert mid_cap_stock: %v", err)
 		}
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO securities (ticker, name, security_type, asset_class) VALUES ('GLBX', 'Globex Index', 'etf', 'index')`); err == nil {
 			t.Error("insert index: want a CHECK error, got none")
 		}
@@ -134,7 +134,7 @@ func TestMigration037(t *testing.T) {
 
 	t.Run("a new row gets a uuidv7 id", func(t *testing.T) {
 		var id string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT CAST(id AS VARCHAR) FROM securities WHERE ticker = 'MIDX'`).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +148,7 @@ func TestMigration037(t *testing.T) {
 // securityRows returns every securities row as one string, keyed by id.
 func securityRows(t *testing.T, database *DB) map[string]string {
 	t.Helper()
-	rows, err := database.Conn().Query(`
+	rows, err := database.Conn().QueryContext(t.Context(), `
 		SELECT CAST(id AS VARCHAR),
 		       concat_ws('|', ticker, name, security_type, asset_class, currency,
 		                 coalesce(exchange, '<null>'), CAST(hidden AS VARCHAR),
@@ -176,7 +176,7 @@ func securityRows(t *testing.T, database *DB) map[string]string {
 // portfolioHoldingRows returns the portfolio_holdings view as sorted text.
 func portfolioHoldingRows(t *testing.T, database *DB) []string {
 	t.Helper()
-	rows, err := database.Conn().Query(`
+	rows, err := database.Conn().QueryContext(t.Context(), `
 		SELECT concat_ws('|', account_name, ticker, security_name,
 		                 CAST(total_shares AS VARCHAR), CAST(total_cost_basis AS VARCHAR))
 		FROM portfolio_holdings ORDER BY ALL`)

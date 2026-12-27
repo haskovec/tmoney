@@ -42,11 +42,11 @@ func TestCreateAccountCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewCreateAccountCommand(env.accountSvc, acct)
 
 		// Execute: account should exist
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		retrieved, err := env.accountSvc.GetByID(acct.ID)
+		retrieved, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -55,11 +55,11 @@ func TestCreateAccountCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: account should be gone
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		_, err = env.accountSvc.GetByID(acct.ID)
+		_, err = env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err == nil {
 			t.Error("expected error after Undo (account should be deleted)")
 		}
@@ -84,7 +84,7 @@ func TestCreateAccountCommand_WithManager(t *testing.T) {
 		mgr := undo.NewManager()
 		cmd := undo.NewCreateAccountCommand(env.accountSvc, acct)
 
-		if err := mgr.Execute(cmd); err != nil {
+		if err := mgr.Execute(t.Context(), cmd); err != nil {
 			t.Fatalf("Manager.Execute() error = %v", err)
 		}
 
@@ -92,7 +92,7 @@ func TestCreateAccountCommand_WithManager(t *testing.T) {
 			t.Error("should be able to undo after execute")
 		}
 
-		desc, err := mgr.Undo()
+		desc, err := mgr.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Undo() error = %v", err)
 		}
@@ -100,13 +100,13 @@ func TestCreateAccountCommand_WithManager(t *testing.T) {
 			t.Errorf("undo desc = %q, want %q", desc, "Create account")
 		}
 
-		_, err = env.accountSvc.GetByID(acct.ID)
+		_, err = env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err == nil {
 			t.Error("account should not exist after undo")
 		}
 
 		// Redo should recreate
-		desc, err = mgr.Redo()
+		desc, err = mgr.Redo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Redo() error = %v", err)
 		}
@@ -114,7 +114,7 @@ func TestCreateAccountCommand_WithManager(t *testing.T) {
 			t.Errorf("redo desc = %q, want %q", desc, "Create account")
 		}
 
-		retrieved, err := env.accountSvc.GetByID(acct.ID)
+		retrieved, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after redo error = %v", err)
 		}
@@ -135,12 +135,12 @@ func TestEditAccountCommand_ExecuteAndUndo(t *testing.T) {
 
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
 		acct.SetNotes("Original notes")
-		if err := env.accountSvc.Create(acct); err != nil {
+		if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Build the edited version
-		edited, err := env.accountSvc.GetByID(acct.ID)
+		edited, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -150,11 +150,11 @@ func TestEditAccountCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewEditAccountCommand(env.accountSvc, edited)
 
 		// Execute: should be edited
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		retrieved, err := env.accountSvc.GetByID(acct.ID)
+		retrieved, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -166,11 +166,11 @@ func TestEditAccountCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: should restore original
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.accountSvc.GetByID(acct.ID)
+		restored, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -192,23 +192,23 @@ func TestEditAccountCommand_UndoTypeChangeAfterClose(t *testing.T) {
 	t.Parallel()
 	env := createAccountTestEnv(t)
 	acct := account.NewAccount("Maple Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2024-01-10"))
-	if err := env.accountSvc.Create(acct); err != nil {
+	if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	edited := *acct
 	edited.Type = account.TypeSavings
 
 	mgr := undo.NewManager()
-	if err := mgr.Execute(undo.NewEditAccountCommand(env.accountSvc, &edited)); err != nil {
+	if err := mgr.Execute(t.Context(), undo.NewEditAccountCommand(env.accountSvc, &edited)); err != nil {
 		t.Fatalf("edit: %v", err)
 	}
-	if err := mgr.Execute(undo.NewCloseAccountCommand(env.accountSvc, acct.ID, types.Today())); err != nil {
+	if err := mgr.Execute(t.Context(), undo.NewCloseAccountCommand(env.accountSvc, acct.ID, types.Today())); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
 	state := func() (account.Type, bool) {
 		t.Helper()
-		got, err := env.accountSvc.GetByID(acct.ID)
+		got, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -218,7 +218,7 @@ func TestEditAccountCommand_UndoTypeChangeAfterClose(t *testing.T) {
 		typ    account.Type
 		active bool
 	}{{account.TypeSavings, true}, {account.TypeChecking, true}} {
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("undo %d: %v", i+1, err)
 		}
 		if typ, active := state(); typ != want.typ || active != want.active {
@@ -226,7 +226,7 @@ func TestEditAccountCommand_UndoTypeChangeAfterClose(t *testing.T) {
 		}
 	}
 	for i := range 2 {
-		if _, err := mgr.Redo(); err != nil {
+		if _, err := mgr.Redo(t.Context()); err != nil {
 			t.Fatalf("redo %d: %v", i+1, err)
 		}
 	}
@@ -254,28 +254,28 @@ func TestDeleteAccountCommand_ExecuteAndUndo(t *testing.T) {
 
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
 		acct.SetNotes("Test notes")
-		if err := env.accountSvc.Create(acct); err != nil {
+		if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		cmd := undo.NewDeleteAccountCommand(env.accountSvc, acct.ID)
 
 		// Execute: account should be gone
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		_, err := env.accountSvc.GetByID(acct.ID)
+		_, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err == nil {
 			t.Error("expected error after Execute (account should be deleted)")
 		}
 
 		// Undo: account should be back
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.accountSvc.GetByID(acct.ID)
+		restored, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -306,7 +306,7 @@ func TestCloseAccountCommand_ExecuteAndUndo(t *testing.T) {
 		env := createAccountTestEnv(t)
 
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := env.accountSvc.Create(acct); err != nil {
+		if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
@@ -314,11 +314,11 @@ func TestCloseAccountCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewCloseAccountCommand(env.accountSvc, acct.ID, closeDate)
 
 		// Execute: account should be closed with the date recorded
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		closed, err := env.accountSvc.GetByID(acct.ID)
+		closed, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after close error = %v", err)
 		}
@@ -331,11 +331,11 @@ func TestCloseAccountCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: account should be reopened and the close date cleared
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		reopened, err := env.accountSvc.GetByID(acct.ID)
+		reopened, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -367,23 +367,23 @@ func TestReopenAccountCommand_ExecuteAndUndo(t *testing.T) {
 
 		// Account opened in the past so a back-dated close is a valid date.
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2024-01-01"))
-		if err := env.accountSvc.Create(acct); err != nil {
+		if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		// Close the account on a specific back-dated date.
 		closeDate := types.MustParseDate("2024-06-15")
-		if err := env.accountSvc.Close(acct.ID, closeDate); err != nil {
+		if err := env.accountSvc.Close(t.Context(), acct.ID, closeDate); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
 
 		cmd := undo.NewReopenAccountCommand(env.accountSvc, acct.ID)
 
 		// Execute: account should be reopened and the close date cleared
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		reopened, err := env.accountSvc.GetByID(acct.ID)
+		reopened, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after reopen error = %v", err)
 		}
@@ -395,11 +395,11 @@ func TestReopenAccountCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: account should be closed again, restoring the ORIGINAL date.
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		closed, err := env.accountSvc.GetByID(acct.ID)
+		closed, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -416,23 +416,23 @@ func TestReopenAccountCommand_ExecuteAndUndo(t *testing.T) {
 		env := createAccountTestEnv(t)
 
 		acct := account.NewAccount("Legacy", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := env.accountSvc.Create(acct); err != nil {
+		if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		// Simulate a pre-existing closed account with an unknown (NULL) close date.
-		if err := env.accountSvc.RestoreClosed(acct.ID, types.NullableDate{Valid: false}); err != nil {
+		if err := env.accountSvc.RestoreClosed(t.Context(), acct.ID, types.NullableDate{Valid: false}); err != nil {
 			t.Fatalf("RestoreClosed() error = %v", err)
 		}
 
 		cmd := undo.NewReopenAccountCommand(env.accountSvc, acct.ID)
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		closed, err := env.accountSvc.GetByID(acct.ID)
+		closed, err := env.accountSvc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}

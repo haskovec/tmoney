@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -50,7 +51,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 		// offers only the active ones as transfer targets.
 		var accounts []*account.Account
 		if svc.Account != nil {
-			acs, err := svc.Account.List(false)
+			acs, err := svc.Account.List(context.TODO(), false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -59,7 +60,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 		var payees []*payee.Payee
 		if svc.Payee != nil {
-			ps, err := svc.Payee.List()
+			ps, err := svc.Payee.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -68,7 +69,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 		var categories []*category.Category
 		if svc.Category != nil {
-			cs, err := svc.Category.List()
+			cs, err := svc.Category.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -90,8 +91,8 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 		// cannot be previewed with correct numbers, so the loader blocks the
 		// open with a reason rather than seeding stale template values.
 		var loanSplits *scheduled.LoanSplits
-		if svc.Scheduled != nil && svc.Scheduled.IsLoanShaped(template) {
-			ls, err := svc.Scheduled.ComputeLoanSplits(template, template.NextDate)
+		if svc.Scheduled != nil && svc.Scheduled.IsLoanShaped(context.TODO(), template) {
+			ls, err := svc.Scheduled.ComputeLoanSplits(context.TODO(), template, template.NextDate)
 			switch {
 			case err == nil:
 				loanSplits = ls
@@ -105,7 +106,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 				// a closed funding account tripping the pre-check) means the
 				// schedule was NOT completed, so surface that instead of a
 				// misleading "paid off" toast.
-				if _, perr := svc.Scheduled.Post(template.ID, nil); perr != nil &&
+				if _, perr := svc.Scheduled.Post(context.TODO(), template.ID, nil); perr != nil &&
 					!errors.Is(perr, scheduled.ErrLoanPaidOff) {
 					// The post failed: show it also after a switch, as
 					// the failure of a write (see asWrite).
@@ -474,7 +475,7 @@ func (a *App) maybeReseedLoanPreview() {
 	if err != nil || newDate.Equal(p.loanSeedDate) {
 		return
 	}
-	ls, err := a.services.Scheduled.ComputeLoanSplits(p.template, newDate)
+	ls, err := a.services.Scheduled.ComputeLoanSplits(context.TODO(), p.template, newDate)
 	if err != nil {
 		return
 	}

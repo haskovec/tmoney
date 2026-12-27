@@ -21,11 +21,11 @@ func seedTwoAccounts(t *testing.T) string {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 	database.Close()
@@ -48,13 +48,13 @@ func TestScheduledAdd_TransferTo(t *testing.T) {
 	}
 
 	// Persisted as a transfer schedule with a negative stored amount.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer database.Close()
 	stRepo := scheduleddom.NewRepository(database)
-	all, err := stRepo.List()
+	all, err := stRepo.List(t.Context())
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -108,16 +108,16 @@ func TestScheduledAdd_TransferTo_WithCategory(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Savings Goal", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	database.Close()
@@ -131,13 +131,13 @@ func TestScheduledAdd_TransferTo_WithCategory(t *testing.T) {
 		t.Fatalf("scheduled add --transfer-to --category: %v\nstderr=%s", err, stderr)
 	}
 
-	reDB, err := db.Open(dbPath)
+	reDB, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer reDB.Close()
 	stRepo := scheduleddom.NewRepository(reDB)
-	all, err := stRepo.List()
+	all, err := stRepo.List(t.Context())
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -162,12 +162,12 @@ func TestScheduledAdd_TransferTo_PostCreatesLinkedPair(t *testing.T) {
 	}
 
 	// Find the schedule's ID.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	stRepo := scheduleddom.NewRepository(database)
-	all, err := stRepo.List()
+	all, err := stRepo.List(t.Context())
 	if err != nil || len(all) != 1 {
 		t.Fatalf("list schedules: %v (len=%d)", err, len(all))
 	}
@@ -180,7 +180,7 @@ func TestScheduledAdd_TransferTo_PostCreatesLinkedPair(t *testing.T) {
 	}
 
 	// Both legs exist and their amounts cancel.
-	reDB, err := db.Open(dbPath)
+	reDB, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
@@ -188,19 +188,19 @@ func TestScheduledAdd_TransferTo_PostCreatesLinkedPair(t *testing.T) {
 	acctRepo := account.NewRepository(reDB)
 	txnRepo := transaction.NewRepository(reDB)
 
-	checking, err := acctRepo.GetByName("Checking")
+	checking, err := acctRepo.GetByName(t.Context(), "Checking")
 	if err != nil {
 		t.Fatalf("get checking: %v", err)
 	}
-	savings, err := acctRepo.GetByName("Savings")
+	savings, err := acctRepo.GetByName(t.Context(), "Savings")
 	if err != nil {
 		t.Fatalf("get savings: %v", err)
 	}
-	fromTxns, err := txnRepo.ListByAccount(checking.ID)
+	fromTxns, err := txnRepo.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("list from-leg: %v", err)
 	}
-	toTxns, err := txnRepo.ListByAccount(savings.ID)
+	toTxns, err := txnRepo.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("list to-leg: %v", err)
 	}

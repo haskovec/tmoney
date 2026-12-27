@@ -114,7 +114,7 @@ func TestTransferAdd_DestAccountNotFound(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := repo.Create(checking); err != nil {
+	if err := repo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	database.Close()
@@ -136,7 +136,7 @@ func TestTransferAdd_DestAccountNotFound(t *testing.T) {
 // and that all legs share the same transfer_id.
 func assertTransferLegsExist(t *testing.T, dbPath string, regAcct *account.Account, invAccts []*account.Account, expectAmount string) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
@@ -145,7 +145,7 @@ func assertTransferLegsExist(t *testing.T, dbPath string, regAcct *account.Accou
 	var transferID types.ID
 	txnRepo := transaction.NewRepository(database)
 	if regAcct != nil {
-		regs, err := txnRepo.ListByAccount(regAcct.ID)
+		regs, err := txnRepo.ListByAccount(t.Context(), regAcct.ID)
 		if err != nil {
 			t.Fatalf("list reg txns: %v", err)
 		}
@@ -160,7 +160,7 @@ func assertTransferLegsExist(t *testing.T, dbPath string, regAcct *account.Accou
 
 	invRepo := investment.NewRepository(database)
 	for _, acct := range invAccts {
-		rows, err := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
+		rows, err := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
 		if err != nil {
 			t.Fatalf("list inv txns for %s: %v", acct.Name, err)
 		}
@@ -183,13 +183,13 @@ func assertTransferLegsExist(t *testing.T, dbPath string, regAcct *account.Accou
 	if expectAmount != "" {
 		want := types.MustNewMoney(expectAmount)
 		if regAcct != nil {
-			regs, _ := txnRepo.ListByAccount(regAcct.ID)
+			regs, _ := txnRepo.ListByAccount(t.Context(), regAcct.ID)
 			if !regs[0].Amount.Abs().Equal(want.Abs()) {
 				t.Errorf("regular leg amount = %s, want abs %s", regs[0].Amount, want.Abs())
 			}
 		}
 		for _, acct := range invAccts {
-			rows, _ := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
+			rows, _ := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
 			for _, r := range rows {
 				if r.IsTransfer() && !r.TotalAmount.Abs().Equal(want.Abs()) {
 					t.Errorf("inv leg amount = %s, want abs %s", r.TotalAmount, want.Abs())
@@ -211,17 +211,17 @@ func TestTransferAdd_DispatchRegToReg_CreatesPair(t *testing.T) {
 		t.Errorf("expected success line, got: %s", stdout.String())
 	}
 	// Open and verify both regular-side legs exist with same transfer_id.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
 	defer database.Close()
 	acctRepo := account.NewRepository(database)
-	checking, _ := acctRepo.GetByName("Checking")
-	savings, _ := acctRepo.GetByName("Savings")
+	checking, _ := acctRepo.GetByName(t.Context(), "Checking")
+	savings, _ := acctRepo.GetByName(t.Context(), "Savings")
 	txnRepo := transaction.NewRepository(database)
-	src, _ := txnRepo.ListByAccount(checking.ID)
-	dst, _ := txnRepo.ListByAccount(savings.ID)
+	src, _ := txnRepo.ListByAccount(t.Context(), checking.ID)
+	dst, _ := txnRepo.ListByAccount(t.Context(), savings.ID)
 	if len(src) != 1 || len(dst) != 1 {
 		t.Fatalf("expected one leg per account, got src=%d dst=%d", len(src), len(dst))
 	}
@@ -403,7 +403,7 @@ func TestTransferAdd_VerifyTransactions(t *testing.T) {
 		t.Fatalf("executeWith(transfer add): %v\nstderr=%s", err, stderr)
 	}
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
@@ -411,7 +411,7 @@ func TestTransferAdd_VerifyTransactions(t *testing.T) {
 
 	txnRepo := transaction.NewRepository(database)
 
-	checkingTxns, err := txnRepo.ListByAccount(checking.ID)
+	checkingTxns, err := txnRepo.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("list checking transactions: %v", err)
 	}
@@ -425,7 +425,7 @@ func TestTransferAdd_VerifyTransactions(t *testing.T) {
 		t.Error("checking transaction should be a transfer")
 	}
 
-	savingsTxns, err := txnRepo.ListByAccount(savings.ID)
+	savingsTxns, err := txnRepo.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("list savings transactions: %v", err)
 	}

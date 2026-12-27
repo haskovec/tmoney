@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -188,12 +189,12 @@ func (s *priceViewState) load(d priceDeps) tea.Cmd {
 		}
 
 		excludeHidden := true
-		securities, err := secSvc.List(security.Filter{ExcludeHidden: &excludeHidden})
+		securities, err := secSvc.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
 
-		latest, err := priceSvc.GetLatestPrices()
+		latest, err := priceSvc.GetLatestPrices(context.TODO())
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load latest prices: %w", err), fileOf: file}
 		}
@@ -253,14 +254,14 @@ func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) te
 		}
 
 		excludeHidden := true
-		securities, err := secSvc.List(security.Filter{ExcludeHidden: &excludeHidden})
+		securities, err := secSvc.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
 
 		var prices []*price.Price
 		if sec != nil {
-			prices, err = priceSvc.GetPriceHistory(sec.ID, nil, nil)
+			prices, err = priceSvc.GetPriceHistory(context.TODO(), sec.ID, nil, nil)
 			if err != nil {
 				return errMsg{err: fmt.Errorf("failed to load prices: %w", err), fileOf: file}
 			}

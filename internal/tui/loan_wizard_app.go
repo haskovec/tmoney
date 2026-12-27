@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
@@ -116,7 +118,7 @@ func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.
 				if !sp.TransferAccountID.Valid {
 					continue
 				}
-				bal, err := svc.BalanceAsOf(sp.TransferAccountID.ID, st.NextDate)
+				bal, err := svc.BalanceAsOf(context.TODO(), sp.TransferAccountID.ID, st.NextDate)
 				if err == nil {
 					owed = bal.Neg()
 				}
@@ -133,7 +135,7 @@ func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.
 func loadLoanAccountsAndCategories(deps loanDeps) ([]*account.Account, []*category.Category, error) {
 	var accounts []*account.Account
 	if svc := deps.accounts(); svc != nil {
-		acs, err := svc.List(true)
+		acs, err := svc.List(context.TODO(), true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -141,7 +143,7 @@ func loadLoanAccountsAndCategories(deps loanDeps) ([]*account.Account, []*catego
 	}
 	var categories []*category.Category
 	if svc := deps.categories(); svc != nil {
-		cs, err := svc.List()
+		cs, err := svc.List(context.TODO())
 		if err != nil {
 			return nil, nil, err
 		}

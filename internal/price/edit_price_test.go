@@ -49,7 +49,7 @@ func TestEditPrice_MovesOnlyItsRow_Property(t *testing.T) {
 						continue
 					}
 					p := NewPrice(sec.ID, refreshPropertyBase.AddDays(day), randomCents(rng), SourceAPI)
-					if err := svc.AddPrice(p); err != nil {
+					if err := svc.AddPrice(t.Context(), p); err != nil {
 						t.Fatalf("AddPrice: %v", err)
 					}
 					model[sec.ID][p.Date] = editModelRow{id: p.ID, price: p.Price, source: p.Source}
@@ -66,7 +66,7 @@ func TestEditPrice_MovesOnlyItsRow_Property(t *testing.T) {
 				edit := NewPrice(sec.ID, to, randomCents(rng), SourceManual)
 				edit.ID = row.id
 
-				err := svc.EditPrice(edit)
+				err := svc.EditPrice(t.Context(), edit)
 
 				_, taken := model[sec.ID][to]
 				if !to.Equal(from) && taken {
@@ -119,7 +119,7 @@ func hasDate(rows map[types.Date]editModelRow, d types.Date) bool {
 // the model: the same dates, IDs, prices and sources.
 func assertHistoryIsModel(t *testing.T, svc *Service, sec *security.Security, want map[types.Date]editModelRow) {
 	t.Helper()
-	got, err := svc.GetPriceHistory(sec.ID, nil, nil)
+	got, err := svc.GetPriceHistory(t.Context(), sec.ID, nil, nil)
 	if err != nil {
 		t.Fatalf("GetPriceHistory(%s): %v", sec.Ticker, err)
 	}
@@ -141,14 +141,14 @@ func TestEditPrice_RowNotStored(t *testing.T) {
 	svc, _, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "EDA", "USD")
 	p := NewPrice(sec.ID, refreshPropertyBase, types.MustNewMoney("10.00"), SourceManual)
-	if err := svc.AddPrice(p); err != nil {
+	if err := svc.AddPrice(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.DeletePrice(p.ID); err != nil {
+	if err := svc.DeletePrice(t.Context(), p.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	err := svc.EditPrice(p)
+	err := svc.EditPrice(t.Context(), p)
 
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Fatalf("edit of a deleted row: err = %v, want NotFoundError", err)
@@ -161,13 +161,13 @@ func TestEditPrice_RowOfAnotherSecurity(t *testing.T) {
 	secA := mustCreateSecurity(t, secRepo, "EDA", "USD")
 	secB := mustCreateSecurity(t, secRepo, "EDB", "USD")
 	p := NewPrice(secA.ID, refreshPropertyBase, types.MustNewMoney("10.00"), SourceAPI)
-	if err := svc.AddPrice(p); err != nil {
+	if err := svc.AddPrice(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 
 	edit := NewPrice(secB.ID, refreshPropertyBase.AddDays(1), types.MustNewMoney("11.00"), SourceManual)
 	edit.ID = p.ID
-	if err := svc.EditPrice(edit); err == nil {
+	if err := svc.EditPrice(t.Context(), edit); err == nil {
 		t.Fatal("an edit that names another security was accepted")
 	}
 
@@ -181,16 +181,16 @@ func TestEditPrice_HiddenSecurity(t *testing.T) {
 	svc, _, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "EDA", "USD")
 	p := NewPrice(sec.ID, refreshPropertyBase, types.MustNewMoney("10.00"), SourceAPI)
-	if err := svc.AddPrice(p); err != nil {
+	if err := svc.AddPrice(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	if err := security.NewService(secRepo, svc.db).Hide(sec.ID); err != nil {
+	if err := security.NewService(secRepo, svc.db).Hide(t.Context(), sec.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	edit := NewPrice(sec.ID, p.Date, types.MustNewMoney("11.00"), SourceManual)
 	edit.ID = p.ID
-	if _, ok := errors.AsType[*HiddenSecurityError](svc.EditPrice(edit)); !ok {
+	if _, ok := errors.AsType[*HiddenSecurityError](svc.EditPrice(t.Context(), edit)); !ok {
 		t.Fatal("an edit of a hidden security's price was not refused with HiddenSecurityError")
 	}
 }
@@ -199,13 +199,13 @@ func TestEditPrice_InvalidPrice(t *testing.T) {
 	svc, _, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "EDA", "USD")
 	p := NewPrice(sec.ID, refreshPropertyBase, types.MustNewMoney("10.00"), SourceAPI)
-	if err := svc.AddPrice(p); err != nil {
+	if err := svc.AddPrice(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 
 	edit := NewPrice(sec.ID, p.Date, types.ZeroMoney, SourceManual)
 	edit.ID = p.ID
-	if _, ok := errors.AsType[*types.ServiceValidationError](svc.EditPrice(edit)); !ok {
+	if _, ok := errors.AsType[*types.ServiceValidationError](svc.EditPrice(t.Context(), edit)); !ok {
 		t.Fatal("an edit to a price of 0 was not refused with ServiceValidationError")
 	}
 }

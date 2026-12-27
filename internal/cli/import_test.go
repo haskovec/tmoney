@@ -100,7 +100,7 @@ func TestImport_NonexistentFile(t *testing.T) {
 
 	repo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -125,7 +125,7 @@ func TestImport_CSVDryRun(t *testing.T) {
 
 	repo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -167,7 +167,7 @@ func TestImport_CSVConfirm(t *testing.T) {
 
 	repo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.NewDate(2000, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -197,14 +197,14 @@ func TestImport_CSVConfirm(t *testing.T) {
 		t.Errorf("output should show 2 created transactions, got: %s", output)
 	}
 
-	database2, err := db.Open(dbPath)
+	database2, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database2.Close()
 
 	txnRepo := transaction.NewRepository(database2)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("failed to list transactions: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestImport_ClosedAccount(t *testing.T) {
 	repo := account.NewRepository(database)
 	acct := account.NewAccount("Closed Account", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
 	acct.Active = false
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -251,7 +251,7 @@ func TestImport_FormatOverride(t *testing.T) {
 
 	repo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -285,13 +285,13 @@ func TestImport_SkipDuplicates(t *testing.T) {
 
 	accountRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	existingTxn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-50.00"))
-	if err := txnRepo.Create(existingTxn); err != nil {
+	if err := txnRepo.Create(t.Context(), existingTxn); err != nil {
 		t.Fatalf("failed to create existing transaction: %v", err)
 	}
 
@@ -357,7 +357,7 @@ func setupMultiAccountImportFixture(t *testing.T) (dbPath, csvPath string) {
 	for _, name := range []string{"Checking", "Savings"} {
 		acct := account.NewAccount(name, account.TypeChecking, "USD",
 			types.MustNewMoney("0"), types.NewDate(2024, 1, 1))
-		if err := acctRepo.Create(acct); err != nil {
+		if err := acctRepo.Create(t.Context(), acct); err != nil {
 			database.Close()
 			t.Fatalf("failed to create account %s: %v", name, err)
 		}
@@ -463,10 +463,10 @@ func TestImport_DryRunCreatesNoPayee(t *testing.T) {
 	tmpDir := t.TempDir()
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
-	if err := payee.NewRepository(database).Create(payee.NewPayee("Fourth Coffee")); err != nil {
+	if err := payee.NewRepository(database).Create(t.Context(), payee.NewPayee("Fourth Coffee")); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	database.Close()
@@ -483,19 +483,19 @@ func TestImport_DryRunCreatesNoPayee(t *testing.T) {
 
 	state := func() (payees []string, rows int) {
 		t.Helper()
-		reopened, err := db.Open(dbPath)
+		reopened, err := db.Open(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("reopen: %v", err)
 		}
 		defer reopened.Close()
-		list, err := payee.NewRepository(reopened).List()
+		list, err := payee.NewRepository(reopened).List(t.Context())
 		if err != nil {
 			t.Fatalf("list payees: %v", err)
 		}
 		for _, p := range list {
 			payees = append(payees, p.Name)
 		}
-		txns, err := transaction.NewRepository(reopened).ListByAccount(acct.ID)
+		txns, err := transaction.NewRepository(reopened).ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("list rows: %v", err)
 		}
@@ -538,7 +538,7 @@ func TestExportImport_SplitRoundTrip(t *testing.T) {
 	second := account.NewAccount("Second Checking", account.TypeChecking, "USD", types.ZeroMoney, opened)
 	acctRepo := account.NewRepository(database)
 	for _, a := range []*account.Account{checking, second} {
-		if err := acctRepo.Create(a); err != nil {
+		if err := acctRepo.Create(t.Context(), a); err != nil {
 			t.Fatalf("create account: %v", err)
 		}
 	}
@@ -546,12 +546,12 @@ func TestExportImport_SplitRoundTrip(t *testing.T) {
 	food := category.NewCategory("Food", category.TypeExpense)
 	home := category.NewCategory("Home", category.TypeExpense)
 	for _, c := range []*category.Category{food, home} {
-		if err := catRepo.Create(c); err != nil {
+		if err := catRepo.Create(t.Context(), c); err != nil {
 			t.Fatalf("create category: %v", err)
 		}
 	}
 	shop := payee.NewPayee("Shop")
-	if err := payee.NewRepository(database).Create(shop); err != nil {
+	if err := payee.NewRepository(database).Create(t.Context(), shop); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 
@@ -562,19 +562,19 @@ func TestExportImport_SplitRoundTrip(t *testing.T) {
 	purchase := transaction.NewTransaction(checking.ID, day, types.MustNewMoney("-25.00"))
 	purchase.SetPayee(shop.ID)
 	purchase.SetCategory(food.ID)
-	if err := svc.Transaction.Create(purchase); err != nil {
+	if err := svc.Transaction.Create(t.Context(), purchase); err != nil {
 		t.Fatalf("create purchase: %v", err)
 	}
 	split := transaction.NewTransaction(checking.ID, day, types.MustNewMoney("-100.00"))
 	split.SetPayee(shop.ID)
-	if err := svc.Transaction.CreateWithSplits(split, []*transaction.Split{
+	if err := svc.Transaction.CreateWithSplits(t.Context(), split, []*transaction.Split{
 		transaction.NewSplit(split.ID, food.ID, types.MustNewMoney("-60.00")),
 		transaction.NewSplit(split.ID, home.ID, types.MustNewMoney("-40.00")),
 	}); err != nil {
 		t.Fatalf("create split: %v", err)
 	}
 	oneLine := transaction.NewTransaction(checking.ID, types.MustParseDate("2024-03-02"), types.MustNewMoney("-7.00"))
-	if err := svc.Transaction.CreateWithSplits(oneLine, []*transaction.Split{
+	if err := svc.Transaction.CreateWithSplits(t.Context(), oneLine, []*transaction.Split{
 		transaction.NewSplit(oneLine.ID, home.ID, types.MustNewMoney("-7.00")),
 	}); err != nil {
 		t.Fatalf("create one-line split: %v", err)
@@ -605,19 +605,19 @@ func TestExportImport_SplitRoundTrip(t *testing.T) {
 		t.Fatalf("import output should show 3 created transactions:\n%s\nstderr:%s", stdout, stderr)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer database.Close()
 	svc = app.NewServices(database)
-	txns, err := svc.Transaction.ListByAccount(second.ID)
+	txns, err := svc.Transaction.ListByAccount(t.Context(), second.ID)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
 	var got []string
 	for _, txn := range txns {
-		lines, err := svc.Transaction.GetSplits(txn.ID)
+		lines, err := svc.Transaction.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("splits: %v", err)
 		}
@@ -661,7 +661,7 @@ func TestImport_Windows1252Files(t *testing.T) {
 			tmpDir := t.TempDir()
 			database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 			acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-			if err := account.NewRepository(database).Create(acct); err != nil {
+			if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 				t.Fatalf("create account: %v", err)
 			}
 			database.Close()
@@ -675,19 +675,19 @@ func TestImport_Windows1252Files(t *testing.T) {
 				t.Fatalf("import --confirm: %v\nstdout=%s\nstderr=%s", err, stdout, stderr)
 			}
 
-			reopened, err := db.Open(dbPath)
+			reopened, err := db.Open(t.Context(), dbPath)
 			if err != nil {
 				t.Fatalf("reopen: %v", err)
 			}
 			defer reopened.Close()
-			txns, err := transaction.NewRepository(reopened).ListByAccount(acct.ID)
+			txns, err := transaction.NewRepository(reopened).ListByAccount(t.Context(), acct.ID)
 			if err != nil {
 				t.Fatalf("list rows: %v", err)
 			}
 			if len(txns) != 1 {
 				t.Fatalf("got %d rows, want 1\nstdout=%s", len(txns), stdout)
 			}
-			p, err := payee.NewRepository(reopened).GetByID(txns[0].PayeeID.ID)
+			p, err := payee.NewRepository(reopened).GetByID(t.Context(), txns[0].PayeeID.ID)
 			if err != nil {
 				t.Fatalf("read payee: %v", err)
 			}
@@ -713,18 +713,18 @@ func TestImport_Windows1252Files(t *testing.T) {
 // exited 0.
 func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 	dbPath, checking, savings := clitest.SetupTransferAccounts(t)
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc := app.NewServices(database)
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Category.Create(category.NewCategory("Dining", category.TypeExpense)); err != nil {
+	if err := svc.Category.Create(t.Context(), category.NewCategory("Dining", category.TypeExpense)); err != nil {
 		t.Fatal(err)
 	}
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID, ToAccountID: savings.ID, Date: types.NewDate(2024, time.March, 1), Amount: types.MustNewMoney("300.00"),
 	})
 	if err != nil {
@@ -732,7 +732,7 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 	}
 	reconciled := transaction.NewTransaction(checking.ID, types.NewDate(2024, time.March, 2), types.MustNewMoney("-20.00"))
 	reconciled.SetStatus(transaction.StatusReconciled)
-	if err := svc.Transaction.Create(reconciled); err != nil {
+	if err := svc.Transaction.Create(t.Context(), reconciled); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {
@@ -776,7 +776,7 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 		}
 	}
 
-	reopened, err := db.Open(dbPath)
+	reopened, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,7 +784,7 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 	txns := transaction.NewRepository(reopened)
 	status := func(id types.ID) transaction.Status {
 		t.Helper()
-		txn, err := txns.GetByID(id)
+		txn, err := txns.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -799,7 +799,7 @@ func TestImport_UpdateDuplicatesAndFailedRows(t *testing.T) {
 	if got := status(reconciled.ID); got != transaction.StatusReconciled {
 		t.Errorf("reconciled row = %s, want reconciled", got)
 	}
-	rows, err := txns.ListByAccount(checking.ID)
+	rows, err := txns.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -820,7 +820,7 @@ func TestImport_NothingWrittenTakesNoBackup(t *testing.T) {
 	tmpDir := t.TempDir()
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	database.Close()
@@ -850,11 +850,11 @@ func TestImport_ListsCategoriesNotOnFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.NewDate(2000, time.January, 1))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	food := category.NewCategory("Food", category.TypeExpense)
-	if err := category.NewRepository(database).Create(food); err != nil {
+	if err := category.NewRepository(database).Create(t.Context(), food); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 	database.Close()
@@ -888,12 +888,12 @@ func TestImport_ListsCategoriesNotOnFile(t *testing.T) {
 		}
 	}
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	txns, err := transaction.NewRepository(database).ListByAccount(acct.ID)
+	txns, err := transaction.NewRepository(database).ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -957,17 +957,17 @@ func TestExportImport_QIFTransferBetweenAccounts(t *testing.T) {
 		}
 	}
 
-	database, err := db.Open(target)
+	database, err := db.Open(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer database.Close()
 	txns := transaction.NewRepository(database)
-	inChecking, err := txns.ListByAccount(checking.ID)
+	inChecking, err := txns.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inSavings, err := txns.ListByAccount(savings.ID)
+	inSavings, err := txns.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -984,7 +984,7 @@ func TestImport_DryRunListsTheRefusedRows(t *testing.T) {
 	tmpDir := t.TempDir()
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	database.Close()

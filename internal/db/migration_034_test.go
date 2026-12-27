@@ -19,7 +19,7 @@ func openAtVersion(t *testing.T, v int) *DB {
 		t.Fatalf("open: %v", err)
 	}
 	database := &DB{conn: conn, path: path}
-	if err := database.initializeMetadata(); err != nil {
+	if err := database.initializeMetadata(t.Context()); err != nil {
 		t.Fatalf("initializeMetadata: %v", err)
 	}
 	migrations, err := loadMigrations()
@@ -30,7 +30,7 @@ func openAtVersion(t *testing.T, v int) *DB {
 		if m.Version > v {
 			break
 		}
-		if err := database.runMigration(m); err != nil {
+		if err := database.runMigration(t.Context(), m); err != nil {
 			t.Fatalf("migration %03d: %v", m.Version, err)
 		}
 	}
@@ -47,7 +47,7 @@ func applyVersion(t *testing.T, database *DB, v int) {
 	}
 	for _, m := range migrations {
 		if m.Version == v {
-			if err := database.runMigration(m); err != nil {
+			if err := database.runMigration(t.Context(), m); err != nil {
 				t.Fatalf("migration %03d: %v", v, err)
 			}
 			return
@@ -66,7 +66,7 @@ func catalogSQL(t *testing.T, database *DB) []string {
 		`SELECT sql FROM duckdb_views() WHERE NOT internal`,
 		`SELECT sql FROM duckdb_indexes()`,
 	} {
-		rows, err := database.Conn().Query(q)
+		rows, err := database.Conn().QueryContext(t.Context(), q)
 		if err != nil {
 			t.Fatalf("catalog query: %v", err)
 		}
@@ -111,7 +111,7 @@ func TestMigration034(t *testing.T) {
 		 VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', '2024-01-31', 100.00)`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -155,7 +155,7 @@ func TestMigration034(t *testing.T) {
 
 	t.Run("hsa becomes hsa_investment and nothing else moves", func(t *testing.T) {
 		var typ string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT type FROM accounts WHERE name = 'Maple Invest HSA'`).Scan(&typ); err != nil {
 			t.Fatal(err)
 		}
@@ -163,7 +163,7 @@ func TestMigration034(t *testing.T) {
 			t.Errorf("type = %q, want hsa_investment", typ)
 		}
 		var closed sql.NullString
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT CAST(closed_date AS VARCHAR) FROM accounts WHERE name = 'Old Savings'`).Scan(&closed); err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func TestMigration034(t *testing.T) {
 			}
 		}
 		var holdings int
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT COUNT(*) FROM portfolio_holdings WHERE account_name = 'Maple Invest HSA' AND total_shares = 10`).Scan(&holdings); err != nil {
 			t.Fatal(err)
 		}
@@ -186,7 +186,7 @@ func TestMigration034(t *testing.T) {
 	})
 
 	t.Run("a cash hsa is accepted by the CHECK", func(t *testing.T) {
-		_, err := database.Conn().Exec(
+		_, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO accounts (id, name, type, opening_date) VALUES (uuidv7(), 'Cedar Bank HSA', 'hsa', '2024-01-01')`)
 		if err != nil {
 			t.Errorf("insert hsa: %v", err)
@@ -203,7 +203,7 @@ func tableCounts(t *testing.T, database *DB) map[string]int {
 		"transaction_splits", "scheduled_split_items", "investment_transaction_lots",
 	} {
 		var n int
-		if err := database.Conn().QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
 		out[table] = n

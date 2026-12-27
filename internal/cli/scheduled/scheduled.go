@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/app"
@@ -47,11 +48,11 @@ func refuseUnsupportedTransferCategory(svc *app.Services, st *scheduleddom.Trans
 	if !st.IsTransfer() {
 		return nil
 	}
-	from, err := svc.Account.GetByID(st.AccountID)
+	from, err := svc.Account.GetByID(context.TODO(), st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to load the source account: %w", err)
 	}
-	to, err := svc.Account.GetByID(st.TransferAccountID.ID)
+	to, err := svc.Account.GetByID(context.TODO(), st.TransferAccountID.ID)
 	if err != nil {
 		return fmt.Errorf("failed to load the transfer destination account: %w", err)
 	}
@@ -75,9 +76,9 @@ func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, st *sc
 		return "", err
 	}
 	var name string
-	err := database.WithTx(func(tx db.Queryer) error {
+	err := database.WithTx(context.TODO(), func(tx db.Queryer) error {
 		if payeeName != "" {
-			py, _, err := svc.Payee.InTx(tx).GetOrCreate(payeeName)
+			py, _, err := svc.Payee.InTx(tx).GetOrCreate(context.TODO(), payeeName)
 			if err != nil {
 				return fmt.Errorf("failed to resolve payee: %w", err)
 			}

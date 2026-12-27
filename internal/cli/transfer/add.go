@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -85,11 +86,11 @@ func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	fromAcct, err := svc.Account.GetByName(opts.fromAccount)
+	fromAcct, err := svc.Account.GetByName(context.TODO(), opts.fromAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "source account %q", opts.fromAccount)
 	}
-	toAcct, err := svc.Account.GetByName(opts.toAccount)
+	toAcct, err := svc.Account.GetByName(context.TODO(), opts.toAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "destination account %q", opts.toAccount)
 	}
@@ -114,7 +115,7 @@ func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
 	// switch that used to be here -- four service methods, three result shapes,
 	// and an argument flip for DepositFromAccount's reversed parameter order --
 	// is gone.
-	result, err := svc.Transfer.Create(xfer.Spec{
+	result, err := svc.Transfer.Create(context.TODO(), xfer.Spec{
 		FromAccountID: fromAcct.ID,
 		ToAccountID:   toAcct.ID,
 		Date:          date,

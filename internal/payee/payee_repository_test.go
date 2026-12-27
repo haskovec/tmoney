@@ -25,13 +25,13 @@ func TestRepository_Create(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Coffee Shop")
-		err := repo.Create(p)
+		err := repo.Create(t.Context(), p)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify it was created
-		retrieved, err := repo.GetByID(p.ID)
+		retrieved, err := repo.GetByID(t.Context(), p.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -46,7 +46,7 @@ func TestRepository_Create(t *testing.T) {
 
 		// Create a category first using raw SQL (category is in a different package)
 		categoryID := types.NewID()
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, parent_id, type, system_category, created_at, updated_at)
 			VALUES (?, 'Food', NULL, 'expense', false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		`, categoryID)
@@ -55,12 +55,12 @@ func TestRepository_Create(t *testing.T) {
 		}
 
 		p := payeeWithCategory("Restaurant", categoryID)
-		err = payeeRepo.Create(p)
+		err = payeeRepo.Create(t.Context(), p)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := payeeRepo.GetByID(p.ID)
+		retrieved, err := payeeRepo.GetByID(t.Context(), p.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -77,12 +77,12 @@ func TestRepository_Create(t *testing.T) {
 		repo := NewRepository(database)
 
 		p1 := NewPayee("Duplicate Name")
-		if err := repo.Create(p1); err != nil {
+		if err := repo.Create(t.Context(), p1); err != nil {
 			t.Fatalf("Create first payee error = %v", err)
 		}
 
 		p2 := NewPayee("Duplicate Name")
-		err := repo.Create(p2)
+		err := repo.Create(t.Context(), p2)
 		if err == nil {
 			t.Error("Create() expected error for duplicate name")
 		}
@@ -98,11 +98,11 @@ func TestRepository_GetByID(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Test Payee")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(p.ID)
+		retrieved, err := repo.GetByID(t.Context(), p.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -119,7 +119,7 @@ func TestRepository_GetByID(t *testing.T) {
 		repo := NewRepository(database)
 
 		fakeID := types.NewID()
-		_, err := repo.GetByID(fakeID)
+		_, err := repo.GetByID(t.Context(), fakeID)
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent payee")
 		}
@@ -135,11 +135,11 @@ func TestRepository_GetByName(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Unique Payee Name")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByName("Unique Payee Name")
+		retrieved, err := repo.GetByName(t.Context(), "Unique Payee Name")
 		if err != nil {
 			t.Fatalf("GetByName() error = %v", err)
 		}
@@ -152,7 +152,7 @@ func TestRepository_GetByName(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		_, err := repo.GetByName("Does Not Exist")
+		_, err := repo.GetByName(t.Context(), "Does Not Exist")
 		if err == nil {
 			t.Error("GetByName() expected error for non-existent name")
 		}
@@ -167,7 +167,7 @@ func TestRepository_List(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		payees, err := repo.List()
+		payees, err := repo.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -186,12 +186,12 @@ func TestRepository_List(t *testing.T) {
 		p2 := NewPayee("Bob's Market")
 
 		for _, p := range []*Payee{p3, p1, p2} {
-			if err := repo.Create(p); err != nil {
+			if err := repo.Create(t.Context(), p); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
-		payees, err := repo.List()
+		payees, err := repo.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -226,7 +226,7 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Coffee Shop")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
@@ -234,7 +234,7 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		insertAlias(t, repo, alias)
 
 		// Case insensitive exact match
-		found, err := repo.FindPayeeByPattern("coffee shop tx")
+		found, err := repo.FindPayeeByPattern(t.Context(), "coffee shop tx")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
 		}
@@ -251,14 +251,14 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Amazon")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
 		alias := testAlias(p.ID, "AMAZON", MatchTypeContains)
 		insertAlias(t, repo, alias)
 
-		found, err := repo.FindPayeeByPattern("amazon.com purchase 12345")
+		found, err := repo.FindPayeeByPattern(t.Context(), "amazon.com purchase 12345")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
 		}
@@ -275,14 +275,14 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Starbucks")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
 		alias := testAlias(p.ID, "STARBUCKS", MatchTypeStartsWith)
 		insertAlias(t, repo, alias)
 
-		found, err := repo.FindPayeeByPattern("starbucks store #1234")
+		found, err := repo.FindPayeeByPattern(t.Context(), "starbucks store #1234")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
 		}
@@ -299,14 +299,14 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Gas Station")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
 		alias := testAlias(p.ID, "^SHELL.*#\\d+$", MatchTypeRegex)
 		insertAlias(t, repo, alias)
 
-		found, err := repo.FindPayeeByPattern("SHELL OIL #1234")
+		found, err := repo.FindPayeeByPattern(t.Context(), "SHELL OIL #1234")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
 		}
@@ -323,14 +323,14 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		repo := NewRepository(database)
 
 		p := NewPayee("Test Payee")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
 		alias := testAlias(p.ID, "EXACT MATCH ONLY", MatchTypeExact)
 		insertAlias(t, repo, alias)
 
-		found, err := repo.FindPayeeByPattern("something else entirely")
+		found, err := repo.FindPayeeByPattern(t.Context(), "something else entirely")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
 		}
@@ -345,10 +345,10 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 
 		p1 := NewPayee("Payee A")
 		p2 := NewPayee("Payee B")
-		if err := repo.Create(p1); err != nil {
+		if err := repo.Create(t.Context(), p1); err != nil {
 			t.Fatalf("Create payee1 error = %v", err)
 		}
-		if err := repo.Create(p2); err != nil {
+		if err := repo.Create(t.Context(), p2); err != nil {
 			t.Fatalf("Create payee2 error = %v", err)
 		}
 
@@ -357,7 +357,7 @@ func TestRepository_FindPayeeByPattern(t *testing.T) {
 		insertAlias(t, repo, alias1)
 		insertAlias(t, repo, alias2)
 
-		found, err := repo.FindPayeeByPattern("test aaa test")
+		found, err := repo.FindPayeeByPattern(t.Context(), "test aaa test")
 		if err != nil {
 			t.Fatalf("FindPayeeByPattern() error = %v", err)
 		}
@@ -381,7 +381,7 @@ func TestRepository_PayeeWithNotesAndCategory(t *testing.T) {
 
 		// Create category using raw SQL
 		categoryID := types.NewID()
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, parent_id, type, system_category, created_at, updated_at)
 			VALUES (?, 'Food', NULL, 'expense', false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		`, categoryID)
@@ -392,12 +392,12 @@ func TestRepository_PayeeWithNotesAndCategory(t *testing.T) {
 		// Create payee with category
 		p := payeeWithCategory("Restaurant", categoryID)
 		p.Notes = types.NullableString{String: "Favorite Italian place", Valid: true}
-		if err := payeeRepo.Create(p); err != nil {
+		if err := payeeRepo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create payee error = %v", err)
 		}
 
 		// Retrieve and verify
-		retrieved, err := payeeRepo.GetByID(p.ID)
+		retrieved, err := payeeRepo.GetByID(t.Context(), p.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -425,7 +425,7 @@ func TestRepository_ComplexPatternMatching(t *testing.T) {
 		shell := NewPayee("Shell Gas")
 
 		for _, p := range []*Payee{amazon, starbucks, shell} {
-			if err := repo.Create(p); err != nil {
+			if err := repo.Create(t.Context(), p); err != nil {
 				t.Fatalf("Create payee error = %v", err)
 			}
 		}
@@ -448,7 +448,7 @@ func TestRepository_ComplexPatternMatching(t *testing.T) {
 
 		for _, tc := range testCases {
 			t.Run(tc.description, func(t *testing.T) {
-				found, err := repo.FindPayeeByPattern(tc.input)
+				found, err := repo.FindPayeeByPattern(t.Context(), tc.input)
 				if err != nil {
 					t.Fatalf("FindPayeeByPattern() error = %v", err)
 				}
@@ -474,7 +474,7 @@ func TestRepository_ComplexPatternMatching(t *testing.T) {
 // file can hold aliases that AddAlias refuses, such as two equal ones.
 func insertAlias(t *testing.T, repo *Repository, a *Alias) {
 	t.Helper()
-	if _, err := repo.q().Exec(
+	if _, err := repo.q().ExecContext(t.Context(),
 		`INSERT INTO payee_aliases (id, payee_id, pattern, match_type, created_at) VALUES (?, ?, ?, ?, ?)`,
 		a.ID, a.PayeeID, a.Pattern, a.MatchType, a.CreatedAt,
 	); err != nil {

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -63,7 +64,7 @@ func (s *CounterpartService) InTx(tx db.Queryer) *CounterpartService {
 // Every write runs on q, the caller's transaction, so the counterpart commits
 // with the split row that owns it. Reads go through the bound copy too: an
 // unbound read would miss the caller's own uncommitted writes.
-func (s *CounterpartService) CreateCounterpart(
+func (s *CounterpartService) CreateCounterpart(ctx context.Context,
 	q db.Queryer,
 	invAcctID, otherAcctID types.ID,
 	date types.Date,
@@ -73,7 +74,7 @@ func (s *CounterpartService) CreateCounterpart(
 	rowID types.ID,
 ) (types.ID, error) {
 	b := s.InTx(q)
-	if err := requireOpenInvestmentAccount(b.accountRepo, invAcctID); err != nil {
+	if err := requireOpenInvestmentAccount(ctx, b.accountRepo, invAcctID); err != nil {
 		return types.ID{}, err
 	}
 
@@ -96,11 +97,11 @@ func (s *CounterpartService) CreateCounterpart(
 	if !rowID.IsNil() {
 		validate = validateRestoredInvestmentTransaction
 	}
-	if err := validate(b.accountRepo, txn); err != nil {
+	if err := validate(ctx, b.accountRepo, txn); err != nil {
 		return types.ID{}, err
 	}
 
-	if err := b.repo.Create(txn); err != nil {
+	if err := b.repo.Create(ctx, txn); err != nil {
 		return types.ID{}, fmt.Errorf("failed to create investment-side counterpart: %w", err)
 	}
 
@@ -116,19 +117,19 @@ func newCounterpart(invAcctID, otherAcctID types.ID, date types.Date, amount typ
 
 // CheckCounterpart returns the error that CreateCounterpart gives for a new
 // row with these values, or nil. It reads only the account, from accounts.
-func (s *CounterpartService) CheckCounterpart(accounts *account.Repository, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error {
-	if err := requireOpenInvestmentAccount(accounts, invAcctID); err != nil {
+func (s *CounterpartService) CheckCounterpart(ctx context.Context, accounts *account.Repository, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error {
+	if err := requireOpenInvestmentAccount(ctx, accounts, invAcctID); err != nil {
 		return err
 	}
-	return validateInvestmentTransaction(accounts, newCounterpart(invAcctID, otherAcctID, date, amount, types.NewID()))
+	return validateInvestmentTransaction(ctx, accounts, newCounterpart(invAcctID, otherAcctID, date, amount, types.NewID()))
 }
 
 // FindCounterpart returns the investment row linked to the given transferID,
 // reading on q so it sees the caller's uncommitted writes. Returns found=false
 // (no error) if no investment-side row exists. reconciled reports whether the row
 // is fully reconciled, which callers use to block cascading deletes/edits.
-func (s *CounterpartService) FindCounterpart(q db.Queryer, transferID types.ID) (rowID types.ID, reconciled bool, found bool, err error) {
-	rows, err := s.InTx(q).repo.ListByTransferID(transferID)
+func (s *CounterpartService) FindCounterpart(ctx context.Context, q db.Queryer, transferID types.ID) (rowID types.ID, reconciled bool, found bool, err error) {
+	rows, err := s.InTx(q).repo.ListByTransferID(ctx, transferID)
 	if err != nil {
 		return types.ID{}, false, false, fmt.Errorf("failed to look up investment-side counterpart: %w", err)
 	}
@@ -143,8 +144,8 @@ func (s *CounterpartService) FindCounterpart(q db.Queryer, transferID types.ID) 
 // row rowID, read on q. A transfer line gives the row's other values, so an
 // undo that keeps these three can write back the row that a delete, a void or
 // an edit removed.
-func (s *CounterpartService) ReadCounterpart(q db.Queryer, rowID types.ID) (types.Date, string, string, error) {
-	row, err := s.InTx(q).repo.GetByID(rowID)
+func (s *CounterpartService) ReadCounterpart(ctx context.Context, q db.Queryer, rowID types.ID) (types.Date, string, string, error) {
+	row, err := s.InTx(q).repo.GetByID(ctx, rowID)
 	if err != nil {
 		return types.Date{}, "", "", fmt.Errorf("failed to read investment-side counterpart: %w", err)
 	}
@@ -156,16 +157,16 @@ func (s *CounterpartService) ReadCounterpart(q db.Queryer, rowID types.ID) (type
 // frozen, and the delete changes its balance. The caller is responsible for
 // the regular-side parent or counterpart cleanup; no cascade is performed
 // here.
-func (s *CounterpartService) DeleteCounterpart(q db.Queryer, rowID types.ID) error {
+func (s *CounterpartService) DeleteCounterpart(ctx context.Context, q db.Queryer, rowID types.ID) error {
 	b := s.InTx(q)
-	row, err := b.repo.GetByID(rowID)
+	row, err := b.repo.GetByID(ctx, rowID)
 	if err != nil {
 		return fmt.Errorf("failed to load investment-side counterpart: %w", err)
 	}
-	if err := requireOpenInvestmentAccount(b.accountRepo, row.AccountID); err != nil {
+	if err := requireOpenInvestmentAccount(ctx, b.accountRepo, row.AccountID); err != nil {
 		return err
 	}
-	if err := b.repo.Delete(rowID); err != nil {
+	if err := b.repo.Delete(ctx, rowID); err != nil {
 		return fmt.Errorf("failed to delete investment-side counterpart: %w", err)
 	}
 	return nil
@@ -180,20 +181,20 @@ func (s *CounterpartService) DeleteCounterpart(q db.Queryer, rowID types.ID) err
 // UpdateCounterpartDate. The caller is responsible for checking that the row is
 // not reconciled before invoking this (use FindCounterpart's reconciled
 // return). A no-op if the new amount already matches.
-func (s *CounterpartService) UpdateCounterpartAmount(q db.Queryer, rowID types.ID, newAmount types.Money) error {
+func (s *CounterpartService) UpdateCounterpartAmount(ctx context.Context, q db.Queryer, rowID types.ID, newAmount types.Money) error {
 	b := s.InTx(q)
-	row, err := b.repo.GetByID(rowID)
+	row, err := b.repo.GetByID(ctx, rowID)
 	if err != nil {
 		return fmt.Errorf("failed to load investment-side counterpart: %w", err)
 	}
 	if row.TotalAmount.Equal(newAmount) {
 		return nil
 	}
-	if err := requireOpenInvestmentAccount(b.accountRepo, row.AccountID); err != nil {
+	if err := requireOpenInvestmentAccount(ctx, b.accountRepo, row.AccountID); err != nil {
 		return err
 	}
 	row.TotalAmount = newAmount
-	if err := b.repo.Update(row); err != nil {
+	if err := b.repo.Update(ctx, row); err != nil {
 		return fmt.Errorf("failed to update investment-side counterpart amount: %w", err)
 	}
 	return nil
@@ -209,16 +210,16 @@ func (s *CounterpartService) UpdateCounterpartAmount(q db.Queryer, rowID types.I
 //
 // The caller is responsible for checking that the row is not reconciled
 // (FindCounterpart). A no-op if the row is on that date already.
-func (s *CounterpartService) UpdateCounterpartDate(q db.Queryer, rowID types.ID, date types.Date, restore bool) error {
+func (s *CounterpartService) UpdateCounterpartDate(ctx context.Context, q db.Queryer, rowID types.ID, date types.Date, restore bool) error {
 	b := s.InTx(q)
-	row, err := b.repo.GetByID(rowID)
+	row, err := b.repo.GetByID(ctx, rowID)
 	if err != nil {
 		return fmt.Errorf("failed to load investment-side counterpart: %w", err)
 	}
 	if row.Date.Equal(date) {
 		return nil
 	}
-	if err := requireOpenInvestmentAccount(b.accountRepo, row.AccountID); err != nil {
+	if err := requireOpenInvestmentAccount(ctx, b.accountRepo, row.AccountID); err != nil {
 		return err
 	}
 	row.Date = date
@@ -226,10 +227,10 @@ func (s *CounterpartService) UpdateCounterpartDate(q db.Queryer, rowID types.ID,
 	if restore {
 		validate = validateRestoredInvestmentTransaction
 	}
-	if err := validate(b.accountRepo, row); err != nil {
+	if err := validate(ctx, b.accountRepo, row); err != nil {
 		return err
 	}
-	if err := b.repo.Update(row); err != nil {
+	if err := b.repo.Update(ctx, row); err != nil {
 		return fmt.Errorf("failed to update investment-side counterpart date: %w", err)
 	}
 	return nil

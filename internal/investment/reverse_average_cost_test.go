@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func avgDay(month time.Month, d int) types.Date { return types.NewDate(2024, mon
 func (f avgFixture) buy(t *testing.T, date types.Date, shares, price string) *Transaction {
 	t.Helper()
 	p := types.MustNewMoney(price)
-	txn, err := f.env.svc.Buy(f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, "")
+	txn, err := f.env.svc.Buy(t.Context(), f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(%s @ %s on %s) error = %v", shares, price, date, err)
 	}
@@ -49,7 +50,7 @@ func (f avgFixture) buy(t *testing.T, date types.Date, shares, price string) *Tr
 func (f avgFixture) reinvest(t *testing.T, date types.Date, shares, price string) *Transaction {
 	t.Helper()
 	p := types.MustNewMoney(price)
-	txn, err := f.env.svc.ReinvestDividend(f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, "")
+	txn, err := f.env.svc.ReinvestDividend(t.Context(), f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, "")
 	if err != nil {
 		t.Fatalf("ReinvestDividend(%s @ %s on %s) error = %v", shares, price, date, err)
 	}
@@ -67,13 +68,13 @@ func (f avgFixture) sell(t *testing.T, date types.Date, shares string) *Transact
 
 func (f avgFixture) trySell(date types.Date, shares string) (*Transaction, error) {
 	p := types.MustNewMoney("50.00")
-	return f.env.svc.Sell(f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, "", nil)
+	return f.env.svc.Sell(context.Background(), f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, "", nil)
 }
 
 func (f avgFixture) feeLiquidation(t *testing.T, date types.Date, shares string) *Transaction {
 	t.Helper()
 	p := types.MustNewMoney("50.00")
-	txn, err := f.env.svc.FeeLiquidation(f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, "", nil)
+	txn, err := f.env.svc.FeeLiquidation(t.Context(), f.acct.ID, f.sec.ID, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, "", nil)
 	if err != nil {
 		t.Fatalf("FeeLiquidation(%s on %s) error = %v", shares, date, err)
 	}
@@ -84,7 +85,7 @@ func (f avgFixture) feeLiquidation(t *testing.T, date types.Date, shares string)
 // the ledger gives.
 func (f avgFixture) wantPosition(t *testing.T, shares, avg string) {
 	t.Helper()
-	pos, err := f.env.positionRepo.GetByAccountAndSecurity(f.acct.ID, f.sec.ID)
+	pos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), f.acct.ID, f.sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
@@ -97,7 +98,7 @@ func (f avgFixture) wantPosition(t *testing.T, shares, avg string) {
 // wantRow checks that a row a refused change named is still in the ledger.
 func (f avgFixture) wantRow(t *testing.T, id types.ID) {
 	t.Helper()
-	if _, err := f.env.invRepo.GetByID(id); err != nil {
+	if _, err := f.env.invRepo.GetByID(t.Context(), id); err != nil {
 		t.Errorf("row %s is gone after a refused change: %v", id, err)
 	}
 }
@@ -140,7 +141,7 @@ func TestDeleteShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 				f.buy(t, avgDay(time.May, 1), "5", "20.00")
 			}
 
-			if err := f.env.svc.DeleteTransaction(removal.ID); err != nil {
+			if err := f.env.svc.DeleteTransaction(t.Context(), removal.ID); err != nil {
 				t.Fatalf("DeleteTransaction() error = %v", err)
 			}
 			f.wantPosition(t, tc.wantShare, tc.wantAvg)
@@ -156,7 +157,7 @@ func TestUpdateShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 		sold := f.sell(t, avgDay(time.March, 1), "10")
 		price := types.MustNewMoney("50.00")
 
-		if _, err := f.env.editSvc.UpdateSell(sold.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("8"), nil, &price, types.ZeroMoney, "", nil); err != nil {
+		if _, err := f.env.editSvc.UpdateSell(t.Context(), sold.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("8"), nil, &price, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("UpdateSell() error = %v", err)
 		}
 		f.wantPosition(t, "2", "10")
@@ -168,7 +169,7 @@ func TestUpdateShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 		liq := f.feeLiquidation(t, avgDay(time.March, 1), "10")
 		price := types.MustNewMoney("50.00")
 
-		if _, err := f.env.editSvc.UpdateFeeLiquidation(liq.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("7"), nil, &price, types.ZeroMoney, "", nil); err != nil {
+		if _, err := f.env.editSvc.UpdateFeeLiquidation(t.Context(), liq.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("7"), nil, &price, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("UpdateFeeLiquidation() error = %v", err)
 		}
 		f.wantPosition(t, "3", "10")
@@ -182,7 +183,7 @@ func TestUpdateShareRemoval_AverageCost_KeepsBasis(t *testing.T) {
 		price := types.MustNewMoney("50.00")
 
 		// 20 shares are held today, but only 10 on March 1.
-		_, err := f.env.editSvc.UpdateSell(sold.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("12"), nil, &price, types.ZeroMoney, "", nil)
+		_, err := f.env.editSvc.UpdateSell(t.Context(), sold.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("12"), nil, &price, types.ZeroMoney, "", nil)
 		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Fatalf("UpdateSell() error = %v, want an InsufficientSharesError", err)
 		}
@@ -200,7 +201,7 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 		second := f.buy(t, avgDay(time.February, 1), "10", "20.00")
 		f.sell(t, avgDay(time.March, 1), "15")
 
-		wantShortOfShares(t, f.env.svc.DeleteTransaction(second.ID))
+		wantShortOfShares(t, f.env.svc.DeleteTransaction(t.Context(), second.ID))
 		f.wantRow(t, second.ID)
 		f.wantPosition(t, "5", "15")
 	})
@@ -211,7 +212,7 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 		f.sell(t, avgDay(time.February, 1), "5")
 		f.buy(t, avgDay(time.March, 1), "10", "20.00")
 
-		wantShortOfShares(t, f.env.svc.DeleteTransaction(first.ID))
+		wantShortOfShares(t, f.env.svc.DeleteTransaction(t.Context(), first.ID))
 		f.wantRow(t, first.ID)
 		// 5 @ 10 and 10 @ 20: 15 @ 16.66666667.
 		f.wantPosition(t, "15", "16.66666667")
@@ -223,7 +224,7 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 		f.sell(t, avgDay(time.February, 1), "5")
 		later := f.buy(t, avgDay(time.March, 1), "10", "20.00")
 
-		if err := f.env.svc.DeleteTransaction(later.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), later.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		// In steps from the stored 15 @ 16.66666667 this was 5 @ 10.00000001.
@@ -236,7 +237,7 @@ func TestDeleteShareAddition_AverageCost(t *testing.T) {
 		drip := f.reinvest(t, avgDay(time.February, 1), "2", "12.00")
 		f.sell(t, avgDay(time.March, 1), "11")
 
-		wantShortOfShares(t, f.env.svc.DeleteTransaction(drip.ID))
+		wantShortOfShares(t, f.env.svc.DeleteTransaction(t.Context(), drip.ID))
 		f.wantRow(t, drip.ID)
 		// 10 @ 10 and 2 @ 12: 12 @ 10.33333333, less 11.
 		f.wantPosition(t, "1", "10.33333333")
@@ -252,11 +253,11 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 		sold := f.sell(t, date, "10")
 		price := types.MustNewMoney("11.00")
 
-		if _, err := f.env.editSvc.UpdateBuy(bought.ID, f.acct.ID, f.sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := f.env.editSvc.UpdateBuy(t.Context(), bought.ID, f.acct.ID, f.sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("UpdateBuy() error = %v (the edited buy moved after the same-day sell)", err)
 		}
 		f.wantPosition(t, "0", "0")
-		if err := f.env.svc.DeleteTransaction(sold.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), sold.ID); err != nil {
 			t.Fatalf("DeleteTransaction(sell) error = %v", err)
 		}
 		f.wantPosition(t, "10", "11")
@@ -268,7 +269,7 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 		f.sell(t, avgDay(time.March, 1), "8")
 		price := types.MustNewMoney("10.00")
 
-		_, err := f.env.editSvc.UpdateBuy(bought.ID, f.acct.ID, f.sec.ID, avgDay(time.January, 2), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
+		_, err := f.env.editSvc.UpdateBuy(t.Context(), bought.ID, f.acct.ID, f.sec.ID, avgDay(time.January, 2), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
 		wantShortOfShares(t, err)
 		f.wantRow(t, bought.ID)
 		f.wantPosition(t, "2", "10")
@@ -281,7 +282,7 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 		f.sell(t, avgDay(time.March, 1), "10")
 		price := types.MustNewMoney("30.00")
 
-		if _, err := f.env.editSvc.UpdateBuy(first.ID, f.acct.ID, f.sec.ID, avgDay(time.January, 2), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := f.env.editSvc.UpdateBuy(t.Context(), first.ID, f.acct.ID, f.sec.ID, avgDay(time.January, 2), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("UpdateBuy() error = %v", err)
 		}
 		// 10 @ 30 and 10 @ 20 is 20 @ 25; the sell keeps that average. In
@@ -297,11 +298,11 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 		second := f.buy(t, avgDay(time.February, 1), "5", "20.00")
 		price := types.MustNewMoney("20.00")
 
-		if _, err := f.env.editSvc.UpdateBuy(second.ID, f.acct.ID, other.ID, avgDay(time.February, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := f.env.editSvc.UpdateBuy(t.Context(), second.ID, f.acct.ID, other.ID, avgDay(time.February, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("UpdateBuy() error = %v", err)
 		}
 		f.wantPosition(t, "10", "10")
-		pos, err := f.env.positionRepo.GetByAccountAndSecurity(f.acct.ID, other.ID)
+		pos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), f.acct.ID, other.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(other) error = %v", err)
 		}
@@ -318,7 +319,7 @@ func TestUpdateShareAddition_AverageCost(t *testing.T) {
 		f.sell(t, avgDay(time.March, 1), "12")
 		price := types.MustNewMoney("20.00")
 
-		_, err := f.env.editSvc.UpdateBuy(second.ID, f.acct.ID, other.ID, avgDay(time.February, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
+		_, err := f.env.editSvc.UpdateBuy(t.Context(), second.ID, f.acct.ID, other.ID, avgDay(time.February, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
 		wantShortOfShares(t, err)
 		f.wantRow(t, second.ID)
 		f.wantPosition(t, "3", "13.33333333")
@@ -394,7 +395,7 @@ func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 			sec:  createSec(t, env.secRepo, "NEW"),
 		}
 		buy(t, env, holder.ID, old.ID, avgDay(time.January, 2), "10", "1000")
-		if _, err := newCASvc(env).Merger(old.ID, f.sec.ID, avgDay(time.June, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+		if _, err := newCASvc(env).Merger(t.Context(), old.ID, f.sec.ID, avgDay(time.June, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 		return f
@@ -407,7 +408,7 @@ func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 	}
 	storedPosition := func(t *testing.T, f avgFixture, shares, avg string) {
 		t.Helper()
-		pos, err := f.env.positionRepo.GetByAccountAndSecurity(f.acct.ID, f.sec.ID)
+		pos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), f.acct.ID, f.sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -421,7 +422,7 @@ func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 		f.buy(t, avgDay(time.August, 1), "10", "10.00")
 		sold := f.sell(t, avgDay(time.September, 3), "10")
 
-		if err := f.env.svc.DeleteTransaction(sold.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), sold.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		storedPosition(t, f, "10", "10")
@@ -433,7 +434,7 @@ func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 		second := f.buy(t, avgDay(time.August, 15), "10", "20.00")
 		f.sell(t, avgDay(time.September, 3), "15")
 
-		wantShort(t, f.env.svc.DeleteTransaction(second.ID))
+		wantShort(t, f.env.svc.DeleteTransaction(t.Context(), second.ID))
 		f.wantRow(t, second.ID)
 		storedPosition(t, f, "5", "15")
 	})
@@ -443,7 +444,7 @@ func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 		f.buy(t, avgDay(time.August, 1), "10", "10.00")
 		second := f.buy(t, avgDay(time.August, 15), "10", "20.00")
 
-		if err := f.env.svc.DeleteTransaction(second.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), second.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		storedPosition(t, f, "10", "10")
@@ -454,7 +455,7 @@ func TestReverse_AverageCost_TargetOfAMerger(t *testing.T) {
 		f.buy(t, avgDay(time.August, 1), "10", "10.00")
 		sold := f.sell(t, avgDay(time.September, 3), "4")
 
-		if err := f.env.svc.DeleteTransaction(sold.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), sold.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		storedPosition(t, f, "10", "10")

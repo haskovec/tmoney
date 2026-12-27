@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -91,7 +92,7 @@ func runAliasAdd(opts *aliasAddOptions, w, errW io.Writer) error {
 	if err != nil {
 		return err
 	}
-	alias, err := svc.Payee.AddAlias(p.ID, opts.pattern, match)
+	alias, err := svc.Payee.AddAlias(context.TODO(), p.ID, opts.pattern, match)
 	if err != nil {
 		return fmt.Errorf("failed to add the alias: %w", err)
 	}
@@ -147,7 +148,7 @@ func runAliasDelete(opts *aliasDeleteOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	alias, err := svc.Payee.DeleteAlias(id)
+	alias, err := svc.Payee.DeleteAlias(context.TODO(), id)
 	if err != nil {
 		return cmdutil.LookupError(err, "alias %s", id)
 	}

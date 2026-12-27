@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -60,16 +61,16 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 
 	var scheduledTxns []*scheduleddom.Transaction
 	if opts.due {
-		scheduledTxns, err = svc.Scheduled.ListDue(types.Today())
+		scheduledTxns, err = svc.Scheduled.ListDue(context.TODO(), types.Today())
 	} else {
-		scheduledTxns, err = svc.Scheduled.List()
+		scheduledTxns, err = svc.Scheduled.List(context.TODO())
 	}
 	if err != nil {
 		return fmt.Errorf("failed to list scheduled transactions: %w", err)
 	}
 
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -88,7 +89,7 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 	accountNames := make(map[types.ID]string)
 	accountCurrencies := make(map[types.ID]string)
 
-	payees, err := svc.Payee.List()
+	payees, err := svc.Payee.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -96,7 +97,7 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, err := svc.Category.List()
+	categories, err := svc.Category.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -104,7 +105,7 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 		categoryNames[c.ID] = c.Name
 	}
 
-	accounts, err := svc.Account.List(false)
+	accounts, err := svc.Account.List(context.TODO(), false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}

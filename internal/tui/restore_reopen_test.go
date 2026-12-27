@@ -28,7 +28,7 @@ func TestRestoreWithAFailedReopen(t *testing.T) {
 	closeAll(t, a)
 
 	acct := account.NewAccount("Alpha Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	var saved string
@@ -39,12 +39,12 @@ func TestRestoreWithAFailedReopen(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	edit, err := a.services.Account.GetByID(acct.ID)
+	edit, err := a.services.Account.GetByID(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	edit.Name = "Beta Fictional"
-	if err := a.undoManager.Execute(undo.NewEditAccountCommand(a.services.Account, edit)); err != nil {
+	if err := a.undoManager.Execute(t.Context(), undo.NewEditAccountCommand(a.services.Account, edit)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,7 +94,7 @@ func TestRestoreWithAFailedReopen(t *testing.T) {
 	if a.db == database {
 		t.Fatal("File > Open of the restored file kept the closed handle")
 	}
-	if got, err := a.services.Account.GetByID(acct.ID); err != nil || got.Name != "Alpha Fictional" {
+	if got, err := a.services.Account.GetByID(t.Context(), acct.ID); err != nil || got.Name != "Alpha Fictional" {
 		t.Errorf("after File > Open, the account is %+v (%v), want the restored name %q", got, err, "Alpha Fictional")
 	}
 }
@@ -106,7 +106,7 @@ func TestRestoreOfAnotherFileKeepsTheSession(t *testing.T) {
 	restored := dbtest.New(t)
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Gamma Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.undoManager.Execute(undo.NewCreateAccountCommand(a.services.Account, acct)); err != nil {
+	if err := a.undoManager.Execute(t.Context(), undo.NewCreateAccountCommand(a.services.Account, acct)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -72,11 +73,11 @@ func (s *Service) q() db.Queryer {
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) runInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
@@ -85,10 +86,10 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 // from PaycheckCategories, in one transaction. Idempotent: existing parents
 // and children are left untouched. Safe to call on every database open so
 // existing files gain the paycheck-wizard categories without a migration.
-func (s *Service) EnsurePaycheckCategories() error {
-	return s.runInTx(func(b *Service) error {
+func (s *Service) EnsurePaycheckCategories(ctx context.Context) error {
+	return s.runInTx(ctx, func(b *Service) error {
 		for _, pc := range PaycheckCategories {
-			if _, err := b.getOrCreateChild(pc.Parent, pc.Child, pc.Type); err != nil {
+			if _, err := b.getOrCreateChild(ctx, pc.Parent, pc.Child, pc.Type); err != nil {
 				return err
 			}
 		}
@@ -103,8 +104,8 @@ func (s *Service) EnsurePaycheckCategories() error {
 // available even on files where it was never seeded or was deleted. Idempotent:
 // an existing parent/child is reused untouched. The categories are ordinary
 // (non-system) so the user can later rename or merge them.
-func (s *Service) GetOrCreateLoanInterestCategory() (*Category, error) {
-	return s.getOrCreateChild(LoanCategoryName, LoanInterestChildName, TypeExpense)
+func (s *Service) GetOrCreateLoanInterestCategory(ctx context.Context) (*Category, error) {
+	return s.getOrCreateChild(ctx, LoanCategoryName, LoanInterestChildName, TypeExpense)
 }
 
 // GetOrCreateLoanPrincipalCategory returns the default loan-principal expense
@@ -113,8 +114,8 @@ func (s *Service) GetOrCreateLoanInterestCategory() (*Category, error) {
 // GetOrCreateLoanInterestCategory. Unlike interest, the principal label is
 // optional — a loan built without it stores a bare (uncategorized) transfer
 // line.
-func (s *Service) GetOrCreateLoanPrincipalCategory() (*Category, error) {
-	return s.getOrCreateChild(LoanCategoryName, LoanPrincipalChildName, TypeExpense)
+func (s *Service) GetOrCreateLoanPrincipalCategory(ctx context.Context) (*Category, error) {
+	return s.getOrCreateChild(ctx, LoanCategoryName, LoanPrincipalChildName, TypeExpense)
 }
 
 // getOrCreateChild returns the category childName under the top-level category
@@ -122,20 +123,20 @@ func (s *Service) GetOrCreateLoanPrincipalCategory() (*Category, error) {
 // lookups and the creates run in one transaction, so a child that cannot be
 // created leaves no new parent, and two calls at the same time do not both
 // create the pair.
-func (s *Service) getOrCreateChild(parentName, childName string, t Type) (*Category, error) {
+func (s *Service) getOrCreateChild(ctx context.Context, parentName, childName string, t Type) (*Category, error) {
 	var child *Category
-	err := s.runInTx(func(b *Service) error {
-		parent, err := b.repo.GetByName(parentName, nil)
+	err := s.runInTx(ctx, func(b *Service) error {
+		parent, err := b.repo.GetByName(ctx, parentName, nil)
 		if err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return fmt.Errorf("lookup parent %q: %w", parentName, err)
 			}
 			parent = NewCategory(parentName, t)
-			if err := b.repo.Create(parent); err != nil {
+			if err := b.repo.Create(ctx, parent); err != nil {
 				return fmt.Errorf("create parent %q: %w", parentName, err)
 			}
 		}
-		child, err = b.repo.GetByName(childName, &parent.ID)
+		child, err = b.repo.GetByName(ctx, childName, &parent.ID)
 		if err == nil {
 			return nil
 		}
@@ -143,7 +144,7 @@ func (s *Service) getOrCreateChild(parentName, childName string, t Type) (*Categ
 			return fmt.Errorf("lookup child %q under %q: %w", childName, parentName, err)
 		}
 		child = NewSubcategory(childName, parent.ID, t)
-		if err := b.repo.Create(child); err != nil {
+		if err := b.repo.Create(ctx, child); err != nil {
 			return fmt.Errorf("create child %q under %q: %w", childName, parentName, err)
 		}
 		return nil
@@ -171,9 +172,9 @@ func (s *Service) getOrCreateChild(parentName, childName string, t Type) (*Categ
 // spending-report exclusion will not apply to it. A false return means
 // the category was created, already existed as the system category, or
 // the lookup failed (see err).
-func (s *Service) EnsureValueAdjustmentCategory() (userCollision bool, err error) {
-	err = s.runInTx(func(b *Service) error {
-		existing, err := b.repo.GetByName(ValueAdjustmentCategoryName, nil)
+func (s *Service) EnsureValueAdjustmentCategory(ctx context.Context) (userCollision bool, err error) {
+	err = s.runInTx(ctx, func(b *Service) error {
+		existing, err := b.repo.GetByName(ctx, ValueAdjustmentCategoryName, nil)
 		if err == nil {
 			// A category with this name already exists at the top level.
 			// If it is the system one we seeded, there is nothing to do;
@@ -186,7 +187,7 @@ func (s *Service) EnsureValueAdjustmentCategory() (userCollision bool, err error
 		}
 
 		cat := NewSystemCategory(ValueAdjustmentCategoryName, TypeExpense)
-		if err := b.repo.Create(cat); err != nil {
+		if err := b.repo.Create(ctx, cat); err != nil {
 			return fmt.Errorf("create %q: %w", ValueAdjustmentCategoryName, err)
 		}
 		return nil
@@ -200,7 +201,7 @@ func (s *Service) EnsureValueAdjustmentCategory() (userCollision bool, err error
 // Create validates and creates a new category.
 // If setting a parent, validates the parent exists and type matches. The name
 // must not hold the path separator (CheckNewName).
-func (s *Service) Create(category *Category) error {
+func (s *Service) Create(ctx context.Context, category *Category) error {
 	if err := s.validateCategory(category); err != nil {
 		return err
 	}
@@ -208,37 +209,37 @@ func (s *Service) Create(category *Category) error {
 		return err
 	}
 
-	return s.runInTx(func(b *Service) error {
-		return b.repo.Create(category)
+	return s.runInTx(ctx, func(b *Service) error {
+		return b.repo.Create(ctx, category)
 	})
 }
 
 // GetByID retrieves a category by its ID.
-func (s *Service) GetByID(id types.ID) (*Category, error) {
-	return s.repo.GetByID(id)
+func (s *Service) GetByID(ctx context.Context, id types.ID) (*Category, error) {
+	return s.repo.GetByID(ctx, id)
 }
 
 // GetByName retrieves a category by its name within a parent.
 // Pass nil for parentID to search for top-level categories.
-func (s *Service) GetByName(name string, parentID *types.ID) (*Category, error) {
-	return s.repo.GetByName(name, parentID)
+func (s *Service) GetByName(ctx context.Context, name string, parentID *types.ID) (*Category, error) {
+	return s.repo.GetByName(ctx, name, parentID)
 }
 
 // GetWithParent retrieves a category and its parent (if any) by ID.
-func (s *Service) GetWithParent(id types.ID) (*Category, *Category, error) {
-	return s.repo.GetWithParent(id)
+func (s *Service) GetWithParent(ctx context.Context, id types.ID) (*Category, *Category, error) {
+	return s.repo.GetWithParent(ctx, id)
 }
 
 // Update validates and updates an existing category.
 // System categories cannot be updated (except by seeding). A changed name
 // must not hold the path separator (CheckNewName).
-func (s *Service) Update(category *Category) error {
+func (s *Service) Update(ctx context.Context, category *Category) error {
 	if err := s.validateCategory(category); err != nil {
 		return err
 	}
 
-	return s.runInTx(func(b *Service) error {
-		existing, err := b.repo.GetByID(category.ID)
+	return s.runInTx(ctx, func(b *Service) error {
+		existing, err := b.repo.GetByID(ctx, category.ID)
 		if err != nil {
 			return err
 		}
@@ -255,16 +256,16 @@ func (s *Service) Update(category *Category) error {
 			}
 		}
 
-		return b.repo.Update(category)
+		return b.repo.Update(ctx, category)
 	})
 }
 
 // Delete removes a category.
 // System categories cannot be deleted.
 // Categories with dependents cannot be deleted.
-func (s *Service) Delete(id types.ID) error {
-	return s.runInTx(func(b *Service) error {
-		category, err := b.repo.GetByID(id)
+func (s *Service) Delete(ctx context.Context, id types.ID) error {
+	return s.runInTx(ctx, func(b *Service) error {
+		category, err := b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -272,23 +273,23 @@ func (s *Service) Delete(id types.ID) error {
 			return &IsSystemError{ID: id.String(), Name: category.Name}
 		}
 
-		return b.repo.Delete(id)
+		return b.repo.Delete(ctx, id)
 	})
 }
 
 // List returns all categories ordered by name.
-func (s *Service) List() ([]*Category, error) {
-	return s.repo.List()
+func (s *Service) List(ctx context.Context) ([]*Category, error) {
+	return s.repo.List(ctx)
 }
 
 // ListTopLevel returns all top-level categories (those without a parent).
-func (s *Service) ListTopLevel() ([]*Category, error) {
-	return s.repo.ListTopLevel()
+func (s *Service) ListTopLevel(ctx context.Context) ([]*Category, error) {
+	return s.repo.ListTopLevel(ctx)
 }
 
 // ListChildren returns all child categories of a parent.
-func (s *Service) ListChildren(parentID types.ID) ([]*Category, error) {
-	return s.repo.ListChildren(parentID)
+func (s *Service) ListChildren(ctx context.Context, parentID types.ID) ([]*Category, error) {
+	return s.repo.ListChildren(ctx, parentID)
 }
 
 // MergeCategories merges the source category into the target category.
@@ -303,7 +304,7 @@ func (s *Service) ListChildren(parentID types.ID) ([]*Category, error) {
 //   - Must not be called on an InTx-bound service (returns ErrMergeInTx), because
 //     DuckDB forbids deleting a parent key in the same transaction that
 //     dereferenced its foreign keys.
-func (s *Service) MergeCategories(sourceID, targetID types.ID) error {
+func (s *Service) MergeCategories(ctx context.Context, sourceID, targetID types.ID) error {
 	if s.tx != nil {
 		return ErrMergeInTx
 	}
@@ -328,16 +329,16 @@ func (s *Service) MergeCategories(sourceID, targetID types.ID) error {
 	// The residual non-atomicity is benign and self-consistent: if the delete
 	// fails after the reassignment commits, source is left as an orphan category
 	// with zero references, which a re-run of the merge cleans up idempotently.
-	if err := s.db.WithTx(func(tx db.Queryer) error {
-		return s.InTx(tx).reassignForMerge(sourceID, targetID)
+	if err := s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.InTx(tx).reassignForMerge(ctx, sourceID, targetID)
 	}); err != nil {
 		return err
 	}
 
 	// Delete the source category — now dereferenced — in its own transaction so
 	// it stays serialized under db.WithTx while running after reassignment commits.
-	if err := s.db.WithTx(func(tx db.Queryer) error {
-		return s.InTx(tx).repo.Delete(sourceID)
+	if err := s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.InTx(tx).repo.Delete(ctx, sourceID)
 	}); err != nil {
 		return fmt.Errorf("failed to delete source category: %w", err)
 	}
@@ -347,13 +348,13 @@ func (s *Service) MergeCategories(sourceID, targetID types.ID) error {
 
 // reassignForMerge validates source/target and moves every reference from
 // sourceID to targetID using the service's bound transaction.
-func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
-	source, err := s.repo.GetByID(sourceID)
+func (s *Service) reassignForMerge(ctx context.Context, sourceID, targetID types.ID) error {
+	source, err := s.repo.GetByID(ctx, sourceID)
 	if err != nil {
 		return fmt.Errorf("failed to get source category: %w", err)
 	}
 
-	target, err := s.repo.GetByID(targetID)
+	target, err := s.repo.GetByID(ctx, targetID)
 	if err != nil {
 		return fmt.Errorf("failed to get target category: %w", err)
 	}
@@ -375,7 +376,7 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 	}
 
 	// Update transactions
-	if _, err := s.q().Exec(`
+	if _, err := s.q().ExecContext(ctx, `
 		UPDATE transactions
 		SET category_id = CAST(? AS UUID), updated_at = CURRENT_TIMESTAMP
 		WHERE category_id = CAST(? AS UUID)
@@ -384,7 +385,7 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 	}
 
 	// Update transaction splits
-	if _, err := s.q().Exec(`
+	if _, err := s.q().ExecContext(ctx, `
 		UPDATE transaction_splits
 		SET category_id = CAST(? AS UUID)
 		WHERE category_id = CAST(? AS UUID)
@@ -393,7 +394,7 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 	}
 
 	// Update payee defaults
-	if _, err := s.q().Exec(`
+	if _, err := s.q().ExecContext(ctx, `
 		UPDATE payees
 		SET default_category_id = CAST(? AS UUID), updated_at = CURRENT_TIMESTAMP
 		WHERE default_category_id = CAST(? AS UUID)
@@ -402,7 +403,7 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 	}
 
 	// Update scheduled transactions
-	if _, err := s.q().Exec(`
+	if _, err := s.q().ExecContext(ctx, `
 		UPDATE scheduled_transactions
 		SET category_id = CAST(? AS UUID), updated_at = CURRENT_TIMESTAMP
 		WHERE category_id = CAST(? AS UUID)
@@ -411,7 +412,7 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 	}
 
 	// Update scheduled split items
-	if _, err := s.q().Exec(`
+	if _, err := s.q().ExecContext(ctx, `
 		UPDATE scheduled_split_items
 		SET category_id = CAST(? AS UUID)
 		WHERE category_id = CAST(? AS UUID)
@@ -420,13 +421,13 @@ func (s *Service) reassignForMerge(sourceID, targetID types.ID) error {
 	}
 
 	// If source has children, reassign them to target
-	children, err := s.repo.ListChildren(sourceID)
+	children, err := s.repo.ListChildren(ctx, sourceID)
 	if err != nil {
 		return fmt.Errorf("failed to list source children: %w", err)
 	}
 	for _, child := range children {
 		child.SetParent(targetID)
-		if err := s.repo.Update(child); err != nil {
+		if err := s.repo.Update(ctx, child); err != nil {
 			return fmt.Errorf("failed to reassign child category %s: %w", child.Name, err)
 		}
 	}

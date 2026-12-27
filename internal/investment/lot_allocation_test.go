@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -41,11 +42,11 @@ func (r lotRemoval) run(env *testServiceEnv, src, dst, sec types.ID, date types.
 	var err error
 	switch r {
 	case removeBySell:
-		_, err = env.svc.Sell(src, sec, date, shares, nil, &price, types.ZeroMoney, "", allocs)
+		_, err = env.svc.Sell(context.Background(), src, sec, date, shares, nil, &price, types.ZeroMoney, "", allocs)
 	case removeByFeeLiquidation:
-		_, err = env.svc.FeeLiquidation(src, sec, date, shares, nil, &price, types.ZeroMoney, "", allocs)
+		_, err = env.svc.FeeLiquidation(context.Background(), src, sec, date, shares, nil, &price, types.ZeroMoney, "", allocs)
 	case removeByTransfer:
-		_, err = env.svc.TransferShares(src, dst, sec, date, shares, "", allocs)
+		_, err = env.svc.TransferShares(context.Background(), src, dst, sec, date, shares, "", allocs)
 	}
 	return err
 }
@@ -72,11 +73,11 @@ func newLotAllocationFixture(t *testing.T, env *testServiceEnv, ticker string, s
 	price := types.MustNewMoney("10")
 	for i, size := range sizes {
 		date := types.NewDate(2024, time.January, 2+i)
-		buy, err := env.svc.Buy(f.src, f.sec, date, types.MustNewQuantity(size), nil, &price, types.ZeroMoney, "")
+		buy, err := env.svc.Buy(t.Context(), f.src, f.sec, date, types.MustNewQuantity(size), nil, &price, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy(%s) error = %v", size, err)
 		}
-		lot, err := env.lotRepo.GetBySourceTransaction(buy.ID)
+		lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), buy.ID)
 		if err != nil {
 			t.Fatalf("GetBySourceTransaction() error = %v", err)
 		}
@@ -90,7 +91,7 @@ func (f *lotAllocationFixture) lotShares(t *testing.T) []types.Quantity {
 	t.Helper()
 	out := make([]types.Quantity, len(f.lots))
 	for i, id := range f.lots {
-		lot, err := f.env.lotRepo.GetByID(id)
+		lot, err := f.env.lotRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -102,7 +103,7 @@ func (f *lotAllocationFixture) lotShares(t *testing.T) []types.Quantity {
 // rowCount returns the number of rows of the fixture's security.
 func (f *lotAllocationFixture) rowCount(t *testing.T) int {
 	t.Helper()
-	rows, err := f.env.invRepo.ListBySecurity(f.sec)
+	rows, err := f.env.invRepo.ListBySecurity(t.Context(), f.sec)
 	if err != nil {
 		t.Fatalf("ListBySecurity() error = %v", err)
 	}
@@ -113,12 +114,12 @@ func (f *lotAllocationFixture) rowCount(t *testing.T) int {
 // the shares its junction rows took, and no lot holds fewer than zero.
 func (f *lotAllocationFixture) checkJunctions(t *testing.T) {
 	t.Helper()
-	taken, err := f.env.transactionLotRepo.SumSharesByLot(f.lots)
+	taken, err := f.env.transactionLotRepo.SumSharesByLot(t.Context(), f.lots)
 	if err != nil {
 		t.Fatalf("SumSharesByLot() error = %v", err)
 	}
 	for i, id := range f.lots {
-		lot, err := f.env.lotRepo.GetByID(id)
+		lot, err := f.env.lotRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}

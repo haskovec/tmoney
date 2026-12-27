@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -50,8 +51,8 @@ import (
 // actionsOn returns the corporate actions whose subject is the security, in
 // the order that ListBySecurity gives: by action date. A spin-off's new
 // security and a merger's target are not their subject.
-func (s *Service) actionsOn(securityID types.ID) ([]*CorporateAction, error) {
-	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
+func (s *Service) actionsOn(ctx context.Context, securityID types.ID) ([]*CorporateAction, error) {
+	actions, err := s.corporateActionRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list corporate actions: %w", err)
 	}
@@ -80,8 +81,8 @@ func appliesToRow(ca *CorporateAction, txn *Transaction) bool {
 // action changed the lots after the row, and that change cannot be undone
 // with the row alone. A split is not refused: an open lot is in its units,
 // and a closed lot gets it before it opens again.
-func (s *Service) refuseLotRowBeforeAction(txn *Transaction) error {
-	actions, err := s.actionsOn(txn.SecurityID.ID)
+func (s *Service) refuseLotRowBeforeAction(ctx context.Context, txn *Transaction) error {
+	actions, err := s.actionsOn(ctx, txn.SecurityID.ID)
 	if err != nil {
 		return err
 	}
@@ -100,8 +101,8 @@ func (s *Service) refuseLotRowBeforeAction(txn *Transaction) error {
 // or of its target, for the shares held with it. This is so in each account:
 // one that held no shares on the date would hold some without a sale that the
 // reversal undoes. A split is not refused: the replay gives it again.
-func (s *Service) refuseRowBeforeReplayedAction(txn *Transaction) error {
-	actions, err := s.actionsOn(txn.SecurityID.ID)
+func (s *Service) refuseRowBeforeReplayedAction(ctx context.Context, txn *Transaction) error {
+	actions, err := s.actionsOn(ctx, txn.SecurityID.ID)
 	if err != nil {
 		return err
 	}
@@ -139,14 +140,14 @@ func rowBeforeActionError(txn *Transaction, ca *CorporateAction) *RowBeforeCorpo
 // the row's own security is refused in each account: an account that held no
 // shares when it ran would have held some without a sale that the reversal
 // undoes.
-func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
-	actions, err := s.corporateActionRepo.ListBySecurity(txn.SecurityID.ID)
+func (s *Service) refuseStepBeforeAction(ctx context.Context, txn *Transaction) error {
+	actions, err := s.corporateActionRepo.ListBySecurity(ctx, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 	for _, ca := range actions {
 		if ca.SecurityID != txn.SecurityID.ID {
-			gave, err := s.gaveSharesTo(ca, actions, txn.AccountID)
+			gave, err := s.gaveSharesTo(ctx, ca, actions, txn.AccountID)
 			if err != nil {
 				return err
 			}
@@ -180,7 +181,7 @@ func (s *Service) refuseStepBeforeAction(txn *Transaction) error {
 // at or after the action's CreatedAt, which it gets before it runs, and
 // before the CreatedAt of the next such action. actions are the corporate
 // actions of the security, as ListBySecurity gives them.
-func (s *Service) gaveSharesTo(ca *CorporateAction, actions []*CorporateAction, accountID types.ID) (bool, error) {
+func (s *Service) gaveSharesTo(ctx context.Context, ca *CorporateAction, actions []*CorporateAction, accountID types.ID) (bool, error) {
 	if !ca.TargetSecurityID.Valid {
 		return false, nil
 	}
@@ -195,7 +196,7 @@ func (s *Service) gaveSharesTo(ca *CorporateAction, actions []*CorporateAction, 
 		}
 	}
 	exchange := TransactionTypeExchange
-	rows, err := s.repo.ListByAccount(accountID, TransactionFilter{
+	rows, err := s.repo.ListByAccount(ctx, accountID, TransactionFilter{
 		Type:       &exchange,
 		SecurityID: &ca.TargetSecurityID.ID,
 		FromDate:   &ca.ActionDate,
@@ -227,12 +228,12 @@ func (s *Service) gaveSharesTo(ca *CorporateAction, actions []*CorporateAction, 
 // spin-off or a merger that ran while the lot was closed cannot be given to
 // it, so the reversal is refused, whatever its date: it changes each lot that
 // is open when it runs. scaled reports whether the lot changed.
-func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err error) {
-	closedAt, ok, err := s.transactionLotRepo.LastTakenAt(lot.ID)
+func (s *Service) catchUpClosedLot(ctx context.Context, lot *Lot, txn *Transaction) (scaled bool, err error) {
+	closedAt, ok, err := s.transactionLotRepo.LastTakenAt(ctx, lot.ID)
 	if err != nil || !ok {
 		return false, err
 	}
-	actions, err := s.actionsOn(lot.SecurityID)
+	actions, err := s.actionsOn(ctx, lot.SecurityID)
 	if err != nil {
 		return false, err
 	}
@@ -255,11 +256,11 @@ func (s *Service) catchUpClosedLot(lot *Lot, txn *Transaction) (scaled bool, err
 		if err != nil {
 			return false, fmt.Errorf("failed to parse split params for action %s: %w", ca.ID, err)
 		}
-		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, *params); err != nil {
+		if err := scaleLot(ctx, s.lotRepo, s.transactionLotRepo, lot, *params); err != nil {
 			return false, err
 		}
 		id := lot.ID
-		if lot, err = s.lotRepo.GetByID(id); err != nil {
+		if lot, err = s.lotRepo.GetByID(ctx, id); err != nil {
 			return false, fmt.Errorf("failed to read lot %s again after a split: %w", id, err)
 		}
 	}

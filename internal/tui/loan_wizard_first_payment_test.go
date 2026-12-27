@@ -66,10 +66,10 @@ func TestLoanWizard_FirstPaymentNotBeforeOpening(t *testing.T) {
 				if got := env.app.loan.dlg.Fields()[loanFieldNextPaymentDate].Error; got != tt.wantErr {
 					t.Errorf("Next Payment Date error = %q, want %q", got, tt.wantErr)
 				}
-				if _, err := env.accountSvc.GetByName("Car Loan"); err == nil {
+				if _, err := env.accountSvc.GetByName(t.Context(), "Car Loan"); err == nil {
 					t.Error("the refused save created the loan account")
 				}
-				if all, _ := env.schedSvc.List(); len(all) != 0 {
+				if all, _ := env.schedSvc.List(t.Context()); len(all) != 0 {
 					t.Errorf("the refused save created %d schedules", len(all))
 				}
 				return
@@ -81,14 +81,14 @@ func TestLoanWizard_FirstPaymentNotBeforeOpening(t *testing.T) {
 			// The first payment posts: its rows are not dated before an
 			// account's opening date.
 			st := env.findLoanSchedule(t)
-			if _, err := env.schedSvc.Post(st.ID, nil); err != nil {
+			if _, err := env.schedSvc.Post(t.Context(), st.ID, nil); err != nil {
 				t.Fatalf("Post of the first payment: %v", err)
 			}
-			loanAcct, err := env.accountSvc.GetByName("Car Loan")
+			loanAcct, err := env.accountSvc.GetByName(t.Context(), "Car Loan")
 			if err != nil {
 				t.Fatalf("loan account: %v", err)
 			}
-			rows, err := env.app.services.Transaction.ListByAccount(loanAcct.ID)
+			rows, err := env.app.services.Transaction.ListByAccount(t.Context(), loanAcct.ID)
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("loan account rows = %d, %v; want 1 (the principal line's counterpart)", len(rows), err)
 			}
@@ -104,14 +104,14 @@ func TestLoanWizard_FirstPaymentNotBeforeOpening(t *testing.T) {
 func (env *loanWizardEnv) addFundingAccount(t *testing.T, name string, opening types.Date) {
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeChecking, "USD", types.MustNewMoney("50000"), opening)
-	if err := account.NewRepository(env.database).Create(acct); err != nil {
+	if err := account.NewRepository(env.database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
-	accounts, err := env.accountSvc.List(true)
+	accounts, err := env.accountSvc.List(t.Context(), true)
 	if err != nil {
 		t.Fatalf("list accounts: %v", err)
 	}
-	cats, err := env.categorySvc.List()
+	cats, err := env.categorySvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}

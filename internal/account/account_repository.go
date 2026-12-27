@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -43,10 +44,10 @@ func (r *Repository) WithTx(tx db.Queryer) *Repository {
 }
 
 // Create inserts a new account into the database.
-func (r *Repository) Create(account *Account) error {
+func (r *Repository) Create(ctx context.Context, account *Account) error {
 	// Check for duplicate name
 	var exists bool
-	err := r.q().QueryRow(`SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ?)`, account.Name).Scan(&exists)
+	err := r.q().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ?)`, account.Name).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check account name uniqueness: %w", err)
 	}
@@ -62,7 +63,7 @@ func (r *Repository) Create(account *Account) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err = r.q().Exec(query,
+	_, err = r.q().ExecContext(ctx, query,
 		account.ID,
 		account.Name,
 		account.Type,
@@ -88,9 +89,9 @@ func (r *Repository) Create(account *Account) error {
 }
 
 // GetByID retrieves an account by its ID.
-func (r *Repository) GetByID(id types.ID) (*Account, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Account, error) {
 	if r.once != nil {
-		return r.find(id.String(), func(l *accountList) *Account { return l.byID[id] })
+		return r.find(ctx, id.String(), func(l *accountList) *Account { return l.byID[id] })
 	}
 	query := `
 		SELECT id, name, type, currency, institution, account_number,
@@ -101,7 +102,7 @@ func (r *Repository) GetByID(id types.ID) (*Account, error) {
 	`
 
 	account := &Account{}
-	err := r.q().QueryRow(query, id.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(
 		&account.ID,
 		&account.Name,
 		&account.Type,
@@ -130,9 +131,9 @@ func (r *Repository) GetByID(id types.ID) (*Account, error) {
 }
 
 // GetByName retrieves an account by its name.
-func (r *Repository) GetByName(name string) (*Account, error) {
+func (r *Repository) GetByName(ctx context.Context, name string) (*Account, error) {
 	if r.once != nil {
-		return r.find(name, func(l *accountList) *Account { return l.byName[name] })
+		return r.find(ctx, name, func(l *accountList) *Account { return l.byName[name] })
 	}
 	query := `
 		SELECT id, name, type, currency, institution, account_number,
@@ -143,7 +144,7 @@ func (r *Repository) GetByName(name string) (*Account, error) {
 	`
 
 	account := &Account{}
-	err := r.q().QueryRow(query, name).Scan(
+	err := r.q().QueryRowContext(ctx, query, name).Scan(
 		&account.ID,
 		&account.Name,
 		&account.Type,
@@ -173,9 +174,9 @@ func (r *Repository) GetByName(name string) (*Account, error) {
 
 // GetBalance returns the current and the cleared balance of an account, from
 // the account_balances view.
-func (r *Repository) GetBalance(id types.ID) (*Balance, error) {
+func (r *Repository) GetBalance(ctx context.Context, id types.ID) (*Balance, error) {
 	b := &Balance{AccountID: id}
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT current_balance, cleared_balance
 		FROM account_balances
 		WHERE id = CAST(? AS UUID)
@@ -191,9 +192,9 @@ func (r *Repository) GetBalance(id types.ID) (*Balance, error) {
 
 // RegisterRowsTotal sums the account's non-void register rows, the same rows
 // account_balances adds, without the opening balance.
-func (r *Repository) RegisterRowsTotal(id types.ID) (types.Money, error) {
+func (r *Repository) RegisterRowsTotal(ctx context.Context, id types.ID) (types.Money, error) {
 	var total types.Money
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(amount), 0) FROM transactions
 		 WHERE account_id = CAST(? AS UUID) AND status != 'void'`,
 		id.String(),
@@ -208,9 +209,9 @@ func (r *Repository) RegisterRowsTotal(id types.ID) (types.Money, error) {
 // account on either ledger, or an invalid NullableDate when it has none. An
 // account keeps rows on one ledger at a time, but reading both means a close
 // can never be dated before the account's last row.
-func (r *Repository) LatestTransactionDate(id types.ID) (types.NullableDate, error) {
+func (r *Repository) LatestTransactionDate(ctx context.Context, id types.ID) (types.NullableDate, error) {
 	var d types.NullableDate
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT MAX(date) FROM (
 			SELECT date FROM transactions WHERE account_id = CAST(? AS UUID)
 			UNION ALL
@@ -235,7 +236,7 @@ func (r *Repository) LatestTransactionDate(id types.ID) (types.NullableDate, err
 // into an account balance). Void rows keep their date/amount but contribute
 // nothing. The loan recompute engine uses this to read a loan's outstanding
 // balance as of the occurrence date being posted.
-func (r *Repository) BalanceAsOf(id types.ID, asOf types.Date) (types.Money, error) {
+func (r *Repository) BalanceAsOf(ctx context.Context, id types.ID, asOf types.Date) (types.Money, error) {
 	query := `
 		SELECT a.opening_balance + COALESCE(
 			(SELECT SUM(t.amount)
@@ -247,7 +248,7 @@ func (r *Repository) BalanceAsOf(id types.ID, asOf types.Date) (types.Money, err
 		WHERE a.id = CAST(? AS UUID)
 	`
 	var balance types.Money
-	err := r.q().QueryRow(query, asOf.Time(), id.String()).Scan(&balance)
+	err := r.q().QueryRowContext(ctx, query, asOf.Time(), id.String()).Scan(&balance)
 	if errors.Is(err, sql.ErrNoRows) {
 		return types.ZeroMoney, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
 	}
@@ -262,7 +263,7 @@ func (r *Repository) BalanceAsOf(id types.ID, asOf types.Date) (types.Money, err
 // BalanceAsOf without the date bound and backs the loan payoff check (has the
 // outstanding balance reached zero after a payment?), which must count a
 // just-posted principal counterpart even when it is future-dated.
-func (r *Repository) Balance(id types.ID) (types.Money, error) {
+func (r *Repository) Balance(ctx context.Context, id types.ID) (types.Money, error) {
 	query := `
 		SELECT a.opening_balance + COALESCE(
 			(SELECT SUM(t.amount)
@@ -273,7 +274,7 @@ func (r *Repository) Balance(id types.ID) (types.Money, error) {
 		WHERE a.id = CAST(? AS UUID)
 	`
 	var balance types.Money
-	err := r.q().QueryRow(query, id.String()).Scan(&balance)
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(&balance)
 	if errors.Is(err, sql.ErrNoRows) {
 		return types.ZeroMoney, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
 	}
@@ -284,7 +285,7 @@ func (r *Repository) Balance(id types.ID) (types.Money, error) {
 }
 
 // List retrieves all accounts, optionally filtered by active status.
-func (r *Repository) List(activeOnly bool) ([]*Account, error) {
+func (r *Repository) List(ctx context.Context, activeOnly bool) ([]*Account, error) {
 	query := `
 		SELECT id, name, type, currency, institution, account_number,
 			opening_balance, opening_date, credit_limit, interest_rate,
@@ -296,7 +297,7 @@ func (r *Repository) List(activeOnly bool) ([]*Account, error) {
 	}
 	query += " ORDER BY name"
 
-	rows, err := r.q().Query(query)
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list accounts: %w", err)
 	}
@@ -337,11 +338,11 @@ func (r *Repository) List(activeOnly bool) ([]*Account, error) {
 }
 
 // Update updates an existing account in the database.
-func (r *Repository) Update(account *Account) error {
+func (r *Repository) Update(ctx context.Context, account *Account) error {
 	account.Touch()
 
 	var exists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ? AND id != CAST(? AS UUID))`,
 		account.Name, account.ID.String(),
 	).Scan(&exists)
@@ -352,7 +353,7 @@ func (r *Repository) Update(account *Account) error {
 		return &dberrors.DuplicateError{Entity: "account", Field: "name", Value: account.Name}
 	}
 
-	result, err := r.q().Exec(`
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE accounts SET
 			name = ?, type = ?, currency = ?, institution = ?, account_number = ?,
 			opening_balance = ?, opening_date = ?, credit_limit = ?, interest_rate = ?,
@@ -397,8 +398,8 @@ func (r *Repository) Update(account *Account) error {
 // instead of a driver error from inside the delete. Completed reconciliation
 // sessions must already be gone: DeleteCompletedSessions removes them, in a
 // transaction of its own (Service.Delete explains why).
-func (r *Repository) Delete(id types.ID) error {
-	blocker, err := r.DeleteBlocker(id)
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
+	blocker, err := r.DeleteBlocker(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -406,7 +407,7 @@ func (r *Repository) Delete(id types.ID) error {
 		return blocker
 	}
 
-	result, err := r.q().Exec(`DELETE FROM accounts WHERE id = CAST(? AS UUID)`, id.String())
+	result, err := r.q().ExecContext(ctx, `DELETE FROM accounts WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete account: %w", err)
 	}
@@ -426,15 +427,15 @@ func (r *Repository) Delete(id types.ID) error {
 // sessions, the first step of deleting the account. It refuses first, and
 // writes nothing, when DeleteBlocker names a reason the account cannot go:
 // sessions of an account that stays would lose their history for nothing.
-func (r *Repository) DeleteCompletedSessions(id types.ID) error {
-	blocker, err := r.DeleteBlocker(id)
+func (r *Repository) DeleteCompletedSessions(ctx context.Context, id types.ID) error {
+	blocker, err := r.DeleteBlocker(ctx, id)
 	if err != nil {
 		return err
 	}
 	if blocker != nil {
 		return blocker
 	}
-	if _, err := r.q().Exec(
+	if _, err := r.q().ExecContext(ctx,
 		`DELETE FROM reconciliation_sessions
 		 WHERE account_id = CAST(? AS UUID) AND status = 'completed'`, id.String(),
 	); err != nil {
@@ -445,9 +446,9 @@ func (r *Repository) DeleteCompletedSessions(id types.ID) error {
 
 // CountCompletedSessions counts the account's completed reconciliation
 // sessions, the rows that DeleteCompletedSessions deletes.
-func (r *Repository) CountCompletedSessions(id types.ID) (int, error) {
+func (r *Repository) CountCompletedSessions(ctx context.Context, id types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM reconciliation_sessions
 		 WHERE account_id = CAST(? AS UUID) AND status = 'completed'`, id.String(),
 	).Scan(&count)
@@ -474,7 +475,7 @@ func (r *Repository) CountCompletedSessions(id types.ID) (int, error) {
 //   - "scheduled transactions": schedules that reference it in any role
 //     (mirrors scheduled.Service.ListReferencing), which would be orphaned;
 //   - "active reconciliation": an in-progress reconciliation session.
-func (r *Repository) DeleteBlocker(id types.ID) (*dberrors.HasDependentsError, error) {
+func (r *Repository) DeleteBlocker(ctx context.Context, id types.ID) (*dberrors.HasDependentsError, error) {
 	sid := id.String()
 	checks := []struct {
 		dependents string
@@ -520,7 +521,7 @@ func (r *Repository) DeleteBlocker(id types.ID) (*dberrors.HasDependentsError, e
 	}
 	for _, c := range checks {
 		var count int
-		if err := r.q().QueryRow(c.query, c.args...).Scan(&count); err != nil {
+		if err := r.q().QueryRowContext(ctx, c.query, c.args...).Scan(&count); err != nil {
 			return nil, fmt.Errorf("failed to check %s: %w", c.dependents, err)
 		}
 		if count > 0 {
@@ -549,7 +550,7 @@ func (r *Repository) DeleteBlocker(id types.ID) (*dberrors.HasDependentsError, e
 //
 // Each such partner must keep the new currency, or the transfer moves one
 // amount between two currencies. The error names the first partner by name.
-func (r *Repository) CheckCurrencyChange(before *Account, currency string) error {
+func (r *Repository) CheckCurrencyChange(ctx context.Context, before *Account, currency string) error {
 	if strings.EqualFold(before.Currency, currency) {
 		return nil
 	}
@@ -581,7 +582,7 @@ func (r *Repository) CheckCurrencyChange(before *Account, currency string) error
 		ORDER BY a.name
 		LIMIT 1`
 	var name, partnerCurrency string
-	err := r.q().QueryRow(query, before.ID.String(), currency).Scan(&name, &partnerCurrency)
+	err := r.q().QueryRowContext(ctx, query, before.ID.String(), currency).Scan(&name, &partnerCurrency)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -607,7 +608,7 @@ func (r *Repository) CheckCurrencyChange(before *Account, currency string) error
 // Completed sessions are not counted: they are history that blocks nothing,
 // and no user verb removes one, so counting them would hold the account in
 // its type for good.
-func (r *Repository) CountLedgerRows(accountID types.ID, investment bool) (int, error) {
+func (r *Repository) CountLedgerRows(ctx context.Context, accountID types.ID, investment bool) (int, error) {
 	id := accountID.String()
 	query := `
 		SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = CAST(? AS UUID))
@@ -623,7 +624,7 @@ func (r *Repository) CountLedgerRows(accountID types.ID, investment bool) (int, 
 		args = []any{id, id, id}
 	}
 	var n int
-	if err := r.q().QueryRow(query, args...).Scan(&n); err != nil {
+	if err := r.q().QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("failed to count ledger rows: %w", err)
 	}
 	return n, nil

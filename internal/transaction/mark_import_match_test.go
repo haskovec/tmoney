@@ -17,7 +17,7 @@ func ledgerRows(t *testing.T, svc *Service, parentID types.ID, accountIDs ...typ
 	t.Helper()
 	rows := map[types.ID]string{}
 	for _, acctID := range accountIDs {
-		txns, err := svc.ListByAccount(acctID)
+		txns, err := svc.ListByAccount(t.Context(), acctID)
 		if err != nil {
 			t.Fatalf("ListByAccount: %v", err)
 		}
@@ -27,7 +27,7 @@ func ledgerRows(t *testing.T, svc *Service, parentID types.ID, accountIDs ...typ
 				txn.Memo.String, txn.CategoryID, txn.TransferID.Valid, txn.TransferID.ID, txn.TransferAccountID.ID)
 		}
 	}
-	splits, err := svc.GetSplits(parentID)
+	splits, err := svc.GetSplits(t.Context(), parentID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestMarkImportMatch(t *testing.T) {
 						t.Run(name, func(t *testing.T) {
 							f := setupBankXfer(t)
 							svc := f.svc
-							parentRow, err := svc.GetByID(f.parentID)
+							parentRow, err := svc.GetByID(t.Context(), f.parentID)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -80,7 +80,7 @@ func TestMarkImportMatch(t *testing.T) {
 
 							// A plain row, and a whole transfer from Checking to Savings.
 							plainRow := NewTransaction(checkingID, types.Today(), types.MustNewMoney("-7.00"))
-							if err := svc.Create(plainRow); err != nil {
+							if err := svc.Create(t.Context(), plainRow); err != nil {
 								t.Fatal(err)
 							}
 							xfer := types.NewID()
@@ -89,27 +89,27 @@ func TestMarkImportMatch(t *testing.T) {
 							legIn := NewTransaction(f.savingsID, types.Today(), types.MustNewMoney("25.00"))
 							legIn.SetTransfer(xfer, checkingID)
 							for _, l := range []*Transaction{legOut, legIn} {
-								if err := svc.txnRepo.Create(l); err != nil {
+								if err := svc.txnRepo.Create(t.Context(), l); err != nil {
 									t.Fatal(err)
 								}
 							}
 
 							targetID := map[shape]types.ID{plain: plainRow.ID, leg: legOut.ID, parent: f.parentID, counterpart: f.counterpartID}[sh]
-							target, err := svc.txnRepo.GetByID(targetID)
+							target, err := svc.txnRepo.GetByID(t.Context(), targetID)
 							if err != nil {
 								t.Fatal(err)
 							}
 							if onFile != "" {
 								target.SetBankReferenceID(onFile)
-								if err := svc.txnRepo.Update(target); err != nil {
+								if err := svc.txnRepo.Update(t.Context(), target); err != nil {
 									t.Fatalf("set the bank reference ID on file: %v", err)
 								}
 							}
-							if err := svc.txnRepo.UpdateStatus(targetID, status); err != nil {
+							if err := svc.txnRepo.UpdateStatus(t.Context(), targetID, status); err != nil {
 								t.Fatal(err)
 							}
 							if closed {
-								acct, err := f.accountRepo.GetByID(target.AccountID)
+								acct, err := f.accountRepo.GetByID(t.Context(), target.AccountID)
 								if err != nil {
 									t.Fatal(err)
 								}
@@ -117,7 +117,7 @@ func TestMarkImportMatch(t *testing.T) {
 							}
 
 							before := ledgerRows(t, svc, f.parentID, checkingID, f.savingsID)
-							changed, err := svc.MarkImportMatch(targetID, inFile)
+							changed, err := svc.MarkImportMatch(t.Context(), targetID, inFile)
 
 							locked := status == StatusVoid || status == StatusReconciled
 							wantStatus := status
@@ -153,7 +153,7 @@ func TestMarkImportMatch(t *testing.T) {
 								sawUnchanged++
 							}
 
-							got, err := svc.GetByID(targetID)
+							got, err := svc.GetByID(t.Context(), targetID)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -191,7 +191,7 @@ func TestMarkImportMatch(t *testing.T) {
 // TestMarkImportMatch_NotFound: a row that is no longer on file is an error.
 func TestMarkImportMatch_NotFound(t *testing.T) {
 	svc, _ := createTestTransactionService(t)
-	if changed, err := svc.MarkImportMatch(types.NewID(), "FIT"); err == nil || changed {
+	if changed, err := svc.MarkImportMatch(t.Context(), types.NewID(), "FIT"); err == nil || changed {
 		t.Fatalf("MarkImportMatch of no row = %v, %v; want an error", changed, err)
 	}
 }

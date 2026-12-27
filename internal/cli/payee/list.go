@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -50,7 +51,7 @@ func runPayeeList(opts *payeeListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	payees, err := svc.Payee.List()
+	payees, err := svc.Payee.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -88,7 +89,7 @@ func runPayeeList(opts *payeeListOptions, w, errW io.Writer) error {
 // defaultCategoryText reads the categories and returns a func that gives the
 // path of a default category, or "-" for none.
 func defaultCategoryText(svc *categorydom.Service) (func(types.NullableID) string, error) {
-	categories, err := svc.List()
+	categories, err := svc.List(context.TODO())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list categories: %w", err)
 	}

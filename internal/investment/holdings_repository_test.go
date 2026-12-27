@@ -15,19 +15,19 @@ func TestHoldingsRepository_ListByAccount(t *testing.T) {
 		sec := createSec(t, env.secRepo, "AAPL")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000"), "")
+		_, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		total := types.MustNewMoney("1000")
-		_, err = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, err = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -54,14 +54,14 @@ func TestHoldingsRepository_ListByAccount(t *testing.T) {
 		sec := createSec(t, env.secRepo, "GOOG")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("20000"), "")
+		_, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		// Lot 1: 5 shares at $200
 		total1 := types.MustNewMoney("1000")
-		_, err = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total1, nil, types.ZeroMoney, "")
+		_, err = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total1, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy lot 1 error = %v", err)
 		}
@@ -69,13 +69,13 @@ func TestHoldingsRepository_ListByAccount(t *testing.T) {
 		// Lot 2: 3 shares at $210
 		date2 := types.NewDate(2024, time.March, 18)
 		total2 := types.MustNewMoney("630")
-		_, err = env.svc.Buy(acct.ID, sec.ID, date2, types.MustNewQuantity("3"), &total2, nil, types.ZeroMoney, "")
+		_, err = env.svc.Buy(t.Context(), acct.ID, sec.ID, date2, types.MustNewQuantity("3"), &total2, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy lot 2 error = %v", err)
 		}
 
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -101,7 +101,7 @@ func TestHoldingsRepository_ListByAccount(t *testing.T) {
 		_ = createSec(t, env.secRepo, "ZERO")
 
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -116,7 +116,7 @@ func TestHoldingsRepository_ListByAccount(t *testing.T) {
 		acct := createCheckAccount(t, env.accountRepo, "Checking")
 
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -33,7 +34,7 @@ func editLotsState(t *testing.T, env *testServiceEnv) string {
 // as "shares/original @ cost closed", by lot ID.
 func lotShapes(t *testing.T, env *testServiceEnv, accountID, securityID types.ID) map[types.ID]string {
 	t.Helper()
-	lots, err := env.lotRepo.ListByAccountAndSecurity(accountID, securityID, true)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), accountID, securityID, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -48,7 +49,7 @@ func lotShapes(t *testing.T, env *testServiceEnv, accountID, securityID types.ID
 // what they hold, as a sorted list: an edit gives them new IDs.
 func receivedLots(t *testing.T, env *testServiceEnv, accountID, securityID types.ID) []string {
 	t.Helper()
-	lots, err := env.lotRepo.ListByAccountAndSecurity(accountID, securityID, true)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), accountID, securityID, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -104,7 +105,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 	src := createLotTrackingAccount(t, env.accountRepo, "Maple Brokerage")
 	dst := createLotTrackingAccount(t, env.accountRepo, "Cedar IRA")
 	sec := createSec(t, env.secRepo, fmt.Sprintf("LFE%03d", seed))
-	if _, err := env.svc.Deposit(src.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), src.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 
@@ -112,7 +113,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 	for range 2 + rng.IntN(3) {
 		price := types.MustNewMoney(fmt.Sprintf("%d.%02d", 10+rng.IntN(90), rng.IntN(100)))
 		shares := types.MustNewQuantity(fmt.Sprintf("%d", 2+rng.IntN(10)))
-		if _, err := env.svc.Buy(src.ID, sec.ID, day(rng.IntN(20)), shares, nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, day(rng.IntN(20)), shares, nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 	}
@@ -121,7 +122,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 	var takers []*Transaction
 	for range 2 + rng.IntN(4) {
 		date := day(20 + rng.IntN(30))
-		open, err := env.lotRepo.ListOpenOn(src.ID, sec.ID, date)
+		open, err := env.lotRepo.ListOpenOn(t.Context(), src.ID, sec.ID, date)
 		if err != nil {
 			t.Fatalf("ListOpenOn() error = %v", err)
 		}
@@ -142,7 +143,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 			continue
 		}
 		if rng.IntN(3) == 0 {
-			res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, total, "", allocs)
+			res, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, total, "", allocs)
 			if err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
@@ -150,7 +151,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 			continue
 		}
 		price := types.MustNewMoney(fmt.Sprintf("%d.%04d", 10+rng.IntN(90), rng.IntN(10000)))
-		sell, err := env.svc.Sell(src.ID, sec.ID, date, total, nil, &price, types.MustNewMoney("4.95"), "", allocs)
+		sell, err := env.svc.Sell(t.Context(), src.ID, sec.ID, date, total, nil, &price, types.MustNewMoney("4.95"), "", allocs)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
@@ -161,7 +162,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 	}
 
 	for _, row := range takers {
-		junctions, err := env.transactionLotRepo.GetByTransaction(row.ID)
+		junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), row.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -169,7 +170,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 		for _, j := range junctions {
 			tookFrom[j.LotID] = j.Shares
 		}
-		all, err := env.lotRepo.ListByAccountAndSecurity(src.ID, sec.ID, true)
+		all, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), src.ID, sec.ID, true)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -191,7 +192,7 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 		}
 
 		before := editLotsState(t, env)
-		read, err := env.editSvc.LotsForEdit(row.ID, src.ID, sec.ID)
+		read, err := env.editSvc.LotsForEdit(t.Context(), row.ID, src.ID, sec.ID)
 		lots, taken := read.Lots, read.Taken
 		if err != nil {
 			t.Fatalf("LotsForEdit(%s %s) error = %v", row.Type, row.Date, err)
@@ -219,19 +220,19 @@ func runLotsForEdit(t *testing.T, seed uint64, seen *lotsForEditCases) {
 
 		// The edit with the row's own values and allocation keeps the lots.
 		srcLots, dstLots := lotShapes(t, env, src.ID, sec.ID), receivedLots(t, env, dst.ID, sec.ID)
-		current, err := env.invRepo.GetByID(row.ID)
+		current, err := env.invRepo.GetByID(t.Context(), row.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
 		if current.Type == TransactionTypeTransferShares {
-			res, err := env.editSvc.UpdateTransferShares(row.ID, src.ID, dst.ID, current.Date, sec.ID, types.NewQuantityFromDecimal(current.Shares.Quantity.Decimal().Abs()), "", taken)
+			res, err := env.editSvc.UpdateTransferShares(t.Context(), row.ID, src.ID, dst.ID, current.Date, sec.ID, types.NewQuantityFromDecimal(current.Shares.Quantity.Decimal().Abs()), "", taken)
 			if err != nil {
 				t.Fatalf("UpdateTransferShares() with the row's own lots error = %v", err)
 			}
 			current = res.SourceTransaction
 		} else {
 			total := current.TotalAmount.Abs()
-			edited, err := env.editSvc.UpdateSell(row.ID, src.ID, sec.ID, current.Date, types.NewQuantityFromDecimal(current.Shares.Quantity.Decimal().Abs()), &total, nil, current.Commission.Money, "", taken)
+			edited, err := env.editSvc.UpdateSell(t.Context(), row.ID, src.ID, sec.ID, current.Date, types.NewQuantityFromDecimal(current.Shares.Quantity.Decimal().Abs()), &total, nil, current.Commission.Money, "", taken)
 			if err != nil {
 				t.Fatalf("UpdateSell() with the row's own lots error = %v", err)
 			}
@@ -262,19 +263,19 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 	sec := createSec(t, env.secRepo, "LFER")
 	date := types.NewDate(2024, time.March, 1)
 	price := types.MustNewMoney("20")
-	if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	lots, err := env.lotRepo.ListByAccountAndSecurity(src.ID, sec.ID, false)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), src.ID, sec.ID, false)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("lots = %d, %v; want 1", len(lots), err)
 	}
 	five := []SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("2")}}
-	res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date.AddDays(1), types.MustNewQuantity("2"), "", five)
+	res, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date.AddDays(1), types.MustNewQuantity("2"), "", five)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
-	sell, err := env.svc.Sell(src.ID, sec.ID, date.AddDays(2), types.MustNewQuantity("2"), nil, &price, types.ZeroMoney, "",
+	sell, err := env.svc.Sell(t.Context(), src.ID, sec.ID, date.AddDays(2), types.MustNewQuantity("2"), nil, &price, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("2")}})
 	if err != nil {
 		t.Fatalf("Sell() error = %v", err)
@@ -282,7 +283,7 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 
 	t.Run("the receiving leg of a share transfer", func(t *testing.T) {
 		before := editLotsState(t, env)
-		_, err := env.editSvc.LotsForEdit(res.DestinationTransaction.ID, dst.ID, sec.ID)
+		_, err := env.editSvc.LotsForEdit(t.Context(), res.DestinationTransaction.ID, dst.ID, sec.ID)
 		if _, ok := errors.AsType[*ShareTransferDestinationLegError](err); !ok {
 			t.Errorf("error = %v, want a ShareTransferDestinationLegError", err)
 		}
@@ -291,21 +292,23 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 		}
 	})
 	t.Run("a reconciled row", func(t *testing.T) {
-		if err := env.invRepo.UpdateStatus(sell.ID, TransactionStatusReconciled); err != nil {
+		if err := env.invRepo.UpdateStatus(t.Context(), sell.ID, TransactionStatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
-		t.Cleanup(func() { _ = env.invRepo.UpdateStatus(sell.ID, TransactionStatusPending) })
-		_, err := env.editSvc.LotsForEdit(sell.ID, src.ID, sec.ID)
+		t.Cleanup(func() { _ = env.invRepo.UpdateStatus(context.Background(), sell.ID, TransactionStatusPending) })
+		_, err := env.editSvc.LotsForEdit(t.Context(), sell.ID, src.ID, sec.ID)
 		if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 			t.Errorf("error = %v, want a ReconciledRowError", err)
 		}
 	})
 	t.Run("a reconciled receiving leg", func(t *testing.T) {
-		if err := env.invRepo.UpdateStatus(res.DestinationTransaction.ID, TransactionStatusReconciled); err != nil {
+		if err := env.invRepo.UpdateStatus(t.Context(), res.DestinationTransaction.ID, TransactionStatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
-		t.Cleanup(func() { _ = env.invRepo.UpdateStatus(res.DestinationTransaction.ID, TransactionStatusPending) })
-		_, err := env.editSvc.LotsForEdit(res.SourceTransaction.ID, src.ID, sec.ID)
+		t.Cleanup(func() {
+			_ = env.invRepo.UpdateStatus(context.Background(), res.DestinationTransaction.ID, TransactionStatusPending)
+		})
+		_, err := env.editSvc.LotsForEdit(t.Context(), res.SourceTransaction.ID, src.ID, sec.ID)
 		if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 			t.Errorf("error = %v, want a ReconciledRowError", err)
 		}
@@ -313,23 +316,23 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 	t.Run("the other account of a share transfer closed", func(t *testing.T) {
 		closed := *dst
 		closed.Close(date.AddDays(30))
-		if err := env.accountRepo.Update(&closed); err != nil {
+		if err := env.accountRepo.Update(t.Context(), &closed); err != nil {
 			t.Fatalf("close the account: %v", err)
 		}
 		t.Cleanup(func() {
-			if err := env.accountRepo.Update(dst); err != nil {
+			if err := env.accountRepo.Update(context.Background(), dst); err != nil {
 				t.Fatalf("open the account again: %v", err)
 			}
 		})
-		_, err := env.editSvc.LotsForEdit(res.SourceTransaction.ID, src.ID, sec.ID)
+		_, err := env.editSvc.LotsForEdit(t.Context(), res.SourceTransaction.ID, src.ID, sec.ID)
 		if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 			t.Errorf("error = %v, want an AccountClosedError", err)
 		}
 	})
 	t.Run("in the transaction of a caller", func(t *testing.T) {
 		before := editLotsState(t, env)
-		err := env.svc.runInTx(func(b *Service) error {
-			_, err := NewEditService(b).LotsForEdit(sell.ID, src.ID, sec.ID)
+		err := env.svc.runInTx(t.Context(), func(b *Service) error {
+			_, err := NewEditService(b).LotsForEdit(t.Context(), sell.ID, src.ID, sec.ID)
 			return err
 		})
 		if err == nil || !strings.Contains(err.Error(), "transaction of a caller") {
@@ -340,21 +343,21 @@ func TestLotsForEdit_Refusals(t *testing.T) {
 		}
 	})
 	t.Run("a row that is not on file", func(t *testing.T) {
-		if _, err := env.editSvc.LotsForEdit(types.NewID(), src.ID, sec.ID); err == nil {
+		if _, err := env.editSvc.LotsForEdit(t.Context(), types.NewID(), src.ID, sec.ID); err == nil {
 			t.Error("LotsForEdit of a row that is not on file gave no error")
 		}
 	})
 	t.Run("a buy: its own lot goes, and it took nothing", func(t *testing.T) {
 		other := createSec(t, env.secRepo, "LFEB")
-		first, err := env.svc.Buy(src.ID, other.ID, date, types.MustNewQuantity("3"), nil, &price, types.ZeroMoney, "")
+		first, err := env.svc.Buy(t.Context(), src.ID, other.ID, date, types.MustNewQuantity("3"), nil, &price, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		second, err := env.svc.Buy(src.ID, other.ID, date.AddDays(1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "")
+		second, err := env.svc.Buy(t.Context(), src.ID, other.ID, date.AddDays(1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		read, err := env.editSvc.LotsForEdit(second.ID, src.ID, other.ID)
+		read, err := env.editSvc.LotsForEdit(t.Context(), second.ID, src.ID, other.ID)
 		lots, taken := read.Lots, read.Taken
 		if err != nil {
 			t.Fatalf("LotsForEdit() error = %v", err)

@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -24,7 +25,7 @@ func RunOpenChild() {
 	if path == "" {
 		return
 	}
-	database, err := db.OpenWaiting(path, 0, nil)
+	database, err := db.OpenWaiting(context.Background(), path, 0, nil)
 	switch {
 	case err == nil:
 		_ = database.Close()

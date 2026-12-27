@@ -25,17 +25,17 @@ func createInvestmentTransferTestDB(t *testing.T) string {
 
 	acctRepo := account.NewRepository(database)
 	src := account.NewAccount("Source IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := acctRepo.Create(src); err != nil {
+	if err := acctRepo.Create(t.Context(), src); err != nil {
 		t.Fatalf("failed to create source account: %v", err)
 	}
 	dst := account.NewAccount("Dest 401k", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := acctRepo.Create(dst); err != nil {
+	if err := acctRepo.Create(t.Context(), dst); err != nil {
 		t.Fatalf("failed to create dest account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create security: %v", err)
 	}
 
@@ -43,11 +43,11 @@ func createInvestmentTransferTestDB(t *testing.T) string {
 	// before the shares arrived is refused (the ledger replay would be short).
 	held := types.NewDate(2025, time.January, 2)
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(src.ID, held, types.MustNewMoney("50000"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), src.ID, held, types.MustNewMoney("50000"), ""); err != nil {
 		t.Fatalf("failed to deposit: %v", err)
 	}
 	pps := types.MustNewMoney("150")
-	if _, err := svc.Investment.Buy(src.ID, sec.ID, held, types.MustNewQuantity("10"), nil, &pps, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), src.ID, sec.ID, held, types.MustNewQuantity("10"), nil, &pps, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy: %v", err)
 	}
 

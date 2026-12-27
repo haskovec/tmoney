@@ -235,7 +235,7 @@ func TestImportDuplicateFromIndex(t *testing.T) {
 func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "bank.csv")
@@ -245,7 +245,7 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 	}
 	payeeNames := func() []string {
 		t.Helper()
-		list, err := a.services.Payee.List()
+		list, err := a.services.Payee.List(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -257,7 +257,7 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 	}
 	rowCount := func() int {
 		t.Helper()
-		txns, err := a.services.Transaction.ListByAccount(acct.ID)
+		txns, err := a.services.Transaction.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,7 +322,7 @@ func TestImport_PreviewThenCancelWritesNothing(t *testing.T) {
 func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "bank.csv")
@@ -375,7 +375,7 @@ func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 	if a.err == nil || !strings.Contains(a.err.Error(), "row 3:") {
 		t.Errorf("a.err = %v, want the refused row 3", a.err)
 	}
-	txns, err := a.services.Transaction.ListByAccount(acct.ID)
+	txns, err := a.services.Transaction.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestImport_FailedRowsReportTheRowsThatWentIn(t *testing.T) {
 func TestImport_SummaryListsCategoriesNotOnFile(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "bank.csv")
@@ -443,7 +443,7 @@ func TestImport_SummaryListsCategoriesNotOnFile(t *testing.T) {
 func TestImport_SummaryListsTransferAccountsNotOnFile(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "bank.csv")
@@ -492,7 +492,7 @@ func TestImport_ConfirmStepListsTheRefusedRows(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	a.width, a.height = 100, 30
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	for _, refused := range []int{0, 1, 7} {

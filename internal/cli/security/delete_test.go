@@ -77,11 +77,11 @@ func TestSecurityDelete_WithPricesSuggestsHide(t *testing.T) {
 
 	repo := securitydom.NewRepository(database)
 	sec := securitydom.NewSecurity("AAPL", "Apple Inc.", securitydom.TypeStock)
-	if err := repo.Create(sec); err != nil {
+	if err := repo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: create security: %v", err)
 	}
 
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`INSERT INTO security_prices (id, security_id, date, price, source, created_at)
 		 VALUES (?, ?, '2024-01-01', 150.00, 'manual', CURRENT_TIMESTAMP)`,
 		types.NewID().String(), sec.ID.String(),
@@ -107,10 +107,10 @@ func TestSecurityDelete_TickerlessDependentsHintUsesName(t *testing.T) {
 
 	repo := securitydom.NewRepository(database)
 	sec := securitydom.NewSecurity("", "MFS Mid Cap Value CT", securitydom.TypeOther)
-	if err := repo.Create(sec); err != nil {
+	if err := repo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: create tickerless security: %v", err)
 	}
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`INSERT INTO security_prices (id, security_id, date, price, source, created_at)
 		 VALUES (?, ?, '2024-01-01', 25.10, 'transaction', CURRENT_TIMESTAMP)`,
 		types.NewID().String(), sec.ID.String(),

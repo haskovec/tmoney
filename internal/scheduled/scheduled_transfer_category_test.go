@@ -21,11 +21,11 @@ func TestService_PostSingleLineTransfer_CarriesCategory(t *testing.T) {
 
 	st := newTransferSchedule(checking.ID, visa.ID, "200.00")
 	st.SetCategory(bills.ID)
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
-	from, err := env.svc.Post(st.ID, nil)
+	from, err := env.svc.Post(t.Context(), st.ID, nil)
 	if err != nil {
 		t.Fatalf("Post: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestService_PostSingleLineTransfer_CarriesCategory(t *testing.T) {
 	}
 
 	// To leg (Visa) carries the same category (mirrored pair).
-	to, err := env.txnRepo.ListByAccount(visa.ID)
+	to, err := env.txnRepo.ListByAccount(t.Context(), visa.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(Visa): %v", err)
 	}
@@ -48,7 +48,7 @@ func TestService_PostSingleLineTransfer_CarriesCategory(t *testing.T) {
 	}
 
 	// Template keeps the label.
-	updated, _ := env.svc.GetByID(st.ID)
+	updated, _ := env.svc.GetByID(t.Context(), st.ID)
 	if !updated.HasCategory() || updated.CategoryID.ID != bills.ID {
 		t.Errorf("template category = %+v, want %s (unchanged)", updated.CategoryID, bills.ID)
 	}
@@ -66,11 +66,11 @@ func TestService_AutoPostTransfer_CarriesCategory(t *testing.T) {
 	st.SetCategory(sweep.ID)
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
-	summary, err := env.svc.AutoPost()
+	summary, err := env.svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestService_AutoPostTransfer_CarriesCategory(t *testing.T) {
 	}
 
 	for _, acctID := range []types.ID{checking.ID, savings.ID} {
-		rows, err := env.txnRepo.ListByAccount(acctID)
+		rows, err := env.txnRepo.ListByAccount(t.Context(), acctID)
 		if err != nil {
 			t.Fatalf("ListByAccount: %v", err)
 		}
@@ -101,10 +101,10 @@ func TestService_UncategorizedTransfer_PostsWithoutCategory(t *testing.T) {
 	savings := env.account(t, "Savings", account.TypeSavings)
 
 	st := newTransferSchedule(checking.ID, savings.ID, "300.00")
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	from, err := env.svc.Post(st.ID, nil)
+	from, err := env.svc.Post(t.Context(), st.ID, nil)
 	if err != nil {
 		t.Fatalf("Post: %v", err)
 	}
@@ -136,12 +136,12 @@ func TestService_BuildMultiLineTransaction_CarriesTransferLineCategory(t *testin
 		NewCategorizedSplit(st.ID, spend.ID, spendAmt),
 		transferLine,
 	}
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create multi-line: %v", err)
 	}
 
 	// Unit-level: the built payload's transfer-line split carries the category.
-	built, err := env.svc.buildMultiLineTransaction(st, types.Today())
+	built, err := env.svc.buildMultiLineTransaction(t.Context(), st, types.Today())
 	if err != nil {
 		t.Fatalf("buildMultiLineTransaction: %v", err)
 	}
@@ -160,12 +160,12 @@ func TestService_BuildMultiLineTransaction_CarriesTransferLineCategory(t *testin
 
 	// End-to-end: post through PostWithDate and confirm both the posted split
 	// and the minted counterpart carry the category.
-	txn, err := env.svc.PostWithDate(st.ID, types.Today(), nil)
+	txn, err := env.svc.PostWithDate(t.Context(), st.ID, types.Today(), nil)
 	if err != nil {
 		t.Fatalf("PostWithDate: %v", err)
 	}
 
-	gotSplits, err := env.splitRepo.ListByTransaction(txn.ID)
+	gotSplits, err := env.splitRepo.ListByTransaction(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestService_BuildMultiLineTransaction_CarriesTransferLineCategory(t *testin
 	}
 
 	// Counterpart in the target (regular) account carries the mirrored category.
-	paired, err := env.txnRepo.ListByTransferID(postedTransfer.TransferID.ID)
+	paired, err := env.txnRepo.ListByTransferID(t.Context(), postedTransfer.TransferID.ID)
 	if err != nil {
 		t.Fatalf("ListByTransferID: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestService_BuildMultiLineTransaction_CarriesTransferLineCategory(t *testin
 func (e *transferTestEnv) systemCategory(t *testing.T, name string) *category.Category {
 	t.Helper()
 	cat := category.NewSystemCategory(name, category.TypeExpense)
-	if err := e.categoryRepo.Create(cat); err != nil {
+	if err := e.categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create system category %q: %v", name, err)
 	}
 	return cat
@@ -223,7 +223,7 @@ func TestService_Create_TransferSystemCategoryRejected(t *testing.T) {
 
 	st := newTransferSchedule(checking.ID, savings.ID, "100.00")
 	st.SetCategory(sys.ID)
-	err := env.svc.Create(st)
+	err := env.svc.Create(t.Context(), st)
 	if err == nil {
 		t.Fatal("Create with a system transfer category should be rejected")
 	}
@@ -244,12 +244,12 @@ func TestService_Update_TransferSystemCategoryRejected(t *testing.T) {
 
 	st := newTransferSchedule(checking.ID, savings.ID, "100.00")
 	st.SetCategory(sweep.ID)
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
 	st.SetCategory(sys.ID)
-	err := env.svc.Update(st)
+	err := env.svc.Update(t.Context(), st)
 	if err == nil {
 		t.Fatal("Update to a system transfer category should be rejected")
 	}
@@ -257,7 +257,7 @@ func TestService_Update_TransferSystemCategoryRejected(t *testing.T) {
 		t.Errorf("error = %v, want *transaction.SystemCategoryTransferError", err)
 	}
 
-	reloaded, err := env.svc.GetByID(st.ID)
+	reloaded, err := env.svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}

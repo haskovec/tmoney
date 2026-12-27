@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -97,7 +98,7 @@ func (f *linkFixture) newRow(acct *account.Account, date types.Date, amount stri
 	if edit != nil {
 		edit(row)
 	}
-	if err := f.txnRepo.Create(row); err != nil {
+	if err := f.txnRepo.Create(context.Background(), row); err != nil {
 		f.t.Fatalf("setup: create row in %q: %v", acct.Name, err)
 	}
 	return row.ID
@@ -119,7 +120,7 @@ func (f *linkFixture) makeRow(side linkSide, kind rowKind) types.ID {
 		return f.newRow(side.regular, types.NewDate(1999, time.June, 1), amount, nil)
 	case rowVoid:
 		id := f.newRow(side.regular, testDate(), amount, nil)
-		if err := f.txnSvc.VoidTransaction(id); err != nil {
+		if err := f.txnSvc.VoidTransaction(context.Background(), id); err != nil {
 			f.t.Fatalf("setup: void row: %v", err)
 		}
 		return id
@@ -140,7 +141,7 @@ func (f *linkFixture) makeRow(side linkSide, kind rowKind) types.ID {
 			transaction.NewSplit(parent.ID, f.salary.ID, types.MustNewMoney(side.sign+"60.00")),
 			transaction.NewSplit(parent.ID, f.salary.ID, types.MustNewMoney(side.sign+"40.00")),
 		}
-		if err := f.txnSvc.CreateWithSplits(parent, lines); err != nil {
+		if err := f.txnSvc.CreateWithSplits(context.Background(), parent, lines); err != nil {
 			f.t.Fatalf("setup: create split parent: %v", err)
 		}
 		return parent.ID
@@ -164,10 +165,10 @@ func (f *linkFixture) splitCounterpart(side linkSide) types.ID {
 	xfer := transaction.NewSplit(parent.ID, f.salary.ID, line)
 	xfer.TransferAccountID = types.NullableID{ID: side.regular.ID, Valid: true}
 	lines := []*transaction.Split{transaction.NewSplit(parent.ID, f.salary.ID, earnings), xfer}
-	if err := f.txnSvc.CreateWithSplits(parent, lines); err != nil {
+	if err := f.txnSvc.CreateWithSplits(context.Background(), parent, lines); err != nil {
 		f.t.Fatalf("setup: create split with a transfer line: %v", err)
 	}
-	splits, err := f.txnSvc.GetSplits(parent.ID)
+	splits, err := f.txnSvc.GetSplits(context.Background(), parent.ID)
 	if err != nil {
 		f.t.Fatalf("setup: GetSplits: %v", err)
 	}
@@ -175,7 +176,7 @@ func (f *linkFixture) splitCounterpart(side linkSide) types.ID {
 		if !s.TransferID.Valid {
 			continue
 		}
-		legs, err := f.txnRepo.ListByTransferID(s.TransferID.ID)
+		legs, err := f.txnRepo.ListByTransferID(context.Background(), s.TransferID.ID)
 		if err != nil || len(legs) != 1 {
 			f.t.Fatalf("setup: counterpart of the transfer line: %d rows, %v", len(legs), err)
 		}
@@ -199,7 +200,7 @@ func (f *linkFixture) dumpLedger(skip ...types.ID) string {
 		`SELECT CAST(id AS VARCHAR), * FROM transactions ORDER BY id`,
 		`SELECT CAST(transaction_id AS VARCHAR), * FROM transaction_splits ORDER BY id`,
 	} {
-		rows, err := f.db.Conn().Query(query)
+		rows, err := f.db.Conn().QueryContext(context.Background(), query)
 		if err != nil {
 			f.t.Fatalf("dump ledger: %v", err)
 		}
@@ -287,7 +288,7 @@ func TestLinkExisting_RowGuards_Property(t *testing.T) {
 				before := f.dumpLedger()
 				others := f.dumpLedger(fromID, toID)
 
-				transferID, err := f.svc.LinkExisting(fromID, toID)
+				transferID, err := f.svc.LinkExisting(t.Context(), fromID, toID)
 
 				if want != nil {
 					if !want(err) {
@@ -317,7 +318,7 @@ func TestLinkExisting_RowGuards_Property(t *testing.T) {
 
 func (f *linkFixture) getRow(id types.ID) *transaction.Transaction {
 	f.t.Helper()
-	row, err := f.txnRepo.GetByID(id)
+	row, err := f.txnRepo.GetByID(context.Background(), id)
 	if err != nil {
 		f.t.Fatalf("get row %s: %v", id, err)
 	}
@@ -429,7 +430,7 @@ func TestLinkExisting_AmountsAndCategories_Property(t *testing.T) {
 					}
 
 					before := f.dumpLedger()
-					transferID, err := f.svc.LinkExisting(fromID, toID)
+					transferID, err := f.svc.LinkExisting(t.Context(), fromID, toID)
 					if want != nil {
 						if !want(err) {
 							t.Fatalf("LinkExisting = %T (%v), want a refusal", err, err)
@@ -461,7 +462,7 @@ func sameCategory(a, b types.NullableID) bool {
 // database does not have it.
 func (h *harness) systemCategory() *category.Category {
 	h.t.Helper()
-	cat, err := h.categoryRepo.GetByName(category.ValueAdjustmentCategoryName, nil)
+	cat, err := h.categoryRepo.GetByName(h.t.Context(), category.ValueAdjustmentCategoryName, nil)
 	if err == nil {
 		return cat
 	}
@@ -469,7 +470,7 @@ func (h *harness) systemCategory() *category.Category {
 		h.t.Fatalf("setup: look up %q: %v", category.ValueAdjustmentCategoryName, err)
 	}
 	cat = category.NewSystemCategory(category.ValueAdjustmentCategoryName, category.TypeExpense)
-	if err := h.categoryRepo.Create(cat); err != nil {
+	if err := h.categoryRepo.Create(h.t.Context(), cat); err != nil {
 		h.t.Fatalf("setup: create %q: %v", category.ValueAdjustmentCategoryName, err)
 	}
 	return cat

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -215,7 +216,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 		create := undo.NewPrepareCommand(deps.database(), func(tx db.Queryer) (undo.Joinable, error) {
 			var payeeID types.ID
 			if payeeName != "" && payeeSvc != nil {
-				py, _, pErr := payeeSvc.InTx(tx).GetOrCreate(payeeName)
+				py, _, pErr := payeeSvc.InTx(tx).GetOrCreate(context.TODO(), payeeName)
 				if pErr != nil {
 					return nil, fmt.Errorf("failed to create payee: %w", pErr)
 				}
@@ -263,7 +264,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 			steps = append(steps, undo.NewCreateScheduledTransactionCommand(schedSvc, schedule))
 			return undo.NewCompoundCommand(deps.database(), "Create loan", steps...), nil
 		})
-		if err := undoMgr.Execute(create); err != nil {
+		if err := undoMgr.Execute(context.TODO(), create); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create loan: %w", err)}
 		}
 		return loanWizardSavedMsg{fileOf: file}
@@ -422,7 +423,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 				undo.NewEditScheduledTransactionCommand(schedSvc, schedule),
 			), nil
 		})
-		if err := undoMgr.Execute(edit); err != nil {
+		if err := undoMgr.Execute(context.TODO(), edit); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save loan edit: %w", err)}
 		}
 		return loanWizardSavedMsg{edited: true, fileOf: file}
@@ -485,14 +486,14 @@ func loanDefaultCategories(categorySvc *category.Service, tx db.Queryer, interes
 		return types.NilID, types.NilID, fmt.Errorf("category service not available")
 	}
 	if useInterest {
-		cat, err := categorySvc.InTx(tx).GetOrCreateLoanInterestCategory()
+		cat, err := categorySvc.InTx(tx).GetOrCreateLoanInterestCategory(context.TODO())
 		if err != nil {
 			return types.NilID, types.NilID, fmt.Errorf("failed to resolve interest category: %w", err)
 		}
 		interestID = cat.ID
 	}
 	if usePrincipal {
-		cat, err := categorySvc.InTx(tx).GetOrCreateLoanPrincipalCategory()
+		cat, err := categorySvc.InTx(tx).GetOrCreateLoanPrincipalCategory(context.TODO())
 		if err != nil {
 			return types.NilID, types.NilID, fmt.Errorf("failed to resolve principal category: %w", err)
 		}

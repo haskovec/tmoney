@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ func (t recordTransfers) any() bool {
 // A record that names its own account is not a transfer: Quicken writes the
 // opening balance of an account so. The own account can have another name in
 // the file, so the name is checked too.
-func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types.ID) (recordTransfers, error) {
+func (s *ImportService) resolveTransfers(ctx context.Context, records []ImportRecord, accountID types.ID) (recordTransfers, error) {
 	t := recordTransfers{
 		other:   make([]types.NullableID, len(records)),
 		unknown: make([]bool, len(records)),
@@ -70,7 +71,7 @@ func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types
 				if line.TransferAccount == "" {
 					continue
 				}
-				id, err := s.resolveTransferAccount(line.TransferAccount)
+				id, err := s.resolveTransferAccount(ctx, line.TransferAccount)
 				if err != nil {
 					return t, fmt.Errorf("row %d: %w", rec.SourceLine, err)
 				}
@@ -82,7 +83,7 @@ func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types
 		if rec.TransferAccount == "" || rec.TransferAccount == rec.Account {
 			continue
 		}
-		id, err := s.resolveTransferAccount(rec.TransferAccount)
+		id, err := s.resolveTransferAccount(ctx, rec.TransferAccount)
 		if err != nil {
 			return t, fmt.Errorf("row %d: %w", rec.SourceLine, err)
 		}
@@ -100,11 +101,11 @@ func (s *ImportService) resolveTransfers(records []ImportRecord, accountID types
 
 // resolveTransferAccount finds the account of a transfer by its name, and
 // gives no ID when it is not on file.
-func (s *ImportService) resolveTransferAccount(name string) (types.NullableID, error) {
+func (s *ImportService) resolveTransferAccount(ctx context.Context, name string) (types.NullableID, error) {
 	if s.accountResolver == nil {
 		return types.NullableID{}, nil
 	}
-	id, err := s.accountResolver.ResolveAccountByName(strings.TrimSpace(name))
+	id, err := s.accountResolver.ResolveAccountByName(ctx, strings.TrimSpace(name))
 	if err != nil {
 		return types.NullableID{}, fmt.Errorf("failed to find transfer account %q: %w", name, err)
 	}
@@ -121,7 +122,7 @@ func (s *ImportService) resolveTransferAccount(name string) (types.NullableID, e
 // would drop the one in the file with no message. A record or a row that names
 // no account matches as before: the statement of a bank gives a transfer as a
 // plain row.
-func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction, handling DuplicateHandling) (results []MatchResult, onFile []bool, err error) {
+func (s *ImportService) matchRecords(ctx context.Context, records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction, handling DuplicateHandling) (results []MatchResult, onFile []bool, err error) {
 	results = make([]MatchResult, len(records))
 	onFile = make([]bool, len(records))
 	legs := matchTransferLegs(records, transfers, existing)
@@ -146,7 +147,7 @@ func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTra
 		return results, onFile, nil
 	}
 
-	others, err := s.otherAccounts(records, transfers, existing)
+	others, err := s.otherAccounts(ctx, records, transfers, existing)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -173,7 +174,7 @@ func (s *ImportService) matchRecords(records []ImportRecord, transfers recordTra
 // side: the one of a transfer leg, or those of the transfer lines of a split.
 // It reads the lines only of a row with the amount of a record that names a
 // transfer account, as no other row is compared.
-func (s *ImportService) otherAccounts(records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction) ([][]types.ID, error) {
+func (s *ImportService) otherAccounts(ctx context.Context, records []ImportRecord, transfers recordTransfers, existing []ExistingTransaction) ([][]types.ID, error) {
 	var amounts []types.Money
 	for i := range records {
 		if len(transfers.named[i]) > 0 {
@@ -190,7 +191,7 @@ func (s *ImportService) otherAccounts(records []ImportRecord, transfers recordTr
 		if !slices.ContainsFunc(amounts, txn.Amount.Equal) {
 			continue
 		}
-		splits, err := s.transactionStore.GetSplits(txn.ID)
+		splits, err := s.transactionStore.GetSplits(ctx, txn.ID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load the splits of transaction %s: %w", txn.ID, err)
 		}

@@ -147,7 +147,7 @@ func TestInvestmentActions_ShowIDs(t *testing.T) {
 	dbPath := seedActionsFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	actions, err := svc.CorporateAction.ListAll()
+	actions, err := svc.CorporateAction.ListAll(t.Context())
 	if err != nil {
 		t.Fatalf("list corporate actions: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestInvestmentActions_NoIDsByDefault(t *testing.T) {
 	dbPath := seedActionsFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	actions, err := svc.CorporateAction.ListAll()
+	actions, err := svc.CorporateAction.ListAll(t.Context())
 	if err != nil {
 		t.Fatalf("list corporate actions: %v", err)
 	}

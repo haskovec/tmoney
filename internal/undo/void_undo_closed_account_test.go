@@ -29,34 +29,34 @@ func TestVoidTransactionCommand_UndoRefusedWhileAccountClosed(t *testing.T) {
 
 	acct := account.NewAccount("Fictional Checking", account.TypeChecking, "USD", types.ZeroMoney,
 		types.NewDate(2020, time.January, 1))
-	if err := accountSvc.Create(acct); err != nil {
+	if err := accountSvc.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 	txn := transaction.NewTransaction(acct.ID, types.NewDate(2020, time.February, 1), types.MustNewMoney("-50.00"))
 	txn.SetMemo("Fictional Hardware")
-	if err := txnSvc.Create(txn); err != nil {
+	if err := txnSvc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create transaction: %v", err)
 	}
 
 	m := undo.NewManager()
 	voidCmd := undo.NewVoidTransactionCommand(txnSvc, txn.ID)
-	if err := m.Execute(voidCmd); err != nil {
+	if err := m.Execute(t.Context(), voidCmd); err != nil {
 		t.Fatalf("void: %v", err)
 	}
-	if err := m.Execute(undo.NewCloseAccountCommand(accountSvc, acct.ID, types.NewDate(2020, time.March, 1))); err != nil {
+	if err := m.Execute(t.Context(), undo.NewCloseAccountCommand(accountSvc, acct.ID, types.NewDate(2020, time.March, 1))); err != nil {
 		t.Fatalf("close (the void left the account empty): %v", err)
 	}
 
-	err := voidCmd.Undo()
+	err := voidCmd.Undo(t.Context())
 	if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 		t.Fatalf("undo of the void while the account is closed = %v (%T); want *account.AccountClosedError", err, err)
 	}
-	if got, err := txnSvc.GetByID(txn.ID); err != nil || !got.IsVoid() || !got.Amount.IsZero() {
+	if got, err := txnSvc.GetByID(t.Context(), txn.ID); err != nil || !got.IsVoid() || !got.Amount.IsZero() {
 		t.Fatalf("row after the refused undo = %+v, %v; want it void with a zero amount", got, err)
 	}
 
 	for _, want := range []string{"Close account", "Void transaction"} {
-		desc, err := m.Undo()
+		desc, err := m.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("undo of %q: %v", want, err)
 		}
@@ -64,7 +64,7 @@ func TestVoidTransactionCommand_UndoRefusedWhileAccountClosed(t *testing.T) {
 			t.Errorf("undo = %q, want %q", desc, want)
 		}
 	}
-	got, err := txnSvc.GetByID(txn.ID)
+	got, err := txnSvc.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}

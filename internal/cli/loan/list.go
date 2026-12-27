@@ -1,6 +1,7 @@
 package loan
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -47,7 +48,7 @@ func runLoanList(opts *loanListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	accounts, err := svc.Account.List(false)
+	accounts, err := svc.Account.List(context.TODO(), false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}

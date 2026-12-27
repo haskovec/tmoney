@@ -20,17 +20,17 @@ func seedTwoInvestmentAccounts(t *testing.T) string {
 	acctRepo := account.NewRepository(database)
 	for _, name := range []string{"Rollover IRA", "Roth IRA"} {
 		acct := account.NewAccount(name, account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-		if err := acctRepo.Create(acct); err != nil {
+		if err := acctRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("setup: create %s: %v", name, err)
 		}
 	}
 	// A bank account so the same category can be proved usable elsewhere.
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create Checking: %v", err)
 	}
 	catRepo := category.NewRepository(database)
-	if err := catRepo.Create(category.NewCategory("Retirement", category.TypeExpense)); err != nil {
+	if err := catRepo.Create(t.Context(), category.NewCategory("Retirement", category.TypeExpense)); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	database.Close()

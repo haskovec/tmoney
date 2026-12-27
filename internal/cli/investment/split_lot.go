@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -71,7 +72,7 @@ func runInvestmentSplitLot(opts *investmentSplitLotOptions, w, errW io.Writer) e
 	}
 	defer database.Close()
 
-	lot, err := svc.CorporateAction.SplitLot(lotID, *params)
+	lot, err := svc.CorporateAction.SplitLot(context.TODO(), lotID, *params)
 	if err != nil {
 		return fmt.Errorf("failed to split lot: %w", err)
 	}

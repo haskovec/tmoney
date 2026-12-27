@@ -59,19 +59,19 @@ func newSchedTransferCategoryEnv(t *testing.T) *schedTransferCategoryEnv {
 	categorySvc := category.NewService(categoryRepo, database)
 
 	from := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(from); err != nil {
+	if err := accountRepo.Create(t.Context(), from); err != nil {
 		t.Fatalf("create from: %v", err)
 	}
 	to := account.NewAccount("Visa", account.TypeCreditCard, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(to); err != nil {
+	if err := accountRepo.Create(t.Context(), to); err != nil {
 		t.Fatalf("create to: %v", err)
 	}
 	catA := category.NewCategory("Bills", category.TypeExpense)
-	if err := categoryRepo.Create(catA); err != nil {
+	if err := categoryRepo.Create(t.Context(), catA); err != nil {
 		t.Fatalf("create catA: %v", err)
 	}
 	catB := category.NewCategory("Rent", category.TypeExpense)
-	if err := categoryRepo.Create(catB); err != nil {
+	if err := categoryRepo.Create(t.Context(), catB); err != nil {
 		t.Fatalf("create catB: %v", err)
 	}
 
@@ -104,7 +104,7 @@ func newSchedTransferCategoryEnv(t *testing.T) *schedTransferCategoryEnv {
 func TestApp_ScheduledTransferDialogDataMsg_BuildsCategoryCombo(t *testing.T) {
 	env := newSchedTransferCategoryEnv(t)
 
-	cats, err := env.app.services.Category.List()
+	cats, err := env.app.services.Category.List(t.Context())
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestApp_SubmitScheduledTransferDialog_New_ThreadsCategory(t *testing.T) {
 	}
 	cmd() // execute the async save
 
-	all, err := env.schedS.List()
+	all, err := env.schedS.List(t.Context())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestApp_SubmitScheduledTransferDialog_Edit_ClearsCategory(t *testing.T) {
 	st := scheduled.NewTransactionWithAmount(env.from.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-200.00"))
 	st.SetTransfer(env.to.ID)
 	st.SetCategory(env.catA.ID)
-	if err := env.schedS.Create(st); err != nil {
+	if err := env.schedS.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
@@ -210,7 +210,7 @@ func TestApp_SubmitScheduledTransferDialog_Edit_ClearsCategory(t *testing.T) {
 	}
 	cmd()
 
-	updated, err := env.schedS.GetByID(st.ID)
+	updated, err := env.schedS.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -304,7 +304,7 @@ func TestApp_SubmitSchedulePreviewTransfer_OneOffCategory(t *testing.T) {
 	st := scheduled.NewTransactionWithAmount(env.from.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-200.00"))
 	st.SetTransfer(env.to.ID)
 	st.SetCategory(env.catA.ID) // template label = Bills
-	if err := env.schedS.Create(st); err != nil {
+	if err := env.schedS.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
@@ -322,7 +322,7 @@ func TestApp_SubmitSchedulePreviewTransfer_OneOffCategory(t *testing.T) {
 	cmd()
 
 	// Posted From leg carries the one-off category (Rent).
-	rows, err := env.txnRepo.ListByAccount(env.from.ID)
+	rows, err := env.txnRepo.ListByAccount(t.Context(), env.from.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -334,7 +334,7 @@ func TestApp_SubmitSchedulePreviewTransfer_OneOffCategory(t *testing.T) {
 	}
 
 	// Template keeps its original label (Bills) — the edit was one-off.
-	updated, err := env.schedS.GetByID(st.ID)
+	updated, err := env.schedS.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}

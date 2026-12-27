@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -47,14 +48,14 @@ func (r *HoldingsRepository) WithTx(tx db.Queryer) *HoldingsRepository {
 }
 
 // ListByAccount returns all holdings with non-zero shares for a given account.
-func (r *HoldingsRepository) ListByAccount(accountID types.ID) ([]ViewHolding, error) {
+func (r *HoldingsRepository) ListByAccount(ctx context.Context, accountID types.ID) ([]ViewHolding, error) {
 	query := `
 		SELECT account_id, account_name, security_id, ticker, security_name, total_shares, total_cost_basis
 		FROM portfolio_holdings
 		WHERE account_id = CAST(? AS UUID) AND total_shares > 0
 		ORDER BY ticker ASC
 	`
-	rows, err := r.q().Query(query, accountID.String())
+	rows, err := r.q().QueryContext(ctx, query, accountID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to query portfolio_holdings view: %w", err)
 	}

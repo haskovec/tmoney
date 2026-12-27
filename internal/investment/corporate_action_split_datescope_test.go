@@ -20,19 +20,19 @@ func TestCorporateActionService_Split_SkipsLotsPurchasedAfterSplitDate(t *testin
 	buyDate := types.NewDate(2019, time.March, 1)   // bought post-split
 	splitDate := types.NewDate(2008, time.June, 18) // VTI's real 2008 2:1 split
 
-	if _, err := env.invSvc.Deposit(acct.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	total := types.MustNewMoney("1500.00")
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 
-	if _, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -60,19 +60,19 @@ func TestCorporateActionService_Split_OnlyAdjustsLotsOnOrBeforeSplitDate(t *test
 	splitDate := types.NewDate(2020, time.August, 31) // AAPL 4:1 split
 	postDate := types.NewDate(2021, time.March, 1)    // after split
 
-	if _, err := env.invSvc.Deposit(acct.ID, preDate, types.MustNewMoney("100000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, preDate, types.MustNewMoney("100000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	pre := types.MustNewMoney("1000.00") // 10 sh @ $100
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, preDate, types.MustNewQuantity("10"), &pre, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, preDate, types.MustNewQuantity("10"), &pre, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() pre error = %v", err)
 	}
 	post := types.MustNewMoney("625.00") // 5 sh @ $125 (already split-adjusted)
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, postDate, types.MustNewQuantity("5"), &post, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, postDate, types.MustNewQuantity("5"), &post, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() post error = %v", err)
 	}
 
-	if _, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
@@ -109,30 +109,30 @@ func TestCorporateActionService_Split_DateScoped_ReverseRoundTrips(t *testing.T)
 	preDate := types.NewDate(2020, time.January, 10)
 	splitDate := types.NewDate(2020, time.August, 31)
 
-	if _, err := env.invSvc.Deposit(acct.ID, preDate, types.MustNewMoney("100000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, preDate, types.MustNewMoney("100000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	pre := types.MustNewMoney("1000.00") // 10 sh @ $100
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, preDate, types.MustNewQuantity("10"), &pre, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, preDate, types.MustNewQuantity("10"), &pre, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 
-	ca, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 4, Denominator: 1})
+	ca, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 4, Denominator: 1})
 	if err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
 	// Sanity: split applied (10 → 40 @ $25).
-	lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+	lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 	if len(lots) != 1 || !lots[0].Shares.Equal(types.MustNewQuantity("40")) {
 		t.Fatalf("post-split lot = %v, want 40 shares", lots)
 	}
 
-	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() (reverse) error = %v", err)
 	}
 
-	lots, _ = env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+	lots, _ = env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 	if len(lots) != 1 {
 		t.Fatalf("expected 1 lot after reverse, got %d", len(lots))
 	}
@@ -159,19 +159,19 @@ func TestCorporateActionService_Split_NonLot_SkipsSharesAcquiredAfterSplit(t *te
 	splitDate := types.NewDate(2008, time.June, 18)
 	buyDate := types.NewDate(2019, time.March, 1) // entirely post-split
 
-	if _, err := env.invSvc.Deposit(acct.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	total := types.MustNewMoney("1500.00")
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 
-	if _, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
@@ -193,20 +193,20 @@ func TestCorporateActionService_Split_ScalesOriginalShares_RoundTrips(t *testing
 	preDate := types.NewDate(2020, time.January, 10)
 	splitDate := types.NewDate(2020, time.August, 31)
 
-	if _, err := env.invSvc.Deposit(acct.ID, preDate, types.MustNewMoney("100000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, preDate, types.MustNewMoney("100000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	pre := types.MustNewMoney("1000.00") // 10 sh @ $100
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, preDate, types.MustNewQuantity("10"), &pre, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, preDate, types.MustNewQuantity("10"), &pre, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 
-	ca, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 4, Denominator: 1})
+	ca, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 4, Denominator: 1})
 	if err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
-	lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+	lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 	if len(lots) != 1 {
 		t.Fatalf("expected 1 lot, got %d", len(lots))
 	}
@@ -223,11 +223,11 @@ func TestCorporateActionService_Split_ScalesOriginalShares_RoundTrips(t *testing
 			lots[0].Shares.String(), lots[0].OriginalShares.String())
 	}
 
-	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() (reverse) error = %v", err)
 	}
 
-	lots, _ = env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+	lots, _ = env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 	if len(lots) != 1 {
 		t.Fatalf("expected 1 lot after reverse, got %d", len(lots))
 	}
@@ -242,7 +242,7 @@ func TestCorporateActionService_Split_ScalesOriginalShares_RoundTrips(t *testing
 // lotsByDate returns the open lots matching the two given purchase dates.
 func lotsByDate(t *testing.T, env *testCAServiceEnv, accountID, securityID types.ID, dateA, dateB types.Date) (a, b *Lot) {
 	t.Helper()
-	lots, err := env.lotRepo.ListByAccountAndSecurity(accountID, securityID, false)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), accountID, securityID, false)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}

@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 
 	"charm.land/bubbles/v2/key"
@@ -138,7 +139,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					if svc.Price == nil {
 						return errMsg{err: fmt.Errorf("price service not available")}
 					}
-					if err := svc.Price.DeletePrice(priceID); err != nil {
+					if err := svc.Price.DeletePrice(context.TODO(), priceID); err != nil {
 						return errMsg{err: err}
 					}
 					return priceDeletedMsg{securityID: secID, fileOf: file}

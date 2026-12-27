@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -48,10 +49,10 @@ func (r *Repository) SplitRepo() *SplitRepository {
 }
 
 // Create inserts a new scheduled transaction into the database.
-func (r *Repository) Create(st *Transaction) error {
+func (r *Repository) Create(ctx context.Context, st *Transaction) error {
 	// Verify account exists
 	var accountExists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		st.AccountID.String(),
 	).Scan(&accountExists)
@@ -65,7 +66,7 @@ func (r *Repository) Create(st *Transaction) error {
 	// Verify payee exists if specified
 	if st.PayeeID.Valid {
 		var payeeExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM payees WHERE id = CAST(? AS UUID))`,
 			st.PayeeID.ID.String(),
 		).Scan(&payeeExists)
@@ -80,7 +81,7 @@ func (r *Repository) Create(st *Transaction) error {
 	// Verify category exists if specified
 	if st.CategoryID.Valid {
 		var categoryExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			st.CategoryID.ID.String(),
 		).Scan(&categoryExists)
@@ -95,7 +96,7 @@ func (r *Repository) Create(st *Transaction) error {
 	// Verify transfer destination account exists if specified
 	if st.TransferAccountID.Valid {
 		var transferAccountExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			st.TransferAccountID.ID.String(),
 		).Scan(&transferAccountExists)
@@ -117,7 +118,7 @@ func (r *Repository) Create(st *Transaction) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err = r.q().Exec(query,
+	_, err = r.q().ExecContext(ctx, query,
 		st.ID,
 		st.AccountID,
 		dbutil.NullID(st.PayeeID),
@@ -148,7 +149,7 @@ func (r *Repository) Create(st *Transaction) error {
 }
 
 // GetByID retrieves a scheduled transaction by its ID.
-func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Transaction, error) {
 	query := `
 		SELECT id, account_id, payee_id, category_id, transfer_account_id, amount, memo,
 			frequency, interval, start_date, end_date, occurrences,
@@ -160,7 +161,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 	`
 
 	st := &Transaction{}
-	err := r.q().QueryRow(query, id.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(
 		&st.ID,
 		&st.AccountID,
 		&st.PayeeID,
@@ -190,7 +191,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 		return nil, fmt.Errorf("failed to get scheduled transaction: %w", err)
 	}
 
-	if err := r.loadSplits(st); err != nil {
+	if err := r.loadSplits(ctx, st); err != nil {
 		return nil, err
 	}
 
@@ -198,8 +199,8 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 }
 
 // loadSplits populates st.Splits from scheduled_split_items.
-func (r *Repository) loadSplits(st *Transaction) error {
-	splits, err := r.splitRepo.ListByScheduledTransaction(st.ID)
+func (r *Repository) loadSplits(ctx context.Context, st *Transaction) error {
+	splits, err := r.splitRepo.ListByScheduledTransaction(ctx, st.ID)
 	if err != nil {
 		return fmt.Errorf("failed to load scheduled splits: %w", err)
 	}
@@ -208,7 +209,7 @@ func (r *Repository) loadSplits(st *Transaction) error {
 }
 
 // List retrieves all scheduled transactions ordered by next_date ascending.
-func (r *Repository) List() ([]*Transaction, error) {
+func (r *Repository) List(ctx context.Context) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, payee_id, category_id, transfer_account_id, amount, memo,
 			frequency, interval, start_date, end_date, occurrences,
@@ -219,11 +220,11 @@ func (r *Repository) List() ([]*Transaction, error) {
 		ORDER BY next_date ASC, created_at ASC
 	`
 
-	return r.queryTransactions(query)
+	return r.queryTransactions(ctx, query)
 }
 
 // ListByAccount retrieves all scheduled transactions for a specific account.
-func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
+func (r *Repository) ListByAccount(ctx context.Context, accountID types.ID) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, payee_id, category_id, transfer_account_id, amount, memo,
 			frequency, interval, start_date, end_date, occurrences,
@@ -235,7 +236,7 @@ func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
 		ORDER BY next_date ASC, created_at ASC
 	`
 
-	return r.queryTransactionsWithArgs(query, accountID.String())
+	return r.queryTransactionsWithArgs(ctx, query, accountID.String())
 }
 
 // ListDue retrieves all scheduled transactions that are due on today
@@ -255,7 +256,7 @@ func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
 // was in the past surfaced as due forever (in the TUI due section, the
 // due-count badge, and `scheduled list --due`) while Post and Skip refused it
 // with CompletedError, leaving the user no way to clear it.
-func (r *Repository) ListDue(today types.Date) ([]*Transaction, error) {
+func (r *Repository) ListDue(ctx context.Context, today types.Date) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, payee_id, category_id, transfer_account_id, amount, memo,
 			frequency, interval, start_date, end_date, occurrences,
@@ -269,11 +270,11 @@ func (r *Repository) ListDue(today types.Date) ([]*Transaction, error) {
 		ORDER BY next_date ASC, created_at ASC
 	`
 
-	return r.queryTransactionsWithArgs(query, today.Time())
+	return r.queryTransactionsWithArgs(ctx, query, today.Time())
 }
 
 // ListUpcoming retrieves scheduled transactions with next_date within the specified number of days.
-func (r *Repository) ListUpcoming(days int) ([]*Transaction, error) {
+func (r *Repository) ListUpcoming(ctx context.Context, days int) ([]*Transaction, error) {
 	// Calculate the target date in Go since DuckDB doesn't support parameterized intervals
 	targetDate := types.Today().AddDays(days)
 
@@ -290,12 +291,12 @@ func (r *Repository) ListUpcoming(days int) ([]*Transaction, error) {
 		ORDER BY next_date ASC, created_at ASC
 	`
 
-	return r.queryTransactionsWithArgs(query, targetDate.Time())
+	return r.queryTransactionsWithArgs(ctx, query, targetDate.Time())
 }
 
 // ListAutoPostDue retrieves all auto-post scheduled transactions that should be posted.
 // A transaction should be auto-posted when: next_date - post_lead_days <= today.
-func (r *Repository) ListAutoPostDue() ([]*Transaction, error) {
+func (r *Repository) ListAutoPostDue(ctx context.Context) ([]*Transaction, error) {
 	today := types.Today().Time()
 
 	query := `
@@ -312,15 +313,15 @@ func (r *Repository) ListAutoPostDue() ([]*Transaction, error) {
 		ORDER BY next_date ASC, created_at ASC
 	`
 
-	return r.queryTransactionsWithArgs(query, today)
+	return r.queryTransactionsWithArgs(ctx, query, today)
 }
 
 // Update updates an existing scheduled transaction in the database.
-func (r *Repository) Update(st *Transaction) error {
+func (r *Repository) Update(ctx context.Context, st *Transaction) error {
 	st.Touch()
 
 	var accountExists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		st.AccountID.String(),
 	).Scan(&accountExists)
@@ -333,7 +334,7 @@ func (r *Repository) Update(st *Transaction) error {
 
 	if st.PayeeID.Valid {
 		var payeeExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM payees WHERE id = CAST(? AS UUID))`,
 			st.PayeeID.ID.String(),
 		).Scan(&payeeExists)
@@ -347,7 +348,7 @@ func (r *Repository) Update(st *Transaction) error {
 
 	if st.CategoryID.Valid {
 		var categoryExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			st.CategoryID.ID.String(),
 		).Scan(&categoryExists)
@@ -362,7 +363,7 @@ func (r *Repository) Update(st *Transaction) error {
 	// Verify transfer destination account exists if specified
 	if st.TransferAccountID.Valid {
 		var transferAccountExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			st.TransferAccountID.ID.String(),
 		).Scan(&transferAccountExists)
@@ -374,7 +375,7 @@ func (r *Repository) Update(st *Transaction) error {
 		}
 	}
 
-	result, err := r.q().Exec(`
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE scheduled_transactions SET
 			account_id = CAST(? AS UUID),
 			payee_id = ?,
@@ -435,12 +436,12 @@ func (r *Repository) Update(st *Transaction) error {
 
 // Delete removes a scheduled transaction from the database. Child
 // scheduled_split_items rows are removed first to satisfy the FK constraint.
-func (r *Repository) Delete(id types.ID) error {
-	if _, err := r.splitRepo.DeleteByScheduledTransaction(id); err != nil {
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
+	if _, err := r.splitRepo.DeleteByScheduledTransaction(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete scheduled splits: %w", err)
 	}
 
-	result, err := r.q().Exec(
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM scheduled_transactions WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
@@ -463,8 +464,8 @@ func (r *Repository) Delete(id types.ID) error {
 // poisoned by an older binary that updated start_date without syncing
 // next_date. Sets next_date := start_date in a single SQL UPDATE and
 // returns the count of rows healed.
-func (r *Repository) HealNextDates() (int, error) {
-	result, err := r.q().Exec(`
+func (r *Repository) HealNextDates(ctx context.Context) (int, error) {
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE scheduled_transactions
 		SET next_date = start_date,
 		    updated_at = CURRENT_TIMESTAMP
@@ -481,9 +482,9 @@ func (r *Repository) HealNextDates() (int, error) {
 }
 
 // CountByAccount returns the number of scheduled transactions for an account.
-func (r *Repository) CountByAccount(accountID types.ID) (int, error) {
+func (r *Repository) CountByAccount(ctx context.Context, accountID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scheduled_transactions WHERE account_id = CAST(? AS UUID)
 	`, accountID.String()).Scan(&count)
 	if err != nil {
@@ -493,9 +494,9 @@ func (r *Repository) CountByAccount(accountID types.ID) (int, error) {
 }
 
 // CountByCategory returns the number of scheduled transactions for a category.
-func (r *Repository) CountByCategory(categoryID types.ID) (int, error) {
+func (r *Repository) CountByCategory(ctx context.Context, categoryID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scheduled_transactions WHERE category_id = CAST(? AS UUID)
 	`, categoryID.String()).Scan(&count)
 	if err != nil {
@@ -505,9 +506,9 @@ func (r *Repository) CountByCategory(categoryID types.ID) (int, error) {
 }
 
 // CountByPayee returns the number of scheduled transactions for a payee.
-func (r *Repository) CountByPayee(payeeID types.ID) (int, error) {
+func (r *Repository) CountByPayee(ctx context.Context, payeeID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scheduled_transactions WHERE payee_id = CAST(? AS UUID)
 	`, payeeID.String()).Scan(&count)
 	if err != nil {
@@ -517,29 +518,29 @@ func (r *Repository) CountByPayee(payeeID types.ID) (int, error) {
 }
 
 // queryTransactions executes a query and returns a slice of scheduled transactions.
-func (r *Repository) queryTransactions(query string) ([]*Transaction, error) {
-	rows, err := r.q().Query(query)
+func (r *Repository) queryTransactions(ctx context.Context, query string) ([]*Transaction, error) {
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query scheduled transactions: %w", err)
 	}
 	defer rows.Close()
 
-	return r.scanTransactions(rows)
+	return r.scanTransactions(ctx, rows)
 }
 
 // queryTransactionsWithArgs executes a query with arguments and returns a slice of scheduled transactions.
-func (r *Repository) queryTransactionsWithArgs(query string, args ...any) ([]*Transaction, error) {
-	rows, err := r.q().Query(query, args...)
+func (r *Repository) queryTransactionsWithArgs(ctx context.Context, query string, args ...any) ([]*Transaction, error) {
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query scheduled transactions: %w", err)
 	}
 	defer rows.Close()
 
-	return r.scanTransactions(rows)
+	return r.scanTransactions(ctx, rows)
 }
 
 // scanTransactions scans rows into a slice of scheduled transactions.
-func (r *Repository) scanTransactions(rows *sql.Rows) ([]*Transaction, error) {
+func (r *Repository) scanTransactions(ctx context.Context, rows *sql.Rows) ([]*Transaction, error) {
 	var transactions []*Transaction
 	for rows.Next() {
 		st := &Transaction{}
@@ -577,7 +578,7 @@ func (r *Repository) scanTransactions(rows *sql.Rows) ([]*Transaction, error) {
 	}
 
 	for _, st := range transactions {
-		if err := r.loadSplits(st); err != nil {
+		if err := r.loadSplits(ctx, st); err != nil {
 			return nil, err
 		}
 	}

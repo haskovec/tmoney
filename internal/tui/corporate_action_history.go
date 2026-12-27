@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -86,12 +87,12 @@ func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
 		}
 
-		actions, err := corporateActions.ListAll()
+		actions, err := corporateActions.ListAll(context.TODO())
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load corporate actions: %w", err), fileOf: file}
 		}
 
-		allSecurities, err := securities.List(security.Filter{})
+		allSecurities, err := securities.List(context.TODO(), security.Filter{})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
@@ -453,7 +454,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 			if svc.CorporateAction == nil {
 				return errMsg{err: fmt.Errorf("corporate action service not available")}
 			}
-			if err := svc.CorporateAction.DeleteAction(actionID); err != nil {
+			if err := svc.CorporateAction.DeleteAction(context.TODO(), actionID); err != nil {
 				var dse *investment.DownstreamEventsError
 				var ure *investment.UnsupportedReversalError
 				switch {

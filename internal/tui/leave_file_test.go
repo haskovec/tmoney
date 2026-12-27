@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func TestSwitchLetsTheFileGoWithABackup(t *testing.T) {
 	first, path := dbtest.NewFile(t, "fictional-a.tdb")
 	a := NewApp(first, &config.Config{})
 	closeAll(t, a)
-	if err := first.SetMetadata("fictional_state", "last change"); err != nil {
+	if err := first.SetMetadata(t.Context(), "fictional_state", "last change"); err != nil {
 		t.Fatal(err)
 	}
 	second, _ := dbtest.NewFile(t, "fictional-b.tdb")
@@ -98,12 +99,12 @@ func TestSwitchLetsTheFileGoWithABackup(t *testing.T) {
 	if err != nil || len(backups) != 1 || backups[0].Type != backup.BackupTypeAuto {
 		t.Fatalf("backups = %v (%v), want one auto-backup", backups, err)
 	}
-	copied, err := db.Open(backups[0].Path)
+	copied, err := db.Open(t.Context(), backups[0].Path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = copied.Close() }()
-	if got, err := copied.GetMetadata("fictional_state"); err != nil || got != "last change" {
+	if got, err := copied.GetMetadata(t.Context(), "fictional_state"); err != nil || got != "last change" {
 		t.Errorf("the backup shows fictional_state = %q (%v), want the last change", got, err)
 	}
 }
@@ -117,7 +118,7 @@ func TestReleaseWaitsForAWriteThatHasNotReachedTheDatabase(t *testing.T) {
 	write := asWrite(fileOf{db: first}, func() tea.Msg {
 		close(started)
 		<-proceed
-		return tea.BatchMsg{func() tea.Msg { return first.SetMetadata("fictional_state", "late") }}
+		return tea.BatchMsg{func() tea.Msg { return first.SetMetadata(t.Context(), "fictional_state", "late") }}
 	})
 	wrote := make(chan tea.Msg, 1)
 	go func() {
@@ -164,10 +165,10 @@ func TestUndoRedoAndRefreshCountAsWrites(t *testing.T) {
 	a := NewApp(d, &config.Config{})
 	running := false
 	probe := func() { running = runningWrites.on(d) }
-	if err := a.undoManager.Execute(&probeCommand{run: probe}); err != nil {
+	if err := a.undoManager.Execute(t.Context(), &probeCommand{run: probe}); err != nil {
 		t.Fatal(err)
 	}
-	if err := security.NewRepository(d).Create(security.NewSecurity("FICT", "Fictional Inc.", security.TypeStock)); err != nil {
+	if err := security.NewRepository(d).Create(t.Context(), security.NewSecurity("FICT", "Fictional Inc.", security.TypeStock)); err != nil {
 		t.Fatal(err)
 	}
 	a.services.Price.ProviderRegistry().Register(&probeProvider{run: probe})
@@ -203,9 +204,9 @@ func (p *probeProvider) FetchQuoteOn(ticker string, _ types.Date) (*price.Quote,
 // probeCommand is an undo command that calls run each time it runs.
 type probeCommand struct{ run func() }
 
-func (c *probeCommand) Execute() error    { c.run(); return nil }
-func (c *probeCommand) Undo() error       { c.run(); return nil }
-func (*probeCommand) Description() string { return "fictional" }
+func (c *probeCommand) Execute(_ context.Context) error { c.run(); return nil }
+func (c *probeCommand) Undo(_ context.Context) error    { c.run(); return nil }
+func (*probeCommand) Description() string               { return "fictional" }
 
 // The failure of the backup shows, and it is not tried again: also the quit
 // makes no second one.
@@ -247,7 +248,7 @@ func TestTheFailureOfALeftFileSaysWhatFailed(t *testing.T) {
 // asked again after a pause. It is backed up when the load ends.
 func TestAHeldFileIsAskedAgain(t *testing.T) {
 	a, first := twoFiles(t)
-	rows, err := first.Conn().Query(`SELECT key FROM _metadata`)
+	rows, err := first.Conn().QueryContext(t.Context(), `SELECT key FROM _metadata`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +291,7 @@ func TestSwitchBackBeforeTheRelease(t *testing.T) {
 	if _, cmd := a.Update(msg); cmd != nil || *calls != 0 {
 		t.Errorf("the late release made %d backups and a command %v; want none", *calls, cmd != nil)
 	}
-	if err := a.db.SetMetadata("fictional_state", "again"); err != nil {
+	if err := a.db.SetMetadata(t.Context(), "fictional_state", "again"); err != nil {
 		t.Errorf("the file that is open again does not work: %v", err)
 	}
 }
@@ -407,12 +408,12 @@ func TestSwitchBackKeepsARunningWrite(t *testing.T) {
 		t.Fatalf("File > Open under a write = %#v, want try again", msg)
 	}
 	a.Update(msg)
-	if err := first.SetMetadata("fictional_state", "late"); err != nil {
+	if err := first.SetMetadata(t.Context(), "fictional_state", "late"); err != nil {
 		t.Errorf("the write was lost: %v", err)
 	}
 	end()
 	switchTo(t, a, first.Path())
-	if got, _ := a.db.GetMetadata("fictional_state"); got != "late" {
+	if got, _ := a.db.GetMetadata(t.Context(), "fictional_state"); got != "late" {
 		t.Errorf("fictional_state = %q, want the late write", got)
 	}
 }
@@ -490,10 +491,10 @@ func TestAWriteOfALeftFileLandsUntilTheFileCloses(t *testing.T) {
 	if a.err != nil {
 		t.Errorf("a write of A failed: %v", a.err)
 	}
-	if sec, err := security.NewService(security.NewRepository(first), first).GetByTicker("FICT", ""); err != nil || sec == nil {
+	if sec, err := security.NewService(security.NewRepository(first), first).GetByTicker(t.Context(), "FICT", ""); err != nil || sec == nil {
 		t.Errorf("the new security is not in A: %v, %v", sec, err)
 	}
-	if got, err := account.NewRepository(first).GetByID(acct.ID); err == nil && got != nil {
+	if got, err := account.NewRepository(first).GetByID(t.Context(), acct.ID); err == nil && got != nil {
 		t.Error("the deleted account is still in A")
 	}
 	if n := backupFiles(t, path); n != 1 {

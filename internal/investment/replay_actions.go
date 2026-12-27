@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -133,7 +134,7 @@ func (e replayEvent) isActionEvent() bool {
 // have been there when it ran, and each row dated after it must have come
 // later. An action that did not change the account, where the account holds
 // no shares on its date, has nothing to give the replay.
-func (s *Service) actionsMatchLedger(accountID, securityID types.ID, actions []*CorporateAction, events []replayEvent) (bool, error) {
+func (s *Service) actionsMatchLedger(ctx context.Context, accountID, securityID types.ID, actions []*CorporateAction, events []replayEvent) (bool, error) {
 	hasAction := false
 	for _, e := range events {
 		hasAction = hasAction || e.isActionEvent()
@@ -142,7 +143,7 @@ func (s *Service) actionsMatchLedger(accountID, securityID types.ID, actions []*
 		return true, nil
 	}
 	secID := securityID
-	rows, err := s.repo.ListByAccount(accountID, TransactionFilter{SecurityID: &secID})
+	rows, err := s.repo.ListByAccount(ctx, accountID, TransactionFilter{SecurityID: &secID})
 	if err != nil {
 		return false, fmt.Errorf("failed to list the rows of the security: %w", err)
 	}
@@ -153,11 +154,11 @@ func (s *Service) actionsMatchLedger(accountID, securityID types.ID, actions []*
 			continue
 		}
 		ca := e.action
-		targetActions, err := s.corporateActionRepo.ListBySecurity(ca.TargetSecurityID.ID)
+		targetActions, err := s.corporateActionRepo.ListBySecurity(ctx, ca.TargetSecurityID.ID)
 		if err != nil {
 			return false, fmt.Errorf("failed to list corporate actions: %w", err)
 		}
-		changed, err := s.gaveSharesTo(ca, targetActions, accountID)
+		changed, err := s.gaveSharesTo(ctx, ca, targetActions, accountID)
 		if err != nil {
 			return false, err
 		}

@@ -113,7 +113,7 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 	var categories []types.ID
 	for _, name := range []string{"Food", "Rent", "Bills"} {
 		c := category.NewCategory(name, category.TypeExpense)
-		if err := categoryRepo.Create(c); err != nil {
+		if err := categoryRepo.Create(t.Context(), c); err != nil {
 			t.Fatalf("create category %s: %v", name, err)
 		}
 		categories = append(categories, c.ID)
@@ -184,7 +184,7 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 		t.Helper()
 		desc := fmt.Sprintf("seed %d step %d", seed, step)
 
-		stored, err := svc.GetSplits(parentID)
+		stored, err := svc.GetSplits(t.Context(), parentID)
 		if err != nil {
 			t.Fatalf("%s: GetSplits: %v", desc, err)
 		}
@@ -219,7 +219,7 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 				t.Fatalf("%s: two lines share transfer_id %s", desc, s.TransferID.ID)
 			}
 			lineTransferIDs[s.TransferID.ID] = true
-			bankRows, err := svc.txnRepo.ListByTransferID(s.TransferID.ID)
+			bankRows, err := svc.txnRepo.ListByTransferID(t.Context(), s.TransferID.ID)
 			if err != nil {
 				t.Fatalf("%s: ListByTransferID: %v", desc, err)
 			}
@@ -257,7 +257,7 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 
 		// No target holds a counterpart that no line owns.
 		for _, target := range bankTargets {
-			txns, err := svc.ListByAccount(target)
+			txns, err := svc.ListByAccount(t.Context(), target)
 			if err != nil {
 				t.Fatalf("%s: ListByAccount: %v", desc, err)
 			}
@@ -291,13 +291,13 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 	for i, l := range lines {
 		splits[i] = l.split(parent.ID)
 	}
-	if err := svc.CreateWithSplits(parent, splits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, splits); err != nil {
 		t.Fatalf("seed %d: CreateWithSplits: %v", seed, err)
 	}
 	check(0, parent.ID, lines, nil)
 
 	for step := 1; step <= 10; step++ {
-		old, err := svc.GetSplits(parent.ID)
+		old, err := svc.GetSplits(t.Context(), parent.ID)
 		if err != nil {
 			t.Fatalf("seed %d step %d: GetSplits: %v", seed, step, err)
 		}
@@ -311,7 +311,7 @@ func runReplaceSplitsModel(t *testing.T, seed uint64) {
 		if rng.IntN(2) == 0 {
 			carryTransferIDs(rng, old, splits)
 		}
-		if err := svc.ReplaceSplits(parent.ID, splits); err != nil {
+		if err := svc.ReplaceSplits(t.Context(), parent.ID, splits); err != nil {
 			t.Fatalf("seed %d step %d: ReplaceSplits(%v): %v", seed, step, lines, err)
 		}
 		check(step, parent.ID, lines, before)

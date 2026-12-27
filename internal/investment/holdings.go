@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -23,7 +24,7 @@ import (
 // the function appends one synthesized Holding per ever-held security that
 // is no longer held (Shares == 0, IsClosed = true, total-return components
 // enriched from the ledger).
-func (b *accountBook) getHoldings(asOf types.Date, opts ValuationOptions) ([]Holding, error) {
+func (b *accountBook) getHoldings(ctx context.Context, asOf types.Date, opts ValuationOptions) ([]Holding, error) {
 	var (
 		holdings []Holding
 		err      error
@@ -34,11 +35,11 @@ func (b *accountBook) getHoldings(asOf types.Date, opts ValuationOptions) ([]Hol
 	// restored closed by undo), so its holdings come from its own lots or
 	// positions, by the view's rule, rather than silently from nothing.
 	case b.svc.holdingsRepo != nil && b.acct.Active:
-		holdings, err = b.getHoldingsFromView(asOf)
+		holdings, err = b.getHoldingsFromView(ctx, asOf)
 	case b.acct.TrackLots:
-		holdings, err = b.getHoldingsFromLots(asOf)
+		holdings, err = b.getHoldingsFromLots(ctx, asOf)
 	default:
-		holdings, err = b.getHoldingsFromPositions(asOf)
+		holdings, err = b.getHoldingsFromPositions(ctx, asOf)
 	}
 	if err != nil {
 		return nil, err
@@ -46,7 +47,7 @@ func (b *accountBook) getHoldings(asOf types.Date, opts ValuationOptions) ([]Hol
 	if !opts.IncludeClosed {
 		return holdings, nil
 	}
-	return b.appendClosedHoldings(holdings)
+	return b.appendClosedHoldings(ctx, holdings)
 }
 
 // appendClosedHoldings synthesizes a Holding row for every security the
@@ -55,7 +56,7 @@ func (b *accountBook) getHoldings(asOf types.Date, opts ValuationOptions) ([]Hol
 // basis / market value but their total-return components are populated by
 // the same enrichment helper used for open positions, so they show
 // realized gain, dividends received, fees paid, and total cost deployed.
-func (b *accountBook) appendClosedHoldings(open []Holding) ([]Holding, error) {
+func (b *accountBook) appendClosedHoldings(ctx context.Context, open []Holding) ([]Holding, error) {
 	everHeld := b.everHeld()
 	if len(everHeld) == 0 {
 		return open, nil
@@ -74,7 +75,7 @@ func (b *accountBook) appendClosedHoldings(open []Holding) ([]Holding, error) {
 			Shares:     types.ZeroQuantity,
 			IsClosed:   true,
 		}
-		if err := b.enrichHoldingTotalReturn(&h); err != nil {
+		if err := b.enrichHoldingTotalReturn(ctx, &h); err != nil {
 			return nil, fmt.Errorf("enrich closed holding %s: %w", secID, err)
 		}
 		out = append(out, h)
@@ -85,8 +86,8 @@ func (b *accountBook) appendClosedHoldings(open []Holding) ([]Holding, error) {
 // getHoldingsFromView builds holdings using the portfolio_holdings database view.
 // The view handles both lot-tracking and non-lot-tracking accounts, returning
 // pre-aggregated shares and cost basis. Pricing is enriched on top.
-func (b *accountBook) getHoldingsFromView(asOf types.Date) ([]Holding, error) {
-	viewHoldings, err := b.svc.holdingsRepo.ListByAccount(b.acct.ID)
+func (b *accountBook) getHoldingsFromView(ctx context.Context, asOf types.Date) ([]Holding, error) {
+	viewHoldings, err := b.svc.holdingsRepo.ListByAccount(ctx, b.acct.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query holdings view: %w", err)
 	}
@@ -95,7 +96,7 @@ func (b *accountBook) getHoldingsFromView(asOf types.Date) ([]Holding, error) {
 	for i, vh := range viewHoldings {
 		secIDs[i] = vh.SecurityID
 	}
-	quotes, err := b.latestPrices(secIDs, asOf)
+	quotes, err := b.latestPrices(ctx, secIDs, asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +130,7 @@ func (b *accountBook) getHoldingsFromView(asOf types.Date) ([]Holding, error) {
 			GainPct:      computeGainPct(marketValue, costBasis),
 			HasPricing:   quote.ok,
 		}
-		if err := b.enrichHoldingTotalReturn(&h); err != nil {
+		if err := b.enrichHoldingTotalReturn(ctx, &h); err != nil {
 			return nil, err
 		}
 		holdings = append(holdings, h)
@@ -139,8 +140,8 @@ func (b *accountBook) getHoldingsFromView(asOf types.Date) ([]Holding, error) {
 }
 
 // getHoldingsFromPositions builds holdings from positions (non-lot-tracking).
-func (b *accountBook) getHoldingsFromPositions(asOf types.Date) ([]Holding, error) {
-	positions, err := b.svc.positionRepo.ListByAccount(b.acct.ID, true)
+func (b *accountBook) getHoldingsFromPositions(ctx context.Context, asOf types.Date) ([]Holding, error) {
+	positions, err := b.svc.positionRepo.ListByAccount(ctx, b.acct.ID, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list positions: %w", err)
 	}
@@ -149,7 +150,7 @@ func (b *accountBook) getHoldingsFromPositions(asOf types.Date) ([]Holding, erro
 	for i, pos := range positions {
 		secIDs[i] = pos.SecurityID
 	}
-	quotes, err := b.latestPrices(secIDs, asOf)
+	quotes, err := b.latestPrices(ctx, secIDs, asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +181,7 @@ func (b *accountBook) getHoldingsFromPositions(asOf types.Date) ([]Holding, erro
 			GainPct:      computeGainPct(marketValue, costBasis),
 			HasPricing:   quote.ok,
 		}
-		if err := b.enrichHoldingTotalReturn(&h); err != nil {
+		if err := b.enrichHoldingTotalReturn(ctx, &h); err != nil {
 			return nil, err
 		}
 		holdings = append(holdings, h)
@@ -190,8 +191,8 @@ func (b *accountBook) getHoldingsFromPositions(asOf types.Date) ([]Holding, erro
 }
 
 // getHoldingsFromLots builds holdings aggregated from lots (lot-tracking).
-func (b *accountBook) getHoldingsFromLots(asOf types.Date) ([]Holding, error) {
-	lots, err := b.svc.lotRepo.ListAllByAccount(b.acct.ID)
+func (b *accountBook) getHoldingsFromLots(ctx context.Context, asOf types.Date) ([]Holding, error) {
+	lots, err := b.svc.lotRepo.ListAllByAccount(ctx, b.acct.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list lots: %w", err)
 	}
@@ -206,7 +207,7 @@ func (b *accountBook) getHoldingsFromLots(asOf types.Date) ([]Holding, error) {
 		}
 		open[lot.SecurityID] = append(open[lot.SecurityID], lot)
 	}
-	quotes, err := b.latestPrices(secIDs, asOf)
+	quotes, err := b.latestPrices(ctx, secIDs, asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +252,7 @@ func (b *accountBook) getHoldingsFromLots(asOf types.Date) ([]Holding, error) {
 			GainPct:      computeGainPct(marketValue, totalCostBasis),
 			HasPricing:   quote.ok,
 		}
-		if err := b.enrichHoldingTotalReturn(&h); err != nil {
+		if err := b.enrichHoldingTotalReturn(ctx, &h); err != nil {
 			return nil, err
 		}
 		holdings = append(holdings, h)
@@ -272,8 +273,8 @@ type priceQuote struct {
 // Only "no price yet" gives a quote that is not ok. Every other error is
 // returned: a failed read must not value a holding at its cost basis as if the
 // security had no price.
-func (s *ValuationService) latestPrice(securityID types.ID, asOf types.Date) (priceQuote, error) {
-	p, err := s.priceRepo.GetCurrentPrice(securityID, asOf)
+func (s *ValuationService) latestPrice(ctx context.Context, securityID types.ID, asOf types.Date) (priceQuote, error) {
+	p, err := s.priceRepo.GetCurrentPrice(ctx, securityID, asOf)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
 		return quoteOf(nil), nil
 	}
@@ -297,8 +298,8 @@ func (s *ValuationService) latestPrice(securityID types.ID, asOf types.Date) (pr
 // the account's TrackLots. When the non-lot path is gated by corporate actions, the
 // dispatcher returns (zero, unavailable=true) and the flag is forwarded onto
 // the holding so the UI can render `(unavailable)`.
-func (b *accountBook) enrichHoldingTotalReturn(h *Holding) error {
-	realized, unavailable, err := b.realizedGain(h.SecurityID)
+func (b *accountBook) enrichHoldingTotalReturn(ctx context.Context, h *Holding) error {
+	realized, unavailable, err := b.realizedGain(ctx, h.SecurityID)
 	if err != nil {
 		return fmt.Errorf("realized gain for %s: %w", h.SecurityID, err)
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -183,23 +184,23 @@ func NewServices(database *db.DB) *Services {
 // should not stop the other repairs, and a joined error hides none of them.
 // Callers show the error and carry on: writes do not depend on these repairs,
 // because each share operation heals its own account first.
-func (s *Services) Prepare() error {
+func (s *Services) Prepare(ctx context.Context) error {
 	var errs []error
-	if err := s.Category.EnsurePaycheckCategories(); err != nil {
+	if err := s.Category.EnsurePaycheckCategories(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("seed paycheck categories: %w", err))
 	}
-	collision, err := s.Category.EnsureValueAdjustmentCategory()
+	collision, err := s.Category.EnsureValueAdjustmentCategory(ctx)
 	s.ValueAdjustmentUserCollision = collision
 	if err != nil {
 		errs = append(errs, fmt.Errorf("seed the Value Adjustment category: %w", err))
 	}
-	if _, err := s.Investment.HealAllAccounts(); err != nil {
+	if _, err := s.Investment.HealAllAccounts(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("heal investment positions: %w", err))
 	}
-	if _, err := s.Scheduled.HealNextDates(); err != nil {
+	if _, err := s.Scheduled.HealNextDates(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("heal schedule dates: %w", err))
 	}
-	if _, err := s.Scheduled.HealTransferCategories(); err != nil {
+	if _, err := s.Scheduled.HealTransferCategories(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("heal transfer schedule categories: %w", err))
 	}
 	return errors.Join(errs...)
@@ -217,12 +218,12 @@ type investmentValuerAdapter struct {
 // also one dated after asOf, as the register of the account shows it; a
 // report that counts it would count a transfer whose register leg is dated
 // after asOf on one side only (HIGH-28).
-func (a *investmentValuerAdapter) GetAccountValuation(accountID types.ID, asOf types.Date) (*report.ValuationResult, error) {
-	val, err := a.svc.GetAccountValuation(accountID, asOf, investment.ValuationOptions{})
+func (a *investmentValuerAdapter) GetAccountValuation(ctx context.Context, accountID types.ID, asOf types.Date) (*report.ValuationResult, error) {
+	val, err := a.svc.GetAccountValuation(ctx, accountID, asOf, investment.ValuationOptions{})
 	if err != nil {
 		return nil, err
 	}
-	cash, err := a.svc.CashBalanceAsOf(accountID, asOf)
+	cash, err := a.svc.CashBalanceAsOf(ctx, accountID, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the cash balance as of %s: %w", asOf, err)
 	}

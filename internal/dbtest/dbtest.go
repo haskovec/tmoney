@@ -25,6 +25,7 @@
 package dbtest
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync"
@@ -49,7 +50,7 @@ func buildTemplate() {
 		return
 	}
 	path := filepath.Join(dir, "template.tdb")
-	database, err := db.Create(path)
+	database, err := db.Create(context.Background(), path)
 	if err != nil {
 		templateErr = err
 		return
@@ -95,7 +96,7 @@ func copyTemplateInto(t *testing.T, dir, name string) string {
 func New(t *testing.T) *db.DB {
 	t.Helper()
 
-	database, err := db.Open(copyTemplate(t, "test.tdb"))
+	database, err := db.Open(t.Context(), copyTemplate(t, "test.tdb"))
 	if err != nil {
 		t.Fatalf("dbtest: open test db: %v", err)
 	}
@@ -111,7 +112,7 @@ const ClosedMessage = "database is closed"
 // to it to make only that one's reads fail, as a real I/O error would.
 func Closed(t *testing.T) db.Queryer {
 	t.Helper()
-	database, err := db.Open(copyTemplate(t, "closed.tdb"))
+	database, err := db.Open(t.Context(), copyTemplate(t, "closed.tdb"))
 	if err != nil {
 		t.Fatalf("dbtest: open test db: %v", err)
 	}
@@ -143,7 +144,7 @@ func NewFileIn(t *testing.T, dir, name string) (*db.DB, string) {
 
 func openFile(t *testing.T, path string) (*db.DB, string) {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("dbtest: open test db: %v", err)
 	}

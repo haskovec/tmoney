@@ -14,7 +14,7 @@ type loanNamesState struct {
 
 func readLoanNamesState(t *testing.T, path string) loanNamesState {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
@@ -27,7 +27,7 @@ func readLoanNamesState(t *testing.T, path string) loanNamesState {
 		{&s.payees, "payees"}, {&s.categories, "categories"}, {&s.accounts, "accounts"},
 		{&s.schedules, "scheduled_transactions"}, {&s.lines, "scheduled_split_items"},
 	} {
-		if err := database.Conn().QueryRow("SELECT count(*) FROM " + c.table).Scan(c.dst); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(), "SELECT count(*) FROM "+c.table).Scan(c.dst); err != nil {
 			t.Fatalf("count %s: %v", c.table, err)
 		}
 	}

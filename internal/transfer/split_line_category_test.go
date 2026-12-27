@@ -24,11 +24,11 @@ func (h *harness) seedSplitLineTo(target *account.Account, lineAmount string, li
 	xfer.TransferAccountID = types.NullableID{ID: target.ID, Valid: true}
 
 	splits := []*transaction.Split{transaction.NewSplit(parent.ID, salaryID, earnings), xfer}
-	if err := h.txnSvc.CreateWithSplits(parent, splits); err != nil {
+	if err := h.txnSvc.CreateWithSplits(h.t.Context(), parent, splits); err != nil {
 		h.t.Fatalf("setup: create split with a transfer line to %s: %v", target.Name, err)
 	}
 
-	saved, err := h.txnSvc.GetSplits(parent.ID)
+	saved, err := h.txnSvc.GetSplits(h.t.Context(), parent.ID)
 	if err != nil {
 		h.t.Fatalf("setup: read back splits: %v", err)
 	}
@@ -51,7 +51,7 @@ func (h *harness) counterpartOf(target *account.Account, transferID types.ID) ty
 	h.t.Helper()
 	var ids []types.ID
 	if target.Type.IsInvestmentType() {
-		rows, err := h.invRepo.ListByTransferID(transferID)
+		rows, err := h.invRepo.ListByTransferID(h.t.Context(), transferID)
 		if err != nil {
 			h.t.Fatalf("setup: list investment counterpart: %v", err)
 		}
@@ -59,7 +59,7 @@ func (h *harness) counterpartOf(target *account.Account, transferID types.ID) ty
 			ids = append(ids, r.ID)
 		}
 	} else {
-		rows, err := h.txnRepo.ListByTransferID(transferID)
+		rows, err := h.txnRepo.ListByTransferID(h.t.Context(), transferID)
 		if err != nil {
 			h.t.Fatalf("setup: list counterpart: %v", err)
 		}
@@ -111,8 +111,8 @@ func TestSplitLine_Category_Property(t *testing.T) {
 					transferID, counterpartID := h.seedSplitLineTo(target, amount, lineCat, salary.ID)
 
 					reads := map[string]func() (*Transfer, error){
-						"Get":     func() (*Transfer, error) { return h.svc.Get(transferID) },
-						"Resolve": func() (*Transfer, error) { return h.svc.Resolve(counterpartID) },
+						"Get":     func() (*Transfer, error) { return h.svc.Get(t.Context(), transferID) },
+						"Resolve": func() (*Transfer, error) { return h.svc.Resolve(t.Context(), counterpartID) },
 					}
 					for readName, read := range reads {
 						got, err := read()

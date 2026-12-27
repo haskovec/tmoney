@@ -38,19 +38,19 @@ func TestInvestmentEnableLots_PreviewThenConfirm(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("VTI", "Vanguard Total Stock Market", security.TypeETF)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	invRepo := investmentdom.NewRepository(database)
 	buy := investmentdom.NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 2),
 		investmentdom.TransactionTypeBuy, types.MustNewMoney("-1000.00"), sec.ID, types.MustNewQuantity("10"))
 	buy.SetPricePerShare(types.MustNewMoney("100.00"))
-	if err := invRepo.Create(buy); err != nil {
+	if err := invRepo.Create(t.Context(), buy); err != nil {
 		t.Fatalf("create buy: %v", err)
 	}
 	database.Close()
@@ -80,20 +80,20 @@ func TestInvestmentEnableLots_PreviewThenConfirm(t *testing.T) {
 // and lot count.
 func assertEnableLotsState(t *testing.T, dbPath string, acctID types.ID, wantTrackLots bool, wantLots int) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer database.Close()
 
-	acct, err := account.NewRepository(database).GetByID(acctID)
+	acct, err := account.NewRepository(database).GetByID(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
 	if acct.TrackLots != wantTrackLots {
 		t.Errorf("TrackLots = %v, want %v", acct.TrackLots, wantTrackLots)
 	}
-	lots, err := investmentdom.NewLotRepository(database).ListAllByAccount(acctID)
+	lots, err := investmentdom.NewLotRepository(database).ListAllByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("list lots: %v", err)
 	}

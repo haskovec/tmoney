@@ -21,7 +21,7 @@ func DamagedHealFile(t *testing.T) string {
 	svc := app.NewServices(database)
 	date := types.NewDate(2024, time.January, 15)
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("DamagedHealFile: %v", err)
 	}
 	for _, spec := range []struct {
@@ -30,21 +30,21 @@ func DamagedHealFile(t *testing.T) string {
 	}{{"Broken Brokerage", true}, {"Healthy Brokerage", false}} {
 		acct := account.NewAccount(spec.name, account.TypeInvestment, "USD", types.ZeroMoney, date)
 		acct.TrackLots = spec.trackLots
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatalf("DamagedHealFile: %v", err)
 		}
 		total := types.MustNewMoney("500.00")
-		if _, err := svc.Investment.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("DamagedHealFile: %v", err)
 		}
 		if !spec.trackLots {
 			continue
 		}
-		lots, err := svc.InvestmentValuation.ListOpenLots(acct.ID, sec.ID)
+		lots, err := svc.InvestmentValuation.ListOpenLots(t.Context(), acct.ID, sec.ID)
 		if err != nil || len(lots) != 1 {
 			t.Fatalf("DamagedHealFile: lots = %d, %v", len(lots), err)
 		}
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO investment_transaction_lots (transaction_id, lot_id, shares) VALUES (?, ?, 10)`,
 			lots[0].SourceTransactionID.String(), lots[0].ID.String(),
 		); err != nil {

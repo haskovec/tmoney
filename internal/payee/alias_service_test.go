@@ -20,7 +20,7 @@ func aliasPayees(t *testing.T, repo *Repository, names ...string) []*Payee {
 	var payees []*Payee
 	for _, name := range names {
 		p := NewPayee(name)
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatal(err)
 		}
 		payees = append(payees, p)
@@ -68,12 +68,12 @@ func TestAddAlias_Refusals(t *testing.T) {
 			repo := svc.repo
 			payees := aliasPayees(t, repo, "Contoso", "Fabrikam")
 			for _, a := range tt.onFile {
-				if _, err := svc.AddAlias(payees[0].ID, a.pattern, a.match); err != nil {
+				if _, err := svc.AddAlias(t.Context(), payees[0].ID, a.pattern, a.match); err != nil {
 					t.Fatal(err)
 				}
 			}
-			got, err := svc.AddAlias(payees[1].ID, tt.add.pattern, tt.add.match)
-			onFile, listErr := svc.ListAliases()
+			got, err := svc.AddAlias(t.Context(), payees[1].ID, tt.add.pattern, tt.add.match)
+			onFile, listErr := svc.ListAliases(t.Context())
 			if listErr != nil {
 				t.Fatal(listErr)
 			}
@@ -102,7 +102,7 @@ func TestAddAlias_Refusals(t *testing.T) {
 
 func TestAddAlias_MissingPayee(t *testing.T) {
 	svc := newTestService(t)
-	_, err := svc.AddAlias(types.NewID(), "fab", MatchTypeContains)
+	_, err := svc.AddAlias(t.Context(), types.NewID(), "fab", MatchTypeContains)
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("AddAlias() error = %v, want a NotFoundError", err)
 	}
@@ -112,23 +112,23 @@ func TestDeleteAlias(t *testing.T) {
 	svc := newTestService(t)
 	repo := svc.repo
 	p := aliasPayees(t, repo, "Contoso")[0]
-	gone, err := svc.AddAlias(p.ID, "cts", MatchTypeContains)
+	gone, err := svc.AddAlias(t.Context(), p.ID, "cts", MatchTypeContains)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stays, err := svc.AddAlias(p.ID, "cnt", MatchTypeContains)
+	stays, err := svc.AddAlias(t.Context(), p.ID, "cnt", MatchTypeContains)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := svc.DeleteAlias(gone.ID)
+	got, err := svc.DeleteAlias(t.Context(), gone.ID)
 	if err != nil || got.Pattern != "cts" {
 		t.Fatalf("DeleteAlias() = %+v, %v", got, err)
 	}
-	left, err := svc.ListAliases()
+	left, err := svc.ListAliases(t.Context())
 	if err != nil || len(left) != 1 || left[0].ID != stays.ID {
 		t.Errorf("aliases after the delete = %+v, %v; want only %q", left, err, stays.Pattern)
 	}
-	if _, err := svc.DeleteAlias(gone.ID); err == nil {
+	if _, err := svc.DeleteAlias(t.Context(), gone.ID); err == nil {
 		t.Error("a second delete gave no error")
 	} else if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("second delete error = %v, want a NotFoundError", err)
@@ -142,16 +142,16 @@ func TestAliasWrites_JoinCallerTx(t *testing.T) {
 	repo := NewRepository(database)
 	svc := NewService(repo, database)
 	p := aliasPayees(t, repo, "Contoso")[0]
-	kept, err := svc.AddAlias(p.ID, "cts", MatchTypeContains)
+	kept, err := svc.AddAlias(t.Context(), p.ID, "cts", MatchTypeContains)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop := errors.New("stop")
-	err = database.WithTx(func(tx db.Queryer) error {
-		if _, err := svc.InTx(tx).AddAlias(p.ID, "cnt", MatchTypeContains); err != nil {
+	err = database.WithTx(t.Context(), func(tx db.Queryer) error {
+		if _, err := svc.InTx(tx).AddAlias(t.Context(), p.ID, "cnt", MatchTypeContains); err != nil {
 			return err
 		}
-		if _, err := svc.InTx(tx).DeleteAlias(kept.ID); err != nil {
+		if _, err := svc.InTx(tx).DeleteAlias(t.Context(), kept.ID); err != nil {
 			return err
 		}
 		return stop
@@ -159,7 +159,7 @@ func TestAliasWrites_JoinCallerTx(t *testing.T) {
 	if !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
-	left, err := svc.ListAliases()
+	left, err := svc.ListAliases(t.Context())
 	if err != nil || len(left) != 1 || left[0].ID != kept.ID {
 		t.Errorf("aliases after the rollback = %+v, %v; want only %q", left, err, kept.Pattern)
 	}
@@ -179,12 +179,12 @@ func TestAddAlias_Property(t *testing.T) {
 			repo := svc.repo
 			payees := aliasPayees(t, repo, names...)
 			for range 40 {
-				before, err := svc.ListAliases()
+				before, err := svc.ListAliases(t.Context())
 				if err != nil {
 					t.Fatal(err)
 				}
 				if len(before) > 0 && r.IntN(4) == 0 {
-					if _, err := svc.DeleteAlias(before[r.IntN(len(before))].ID); err != nil {
+					if _, err := svc.DeleteAlias(t.Context(), before[r.IntN(len(before))].ID); err != nil {
 						t.Fatal(err)
 					}
 					deleted++
@@ -192,7 +192,7 @@ func TestAddAlias_Property(t *testing.T) {
 				}
 				p := payees[r.IntN(len(payees))]
 				mt := matchTypes[r.IntN(len(matchTypes))]
-				a, err := svc.AddAlias(p.ID, patterns[r.IntN(len(patterns))], mt)
+				a, err := svc.AddAlias(t.Context(), p.ID, patterns[r.IntN(len(patterns))], mt)
 				if _, ok := errors.AsType[*AliasTakenError](err); ok {
 					taken++
 				} else if _, ok := errors.AsType[*AliasIsPayeeNameError](err); ok {
@@ -200,14 +200,14 @@ func TestAddAlias_Property(t *testing.T) {
 				} else if err == nil {
 					accepted++
 					if mt == MatchTypeExact {
-						got, err := svc.ResolvePayee(a.Pattern)
+						got, err := svc.ResolvePayee(t.Context(), a.Pattern)
 						if err != nil || got == nil || got.ID != p.ID {
 							t.Errorf("exact alias %q of %q gives %+v, %v", a.Pattern, p.Name, got, err)
 						}
 					}
 				}
 			}
-			all, err := svc.ListAliases()
+			all, err := svc.ListAliases(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -266,10 +266,10 @@ func TestAlias_Validate_MatchTypeAgreesWithSchema(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%q", mt), func(t *testing.T) {
 			a := testAlias(p.ID, "cts", mt)
-			insertErr := svc.repo.createAlias(a)
+			insertErr := svc.repo.createAlias(t.Context(), a)
 			if insertErr == nil {
 				accepted++
-				if err := svc.repo.deleteAlias(a.ID); err != nil {
+				if err := svc.repo.deleteAlias(t.Context(), a.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -278,8 +278,8 @@ func TestAlias_Validate_MatchTypeAgreesWithSchema(t *testing.T) {
 				t.Errorf("Validate() = %v, but the insert gives %v", errs, insertErr)
 			}
 
-			_, err := svc.AddAlias(p.ID, "cts", mt)
-			onFile, listErr := svc.ListAliases()
+			_, err := svc.AddAlias(t.Context(), p.ID, "cts", mt)
+			onFile, listErr := svc.ListAliases(t.Context())
 			if listErr != nil {
 				t.Fatal(listErr)
 			}
@@ -287,7 +287,7 @@ func TestAlias_Validate_MatchTypeAgreesWithSchema(t *testing.T) {
 				if err != nil || len(onFile) != 1 {
 					t.Fatalf("AddAlias() error = %v, %d aliases on file; want one alias", err, len(onFile))
 				}
-				if _, err := svc.DeleteAlias(onFile[0].ID); err != nil {
+				if _, err := svc.DeleteAlias(t.Context(), onFile[0].ID); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -316,7 +316,7 @@ func TestResolvePayee_NameBeforeAlias(t *testing.T) {
 			insertAlias(t, svc.repo, testAlias(payees[1].ID, "Contoso", mt))
 			for kind, from := range map[string]*Service{"service": svc, "ReadOnce": svc.ReadOnce()} {
 				for input, want := range map[string]*Payee{"Contoso": payees[0], " Contoso ": payees[0], "CONTOSO": payees[1]} {
-					got, err := from.ResolvePayee(input)
+					got, err := from.ResolvePayee(t.Context(), input)
 					if err != nil || got == nil || got.ID != want.ID {
 						t.Errorf("%s: ResolvePayee(%q) = %+v, %v; want %s", kind, input, got, err, want.Name)
 					}
@@ -351,7 +351,7 @@ func TestAliasWrites_AtTheSameTime(t *testing.T) {
 	for round := range 5 {
 		added := 0
 		for _, err := range atOnce(func() error {
-			_, err := svc.AddAlias(p.ID, "cts", MatchTypeContains)
+			_, err := svc.AddAlias(t.Context(), p.ID, "cts", MatchTypeContains)
 			return err
 		}) {
 			if err == nil {
@@ -360,7 +360,7 @@ func TestAliasWrites_AtTheSameTime(t *testing.T) {
 				t.Errorf("round %d: AddAlias() error = %v, want an AliasTakenError", round, err)
 			}
 		}
-		onFile, err := svc.ListAliases()
+		onFile, err := svc.ListAliases(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -370,7 +370,7 @@ func TestAliasWrites_AtTheSameTime(t *testing.T) {
 
 		deleted := 0
 		for _, err := range atOnce(func() error {
-			_, err := svc.DeleteAlias(onFile[0].ID)
+			_, err := svc.DeleteAlias(t.Context(), onFile[0].ID)
 			return err
 		}) {
 			if err == nil {

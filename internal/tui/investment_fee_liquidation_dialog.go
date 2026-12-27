@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -112,7 +113,7 @@ func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(security.Filter{})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -270,12 +271,12 @@ func (a *App) submitFeeLiquidationDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateFeeLiquidation(
+			saved, err = svc.InvestmentEdit.UpdateFeeLiquidation(context.TODO(),
 				editTxnID, accountID, securityID, date, shares,
 				totalAmount, pricePerShare, commission, memo, nil,
 			)
 		} else {
-			saved, err = svc.Investment.FeeLiquidation(
+			saved, err = svc.Investment.FeeLiquidation(context.TODO(),
 				accountID, securityID, date, shares,
 				totalAmount, pricePerShare, commission, memo, nil,
 			)

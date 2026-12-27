@@ -89,7 +89,7 @@ func TestService_EachPriceWriteRefusesAPriceThatRoundsToZero(t *testing.T) {
 	t.Run("add", func(t *testing.T) {
 		svc, secRepo := newPriceFloorService(t)
 		sec := createTestSecurityForService(t, secRepo)
-		if err := svc.AddPrice(NewPrice(sec.ID, date, tiny, SourceManual)); !isValidationError(err) {
+		if err := svc.AddPrice(t.Context(), NewPrice(sec.ID, date, tiny, SourceManual)); !isValidationError(err) {
 			t.Errorf("AddPrice(0.000000004) error = %v, want the validation error", err)
 		}
 		wantNoPrice(t, svc, sec.ID)
@@ -98,15 +98,15 @@ func TestService_EachPriceWriteRefusesAPriceThatRoundsToZero(t *testing.T) {
 		svc, secRepo := newPriceFloorService(t)
 		sec := createTestSecurityForService(t, secRepo)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("0.00015"), SourceManual)
-		if err := svc.AddPrice(p); err != nil {
+		if err := svc.AddPrice(t.Context(), p); err != nil {
 			t.Fatalf("AddPrice(0.00015) error = %v", err)
 		}
 		edited := *p
 		edited.Price = tiny
-		if err := svc.EditPrice(&edited); !isValidationError(err) {
+		if err := svc.EditPrice(t.Context(), &edited); !isValidationError(err) {
 			t.Errorf("EditPrice(0.000000004) error = %v, want the validation error", err)
 		}
-		stored, err := svc.GetBySecurityAndDate(sec.ID, date)
+		stored, err := svc.GetBySecurityAndDate(t.Context(), sec.ID, date)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -117,7 +117,7 @@ func TestService_EachPriceWriteRefusesAPriceThatRoundsToZero(t *testing.T) {
 	t.Run("import", func(t *testing.T) {
 		svc, secRepo := newPriceFloorService(t)
 		sec := createTestSecurityForService(t, secRepo)
-		_, err := svc.BulkImport([]*Price{NewPrice(sec.ID, date, tiny, SourceImport)}, false)
+		_, err := svc.BulkImport(t.Context(), []*Price{NewPrice(sec.ID, date, tiny, SourceImport)}, false)
 		if !isValidationError(err) {
 			t.Errorf("BulkImport(0.000000004) error = %v, want the validation error", err)
 		}
@@ -127,7 +127,7 @@ func TestService_EachPriceWriteRefusesAPriceThatRoundsToZero(t *testing.T) {
 		svc, fp, secRepo := setupRefreshTest(t)
 		sec := mustCreateSecurity(t, secRepo, "PNNY", "USD")
 		fp.quotes["PNNY"] = quoteUSD("2024-03-01", "0.000000004")
-		result, err := svc.RefreshPrices("fake", nil)
+		result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 		if err != nil {
 			t.Fatalf("RefreshPrices() error = %v", err)
 		}
@@ -148,7 +148,7 @@ func newPriceFloorService(t *testing.T) (*Service, *security.Repository) {
 
 func wantNoPrice(t *testing.T, svc *Service, securityID types.ID) {
 	t.Helper()
-	got, err := svc.GetPriceHistory(securityID, nil, nil)
+	got, err := svc.GetPriceHistory(t.Context(), securityID, nil, nil)
 	if err != nil {
 		t.Fatalf("GetPriceHistory() error = %v", err)
 	}

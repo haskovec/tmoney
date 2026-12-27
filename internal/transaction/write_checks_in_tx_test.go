@@ -31,42 +31,42 @@ func TestWritePaths_CheckInTheTransactionThatWrites(t *testing.T) {
 		write func(svc *Service, f checkInTxFixture) error
 	}{
 		{"Create", func(svc *Service, f checkInTxFixture) error {
-			return svc.Create(NewTransaction(f.acctID, f.date, types.MustNewMoney("-5.00")))
+			return svc.Create(t.Context(), NewTransaction(f.acctID, f.date, types.MustNewMoney("-5.00")))
 		}},
 		{"CreateWithSplits", func(svc *Service, f checkInTxFixture) error {
 			parent := NewTransaction(f.acctID, f.date, types.MustNewMoney("-5.00"))
-			return svc.CreateWithSplits(parent, []*Split{NewSplit(parent.ID, f.catID, types.MustNewMoney("-5.00"))})
+			return svc.CreateWithSplits(t.Context(), parent, []*Split{NewSplit(parent.ID, f.catID, types.MustNewMoney("-5.00"))})
 		}},
 		{"RecreateWithSplits", func(svc *Service, f checkInTxFixture) error {
 			parent := NewTransaction(f.acctID, f.date, types.MustNewMoney("-5.00"))
-			return svc.RecreateWithSplits(parent, []*Split{NewSplit(parent.ID, f.catID, types.MustNewMoney("-5.00"))}, nil)
+			return svc.RecreateWithSplits(t.Context(), parent, []*Split{NewSplit(parent.ID, f.catID, types.MustNewMoney("-5.00"))}, nil)
 		}},
 		{"Update", func(svc *Service, f checkInTxFixture) error {
-			row, err := svc.GetByID(f.plainID)
+			row, err := svc.GetByID(t.Context(), f.plainID)
 			if err != nil {
 				return err
 			}
 			row.SetMemo("Fictional Bakery")
-			return svc.Update(row)
+			return svc.Update(t.Context(), row)
 		}},
-		{"Delete", func(svc *Service, f checkInTxFixture) error { return svc.Delete(f.plainID) }},
-		{"VoidTransaction", func(svc *Service, f checkInTxFixture) error { return svc.VoidTransaction(f.plainID) }},
-		{"ClearTransaction", func(svc *Service, f checkInTxFixture) error { return svc.ClearTransaction(f.plainID) }},
+		{"Delete", func(svc *Service, f checkInTxFixture) error { return svc.Delete(t.Context(), f.plainID) }},
+		{"VoidTransaction", func(svc *Service, f checkInTxFixture) error { return svc.VoidTransaction(t.Context(), f.plainID) }},
+		{"ClearTransaction", func(svc *Service, f checkInTxFixture) error { return svc.ClearTransaction(t.Context(), f.plainID) }},
 		{"MarkTransactionUncleared", func(svc *Service, f checkInTxFixture) error {
-			return svc.MarkTransactionUncleared(f.clearedID)
+			return svc.MarkTransactionUncleared(t.Context(), f.clearedID)
 		}},
 		{"MarkImportMatch", func(svc *Service, f checkInTxFixture) error {
-			_, err := svc.MarkImportMatch(f.plainID, "FICTIONAL-REF-1")
+			_, err := svc.MarkImportMatch(t.Context(), f.plainID, "FICTIONAL-REF-1")
 			return err
 		}},
 		{"ReplaceSplits", func(svc *Service, f checkInTxFixture) error {
-			return svc.ReplaceSplits(f.splitID, []*Split{
+			return svc.ReplaceSplits(t.Context(), f.splitID, []*Split{
 				NewSplit(f.splitID, f.catID, types.MustNewMoney("-70.00")),
 				NewSplit(f.splitID, f.catID, types.MustNewMoney("-30.00")),
 			})
 		}},
 		{"RestoreVoidedTransaction", func(svc *Service, f checkInTxFixture) error {
-			return svc.RestoreVoidedTransaction(f.voidID, types.MustNewMoney("-20.00"), types.NullableString{}, StatusUncleared)
+			return svc.RestoreVoidedTransaction(t.Context(), f.voidID, types.MustNewMoney("-20.00"), types.NullableString{}, StatusUncleared)
 		}},
 	}
 	for _, tc := range cases {
@@ -101,29 +101,29 @@ func newCheckInTxFixture(t *testing.T) (*Service, *account.Repository, checkInTx
 	svc, accountRepo, categoryRepo, _ := createTestTransactionServiceWithCategories(t)
 	acct := createTestAccount(t, accountRepo, "Fictional Checking")
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	f := checkInTxFixture{acctID: acct.ID, catID: cat.ID, date: types.NewDate(2000, time.March, 1)}
 
 	newRow := func(amount string) types.ID {
 		row := NewTransaction(acct.ID, f.date, types.MustNewMoney(amount))
-		if err := svc.Create(row); err != nil {
+		if err := svc.Create(t.Context(), row); err != nil {
 			t.Fatalf("setup: Create: %v", err)
 		}
 		return row.ID
 	}
 	f.plainID = newRow("-10.00")
 	f.clearedID = newRow("-15.00")
-	if err := svc.ClearTransaction(f.clearedID); err != nil {
+	if err := svc.ClearTransaction(t.Context(), f.clearedID); err != nil {
 		t.Fatalf("setup: ClearTransaction: %v", err)
 	}
 	f.voidID = newRow("-20.00")
-	if err := svc.VoidTransaction(f.voidID); err != nil {
+	if err := svc.VoidTransaction(t.Context(), f.voidID); err != nil {
 		t.Fatalf("setup: VoidTransaction: %v", err)
 	}
 	parent := NewTransaction(acct.ID, f.date, types.MustNewMoney("-100.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{
 		NewSplit(parent.ID, cat.ID, types.MustNewMoney("-60.00")),
 		NewSplit(parent.ID, cat.ID, types.MustNewMoney("-40.00")),
 	}); err != nil {
@@ -140,14 +140,14 @@ func closeWhileWriting(t *testing.T, database *db.DB, accountRepo *account.Repos
 	t.Helper()
 	held, release, closed := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
-		closed <- database.WithTx(func(tx db.Queryer) error {
+		closed <- database.WithTx(t.Context(), func(tx db.Queryer) error {
 			repo := accountRepo.WithTx(tx)
-			acct, err := repo.GetByID(acctID)
+			acct, err := repo.GetByID(t.Context(), acctID)
 			if err != nil {
 				return err
 			}
 			acct.Close(types.NewDate(2000, time.April, 1))
-			if err := repo.Update(acct); err != nil {
+			if err := repo.Update(t.Context(), acct); err != nil {
 				return err
 			}
 			close(held)
@@ -177,14 +177,14 @@ func closeWhileWriting(t *testing.T, database *db.DB, accountRepo *account.Repos
 // snapshotAccountRows renders every row of acctID, with its splits.
 func snapshotAccountRows(t *testing.T, svc *Service, acctID types.ID) string {
 	t.Helper()
-	rows, err := svc.ListByAccount(acctID)
+	rows, err := svc.ListByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
 	out := ""
 	for _, r := range rows {
 		out += r.ID.String() + " " + r.Amount.String() + " " + string(r.Status) + " " + r.Memo.String
-		splits, err := svc.GetSplits(r.ID)
+		splits, err := svc.GetSplits(t.Context(), r.ID)
 		if err != nil {
 			t.Fatalf("GetSplits: %v", err)
 		}

@@ -27,7 +27,7 @@ func TestTransferEdit_StatusIsTheOpenedLegs(t *testing.T) {
 	svc := app.NewServices(dbtest.New(t))
 	mk := func(name string, at account.Type) *account.Account {
 		a := account.NewAccount(name, at, "USD", types.MustNewMoney("1000.00"), types.NewDate(2019, time.January, 1))
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		return a
@@ -43,14 +43,14 @@ func TestTransferEdit_StatusIsTheOpenedLegs(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				// Half cleared: the From side cleared, the To side not.
-				res, err := svc.Transfer.Create(transfer.Spec{
+				res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 					FromAccountID: checking.ID, ToAccountID: savings.ID,
 					Date: types.NewDate(2020, time.January, 15), Amount: types.MustNewMoney("90.00"),
 				})
 				if err != nil {
 					t.Fatalf("setup: Create: %v", err)
 				}
-				if _, err := svc.Transfer.SetLegStatus(res.From.RowID, transaction.StatusCleared); err != nil {
+				if _, err := svc.Transfer.SetLegStatus(t.Context(), res.From.RowID, transaction.StatusCleared); err != nil {
 					t.Fatalf("setup: SetLegStatus: %v", err)
 				}
 				wantFrom, wantTo := transaction.StatusCleared, transaction.StatusUncleared
@@ -109,7 +109,7 @@ func TestTransferEdit_StatusIsTheOpenedLegs(t *testing.T) {
 					t.Fatalf("save failed: %v", e.err)
 				}
 
-				got, err := svc.Transfer.Get(res.TransferID)
+				got, err := svc.Transfer.Get(t.Context(), res.TransferID)
 				if err != nil {
 					t.Fatalf("Get: %v", err)
 				}

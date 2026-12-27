@@ -38,7 +38,7 @@ func TestInvestmentDisableLots_RefusesNonLotAccount(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	database.Close()
@@ -55,12 +55,12 @@ func TestInvestmentDisableLots_PreviewThenConfirm(t *testing.T) {
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
 	acct.TrackLots = true
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("VTI", "Vanguard Total Stock Market", security.TypeETF)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	invRepo := investmentdom.NewRepository(database)
@@ -68,11 +68,11 @@ func TestInvestmentDisableLots_PreviewThenConfirm(t *testing.T) {
 	buy := investmentdom.NewTransactionWithSecurity(acct.ID, buyDate,
 		investmentdom.TransactionTypeBuy, types.MustNewMoney("-1000.00"), sec.ID, types.MustNewQuantity("10"))
 	buy.SetPricePerShare(types.MustNewMoney("100.00"))
-	if err := invRepo.Create(buy); err != nil {
+	if err := invRepo.Create(t.Context(), buy); err != nil {
 		t.Fatalf("create buy: %v", err)
 	}
 	lot := investmentdom.NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("100.00"), buyDate, buy.ID)
-	if err := investmentdom.NewLotRepository(database).Create(&lot); err != nil {
+	if err := investmentdom.NewLotRepository(database).Create(t.Context(), &lot); err != nil {
 		t.Fatalf("create lot: %v", err)
 	}
 	database.Close()
@@ -102,20 +102,20 @@ func TestInvestmentDisableLots_PreviewThenConfirm(t *testing.T) {
 // and lot count.
 func assertDisableLotsState(t *testing.T, dbPath string, acctID types.ID, wantTrackLots bool, wantLots int) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer database.Close()
 
-	acct, err := account.NewRepository(database).GetByID(acctID)
+	acct, err := account.NewRepository(database).GetByID(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
 	if acct.TrackLots != wantTrackLots {
 		t.Errorf("TrackLots = %v, want %v", acct.TrackLots, wantTrackLots)
 	}
-	lots, err := investmentdom.NewLotRepository(database).ListAllByAccount(acctID)
+	lots, err := investmentdom.NewLotRepository(database).ListAllByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("list lots: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestInvestmentDisableLots_All(t *testing.T) {
 	lotRepo := investmentdom.NewLotRepository(database)
 
 	sec := security.NewSecurity("VTI", "Vanguard Total Stock Market", security.TypeETF)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 
@@ -141,17 +141,17 @@ func TestInvestmentDisableLots_All(t *testing.T) {
 	mkLotAccount := func(name string) *account.Account {
 		acct := account.NewAccount(name, account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
 		acct.TrackLots = true
-		if err := acctRepo.Create(acct); err != nil {
+		if err := acctRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		buy := investmentdom.NewTransactionWithSecurity(acct.ID, buyDate,
 			investmentdom.TransactionTypeBuy, types.MustNewMoney("-1000.00"), sec.ID, types.MustNewQuantity("10"))
 		buy.SetPricePerShare(types.MustNewMoney("100.00"))
-		if err := invRepo.Create(buy); err != nil {
+		if err := invRepo.Create(t.Context(), buy); err != nil {
 			t.Fatalf("create buy: %v", err)
 		}
 		lot := investmentdom.NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("100.00"), buyDate, buy.ID)
-		if err := lotRepo.Create(&lot); err != nil {
+		if err := lotRepo.Create(t.Context(), &lot); err != nil {
 			t.Fatalf("create lot: %v", err)
 		}
 		return acct
@@ -160,7 +160,7 @@ func TestInvestmentDisableLots_All(t *testing.T) {
 	b := mkLotAccount("IRA B")
 	// A non-lot investment account must be skipped by --all.
 	c := account.NewAccount("Brokerage C", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(c); err != nil {
+	if err := acctRepo.Create(t.Context(), c); err != nil {
 		t.Fatalf("create C: %v", err)
 	}
 	database.Close()

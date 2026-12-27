@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -99,11 +100,11 @@ func (s *Service) q() db.Queryer {
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) RunInTx(fn func(b *Service) error) error {
+func (s *Service) RunInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
@@ -126,9 +127,9 @@ func referencedAccountIDs(st *Transaction) []types.ID {
 
 // ensureNoClosedAccounts rejects a schedule that references any closed account
 // (source, transfer destination, or transfer-line split target).
-func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
+func (s *Service) ensureNoClosedAccounts(ctx context.Context, st *Transaction) error {
 	for _, id := range referencedAccountIDs(st) {
-		acct, err := s.accountRepo.GetByID(id)
+		acct, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return fmt.Errorf("failed to load account for closed check: %w", err)
 		}
@@ -145,8 +146,8 @@ func (s *Service) ensureNoClosedAccounts(st *Transaction) error {
 // target of a transfer line) may stay: closing an account keeps its schedules,
 // and the user must be able to edit such a schedule, or redirect only one of
 // its accounts. A post of it is still refused.
-func (s *Service) ensureNoNewClosedAccounts(st *Transaction) error {
-	stored, err := s.repo.GetByID(st.ID)
+func (s *Service) ensureNoNewClosedAccounts(ctx context.Context, st *Transaction) error {
+	stored, err := s.repo.GetByID(ctx, st.ID)
 	if err != nil {
 		return err
 	}
@@ -154,7 +155,7 @@ func (s *Service) ensureNoNewClosedAccounts(st *Transaction) error {
 		if kept {
 			return nil
 		}
-		acct, err := s.accountRepo.GetByID(id)
+		acct, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return fmt.Errorf("failed to load account for closed check: %w", err)
 		}
@@ -197,12 +198,12 @@ func (s *Service) ensureNoNewClosedAccounts(st *Transaction) error {
 // next is the date of that occurrence as the write stores it: st.NextDate,
 // or for update updatedNextDate(st). A completed schedule has no next
 // occurrence, so it is not checked.
-func (s *Service) ensureNextNotBeforeOpening(st *Transaction, next types.Date) error {
+func (s *Service) ensureNextNotBeforeOpening(ctx context.Context, st *Transaction, next types.Date) error {
 	if st.IsCompleted() {
 		return nil
 	}
 	for _, id := range referencedAccountIDs(st) {
-		acct, err := s.accountRepo.GetByID(id)
+		acct, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return fmt.Errorf("failed to load account for opening-date check: %w", err)
 		}
@@ -219,19 +220,19 @@ func (s *Service) ensureNextNotBeforeOpening(st *Transaction, next types.Date) e
 // accounts, so the transfer owner and transaction.Service refuse the post; a
 // schedule that can never post is refused when it is saved. The schedule's
 // own account is the From side of the error.
-func (s *Service) ensureOneCurrency(st *Transaction) error {
+func (s *Service) ensureOneCurrency(ctx context.Context, st *Transaction) error {
 	// referencedAccountIDs gives the schedule's own account first, then each
 	// account that a transfer or a transfer line of it goes to.
 	targets := referencedAccountIDs(st)[1:]
 	if len(targets) == 0 {
 		return nil
 	}
-	source, err := s.accountRepo.GetByID(st.AccountID)
+	source, err := s.accountRepo.GetByID(ctx, st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to load account for currency check: %w", err)
 	}
 	for _, id := range targets {
-		target, err := s.accountRepo.GetByID(id)
+		target, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return fmt.Errorf("failed to load account for currency check: %w", err)
 		}
@@ -251,11 +252,11 @@ func (s *Service) ensureOneCurrency(st *Transaction) error {
 // the leg of an investment account on the investment ledger, so it is not
 // refused. Create and Update refuse such a schedule; AutoPost skips one saved
 // before they did.
-func (s *Service) ensureRegisterAccount(st *Transaction) error {
+func (s *Service) ensureRegisterAccount(ctx context.Context, st *Transaction) error {
 	if st.IsTransfer() {
 		return nil
 	}
-	acct, err := s.accountRepo.GetByID(st.AccountID)
+	acct, err := s.accountRepo.GetByID(ctx, st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to load account for ledger check: %w", err)
 	}
@@ -282,23 +283,23 @@ func (s *Service) ensureNonZeroAmount(st *Transaction) error {
 // ensureNextNotBeforeOpening (with next, the next date as the write stores
 // it). Create and Update run it; Recreate and Revert, the undo, do not (see
 // Recreate).
-func (s *Service) checkPostable(st *Transaction, next types.Date) error {
-	if err := s.ensureRegisterAccount(st); err != nil {
+func (s *Service) checkPostable(ctx context.Context, st *Transaction, next types.Date) error {
+	if err := s.ensureRegisterAccount(ctx, st); err != nil {
 		return err
 	}
 	if err := s.ensureNonZeroAmount(st); err != nil {
 		return err
 	}
-	if err := s.ensureOneCurrency(st); err != nil {
+	if err := s.ensureOneCurrency(ctx, st); err != nil {
 		return err
 	}
-	if err := s.validateTransferCategories(st); err != nil {
+	if err := s.validateTransferCategories(ctx, st); err != nil {
 		return err
 	}
-	if err := s.ensureTransferStoresCategory(st); err != nil {
+	if err := s.ensureTransferStoresCategory(ctx, st); err != nil {
 		return err
 	}
-	return s.ensureNextNotBeforeOpening(st, next)
+	return s.ensureNextNotBeforeOpening(ctx, st, next)
 }
 
 // Create validates and creates a new scheduled transaction. If st carries
@@ -309,8 +310,8 @@ func (s *Service) checkPostable(st *Transaction, next types.Date) error {
 // one that joins two currencies, one whose transfer carries a system
 // category or a category that its accounts cannot store, and one whose next
 // occurrence is before an account's opening date.
-func (s *Service) Create(st *Transaction) error {
-	return s.create(st, true)
+func (s *Service) Create(ctx context.Context, st *Transaction) error {
+	return s.create(ctx, st, true)
 }
 
 // Recreate writes back a schedule that Delete removed: the undo of Delete. It
@@ -326,12 +327,12 @@ func (s *Service) Create(st *Transaction) error {
 // or whose account was closed or got a later opening date, can still be
 // deleted, and the undo of that delete must write it back, or the undo stays
 // on top of the undo stack and stops every undo under it.
-func (s *Service) Recreate(st *Transaction) error {
-	return s.create(st, false)
+func (s *Service) Recreate(ctx context.Context, st *Transaction) error {
+	return s.create(ctx, st, false)
 }
 
 // create is Create; checkNew runs ensureNoClosedAccounts and checkPostable.
-func (s *Service) create(st *Transaction, checkNew bool) error {
+func (s *Service) create(ctx context.Context, st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st, checkNew); err != nil {
 		return err
 	}
@@ -342,21 +343,21 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 	// failure rolls the whole thing back, so a parent never lands without its
 	// splits and no compensation delete is needed. The checks read the accounts
 	// in it too, so an account cannot close between its check and the write.
-	return s.RunInTx(func(b *Service) error {
+	return s.RunInTx(ctx, func(b *Service) error {
 		if checkNew {
-			if err := b.ensureNoClosedAccounts(st); err != nil {
+			if err := b.ensureNoClosedAccounts(ctx, st); err != nil {
 				return err
 			}
-			if err := b.checkPostable(st, st.NextDate); err != nil {
+			if err := b.checkPostable(ctx, st, st.NextDate); err != nil {
 				return err
 			}
 		}
-		if err := b.repo.Create(st); err != nil {
+		if err := b.repo.Create(ctx, st); err != nil {
 			return err
 		}
 		for _, split := range st.Splits {
 			split.ScheduledTransactionID = st.ID
-			if err := b.repo.SplitRepo().Create(split); err != nil {
+			if err := b.repo.SplitRepo().Create(ctx, split); err != nil {
 				return fmt.Errorf("failed to create scheduled split: %w", err)
 			}
 		}
@@ -365,8 +366,8 @@ func (s *Service) create(st *Transaction, checkNew bool) error {
 }
 
 // GetByID retrieves a scheduled transaction by its ID.
-func (s *Service) GetByID(id types.ID) (*Transaction, error) {
-	return s.repo.GetByID(id)
+func (s *Service) GetByID(ctx context.Context, id types.ID) (*Transaction, error) {
+	return s.repo.GetByID(ctx, id)
 }
 
 // Update validates and updates an existing scheduled transaction. If st
@@ -376,8 +377,8 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // (ensureNoNewClosedAccounts); a skip (Skip) does not run these checks, so a
 // schedule whose next date is before an account's opening date can be skipped
 // past it.
-func (s *Service) Update(st *Transaction) error {
-	return s.update(st, true)
+func (s *Service) Update(ctx context.Context, st *Transaction) error {
+	return s.update(ctx, st, true)
 }
 
 // Revert writes back a schedule as it was before a command changed it: the
@@ -385,12 +386,12 @@ func (s *Service) Update(st *Transaction) error {
 // those that Recreate names, for the reason it gives: a schedule saved before
 // those checks existed can be skipped, or edited to fix it, and the undo must
 // write back what was there.
-func (s *Service) Revert(st *Transaction) error {
-	return s.update(st, false)
+func (s *Service) Revert(ctx context.Context, st *Transaction) error {
+	return s.update(ctx, st, false)
 }
 
 // update is Update; checkNew runs ensureNoNewClosedAccounts and checkPostable.
-func (s *Service) update(st *Transaction, checkNew bool) error {
+func (s *Service) update(ctx context.Context, st *Transaction, checkNew bool) error {
 	if err := s.validateScheduledTransaction(st, checkNew); err != nil {
 		return err
 	}
@@ -409,25 +410,25 @@ func (s *Service) update(st *Transaction, checkNew bool) error {
 	// half-inserted. Clear existing children first: the parent's DELETE+INSERT
 	// (under the hood of repo.Update) would otherwise trip the FK from
 	// scheduled_split_items. The checks run in it too, as in create.
-	return s.RunInTx(func(b *Service) error {
+	return s.RunInTx(ctx, func(b *Service) error {
 		if checkNew {
-			if err := b.ensureNoNewClosedAccounts(st); err != nil {
+			if err := b.ensureNoNewClosedAccounts(ctx, st); err != nil {
 				return err
 			}
-			if err := b.checkPostable(st, next); err != nil {
+			if err := b.checkPostable(ctx, st, next); err != nil {
 				return err
 			}
 		}
 		st.NextDate = next
-		if _, err := b.repo.SplitRepo().DeleteByScheduledTransaction(st.ID); err != nil {
+		if _, err := b.repo.SplitRepo().DeleteByScheduledTransaction(ctx, st.ID); err != nil {
 			return fmt.Errorf("failed to clear existing scheduled splits: %w", err)
 		}
-		if err := b.repo.Update(st); err != nil {
+		if err := b.repo.Update(ctx, st); err != nil {
 			return err
 		}
 		for _, split := range st.Splits {
 			split.ScheduledTransactionID = st.ID
-			if err := b.repo.SplitRepo().Create(split); err != nil {
+			if err := b.repo.SplitRepo().Create(ctx, split); err != nil {
 				return fmt.Errorf("failed to insert updated scheduled split: %w", err)
 			}
 		}
@@ -446,9 +447,9 @@ func updatedNextDate(st *Transaction) types.Date {
 
 // Delete removes a scheduled transaction and its lines in one transaction: a
 // delete that fails leaves the schedule with all of its lines.
-func (s *Service) Delete(id types.ID) error {
-	return s.RunInTx(func(b *Service) error {
-		return b.repo.Delete(id)
+func (s *Service) Delete(ctx context.Context, id types.ID) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		return b.repo.Delete(ctx, id)
 	})
 }
 
@@ -456,8 +457,8 @@ func (s *Service) Delete(id types.ID) error {
 // binaries updated StartDate without syncing NextDate; this normalizes
 // any poisoned rows by setting NextDate := StartDate. Intended to run
 // once on file open. Returns the count of rows healed.
-func (s *Service) HealNextDates() (int, error) {
-	return s.repo.HealNextDates()
+func (s *Service) HealNextDates(ctx context.Context) (int, error) {
+	return s.repo.HealNextDates(ctx)
 }
 
 // HealTransferCategories clears the category from any transfer schedule whose
@@ -475,13 +476,13 @@ func (s *Service) HealNextDates() (int, error) {
 // Intended to run once on file open, alongside HealNextDates. Returns the count
 // of rows healed; a nil transfer port heals nothing. The heal runs in one
 // transaction, so a failure heals none.
-func (s *Service) HealTransferCategories() (int, error) {
+func (s *Service) HealTransferCategories(ctx context.Context) (int, error) {
 	if s.transferPort == nil {
 		return 0, nil
 	}
 	healed := 0
-	err := s.RunInTx(func(b *Service) error {
-		all, err := b.repo.List()
+	err := s.RunInTx(ctx, func(b *Service) error {
+		all, err := b.repo.List(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to list schedules for category heal: %w", err)
 		}
@@ -489,11 +490,11 @@ func (s *Service) HealTransferCategories() (int, error) {
 			if !st.IsTransfer() || !st.HasCategory() {
 				continue
 			}
-			from, ferr := b.accountRepo.GetByID(st.AccountID)
+			from, ferr := b.accountRepo.GetByID(ctx, st.AccountID)
 			if ferr != nil {
 				continue // a schedule pointing at a missing account is a different problem
 			}
-			to, terr := b.accountRepo.GetByID(st.TransferAccountID.ID)
+			to, terr := b.accountRepo.GetByID(ctx, st.TransferAccountID.ID)
 			if terr != nil {
 				continue
 			}
@@ -501,7 +502,7 @@ func (s *Service) HealTransferCategories() (int, error) {
 				continue
 			}
 			st.ClearCategory()
-			if uerr := b.repo.Update(st); uerr != nil {
+			if uerr := b.repo.Update(ctx, st); uerr != nil {
 				return fmt.Errorf("failed to clear unusable category on schedule %s: %w", st.ID, uerr)
 			}
 			healed++
@@ -523,15 +524,15 @@ func (s *Service) HealTransferCategories() (int, error) {
 // HealTransferCategories removes the cause on file open; the skip guards the
 // window in which `account edit --type investment` creates a fresh one
 // mid-session. With no transfer port, nothing is refused.
-func (s *Service) ensureTransferStoresCategory(st *Transaction) error {
+func (s *Service) ensureTransferStoresCategory(ctx context.Context, st *Transaction) error {
 	if !st.IsTransfer() || !st.HasCategory() || s.transferPort == nil {
 		return nil
 	}
-	from, err := s.accountRepo.GetByID(st.AccountID)
+	from, err := s.accountRepo.GetByID(ctx, st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to load account for category check: %w", err)
 	}
-	to, err := s.accountRepo.GetByID(st.TransferAccountID.ID)
+	to, err := s.accountRepo.GetByID(ctx, st.TransferAccountID.ID)
 	if err != nil {
 		return fmt.Errorf("failed to load account for category check: %w", err)
 	}
@@ -542,31 +543,31 @@ func (s *Service) ensureTransferStoresCategory(st *Transaction) error {
 }
 
 // List returns all scheduled transactions ordered by next_date ascending.
-func (s *Service) List() ([]*Transaction, error) {
-	return s.repo.List()
+func (s *Service) List(ctx context.Context) ([]*Transaction, error) {
+	return s.repo.List(ctx)
 }
 
 // ListByAccount returns all scheduled transactions for an account.
-func (s *Service) ListByAccount(accountID types.ID) ([]*Transaction, error) {
-	return s.repo.ListByAccount(accountID)
+func (s *Service) ListByAccount(ctx context.Context, accountID types.ID) ([]*Transaction, error) {
+	return s.repo.ListByAccount(ctx, accountID)
 }
 
 // ListDue returns all scheduled transactions that are due on today
 // (next_date <= today) and not completed. Pass types.Today().
-func (s *Service) ListDue(today types.Date) ([]*Transaction, error) {
-	return s.repo.ListDue(today)
+func (s *Service) ListDue(ctx context.Context, today types.Date) ([]*Transaction, error) {
+	return s.repo.ListDue(ctx, today)
 }
 
 // ListUpcoming returns scheduled transactions with next_date within the specified number of days.
-func (s *Service) ListUpcoming(days int) ([]*Transaction, error) {
-	return s.repo.ListUpcoming(days)
+func (s *Service) ListUpcoming(ctx context.Context, days int) ([]*Transaction, error) {
+	return s.repo.ListUpcoming(ctx, days)
 }
 
 // ListReferencing returns every schedule that references the given account as
 // its source, single-line transfer destination, or a transfer-line split
 // target. It backs the soft warning shown when closing an account.
-func (s *Service) ListReferencing(accountID types.ID) ([]*Transaction, error) {
-	all, err := s.repo.List()
+func (s *Service) ListReferencing(ctx context.Context, accountID types.ID) ([]*Transaction, error) {
+	all, err := s.repo.List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -580,8 +581,8 @@ func (s *Service) ListReferencing(accountID types.ID) ([]*Transaction, error) {
 }
 
 // GetNextDate returns the next occurrence date for a scheduled transaction.
-func (s *Service) GetNextDate(id types.ID) (types.Date, error) {
-	st, err := s.repo.GetByID(id)
+func (s *Service) GetNextDate(ctx context.Context, id types.ID) (types.Date, error) {
+	st, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return types.Date{}, err
 	}
@@ -590,8 +591,8 @@ func (s *Service) GetNextDate(id types.ID) (types.Date, error) {
 
 // CalculateNextDate calculates what the next occurrence would be after the current next_date.
 // Does not modify the scheduled transaction.
-func (s *Service) CalculateNextDate(id types.ID) (types.Date, error) {
-	st, err := s.repo.GetByID(id)
+func (s *Service) CalculateNextDate(ctx context.Context, id types.ID) (types.Date, error) {
+	st, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return types.Date{}, err
 	}

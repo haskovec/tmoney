@@ -30,7 +30,7 @@ var (
 // cash-in-lieu sales in an account.
 func spinOffChildRows(t *testing.T, env *testCAServiceEnv, acct, child types.ID) (receipts, sales []*Transaction) {
 	t.Helper()
-	txns, err := env.invRepo.ListBySecurity(child)
+	txns, err := env.invRepo.ListBySecurity(t.Context(), child)
 	if err != nil {
 		t.Fatalf("ListBySecurity() error = %v", err)
 	}
@@ -56,7 +56,7 @@ func spinOffChildRows(t *testing.T, env *testCAServiceEnv, acct, child types.ID)
 // openShares sums the shares of a security's open lots in an account.
 func openShares(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) types.Quantity {
 	t.Helper()
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acct, sec, false)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, sec, false)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -69,7 +69,7 @@ func openShares(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) types.Q
 
 func cashOf(t *testing.T, env *testCAServiceEnv, acct types.ID) types.Money {
 	t.Helper()
-	cash, err := env.invSvc.GetCashBalance(acct)
+	cash, err := env.invSvc.GetCashBalance(t.Context(), acct)
 	if err != nil {
 		t.Fatalf("GetCashBalance() error = %v", err)
 	}
@@ -86,12 +86,12 @@ func TestSpinOff_FractionKeepsItsBasis(t *testing.T) {
 	basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	cashBefore := cashOf(t, env, acct)
 
-	if _, err := env.caSvc.SpinOff(parent, child, types.NewDate(2024, time.June, 3),
+	if _, err := env.caSvc.SpinOff(t.Context(), parent, child, types.NewDate(2024, time.June, 3),
 		SpinOffParams{ShareRatio: 0.33, ParentAllocationPct: 80}, bm("25")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acct, child, true)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, child, true)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("child lots = %v, %v; want 1", lots, err)
 	}
@@ -131,11 +131,11 @@ func TestSpinOff_LessThanOneShare_SellsItForCash(t *testing.T) {
 		basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("1"), bm("100"))
 		cashBefore := cashOf(t, env, acct)
 
-		if _, err := env.caSvc.SpinOff(parent, child, spinDate, params, bm("25")); err != nil {
+		if _, err := env.caSvc.SpinOff(t.Context(), parent, child, spinDate, params, bm("25")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct, child, true)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, child, true)
 		if err != nil || len(lots) != 1 {
 			t.Fatalf("child lots = %v, %v; want 1", lots, err)
 		}
@@ -156,20 +156,20 @@ func TestSpinOff_LessThanOneShare_SellsItForCash(t *testing.T) {
 		acct := createInvAccount(t, env.accountRepo, "Maple Invest Brokerage").ID
 		parent := createSec(t, env.secRepo, "ACME").ID
 		child := createSec(t, env.secRepo, "ACMS").ID
-		if _, err := env.invSvc.Deposit(acct, types.NewDate(2024, time.January, 2), bm("1000"), ""); err != nil {
+		if _, err := env.invSvc.Deposit(t.Context(), acct, types.NewDate(2024, time.January, 2), bm("1000"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		price := bm("100")
-		if _, err := env.invSvc.Buy(acct, parent, types.NewDate(2024, time.January, 10), bq("1"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := env.invSvc.Buy(t.Context(), acct, parent, types.NewDate(2024, time.January, 10), bq("1"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 		cashBefore := cashOf(t, env, acct)
 
-		if _, err := env.caSvc.SpinOff(parent, child, spinDate, params, bm("25")); err != nil {
+		if _, err := env.caSvc.SpinOff(t.Context(), parent, child, spinDate, params, bm("25")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		if positions, _ := env.positionRepo.GetPositionsBySecurity(child); len(positions) != 0 {
+		if positions, _ := env.positionRepo.GetPositionsBySecurity(t.Context(), child); len(positions) != 0 {
 			t.Errorf("child positions = %d, want 0 (the half share was sold)", len(positions))
 		}
 		receipts, sales := spinOffChildRows(t, env, acct, child)
@@ -197,7 +197,7 @@ func TestSpinOff_FractionFoundPerAccount(t *testing.T) {
 	}
 	cashBefore := cashOf(t, env, acct)
 
-	if _, err := env.caSvc.SpinOff(parent, child, types.NewDate(2024, time.June, 3),
+	if _, err := env.caSvc.SpinOff(t.Context(), parent, child, types.NewDate(2024, time.June, 3),
 		SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("30")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
@@ -213,11 +213,11 @@ func TestSpinOff_FractionFoundPerAccount(t *testing.T) {
 		t.Fatalf("cash-in-lieu sales = %v, want one of 0.5 shares", sales)
 	}
 	// The oldest lot gives the fraction (first in, first out).
-	junctions, err := env.transactionLotRepo.GetByTransaction(sales[0].ID)
+	junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), sales[0].ID)
 	if err != nil || len(junctions) != 1 {
 		t.Fatalf("sale junctions = %v, %v; want 1", junctions, err)
 	}
-	oldest, err := env.lotRepo.GetByID(junctions[0].LotID)
+	oldest, err := env.lotRepo.GetByID(t.Context(), junctions[0].LotID)
 	if err != nil || !oldest.PurchaseDate.Equal(types.NewDate(2024, time.January, 10)) {
 		t.Errorf("fraction sold from lot %v (%v), want the lot bought 2024-01-10", oldest, err)
 	}
@@ -239,7 +239,7 @@ func TestSpinOff_RatioFromStatement_NoFalseFraction(t *testing.T) {
 	}
 	cashBefore := cashOf(t, env, acct)
 
-	if _, err := env.caSvc.SpinOff(parent, child, types.NewDate(2024, time.June, 3),
+	if _, err := env.caSvc.SpinOff(t.Context(), parent, child, types.NewDate(2024, time.June, 3),
 		SpinOffParams{ShareRatio: 1.0 / 3.0, ParentAllocationPct: 80}, bm("30")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
@@ -273,16 +273,16 @@ func TestReverseSpinOff_RemovesCashInLieuSale(t *testing.T) {
 			}
 			parent := createSec(t, env.secRepo, "ACME").ID
 			child := createSec(t, env.secRepo, "ACMS").ID
-			if _, err := env.invSvc.Deposit(acct, types.NewDate(2024, time.January, 2), bm("5000"), ""); err != nil {
+			if _, err := env.invSvc.Deposit(t.Context(), acct, types.NewDate(2024, time.January, 2), bm("5000"), ""); err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
 			price := bm("100")
-			if _, err := env.invSvc.Buy(acct, parent, types.NewDate(2024, time.January, 10), bq("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+			if _, err := env.invSvc.Buy(t.Context(), acct, parent, types.NewDate(2024, time.January, 10), bq("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
 			cashBefore := cashOf(t, env, acct)
 
-			ca, err := env.caSvc.SpinOff(parent, child, spinDate, params, bm("25"))
+			ca, err := env.caSvc.SpinOff(t.Context(), parent, child, spinDate, params, bm("25"))
 			if err != nil {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
@@ -290,32 +290,32 @@ func TestReverseSpinOff_RemovesCashInLieuSale(t *testing.T) {
 				t.Fatalf("cash-in-lieu sales = %d, want 1", len(sales))
 			}
 
-			if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+			if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 				t.Fatalf("DeleteAction() error = %v", err)
 			}
 
-			if txns, _ := env.invRepo.ListBySecurity(child); len(txns) != 0 {
+			if txns, _ := env.invRepo.ListBySecurity(t.Context(), child); len(txns) != 0 {
 				t.Errorf("child transactions = %d, want 0", len(txns))
 			}
-			if lots, _ := env.lotRepo.ListByAccountAndSecurity(acct, child, true); len(lots) != 0 {
+			if lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, child, true); len(lots) != 0 {
 				t.Errorf("child lots = %d, want 0", len(lots))
 			}
-			if positions, _ := env.positionRepo.GetPositionsBySecurity(child); len(positions) != 0 {
+			if positions, _ := env.positionRepo.GetPositionsBySecurity(t.Context(), child); len(positions) != 0 {
 				t.Errorf("child positions = %d, want 0", len(positions))
 			}
-			if n, err := env.transactionLotRepo.CountByAccount(acct); err != nil || n != 0 {
+			if n, err := env.transactionLotRepo.CountByAccount(t.Context(), acct); err != nil || n != 0 {
 				t.Errorf("lot junctions = %d, %v; want 0", n, err)
 			}
 			if got := cashOf(t, env, acct); !got.Equal(cashBefore) {
 				t.Errorf("cash = %s, want %s", got, cashBefore)
 			}
 			if lotTracked {
-				lots, _ := env.lotRepo.ListByAccountAndSecurity(acct, parent, false)
+				lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, parent, false)
 				if len(lots) != 1 || !lots[0].CostPerShare.Equal(bm("100")) {
 					t.Errorf("parent lots = %v, want one at 100", lots)
 				}
 			} else {
-				pos, _ := env.positionRepo.GetByAccountAndSecurity(acct, parent)
+				pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct, parent)
 				if !pos.AverageCostPerShare.Equal(bm("100")) {
 					t.Errorf("parent average cost = %s, want 100", pos.AverageCostPerShare)
 				}
@@ -445,7 +445,7 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 		} else {
 			m.id = createInvAccount(t, env.accountRepo, name).ID
 		}
-		if _, err := env.invSvc.Deposit(m.id, types.NewDate(2024, time.January, 2), bm("10000000"), ""); err != nil {
+		if _, err := env.invSvc.Deposit(t.Context(), m.id, types.NewDate(2024, time.January, 2), bm("10000000"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		for b := range 1 + rng.IntN(4) {
@@ -454,7 +454,7 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 				shares = types.NewQuantityFromDecimal(alpacadecimal.NewFromInt(1 + rng.Int64N(40_000_000)).Div(alpacadecimal.NewFromInt(100_000)))
 			}
 			price := types.NewMoneyFromDecimal(alpacadecimal.NewFromInt(100 + rng.Int64N(50_000)).Div(alpacadecimal.NewFromInt(100)))
-			if _, err := env.invSvc.Buy(m.id, parent, types.NewDate(2024, time.January, 10+b), shares, nil, &price, types.ZeroMoney, ""); err != nil {
+			if _, err := env.invSvc.Buy(t.Context(), m.id, parent, types.NewDate(2024, time.January, 10+b), shares, nil, &price, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("Buy(%s @ %s) error = %v", shares, price, err)
 			}
 		}
@@ -463,7 +463,7 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 		accounts[a] = m
 	}
 
-	ca, err := env.caSvc.SpinOff(parent, child, spinDate, SpinOffParams{ShareRatio: ratioF, ParentAllocationPct: pctF}, spinPrice)
+	ca, err := env.caSvc.SpinOff(t.Context(), parent, child, spinDate, SpinOffParams{ShareRatio: ratioF, ParentAllocationPct: pctF}, spinPrice)
 	if err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
@@ -480,7 +480,7 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 		var childBasis alpacadecimal.Decimal
 		if m.lotTracked {
 			kept = openShares(t, env, m.id, child)
-			lots, err := env.lotRepo.ListByAccountAndSecurity(m.id, child, true)
+			lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), m.id, child, true)
 			if err != nil {
 				t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 			}
@@ -492,7 +492,7 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 			}
 			assertLotBalances(t, env, ids...)
 		} else {
-			pos, err := env.positionRepo.GetByAccountAndSecurity(m.id, child)
+			pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), m.id, child)
 			if err != nil {
 				t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 			}
@@ -541,15 +541,15 @@ func runSpinOffModel(t *testing.T, seed uint64) {
 		}
 	}
 
-	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() error = %v", err)
 	}
-	if txns, _ := env.invRepo.ListBySecurity(child); len(txns) != 0 {
+	if txns, _ := env.invRepo.ListBySecurity(t.Context(), child); len(txns) != 0 {
 		t.Errorf("after the reversal: %d child transactions, want 0", len(txns))
 	}
 	pct := alpacadecimal.NewFromFloat(pctF).Div(alpacadecimal.NewFromInt(100))
 	for a, m := range accounts {
-		if lots, _ := env.lotRepo.ListByAccountAndSecurity(m.id, child, true); len(lots) != 0 {
+		if lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), m.id, child, true); len(lots) != 0 {
 			t.Errorf("after the reversal: account %d has %d child lots, want 0", a, len(lots))
 		}
 		if got := cashOf(t, env, m.id); !got.Equal(m.cash) {
@@ -571,7 +571,7 @@ func parentHolding(t *testing.T, env *testCAServiceEnv, m *spinOffAccountModel, 
 	t.Helper()
 	shares, basis = alpacadecimal.NewFromInt(0), alpacadecimal.NewFromInt(0)
 	if m.lotTracked {
-		lots, err := env.lotRepo.ListByAccountAndSecurity(m.id, parent, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), m.id, parent, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -581,7 +581,7 @@ func parentHolding(t *testing.T, env *testCAServiceEnv, m *spinOffAccountModel, 
 		}
 		return shares, basis
 	}
-	pos, err := env.positionRepo.GetByAccountAndSecurity(m.id, parent)
+	pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), m.id, parent)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}

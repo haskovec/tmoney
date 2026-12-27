@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -44,7 +45,7 @@ func (a *App) showCloseAccountDialog() {
 	if accountID == types.NilID || a.services.Account == nil {
 		return
 	}
-	acct, err := a.services.Account.GetByID(accountID)
+	acct, err := a.services.Account.GetByID(context.TODO(), accountID)
 	if err != nil {
 		a.statusbar.AddNotification(fmt.Sprintf("Cannot close account: %v", err), widget.NotificationAlert)
 		return
@@ -56,7 +57,7 @@ func (a *App) showCloseAccountDialog() {
 
 	scheduledCount := 0
 	if a.services.Scheduled != nil {
-		if refs, rerr := a.services.Scheduled.ListReferencing(accountID); rerr == nil {
+		if refs, rerr := a.services.Scheduled.ListReferencing(context.TODO(), accountID); rerr == nil {
 			scheduledCount = len(refs)
 		}
 	}
@@ -112,7 +113,7 @@ func (a *App) submitCloseAccountDialog() (tea.Model, tea.Cmd) {
 	}
 
 	cmd := undo.NewCloseAccountCommand(a.services.Account, accountID, closeDate)
-	if err := a.undoManager.Execute(cmd); err != nil {
+	if err := a.undoManager.Execute(context.TODO(), cmd); err != nil {
 		a.closeAcct.dlg.SetErrorMsg(closeAccountErrorMessage(err, a.closeAcct.currency))
 		return a, nil
 	}
@@ -164,7 +165,7 @@ func (a *App) reopenSelectedAccount() tea.Cmd {
 			return errMsg{err: fmt.Errorf("account service not available")}
 		}
 		cmd := undo.NewReopenAccountCommand(svc.Account, accountID)
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to reopen account: %w", err)}
 		}
 		return accountClosedMsg{fileOf: file}

@@ -16,7 +16,7 @@ import (
 func createTestSecurityForService(t *testing.T, secRepo *security.Repository) *security.Security {
 	t.Helper()
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("Failed to create test security: %v", err)
 	}
 	return sec
@@ -37,12 +37,12 @@ func TestService_AddPrice(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
 
-		err := svc.AddPrice(p)
+		err := svc.AddPrice(t.Context(), p)
 		if err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
 
-		retrieved, err := svc.GetCurrentPrice(sec.ID, date)
+		retrieved, err := svc.GetCurrentPrice(t.Context(), sec.ID, date)
 		if err != nil {
 			t.Fatalf("GetCurrentPrice() error = %v", err)
 		}
@@ -64,7 +64,7 @@ func TestService_AddPrice(t *testing.T) {
 		futureDate := types.NewDate(2099, time.December, 31)
 		p := NewPrice(sec.ID, futureDate, types.MustNewMoney("150.00"), SourceManual)
 
-		err := svc.AddPrice(p)
+		err := svc.AddPrice(t.Context(), p)
 		if err == nil {
 			t.Error("AddPrice() expected error for future date")
 		}
@@ -83,7 +83,7 @@ func TestService_AddPrice(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("0"), SourceManual)
 
-		err := svc.AddPrice(p)
+		err := svc.AddPrice(t.Context(), p)
 		if err == nil {
 			t.Error("AddPrice() expected error for zero price")
 		}
@@ -102,12 +102,12 @@ func TestService_AddPrice(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 
 		price1 := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
-		if err := svc.AddPrice(price1); err != nil {
+		if err := svc.AddPrice(t.Context(), price1); err != nil {
 			t.Fatalf("AddPrice() first error = %v", err)
 		}
 
 		price2 := NewPrice(sec.ID, date, types.MustNewMoney("155.00"), SourceManual)
-		err := svc.AddPrice(price2)
+		err := svc.AddPrice(t.Context(), price2)
 		if err == nil {
 			t.Error("AddPrice() expected error for duplicate")
 		}
@@ -125,7 +125,7 @@ func TestService_AddPrice(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(types.NewID(), date, types.MustNewMoney("150.00"), SourceManual)
 
-		err := svc.AddPrice(p)
+		err := svc.AddPrice(t.Context(), p)
 		if err == nil {
 			t.Error("AddPrice() expected error for non-existent security")
 		}
@@ -140,14 +140,14 @@ func TestService_AddPrice(t *testing.T) {
 
 		// Hide the security
 		secSvc := security.NewService(secRepo, database)
-		if err := secSvc.Hide(sec.ID); err != nil {
+		if err := secSvc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
 
-		err := svc.AddPrice(p)
+		err := svc.AddPrice(t.Context(), p)
 		if err == nil {
 			t.Error("AddPrice() expected error for hidden security")
 		}
@@ -172,18 +172,18 @@ func TestService_HiddenSecurityKeepsPriceHistory(t *testing.T) {
 		// Add prices while visible
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
-		if err := svc.AddPrice(p); err != nil {
+		if err := svc.AddPrice(t.Context(), p); err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
 
 		// Hide the security
 		secSvc := security.NewService(secRepo, database)
-		if err := secSvc.Hide(sec.ID); err != nil {
+		if err := secSvc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
 		// Price history should still be readable
-		retrieved, err := svc.GetCurrentPrice(sec.ID, date)
+		retrieved, err := svc.GetCurrentPrice(t.Context(), sec.ID, date)
 		if err != nil {
 			t.Fatalf("GetCurrentPrice() error = %v", err)
 		}
@@ -215,14 +215,14 @@ func TestService_GetCurrentPrice(t *testing.T) {
 			{types.NewDate(2024, time.March, 20), "155.00"},
 		} {
 			p := NewPrice(sec.ID, entry.date, types.MustNewMoney(entry.price), SourceManual)
-			if err := svc.AddPrice(p); err != nil {
+			if err := svc.AddPrice(t.Context(), p); err != nil {
 				t.Fatalf("AddPrice() error = %v", err)
 			}
 		}
 
 		// Query as of March 17 -- should get March 15 price
 		asOf := types.NewDate(2024, time.March, 17)
-		retrieved, err := svc.GetCurrentPrice(sec.ID, asOf)
+		retrieved, err := svc.GetCurrentPrice(t.Context(), sec.ID, asOf)
 		if err != nil {
 			t.Fatalf("GetCurrentPrice() error = %v", err)
 		}
@@ -238,7 +238,7 @@ func TestService_GetCurrentPrice(t *testing.T) {
 		svc := NewService(priceRepo, secRepo, database)
 
 		date := types.NewDate(2024, time.March, 15)
-		_, err := svc.GetCurrentPrice(types.NewID(), date)
+		_, err := svc.GetCurrentPrice(t.Context(), types.NewID(), date)
 		if err == nil {
 			t.Error("GetCurrentPrice() expected error when no price exists")
 		}
@@ -266,14 +266,14 @@ func TestService_GetPriceHistory(t *testing.T) {
 		for i, d := range dates {
 			p := NewPrice(sec.ID, d, types.MustNewMoney("100.00"), SourceManual)
 			p.Price = types.NewMoneyFromInt(int64(100 + i*10))
-			if err := svc.AddPrice(p); err != nil {
+			if err := svc.AddPrice(t.Context(), p); err != nil {
 				t.Fatalf("AddPrice() error = %v", err)
 			}
 		}
 
 		from := types.NewDate(2024, time.February, 1)
 		to := types.NewDate(2024, time.March, 31)
-		prices, err := svc.GetPriceHistory(sec.ID, &from, &to)
+		prices, err := svc.GetPriceHistory(t.Context(), sec.ID, &from, &to)
 		if err != nil {
 			t.Fatalf("GetPriceHistory() error = %v", err)
 		}
@@ -295,12 +295,12 @@ func TestService_GetPriceHistory(t *testing.T) {
 			types.NewDate(2024, time.March, 15),
 		} {
 			p := NewPrice(sec.ID, d, types.MustNewMoney("100.00"), SourceManual)
-			if err := svc.AddPrice(p); err != nil {
+			if err := svc.AddPrice(t.Context(), p); err != nil {
 				t.Fatalf("AddPrice() error = %v", err)
 			}
 		}
 
-		prices, err := svc.GetPriceHistory(sec.ID, nil, nil)
+		prices, err := svc.GetPriceHistory(t.Context(), sec.ID, nil, nil)
 		if err != nil {
 			t.Fatalf("GetPriceHistory() error = %v", err)
 		}
@@ -322,12 +322,12 @@ func TestService_GetLatestPrices(t *testing.T) {
 		types.NewDate(2024, time.January, 20),
 	} {
 		p := NewPrice(sec.ID, d, types.MustNewMoney("100.00"), SourceManual)
-		if err := svc.AddPrice(p); err != nil {
+		if err := svc.AddPrice(t.Context(), p); err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
 	}
 
-	got, err := svc.GetLatestPrices()
+	got, err := svc.GetLatestPrices(t.Context())
 	if err != nil {
 		t.Fatalf("GetLatestPrices() error = %v", err)
 	}
@@ -357,16 +357,16 @@ func TestService_DeletePrice(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
 
-		if err := svc.AddPrice(p); err != nil {
+		if err := svc.AddPrice(t.Context(), p); err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
 
-		if err := svc.DeletePrice(p.ID); err != nil {
+		if err := svc.DeletePrice(t.Context(), p.ID); err != nil {
 			t.Fatalf("DeletePrice() error = %v", err)
 		}
 
 		// Verify it's gone
-		_, err := svc.GetCurrentPrice(sec.ID, date)
+		_, err := svc.GetCurrentPrice(t.Context(), sec.ID, date)
 		if err == nil {
 			t.Error("GetCurrentPrice() expected error after delete")
 		}
@@ -378,7 +378,7 @@ func TestService_DeletePrice(t *testing.T) {
 		priceRepo := NewRepository(database)
 		svc := NewService(priceRepo, secRepo, database)
 
-		err := svc.DeletePrice(types.NewID())
+		err := svc.DeletePrice(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("DeletePrice() expected error for non-existent price")
 		}
@@ -395,15 +395,15 @@ func TestService_DeletePrice(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 		p := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
 
-		if err := svc.AddPrice(p); err != nil {
+		if err := svc.AddPrice(t.Context(), p); err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
-		if err := svc.DeletePrice(p.ID); err != nil {
+		if err := svc.DeletePrice(t.Context(), p.ID); err != nil {
 			t.Fatalf("DeletePrice() error = %v", err)
 		}
 
 		// Security should still exist
-		retrieved, err := secSvc.GetByID(sec.ID)
+		retrieved, err := secSvc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -431,7 +431,7 @@ func TestService_BulkImport(t *testing.T) {
 			NewPrice(sec.ID, types.NewDate(2024, time.March, 12), types.MustNewMoney("150.00"), SourceImport),
 		}
 
-		result, err := svc.BulkImport(prices, false)
+		result, err := svc.BulkImport(t.Context(), prices, false)
 		if err != nil {
 			t.Fatalf("BulkImport() error = %v", err)
 		}
@@ -447,7 +447,7 @@ func TestService_BulkImport(t *testing.T) {
 
 		// Verify prices were stored with source=import
 		for _, p := range prices {
-			retrieved, err := priceRepo.GetBySecurityAndDate(sec.ID, p.Date)
+			retrieved, err := priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, p.Date)
 			if err != nil {
 				t.Fatalf("GetBySecurityAndDate() error = %v", err)
 			}
@@ -468,7 +468,7 @@ func TestService_BulkImport(t *testing.T) {
 
 		// Add an existing price
 		existing := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
-		if err := svc.AddPrice(existing); err != nil {
+		if err := svc.AddPrice(t.Context(), existing); err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
 
@@ -478,7 +478,7 @@ func TestService_BulkImport(t *testing.T) {
 			NewPrice(sec.ID, types.NewDate(2024, time.March, 16), types.MustNewMoney("160.00"), SourceImport),
 		}
 
-		result, err := svc.BulkImport(prices, false)
+		result, err := svc.BulkImport(t.Context(), prices, false)
 		if err != nil {
 			t.Fatalf("BulkImport() error = %v", err)
 		}
@@ -493,7 +493,7 @@ func TestService_BulkImport(t *testing.T) {
 		}
 
 		// Verify original price was not overwritten
-		retrieved, err := priceRepo.GetBySecurityAndDate(sec.ID, date)
+		retrieved, err := priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -516,7 +516,7 @@ func TestService_BulkImport(t *testing.T) {
 
 		// Add an existing price
 		existing := NewPrice(sec.ID, date, types.MustNewMoney("150.00"), SourceManual)
-		if err := svc.AddPrice(existing); err != nil {
+		if err := svc.AddPrice(t.Context(), existing); err != nil {
 			t.Fatalf("AddPrice() error = %v", err)
 		}
 
@@ -526,7 +526,7 @@ func TestService_BulkImport(t *testing.T) {
 			NewPrice(sec.ID, types.NewDate(2024, time.March, 16), types.MustNewMoney("160.00"), SourceImport),
 		}
 
-		result, err := svc.BulkImport(prices, true)
+		result, err := svc.BulkImport(t.Context(), prices, true)
 		if err != nil {
 			t.Fatalf("BulkImport() error = %v", err)
 		}
@@ -541,7 +541,7 @@ func TestService_BulkImport(t *testing.T) {
 		}
 
 		// Verify price was overwritten
-		retrieved, err := priceRepo.GetBySecurityAndDate(sec.ID, date)
+		retrieved, err := priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -566,7 +566,7 @@ func TestService_BulkImport(t *testing.T) {
 			types.NewDate(2024, time.March, 11),
 		} {
 			p := NewPrice(sec.ID, d, types.MustNewMoney("100.00"), SourceManual)
-			if err := svc.AddPrice(p); err != nil {
+			if err := svc.AddPrice(t.Context(), p); err != nil {
 				t.Fatalf("AddPrice() error = %v", err)
 			}
 		}
@@ -580,7 +580,7 @@ func TestService_BulkImport(t *testing.T) {
 			NewPrice(sec.ID, types.NewDate(2024, time.March, 14), types.MustNewMoney("105.00"), SourceImport),
 		}
 
-		result, err := svc.BulkImport(prices, false)
+		result, err := svc.BulkImport(t.Context(), prices, false)
 		if err != nil {
 			t.Fatalf("BulkImport() error = %v", err)
 		}
@@ -604,7 +604,7 @@ func TestService_BulkImport(t *testing.T) {
 
 		// Hide the security
 		secSvc := security.NewService(secRepo, database)
-		if err := secSvc.Hide(sec.ID); err != nil {
+		if err := secSvc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
@@ -612,7 +612,7 @@ func TestService_BulkImport(t *testing.T) {
 			NewPrice(sec.ID, types.NewDate(2024, time.March, 10), types.MustNewMoney("145.00"), SourceImport),
 		}
 
-		_, err := svc.BulkImport(prices, false)
+		_, err := svc.BulkImport(t.Context(), prices, false)
 		if err == nil {
 			t.Error("BulkImport() expected error for hidden security")
 		}
@@ -634,7 +634,7 @@ func TestService_BulkImport(t *testing.T) {
 			NewPrice(sec.ID, types.NewDate(2024, time.March, 11), types.MustNewMoney("0"), SourceImport),
 		}
 
-		_, err := svc.BulkImport(prices, false)
+		_, err := svc.BulkImport(t.Context(), prices, false)
 		if err == nil {
 			t.Error("BulkImport() expected error for invalid price")
 		}

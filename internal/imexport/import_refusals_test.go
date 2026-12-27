@@ -30,12 +30,12 @@ func newRefusalEnv(t *testing.T) *transferEnv {
 		"Late Broker": account.NewAccount("Late Broker", account.TypeInvestment, "USD", types.ZeroMoney, openDate.AddDays(200)),
 		"Closed":      account.NewAccount("Closed", account.TypeSavings, "USD", types.ZeroMoney, openDate),
 	} {
-		if err := e.svc.Account.Create(acct); err != nil {
+		if err := e.svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 		e.accounts[name] = acct
 	}
-	if err := e.svc.Account.Close(e.id("Closed"), openDate.AddDays(1)); err != nil {
+	if err := e.svc.Account.Close(t.Context(), e.id("Closed"), openDate.AddDays(1)); err != nil {
 		t.Fatal(err)
 	}
 	// The repository writes "Travel:Air", which the service refuses now: a file
@@ -47,7 +47,7 @@ func newRefusalEnv(t *testing.T) *transferEnv {
 		category.NewSubcategory("Air", travel.ID, category.TypeExpense),
 		category.NewCategory("Travel:Air", category.TypeExpense),
 	} {
-		if err := repo.Create(c); err != nil {
+		if err := repo.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -117,7 +117,7 @@ func TestImport_PreviewRefusesTheRowsThatExecuteRefuses_Property(t *testing.T) {
 				case 1, 2:
 					if other == "Brokerage" {
 						cash := investment.NewTransaction(e.id(other), openDate.AddDays(day()), investment.TransactionTypeDeposit, money(pick("10.00", "20.00")))
-						if err := investment.NewRepository(e.db).Create(cash); err != nil {
+						if err := investment.NewRepository(e.db).Create(t.Context(), cash); err != nil {
 							t.Fatal(err)
 						}
 						continue
@@ -130,7 +130,7 @@ func TestImport_PreviewRefusesTheRowsThatExecuteRefuses_Property(t *testing.T) {
 					}
 					res := e.addTransfer(t, from, to, day(), pick("10.00", "20.00"), pick("", "on file"))
 					leg, _ := res.LegForAccount(e.acct.ID)
-					row, err := e.svc.Transaction.GetByID(leg.RowID)
+					row, err := e.svc.Transaction.GetByID(t.Context(), leg.RowID)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -199,7 +199,7 @@ func TestImport_PreviewRefusesTheRowsThatExecuteRefuses_Property(t *testing.T) {
 
 			before := dumpTables(t, e.db)
 			payees := e.payeeNames(t)
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 				imexport.ImportOptions{DuplicateHandling: handlings[r.IntN(len(handlings))]})
 			if err != nil {
 				t.Fatal(err)
@@ -222,7 +222,7 @@ func TestImport_PreviewRefusesTheRowsThatExecuteRefuses_Property(t *testing.T) {
 			wantPayees := append(slices.Clone(payees), result.NewPayees()...)
 			slices.Sort(wantPayees)
 
-			err = e.importer.Execute(result, e.acct.ID)
+			err = e.importer.Execute(t.Context(), result, e.acct.ID)
 			if len(refusals) == 0 && err != nil || len(refusals) > 0 && !isRowsFailed(err, len(refusals)) {
 				t.Errorf("Execute: %v, want the %d refused rows of the preview", err, len(refusals))
 			}
@@ -277,7 +277,7 @@ func TestImport_PreviewTakesAnOtherSideOnce(t *testing.T) {
 	rec := imexport.ImportRecord{Date: openDate.AddDays(10), Amount: money("-50.00"), TransferAccount: "Savings"}
 	first, second := rec, rec
 	first.SourceLine, second.SourceLine = 2, 3
-	result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{first, second}}, e.acct.ID, imexport.ImportOptions{
+	result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: []imexport.ImportRecord{first, second}}, e.acct.ID, imexport.ImportOptions{
 		DuplicateHandling: imexport.DuplicateHandlingNone,
 	})
 	if err != nil {
@@ -287,7 +287,7 @@ func TestImport_PreviewTakesAnOtherSideOnce(t *testing.T) {
 	if len(refusals) != 1 || !strings.HasPrefix(refusals[0], "row 3: ") || !strings.Contains(refusals[0], "2 rows of 50") {
 		t.Fatalf("refusals = %q, want row 3 for the 2 rows that are left", refusals)
 	}
-	if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) || result.Created != 1 {
+	if err := e.importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, 1) || result.Created != 1 {
 		t.Errorf("Execute: %v, created %d; want 1 row in and 1 refused", err, result.Created)
 	}
 	if len(result.Refusals()) != 0 {
@@ -313,7 +313,7 @@ func TestImport_PreviewOfSplitLineWithOtherSideOnFile(t *testing.T) {
 					{SourceLine: 2, Date: openDate.AddDays(10), Amount: money("-50.00"), TransferAccount: "Savings"}, split,
 				}
 			}
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -322,7 +322,7 @@ func TestImport_PreviewOfSplitLineWithOtherSideOnFile(t *testing.T) {
 				t.Fatalf("Refusal = %v, want an OtherSideError only when no row takes the other side", refusal)
 			}
 			refusals := result.Refusals()
-			err = e.importer.Execute(result, e.acct.ID)
+			err = e.importer.Execute(t.Context(), result, e.acct.ID)
 			if len(refusals) == 0 && err != nil || len(refusals) > 0 && !isRowsFailed(err, len(refusals)) {
 				t.Errorf("Execute: %v, want the refusals of the preview %q", err, refusals)
 			}
@@ -356,13 +356,13 @@ func TestImport_PreviewOfRowsOnFile(t *testing.T) {
 			r.Payee = "Shop"
 		}},
 		"match in a closed account": {update: true, refusal: "closed", change: func(t *testing.T, e *transferEnv, _ types.ID, _ *imexport.ImportRecord) {
-			if err := e.svc.Account.Close(e.acct.ID, openDate.AddDays(9)); err != nil {
+			if err := e.svc.Account.Close(t.Context(), e.acct.ID, openDate.AddDays(9)); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		"leg in a closed account": {refusal: "closed", change: func(t *testing.T, e *transferEnv, _ types.ID, r *imexport.ImportRecord) {
 			r.Memo = "note"
-			if err := e.svc.Account.Close(e.acct.ID, openDate.AddDays(9)); err != nil {
+			if err := e.svc.Account.Close(t.Context(), e.acct.ID, openDate.AddDays(9)); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -379,7 +379,7 @@ func TestImport_PreviewOfRowsOnFile(t *testing.T) {
 				handling = imexport.DuplicateHandlingUpdate
 			}
 			onFile := e.payeeNames(t)
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{rec}}, e.acct.ID,
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: []imexport.ImportRecord{rec}}, e.acct.ID,
 				imexport.ImportOptions{DuplicateHandling: handling})
 			if err != nil {
 				t.Fatal(err)
@@ -392,7 +392,7 @@ func TestImport_PreviewOfRowsOnFile(t *testing.T) {
 			if got := result.NewPayees(); !slices.Equal(got, tc.payees) {
 				t.Errorf("new payees = %q, want %q", got, tc.payees)
 			}
-			if err := e.importer.Execute(result, e.acct.ID); err != nil && !isRowsFailed(err, len(refusals)) || err == nil && len(refusals) > 0 {
+			if err := e.importer.Execute(t.Context(), result, e.acct.ID); err != nil && !isRowsFailed(err, len(refusals)) || err == nil && len(refusals) > 0 {
 				t.Errorf("Execute: %v, want %d refused", err, len(refusals))
 			}
 			want := append(onFile, tc.payees...)
@@ -409,7 +409,7 @@ func TestImport_PreviewOfRowsOnFile(t *testing.T) {
 func TestImport_RefusedRowsAreInNoOtherCount(t *testing.T) {
 	e := newImportEnv(t)
 	early := openDate.AddDays(-1)
-	result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{
+	result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: []imexport.ImportRecord{
 		{SourceLine: 2, Date: openDate, Amount: money("-5.00"), Payee: "Shop"},
 		{SourceLine: 3, Date: early, Amount: money("-7.00"), Payee: "Bakery", Category: "Fuel"},
 		{SourceLine: 4, Date: early, Amount: money("-7.00"), TransferAccount: "Nowhere"},

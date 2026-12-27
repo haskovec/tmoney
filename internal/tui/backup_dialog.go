@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -277,7 +278,7 @@ func (a *App) reopenRestored(safetyBackupPath string) tea.Cmd {
 		if !ok {
 			return fileOpFailedMsg{path: path, err: failed(busyError(path)), reopen: true}
 		}
-		database, err := db.Open(path)
+		database, err := db.Open(context.TODO(), path)
 		if err != nil {
 			giveBack()
 			return fileOpFailedMsg{path: path, err: failed(err), reopen: true}

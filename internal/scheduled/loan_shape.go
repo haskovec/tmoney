@@ -1,6 +1,8 @@
 package scheduled
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -51,14 +53,16 @@ func isMonthlyLoanCadence(st *Transaction) bool {
 
 // loanAccountLookup returns an AccountLookup backed by the service's account
 // repository. GetByID resolves closed accounts too.
-func (s *Service) loanAccountLookup() AccountLookup {
-	return s.accountRepo.GetByID
+func (s *Service) loanAccountLookup(ctx context.Context) AccountLookup {
+	return func(id types.ID) (*account.Account, error) {
+		return s.accountRepo.GetByID(ctx, id)
+	}
 }
 
 // isLoanShaped reports whether st is loan-shaped, using the service's account
 // repository to resolve the principal transfer target.
-func (s *Service) isLoanShaped(st *Transaction) bool {
-	return IsLoanShaped(st, s.loanAccountLookup())
+func (s *Service) isLoanShaped(ctx context.Context, st *Transaction) bool {
+	return IsLoanShaped(st, s.loanAccountLookup(ctx))
 }
 
 // IsLoanShaped is the exported form of isLoanShaped: it reports whether st is a
@@ -66,8 +70,8 @@ func (s *Service) isLoanShaped(st *Transaction) bool {
 // the service's account repository. TUI/CLI callers (the post-time preview, the
 // amortization view, and the Edit-as-loan affordance) use it to gate loan
 // behavior without hand-building an AccountLookup.
-func (s *Service) IsLoanShaped(st *Transaction) bool {
-	return s.isLoanShaped(st)
+func (s *Service) IsLoanShaped(ctx context.Context, st *Transaction) bool {
+	return s.isLoanShaped(ctx, st)
 }
 
 // IsLoanAdoptable is the exported service-method form: it reports whether st is
@@ -75,8 +79,8 @@ func (s *Service) IsLoanShaped(st *Transaction) bool {
 // hand-built or accidentally-demoted loan schedule can be (re)promoted by saving
 // through the wizard. Resolves the transfer target through the service's account
 // repository.
-func (s *Service) IsLoanAdoptable(st *Transaction) bool {
-	return IsLoanAdoptable(st, s.loanAccountLookup())
+func (s *Service) IsLoanAdoptable(ctx context.Context, st *Transaction) bool {
+	return IsLoanAdoptable(st, s.loanAccountLookup(ctx))
 }
 
 // IsLoanShaped reports whether st is a strictly loan-shaped schedule — and so

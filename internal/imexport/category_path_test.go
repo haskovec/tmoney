@@ -1,6 +1,7 @@
 package imexport_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -26,7 +27,7 @@ func TestServiceCategoryResolver_PathRule(t *testing.T) {
 	repo := category.NewRepository(e.db)
 	create := func(c *category.Category) types.ID {
 		t.Helper()
-		if err := repo.Create(c); err != nil {
+		if err := repo.Create(t.Context(), c); err != nil {
 			t.Fatalf("create %q: %v", c.Name, err)
 		}
 		return c.ID
@@ -48,13 +49,13 @@ func TestServiceCategoryResolver_PathRule(t *testing.T) {
 		"Travel:Air":        airTop,
 		"Coffee":            {},
 	} {
-		got, err := cats.ResolveCategoryByName(name)
+		got, err := cats.ResolveCategoryByName(t.Context(), name)
 		if err != nil || got != want {
 			t.Errorf("ResolveCategoryByName(%q) = %v, %v; want %v", name, got, err, want)
 		}
 	}
 
-	_, err := cats.ResolveCategoryByName("Bills:Card")
+	_, err := cats.ResolveCategoryByName(t.Context(), "Bills:Card")
 	amb, ok := errors.AsType[*imexport.AmbiguousCategoryError](err)
 	if !ok || amb.Count != 2 || amb.Category != "Bills:Card" {
 		t.Fatalf("ResolveCategoryByName(Bills:Card) error = %v, want an AmbiguousCategoryError of 2 categories", err)
@@ -80,13 +81,13 @@ func TestImport_AmbiguousCategoryRefusesTheRowAlone(t *testing.T) {
 		category.NewSubcategory("Card", bills.ID, category.TypeExpense),
 		category.NewCategory("Bills:Card", category.TypeExpense),
 	} {
-		if err := repo.Create(c); err != nil {
+		if err := repo.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	onFile := transaction.NewTransaction(e.acct.ID, openDate.AddDays(5), types.MustNewMoney("-10.00"))
 	onFile.SetBankReferenceID("FIT-A")
-	if err := e.svc.Transaction.Create(onFile); err != nil {
+	if err := e.svc.Transaction.Create(t.Context(), onFile); err != nil {
 		t.Fatal(err)
 	}
 	records := []imexport.ImportRecord{
@@ -96,7 +97,7 @@ func TestImport_AmbiguousCategoryRefusesTheRowAlone(t *testing.T) {
 		{Date: openDate.AddDays(8), Amount: types.MustNewMoney("-13.00"), SourceLine: 5,
 			Splits: []imexport.ImportSplit{{Category: "Bills:Card", Amount: types.MustNewMoney("-13.00")}}},
 	}
-	result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+	result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 		imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingSkip})
 	if err != nil {
 		t.Fatalf("PreviewRecords: %v; want a preview, with the ambiguous rows refused in Execute", err)
@@ -105,7 +106,7 @@ func TestImport_AmbiguousCategoryRefusesTheRowAlone(t *testing.T) {
 		t.Fatalf("row 2 action = %s, want skip", result.Rows[0].Action)
 	}
 
-	err = e.importer.Execute(result, e.acct.ID)
+	err = e.importer.Execute(t.Context(), result, e.acct.ID)
 	if failed, ok := errors.AsType[*imexport.RowsFailedError](err); !ok || failed.Failed != 2 {
 		t.Fatalf("Execute error = %v, want 2 rows failed", err)
 	}
@@ -120,7 +121,7 @@ func TestImport_AmbiguousCategoryRefusesTheRowAlone(t *testing.T) {
 	if got := result.UnknownCategories(); len(got) != 0 {
 		t.Errorf("UnknownCategories = %v, want none: an ambiguous name is not missing", got)
 	}
-	txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+	txns, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestImport_AmbiguousCategoryRefusesTheRowAlone(t *testing.T) {
 // failingCategoryResolver fails each read.
 type failingCategoryResolver struct{ calls int }
 
-func (f *failingCategoryResolver) ResolveCategoryByName(string) (types.ID, error) {
+func (f *failingCategoryResolver) ResolveCategoryByName(context.Context, string) (types.ID, error) {
 	f.calls++
 	return types.ID{}, errors.New("disk I/O error")
 }
@@ -151,7 +152,7 @@ func TestPreview_SkippedRowReadsNoCategory(t *testing.T) {
 	e := newImportEnv(t)
 	onFile := transaction.NewTransaction(e.acct.ID, openDate.AddDays(5), types.MustNewMoney("-10.00"))
 	onFile.SetBankReferenceID("FIT-A")
-	if err := e.svc.Transaction.Create(onFile); err != nil {
+	if err := e.svc.Transaction.Create(t.Context(), onFile); err != nil {
 		t.Fatal(err)
 	}
 	cats := &failingCategoryResolver{}
@@ -163,7 +164,7 @@ func TestPreview_SkippedRowReadsNoCategory(t *testing.T) {
 		Category: "Bills", BankReferenceID: "FIT-A", SourceLine: 2}
 
 	for _, handling := range []imexport.DuplicateHandling{imexport.DuplicateHandlingSkip, imexport.DuplicateHandlingUpdate} {
-		if _, err := importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{duplicate}}, e.acct.ID,
+		if _, err := importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: []imexport.ImportRecord{duplicate}}, e.acct.ID,
 			imexport.ImportOptions{DuplicateHandling: handling}); err != nil {
 			t.Errorf("%s: PreviewRecords = %v, want no category read for the duplicate", handling, err)
 		}
@@ -173,7 +174,7 @@ func TestPreview_SkippedRowReadsNoCategory(t *testing.T) {
 	}
 	newRow := duplicate
 	newRow.BankReferenceID, newRow.Date = "", openDate.AddDays(9)
-	if _, err := importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{newRow}}, e.acct.ID,
+	if _, err := importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: []imexport.ImportRecord{newRow}}, e.acct.ID,
 		imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingSkip}); err == nil || !strings.Contains(err.Error(), "disk I/O error") {
 		t.Errorf("PreviewRecords of a new row = %v, want the failed read", err)
 	}
@@ -185,12 +186,12 @@ type flakyQueryer struct {
 	queries int
 }
 
-func (f *flakyQueryer) Query(query string, args ...any) (*sql.Rows, error) {
+func (f *flakyQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	f.queries++
 	if f.queries == 1 {
 		return nil, errors.New("database is locked")
 	}
-	return f.Queryer.Query(query, args...)
+	return f.Queryer.QueryContext(ctx, query, args...)
 }
 
 // TestServiceCategoryResolver_ReadsTheListOnce: the resolver reads the
@@ -200,17 +201,17 @@ func (f *flakyQueryer) Query(query string, args ...any) (*sql.Rows, error) {
 func TestServiceCategoryResolver_ReadsTheListOnce(t *testing.T) {
 	e := newImportEnv(t)
 	food := category.NewCategory("Food", category.TypeExpense)
-	if err := e.svc.Category.Create(food); err != nil {
+	if err := e.svc.Category.Create(t.Context(), food); err != nil {
 		t.Fatal(err)
 	}
 	q := &flakyQueryer{Queryer: e.db.Conn()}
 	cats := imexport.NewServiceCategoryResolver(e.svc.Category.InTx(q))
 
-	if _, err := cats.ResolveCategoryByName("Food"); err == nil || !strings.Contains(err.Error(), "database is locked") {
+	if _, err := cats.ResolveCategoryByName(t.Context(), "Food"); err == nil || !strings.Contains(err.Error(), "database is locked") {
 		t.Fatalf("first call = %v, want the failed read", err)
 	}
 	for range 5 {
-		if id, err := cats.ResolveCategoryByName("Food"); err != nil || id != food.ID {
+		if id, err := cats.ResolveCategoryByName(t.Context(), "Food"); err != nil || id != food.ID {
 			t.Fatalf("ResolveCategoryByName(Food) = %v, %v; want %s", id, err, food.ID)
 		}
 	}
@@ -218,10 +219,10 @@ func TestServiceCategoryResolver_ReadsTheListOnce(t *testing.T) {
 		t.Errorf("queries = %d, want 2: the failed read and one read that is kept", q.queries)
 	}
 	// A category made after the read is not in the kept list.
-	if err := e.svc.Category.Create(category.NewCategory("Fuel", category.TypeExpense)); err != nil {
+	if err := e.svc.Category.Create(t.Context(), category.NewCategory("Fuel", category.TypeExpense)); err != nil {
 		t.Fatal(err)
 	}
-	if id, err := cats.ResolveCategoryByName("Fuel"); err != nil || !id.IsNil() || q.queries != 2 {
+	if id, err := cats.ResolveCategoryByName(t.Context(), "Fuel"); err != nil || !id.IsNil() || q.queries != 2 {
 		t.Errorf("ResolveCategoryByName(Fuel) = %v, %v after %d queries; want the kept list (no Fuel) and no new query", id, err, q.queries)
 	}
 }

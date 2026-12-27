@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -30,23 +31,23 @@ func TestShareWrites_SeeLotsEnabledMeanwhile(t *testing.T) {
 		lots, junctions int
 	}{
 		{"buy", func(f basisFixture, a, _ types.ID) error {
-			_, err := f.env.svc.Buy(a, f.sec, jun, q, nil, &p, types.ZeroMoney, "")
+			_, err := f.env.svc.Buy(t.Context(), a, f.sec, jun, q, nil, &p, types.ZeroMoney, "")
 			return err
 		}, 2, 0},
 		{"reinvest", func(f basisFixture, a, _ types.ID) error {
-			_, err := f.env.svc.ReinvestDividend(a, f.sec, jun, q, nil, &p, "")
+			_, err := f.env.svc.ReinvestDividend(t.Context(), a, f.sec, jun, q, nil, &p, "")
 			return err
 		}, 2, 0},
 		{"sell", func(f basisFixture, a, _ types.ID) error {
-			_, err := f.env.svc.Sell(a, f.sec, jun, q, nil, &p, types.ZeroMoney, "", nil)
+			_, err := f.env.svc.Sell(t.Context(), a, f.sec, jun, q, nil, &p, types.ZeroMoney, "", nil)
 			return err
 		}, 1, 1},
 		{"fee liquidation", func(f basisFixture, a, _ types.ID) error {
-			_, err := f.env.svc.FeeLiquidation(a, f.sec, jun, q, nil, &p, types.ZeroMoney, "", nil)
+			_, err := f.env.svc.FeeLiquidation(t.Context(), a, f.sec, jun, q, nil, &p, types.ZeroMoney, "", nil)
 			return err
 		}, 1, 1},
 		{"share transfer", func(f basisFixture, a, b types.ID) error {
-			_, err := f.env.svc.TransferShares(a, b, f.sec, jun, q, "", nil)
+			_, err := f.env.svc.TransferShares(t.Context(), a, b, f.sec, jun, q, "", nil)
 			return err
 		}, 1, 1},
 	} {
@@ -57,16 +58,16 @@ func TestShareWrites_SeeLotsEnabledMeanwhile(t *testing.T) {
 			b := createInvAccount(t, f.env.accountRepo, "Other")
 			f.buy(t, a, basisDay(time.January, 2), "10", "20.00")
 			if err := dbtest.RunBehindOpenTx(t, f.env.db, func(tx db.Queryer) error {
-				_, err := f.env.svc.InTx(tx).EnableLots(a.ID, LotMethodFIFO, true)
+				_, err := f.env.svc.InTx(tx).EnableLots(t.Context(), a.ID, LotMethodFIFO, true)
 				return err
 			}, func() error { return tc.write(f, a.ID, b.ID) }); err != nil {
 				t.Fatalf("the write: error = %v", err)
 			}
-			lots, err := f.env.lotRepo.ListAllByAccount(a.ID)
+			lots, err := f.env.lotRepo.ListAllByAccount(t.Context(), a.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			junctions, err := f.env.transactionLotRepo.CountByAccount(a.ID)
+			junctions, err := f.env.transactionLotRepo.CountByAccount(t.Context(), a.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,21 +104,21 @@ func TestShareTransfers_SeeLotsEnabledMeanwhile(t *testing.T) {
 			}
 			var res *ShareTransferResult
 			if err := dbtest.RunBehindOpenTx(t, f.env.db, func(tx db.Queryer) error {
-				_, err := f.env.svc.InTx(tx).EnableLots(enabled.ID, LotMethodFIFO, true)
+				_, err := f.env.svc.InTx(tx).EnableLots(t.Context(), enabled.ID, LotMethodFIFO, true)
 				return err
 			}, func() error {
 				var err error
 				if tc.edit {
-					res, err = f.env.editSvc.UpdateTransferShares(old.SourceTransaction.ID, a.ID, b.ID, mar, f.sec, three, "", nil)
+					res, err = f.env.editSvc.UpdateTransferShares(t.Context(), old.SourceTransaction.ID, a.ID, b.ID, mar, f.sec, three, "", nil)
 				} else {
-					res, err = f.env.svc.TransferShares(a.ID, b.ID, f.sec, mar, two, "", nil)
+					res, err = f.env.svc.TransferShares(t.Context(), a.ID, b.ID, f.sec, mar, two, "", nil)
 				}
 				return err
 			}); err != nil {
 				t.Fatalf("the transfer: error = %v", err)
 			}
 			if tc.source {
-				lots, err := f.env.transactionLotRepo.GetByTransaction(res.SourceTransaction.ID)
+				lots, err := f.env.transactionLotRepo.GetByTransaction(t.Context(), res.SourceTransaction.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -141,14 +142,14 @@ type outsideTx struct {
 	db.Queryer
 }
 
-func (q outsideTx) Query(query string, args ...any) (*sql.Rows, error) {
+func (q outsideTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	q.t.Errorf("read outside the transaction: %s", query)
-	return q.Queryer.Query(query, args...)
+	return q.Queryer.QueryContext(ctx, query, args...)
 }
 
-func (q outsideTx) QueryRow(query string, args ...any) *sql.Row {
+func (q outsideTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	q.t.Errorf("read outside the transaction: %s", query)
-	return q.Queryer.QueryRow(query, args...)
+	return q.Queryer.QueryRowContext(ctx, query, args...)
 }
 
 // The lots and the positions decide the cost and the shares of a row, so each
@@ -174,31 +175,31 @@ func TestShareWrites_ReadLotsAndPositionsInTheirTransaction(t *testing.T) {
 			jan, jun := basisDay(time.January, 2), basisDay(time.June, 3)
 			ten, two, p := types.MustNewQuantity("10"), types.MustNewQuantity("2"), types.MustNewMoney("20.00")
 
-			buy, err := svc.Buy(a, f.sec, jan, ten, nil, &p, types.ZeroMoney, "")
+			buy, err := svc.Buy(t.Context(), a, f.sec, jan, ten, nil, &p, types.ZeroMoney, "")
 			if err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
-			if _, err := svc.ReinvestDividend(a, f.sec, jan, two, nil, &p, ""); err != nil {
+			if _, err := svc.ReinvestDividend(t.Context(), a, f.sec, jan, two, nil, &p, ""); err != nil {
 				t.Fatalf("ReinvestDividend() error = %v", err)
 			}
-			if _, err := svc.Sell(a, f.sec, jun, two, nil, &p, types.ZeroMoney, "", nil); err != nil {
+			if _, err := svc.Sell(t.Context(), a, f.sec, jun, two, nil, &p, types.ZeroMoney, "", nil); err != nil {
 				t.Fatalf("Sell() error = %v", err)
 			}
-			if _, err := svc.FeeLiquidation(a, f.sec, jun, two, nil, &p, types.ZeroMoney, "", nil); err != nil {
+			if _, err := svc.FeeLiquidation(t.Context(), a, f.sec, jun, two, nil, &p, types.ZeroMoney, "", nil); err != nil {
 				t.Fatalf("FeeLiquidation() error = %v", err)
 			}
-			res, err := svc.TransferShares(a, b, f.sec, jun, two, "", nil)
+			res, err := svc.TransferShares(t.Context(), a, b, f.sec, jun, two, "", nil)
 			if err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
-			if _, err := edit.UpdateBuy(buy.ID, a, f.sec, jan, types.MustNewQuantity("11"), nil, &p, types.ZeroMoney, ""); err != nil {
+			if _, err := edit.UpdateBuy(t.Context(), buy.ID, a, f.sec, jan, types.MustNewQuantity("11"), nil, &p, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("UpdateBuy() error = %v", err)
 			}
-			res, err = edit.UpdateTransferShares(res.SourceTransaction.ID, a, b, jun, f.sec, types.MustNewQuantity("3"), "", nil)
+			res, err = edit.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, a, b, jun, f.sec, types.MustNewQuantity("3"), "", nil)
 			if err != nil {
 				t.Fatalf("UpdateTransferShares() error = %v", err)
 			}
-			if err := svc.DeleteTransaction(res.SourceTransaction.ID); err != nil {
+			if err := svc.DeleteTransaction(t.Context(), res.SourceTransaction.ID); err != nil {
 				t.Fatalf("DeleteTransaction() error = %v", err)
 			}
 		})
@@ -213,9 +214,9 @@ func TestDeposit_SeesAnAccountClosedMeanwhile(t *testing.T) {
 	err := dbtest.RunBehindOpenTx(t, env.db, func(tx db.Queryer) error {
 		closed := *a
 		closed.Close(basisDay(time.February, 1))
-		return env.accountRepo.WithTx(tx).Update(&closed)
+		return env.accountRepo.WithTx(tx).Update(t.Context(), &closed)
 	}, func() error {
-		_, err := env.svc.Deposit(a.ID, basisDay(time.January, 2), types.MustNewMoney("5"), "")
+		_, err := env.svc.Deposit(t.Context(), a.ID, basisDay(time.January, 2), types.MustNewMoney("5"), "")
 		return err
 	})
 	if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
@@ -238,7 +239,7 @@ func TestRowChanges_SeeAStatusSetMeanwhile(t *testing.T) {
 	behind := func(t *testing.T, f basisFixture, row types.ID, status TransactionStatus, op func() error) error {
 		t.Helper()
 		return dbtest.RunBehindOpenTx(t, f.env.db, func(tx db.Queryer) error {
-			return f.env.invRepo.WithTx(tx).UpdateStatus(row, status)
+			return f.env.invRepo.WithTx(tx).UpdateStatus(t.Context(), row, status)
 		}, op)
 	}
 	wantReconciled := func(t *testing.T, err error) {
@@ -252,7 +253,7 @@ func TestRowChanges_SeeAStatusSetMeanwhile(t *testing.T) {
 		t.Parallel()
 		f, _, _, _, res := setup(t)
 		wantReconciled(t, behind(t, f, res.SourceTransaction.ID, TransactionStatusReconciled, func() error {
-			return f.env.svc.DeleteTransaction(res.SourceTransaction.ID)
+			return f.env.svc.DeleteTransaction(t.Context(), res.SourceTransaction.ID)
 		}))
 	})
 	t.Run("edit of a buy", func(t *testing.T) {
@@ -284,7 +285,7 @@ func TestRowChanges_SeeAStatusSetMeanwhile(t *testing.T) {
 			var edited *ShareTransferResult
 			err := behind(t, f, leg(res).ID, tc.status, func() error {
 				var err error
-				edited, err = f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, b.ID, basisDay(time.March, 1), f.sec, types.MustNewQuantity("5"), "", nil)
+				edited, err = f.env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, a.ID, b.ID, basisDay(time.March, 1), f.sec, types.MustNewQuantity("5"), "", nil)
 				return err
 			})
 			if tc.status == TransactionStatusReconciled {
@@ -308,16 +309,16 @@ func TestSplitLot_SeesASaleMeanwhile(t *testing.T) {
 	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
 	f.split(t, basisDay(time.January, 1))
 	buy := f.buy(t, a, basisDay(time.January, 2), "10", "20.00")
-	lot, err := f.env.lotRepo.GetBySourceTransaction(buy.ID)
+	lot, err := f.env.lotRepo.GetBySourceTransaction(t.Context(), buy.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = dbtest.RunBehindOpenTx(t, f.env.db, func(tx db.Queryer) error {
 		p := types.MustNewMoney("30.00")
-		_, err := f.env.svc.InTx(tx).Sell(a.ID, f.sec, basisDay(time.June, 3), types.MustNewQuantity("4"), nil, &p, types.ZeroMoney, "", nil)
+		_, err := f.env.svc.InTx(tx).Sell(t.Context(), a.ID, f.sec, basisDay(time.June, 3), types.MustNewQuantity("4"), nil, &p, types.ZeroMoney, "", nil)
 		return err
 	}, func() error {
-		_, err := newCASvc(f.env).SplitLot(lot.ID, SplitParams{Numerator: 2, Denominator: 1})
+		_, err := newCASvc(f.env).SplitLot(t.Context(), lot.ID, SplitParams{Numerator: 2, Denominator: 1})
 		return err
 	})
 	if err == nil {
@@ -336,13 +337,13 @@ func TestActions_SeeASecurityDeletedMeanwhile(t *testing.T) {
 			target := createSec(t, f.env.secRepo, "RITN").ID
 			date, ca := basisDay(time.June, 3), newCASvc(f.env)
 			err := dbtest.RunBehindOpenTx(t, f.env.db, func(tx db.Queryer) error {
-				return f.env.secRepo.WithTx(tx).Delete(target)
+				return f.env.secRepo.WithTx(tx).Delete(t.Context(), target)
 			}, func() error {
 				if name == "merger" {
-					_, err := ca.Merger(f.sec, target, date, MergerParams{ExchangeRatio: paramDec("1")})
+					_, err := ca.Merger(t.Context(), f.sec, target, date, MergerParams{ExchangeRatio: paramDec("1")})
 					return err
 				}
-				_, err := ca.SpinOff(f.sec, target, date, SpinOffParams{ParentAllocationPct: 80, ShareRatio: 1}, types.MustNewMoney("5"))
+				_, err := ca.SpinOff(t.Context(), f.sec, target, date, SpinOffParams{ParentAllocationPct: 80, ShareRatio: 1}, types.MustNewMoney("5"))
 				return err
 			})
 			if err == nil {

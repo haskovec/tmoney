@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -16,7 +17,7 @@ func TestCreate(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -43,7 +44,7 @@ func TestCreate(t *testing.T) {
 		path := filepath.Join(tempDir, "test")
 		expectedPath := path + FileExtension
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -58,7 +59,7 @@ func TestCreate(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "subdir", "nested", "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -74,14 +75,14 @@ func TestCreate(t *testing.T) {
 		path := filepath.Join(tempDir, "test.tdb")
 
 		// Create the file first
-		db1, err := Create(path)
+		db1, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		db1.Close()
 
 		// Try to create again
-		_, err = Create(path)
+		_, err = Create(t.Context(), path)
 		if err == nil {
 			t.Fatal("Create() expected error for existing file")
 		}
@@ -95,14 +96,14 @@ func TestCreate(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		defer db.Close()
 
 		// Check app_identifier
-		identifier, err := db.GetMetadata("app_identifier")
+		identifier, err := db.GetMetadata(t.Context(), "app_identifier")
 		if err != nil {
 			t.Fatalf("GetMetadata(app_identifier) error = %v", err)
 		}
@@ -111,7 +112,7 @@ func TestCreate(t *testing.T) {
 		}
 
 		// Check schema_version
-		version, err := db.SchemaVersion()
+		version, err := db.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -120,7 +121,7 @@ func TestCreate(t *testing.T) {
 		}
 
 		// Check default_currency
-		currency, err := db.GetMetadata("default_currency")
+		currency, err := db.GetMetadata(t.Context(), "default_currency")
 		if err != nil {
 			t.Fatalf("GetMetadata(default_currency) error = %v", err)
 		}
@@ -137,21 +138,21 @@ func TestOpen(t *testing.T) {
 		path := filepath.Join(tempDir, "test.tdb")
 
 		// Create a valid database first
-		db1, err := Create(path)
+		db1, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		db1.Close()
 
 		// Open it
-		db2, err := Open(path)
+		db2, err := Open(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Open() error = %v", err)
 		}
 		defer db2.Close()
 
 		// Verify connection works
-		version, err := db2.SchemaVersion()
+		version, err := db2.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -161,7 +162,7 @@ func TestOpen(t *testing.T) {
 	})
 
 	t.Run("returns error for non-existent file", func(t *testing.T) {
-		_, err := Open("/nonexistent/path/test.tdb")
+		_, err := Open(t.Context(), "/nonexistent/path/test.tdb")
 		if err == nil {
 			t.Fatal("Open() expected error for non-existent file")
 		}
@@ -183,7 +184,7 @@ func TestOpen(t *testing.T) {
 		rawDB.Close()
 
 		// Try to open as TMoney file
-		_, err = Open(path)
+		_, err = Open(t.Context(), path)
 		if err == nil {
 			t.Fatal("Open() expected error for non-TMoney file")
 		}
@@ -202,7 +203,7 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to create raw DuckDB: %v", err)
 		}
-		_, err = rawDB.Conn().Exec(`
+		_, err = rawDB.Conn().ExecContext(t.Context(), `
 			CREATE TABLE _metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 			INSERT INTO _metadata VALUES ('app_identifier', 'not_tmoney');
 		`)
@@ -212,7 +213,7 @@ func TestOpen(t *testing.T) {
 		rawDB.Close()
 
 		// Try to open
-		_, err = Open(path)
+		_, err = Open(t.Context(), path)
 		if err == nil {
 			t.Fatal("Open() expected error for wrong app_identifier")
 		}
@@ -229,7 +230,7 @@ func TestClose(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -246,7 +247,7 @@ func TestClose(t *testing.T) {
 			t.Fatal("Conn() should stay non-nil after Close()")
 		}
 		var probe int
-		if err := conn.QueryRow(`SELECT 1`).Scan(&probe); err == nil {
+		if err := conn.QueryRowContext(t.Context(), `SELECT 1`).Scan(&probe); err == nil {
 			t.Error("a query on a closed DB should fail")
 		}
 	})
@@ -255,7 +256,7 @@ func TestClose(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -276,13 +277,13 @@ func TestMetadata(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		defer db.Close()
 
-		value, err := db.GetMetadata("default_currency")
+		value, err := db.GetMetadata(t.Context(), "default_currency")
 		if err != nil {
 			t.Fatalf("GetMetadata() error = %v", err)
 		}
@@ -295,13 +296,13 @@ func TestMetadata(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		defer db.Close()
 
-		_, err = db.GetMetadata("nonexistent_key")
+		_, err = db.GetMetadata(t.Context(), "nonexistent_key")
 		if err == nil {
 			t.Fatal("GetMetadata() expected error for missing key")
 		}
@@ -315,18 +316,18 @@ func TestMetadata(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		defer db.Close()
 
-		err = db.SetMetadata("default_currency", "EUR")
+		err = db.SetMetadata(t.Context(), "default_currency", "EUR")
 		if err != nil {
 			t.Fatalf("SetMetadata() error = %v", err)
 		}
 
-		value, err := db.GetMetadata("default_currency")
+		value, err := db.GetMetadata(t.Context(), "default_currency")
 		if err != nil {
 			t.Fatalf("GetMetadata() error = %v", err)
 		}
@@ -339,18 +340,18 @@ func TestMetadata(t *testing.T) {
 		tempDir := t.TempDir()
 		path := filepath.Join(tempDir, "test.tdb")
 
-		db, err := Create(path)
+		db, err := Create(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		defer db.Close()
 
-		err = db.SetMetadata("custom_key", "custom_value")
+		err = db.SetMetadata(t.Context(), "custom_key", "custom_value")
 		if err != nil {
 			t.Fatalf("SetMetadata() error = %v", err)
 		}
 
-		value, err := db.GetMetadata("custom_key")
+		value, err := db.GetMetadata(t.Context(), "custom_key")
 		if err != nil {
 			t.Fatalf("GetMetadata() error = %v", err)
 		}
@@ -382,7 +383,7 @@ func createRawDuckDB(path string) (*DB, error) {
 		return nil, err
 	}
 
-	if err := conn.Ping(); err != nil {
+	if err := conn.PingContext(context.Background()); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -402,13 +403,13 @@ func TestMigration023_DropsBlockingPositionAndLotIndexes(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.tdb")
 
-	db, err := Create(dbPath)
+	db, err := Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	defer db.Close()
 
-	version, err := db.SchemaVersion()
+	version, err := db.SchemaVersion(t.Context())
 	if err != nil {
 		t.Fatalf("SchemaVersion() error = %v", err)
 	}
@@ -425,7 +426,7 @@ func TestMigration023_DropsBlockingPositionAndLotIndexes(t *testing.T) {
 	}
 	for _, name := range dropped {
 		var count int
-		if err := db.conn.QueryRow(
+		if err := db.conn.QueryRowContext(t.Context(),
 			`SELECT COUNT(*) FROM duckdb_indexes() WHERE index_name = ?`, name,
 		).Scan(&count); err != nil {
 			t.Fatalf("querying duckdb_indexes() for %s: %v", name, err)

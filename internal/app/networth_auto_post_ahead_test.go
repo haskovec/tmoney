@@ -31,7 +31,7 @@ func TestNetWorth_AutoPostedTransferAhead(t *testing.T) {
 			checking := account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), opened)
 			brokerage := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.MustNewMoney("500.00"), opened)
 			for _, a := range []*account.Account{checking, brokerage} {
-				if err := svc.Account.Create(a); err != nil {
+				if err := svc.Account.Create(t.Context(), a); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -44,10 +44,10 @@ func TestNetWorth_AutoPostedTransferAhead(t *testing.T) {
 			st.SetTransfer(to.ID)
 			st.SetAutoPost(true)
 			st.SetPostLeadDays(7)
-			if err := svc.Scheduled.Create(st); err != nil {
+			if err := svc.Scheduled.Create(t.Context(), st); err != nil {
 				t.Fatalf("create the schedule: %v", err)
 			}
-			summary, err := svc.Scheduled.AutoPost()
+			summary, err := svc.Scheduled.AutoPost(t.Context())
 			if err != nil {
 				t.Fatalf("auto-post: %v", err)
 			}
@@ -55,7 +55,7 @@ func TestNetWorth_AutoPostedTransferAhead(t *testing.T) {
 				t.Fatalf("auto-post posted %d occurrences, want 1", summary.PostedCount)
 			}
 
-			nw, err := svc.Report.NetWorthReport()
+			nw, err := svc.Report.NetWorthReport(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,7 +63,7 @@ func TestNetWorth_AutoPostedTransferAhead(t *testing.T) {
 				t.Errorf("today's net worth = %s, want %s: a transfer posted ahead of its date moves no net worth", got, want)
 			}
 
-			figs, err := svc.Report.AccountFigures([]*account.Account{checking, brokerage})
+			figs, err := svc.Report.AccountFigures(t.Context(), []*account.Account{checking, brokerage})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +76,7 @@ func TestNetWorth_AutoPostedTransferAhead(t *testing.T) {
 				t.Errorf("the account figures give %+v, the net worth report %+v", totals, nw.Totals)
 			}
 
-			onDue, err := svc.Report.NetWorthAsOf(due)
+			onDue, err := svc.Report.NetWorthAsOf(t.Context(), due)
 			if err != nil {
 				t.Fatal(err)
 			}

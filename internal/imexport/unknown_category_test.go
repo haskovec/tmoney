@@ -26,11 +26,11 @@ func TestUnknownCategories_Property(t *testing.T) {
 			r := rand.New(rand.NewPCG(seed, 4402))
 			e := newImportEnv(t)
 			food := category.NewCategory("Food", category.TypeExpense)
-			if err := e.svc.Category.Create(food); err != nil {
+			if err := e.svc.Category.Create(t.Context(), food); err != nil {
 				t.Fatal(err)
 			}
 			groceries := category.NewSubcategory("Groceries", food.ID, category.TypeExpense)
-			if err := e.svc.Category.Create(groceries); err != nil {
+			if err := e.svc.Category.Create(t.Context(), groceries); err != nil {
 				t.Fatal(err)
 			}
 			known := map[string]types.ID{"Food": food.ID, "Food:Groceries": groceries.ID, "Food : Groceries": groceries.ID}
@@ -80,7 +80,7 @@ func TestUnknownCategories_Property(t *testing.T) {
 				sawRefusedUnknown = sawRefusedUnknown || (rec.Category != "" && !ok && beforeOpening(rec))
 			}
 
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 			if err != nil {
 				t.Fatalf("PreviewRecords: %v", err)
 			}
@@ -89,13 +89,13 @@ func TestUnknownCategories_Property(t *testing.T) {
 			}
 
 			previewed := result.UnknownCategories()
-			_ = e.importer.Execute(result, e.acct.ID)
+			_ = e.importer.Execute(t.Context(), result, e.acct.ID)
 			if got, want := result.UnknownCategories(), model(beforeOpening); !slices.Equal(got, want) {
 				t.Fatalf("after Execute UnknownCategories = %v, want %v", got, want)
 			}
 			sawUnknown = sawUnknown || len(previewed) > 0
 
-			txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+			txns, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,12 +168,12 @@ func TestExecute_SetsFailedOfEachRow(t *testing.T) {
 	records := []imexport.ImportRecord{{
 		Date: openDate.AddDays(1), Payee: "Fourth Coffee", Amount: types.MustNewMoney("-4.00"), Category: "Fuel", SourceLine: 2,
 	}}
-	result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+	result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	result.Rows[0].Failed = true
-	if err := e.importer.Execute(result, e.acct.ID); err != nil {
+	if err := e.importer.Execute(t.Context(), result, e.acct.ID); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	if result.Rows[0].Failed || result.Created != 1 {

@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -172,7 +173,7 @@ func runTransferEdit(opts *transferEditOptions, w, errW io.Writer) error {
 			edit.ToStatus = status
 		}
 	}
-	if _, err := svc.Transfer.Update(res.transferID, edit); err != nil {
+	if _, err := svc.Transfer.Update(context.TODO(), res.transferID, edit); err != nil {
 		return fmt.Errorf("failed to update transfer: %w", err)
 	}
 

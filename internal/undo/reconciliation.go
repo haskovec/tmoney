@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/reconciliation"
@@ -42,15 +43,15 @@ func NewFinishReconciliationCommand(
 // statuses. A redo runs Execute again, and it finishes only the session that
 // the undo reopened (reconciliation.Service.RedoFinish): the checked rows are
 // the rows of that session's statement.
-func (c *FinishReconciliationCommand) Execute() error {
+func (c *FinishReconciliationCommand) Execute(ctx context.Context) error {
 	var (
 		done *reconciliation.Finished
 		err  error
 	)
 	if c.sessionID == types.NilID {
-		done, err = c.reconSvc.FinishReconciliationUndoable(c.accountID, c.txnIDs, false)
+		done, err = c.reconSvc.FinishReconciliationUndoable(ctx, c.accountID, c.txnIDs, false)
 	} else {
-		done, err = c.reconSvc.RedoFinish(c.sessionID, c.accountID, c.txnIDs, false)
+		done, err = c.reconSvc.RedoFinish(ctx, c.sessionID, c.accountID, c.txnIDs, false)
 	}
 	if err != nil {
 		return err
@@ -61,10 +62,10 @@ func (c *FinishReconciliationCommand) Execute() error {
 	return nil
 }
 
-func (c *FinishReconciliationCommand) Undo() error {
+func (c *FinishReconciliationCommand) Undo(ctx context.Context) error {
 	// Restore transaction statuses and reopen the session atomically — one
 	// service call, one transaction (mirrors the atomic FinishReconciliation).
-	if err := c.reconSvc.UndoFinish(c.sessionID, c.previousStatuses); err != nil {
+	if err := c.reconSvc.UndoFinish(ctx, c.sessionID, c.previousStatuses); err != nil {
 		return fmt.Errorf("failed to undo reconciliation finish: %w", err)
 	}
 

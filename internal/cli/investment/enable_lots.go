@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -80,13 +81,13 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 
 	var targets []*account.Account
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		targets = []*account.Account{acct}
 	} else {
-		accts, err := svc.Account.List(false)
+		accts, err := svc.Account.List(context.TODO(), false)
 		if err != nil {
 			return fmt.Errorf("failed to list accounts: %w", err)
 		}
@@ -104,7 +105,7 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 	anyApplied := false
 	failed := false
 	for _, acct := range targets {
-		res, err := svc.Investment.EnableLots(acct.ID, method, opts.confirm)
+		res, err := svc.Investment.EnableLots(context.TODO(), acct.ID, method, opts.confirm)
 		if err != nil {
 			if blocked, ok := errors.AsType[*investmentdom.BackfillBlockedError](err); ok {
 				printEnableLotsBlocked(w, svc, blocked)
@@ -138,7 +139,7 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 
 // tickerFor resolves a security id to its ticker, falling back to the id.
 func tickerFor(svc *app.Services, secID types.ID) string {
-	sec, err := svc.Security.GetByID(secID)
+	sec, err := svc.Security.GetByID(context.TODO(), secID)
 	if err != nil || sec == nil {
 		return secID.String()
 	}

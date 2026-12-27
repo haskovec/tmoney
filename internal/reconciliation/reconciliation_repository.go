@@ -1,6 +1,7 @@
 package reconciliation
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -40,10 +41,10 @@ func (r *Repository) WithTx(tx db.Queryer) *Repository {
 }
 
 // Create inserts a new reconciliation session into the database.
-func (r *Repository) Create(session *Session) error {
+func (r *Repository) Create(ctx context.Context, session *Session) error {
 	// Verify account exists
 	var accountExists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		session.AccountID.String(),
 	).Scan(&accountExists)
@@ -61,7 +62,7 @@ func (r *Repository) Create(session *Session) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err = r.q().Exec(query,
+	_, err = r.q().ExecContext(ctx, query,
 		session.ID,
 		session.AccountID,
 		session.StatementDate,
@@ -79,7 +80,7 @@ func (r *Repository) Create(session *Session) error {
 }
 
 // GetByID retrieves a reconciliation session by its ID.
-func (r *Repository) GetByID(id types.ID) (*Session, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Session, error) {
 	query := `
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
@@ -88,7 +89,7 @@ func (r *Repository) GetByID(id types.ID) (*Session, error) {
 	`
 
 	session := &Session{}
-	err := r.q().QueryRow(query, id.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(
 		&session.ID,
 		&session.AccountID,
 		&session.StatementDate,
@@ -115,7 +116,7 @@ func (r *Repository) GetByID(id types.ID) (*Session, error) {
 // of a finish could reopen a session while another one was in progress, so a
 // file can hold two. The newest is then the active session, so each read
 // gives the same one; a start, a finish or a cancel removes them all.
-func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) {
+func (r *Repository) GetActiveByAccountID(ctx context.Context, accountID types.ID) (*Session, error) {
 	query := `
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
@@ -126,7 +127,7 @@ func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) 
 	`
 
 	session := &Session{}
-	err := r.q().QueryRow(query, accountID.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, accountID.String()).Scan(
 		&session.ID,
 		&session.AccountID,
 		&session.StatementDate,
@@ -148,7 +149,7 @@ func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) 
 
 // GetLastCompletedByAccountID retrieves the most recently completed reconciliation session for an account.
 // Returns nil, nil if no completed session exists.
-func (r *Repository) GetLastCompletedByAccountID(accountID types.ID) (*Session, error) {
+func (r *Repository) GetLastCompletedByAccountID(ctx context.Context, accountID types.ID) (*Session, error) {
 	query := `
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
@@ -159,7 +160,7 @@ func (r *Repository) GetLastCompletedByAccountID(accountID types.ID) (*Session, 
 	`
 
 	session := &Session{}
-	err := r.q().QueryRow(query, accountID.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, accountID.String()).Scan(
 		&session.ID,
 		&session.AccountID,
 		&session.StatementDate,
@@ -180,7 +181,7 @@ func (r *Repository) GetLastCompletedByAccountID(accountID types.ID) (*Session, 
 }
 
 // ListByAccountID retrieves all reconciliation sessions for an account, ordered by creation date descending.
-func (r *Repository) ListByAccountID(accountID types.ID) ([]*Session, error) {
+func (r *Repository) ListByAccountID(ctx context.Context, accountID types.ID) ([]*Session, error) {
 	query := `
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
@@ -189,7 +190,7 @@ func (r *Repository) ListByAccountID(accountID types.ID) ([]*Session, error) {
 		ORDER BY created_at DESC
 	`
 
-	rows, err := r.q().Query(query, accountID.String())
+	rows, err := r.q().QueryContext(ctx, query, accountID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list reconciliation sessions: %w", err)
 	}
@@ -231,8 +232,8 @@ func (r *Repository) ListByAccountID(accountID types.ID) ([]*Session, error) {
 // dropped the status index and account_id is left out of the SET, so this
 // narrow UPDATE touches no index: it is a genuine in-place update, immune to a
 // desynced index on any column.
-func (r *Repository) UpdateStatus(id types.ID, status SessionStatus, completedAt types.NullableTimestamp) error {
-	result, err := r.q().Exec(`
+func (r *Repository) UpdateStatus(ctx context.Context, id types.ID, status SessionStatus, completedAt types.NullableTimestamp) error {
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE reconciliation_sessions SET status = ?, completed_at = ?, updated_at = ?
 		WHERE id = CAST(? AS UUID)
 	`,
@@ -257,8 +258,8 @@ func (r *Repository) UpdateStatus(id types.ID, status SessionStatus, completedAt
 // DeleteInProgressByAccountID removes every session in progress of the
 // account and returns how many it removed. A session in progress changes no
 // row until it finishes, so its removal changes no row either.
-func (r *Repository) DeleteInProgressByAccountID(accountID types.ID) (int64, error) {
-	result, err := r.q().Exec(
+func (r *Repository) DeleteInProgressByAccountID(ctx context.Context, accountID types.ID) (int64, error) {
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM reconciliation_sessions
 		 WHERE account_id = CAST(? AS UUID) AND status = 'in_progress'`,
 		accountID.String(),

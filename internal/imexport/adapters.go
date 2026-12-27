@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -41,9 +42,9 @@ type serviceCategoryResolver struct {
 	all []*category.Category // nil until the first read with no error
 }
 
-func (r *serviceCategoryResolver) ResolveCategoryByName(name string) (types.ID, error) {
+func (r *serviceCategoryResolver) ResolveCategoryByName(ctx context.Context, name string) (types.ID, error) {
 	if r.all == nil {
-		all, err := r.svc.List()
+		all, err := r.svc.List(ctx)
 		if err != nil {
 			return types.ID{}, err
 		}
@@ -92,8 +93,8 @@ func (r *serviceAccountResolver) ReadOnce() AccountResolver {
 	return &serviceAccountResolver{svc: r.svc.ReadOnce()}
 }
 
-func (r *serviceAccountResolver) ResolveAccountByName(name string) (types.ID, error) {
-	acct, err := r.svc.GetByName(name)
+func (r *serviceAccountResolver) ResolveAccountByName(ctx context.Context, name string) (types.ID, error) {
+	acct, err := r.svc.GetByName(ctx, name)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
 		return types.ID{}, nil
 	}
@@ -118,8 +119,8 @@ func (r *servicePayeeFinder) ReadOnce() PayeeFinder {
 	return &servicePayeeFinder{svc: r.svc.ReadOnce()}
 }
 
-func (r *servicePayeeFinder) FindPayee(name string) (types.ID, types.NullableID, error) {
-	p, err := r.svc.ResolvePayee(name)
+func (r *servicePayeeFinder) FindPayee(ctx context.Context, name string) (types.ID, types.NullableID, error) {
+	p, err := r.svc.ResolvePayee(ctx, name)
 	if err != nil {
 		return types.ID{}, types.NullableID{}, err
 	}
@@ -151,23 +152,23 @@ func (s *serviceTransactionStore) ReadOnce() TransactionStore {
 	return &serviceTransactionStore{transactions: s.transactions, payees: s.payees.ReadOnce()}
 }
 
-func (s *serviceTransactionStore) ListByAccount(accountID types.ID) ([]*transaction.Transaction, error) {
-	return s.transactions.ListByAccount(accountID)
+func (s *serviceTransactionStore) ListByAccount(ctx context.Context, accountID types.ID) ([]*transaction.Transaction, error) {
+	return s.transactions.ListByAccount(ctx, accountID)
 }
 
-func (s *serviceTransactionStore) GetPayeeName(payeeID types.ID) (string, error) {
+func (s *serviceTransactionStore) GetPayeeName(ctx context.Context, payeeID types.ID) (string, error) {
 	if payeeID.IsNil() {
 		return "", nil
 	}
-	p, err := s.payees.GetByID(payeeID)
+	p, err := s.payees.GetByID(ctx, payeeID)
 	if err != nil {
 		return "", fmt.Errorf("failed to read payee %s: %w", payeeID, err)
 	}
 	return p.Name, nil
 }
 
-func (s *serviceTransactionStore) GetSplits(transactionID types.ID) ([]*transaction.Split, error) {
-	return s.transactions.GetSplits(transactionID)
+func (s *serviceTransactionStore) GetSplits(ctx context.Context, transactionID types.ID) ([]*transaction.Split, error) {
+	return s.transactions.GetSplits(ctx, transactionID)
 }
 
 func (s *serviceTransactionStore) GetBankReferenceID(txn *transaction.Transaction) string {
@@ -201,89 +202,89 @@ func (c *serviceTransactionCreator) ReadOnce() TransactionCreator {
 	return &r
 }
 
-func (c *serviceTransactionCreator) CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
-	return c.db.WithTx(func(tx db.Queryer) error {
-		if err := c.setNewPayee(tx, txn, newPayee); err != nil {
+func (c *serviceTransactionCreator) CreateTransaction(ctx context.Context, txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
+	return c.db.WithTx(ctx, func(tx db.Queryer) error {
+		if err := c.setNewPayee(ctx, tx, txn, newPayee); err != nil {
 			return err
 		}
-		if err := checkImportLines(c.transfers.InTx(tx), txn, splits, nil); err != nil {
+		if err := checkImportLines(ctx, c.transfers.InTx(tx), txn, splits, nil); err != nil {
 			return err
 		}
-		return createRow(c.transactions.InTx(tx), txn, splits)
+		return createRow(ctx, c.transactions.InTx(tx), txn, splits)
 	})
 }
 
-func (c *serviceTransactionCreator) CheckTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error {
+func (c *serviceTransactionCreator) CheckTransaction(ctx context.Context, txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error {
 	if err := checkNewPayee(txn, newPayee); err != nil {
 		return err
 	}
-	if err := checkImportLines(c.transfers, txn, splits, taken); err != nil {
+	if err := checkImportLines(ctx, c.transfers, txn, splits, taken); err != nil {
 		return err
 	}
 	if len(splits) > 0 {
-		return c.transactions.CheckCreateWithSplits(txn, splits)
+		return c.transactions.CheckCreateWithSplits(ctx, txn, splits)
 	}
-	return c.transactions.CheckCreate(txn)
+	return c.transactions.CheckCreate(ctx, txn)
 }
 
 // checkImportLines refuses a split with a transfer line whose other side can be
 // on file already (see transfer.Service.CheckImportLine).
-func checkImportLines(transfers *transfer.Service, txn *transaction.Transaction, splits []*transaction.Split, taken map[types.ID]bool) error {
+func checkImportLines(ctx context.Context, transfers *transfer.Service, txn *transaction.Transaction, splits []*transaction.Split, taken map[types.ID]bool) error {
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid {
 			continue
 		}
-		if err := transfers.CheckImportLine(split.TransferAccountID.ID, split.Amount, txn.Date, taken); err != nil {
+		if err := transfers.CheckImportLine(ctx, split.TransferAccountID.ID, split.Amount, txn.Date, taken); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *serviceTransactionCreator) CreateTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error {
-	return c.db.WithTx(func(tx db.Queryer) error {
-		if err := c.setNewPayee(tx, txn, newPayee); err != nil {
+func (c *serviceTransactionCreator) CreateTransferRow(ctx context.Context, txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error {
+	return c.db.WithTx(ctx, func(tx db.Queryer) error {
+		if err := c.setNewPayee(ctx, tx, txn, newPayee); err != nil {
 			return err
 		}
-		_, err := c.transfers.InTx(tx).CreateFromRow(txn, otherAccountID)
+		_, err := c.transfers.InTx(tx).CreateFromRow(ctx, txn, otherAccountID)
 		return err
 	})
 }
 
-func (c *serviceTransactionCreator) CheckTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (types.ID, error) {
+func (c *serviceTransactionCreator) CheckTransferRow(ctx context.Context, txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (types.ID, error) {
 	if err := checkNewPayee(txn, newPayee); err != nil {
 		return types.NilID, err
 	}
-	return c.transfers.CheckFromRow(txn, otherAccountID, taken)
+	return c.transfers.CheckFromRow(ctx, txn, otherAccountID, taken)
 }
 
-func (c *serviceTransactionCreator) FillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (bool, error) {
+func (c *serviceTransactionCreator) FillTransferRow(ctx context.Context, id types.ID, txn *transaction.Transaction, newPayee string) (bool, error) {
 	changed := false
-	err := c.db.WithTx(func(tx db.Queryer) error {
+	err := c.db.WithTx(ctx, func(tx db.Queryer) error {
 		transactions := c.transactions.InTx(tx)
-		leg, err := transactions.GetByID(id)
+		leg, err := transactions.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
 		if takesNewPayee(leg, newPayee) {
-			if err := c.setNewPayee(tx, txn, newPayee); err != nil {
+			if err := c.setNewPayee(ctx, tx, txn, newPayee); err != nil {
 				return err
 			}
 		}
-		changed, err = transactions.FillImportLeg(id, txn)
+		changed, err = transactions.FillImportLeg(ctx, id, txn)
 		return err
 	})
 	return changed && err == nil, err
 }
 
-func (c *serviceTransactionCreator) CheckFillTransferRow(leg, txn *transaction.Transaction, newPayee string) (bool, error) {
+func (c *serviceTransactionCreator) CheckFillTransferRow(ctx context.Context, leg, txn *transaction.Transaction, newPayee string) (bool, error) {
 	takes := takesNewPayee(leg, newPayee)
 	if takes {
 		if err := checkNewPayee(txn, newPayee); err != nil {
 			return false, err
 		}
 	}
-	return takes, c.transactions.CheckImportLeg(leg, txn)
+	return takes, c.transactions.CheckImportLeg(ctx, leg, txn)
 }
 
 // takesNewPayee reports whether leg gets the payee of the name newPayee.
@@ -309,11 +310,11 @@ func checkNewPayee(txn *transaction.Transaction, newPayee string) error {
 // setNewPayee gives txn the payee of the name newPayee, which it finds or
 // creates; "" gives none. An earlier row of the import can have created the
 // payee, so it finds it before it creates it.
-func (c *serviceTransactionCreator) setNewPayee(tx db.Queryer, txn *transaction.Transaction, newPayee string) error {
+func (c *serviceTransactionCreator) setNewPayee(ctx context.Context, tx db.Queryer, txn *transaction.Transaction, newPayee string) error {
 	if newPayee == "" {
 		return nil
 	}
-	p, _, err := c.payees.InTx(tx).ResolveOrCreate(newPayee)
+	p, _, err := c.payees.InTx(tx).ResolveOrCreate(ctx, newPayee)
 	if err != nil {
 		return err
 	}
@@ -322,17 +323,17 @@ func (c *serviceTransactionCreator) setNewPayee(tx db.Queryer, txn *transaction.
 }
 
 // createRow writes a plain row, or a row with its splits.
-func createRow(svc *transaction.Service, txn *transaction.Transaction, splits []*transaction.Split) error {
+func createRow(ctx context.Context, svc *transaction.Service, txn *transaction.Transaction, splits []*transaction.Split) error {
 	if len(splits) > 0 {
-		return svc.CreateWithSplits(txn, splits)
+		return svc.CreateWithSplits(ctx, txn, splits)
 	}
-	return svc.Create(txn)
+	return svc.Create(ctx, txn)
 }
 
-func (c *serviceTransactionCreator) MarkMatched(id types.ID, bankReferenceID string) (bool, error) {
-	return c.transactions.MarkImportMatch(id, bankReferenceID)
+func (c *serviceTransactionCreator) MarkMatched(ctx context.Context, id types.ID, bankReferenceID string) (bool, error) {
+	return c.transactions.MarkImportMatch(ctx, id, bankReferenceID)
 }
 
-func (c *serviceTransactionCreator) CheckMarkMatched(matched *transaction.Transaction, bankReferenceID string) error {
-	return c.transactions.CheckImportMatch(matched, bankReferenceID)
+func (c *serviceTransactionCreator) CheckMarkMatched(ctx context.Context, matched *transaction.Transaction, bankReferenceID string) error {
+	return c.transactions.CheckImportMatch(ctx, matched, bankReferenceID)
 }

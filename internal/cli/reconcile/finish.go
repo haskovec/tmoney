@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +58,12 @@ func runReconcileFinish(opts *reconcileFinishOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	account, err := svc.Account.GetByName(opts.account)
+	account, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	session, reconciled, err := svc.Reconciliation.FinishCleared(account.ID, opts.force)
+	session, reconciled, err := svc.Reconciliation.FinishCleared(context.TODO(), account.ID, opts.force)
 	if err != nil {
 		if _, ok := errors.AsType[*reconciliation.NoActiveError](err); ok {
 			return fmt.Errorf("no active reconciliation session for %s", account.Name)

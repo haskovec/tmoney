@@ -25,12 +25,12 @@ func runAcctDelete(t *testing.T, args ...string) (string, error) {
 // accountExists reports whether an account with the given name is present.
 func accountExists(t *testing.T, dbPath, name string) bool {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer database.Close()
-	_, err = accountdom.NewRepository(database).GetByName(name)
+	_, err = accountdom.NewRepository(database).GetByName(t.Context(), name)
 	return err == nil
 }
 
@@ -77,11 +77,11 @@ func TestAccountDelete_RefusedWithTransactions(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD",
 		types.MustNewMoney("1000.00"), types.MustParseDate("2020-01-01"))
-	if err := accountdom.NewRepository(database).Create(acct); err != nil {
+	if err := accountdom.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup account: %v", err)
 	}
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-50.00"))
-	if err := transactiondom.NewRepository(database).Create(txn); err != nil {
+	if err := transactiondom.NewRepository(database).Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup transaction: %v", err)
 	}
 	database.Close()
@@ -101,11 +101,11 @@ func TestAccountDelete_RefusedWithTransactions(t *testing.T) {
 func TestAccountDelete_RefusedWithScheduledReference(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := newChecking("Checking")
-	if err := accountdom.NewRepository(database).Create(acct); err != nil {
+	if err := accountdom.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup account: %v", err)
 	}
 	st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	if err := scheduled.NewRepository(database).Create(st); err != nil {
+	if err := scheduled.NewRepository(database).Create(t.Context(), st); err != nil {
 		t.Fatalf("setup schedule: %v", err)
 	}
 	database.Close()
@@ -150,10 +150,10 @@ func TestAccountDelete_BrokerageWithHistory(t *testing.T) {
 	svc := app.NewServices(database)
 	acct := accountdom.NewAccount("Northwind Brokerage", accountdom.TypeInvestment, "USD",
 		types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if _, err := svc.Investment.Deposit(acct.ID, types.MustParseDate("2020-02-01"), types.MustNewMoney("100.00"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.MustParseDate("2020-02-01"), types.MustNewMoney("100.00"), ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -183,10 +183,10 @@ func TestAccountDelete_RefusedWithActiveReconciliation(t *testing.T) {
 	svc := app.NewServices(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD",
 		types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if _, err := svc.Reconciliation.StartReconciliation(acct.ID, types.MustParseDate("2020-02-01"), types.ZeroMoney); err != nil {
+	if _, err := svc.Reconciliation.StartReconciliation(t.Context(), acct.ID, types.MustParseDate("2020-02-01"), types.ZeroMoney); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

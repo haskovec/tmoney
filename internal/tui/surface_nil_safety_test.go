@@ -23,7 +23,7 @@ func TestSecurityEditSubmit_UsesTheCapturedEditID(t *testing.T) {
 	svc := security.NewService(security.NewRepository(database), database)
 
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := svc.Create(sec); err != nil {
+	if err := svc.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 
@@ -43,7 +43,7 @@ func TestSecurityEditSubmit_UsesTheCapturedEditID(t *testing.T) {
 		t.Fatalf("update command returned %T, want securityUpdatedMsg", msg)
 	}
 
-	got, err := svc.GetByID(sec.ID)
+	got, err := svc.GetByID(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatalf("reload security: %v", err)
 	}

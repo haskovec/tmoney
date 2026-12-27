@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -47,7 +48,7 @@ import (
 //
 // The price that it gives the new security on the date takes the place of a
 // price from a trade, but not of a manual, an import or an API price.
-func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams, spinOffPrice types.Money) (*CorporateAction, error) {
+func (s *CorporateActionService) SpinOff(ctx context.Context, parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams, spinOffPrice types.Money) (*CorporateAction, error) {
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid spin-off parameters: %s", errs.Error())
 	}
@@ -69,26 +70,26 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 	// lots/positions/exchange rows, cash-in-lieu sales, the seeded child price,
 	// and the audit row — commits atomically. Every refusal comes before the
 	// first write.
-	if err := s.runInTx(func(b *CorporateActionService) error {
-		if err := b.checkActionSecurities(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID); err != nil {
+	if err := s.runInTx(ctx, func(b *CorporateActionService) error {
+		if err := b.checkActionSecurities(ctx, ActionTypeSpinOff, parentSecurityID, spinOffSecurityID); err != nil {
 			return err
 		}
-		positions, err := b.refuseSpinOffDate(parentSecurityID, spinOffSecurityID, spinOffDate, params)
+		positions, err := b.refuseSpinOffDate(ctx, parentSecurityID, spinOffSecurityID, spinOffDate, params)
 		if err != nil {
 			return err
 		}
-		lots, err := b.lotRepo.ListOpenOnBySecurity(parentSecurityID, spinOffDate)
+		lots, err := b.lotRepo.ListOpenOnBySecurity(ctx, parentSecurityID, spinOffDate)
 		if err != nil {
 			return err
 		}
-		if err := b.applySpinOff(ca, params, spinOffPrice, lots, positions); err != nil {
+		if err := b.applySpinOff(ctx, ca, params, spinOffPrice, lots, positions); err != nil {
 			return err
 		}
 		accounts := make([]types.ID, 0, len(positions))
 		for _, pos := range positions {
 			accounts = append(accounts, pos.AccountID)
 		}
-		return b.replayActionPositions(accounts, parentSecurityID, spinOffSecurityID)
+		return b.replayActionPositions(ctx, accounts, parentSecurityID, spinOffSecurityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -177,14 +178,14 @@ func planSpinOff(holdings []spinOffHolding, parentAllocPct, ratio alpacadecimal.
 // refuseSpinOffDate refuses a spin-off dated before what tmoney cannot give it
 // (corporate_action_datescope.go), and returns the positions that it changes
 // (spinOffPositions). It writes nothing.
-func (s *CorporateActionService) refuseSpinOffDate(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams) ([]*Position, error) {
-	if err := s.refuseActionBeforeLaterAction(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID, spinOffDate); err != nil {
+func (s *CorporateActionService) refuseSpinOffDate(ctx context.Context, parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams) ([]*Position, error) {
+	if err := s.refuseActionBeforeLaterAction(ctx, ActionTypeSpinOff, parentSecurityID, spinOffSecurityID, spinOffDate); err != nil {
 		return nil, err
 	}
-	if err := s.refuseSpinOffBeforeLotRow(parentSecurityID, spinOffDate); err != nil {
+	if err := s.refuseSpinOffBeforeLotRow(ctx, parentSecurityID, spinOffDate); err != nil {
 		return nil, err
 	}
-	return s.spinOffPositions(parentSecurityID, spinOffSecurityID, spinOffDate, params)
+	return s.spinOffPositions(ctx, parentSecurityID, spinOffSecurityID, spinOffDate, params)
 }
 
 // ratios returns the part of its cost per share that the parent keeps, as a
@@ -196,17 +197,17 @@ func (sp SpinOffParams) ratios() (parentAllocPct, shareRatio alpacadecimal.Decim
 
 // applySpinOff writes the spin-off ca of the parent lots and positions given:
 // what SpinOff writes once refuseSpinOffDate accepts the date.
-func (s *CorporateActionService) applySpinOff(ca *CorporateAction, params SpinOffParams, spinOffPrice types.Money, lots []*Lot, positions []*Position) error {
+func (s *CorporateActionService) applySpinOff(ctx context.Context, ca *CorporateAction, params SpinOffParams, spinOffPrice types.Money, lots []*Lot, positions []*Position) error {
 	spinOffSecurityID, spinOffDate := ca.TargetSecurityID.ID, ca.ActionDate
 	parentAllocPct, shareRatio := params.ratios()
 
 	// Process lot-tracking accounts
-	if err := s.spinOffProcessLots(lots, spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
+	if err := s.spinOffProcessLots(ctx, lots, spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
 		return fmt.Errorf("failed to process lots for spin-off: %w", err)
 	}
 
 	// Process non-lot-tracking accounts (positions)
-	if err := s.spinOffProcessPositions(positions, spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
+	if err := s.spinOffProcessPositions(ctx, positions, spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
 		return fmt.Errorf("failed to process positions for spin-off: %w", err)
 	}
 
@@ -217,12 +218,12 @@ func (s *CorporateActionService) applySpinOff(ca *CorporateAction, params SpinOf
 	// stored: security_prices refuses it, and the spin-off with it.
 	storedPrice := types.NewMoneyFromDecimal(spinOffPrice.Decimal().Round(types.PerSharePlaces))
 	if storedPrice.IsPositivePerShare() {
-		if err := s.writeSpinOffPrice(spinOffSecurityID, spinOffDate, storedPrice); err != nil {
+		if err := s.writeSpinOffPrice(ctx, spinOffSecurityID, spinOffDate, storedPrice); err != nil {
 			return err
 		}
 	}
 
-	if err := s.caRepo.Create(ca); err != nil {
+	if err := s.caRepo.Create(ctx, ca); err != nil {
 		return fmt.Errorf("failed to create corporate action record: %w", err)
 	}
 	return nil
@@ -232,8 +233,8 @@ func (s *CorporateActionService) applySpinOff(ca *CorporateAction, params SpinOf
 // takes the place of a price from a trade, which the spin-off price is as good
 // as, but not of a manual, an import or an API price: the spin-off wrote over
 // those, and its reversal then deleted them.
-func (s *CorporateActionService) writeSpinOffPrice(spinOffSecurityID types.ID, spinOffDate types.Date, storedPrice types.Money) error {
-	existing, err := s.priceRepo.GetBySecurityAndDate(spinOffSecurityID, spinOffDate)
+func (s *CorporateActionService) writeSpinOffPrice(ctx context.Context, spinOffSecurityID types.ID, spinOffDate types.Date, storedPrice types.Money) error {
+	existing, err := s.priceRepo.GetBySecurityAndDate(ctx, spinOffSecurityID, spinOffDate)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); err != nil && !notFound {
 		return fmt.Errorf("failed to read the price of the spin-off security on %s: %w", spinOffDate, err)
 	}
@@ -241,7 +242,7 @@ func (s *CorporateActionService) writeSpinOffPrice(spinOffSecurityID types.ID, s
 		return nil
 	}
 	newPrice := price.NewPrice(spinOffSecurityID, spinOffDate, storedPrice, price.SourceTransaction)
-	if err := s.priceRepo.CreateOrUpdate(newPrice); err != nil {
+	if err := s.priceRepo.CreateOrUpdate(ctx, newPrice); err != nil {
 		return fmt.Errorf("failed to create spin-off price record: %w", err)
 	}
 	return nil
@@ -257,35 +258,35 @@ func (s *CorporateActionService) writeSpinOffPrice(spinOffSecurityID types.ID, s
 // spin-off sells a fraction of a share from the account's position of the
 // spin-off security, it also refuses a row of that security after the date
 // that added shares. It writes nothing.
-func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams) ([]*Position, error) {
+func (s *CorporateActionService) spinOffPositions(ctx context.Context, parentSecurityID, spinOffSecurityID types.ID, spinOffDate types.Date, params SpinOffParams) ([]*Position, error) {
 	parentAllocPct, shareRatio := params.ratios()
-	accounts, err := s.tradingAccounts(parentSecurityID)
+	accounts, err := s.tradingAccounts(ctx, parentSecurityID)
 	if err != nil {
 		return nil, err
 	}
 	var positions []*Position
 	for _, id := range accounts {
 		// spinOffProcessLots does the accounts that hold the security in lots.
-		if usesLots, err := s.accountUsesLotsFor(id, parentSecurityID); err != nil {
+		if usesLots, err := s.accountUsesLotsFor(ctx, id, parentSecurityID); err != nil {
 			return nil, err
 		} else if usesLots {
 			continue
 		}
-		held, err := sharesHeldOn(s.invRepo, s.caRepo, id, parentSecurityID, spinOffDate)
+		held, err := sharesHeldOn(ctx, s.invRepo, s.caRepo, id, parentSecurityID, spinOffDate)
 		if err != nil {
 			return nil, err
 		}
 		if !held.IsPositive() {
 			continue // held nothing on the date
 		}
-		if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, false, id, parentSecurityID, (*Transaction).movesShares,
+		if err := s.refuseRowAfterInAccount(ctx, ActionTypeSpinOff, spinOffDate, false, id, parentSecurityID, (*Transaction).movesShares,
 			"changed the shares of a position that the spin-off applies to as it was on its date"); err != nil {
 			return nil, err
 		}
-		if err := s.refuseTargetRemovalAfter(ActionTypeSpinOff, spinOffDate, id, spinOffSecurityID); err != nil {
+		if err := s.refuseTargetRemovalAfter(ctx, ActionTypeSpinOff, spinOffDate, id, spinOffSecurityID); err != nil {
 			return nil, err
 		}
-		pos, err := s.positionRepo.GetByAccountAndSecurity(id, parentSecurityID)
+		pos, err := s.positionRepo.GetByAccountAndSecurity(ctx, id, parentSecurityID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get the parent position: %w", err)
 		}
@@ -299,7 +300,7 @@ func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecur
 		// that added shares changed the average cost of the sale.
 		plan := planSpinOff([]spinOffHolding{{Shares: pos.Shares, CostPerShare: pos.AverageCostPerShare}}, parentAllocPct, shareRatio)
 		if plan.Fraction.IsPositive() {
-			if err := s.refuseRowAfterInAccount(ActionTypeSpinOff, spinOffDate, false, id, spinOffSecurityID, (*Transaction).movesShares,
+			if err := s.refuseRowAfterInAccount(ctx, ActionTypeSpinOff, spinOffDate, false, id, spinOffSecurityID, (*Transaction).movesShares,
 				"changed the average cost at which the spin-off sells a fraction of a share for cash on its date"); err != nil {
 				return nil, err
 			}
@@ -315,7 +316,7 @@ func (s *CorporateActionService) spinOffPositions(parentSecurityID, spinOffSecur
 // gets a lot of the new security with the lot's purchase date, so the holding
 // period carries over. The account's fraction is then sold for cash-in-lieu
 // from those new lots, oldest first.
-func (s *CorporateActionService) spinOffProcessLots(lots []*Lot, spinOffSecurityID types.ID, spinOffDate types.Date, parentAllocPct, shareRatio alpacadecimal.Decimal, spinOffPrice types.Money) error {
+func (s *CorporateActionService) spinOffProcessLots(ctx context.Context, lots []*Lot, spinOffSecurityID types.ID, spinOffDate types.Date, parentAllocPct, shareRatio alpacadecimal.Decimal, spinOffPrice types.Money) error {
 	// Group the lots by account. The lots come by purchase date, and each
 	// group keeps that order.
 	var accounts []types.ID
@@ -328,7 +329,7 @@ func (s *CorporateActionService) spinOffProcessLots(lots []*Lot, spinOffSecurity
 	}
 
 	for _, accountID := range accounts {
-		if err := s.spinOffAccountLots(accountID, byAccount[accountID], spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
+		if err := s.spinOffAccountLots(ctx, accountID, byAccount[accountID], spinOffSecurityID, spinOffDate, parentAllocPct, shareRatio, spinOffPrice); err != nil {
 			return err
 		}
 	}
@@ -336,7 +337,7 @@ func (s *CorporateActionService) spinOffProcessLots(lots []*Lot, spinOffSecurity
 }
 
 // spinOffAccountLots applies a spin-off to the open parent lots of one account.
-func (s *CorporateActionService) spinOffAccountLots(accountID types.ID, lots []*Lot, spinOffSecurityID types.ID, spinOffDate types.Date, parentAllocPct, shareRatio alpacadecimal.Decimal, spinOffPrice types.Money) error {
+func (s *CorporateActionService) spinOffAccountLots(ctx context.Context, accountID types.ID, lots []*Lot, spinOffSecurityID types.ID, spinOffDate types.Date, parentAllocPct, shareRatio alpacadecimal.Decimal, spinOffPrice types.Money) error {
 	holdings := make([]spinOffHolding, len(lots))
 	for i, lot := range lots {
 		holdings[i] = spinOffHolding{Shares: lot.Shares, CostPerShare: lot.CostPerShare}
@@ -350,19 +351,19 @@ func (s *CorporateActionService) spinOffAccountLots(accountID types.ID, lots []*
 	for i, lot := range lots {
 		part := plan.Parts[i]
 		lot.CostPerShare = part.ParentCost
-		if err := s.lotRepo.Update(lot); err != nil {
+		if err := s.lotRepo.Update(ctx, lot); err != nil {
 			return fmt.Errorf("failed to update parent lot %s: %w", lot.ID.String(), err)
 		}
 		if !part.Shares.IsPositive() {
 			continue
 		}
 
-		receipt, err := s.createSpinOffReceipt(accountID, spinOffSecurityID, spinOffDate, part)
+		receipt, err := s.createSpinOffReceipt(ctx, accountID, spinOffSecurityID, spinOffDate, part)
 		if err != nil {
 			return err
 		}
 		newLot := NewLot(accountID, spinOffSecurityID, part.Shares, part.CostPerShare, lot.PurchaseDate, receipt.ID)
-		if err := s.lotRepo.Create(&newLot); err != nil {
+		if err := s.lotRepo.Create(ctx, &newLot); err != nil {
 			return fmt.Errorf("failed to create spin-off lot: %w", err)
 		}
 		newLots = append(newLots, &newLot)
@@ -372,7 +373,7 @@ func (s *CorporateActionService) spinOffAccountLots(accountID types.ID, lots []*
 	if !plan.Fraction.IsPositive() {
 		return nil
 	}
-	sale, err := s.createCashInLieuSale(accountID, spinOffSecurityID, spinOffDate, plan.Fraction, spinOffPrice, lastReceipt)
+	sale, err := s.createCashInLieuSale(ctx, accountID, spinOffSecurityID, spinOffDate, plan.Fraction, spinOffPrice, lastReceipt)
 	if err != nil {
 		return err
 	}
@@ -385,7 +386,7 @@ func (s *CorporateActionService) spinOffAccountLots(accountID types.ID, lots []*
 		if take.Cmp(remaining) > 0 {
 			take = remaining
 		}
-		if err := consumeLot(s.lotRepo, s.transactionLotRepo, sale.ID, lot, take); err != nil {
+		if err := consumeLot(ctx, s.lotRepo, s.transactionLotRepo, sale.ID, lot, take); err != nil {
 			return fmt.Errorf("failed to sell the cash-in-lieu fraction: %w", err)
 		}
 		remaining = remaining.Sub(take)
@@ -401,24 +402,24 @@ func (s *CorporateActionService) spinOffAccountLots(accountID types.ID, lots []*
 // its part of the average cost, and the account's position in the new
 // security gets the new shares at the moved basis. The fraction is then sold
 // for cash-in-lieu from that position.
-func (s *CorporateActionService) spinOffProcessPositions(positions []*Position, spinOffSecurityID types.ID, spinOffDate types.Date, parentAllocPct, shareRatio alpacadecimal.Decimal, spinOffPrice types.Money) error {
+func (s *CorporateActionService) spinOffProcessPositions(ctx context.Context, positions []*Position, spinOffSecurityID types.ID, spinOffDate types.Date, parentAllocPct, shareRatio alpacadecimal.Decimal, spinOffPrice types.Money) error {
 	for _, pos := range positions {
 		plan := planSpinOff([]spinOffHolding{{Shares: pos.Shares, CostPerShare: pos.AverageCostPerShare}}, parentAllocPct, shareRatio)
 		part := plan.Parts[0]
 
 		pos.AverageCostPerShare = part.ParentCost
-		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+		if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 			return fmt.Errorf("failed to update parent position: %w", err)
 		}
 		if !part.Shares.IsPositive() {
 			continue
 		}
 
-		receipt, err := s.createSpinOffReceipt(pos.AccountID, spinOffSecurityID, spinOffDate, part)
+		receipt, err := s.createSpinOffReceipt(ctx, pos.AccountID, spinOffSecurityID, spinOffDate, part)
 		if err != nil {
 			return err
 		}
-		spinOffPos, err := s.positionRepo.GetByAccountAndSecurity(pos.AccountID, spinOffSecurityID)
+		spinOffPos, err := s.positionRepo.GetByAccountAndSecurity(ctx, pos.AccountID, spinOffSecurityID)
 		if err != nil {
 			return fmt.Errorf("failed to get spin-off position: %w", err)
 		}
@@ -427,7 +428,7 @@ func (s *CorporateActionService) spinOffProcessPositions(positions []*Position, 
 		}
 
 		if plan.Fraction.IsPositive() {
-			if _, err := s.createCashInLieuSale(pos.AccountID, spinOffSecurityID, spinOffDate, plan.Fraction, spinOffPrice, receipt); err != nil {
+			if _, err := s.createCashInLieuSale(ctx, pos.AccountID, spinOffSecurityID, spinOffDate, plan.Fraction, spinOffPrice, receipt); err != nil {
 				return err
 			}
 			if err := spinOffPos.RemoveShares(plan.Fraction); err != nil {
@@ -437,14 +438,14 @@ func (s *CorporateActionService) spinOffProcessPositions(positions []*Position, 
 
 		if spinOffPos.Shares.IsZero() {
 			// Less than one share: the account sold all it got.
-			if err := s.positionRepo.Delete(pos.AccountID, spinOffSecurityID); err != nil {
+			if err := s.positionRepo.Delete(ctx, pos.AccountID, spinOffSecurityID); err != nil {
 				if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
 					return fmt.Errorf("failed to delete empty spin-off position: %w", err)
 				}
 			}
 			continue
 		}
-		if err := s.positionRepo.CreateOrUpdate(spinOffPos); err != nil {
+		if err := s.positionRepo.CreateOrUpdate(ctx, spinOffPos); err != nil {
 			return fmt.Errorf("failed to save spin-off position: %w", err)
 		}
 	}
@@ -454,12 +455,12 @@ func (s *CorporateActionService) spinOffProcessPositions(positions []*Position, 
 
 // createSpinOffReceipt writes the exchange row that puts a holding's part of
 // the new security into an account, at the basis the spin-off moved.
-func (s *CorporateActionService) createSpinOffReceipt(accountID, spinOffSecurityID types.ID, spinOffDate types.Date, part spinOffPart) (*Transaction, error) {
+func (s *CorporateActionService) createSpinOffReceipt(ctx context.Context, accountID, spinOffSecurityID types.ID, spinOffDate types.Date, part spinOffPart) (*Transaction, error) {
 	totalAmount := part.CostPerShare.Mul(part.Shares.Decimal())
 	txn := NewTransactionWithSecurity(accountID, spinOffDate, TransactionTypeExchange, totalAmount, spinOffSecurityID, part.Shares)
 	txn.SetPricePerShare(part.CostPerShare)
 	txn.SetMemo(fmt.Sprintf("Spin-off: %s shares received", part.Shares.String()))
-	if err := s.invRepo.Create(txn); err != nil {
+	if err := s.invRepo.Create(ctx, txn); err != nil {
 		return nil, fmt.Errorf("failed to create exchange transaction: %w", err)
 	}
 	return txn, nil
@@ -471,7 +472,7 @@ func (s *CorporateActionService) createSpinOffReceipt(accountID, spinOffSecurity
 // a replay in ledger order adds the shares before it sells the fraction. The
 // store keeps created_at to the microsecond, so the sale is set to the next
 // microsecond when the clock has not moved past it.
-func (s *CorporateActionService) createCashInLieuSale(accountID, spinOffSecurityID types.ID, spinOffDate types.Date, fraction types.Quantity, spinOffPrice types.Money, after *Transaction) (*Transaction, error) {
+func (s *CorporateActionService) createCashInLieuSale(ctx context.Context, accountID, spinOffSecurityID types.ID, spinOffDate types.Date, fraction types.Quantity, spinOffPrice types.Money, after *Transaction) (*Transaction, error) {
 	if after == nil {
 		return nil, fmt.Errorf("spin-off cash-in-lieu sale of %s shares has no receipt to sell from", fraction)
 	}
@@ -483,7 +484,7 @@ func (s *CorporateActionService) createCashInLieuSale(accountID, spinOffSecurity
 		txn.CreatedAt = types.NewTimestamp(next)
 		txn.UpdatedAt = txn.CreatedAt
 	}
-	if err := s.invRepo.Create(txn); err != nil {
+	if err := s.invRepo.Create(ctx, txn); err != nil {
 		return nil, fmt.Errorf("failed to create cash-in-lieu sale: %w", err)
 	}
 	return txn, nil

@@ -45,16 +45,16 @@ func TestRevert_Refuses(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			id, _, _ := h.seedRegToReg("50.00", types.NullableID{})
-			res, err := h.svc.Update(id, Edit{Date: testDate(), Amount: types.MustNewMoney("60.00"), Memo: "edited"})
+			res, err := h.svc.Update(t.Context(), id, Edit{Date: testDate(), Amount: types.MustNewMoney("60.00"), Memo: "edited"})
 			if err != nil {
 				t.Fatalf("Update: %v", err)
 			}
 			tc.setup(h, res.Before)
 
-			if _, err := h.svc.Revert(res.Before); !tc.want(err) {
+			if _, err := h.svc.Revert(t.Context(), res.Before); !tc.want(err) {
 				t.Fatalf("Revert() error = %v (%T)", err, err)
 			}
-			got, err := h.svc.Get(id)
+			got, err := h.svc.Get(t.Context(), id)
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
@@ -65,7 +65,7 @@ func TestRevert_Refuses(t *testing.T) {
 	}
 
 	h := newHarness(t)
-	if _, err := h.svc.Revert(nil); !isError[*InvalidSnapshotError](err) {
+	if _, err := h.svc.Revert(t.Context(), nil); !isError[*InvalidSnapshotError](err) {
 		t.Errorf("Revert(nil) error = %v, want an *InvalidSnapshotError", err)
 	}
 }

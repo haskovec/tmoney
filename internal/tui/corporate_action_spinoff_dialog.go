@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -92,7 +93,7 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 
 		if svc.Security != nil {
 			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -260,7 +261,7 @@ func fetchSpinOffQuote(svc app.Services, asked spinOffLookupInput) (*price.Quote
 	if svc.Security == nil || svc.Price == nil {
 		return nil, "", fmt.Errorf("price/security service not available")
 	}
-	sec, err := svc.Security.GetByID(asked.securityID)
+	sec, err := svc.Security.GetByID(context.TODO(), asked.securityID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -430,7 +431,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 		// Derive the engine's share ratio from the parent shares held on the
 		// spin-off date: the shares that the spin-off applies to (HIGH-17).
 		// Shares bought after the date get no shares of the new security.
-		held, terr := svc.Investment.SharesBySecurityAsOf(parentSecurityID, spinOffDate)
+		held, terr := svc.Investment.SharesBySecurityAsOf(context.TODO(), parentSecurityID, spinOffDate)
 		if terr != nil {
 			return errMsg{err: fmt.Errorf("failed to read parent holding: %w", terr)}
 		}
@@ -447,7 +448,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 			ShareRatio:          resultingShares / totalF,
 			ParentAllocationPct: parentAllocPct,
 		}
-		_, err := svc.CorporateAction.SpinOff(parentSecurityID, spinOffSecurityID, spinOffDate, params, priceMoney)
+		_, err := svc.CorporateAction.SpinOff(context.TODO(), parentSecurityID, spinOffSecurityID, spinOffDate, params, priceMoney)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute spin-off: %w", err)}
 		}

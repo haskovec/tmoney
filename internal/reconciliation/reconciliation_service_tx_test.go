@@ -1,6 +1,7 @@
 package reconciliation
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -21,20 +22,20 @@ type failingQueryer struct {
 	failed     bool
 }
 
-func (f *failingQueryer) Exec(query string, args ...any) (sql.Result, error) {
+func (f *failingQueryer) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	if !f.failed && f.failSubstr != "" && strings.Contains(query, f.failSubstr) {
 		f.failed = true
 		return nil, fmt.Errorf("injected failure on %q", f.failSubstr)
 	}
-	return f.inner.Exec(query, args...)
+	return f.inner.ExecContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) Query(query string, args ...any) (*sql.Rows, error) {
-	return f.inner.Query(query, args...)
+func (f *failingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return f.inner.QueryContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
-	return f.inner.QueryRow(query, args...)
+func (f *failingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return f.inner.QueryRowContext(ctx, query, args...)
 }
 
 // setup: an account with two cleared transactions and an in-progress session
@@ -52,13 +53,13 @@ func setupFinishFixture(t *testing.T) (*db.DB, *Service, *Session, []types.ID) {
 	for _, amount := range []string{"-100.00", "-50.00"} {
 		txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney(amount))
 		txn.SetStatus(transaction.StatusCleared)
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		ids = append(ids, txn.ID)
 	}
 
-	session, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("850.00"))
+	session, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("850.00"))
 	if err != nil {
 		t.Fatalf("StartReconciliation() error = %v", err)
 	}
@@ -72,9 +73,9 @@ func setupFinishFixture(t *testing.T) (*db.DB, *Service, *Session, []types.ID) {
 func TestFinishReconciliation_FaultRollsBack(t *testing.T) {
 	database, svc, session, ids := setupFinishFixture(t)
 
-	err := database.WithTx(func(tx db.Queryer) error {
+	err := database.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failSubstr: "reconciliation_sessions"}
-		return svc.InTx(fw).FinishReconciliation(session.AccountID, ids, false)
+		return svc.InTx(fw).FinishReconciliation(t.Context(), session.AccountID, ids, false)
 	})
 	if err == nil {
 		t.Fatal("FinishReconciliation() expected injected error, got nil")
@@ -83,7 +84,7 @@ func TestFinishReconciliation_FaultRollsBack(t *testing.T) {
 	// No transaction may be reconciled.
 	txnRepo := transaction.NewRepository(database)
 	for _, id := range ids {
-		txn, err := txnRepo.GetByID(id)
+		txn, err := txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID(%s) error = %v", id, err)
 		}
@@ -93,7 +94,7 @@ func TestFinishReconciliation_FaultRollsBack(t *testing.T) {
 	}
 
 	// The session must still be the active in-progress one.
-	active, err := svc.GetActiveSession(session.AccountID)
+	active, err := svc.GetActiveSession(t.Context(), session.AccountID)
 	if err != nil {
 		t.Fatalf("GetActiveSession() error = %v", err)
 	}
@@ -107,13 +108,13 @@ func TestFinishReconciliation_FaultRollsBack(t *testing.T) {
 func TestFinishReconciliation_HappyPathAtomic(t *testing.T) {
 	database, svc, session, ids := setupFinishFixture(t)
 
-	if err := svc.FinishReconciliation(session.AccountID, ids, false); err != nil {
+	if err := svc.FinishReconciliation(t.Context(), session.AccountID, ids, false); err != nil {
 		t.Fatalf("FinishReconciliation() error = %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	for _, id := range ids {
-		txn, err := txnRepo.GetByID(id)
+		txn, err := txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID(%s) error = %v", id, err)
 		}
@@ -122,7 +123,7 @@ func TestFinishReconciliation_HappyPathAtomic(t *testing.T) {
 		}
 	}
 
-	if active, err := svc.GetActiveSession(session.AccountID); err != nil {
+	if active, err := svc.GetActiveSession(t.Context(), session.AccountID); err != nil {
 		t.Fatalf("GetActiveSession() error = %v", err)
 	} else if active != nil {
 		t.Error("session still active after finish; want completed")
@@ -136,7 +137,7 @@ func TestFinishReconciliation_HappyPathAtomic(t *testing.T) {
 func TestUndoFinish_FaultRollsBack(t *testing.T) {
 	database, svc, session, ids := setupFinishFixture(t)
 
-	if err := svc.FinishReconciliation(session.AccountID, ids, false); err != nil {
+	if err := svc.FinishReconciliation(t.Context(), session.AccountID, ids, false); err != nil {
 		t.Fatalf("FinishReconciliation() error = %v", err)
 	}
 
@@ -145,9 +146,9 @@ func TestUndoFinish_FaultRollsBack(t *testing.T) {
 		prev[id] = transaction.StatusCleared
 	}
 
-	err := database.WithTx(func(tx db.Queryer) error {
+	err := database.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failSubstr: "UPDATE transactions SET status"}
-		return svc.InTx(fw).UndoFinish(session.ID, prev)
+		return svc.InTx(fw).UndoFinish(t.Context(), session.ID, prev)
 	})
 	if err == nil {
 		t.Fatal("UndoFinish() expected injected error, got nil")
@@ -155,7 +156,7 @@ func TestUndoFinish_FaultRollsBack(t *testing.T) {
 
 	txnRepo := transaction.NewRepository(database)
 	for _, id := range ids {
-		txn, err := txnRepo.GetByID(id)
+		txn, err := txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID(%s) error = %v", id, err)
 		}
@@ -164,7 +165,7 @@ func TestUndoFinish_FaultRollsBack(t *testing.T) {
 		}
 	}
 
-	completed, err := svc.GetLastCompletedSession(session.AccountID)
+	completed, err := svc.GetLastCompletedSession(t.Context(), session.AccountID)
 	if err != nil {
 		t.Fatalf("GetLastCompletedSession() error = %v", err)
 	}
@@ -177,7 +178,7 @@ func TestUndoFinish_FaultRollsBack(t *testing.T) {
 func TestUndoFinish_HappyPath(t *testing.T) {
 	database, svc, session, ids := setupFinishFixture(t)
 
-	if err := svc.FinishReconciliation(session.AccountID, ids, false); err != nil {
+	if err := svc.FinishReconciliation(t.Context(), session.AccountID, ids, false); err != nil {
 		t.Fatalf("FinishReconciliation() error = %v", err)
 	}
 
@@ -186,13 +187,13 @@ func TestUndoFinish_HappyPath(t *testing.T) {
 		prev[id] = transaction.StatusCleared
 	}
 
-	if err := svc.UndoFinish(session.ID, prev); err != nil {
+	if err := svc.UndoFinish(t.Context(), session.ID, prev); err != nil {
 		t.Fatalf("UndoFinish() error = %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	for _, id := range ids {
-		txn, err := txnRepo.GetByID(id)
+		txn, err := txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID(%s) error = %v", id, err)
 		}
@@ -201,7 +202,7 @@ func TestUndoFinish_HappyPath(t *testing.T) {
 		}
 	}
 
-	if active, err := svc.GetActiveSession(session.AccountID); err != nil {
+	if active, err := svc.GetActiveSession(t.Context(), session.AccountID); err != nil {
 		t.Fatalf("GetActiveSession() error = %v", err)
 	} else if active == nil || active.ID != session.ID {
 		t.Fatal("session not reopened after UndoFinish")

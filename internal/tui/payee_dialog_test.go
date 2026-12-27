@@ -15,24 +15,24 @@ import (
 // has the second category as its default.
 func addPayees(t *testing.T, a *App) {
 	t.Helper()
-	if _, err := a.services.Payee.GetByName("Birch Books"); err == nil {
+	if _, err := a.services.Payee.GetByName(t.Context(), "Birch Books"); err == nil {
 		return
 	}
 	var books types.ID
 	for _, name := range []string{"Fictional Garden", "Fictional Reading"} {
 		c := category.NewCategory(name, category.TypeExpense)
-		if err := a.services.Category.Create(c); err != nil {
+		if err := a.services.Category.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 		books = c.ID
 	}
 	for _, name := range []string{"Aspen Market", "Birch Books"} {
-		p, _, err := a.services.Payee.GetOrCreate(name)
+		p, _, err := a.services.Payee.GetOrCreate(t.Context(), name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if name == "Birch Books" {
-			if _, err := a.services.Payee.SetDefaultCategory(p.ID, types.NullableID{ID: books, Valid: true}); err != nil {
+			if _, err := a.services.Payee.SetDefaultCategory(t.Context(), p.ID, types.NullableID{ID: books, Valid: true}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -59,7 +59,7 @@ func openEditPayee(t *testing.T, f *raceFixture) {
 
 func storedDefault(t *testing.T, a *App, name string) types.NullableID {
 	t.Helper()
-	p, err := a.services.Payee.GetByName(name)
+	p, err := a.services.Payee.GetByName(t.Context(), name)
 	if err != nil {
 		t.Fatal(err)
 	}

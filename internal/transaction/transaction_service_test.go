@@ -38,7 +38,7 @@ func createTestAccount(t *testing.T, repo *account.Repository, name string) *acc
 func createTestAccountOfType(t *testing.T, repo *account.Repository, name string, accountType account.Type) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, accountType, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -61,13 +61,13 @@ func TestTransactionService_Create(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
 
-		err := svc.Create(txn)
+		err := svc.Create(t.Context(), txn)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify it was created
-		retrieved, err := svc.GetByID(txn.ID)
+		retrieved, err := svc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -82,7 +82,7 @@ func TestTransactionService_Create(t *testing.T) {
 
 		// Zero amount is invalid
 		txn := NewTransaction(acct.ID, types.Today(), types.ZeroMoney)
-		err := svc.Create(txn)
+		err := svc.Create(t.Context(), txn)
 		if err == nil {
 			t.Error("Create() expected error for zero amount")
 		}
@@ -105,13 +105,13 @@ func TestTransactionService_Create(t *testing.T) {
 		acct := createTestAccount(t, accountRepo, "Checking")
 
 		cat := category.NewCategory("Groceries", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
 		py := payee.NewPayee("Kroger")
 		py.DefaultCategoryID = types.NullableID{ID: cat.ID, Valid: true}
-		if err := payeeRepo.Create(py); err != nil {
+		if err := payeeRepo.Create(t.Context(), py); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 
@@ -119,13 +119,13 @@ func TestTransactionService_Create(t *testing.T) {
 		amount, _ := types.NewMoney("-100.00")
 		txn := NewTransactionWithPayee(acct.ID, types.Today(), amount, py.ID)
 
-		err := svc.Create(txn)
+		err := svc.Create(t.Context(), txn)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify category was auto-populated
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		if !retrieved.HasCategory() {
 			t.Error("Expected category to be auto-populated from payee")
 		}
@@ -142,18 +142,18 @@ func TestTransactionService_Update(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Update the amount
 		newAmount, _ := types.NewMoney("-75.00")
 		txn.Amount = newAmount
-		if err := svc.Update(txn); err != nil {
+		if err := svc.Update(t.Context(), txn); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		if !retrieved.Amount.Equal(newAmount) {
 			t.Errorf("Expected amount %s, got %s", newAmount.String(), retrieved.Amount.String())
 		}
@@ -165,13 +165,13 @@ func TestTransactionService_Update(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Invalid update: zero amount
 		txn.Amount = types.ZeroMoney
-		err := svc.Update(txn)
+		err := svc.Update(t.Context(), txn)
 		if err == nil {
 			t.Error("Update() expected error for zero amount")
 		}
@@ -185,15 +185,15 @@ func TestTransactionService_Delete(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Delete(txn.ID); err != nil {
+		if err := svc.Delete(t.Context(), txn.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := svc.GetByID(txn.ID)
+		_, err := svc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("GetByID() expected error after delete")
 		}
@@ -212,7 +212,7 @@ func TestTransactionService_Delete(t *testing.T) {
 		acct := createTestAccount(t, accountRepo, "Checking")
 
 		cat := category.NewCategory("Food", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -222,17 +222,17 @@ func TestTransactionService_Delete(t *testing.T) {
 		splitAmount, _ := types.NewMoney("-100.00")
 		split := NewSplit(txn.ID, cat.ID, splitAmount)
 
-		if err := svc.CreateWithSplits(txn, []*Split{split}); err != nil {
+		if err := svc.CreateWithSplits(t.Context(), txn, []*Split{split}); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
 		// Delete should succeed and remove splits too
-		if err := svc.Delete(txn.ID); err != nil {
+		if err := svc.Delete(t.Context(), txn.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
 		// Verify splits are gone
-		splits, err := svc.GetSplits(txn.ID)
+		splits, err := svc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() error = %v", err)
 		}
@@ -250,14 +250,14 @@ func TestTransactionService_ListByAccount(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 
-		if err := svc.Create(NewTransaction(account1.ID, types.Today(), amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransaction(account1.ID, types.Today(), amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Create(NewTransaction(account2.ID, types.Today(), amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransaction(account2.ID, types.Today(), amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		txns, err := svc.ListByAccount(account1.ID)
+		txns, err := svc.ListByAccount(t.Context(), account1.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -282,10 +282,10 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 
 		cat1 := category.NewCategory("Food", category.TypeExpense)
 		cat2 := category.NewCategory("Household", category.TypeExpense)
-		if err := categoryRepo.Create(cat1); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
-		if err := categoryRepo.Create(cat2); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -299,13 +299,13 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 			NewSplit(txn.ID, cat2.ID, split2Amount),
 		}
 
-		err := svc.CreateWithSplits(txn, splits)
+		err := svc.CreateWithSplits(t.Context(), txn, splits)
 		if err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
 		// Verify splits were created
-		retrievedSplits, err := svc.GetSplits(txn.ID)
+		retrievedSplits, err := svc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() error = %v", err)
 		}
@@ -327,7 +327,7 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 		acct := createTestAccount(t, accountRepo, "Checking")
 
 		cat := category.NewCategory("Food", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -340,7 +340,7 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 			NewSplit(txn.ID, cat.ID, splitAmount),
 		}
 
-		err := svc.CreateWithSplits(txn, splits)
+		err := svc.CreateWithSplits(t.Context(), txn, splits)
 		if err == nil {
 			t.Error("CreateWithSplits() expected error for mismatched split totals")
 		}
@@ -359,7 +359,7 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 		acct := createTestAccount(t, accountRepo, "Checking")
 
 		cat := category.NewCategory("Food", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -372,7 +372,7 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 			NewSplit(txn.ID, cat.ID, splitAmount),
 		}
 
-		err := svc.CreateWithSplits(txn, splits)
+		err := svc.CreateWithSplits(t.Context(), txn, splits)
 		if err == nil {
 			t.Error("CreateWithSplits() expected error when transaction has category and splits")
 		}
@@ -400,10 +400,10 @@ func TestTransactionService_MixedSignSplit_Allowed(t *testing.T) {
 
 	income := category.NewCategory("Salary", category.TypeIncome)
 	tax := category.NewCategory("Tax", category.TypeExpense)
-	if err := categoryRepo.Create(income); err != nil {
+	if err := categoryRepo.Create(t.Context(), income); err != nil {
 		t.Fatalf("Failed to create income category: %v", err)
 	}
-	if err := categoryRepo.Create(tax); err != nil {
+	if err := categoryRepo.Create(t.Context(), tax); err != nil {
 		t.Fatalf("Failed to create tax category: %v", err)
 	}
 
@@ -418,11 +418,11 @@ func TestTransactionService_MixedSignSplit_Allowed(t *testing.T) {
 		NewSplit(txn.ID, tax.ID, taxAmount),
 	}
 
-	if err := svc.CreateWithSplits(txn, splits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatalf("CreateWithSplits() with mixed signs error = %v", err)
 	}
 
-	retrieved, err := svc.GetSplits(txn.ID)
+	retrieved, err := svc.GetSplits(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -452,10 +452,10 @@ func TestTransactionService_LegacySameSignSplit_StillWorks(t *testing.T) {
 
 	food := category.NewCategory("Food", category.TypeExpense)
 	household := category.NewCategory("Household", category.TypeExpense)
-	if err := categoryRepo.Create(food); err != nil {
+	if err := categoryRepo.Create(t.Context(), food); err != nil {
 		t.Fatalf("Failed to create food category: %v", err)
 	}
-	if err := categoryRepo.Create(household); err != nil {
+	if err := categoryRepo.Create(t.Context(), household); err != nil {
 		t.Fatalf("Failed to create household category: %v", err)
 	}
 
@@ -469,11 +469,11 @@ func TestTransactionService_LegacySameSignSplit_StillWorks(t *testing.T) {
 		NewSplit(txn.ID, household.ID, householdAmount),
 	}
 
-	if err := svc.CreateWithSplits(txn, splits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatalf("CreateWithSplits() with same-sign splits error = %v", err)
 	}
 
-	retrieved, err := svc.GetSplits(txn.ID)
+	retrieved, err := svc.GetSplits(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -501,7 +501,7 @@ func TestTransactionService_TransferLine_CreatesPair(t *testing.T) {
 	savings := createTestAccount(t, accountRepo, "Savings")
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -517,11 +517,11 @@ func TestTransactionService_TransferLine_CreatesPair(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: savings.ID, Valid: true},
 	}
 
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, transferLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, transferLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
-	reloaded, err := svc.GetSplits(parent.ID)
+	reloaded, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -546,7 +546,7 @@ func TestTransactionService_TransferLine_CreatesPair(t *testing.T) {
 			xfer.TransferAccountID.ID, savings.ID)
 	}
 
-	pairedList, err := svc.ListByAccount(savings.ID)
+	pairedList, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) error = %v", err)
 	}
@@ -573,7 +573,7 @@ func TestTransactionService_TransferLine_CreatesPair(t *testing.T) {
 	}
 	// The parent itself must not be marked as a transfer; only the split-item
 	// carries the transfer linkage on the parent's side.
-	parentReload, err := svc.GetByID(parent.ID)
+	parentReload, err := svc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID(parent) error = %v", err)
 	}
@@ -598,7 +598,7 @@ func TestTransactionService_SelfTransfer_Rejected(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: checking.ID, Valid: true},
 	}
 
-	err := svc.CreateWithSplits(parent, []*Split{transferLine})
+	err := svc.CreateWithSplits(t.Context(), parent, []*Split{transferLine})
 	if err == nil {
 		t.Fatal("CreateWithSplits() expected error for self-transfer, got nil")
 	}
@@ -608,7 +608,7 @@ func TestTransactionService_SelfTransfer_Rejected(t *testing.T) {
 
 	// The parent must not have been persisted; the listing for the account is
 	// empty.
-	list, err := svc.ListByAccount(checking.ID)
+	list, err := svc.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -636,7 +636,7 @@ func TestTransactionService_DeleteParent_DeletesAllPairs(t *testing.T) {
 	hsa := createTestAccount(t, accountRepo, "HSA")
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -657,43 +657,43 @@ func TestTransactionService_DeleteParent_DeletesAllPairs(t *testing.T) {
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: hsa.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, toSavings, toHSA}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, toSavings, toHSA}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Sanity: both paired counter-transactions exist before delete.
-	if list, err := svc.ListByAccount(savings.ID); err != nil {
+	if list, err := svc.ListByAccount(t.Context(), savings.ID); err != nil {
 		t.Fatalf("ListByAccount(savings): %v", err)
 	} else if len(list) != 1 {
 		t.Fatalf("expected 1 paired txn in Savings before parent delete, got %d", len(list))
 	}
-	if list, err := svc.ListByAccount(hsa.ID); err != nil {
+	if list, err := svc.ListByAccount(t.Context(), hsa.ID); err != nil {
 		t.Fatalf("ListByAccount(hsa): %v", err)
 	} else if len(list) != 1 {
 		t.Fatalf("expected 1 paired txn in HSA before parent delete, got %d", len(list))
 	}
 
-	if err := svc.Delete(parent.ID); err != nil {
+	if err := svc.Delete(t.Context(), parent.ID); err != nil {
 		t.Fatalf("Delete(parent) error = %v", err)
 	}
 
 	// All paired counter-transactions in target accounts are gone.
-	if list, err := svc.ListByAccount(savings.ID); err != nil {
+	if list, err := svc.ListByAccount(t.Context(), savings.ID); err != nil {
 		t.Fatalf("ListByAccount(savings) after parent delete: %v", err)
 	} else if len(list) != 0 {
 		t.Errorf("expected 0 paired txns in Savings after parent delete, got %d", len(list))
 	}
-	if list, err := svc.ListByAccount(hsa.ID); err != nil {
+	if list, err := svc.ListByAccount(t.Context(), hsa.ID); err != nil {
 		t.Fatalf("ListByAccount(hsa) after parent delete: %v", err)
 	} else if len(list) != 0 {
 		t.Errorf("expected 0 paired txns in HSA after parent delete, got %d", len(list))
 	}
 
 	// The parent itself, and its splits, are gone.
-	if _, err := svc.GetByID(parent.ID); err == nil {
+	if _, err := svc.GetByID(t.Context(), parent.ID); err == nil {
 		t.Errorf("expected parent transaction to be deleted, but GetByID returned nil error")
 	}
-	if remaining, err := svc.GetSplits(parent.ID); err != nil {
+	if remaining, err := svc.GetSplits(t.Context(), parent.ID); err != nil {
 		t.Fatalf("GetSplits() after parent delete: %v", err)
 	} else if len(remaining) != 0 {
 		t.Errorf("expected 0 splits on deleted parent, got %d", len(remaining))
@@ -719,7 +719,7 @@ func TestUpdate_CounterpartAmount_Refused(t *testing.T) {
 	savings := createTestAccount(t, accountRepo, "Savings")
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -732,11 +732,11 @@ func TestUpdate_CounterpartAmount_Refused(t *testing.T) {
 		Amount:            types.MustNewMoney("-300.00"),
 		TransferAccountID: types.NullableID{ID: savings.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, transferLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, transferLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
-	pairedList, err := svc.ListByAccount(savings.ID)
+	pairedList, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) error = %v", err)
 	}
@@ -747,7 +747,7 @@ func TestUpdate_CounterpartAmount_Refused(t *testing.T) {
 
 	edit := *paired
 	edit.Amount = types.MustNewMoney("400.00")
-	err = svc.Update(&edit)
+	err = svc.Update(t.Context(), &edit)
 	var change *CounterpartChangeError
 	if !errors.As(err, &change) {
 		t.Fatalf("Update(paired amount) error = %v, want *CounterpartChangeError", err)
@@ -756,14 +756,14 @@ func TestUpdate_CounterpartAmount_Refused(t *testing.T) {
 		t.Errorf("CounterpartChangeError = %+v, want field amount and parent %s", change, parent.ID)
 	}
 
-	pairedAfter, err := svc.GetByID(paired.ID)
+	pairedAfter, err := svc.GetByID(t.Context(), paired.ID)
 	if err != nil {
 		t.Fatalf("GetByID(paired): %v", err)
 	}
 	if !pairedAfter.Amount.Equal(types.MustNewMoney("300.00")) {
 		t.Errorf("paired.Amount after refused edit = %s, want 300.00", pairedAfter.Amount)
 	}
-	after, err := svc.GetSplits(parent.ID)
+	after, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits(): %v", err)
 	}
@@ -775,10 +775,10 @@ func TestUpdate_CounterpartAmount_Refused(t *testing.T) {
 
 	memo := *paired
 	memo.SetMemo("from the paycheck")
-	if err := svc.Update(&memo); err != nil {
+	if err := svc.Update(t.Context(), &memo); err != nil {
 		t.Fatalf("Update(paired memo) error = %v", err)
 	}
-	if got, err := svc.GetByID(paired.ID); err != nil {
+	if got, err := svc.GetByID(t.Context(), paired.ID); err != nil {
 		t.Fatalf("GetByID(paired): %v", err)
 	} else if got.Memo.String != "from the paycheck" {
 		t.Errorf("paired memo = %q, want %q", got.Memo.String, "from the paycheck")
@@ -792,15 +792,15 @@ func TestTransactionService_StatusOperations(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.ClearTransaction(txn.ID); err != nil {
+		if err := svc.ClearTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("ClearTransaction() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		if retrieved.Status != StatusCleared {
 			t.Errorf("Expected status cleared, got %s", retrieved.Status)
 		}
@@ -812,21 +812,21 @@ func TestTransactionService_StatusOperations(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Clear first
-		if err := svc.ClearTransaction(txn.ID); err != nil {
+		if err := svc.ClearTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("ClearTransaction() error = %v", err)
 		}
 
 		// Then mark uncleared
-		if err := svc.MarkTransactionUncleared(txn.ID); err != nil {
+		if err := svc.MarkTransactionUncleared(t.Context(), txn.ID); err != nil {
 			t.Fatalf("MarkTransactionUncleared() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		if retrieved.Status != StatusUncleared {
 			t.Errorf("Expected status uncleared, got %s", retrieved.Status)
 		}
@@ -869,25 +869,25 @@ func TestTransactionService_ListByAccountAndDateRange(t *testing.T) {
 		date3, _ := types.ParseDate("2024-03-15")
 
 		// Account 1: Jan, Feb, Mar
-		if err := svc.Create(NewTransaction(account1.ID, date1, amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransaction(account1.ID, date1, amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Create(NewTransaction(account1.ID, date2, amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransaction(account1.ID, date2, amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Create(NewTransaction(account1.ID, date3, amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransaction(account1.ID, date3, amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Account 2: Feb
-		if err := svc.Create(NewTransaction(account2.ID, date2, amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransaction(account2.ID, date2, amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		startDate, _ := types.ParseDate("2024-01-01")
 		endDate, _ := types.ParseDate("2024-02-28")
 
-		txns, err := svc.ListByAccountAndDateRange(account1.ID, startDate, endDate)
+		txns, err := svc.ListByAccountAndDateRange(t.Context(), account1.ID, startDate, endDate)
 		if err != nil {
 			t.Fatalf("ListByAccountAndDateRange() error = %v", err)
 		}
@@ -895,7 +895,7 @@ func TestTransactionService_ListByAccountAndDateRange(t *testing.T) {
 			t.Errorf("Expected 2 transactions for account1 in range, got %d", len(txns))
 		}
 
-		txns2, err := svc.ListByAccountAndDateRange(account2.ID, startDate, endDate)
+		txns2, err := svc.ListByAccountAndDateRange(t.Context(), account2.ID, startDate, endDate)
 		if err != nil {
 			t.Fatalf("ListByAccountAndDateRange() error = %v", err)
 		}
@@ -917,13 +917,13 @@ func TestTransactionService_ReplaceSplits(t *testing.T) {
 		cat1 := category.NewCategory("Food", category.TypeExpense)
 		cat2 := category.NewCategory("Household", category.TypeExpense)
 		cat3 := category.NewCategory("Entertainment", category.TypeExpense)
-		if err := categoryRepo.Create(cat1); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
-		if err := categoryRepo.Create(cat2); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
-		if err := categoryRepo.Create(cat3); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat3); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -935,7 +935,7 @@ func TestTransactionService_ReplaceSplits(t *testing.T) {
 			NewSplit(txn.ID, cat1.ID, splitAmount),
 		}
 
-		if err := svc.CreateWithSplits(txn, origSplits); err != nil {
+		if err := svc.CreateWithSplits(t.Context(), txn, origSplits); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
@@ -947,11 +947,11 @@ func TestTransactionService_ReplaceSplits(t *testing.T) {
 			NewSplit(txn.ID, cat3.ID, newSplit2),
 		}
 
-		if err := svc.ReplaceSplits(txn.ID, newSplits); err != nil {
+		if err := svc.ReplaceSplits(t.Context(), txn.ID, newSplits); err != nil {
 			t.Fatalf("ReplaceSplits() error = %v", err)
 		}
 
-		retrievedSplits, _ := svc.GetSplits(txn.ID)
+		retrievedSplits, _ := svc.GetSplits(t.Context(), txn.ID)
 		if len(retrievedSplits) != 2 {
 			t.Errorf("Expected 2 splits after replace, got %d", len(retrievedSplits))
 		}
@@ -963,10 +963,10 @@ func TestTransactionService_ReplaceSplits(t *testing.T) {
 
 		cat1 := category.NewCategory("Food", category.TypeExpense)
 		cat2 := category.NewCategory("Household", category.TypeExpense)
-		if err := categoryRepo.Create(cat1); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
-		if err := categoryRepo.Create(cat2); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -978,7 +978,7 @@ func TestTransactionService_ReplaceSplits(t *testing.T) {
 			NewSplit(txn.ID, cat1.ID, splitAmount),
 		}
 
-		if err := svc.CreateWithSplits(txn, origSplits); err != nil {
+		if err := svc.CreateWithSplits(t.Context(), txn, origSplits); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
@@ -988,7 +988,7 @@ func TestTransactionService_ReplaceSplits(t *testing.T) {
 			NewSplit(txn.ID, cat2.ID, badAmount),
 		}
 
-		err := svc.ReplaceSplits(txn.ID, badSplits)
+		err := svc.ReplaceSplits(t.Context(), txn.ID, badSplits)
 		if err == nil {
 			t.Error("ReplaceSplits() expected error for mismatched totals")
 		}
@@ -1010,21 +1010,21 @@ func TestTransactionService_Update_VoidGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.VoidTransaction(txn.ID); err != nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
 		// Try to update the void transaction
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		newAmount, _ := types.NewMoney("-100.00")
 		retrieved.Amount = newAmount
 		retrieved.Status = StatusUncleared
 
-		err := svc.Update(retrieved)
+		err := svc.Update(t.Context(), retrieved)
 		if err == nil {
 			t.Error("Update() expected error for void transaction")
 		}
@@ -1039,20 +1039,20 @@ func TestTransactionService_Update_VoidGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
 		// Try to update the reconciled transaction
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		newAmount, _ := types.NewMoney("-100.00")
 		retrieved.Amount = newAmount
 
-		err := svc.Update(retrieved)
+		err := svc.Update(t.Context(), retrieved)
 		if err == nil {
 			t.Error("Update() expected error for reconciled transaction")
 		}
@@ -1071,30 +1071,30 @@ func TestTransactionService_Update_VoidGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
-		locked, _ := svc.GetByID(txn.ID)
+		locked, _ := svc.GetByID(t.Context(), txn.ID)
 		newAmount, _ := types.NewMoney("-100.00")
 		locked.Amount = newAmount
-		if _, ok := errors.AsType[*IsReconciledError](svc.Update(locked)); !ok {
+		if _, ok := errors.AsType[*IsReconciledError](svc.Update(t.Context(), locked)); !ok {
 			t.Fatal("Update() should be refused while the transaction is reconciled")
 		}
 
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusCleared); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusCleared); err != nil {
 			t.Fatalf("UpdateStatus(cleared) error = %v", err)
 		}
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		retrieved.Amount = newAmount
-		if err := svc.Update(retrieved); err != nil {
+		if err := svc.Update(t.Context(), retrieved); err != nil {
 			t.Fatalf("Update() should succeed once cleared, got error: %v", err)
 		}
 
-		final, _ := svc.GetByID(txn.ID)
+		final, _ := svc.GetByID(t.Context(), txn.ID)
 		if !final.Amount.Equal(newAmount) {
 			t.Errorf("Expected amount %s after edit, got %s", newAmount.String(), final.Amount.String())
 		}
@@ -1112,14 +1112,14 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
-		err := svc.ClearTransaction(txn.ID)
+		err := svc.ClearTransaction(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("ClearTransaction() expected error for reconciled transaction")
 		}
@@ -1134,14 +1134,14 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
-		err := svc.MarkTransactionUncleared(txn.ID)
+		err := svc.MarkTransactionUncleared(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("MarkTransactionUncleared() expected error for reconciled transaction")
 		}
@@ -1156,14 +1156,14 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.VoidTransaction(txn.ID); err != nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
-		err := svc.ClearTransaction(txn.ID)
+		err := svc.ClearTransaction(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("ClearTransaction() expected error for void transaction")
 		}
@@ -1178,14 +1178,14 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.VoidTransaction(txn.ID); err != nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
-		err := svc.MarkTransactionUncleared(txn.ID)
+		err := svc.MarkTransactionUncleared(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("MarkTransactionUncleared() expected error for void transaction")
 		}
@@ -1203,20 +1203,20 @@ func TestTransactionService_SplitOperations_ReconciledGuard(t *testing.T) {
 
 		cat1 := category.NewCategory("Food", category.TypeExpense)
 		cat2 := category.NewCategory("Household", category.TypeExpense)
-		if err := categoryRepo.Create(cat1); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
-		if err := categoryRepo.Create(cat2); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
 		// Create transaction and reconcile it (no splits needed for ReplaceSplits guard test)
 		amount, _ := types.NewMoney("-100.00")
 		txn := NewTransaction(acct.ID, types.Today(), amount)
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
@@ -1225,7 +1225,7 @@ func TestTransactionService_SplitOperations_ReconciledGuard(t *testing.T) {
 			NewSplit(txn.ID, cat2.ID, splitAmount),
 		}
 
-		err := svc.ReplaceSplits(txn.ID, newSplits)
+		err := svc.ReplaceSplits(t.Context(), txn.ID, newSplits)
 		if err == nil {
 			t.Error("ReplaceSplits() expected error for reconciled transaction")
 		}

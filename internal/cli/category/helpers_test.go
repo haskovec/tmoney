@@ -21,7 +21,7 @@ func newCatFile(t *testing.T) (*db.DB, string) {
 // verifying a command's persisted effect.
 func reopenCat(t *testing.T, path string) (*db.DB, *categorydom.Repository) {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
@@ -33,7 +33,7 @@ func seedTopLevel(t *testing.T, database *db.DB, name string, typ categorydom.Ty
 	t.Helper()
 	repo := categorydom.NewRepository(database)
 	cat := categorydom.NewCategory(name, typ)
-	if err := repo.Create(cat); err != nil {
+	if err := repo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("seed top-level %q: %v", name, err)
 	}
 	return cat.ID
@@ -44,7 +44,7 @@ func seedChild(t *testing.T, database *db.DB, name string, parentID types.ID, ty
 	t.Helper()
 	repo := categorydom.NewRepository(database)
 	cat := categorydom.NewSubcategory(name, parentID, typ)
-	if err := repo.Create(cat); err != nil {
+	if err := repo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("seed child %q: %v", name, err)
 	}
 	return cat.ID

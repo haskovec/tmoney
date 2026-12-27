@@ -25,7 +25,7 @@ func runAcct(t *testing.T, args ...string) (string, error) {
 func createAcct(t *testing.T, svc *app.Services, name string, typ accountdom.Type, currency, opening string) *accountdom.Account {
 	t.Helper()
 	acct := accountdom.NewAccount(name, typ, currency, types.MustNewMoney(opening), types.MustParseDate("2020-01-01"))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	return acct
@@ -37,7 +37,7 @@ func TestAccountFigures_BrokerageCashOnly(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	svc := app.NewServices(database)
 	acct := createAcct(t, svc, "Northwind Brokerage", accountdom.TypeInvestment, "USD", "0")
-	if _, err := svc.Investment.Deposit(acct.ID, types.MustParseDate("2020-02-01"), types.MustNewMoney("125.00"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.MustParseDate("2020-02-01"), types.MustNewMoney("125.00"), ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -76,7 +76,7 @@ func TestAccountFigures_TransferAheadAgreesWithNetWorthReport(t *testing.T) {
 	svc := app.NewServices(database)
 	checking := createAcct(t, svc, "Contoso Checking", accountdom.TypeChecking, "USD", "1000.00")
 	brokerage := createAcct(t, svc, "Northwind Brokerage", accountdom.TypeInvestment, "USD", "0")
-	if _, err := svc.Transfer.Create(transfer.Spec{
+	if _, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID, ToAccountID: brokerage.ID,
 		Date: types.Today().AddDays(3), Amount: types.MustNewMoney("300.00"),
 	}); err != nil {
@@ -109,15 +109,15 @@ func TestAccountFigures_UnpricedHoldingIsEstimated(t *testing.T) {
 	svc := app.NewServices(database)
 	acct := createAcct(t, svc, "Northwind Brokerage", accountdom.TypeInvestment, "USD", "0")
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	date := types.MustParseDate("2020-02-01")
-	if _, err := svc.Investment.Deposit(acct.ID, date, types.MustNewMoney("500.00"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("500.00"), ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	total := types.MustNewMoney("500.00")
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	dropPrices(t, database, sec.ID)
@@ -138,7 +138,7 @@ func TestAccountFigures_UnpricedHoldingIsEstimated(t *testing.T) {
 // dropPrices removes the price the buy recorded, leaving a holding with none.
 func dropPrices(t *testing.T, database *db.DB, securityID types.ID) {
 	t.Helper()
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`DELETE FROM security_prices WHERE CAST(security_id AS VARCHAR) = ?`, securityID.String()); err != nil {
 		t.Fatalf("drop prices: %v", err)
 	}
@@ -174,20 +174,20 @@ func TestAccountFigures_ClosedBrokerageKeepsHoldings(t *testing.T) {
 	svc := app.NewServices(database)
 	acct := createAcct(t, svc, "Northwind Brokerage", accountdom.TypeInvestment, "USD", "0")
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	date := types.MustParseDate("2020-02-01")
-	if _, err := svc.Investment.Deposit(acct.ID, date, types.MustNewMoney("600.00"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("600.00"), ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	price := types.MustNewMoney("100.00")
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	// Closed with shares, which Close now refuses: set the row directly.
 	acct.Close(types.MustParseDate("2020-03-01"))
-	if err := accountdom.NewRepository(database).Update(acct); err != nil {
+	if err := accountdom.NewRepository(database).Update(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

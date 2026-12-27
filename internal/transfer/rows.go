@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -68,16 +69,16 @@ func restoreSpec(before *Transfer) Spec {
 }
 
 // keepColumns reads into leg the columns that Recreate writes back.
-func (s *Service) keepColumns(leg *Leg) error {
+func (s *Service) keepColumns(ctx context.Context, leg *Leg) error {
 	if leg.Ledger == LedgerInvestment {
-		row, err := s.invRepo.GetByID(leg.RowID)
+		row, err := s.invRepo.GetByID(ctx, leg.RowID)
 		if err != nil {
 			return fmt.Errorf("failed to load investment transfer leg %s: %w", leg.RowID.String(), err)
 		}
 		leg.kept = keptColumns{createdAt: row.CreatedAt}
 		return nil
 	}
-	row, err := s.txnRepo.GetByID(leg.RowID)
+	row, err := s.txnRepo.GetByID(ctx, leg.RowID)
 	if err != nil {
 		return fmt.Errorf("failed to load regular transfer leg %s: %w", leg.RowID.String(), err)
 	}
@@ -140,7 +141,7 @@ func planLegs(from, to *account.Account, spec Spec, _ types.ID) [2]legPlan {
 // only over rows whose Type.AffectsCash(), so a leg written with the wrong type
 // stops counting as money with no error anywhere. The test matrix asserts it
 // explicitly.
-func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
+func (s *Service) insertLeg(ctx context.Context, transferID types.ID, p legPlan) (LegRef, error) {
 	switch p.ledger {
 	case LedgerInvestment:
 		status, err := StatusFromRegular(p.status)
@@ -162,7 +163,7 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 		// A category is deliberately not carried: investment_transactions has
 		// no column for one. The guard preamble refuses a category on a kind
 		// whose legs both land here, so nothing is silently dropped.
-		if err := s.invRepo.Create(row); err != nil {
+		if err := s.invRepo.Create(ctx, row); err != nil {
 			return LegRef{}, fmt.Errorf("failed to create investment transfer leg: %w", err)
 		}
 		return LegRef{Ledger: LedgerInvestment, RowID: row.ID, AccountID: p.accountID}, nil
@@ -186,7 +187,7 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 		if p.categoryID.Valid {
 			row.SetCategory(p.categoryID.ID)
 		}
-		if err := s.txnRepo.Create(row); err != nil {
+		if err := s.txnRepo.Create(ctx, row); err != nil {
 			return LegRef{}, fmt.Errorf("failed to create regular transfer leg: %w", err)
 		}
 		return LegRef{Ledger: LedgerRegular, RowID: row.ID, AccountID: p.accountID}, nil
@@ -201,14 +202,14 @@ func (s *Service) insertLeg(transferID types.ID, p legPlan) (LegRef, error) {
 // transfer_id, so anything referencing the old one — a split line, a
 // reconciliation record, an undo token the user has not replayed yet — was
 // silently orphaned.
-func (s *Service) updateLeg(leg Leg, p legPlan) error {
+func (s *Service) updateLeg(ctx context.Context, leg Leg, p legPlan) error {
 	switch leg.Ledger {
 	case LedgerInvestment:
 		status, err := StatusFromRegular(p.status)
 		if err != nil {
 			return err
 		}
-		row, err := s.invRepo.GetByID(leg.RowID)
+		row, err := s.invRepo.GetByID(ctx, leg.RowID)
 		if err != nil {
 			return fmt.Errorf("failed to load investment transfer leg %s: %w", leg.RowID.String(), err)
 		}
@@ -220,13 +221,13 @@ func (s *Service) updateLeg(leg Leg, p legPlan) error {
 		// Update never moves a transfer between accounts (§13 Q2 — Delete +
 		// Create is the observable, undoable way to do that), so the pair
 		// linkage is already correct and rewriting it could only break it.
-		if err := s.invRepo.Update(row); err != nil {
+		if err := s.invRepo.Update(ctx, row); err != nil {
 			return fmt.Errorf("failed to update investment transfer leg: %w", err)
 		}
 		return nil
 
 	default:
-		row, err := s.txnRepo.GetByID(leg.RowID)
+		row, err := s.txnRepo.GetByID(ctx, leg.RowID)
 		if err != nil {
 			return fmt.Errorf("failed to load regular transfer leg %s: %w", leg.RowID.String(), err)
 		}
@@ -235,7 +236,7 @@ func (s *Service) updateLeg(leg Leg, p legPlan) error {
 		row.Status = p.status
 		row.Memo = nullableMemo(p.memo)
 		row.CategoryID = p.categoryID
-		if err := s.txnRepo.Update(row); err != nil {
+		if err := s.txnRepo.Update(ctx, row); err != nil {
 			return fmt.Errorf("failed to update regular transfer leg: %w", err)
 		}
 		return nil
@@ -243,15 +244,15 @@ func (s *Service) updateLeg(leg Leg, p legPlan) error {
 }
 
 // deleteLeg removes one leg from whichever ledger holds it.
-func (s *Service) deleteLeg(leg Leg) error {
+func (s *Service) deleteLeg(ctx context.Context, leg Leg) error {
 	switch leg.Ledger {
 	case LedgerInvestment:
-		if err := s.invRepo.Delete(leg.RowID); err != nil {
+		if err := s.invRepo.Delete(ctx, leg.RowID); err != nil {
 			return fmt.Errorf("failed to delete investment transfer leg %s: %w", leg.RowID.String(), err)
 		}
 		return nil
 	default:
-		if err := s.txnRepo.Delete(leg.RowID); err != nil {
+		if err := s.txnRepo.Delete(ctx, leg.RowID); err != nil {
 			return fmt.Errorf("failed to delete regular transfer leg %s: %w", leg.RowID.String(), err)
 		}
 		return nil
@@ -260,19 +261,19 @@ func (s *Service) deleteLeg(leg Leg) error {
 
 // setLegStatus writes only the status column of one leg, through each ledger's
 // narrow UpdateStatus.
-func (s *Service) setLegStatus(leg Leg, status transaction.Status) error {
+func (s *Service) setLegStatus(ctx context.Context, leg Leg, status transaction.Status) error {
 	switch leg.Ledger {
 	case LedgerInvestment:
 		invStatus, err := StatusFromRegular(status)
 		if err != nil {
 			return err
 		}
-		if err := s.invRepo.UpdateStatus(leg.RowID, invStatus); err != nil {
+		if err := s.invRepo.UpdateStatus(ctx, leg.RowID, invStatus); err != nil {
 			return fmt.Errorf("failed to set investment transfer leg status: %w", err)
 		}
 		return nil
 	default:
-		if err := s.txnRepo.UpdateStatus(leg.RowID, status); err != nil {
+		if err := s.txnRepo.UpdateStatus(ctx, leg.RowID, status); err != nil {
 			return fmt.Errorf("failed to set regular transfer leg status: %w", err)
 		}
 		return nil

@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -11,12 +12,12 @@ import (
 )
 
 // resolveAccounts loads both leg accounts, or reports which one is missing.
-func (s *Service) resolveAccounts(fromID, toID types.ID) (from, to *account.Account, err error) {
-	from, err = s.accountRepo.GetByID(fromID)
+func (s *Service) resolveAccounts(ctx context.Context, fromID, toID types.ID) (from, to *account.Account, err error) {
+	from, err = s.accountRepo.GetByID(ctx, fromID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to load from-account: %w", err)
 	}
-	to, err = s.accountRepo.GetByID(toID)
+	to, err = s.accountRepo.GetByID(ctx, toID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to load to-account: %w", err)
 	}
@@ -50,7 +51,7 @@ func (s *Service) resolveAccounts(fromID, toID types.ID) (from, to *account.Acco
 //
 // Steps 5 and 6 and the system-category half of step 7 are left out for
 // guardRestore, and only there: see guardMode.
-func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Account, err error) {
+func (s *Service) guardSpec(ctx context.Context, spec Spec, mode guardMode) (from, to *account.Account, err error) {
 	if !spec.Amount.IsPositive() {
 		return nil, nil, &InvalidAmountError{Amount: spec.Amount}
 	}
@@ -58,7 +59,7 @@ func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Accoun
 		return nil, nil, &SameAccountError{AccountID: spec.FromAccountID}
 	}
 
-	from, to, err = s.resolveAccounts(spec.FromAccountID, spec.ToAccountID)
+	from, to, err = s.resolveAccounts(ctx, spec.FromAccountID, spec.ToAccountID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -88,7 +89,7 @@ func (s *Service) guardSpec(spec Spec, mode guardMode) (from, to *account.Accoun
 	}
 
 	kind := ClassifyKind(from.Type, to.Type)
-	err = s.guardCategory(kind, spec.CategoryID)
+	err = s.guardCategory(ctx, kind, spec.CategoryID)
 	if _, system := errors.AsType[*transaction.SystemCategoryTransferError](err); system && mode == guardRestore {
 		err = nil
 	}
@@ -134,7 +135,7 @@ const (
 // presentation-layer sites and nowhere in the domain — which is why
 // investment.UpdateTransferCash can silently drop a category on its inv↔inv
 // branch today.
-func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
+func (s *Service) guardCategory(ctx context.Context, kind Kind, categoryID types.NullableID) error {
 	if !categoryID.Valid {
 		return nil
 	}
@@ -142,7 +143,7 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 		return &CategoryNotSupportedError{Kind: kind}
 	}
 
-	cat, err := s.categoryRepo.GetByID(categoryID.ID)
+	cat, err := s.categoryRepo.GetByID(ctx, categoryID.ID)
 	if err != nil {
 		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return err
@@ -157,12 +158,12 @@ func (s *Service) guardCategory(kind Kind, categoryID types.NullableID) error {
 // guardLink runs every precondition for LinkExisting, in the order that
 // LinkExisting's comment gives, and returns the category that the pair is to
 // carry on both legs.
-func (s *Service) guardLink(fromRow, toRow *transaction.Transaction) (types.NullableID, error) {
-	fromAcct, err := s.checkLinkableRow(fromRow)
+func (s *Service) guardLink(ctx context.Context, fromRow, toRow *transaction.Transaction) (types.NullableID, error) {
+	fromAcct, err := s.checkLinkableRow(ctx, fromRow)
 	if err != nil {
 		return types.NullableID{}, err
 	}
-	toAcct, err := s.checkLinkableRow(toRow)
+	toAcct, err := s.checkLinkableRow(ctx, toRow)
 	if err != nil {
 		return types.NullableID{}, err
 	}
@@ -193,14 +194,14 @@ func (s *Service) guardLink(fromRow, toRow *transaction.Transaction) (types.Null
 // investment account is not where that account's transfer legs live, and a
 // closed account is frozen. It returns the row's account, so guardLink can
 // compare the two accounts' currencies.
-func (s *Service) checkLinkableRow(row *transaction.Transaction) (*account.Account, error) {
+func (s *Service) checkLinkableRow(ctx context.Context, row *transaction.Transaction) (*account.Account, error) {
 	if row.TransferID.Valid || row.TransferAccountID.Valid {
 		return nil, &NotLinkableError{RowID: row.ID, Reason: reasonAlreadyTransfer}
 	}
 	if row.IsVoid() {
 		return nil, &NotLinkableError{RowID: row.ID, Reason: reasonVoid}
 	}
-	splits, err := s.splitRepo.CountByTransaction(row.ID)
+	splits, err := s.splitRepo.CountByTransaction(ctx, row.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to count the splits of transaction %s: %w", row.ID.String(), err)
 	}
@@ -210,10 +211,10 @@ func (s *Service) checkLinkableRow(row *transaction.Transaction) (*account.Accou
 	// A linked pair is bank↔bank (the account check below refuses any other
 	// kind), so both legs can store a category, and this checks only that the
 	// category exists and is not a system one.
-	if err := s.guardCategory(KindRegToReg, row.CategoryID); err != nil {
+	if err := s.guardCategory(ctx, KindRegToReg, row.CategoryID); err != nil {
 		return nil, err
 	}
-	acct, err := s.accountRepo.GetByID(row.AccountID)
+	acct, err := s.accountRepo.GetByID(ctx, row.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the account of transaction %s: %w", row.ID.String(), err)
 	}

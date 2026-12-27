@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -50,13 +51,13 @@ func scanTransactionLot(row interface{ Scan(...any) error }) (*TransactionLot, e
 }
 
 // Create inserts a new transaction-lot junction record into the database.
-func (r *TransactionLotRepository) Create(tl *TransactionLot) error {
+func (r *TransactionLotRepository) Create(ctx context.Context, tl *TransactionLot) error {
 	query := `
 		INSERT INTO investment_transaction_lots (
 			id, transaction_id, lot_id, shares, lot_shares, cost_per_share, created_at
 		) VALUES (?, CAST(? AS UUID), CAST(? AS UUID), ?, ?, ?, ?)
 	`
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		tl.ID, tl.TransactionID.String(), tl.LotID.String(),
 		tl.Shares.String(), tl.LotShares.String(), tl.CostPerShare, tl.CreatedAt.Time(),
 	)
@@ -70,7 +71,7 @@ func (r *TransactionLotRepository) Create(tl *TransactionLot) error {
 // lot IDs, in the units of each lot (lot_shares), so that a lot holds its
 // original_shares less this sum. Lots with no junctions are returned with a
 // zero quantity.
-func (r *TransactionLotRepository) SumSharesByLot(lotIDs []types.ID) (map[types.ID]types.Quantity, error) {
+func (r *TransactionLotRepository) SumSharesByLot(ctx context.Context, lotIDs []types.ID) (map[types.ID]types.Quantity, error) {
 	result := make(map[types.ID]types.Quantity, len(lotIDs))
 	for _, id := range lotIDs {
 		result[id] = types.ZeroQuantity
@@ -91,7 +92,7 @@ func (r *TransactionLotRepository) SumSharesByLot(lotIDs []types.ID) (map[types.
 	}
 
 	query := `SELECT CAST(lot_id AS VARCHAR), COALESCE(lot_shares, shares) FROM investment_transaction_lots WHERE lot_id IN (` + sb.String() + `)`
-	rows, err := r.q().Query(query, args...)
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query junctions: %w", err)
 	}
@@ -120,9 +121,9 @@ func (r *TransactionLotRepository) SumSharesByLot(lotIDs []types.ID) (map[types.
 // given account. Junctions store only lot_id, so it joins through
 // investment_lots. Used by disable-lots to report how many junctions a teardown
 // would remove before --confirm.
-func (r *TransactionLotRepository) CountByAccount(accountID types.ID) (int, error) {
+func (r *TransactionLotRepository) CountByAccount(ctx context.Context, accountID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM investment_transaction_lots
 		WHERE lot_id IN (
 			SELECT id FROM investment_lots WHERE account_id = CAST(? AS UUID)
@@ -137,8 +138,8 @@ func (r *TransactionLotRepository) CountByAccount(accountID types.ID) (int, erro
 // account and returns the number of rows deleted. Because junctions carry only
 // lot_id, it deletes via a subquery against investment_lots, so it MUST run
 // while the account's lots still exist (before LotRepository.DeleteByAccount).
-func (r *TransactionLotRepository) DeleteByAccount(accountID types.ID) (int, error) {
-	res, err := r.q().Exec(`
+func (r *TransactionLotRepository) DeleteByAccount(ctx context.Context, accountID types.ID) (int, error) {
+	res, err := r.q().ExecContext(ctx, `
 		DELETE FROM investment_transaction_lots
 		WHERE lot_id IN (
 			SELECT id FROM investment_lots WHERE account_id = CAST(? AS UUID)
@@ -154,14 +155,14 @@ func (r *TransactionLotRepository) DeleteByAccount(accountID types.ID) (int, err
 }
 
 // GetByTransaction retrieves all lot allocations for a given transaction.
-func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*TransactionLot, error) {
+func (r *TransactionLotRepository) GetByTransaction(ctx context.Context, transactionID types.ID) ([]*TransactionLot, error) {
 	query := `
 		SELECT ` + transactionLotColumns + `
 		FROM investment_transaction_lots
 		WHERE transaction_id = CAST(? AS UUID)
 		ORDER BY created_at ASC
 	`
-	rows, err := r.q().Query(query, transactionID.String())
+	rows, err := r.q().QueryContext(ctx, query, transactionID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get transaction lots: %w", err)
 	}
@@ -183,8 +184,8 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 
 // ListByAccount returns the junctions of every transaction of an account,
 // oldest first: GetByTransaction for all of them in one read.
-func (r *TransactionLotRepository) ListByAccount(accountID types.ID) ([]*TransactionLot, error) {
-	rows, err := r.q().Query(`
+func (r *TransactionLotRepository) ListByAccount(ctx context.Context, accountID types.ID) ([]*TransactionLot, error) {
+	rows, err := r.q().QueryContext(ctx, `
 		SELECT `+transactionLotColumns+`
 		FROM investment_transaction_lots
 		WHERE transaction_id IN (SELECT id FROM investment_transactions WHERE account_id = CAST(? AS UUID))
@@ -210,8 +211,8 @@ func (r *TransactionLotRepository) ListByAccount(accountID types.ID) ([]*Transac
 
 // ListByLot returns every junction that took shares from the lot, oldest
 // first.
-func (r *TransactionLotRepository) ListByLot(lotID types.ID) ([]*TransactionLot, error) {
-	rows, err := r.q().Query(`
+func (r *TransactionLotRepository) ListByLot(ctx context.Context, lotID types.ID) ([]*TransactionLot, error) {
+	rows, err := r.q().QueryContext(ctx, `
 		SELECT `+transactionLotColumns+`
 		FROM investment_transaction_lots
 		WHERE lot_id = CAST(? AS UUID)
@@ -238,8 +239,8 @@ func (r *TransactionLotRepository) ListByLot(lotID types.ID) ([]*TransactionLot,
 // UpdateCostPerShare updates only the cost_per_share of a junction. A lot
 // whose cost moves because the share transfer that opened it got a new basis
 // gives each junction on it the same move (HIGH-46).
-func (r *TransactionLotRepository) UpdateCostPerShare(id types.ID, cost types.Money) error {
-	res, err := r.q().Exec(`
+func (r *TransactionLotRepository) UpdateCostPerShare(ctx context.Context, id types.ID, cost types.Money) error {
+	res, err := r.q().ExecContext(ctx, `
 		UPDATE investment_transaction_lots SET cost_per_share = ?
 		WHERE id = CAST(? AS UUID)`, cost.String(), id.String())
 	if err != nil {
@@ -256,8 +257,8 @@ func (r *TransactionLotRepository) UpdateCostPerShare(id types.ID, cost types.Mo
 }
 
 // UpdateCreatedAt updates only the created_at of a junction (LastTakenAt).
-func (r *TransactionLotRepository) UpdateCreatedAt(id types.ID, at types.Timestamp) error {
-	res, err := r.q().Exec(`
+func (r *TransactionLotRepository) UpdateCreatedAt(ctx context.Context, id types.ID, at types.Timestamp) error {
+	res, err := r.q().ExecContext(ctx, `
 		UPDATE investment_transaction_lots SET created_at = ?
 		WHERE id = CAST(? AS UUID)`, at.Time(), id.String())
 	if err != nil {
@@ -279,9 +280,9 @@ func (r *TransactionLotRepository) UpdateCreatedAt(id types.ID, at types.Timesta
 // lot that opens again loses the junction whose reversal opened it. An edit of
 // the row that opened the lot can close it too, and gives the newest junction
 // the time of the edit (replayOntoLot).
-func (r *TransactionLotRepository) LastTakenAt(lotID types.ID) (at types.Timestamp, ok bool, err error) {
+func (r *TransactionLotRepository) LastTakenAt(ctx context.Context, lotID types.ID) (at types.Timestamp, ok bool, err error) {
 	var last types.NullableTimestamp
-	if err := r.q().QueryRow(`
+	if err := r.q().QueryRowContext(ctx, `
 		SELECT max(created_at) FROM investment_transaction_lots
 		WHERE lot_id = CAST(? AS UUID)`, lotID.String()).Scan(&last); err != nil {
 		return types.ZeroTimestamp, false, fmt.Errorf("failed to read the newest junction of lot %s: %w", lotID, err)
@@ -294,8 +295,8 @@ func (r *TransactionLotRepository) LastTakenAt(lotID types.ID) (at types.Timesta
 // row dated, on or before it, also when the lot is closed now. A split dated
 // date cannot change such a lot (SplitBeforeLaterRowError). ok is false when
 // there is no such row.
-func (r *TransactionLotRepository) FirstTakenAfter(securityID types.ID, date types.Date) (txnType TransactionType, txnDate types.Date, ok bool, err error) {
-	err = r.q().QueryRow(`
+func (r *TransactionLotRepository) FirstTakenAfter(ctx context.Context, securityID types.ID, date types.Date) (txnType TransactionType, txnDate types.Date, ok bool, err error) {
+	err = r.q().QueryRowContext(ctx, `
 		SELECT t.transaction_type, t.date
 		FROM investment_transaction_lots j
 		JOIN investment_lots l ON l.id = j.lot_id
@@ -321,8 +322,8 @@ func (r *TransactionLotRepository) FirstTakenAfter(securityID types.ID, date typ
 // the lot's shares and original_shares (scaleLot), so that a reversal of an
 // earlier sell gives the lot back its shares in the lot's units. shares and
 // cost_per_share stay in the units of the transaction.
-func (r *TransactionLotRepository) RewriteLotShares(lotID types.ID, rewrite func(taken []types.Quantity) []types.Quantity) error {
-	rows, err := r.q().Query(`
+func (r *TransactionLotRepository) RewriteLotShares(ctx context.Context, lotID types.ID, rewrite func(taken []types.Quantity) []types.Quantity) error {
+	rows, err := r.q().QueryContext(ctx, `
 		SELECT CAST(id AS VARCHAR), COALESCE(lot_shares, shares)
 		FROM investment_transaction_lots
 		WHERE lot_id = CAST(? AS UUID)
@@ -352,7 +353,7 @@ func (r *TransactionLotRepository) RewriteLotShares(lotID types.ID, rewrite func
 		return fmt.Errorf("failed to close junctions of lot %s: %w", lotID, err)
 	}
 	for i, shares := range rewrite(taken) {
-		if _, err := r.q().Exec(`
+		if _, err := r.q().ExecContext(ctx, `
 			UPDATE investment_transaction_lots SET lot_shares = ?
 			WHERE id = CAST(? AS UUID)`, shares.String(), ids[i]); err != nil {
 			return fmt.Errorf("failed to update junction %s: %w", ids[i], err)

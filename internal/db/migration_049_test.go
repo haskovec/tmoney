@@ -43,7 +43,7 @@ func seed049(t *testing.T, database *DB) {
 			SELECT 'merger', uuidv7(), uuidv7(), DATE '2024-01-01' + CAST(i AS INTEGER), '{}' FROM range(50) r(i)`,
 		`CHECKPOINT`, // puts the rows and the index keys in the file, not in the WAL
 	} {
-		if _, err := database.Conn().Exec(stmt); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
@@ -54,7 +54,7 @@ func rows049(t *testing.T, conn *sql.DB) []string {
 	t.Helper()
 	var out []string
 	for _, table := range []string{"transaction_splits", "scheduled_split_items", "corporate_actions"} {
-		rows, err := conn.Query(`SELECT CAST(x AS VARCHAR) FROM ` + table + ` x ORDER BY id`)
+		rows, err := conn.QueryContext(t.Context(), `SELECT CAST(x AS VARCHAR) FROM `+table+` x ORDER BY id`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,14 +79,14 @@ func (l lookup049) find(t *testing.T, conn *sql.DB) int {
 	t.Helper()
 	query := `SELECT COUNT(amount) FROM ` + l.table + ` WHERE ` + l.column + ` = CAST(? AS UUID)`
 	var key, plan string
-	if err := conn.QueryRow(`EXPLAIN ANALYZE `+query, l.id).Scan(&key, &plan); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `EXPLAIN ANALYZE `+query, l.id).Scan(&key, &plan); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(plan, "Index Scan") {
 		t.Fatalf("the lookup on %s does not read through an index, so it checks nothing:\n%s", l.column, plan)
 	}
 	var n int
-	if err := conn.QueryRow(query, l.id).Scan(&n); err != nil {
+	if err := conn.QueryRowContext(t.Context(), query, l.id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -99,12 +99,12 @@ func upgradeFile049(t *testing.T, database *DB) *DB {
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := Open(database.path)
+	upgraded, err := Open(t.Context(), database.path)
 	if err != nil {
 		t.Fatalf("Open() of a file of version 48: %v", err)
 	}
 	t.Cleanup(func() { _ = upgraded.Close() })
-	if v, err := upgraded.SchemaVersion(); err != nil || v < 49 {
+	if v, err := upgraded.SchemaVersion(t.Context()); err != nil || v < 49 {
 		t.Fatalf("SchemaVersion() = %d, %v; want 49 or later", v, err)
 	}
 	return upgraded
@@ -135,7 +135,7 @@ func TestMigration049(t *testing.T) {
 				t.Fatalf("precondition: %d rows", len(rows))
 			}
 			if lost != "" {
-				if _, err := database.Conn().Exec(`DROP INDEX ` + lost); err != nil {
+				if _, err := database.Conn().ExecContext(t.Context(), `DROP INDEX `+lost); err != nil {
 					t.Fatal(err)
 				}
 			}

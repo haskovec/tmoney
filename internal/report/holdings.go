@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -17,16 +18,16 @@ import (
 // whose accounts were all valued, the section's Value is that currency's
 // investment value in net worth. An account the valuer cannot value goes into
 // Failed and makes its section not Available; the others are still added.
-func (s *Service) Holdings() (*Holdings, error) {
+func (s *Service) Holdings(ctx context.Context) (*Holdings, error) {
 	today := types.Today()
-	accounts, err := s.accountRepo.List(true)
+	accounts, err := s.accountRepo.List(ctx, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list accounts: %w", err)
 	}
 	// Read the labels before any valuation: the valuer runs its own queries,
 	// and holding the pooled connection while it waits for another
 	// deadlocked a one-connection pool (see netWorthAsOf).
-	labels, err := s.securityLabels()
+	labels, err := s.securityLabels(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +44,7 @@ func (s *Service) Holdings() (*Holdings, error) {
 			b = newHoldingsBuilder(acct.Currency)
 			sections[acct.Currency] = b
 		}
-		val, err := s.valueAccount(acct.ID, today)
+		val, err := s.valueAccount(ctx, acct.ID, today)
 		if err != nil {
 			rpt.Failed = append(rpt.Failed, AccountFailure{
 				AccountID: acct.ID, Name: acct.Name, Currency: acct.Currency, Err: err,
@@ -80,8 +81,8 @@ type securityLabel struct {
 // securityLabels reads the label and the asset class of every security,
 // hidden ones included: a hidden security that is still held is still a
 // holding.
-func (s *Service) securityLabels() (map[types.ID]securityLabel, error) {
-	rows, err := s.db.Conn().Query(`SELECT id, ticker, name, asset_class FROM securities`)
+func (s *Service) securityLabels(ctx context.Context) (map[types.ID]securityLabel, error) {
+	rows, err := s.db.Conn().QueryContext(ctx, `SELECT id, ticker, name, asset_class FROM securities`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read securities: %w", err)
 	}

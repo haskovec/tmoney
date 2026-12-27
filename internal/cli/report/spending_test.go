@@ -100,20 +100,20 @@ func TestReportSpending_WithData(t *testing.T) {
 		types.MustNewMoney("5000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	catRepo := category.NewRepository(database)
 	groceries := category.NewCategory("Groceries", category.TypeExpense)
-	if err := catRepo.Create(groceries); err != nil {
+	if err := catRepo.Create(t.Context(), groceries); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-15"), types.MustNewMoney("-150.00"))
 	txn.SetCategory(groceries.ID)
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup: create transaction: %v", err)
 	}
 	database.Close()
@@ -137,22 +137,22 @@ func TestReportSpending_IncludeTransfersFlag(t *testing.T) {
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("5000.00"), types.MustParseDate("2024-01-01"))
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD",
 		types.MustNewMoney("0.00"), types.MustParseDate("2024-01-01"))
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 
 	catRepo := category.NewRepository(database)
 	groceries := category.NewCategory("Groceries", category.TypeExpense)
-	if err := catRepo.Create(groceries); err != nil {
+	if err := catRepo.Create(t.Context(), groceries); err != nil {
 		t.Fatalf("setup: create groceries: %v", err)
 	}
 	cardPay := category.NewCategory("Card Payment", category.TypeExpense)
-	if err := catRepo.Create(cardPay); err != nil {
+	if err := catRepo.Create(t.Context(), cardPay); err != nil {
 		t.Fatalf("setup: create card payment: %v", err)
 	}
 
@@ -160,7 +160,7 @@ func TestReportSpending_IncludeTransfersFlag(t *testing.T) {
 	// A normal expense.
 	grocTxn := transaction.NewTransaction(checking.ID, types.MustParseDate("2024-01-15"), types.MustNewMoney("-150.00"))
 	grocTxn.SetCategory(groceries.ID)
-	if err := txnRepo.Create(grocTxn); err != nil {
+	if err := txnRepo.Create(t.Context(), grocTxn); err != nil {
 		t.Fatalf("setup: create groceries txn: %v", err)
 	}
 	// A categorized transfer pair (the legacy `transfer link` shape).
@@ -168,13 +168,13 @@ func TestReportSpending_IncludeTransfersFlag(t *testing.T) {
 	out := transaction.NewTransaction(checking.ID, types.MustParseDate("2024-01-20"), types.MustNewMoney("-500.00"))
 	out.SetCategory(cardPay.ID)
 	out.SetTransfer(transferID, savings.ID)
-	if err := txnRepo.Create(out); err != nil {
+	if err := txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("setup: create transfer outflow: %v", err)
 	}
 	in := transaction.NewTransaction(savings.ID, types.MustParseDate("2024-01-20"), types.MustNewMoney("500.00"))
 	in.SetCategory(cardPay.ID)
 	in.SetTransfer(transferID, checking.ID)
-	if err := txnRepo.Create(in); err != nil {
+	if err := txnRepo.Create(t.Context(), in); err != nil {
 		t.Fatalf("setup: create transfer inflow: %v", err)
 	}
 	database.Close()
@@ -298,7 +298,7 @@ func TestReportSpending_TwoCurrencies(t *testing.T) {
 	newAccount := func(name, currency string) *account.Account {
 		t.Helper()
 		a := account.NewAccount(name, account.TypeChecking, currency, types.ZeroMoney, types.MustParseDate("2024-01-01"))
-		if err := acctRepo.Create(a); err != nil {
+		if err := acctRepo.Create(t.Context(), a); err != nil {
 			t.Fatalf("setup: create account: %v", err)
 		}
 		return a
@@ -310,7 +310,7 @@ func TestReportSpending_TwoCurrencies(t *testing.T) {
 	newCategory := func(name string) *category.Category {
 		t.Helper()
 		c := category.NewCategory(name, category.TypeExpense)
-		if err := catRepo.Create(c); err != nil {
+		if err := catRepo.Create(t.Context(), c); err != nil {
 			t.Fatalf("setup: create category: %v", err)
 		}
 		return c
@@ -322,7 +322,7 @@ func TestReportSpending_TwoCurrencies(t *testing.T) {
 		t.Helper()
 		txn := transaction.NewTransaction(acct.ID, types.MustParseDate(date), types.MustNewMoney(amount))
 		txn.SetCategory(cat.ID)
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("setup: create transaction: %v", err)
 		}
 	}

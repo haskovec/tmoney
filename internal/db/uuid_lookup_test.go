@@ -16,7 +16,7 @@ import (
 // lookupIDs returns the sorted ids of the rows of transactions that where gives.
 func lookupIDs(t *testing.T, q db.Queryer, where string, args ...any) []string {
 	t.Helper()
-	rows, err := q.Query(`SELECT CAST(id AS VARCHAR) FROM transactions WHERE `+where, args...)
+	rows, err := q.QueryContext(t.Context(), `SELECT CAST(id AS VARCHAR) FROM transactions WHERE `+where, args...)
 	if err != nil {
 		t.Fatalf("%s: %v", where, err)
 	}
@@ -50,7 +50,7 @@ func TestUUIDLookup_SeesOwnWrites_Property(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 0xa2c401))
 			database := dbtest.New(t)
 			acct := types.NewID().String()
-			if _, err := database.Conn().Exec(`
+			if _, err := database.Conn().ExecContext(t.Context(), `
 				INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date)
 				VALUES (CAST(? AS UUID), 'Checking', 'checking', 'USD', 0, DATE '2000-01-01')`, acct); err != nil {
 				t.Fatal(err)
@@ -89,7 +89,7 @@ func TestUUIDLookup_SeesOwnWrites_Property(t *testing.T) {
 			for range 6 {
 				next := maps.Clone(model)
 				keep := rng.IntN(3) > 0
-				err := database.WithTx(func(tx db.Queryer) error {
+				err := database.WithTx(t.Context(), func(tx db.Queryer) error {
 					for range 8 {
 						tr := transfers[rng.IntN(len(transfers))]
 						live := slices.Sorted(maps.Keys(next))
@@ -100,7 +100,7 @@ func TestUUIDLookup_SeesOwnWrites_Property(t *testing.T) {
 						switch op {
 						case 0:
 							id := types.NewID().String()
-							if _, err := tx.Exec(`
+							if _, err := tx.ExecContext(t.Context(), `
 								INSERT INTO transactions (id, account_id, date, amount, transfer_id)
 								VALUES (CAST(? AS UUID), CAST(? AS UUID), DATE '2024-03-01', 1, CAST(? AS UUID))`, id, acct, tr); err != nil {
 								return err
@@ -109,13 +109,13 @@ func TestUUIDLookup_SeesOwnWrites_Property(t *testing.T) {
 							known = append(known, id)
 						case 1:
 							id := live[rng.IntN(len(live))]
-							if _, err := tx.Exec(`UPDATE transactions SET transfer_id = CAST(? AS UUID) WHERE id = CAST(? AS UUID)`, tr, id); err != nil {
+							if _, err := tx.ExecContext(t.Context(), `UPDATE transactions SET transfer_id = CAST(? AS UUID) WHERE id = CAST(? AS UUID)`, tr, id); err != nil {
 								return err
 							}
 							next[id] = tr
 						case 2:
 							id := live[rng.IntN(len(live))]
-							if _, err := tx.Exec(`DELETE FROM transactions WHERE id = CAST(? AS UUID)`, id); err != nil {
+							if _, err := tx.ExecContext(t.Context(), `DELETE FROM transactions WHERE id = CAST(? AS UUID)`, id); err != nil {
 								return err
 							}
 							delete(next, id)
@@ -167,7 +167,7 @@ func TestUUIDLookup_Plan(t *testing.T) {
 			VALUES ('` + id + `', '` + acct + `', DATE '2024-03-01', 1)`,
 		`CHECKPOINT`,
 	} {
-		if _, err := conn.Exec(stmt); err != nil {
+		if _, err := conn.ExecContext(t.Context(), stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -181,7 +181,7 @@ func TestUUIDLookup_Plan(t *testing.T) {
 		{`account_id = CAST(? AS UUID)`, many, false},
 	} {
 		var key, plan string
-		if err := conn.QueryRow(`EXPLAIN ANALYZE SELECT amount FROM transactions WHERE `+c.where, c.arg).Scan(&key, &plan); err != nil {
+		if err := conn.QueryRowContext(t.Context(), `EXPLAIN ANALYZE SELECT amount FROM transactions WHERE `+c.where, c.arg).Scan(&key, &plan); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(plan, "Index Scan"); got != c.index {

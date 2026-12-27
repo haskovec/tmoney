@@ -19,7 +19,7 @@ func onlySchedule(t *testing.T, path string) *scheduled.Transaction {
 	t.Helper()
 	database, repo := reopenScheduled(t, path)
 	defer database.Close()
-	all, err := repo.List()
+	all, err := repo.List(t.Context())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -67,12 +67,12 @@ func TestScheduledAdd_SecondDay(t *testing.T) {
 func TestScheduledEdit_SecondDay(t *testing.T) {
 	dbPath, id := seedScheduled(t, "-10.00")
 	database, repo := reopenScheduled(t, dbPath)
-	st, err := repo.GetByID(id)
+	st, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
 	st.SetInterval(2)
-	if err := repo.Update(st); err != nil {
+	if err := repo.Update(t.Context(), st); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -110,7 +110,7 @@ func TestScheduledEdit_SecondDay(t *testing.T) {
 	// A schedule saved with one day, before the check.
 	database, repo = reopenScheduled(t, dbPath)
 	got.SecondaryDayOfMonth = types.NullableInt{}
-	if err := repo.Update(got); err != nil {
+	if err := repo.Update(t.Context(), got); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

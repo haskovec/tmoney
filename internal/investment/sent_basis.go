@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -103,20 +104,20 @@ func transferBasis(cps types.Money, shares types.Quantity) types.Money {
 // tracks lots, whose legs carry the cost of their lots, and for a position
 // that no replay rebuilds. When the replay fails at a row, it returns the legs
 // before that row with the error.
-func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+func (s *Service) replayedSentLegs(ctx context.Context, accountID, securityID types.ID) ([]sentLeg, error) {
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 	if acct.TrackLots {
 		return nil, nil
 	}
-	events, ok, err := s.replayGate(acct, securityID)
+	events, ok, err := s.replayGate(ctx, acct, securityID)
 	if err != nil || !ok {
 		return nil, err
 	}
 	secID := securityID
-	txns, err := s.repo.ListByAccount(accountID, TransactionFilter{SecurityID: &secID})
+	txns, err := s.repo.ListByAccount(ctx, accountID, TransactionFilter{SecurityID: &secID})
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +140,7 @@ func (s *Service) replayedSentLegs(accountID, securityID types.ID) ([]sentLeg, e
 // sending leg that carried the replay's average before the write to the
 // average it has after. A keepSentBases inside change runs change alone: the
 // outer one compares the ledger from before the whole write.
-func (s *Service) keepSentBases(pairs [][2]types.ID, change func() error) error {
+func (s *Service) keepSentBases(ctx context.Context, pairs [][2]types.ID, change func() error) error {
 	if s.tx == nil {
 		return fmt.Errorf("keepSentBases: the service is not bound to a transaction")
 	}
@@ -158,7 +159,7 @@ func (s *Service) keepSentBases(pairs [][2]types.ID, change func() error) error 
 		// A ledger that is short of shares does not stop the change here: the
 		// change can be what repairs it, as a delete of the sell that took too
 		// many. The replays after the change refuse a ledger still short.
-		err := run.note(p)
+		err := run.note(ctx, p)
 		if _, short := errors.AsType[*LedgerShortOfSharesError](err); err != nil && !short {
 			return err
 		}
@@ -169,11 +170,11 @@ func (s *Service) keepSentBases(pairs [][2]types.ID, change func() error) error 
 	// A transfer that change wrote carries the average it was written at, and
 	// it can move too when shares come back to its account on its own date.
 	for _, p := range pairs {
-		if err := run.note(p); err != nil {
+		if err := run.note(ctx, p); err != nil {
 			return err
 		}
 	}
-	return run.settle()
+	return run.settle(ctx)
 }
 
 // sentBasisRun is one keepSentBases pass. All the moves share its state, so a
@@ -211,8 +212,8 @@ type sentBasisPair struct {
 // A replay that fails gives an error. When the ledger is short of shares
 // (LedgerShortOfSharesError), note still records the legs before the row that
 // is short.
-func (r *sentBasisRun) note(key [2]types.ID) error {
-	legs, err := r.s.replayedSentLegs(key[0], key[1])
+func (r *sentBasisRun) note(ctx context.Context, key [2]types.ID) error {
+	legs, err := r.s.replayedSentLegs(ctx, key[0], key[1])
 	for _, l := range legs {
 		if r.seen[l.txn.ID] {
 			continue
@@ -244,12 +245,12 @@ func (r *sentBasisRun) pair(key [2]types.ID) *sentBasisPair {
 // settle moves the first leg, in the ledger order over all the pairs, whose
 // average is not the one it carries, until there is none. It then stores the
 // position of each account without lots that received moved shares.
-func (r *sentBasisRun) settle() error {
+func (r *sentBasisRun) settle(ctx context.Context) error {
 	for {
 		var first *sentBasisPair
 		for _, p := range r.pairs {
 			if p.stale {
-				if err := r.readNext(p); err != nil {
+				if err := r.readNext(ctx, p); err != nil {
 					return err
 				}
 			}
@@ -258,19 +259,19 @@ func (r *sentBasisRun) settle() error {
 			}
 		}
 		if first == nil {
-			return r.storePositions()
+			return r.storePositions(ctx)
 		}
 		l := *first.next
 		first.stale = true
-		if err := r.moveLeg(l); err != nil {
+		if err := r.moveLeg(ctx, l); err != nil {
 			return err
 		}
 	}
 }
 
 // readNext replays the pair and sets its next leg to move.
-func (r *sentBasisRun) readNext(p *sentBasisPair) error {
-	legs, err := r.s.replayedSentLegs(p.key[0], p.key[1])
+func (r *sentBasisRun) readNext(ctx context.Context, p *sentBasisPair) error {
+	legs, err := r.s.replayedSentLegs(ctx, p.key[0], p.key[1])
 	if err != nil {
 		return fmt.Errorf("failed to replay the share transfers of account %s: %w", p.key[0], err)
 	}
@@ -285,16 +286,16 @@ func (r *sentBasisRun) readNext(p *sentBasisPair) error {
 }
 
 // storePositions replays the position of each pair that received moved shares.
-func (r *sentBasisRun) storePositions() error {
+func (r *sentBasisRun) storePositions(ctx context.Context) error {
 	for _, p := range r.pairs {
 		if !p.received {
 			continue
 		}
-		acct, err := r.s.getInvestmentAccount(p.key[0])
+		acct, err := r.s.getInvestmentAccount(ctx, p.key[0])
 		if err != nil {
 			return err
 		}
-		ok, err := r.s.replayToPosition(acct, p.key[1])
+		ok, err := r.s.replayToPosition(ctx, acct, p.key[1])
 		if err != nil {
 			return err
 		}
@@ -311,13 +312,13 @@ func (r *sentBasisRun) storePositions() error {
 
 // moveLeg gives the sending leg l the basis its replayed average gives, and
 // moves the account that received the shares with it.
-func (r *sentBasisRun) moveLeg(l sentLeg) error {
+func (r *sentBasisRun) moveLeg(ctx context.Context, l sentLeg) error {
 	s := r.s
-	dst, err := s.shareTransferCounterpart(l.txn)
+	dst, err := s.shareTransferCounterpart(ctx, l.txn)
 	if err != nil {
 		return err
 	}
-	dstAcct, err := s.getInvestmentAccount(dst.AccountID)
+	dstAcct, err := s.getInvestmentAccount(ctx, dst.AccountID)
 	if err != nil {
 		return err
 	}
@@ -330,7 +331,7 @@ func (r *sentBasisRun) moveLeg(l sentLeg) error {
 	}
 	delta := l.cps.Sub(r.carried[l.txn.ID])
 	r.carried[l.txn.ID] = l.cps
-	return r.moveTransfer(l.txn, dst, dstAcct, l.basis(), lotMove{cost: delta}, nil, types.ZeroQuantity, refuse)
+	return r.moveTransfer(ctx, l.txn, dst, dstAcct, l.basis(), lotMove{cost: delta}, nil, types.ZeroQuantity, refuse)
 }
 
 // moveTransfer writes basis on both legs of a share transfer and moves the
@@ -338,7 +339,7 @@ func (r *sentBasisRun) moveLeg(l sentLeg) error {
 // transfer from an account that tracks lots, lotOf is the lot whose shares
 // move and lotShares the shares it sent of that lot; for one from an account
 // that does not, lotOf is nil.
-func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Account, basis types.Money, mv lotMove, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) error {
+func (r *sentBasisRun) moveTransfer(ctx context.Context, src, dst *Transaction, dstAcct *account.Account, basis types.Money, mv lotMove, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) error {
 	if dstAcct.IsClosed() {
 		return refuse("that account is closed")
 	}
@@ -352,26 +353,26 @@ func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Acco
 		key := [2]types.ID{dstAcct.ID, src.SecurityID.ID}
 		p := r.pair(key)
 		if p == nil {
-			if err := r.note(key); err != nil {
+			if err := r.note(ctx, key); err != nil {
 				return err
 			}
 			p = r.pair(key)
 		}
 		p.stale, p.received = true, true
-		return r.writeLegs(src, dst, basis)
+		return r.writeLegs(ctx, src, dst, basis)
 	}
 
 	// The lots hold the cost of an account that tracks them. Its stored
 	// position is a cache that its next heal replays, and nothing reads a cost
 	// from it.
-	lot, err := r.openedLot(dst, lotOf, lotShares, refuse)
+	lot, err := r.openedLot(ctx, dst, lotOf, lotShares, refuse)
 	if err != nil {
 		return err
 	}
-	if err := r.writeLegs(src, dst, basis); err != nil {
+	if err := r.writeLegs(ctx, src, dst, basis); err != nil {
 		return err
 	}
-	return r.moveLot(lot, mv, dstAcct, refuse)
+	return r.moveLot(ctx, lot, mv, dstAcct, refuse)
 }
 
 // openedLot returns the lot that the receiving leg dst opened with the shares
@@ -379,8 +380,8 @@ func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Acco
 // lot. One from an account that tracks lots opens a lot for each source lot it
 // sent, with that lot's purchase date and cost and the shares it sent of it:
 // lotOf and lotShares.
-func (r *sentBasisRun) openedLot(dst *Transaction, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) (*Lot, error) {
-	lots, err := r.s.lotRepo.ListBySourceTransaction(dst.ID)
+func (r *sentBasisRun) openedLot(ctx context.Context, dst *Transaction, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) (*Lot, error) {
+	lots, err := r.s.lotRepo.ListBySourceTransaction(ctx, dst.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -405,11 +406,11 @@ func (r *sentBasisRun) openedLot(dst *Transaction, lotOf *Lot, lotShares types.Q
 
 // writeLegs writes basis on both legs of a share transfer: negative on the
 // sending leg, positive on the receiving one.
-func (r *sentBasisRun) writeLegs(src, dst *Transaction, basis types.Money) error {
-	if err := r.s.repo.UpdateTotalAmount(src.ID, basis.Neg()); err != nil {
+func (r *sentBasisRun) writeLegs(ctx context.Context, src, dst *Transaction, basis types.Money) error {
+	if err := r.s.repo.UpdateTotalAmount(ctx, src.ID, basis.Neg()); err != nil {
 		return fmt.Errorf("failed to write the basis of share transfer %s: %w", src.TransferID.ID, err)
 	}
-	if err := r.s.repo.UpdateTotalAmount(dst.ID, basis); err != nil {
+	if err := r.s.repo.UpdateTotalAmount(ctx, dst.ID, basis); err != nil {
 		return fmt.Errorf("failed to write the basis of share transfer %s: %w", dst.TransferID.ID, err)
 	}
 	return nil
@@ -428,12 +429,12 @@ type lotMove struct {
 // moveLot moves a lot by mv, and the cost of each junction that took shares
 // from it. A share transfer that sent shares of the lot on carries their cost
 // and purchase date, so it moves too.
-func (r *sentBasisRun) moveLot(lot *Lot, mv lotMove, acct *account.Account, refuse func(string) error) error {
+func (r *sentBasisRun) moveLot(ctx context.Context, lot *Lot, mv lotMove, acct *account.Account, refuse func(string) error) error {
 	s := r.s
 	// A split, a spin-off or a merger on or after the day the lot opened
 	// changed its shares or its cost, or the cost on its junctions, by rules
 	// that a move by delta does not follow.
-	actions, err := s.corporateActionRepo.ListBySecurity(lot.SecurityID)
+	actions, err := s.corporateActionRepo.ListBySecurity(ctx, lot.SecurityID)
 	if err != nil {
 		return err
 	}
@@ -452,33 +453,33 @@ func (r *sentBasisRun) moveLot(lot *Lot, mv lotMove, acct *account.Account, refu
 		// that would carry a basis of $0 is refused in moveTransfer.
 		return refuse(fmt.Sprintf("the lot the shares opened in %q would cost less than $0 a share", acct.Name))
 	}
-	if err := s.lotRepo.UpdateCostPerShare(lot.ID, cost); err != nil {
+	if err := s.lotRepo.UpdateCostPerShare(ctx, lot.ID, cost); err != nil {
 		return err
 	}
 	if mv.date != nil {
-		if err := s.lotRepo.UpdatePurchaseDate(lot.ID, *mv.date); err != nil {
+		if err := s.lotRepo.UpdatePurchaseDate(ctx, lot.ID, *mv.date); err != nil {
 			return err
 		}
 	}
 
-	junctions, err := s.transactionLotRepo.ListByLot(lot.ID)
+	junctions, err := s.transactionLotRepo.ListByLot(ctx, lot.ID)
 	if err != nil {
 		return err
 	}
 	for _, j := range junctions {
 		if j.CostPerShare.Valid {
-			if err := s.transactionLotRepo.UpdateCostPerShare(j.ID, j.CostPerShare.Money.Add(mv.cost)); err != nil {
+			if err := s.transactionLotRepo.UpdateCostPerShare(ctx, j.ID, j.CostPerShare.Money.Add(mv.cost)); err != nil {
 				return err
 			}
 		}
-		taken, err := s.repo.GetByID(j.TransactionID)
+		taken, err := s.repo.GetByID(ctx, j.TransactionID)
 		if err != nil {
 			return fmt.Errorf("failed to read the row that took shares from lot %s: %w", lot.ID, err)
 		}
 		if !taken.IsShareTransferSource() {
 			continue // a sale keeps no basis of its own: its gain reads the junction
 		}
-		if err := r.moveOnward(taken, j, lot, mv); err != nil {
+		if err := r.moveOnward(ctx, taken, j, lot, mv); err != nil {
 			return err
 		}
 	}
@@ -487,13 +488,13 @@ func (r *sentBasisRun) moveLot(lot *Lot, mv lotMove, acct *account.Account, refu
 
 // moveOnward moves a share transfer that sent j.Shares of lot on from an
 // account that tracks lots. lot has the cost it had before the move.
-func (r *sentBasisRun) moveOnward(src *Transaction, j *TransactionLot, lot *Lot, mv lotMove) error {
+func (r *sentBasisRun) moveOnward(ctx context.Context, src *Transaction, j *TransactionLot, lot *Lot, mv lotMove) error {
 	s := r.s
-	dst, err := s.shareTransferCounterpart(src)
+	dst, err := s.shareTransferCounterpart(ctx, src)
 	if err != nil {
 		return err
 	}
-	dstAcct, err := s.getInvestmentAccount(dst.AccountID)
+	dstAcct, err := s.getInvestmentAccount(ctx, dst.AccountID)
 	if err != nil {
 		return err
 	}
@@ -504,5 +505,5 @@ func (r *sentBasisRun) moveOnward(src *Transaction, j *TransactionLot, lot *Lot,
 	// move more than once, and a rounding each time would add up.
 	moved := transferBasis(lot.CostPerShare.Add(mv.cost), j.Shares).Sub(transferBasis(lot.CostPerShare, j.Shares))
 	basis := src.TotalAmount.Neg().Add(moved)
-	return r.moveTransfer(src, dst, dstAcct, basis, mv, lot, j.Shares, refuse)
+	return r.moveTransfer(ctx, src, dst, dstAcct, basis, mv, lot, j.Shares, refuse)
 }

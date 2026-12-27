@@ -24,7 +24,7 @@ func TestCategoryDelete_ByName(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	if _, err := repo.GetByID(id); err == nil {
+	if _, err := repo.GetByID(t.Context(), id); err == nil {
 		t.Error("category should be gone after delete")
 	}
 }
@@ -41,7 +41,7 @@ func TestCategoryDelete_ByID(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	if _, err := repo.GetByID(id); err == nil {
+	if _, err := repo.GetByID(t.Context(), id); err == nil {
 		t.Error("category should be gone after delete by id")
 	}
 }
@@ -59,11 +59,11 @@ func TestCategoryDelete_ParentChildForm(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	if _, err := repo.GetByID(childID); err == nil {
+	if _, err := repo.GetByID(t.Context(), childID); err == nil {
 		t.Error("child should be gone after Parent:Child delete")
 	}
 	// Parent survives.
-	if _, err := repo.GetByID(food); err != nil {
+	if _, err := repo.GetByID(t.Context(), food); err != nil {
 		t.Errorf("parent should survive: %v", err)
 	}
 }
@@ -127,13 +127,13 @@ func TestCategoryDelete_HasTransactionsRefusedWithMergeHint(t *testing.T) {
 
 	acctRepo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("100.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-12.00"))
 	txn.SetCategory(catID)
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("create transaction: %v", err)
 	}
 	database.Close()
@@ -154,7 +154,7 @@ func TestCategoryDelete_HasTransactionsRefusedWithMergeHint(t *testing.T) {
 func TestCategoryDelete_HasSplitLinesRefusedWithMergeHint(t *testing.T) {
 	database, path := newCatFile(t)
 	catID := seedTopLevel(t, database, "Groceries", categorydom.TypeExpense)
-	_, err := database.Conn().Exec(`
+	_, err := database.Conn().ExecContext(t.Context(), `
 		INSERT INTO transaction_splits (id, transaction_id, category_id, amount)
 		VALUES (CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), ?)
 	`, types.NewID().String(), types.NewID().String(), catID.String(), "-10.00")
@@ -182,10 +182,10 @@ func TestCategoryDelete_HasScheduledRefusedWithMergeHint(t *testing.T) {
 
 	acctRepo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("100.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
-	_, err := database.Conn().Exec(`
+	_, err := database.Conn().ExecContext(t.Context(), `
 		INSERT INTO scheduled_transactions
 			(id, account_id, category_id, amount, frequency, start_date, next_date)
 		VALUES (CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), ?, 'monthly', ?, ?)
@@ -237,7 +237,7 @@ func TestCategoryDelete_NameWithAColon(t *testing.T) {
 	}
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	if _, err := repo.GetByID(id); err == nil {
+	if _, err := repo.GetByID(t.Context(), id); err == nil {
 		t.Error("Travel:Air should be gone")
 	}
 }

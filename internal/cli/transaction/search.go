@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -87,7 +88,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 	}
 
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -121,14 +122,14 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 
 	payeeCriteria := criteria
 	payeeCriteria.Memo = ""
-	payeeResults, err := svc.Transaction.Search(payeeCriteria)
+	payeeResults, err := svc.Transaction.Search(context.TODO(), payeeCriteria)
 	if err != nil {
 		return fmt.Errorf("failed to search transactions: %w", err)
 	}
 
 	memoCriteria := criteria
 	memoCriteria.PayeeName = ""
-	memoResults, err := svc.Transaction.Search(memoCriteria)
+	memoResults, err := svc.Transaction.Search(context.TODO(), memoCriteria)
 	if err != nil {
 		return fmt.Errorf("failed to search transactions: %w", err)
 	}
@@ -156,7 +157,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 	accountNames := make(map[types.ID]string)
 	accountCurrencies := make(map[types.ID]string)
 
-	payees, err := svc.Payee.List()
+	payees, err := svc.Payee.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -164,7 +165,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, err := svc.Category.List()
+	categories, err := svc.Category.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -172,7 +173,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 		categoryNames[c.ID] = c.Name
 	}
 
-	accounts, err := svc.Account.List(false)
+	accounts, err := svc.Account.List(context.TODO(), false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}

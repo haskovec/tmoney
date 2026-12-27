@@ -17,7 +17,7 @@ import (
 func (e *linkTestEnv) newAccount(t *testing.T, name string, typ account.Type) *account.Account {
 	t.Helper()
 	a := account.NewAccount(name, typ, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := e.accountRepo.Create(a); err != nil {
+	if err := e.accountRepo.Create(t.Context(), a); err != nil {
 		t.Fatalf("create account %q: %v", name, err)
 	}
 	return a
@@ -27,7 +27,7 @@ func (e *linkTestEnv) newAccount(t *testing.T, name string, typ account.Type) *a
 // database does not have it.
 func (e *linkTestEnv) valueAdjustment(t *testing.T) *category.Category {
 	t.Helper()
-	cat, err := e.catRepo.GetByName(category.ValueAdjustmentCategoryName, nil)
+	cat, err := e.catRepo.GetByName(t.Context(), category.ValueAdjustmentCategoryName, nil)
 	if err == nil {
 		return cat
 	}
@@ -35,7 +35,7 @@ func (e *linkTestEnv) valueAdjustment(t *testing.T) *category.Category {
 		t.Fatalf("look up %q: %v", category.ValueAdjustmentCategoryName, err)
 	}
 	cat = category.NewSystemCategory(category.ValueAdjustmentCategoryName, category.TypeExpense)
-	if err := e.catRepo.Create(cat); err != nil {
+	if err := e.catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create %q: %v", category.ValueAdjustmentCategoryName, err)
 	}
 	return cat
@@ -52,7 +52,7 @@ func TestFindUnlinked_SkipsSystemCategoryRows(t *testing.T) {
 	revaluation := env.newTxn(t, house.ID, "15000.00", env.valueAdjustment(t))
 	payment := env.newTxn(t, env.checking.ID, "-15000.00", nil)
 
-	res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+	res, err := env.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestFindUnlinked_SkipsSystemCategoryRows(t *testing.T) {
 		t.Errorf("Scanned = %d, want 1 (the payment, not the revaluation)", res.Scanned)
 	}
 	for _, id := range []types.ID{revaluation.ID, payment.ID} {
-		row, err := env.txnRepo.GetByID(id)
+		row, err := env.txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("reload %s: %v", id, err)
 		}
@@ -86,7 +86,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 		{
 			name: "to row voided",
 			change: func(t *testing.T, env *linkTestEnv, _, to *transaction.Transaction) {
-				if err := env.txnRepo.UpdateStatus(to.ID, transaction.StatusVoid); err != nil {
+				if err := env.txnRepo.UpdateStatus(t.Context(), to.ID, transaction.StatusVoid); err != nil {
 					t.Fatalf("void: %v", err)
 				}
 			},
@@ -97,7 +97,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			change: func(t *testing.T, env *linkTestEnv, from, _ *transaction.Transaction) {
 				third := env.newAccount(t, "Credit Union", account.TypeChecking)
 				other := env.newTxn(t, third.ID, "100.00", nil)
-				if _, err := env.linker.LinkExisting(from.ID, other.ID); err != nil {
+				if _, err := env.linker.LinkExisting(t.Context(), from.ID, other.ID); err != nil {
 					t.Fatalf("link to another row: %v", err)
 				}
 			},
@@ -108,7 +108,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			change: func(t *testing.T, env *linkTestEnv, _, to *transaction.Transaction) {
 				food := env.newCategory(t, "Food")
 				for _, amount := range []string{"60.00", "40.00"} {
-					if err := env.splitRepo.Create(transaction.NewSplit(to.ID, food.ID, types.MustNewMoney(amount))); err != nil {
+					if err := env.splitRepo.Create(t.Context(), transaction.NewSplit(to.ID, food.ID, types.MustNewMoney(amount))); err != nil {
 						t.Fatalf("create split: %v", err)
 					}
 				}
@@ -119,7 +119,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			name: "to account closed",
 			change: func(t *testing.T, env *linkTestEnv, _, _ *transaction.Transaction) {
 				env.savings.Active = false
-				if err := env.accountRepo.Update(env.savings); err != nil {
+				if err := env.accountRepo.Update(t.Context(), env.savings); err != nil {
 					t.Fatalf("close savings: %v", err)
 				}
 			},
@@ -128,12 +128,12 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 		{
 			name: "to amount edited",
 			change: func(t *testing.T, env *linkTestEnv, _, to *transaction.Transaction) {
-				row, err := env.txnRepo.GetByID(to.ID)
+				row, err := env.txnRepo.GetByID(t.Context(), to.ID)
 				if err != nil {
 					t.Fatalf("reload to: %v", err)
 				}
 				row.Amount = types.MustNewMoney("90.00")
-				if err := env.txnRepo.Update(row); err != nil {
+				if err := env.txnRepo.Update(t.Context(), row); err != nil {
 					t.Fatalf("edit amount: %v", err)
 				}
 			},
@@ -142,12 +142,12 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 		{
 			name: "to row given a system category",
 			change: func(t *testing.T, env *linkTestEnv, _, to *transaction.Transaction) {
-				row, err := env.txnRepo.GetByID(to.ID)
+				row, err := env.txnRepo.GetByID(t.Context(), to.ID)
 				if err != nil {
 					t.Fatalf("reload to: %v", err)
 				}
 				row.SetCategory(env.valueAdjustment(t).ID)
-				if err := env.txnRepo.Update(row); err != nil {
+				if err := env.txnRepo.Update(t.Context(), row); err != nil {
 					t.Fatalf("re-categorize: %v", err)
 				}
 			},
@@ -162,7 +162,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			from := env.newTxn(t, env.checking.ID, "-100.00", bills)
 			to := env.newTxn(t, env.savings.ID, "100.00", nil)
 
-			res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+			res, err := env.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 			if err != nil {
 				t.Fatalf("FindUnlinked: %v", err)
 			}
@@ -172,7 +172,7 @@ func TestLink_StaleCandidate_Refused(t *testing.T) {
 			tc.change(t, env, from, to)
 			fromBefore, toBefore := env.render(t, from.ID), env.render(t, to.ID)
 
-			linked, errs := env.svc.Link(res.Clean)
+			linked, errs := env.svc.Link(t.Context(), res.Clean)
 			if linked != 0 || len(errs) != 1 {
 				t.Fatalf("Link = %d linked, errors %v; want 0 linked and 1 error", linked, errs)
 			}
@@ -204,29 +204,29 @@ func TestLink_CategoryFromRowsAtLink(t *testing.T) {
 	from := env.newTxn(t, env.checking.ID, "-100.00", nil)
 	to := env.newTxn(t, env.savings.ID, "100.00", bills)
 
-	res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+	res, err := env.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
 	if len(res.Clean) != 1 {
 		t.Fatalf("expected 1 clean candidate, got %d", len(res.Clean))
 	}
-	row, err := env.txnRepo.GetByID(from.ID)
+	row, err := env.txnRepo.GetByID(t.Context(), from.ID)
 	if err != nil {
 		t.Fatalf("reload from: %v", err)
 	}
 	row.SetCategory(groceries.ID)
-	if err := env.txnRepo.Update(row); err != nil {
+	if err := env.txnRepo.Update(t.Context(), row); err != nil {
 		t.Fatalf("re-categorize from: %v", err)
 	}
 
-	linked, errs := env.svc.Link(res.Clean)
+	linked, errs := env.svc.Link(t.Context(), res.Clean)
 	if linked != 1 || len(errs) != 0 {
 		t.Fatalf("Link = %d linked, errors %v; want 1 linked", linked, errs)
 	}
 	want := types.NullableID{ID: groceries.ID, Valid: true}
 	for _, id := range []types.ID{from.ID, to.ID} {
-		row, err := env.txnRepo.GetByID(id)
+		row, err := env.txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("reload %s: %v", id, err)
 		}
@@ -237,7 +237,7 @@ func TestLink_CategoryFromRowsAtLink(t *testing.T) {
 // render writes out the fields of a row that a link could write.
 func (e *linkTestEnv) render(t *testing.T, id types.ID) string {
 	t.Helper()
-	row, err := e.txnRepo.GetByID(id)
+	row, err := e.txnRepo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload %s: %v", id, err)
 	}
@@ -254,7 +254,7 @@ func isErr[T error](err error) bool {
 func (e *linkTestEnv) newAccountIn(t *testing.T, name string, typ account.Type, currency string) *account.Account {
 	t.Helper()
 	a := account.NewAccount(name, typ, currency, types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := e.accountRepo.Create(a); err != nil {
+	if err := e.accountRepo.Create(t.Context(), a); err != nil {
 		t.Fatalf("create account %q: %v", name, err)
 	}
 	return a
@@ -274,7 +274,7 @@ func TestFindUnlinked_OneCurrencyOnly(t *testing.T) {
 			out := env.newTxn(t, env.checking.ID, "-100.00", nil)
 			in := env.newTxn(t, other.ID, "100.00", nil)
 
-			res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+			res, err := env.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 			if err != nil {
 				t.Fatalf("FindUnlinked: %v", err)
 			}
@@ -300,7 +300,7 @@ func TestFindUnlinked_OneCurrencyOnly(t *testing.T) {
 		in := env.newTxn(t, env.savings.ID, "100.00", nil)
 		env.newTxn(t, euro.ID, "100.00", nil)
 
-		res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+		res, err := env.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 		if err != nil {
 			t.Fatalf("FindUnlinked: %v", err)
 		}

@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -73,7 +74,7 @@ func runSecurityEdit(opts *securityEditOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.GetByTickerOrID(opts.lookup)
+	sec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.lookup)
 	if err != nil {
 		return cmdutil.LookupError(err, "security %q", opts.lookup)
 	}
@@ -108,7 +109,7 @@ func runSecurityEdit(opts *securityEditOptions, w, errW io.Writer) error {
 		sec.SetExchange(opts.exchange)
 	}
 
-	if err := svc.Security.Update(sec); err != nil {
+	if err := svc.Security.Update(context.TODO(), sec); err != nil {
 		return fmt.Errorf("failed to update security: %w", err)
 	}
 

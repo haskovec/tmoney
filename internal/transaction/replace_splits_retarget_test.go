@@ -21,7 +21,7 @@ import (
 func counterpartsIn(t *testing.T, svc *Service, adapter *fakeInvCounterpart, acctID types.ID) []types.ID {
 	t.Helper()
 	var ids []types.ID
-	txns, err := svc.ListByAccount(acctID)
+	txns, err := svc.ListByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -57,12 +57,12 @@ func TestReplaceSplits_RetargetWithTransferID_MovesCounterpart(t *testing.T) {
 			from := createTestAccountOfType(t, accountRepo, "From", tt.fromType)
 			to := createTestAccountOfType(t, accountRepo, "To", tt.toType)
 			food := category.NewCategory("Food", category.TypeExpense)
-			if err := categoryRepo.Create(food); err != nil {
+			if err := categoryRepo.Create(t.Context(), food); err != nil {
 				t.Fatalf("create category: %v", err)
 			}
 
 			parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-100.00"))
-			if err := svc.CreateWithSplits(parent, []*Split{
+			if err := svc.CreateWithSplits(t.Context(), parent, []*Split{
 				NewSplit(parent.ID, food.ID, types.MustNewMoney("-60.00")),
 				makeTransferLineSplit(parent.ID, from.ID, types.MustNewMoney("-40.00")),
 			}); err != nil {
@@ -72,7 +72,7 @@ func TestReplaceSplits_RetargetWithTransferID_MovesCounterpart(t *testing.T) {
 
 			// Edit the stored lines in place: move the transfer line to the new
 			// target and keep every other field, its transfer_id included.
-			lines, err := svc.GetSplits(parent.ID)
+			lines, err := svc.GetSplits(t.Context(), parent.ID)
 			if err != nil {
 				t.Fatalf("GetSplits: %v", err)
 			}
@@ -81,7 +81,7 @@ func TestReplaceSplits_RetargetWithTransferID_MovesCounterpart(t *testing.T) {
 					l.TransferAccountID = types.NullableID{ID: to.ID, Valid: true}
 				}
 			}
-			if err := svc.ReplaceSplits(parent.ID, lines); err != nil {
+			if err := svc.ReplaceSplits(t.Context(), parent.ID, lines); err != nil {
 				t.Fatalf("ReplaceSplits: %v", err)
 			}
 
@@ -106,7 +106,7 @@ func TestReplaceSplits_RetargetWithTransferID_MovesCounterpart(t *testing.T) {
 				}
 				return
 			}
-			cp, err := svc.findPairedByTransferID(line.TransferID.ID)
+			cp, err := svc.findPairedByTransferID(t.Context(), line.TransferID.ID)
 			if err != nil || cp == nil {
 				t.Fatalf("bank counterpart missing: err=%v", err)
 			}
@@ -124,16 +124,16 @@ func TestReplaceSplits_RetargetWithTransferID_MovesCounterpart(t *testing.T) {
 func TestReplaceSplits_RetargetWithTransferID_ReconciledCounterpartBlocks(t *testing.T) {
 	f := setupBankXfer(t)
 	vacation := createTestAccount(t, f.accountRepo, "Vacation")
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart missing: %v", err)
 	}
 	cp.SetStatus(StatusReconciled)
-	if err := f.svc.txnRepo.Update(cp); err != nil {
+	if err := f.svc.txnRepo.Update(t.Context(), cp); err != nil {
 		t.Fatalf("reconcile counterpart: %v", err)
 	}
 
-	lines, err := f.svc.GetSplits(f.parentID)
+	lines, err := f.svc.GetSplits(t.Context(), f.parentID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestReplaceSplits_RetargetWithTransferID_ReconciledCounterpartBlocks(t *tes
 			l.TransferAccountID = types.NullableID{ID: vacation.ID, Valid: true}
 		}
 	}
-	err = f.svc.ReplaceSplits(f.parentID, lines)
+	err = f.svc.ReplaceSplits(t.Context(), f.parentID, lines)
 	if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 		t.Fatalf("expected IsReconciledError, got %v", err)
 	}

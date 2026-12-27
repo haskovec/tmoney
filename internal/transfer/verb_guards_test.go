@@ -23,7 +23,7 @@ import (
 // getTransfer reads a transfer, or stops the test.
 func getTransfer(t *testing.T, h *harness, transferID types.ID) *Transfer {
 	t.Helper()
-	got, err := h.svc.Get(transferID)
+	got, err := h.svc.Get(t.Context(), transferID)
 	if err != nil {
 		t.Fatalf("Get(%s): %v", transferID, err)
 	}
@@ -59,7 +59,7 @@ func (sc shapeCase) freshPair(h *harness, n int) (from, to *account.Account) {
 
 func (h *harness) createBetween(from, to *account.Account, amount string) *Result {
 	h.t.Helper()
-	res, err := h.svc.Create(Spec{
+	res, err := h.svc.Create(h.t.Context(), Spec{
 		FromAccountID: from.ID,
 		ToAccountID:   to.ID,
 		Date:          testDate(),
@@ -112,22 +112,22 @@ func TestVerbs_ClosedAccount_Property(t *testing.T) {
 	}
 	verbs := []verb{
 		{name: "Update", writesFrom: true, writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
-			return errOf(h.svc.Update(res.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("26.00"), Memo: "edited"}))
+			return errOf(h.svc.Update(h.t.Context(), res.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("26.00"), Memo: "edited"}))
 		}},
 		{name: "Delete", writesFrom: true, writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
-			return errOf(h.svc.Delete(res.TransferID))
+			return errOf(h.svc.Delete(h.t.Context(), res.TransferID))
 		}},
 		{name: "Void", regOnly: true, writesFrom: true, writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
-			return errOf(h.svc.Void(res.TransferID))
+			return errOf(h.svc.Void(h.t.Context(), res.TransferID))
 		}},
 		{name: "Restore", regOnly: true, voidFirst: true, writesFrom: true, writesTo: true, run: func(h *harness, res *Result, snaps []RestoreLeg) error {
-			return errOf(h.svc.Restore(res.TransferID, snaps))
+			return errOf(h.svc.Restore(h.t.Context(), res.TransferID, snaps))
 		}},
 		{name: "SetLegStatus(From)", writesFrom: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
-			return errOf(h.svc.SetLegStatus(res.From.RowID, transaction.StatusCleared))
+			return errOf(h.svc.SetLegStatus(h.t.Context(), res.From.RowID, transaction.StatusCleared))
 		}},
 		{name: "SetLegStatus(To)", writesTo: true, run: func(h *harness, res *Result, _ []RestoreLeg) error {
-			return errOf(h.svc.SetLegStatus(res.To.RowID, transaction.StatusCleared))
+			return errOf(h.svc.SetLegStatus(h.t.Context(), res.To.RowID, transaction.StatusCleared))
 		}},
 	}
 	closedSets := []struct {
@@ -153,13 +153,13 @@ func TestVerbs_ClosedAccount_Property(t *testing.T) {
 					defer h.bind(t)()
 					from, to := sc.freshPair(h, n)
 					res := h.createBetween(from, to, "25.00")
-					live, err := h.svc.Get(res.TransferID)
+					live, err := h.svc.Get(t.Context(), res.TransferID)
 					if err != nil {
 						t.Fatalf("Get: %v", err)
 					}
 					snaps := restoreSnapshots(live)
 					if v.voidFirst {
-						if _, err := h.svc.Void(res.TransferID); err != nil {
+						if _, err := h.svc.Void(t.Context(), res.TransferID); err != nil {
 							t.Fatalf("setup: Void: %v", err)
 						}
 					}
@@ -186,7 +186,7 @@ func TestVerbs_ClosedAccount_Property(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s error = %v, want nil: no account it writes is closed", v.name, err)
 					}
-					if _, gerr := h.svc.Get(res.TransferID); v.name == "Delete" {
+					if _, gerr := h.svc.Get(t.Context(), res.TransferID); v.name == "Delete" {
 						if _, ok := errors.AsType[*dberrors.NotFoundError](gerr); !ok {
 							t.Errorf("Get after Delete error = %v, want NotFoundError", gerr)
 						}
@@ -230,7 +230,7 @@ func TestSetLegStatus_StatusMachine_Property(t *testing.T) {
 				// A void leg is made the way Void makes it: both legs at $0.
 				// The half-void pairs are what SetLegStatus used to leave.
 				if fromStatus == transaction.StatusVoid || toStatus == transaction.StatusVoid {
-					if _, err := h.svc.Void(res.TransferID); err != nil {
+					if _, err := h.svc.Void(t.Context(), res.TransferID); err != nil {
 						t.Fatalf("setup: Void: %v", err)
 					}
 				}
@@ -247,7 +247,7 @@ func TestSetLegStatus_StatusMachine_Property(t *testing.T) {
 						t.Run(name, func(t *testing.T) {
 							before := getTransfer(t, h, res.TransferID)
 
-							_, err := h.svc.SetLegStatus(target.RowID, want)
+							_, err := h.svc.SetLegStatus(t.Context(), target.RowID, want)
 
 							after := getTransfer(t, h, res.TransferID)
 
@@ -348,7 +348,7 @@ func TestRestore_Property(t *testing.T) {
 	}
 	states := []state{
 		{name: "void", void: true, setup: func(h *harness, res *Result) {
-			if _, err := h.svc.Void(res.TransferID); err != nil {
+			if _, err := h.svc.Void(h.t.Context(), res.TransferID); err != nil {
 				h.t.Fatalf("setup: Void: %v", err)
 			}
 		}},
@@ -361,7 +361,7 @@ func TestRestore_Property(t *testing.T) {
 			h.forceLegStatus(res.From.Ledger, res.From.RowID, transaction.StatusReconciled)
 		}},
 		{name: "half void", setup: func(h *harness, res *Result) {
-			if _, err := h.svc.Void(res.TransferID); err != nil {
+			if _, err := h.svc.Void(h.t.Context(), res.TransferID); err != nil {
 				h.t.Fatalf("setup: Void: %v", err)
 			}
 			h.forceLegStatus(res.From.Ledger, res.From.RowID, transaction.StatusCleared)
@@ -422,7 +422,7 @@ func TestRestore_Property(t *testing.T) {
 					defer h.bind(t)()
 					from, to := sc.freshPair(h, n)
 					res := h.createBetween(from, to, "75.00")
-					live, err := h.svc.Get(res.TransferID)
+					live, err := h.svc.Get(t.Context(), res.TransferID)
 					if err != nil {
 						t.Fatalf("Get: %v", err)
 					}
@@ -436,7 +436,7 @@ func TestRestore_Property(t *testing.T) {
 					}
 					before := legStates(t, h, res.TransferID)
 
-					_, err = h.svc.Restore(res.TransferID, snaps)
+					_, err = h.svc.Restore(t.Context(), res.TransferID, snaps)
 
 					if !st.void || !ss.valid || closed != "none" {
 						if err == nil {
@@ -450,7 +450,7 @@ func TestRestore_Property(t *testing.T) {
 					if err != nil {
 						t.Fatalf("Restore error = %v, want nil", err)
 					}
-					got, err := h.svc.Get(res.TransferID)
+					got, err := h.svc.Get(t.Context(), res.TransferID)
 					if err != nil {
 						t.Fatalf("Get after Restore: %v", err)
 					}
@@ -503,7 +503,7 @@ func TestCreate_StatusGuard_Property(t *testing.T) {
 				defer h.bind(t)()
 				rowsBefore := h.rowsIn(from) + h.rowsIn(to)
 
-				res, err := h.svc.Create(Spec{
+				res, err := h.svc.Create(t.Context(), Spec{
 					FromAccountID: from.ID, ToAccountID: to.ID, Date: testDate(),
 					Amount: types.MustNewMoney("15.00"), Memo: "status", Status: status,
 				})
@@ -575,7 +575,7 @@ func TestUpdate_LegStatus_Property(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						before := getTransfer(t, h, res.TransferID)
 
-						_, err := h.svc.Update(res.TransferID, Edit{
+						_, err := h.svc.Update(t.Context(), res.TransferID, Edit{
 							Date: testDate(), Amount: types.MustNewMoney("41.00"), Memo: "edited",
 							FromStatus: a.from, ToStatus: a.to,
 						})
@@ -631,7 +631,7 @@ func TestDelete_UndoableWhenAllowed_Property(t *testing.T) {
 					res := h.createBetween(from, to, "40.00")
 					// A void leg is made the way Void makes it: both legs at $0.
 					if voided {
-						if _, err := h.svc.Void(res.TransferID); err != nil {
+						if _, err := h.svc.Void(t.Context(), res.TransferID); err != nil {
 							t.Fatalf("setup: Void: %v", err)
 						}
 					}
@@ -639,7 +639,7 @@ func TestDelete_UndoableWhenAllowed_Property(t *testing.T) {
 					h.forceLegStatus(res.To.Ledger, res.To.RowID, toStatus)
 					before := getTransfer(t, h, res.TransferID)
 
-					del, err := h.svc.Delete(res.TransferID)
+					del, err := h.svc.Delete(t.Context(), res.TransferID)
 
 					var wantErr string
 					var isWantErr func(error) bool
@@ -661,11 +661,11 @@ func TestDelete_UndoableWhenAllowed_Property(t *testing.T) {
 					if err != nil {
 						t.Fatalf("Delete error = %v, want nil", err)
 					}
-					if _, gerr := h.svc.Get(res.TransferID); !isA[*dberrors.NotFoundError](gerr) {
+					if _, gerr := h.svc.Get(t.Context(), res.TransferID); !isA[*dberrors.NotFoundError](gerr) {
 						t.Fatalf("Get after Delete error = %v, want NotFoundError", gerr)
 					}
 
-					if _, err := h.svc.Recreate(del.Before); err != nil {
+					if _, err := h.svc.Recreate(t.Context(), del.Before); err != nil {
 						t.Fatalf("Recreate (the undo of Delete) error = %v, want nil", err)
 					}
 					if after := legStates(t, h, res.TransferID); after != render(before) {

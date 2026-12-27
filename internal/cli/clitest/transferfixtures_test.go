@@ -17,7 +17,7 @@ func TestSetupTransferAccounts(t *testing.T) {
 
 	repo := account.NewRepository(reopen(t, path))
 	for _, name := range []string{"Checking", "Savings"} {
-		if _, err := repo.GetByName(name); err != nil {
+		if _, err := repo.GetByName(t.Context(), name); err != nil {
 			t.Errorf("account %q not persisted: %v", name, err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestSetupTransferDispatchAccounts(t *testing.T) {
 
 	repo := account.NewRepository(reopen(t, path))
 	for _, name := range []string{"Checking", "Brokerage", "Rollover IRA", "HSA"} {
-		if _, err := repo.GetByName(name); err != nil {
+		if _, err := repo.GetByName(t.Context(), name); err != nil {
 			t.Errorf("account %q not persisted: %v", name, err)
 		}
 	}

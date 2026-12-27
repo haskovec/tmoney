@@ -16,7 +16,7 @@ var rebuilt042 = []string{
 // width, so a widened column reads the same before and after.
 func rowsAsText(t *testing.T, database *DB, table string) []string {
 	t.Helper()
-	rows, err := database.Conn().Query(`SELECT CAST(r AS VARCHAR) FROM ` + table + ` r ORDER BY r.id`)
+	rows, err := database.Conn().QueryContext(t.Context(), `SELECT CAST(r AS VARCHAR) FROM `+table+` r ORDER BY r.id`)
 	if err != nil {
 		t.Fatalf("read %s: %v", table, err)
 	}
@@ -75,13 +75,13 @@ func TestMigration042(t *testing.T) {
 		 VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd', '` + brok + `', '` + acme + `', 10.12345678, 25.1234)`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
 
 	// The bug: a rate of 10% or more does not fit the version 041 column.
-	if _, err := database.Conn().Exec(`UPDATE accounts SET interest_rate = 10 WHERE id = '` + loan + `'`); err == nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `UPDATE accounts SET interest_rate = 10 WHERE id = '`+loan+`'`); err == nil {
 		t.Fatal("precondition: version 041 accepted an interest rate of 10")
 	}
 
@@ -135,16 +135,16 @@ func TestMigration042(t *testing.T) {
 
 	t.Run("views read the rebuilt tables", func(t *testing.T) {
 		var balance string
-		if err := database.Conn().QueryRow(
-			`SELECT CAST(current_balance AS VARCHAR) FROM account_balances WHERE id = '` + check + `'`).Scan(&balance); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(),
+			`SELECT CAST(current_balance AS VARCHAR) FROM account_balances WHERE id = '`+check+`'`).Scan(&balance); err != nil {
 			t.Fatal(err)
 		}
 		if balance != "-500.0000" {
 			t.Errorf("account_balances current_balance = %s, want -500.0000", balance)
 		}
 		var holdings int
-		if err := database.Conn().QueryRow(
-			`SELECT COUNT(*) FROM portfolio_holdings WHERE account_id = '` + brok + `' AND total_shares = 10.12345678`).Scan(&holdings); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(),
+			`SELECT COUNT(*) FROM portfolio_holdings WHERE account_id = '`+brok+`' AND total_shares = 10.12345678`).Scan(&holdings); err != nil {
 			t.Fatal(err)
 		}
 		if holdings != 1 {
@@ -154,12 +154,12 @@ func TestMigration042(t *testing.T) {
 
 	t.Run("rates from 10 to 100 percent are stored exactly", func(t *testing.T) {
 		for _, rate := range []string{"10.0000", "12.5000", "29.9900", "99.9999", "100.0000"} {
-			if _, err := database.Conn().Exec(
+			if _, err := database.Conn().ExecContext(t.Context(),
 				`UPDATE accounts SET interest_rate = `+rate+` WHERE id = ?`, loan); err != nil {
 				t.Fatalf("UPDATE interest_rate = %s: %v", rate, err)
 			}
 			var got string
-			if err := database.Conn().QueryRow(
+			if err := database.Conn().QueryRowContext(t.Context(),
 				`SELECT CAST(interest_rate AS VARCHAR) FROM accounts WHERE id = ?`, loan).Scan(&got); err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +170,7 @@ func TestMigration042(t *testing.T) {
 	})
 
 	t.Run("foreign keys to accounts still hold", func(t *testing.T) {
-		_, err := database.Conn().Exec(
+		_, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO transactions (account_id, date, amount) VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '2024-03-01', -1)`)
 		if err == nil {
 			t.Error("a transaction for a missing account was accepted")

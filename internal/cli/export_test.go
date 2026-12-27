@@ -79,17 +79,17 @@ func TestExport_CSV(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn1 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-50.00"))
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	txn2 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-15"), types.MustNewMoney("-120.00"))
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	database.Close()
@@ -137,12 +137,12 @@ func TestExport_QIF(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-06-01"), types.MustNewMoney("-75.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	database.Close()
@@ -179,18 +179,18 @@ func TestExport_WithAccountFilter(t *testing.T) {
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("failed to create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("5000"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("failed to create savings: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
-	if err := txnRepo.Create(transaction.NewTransaction(checking.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-50.00"))); err != nil {
+	if err := txnRepo.Create(t.Context(), transaction.NewTransaction(checking.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-50.00"))); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
-	if err := txnRepo.Create(transaction.NewTransaction(savings.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-25.00"))); err != nil {
+	if err := txnRepo.Create(t.Context(), transaction.NewTransaction(savings.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-25.00"))); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	database.Close()
@@ -220,7 +220,7 @@ func TestExport_WithDateRange(t *testing.T) {
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
@@ -232,7 +232,7 @@ func TestExport_WithDateRange(t *testing.T) {
 		{"2024-03-15", "-75.00"},
 		{"2024-06-15", "-100.00"},
 	} {
-		if err := txnRepo.Create(transaction.NewTransaction(acct.ID, types.MustParseDate(pair.date), types.MustNewMoney(pair.amount))); err != nil {
+		if err := txnRepo.Create(t.Context(), transaction.NewTransaction(acct.ID, types.MustParseDate(pair.date), types.MustNewMoney(pair.amount))); err != nil {
 			t.Fatalf("failed to create transaction: %v", err)
 		}
 	}
@@ -259,11 +259,11 @@ func TestExport_FormatOverrideCSV(t *testing.T) {
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
-	if err := txnRepo.Create(transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-50.00"))); err != nil {
+	if err := txnRepo.Create(t.Context(), transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-50.00"))); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	database.Close()
@@ -308,7 +308,7 @@ func TestExport_NoTransactions(t *testing.T) {
 	database, dbPath := dbtest.NewFileIn(t, tmpDir, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Empty", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()

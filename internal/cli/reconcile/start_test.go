@@ -147,17 +147,17 @@ func TestReconcileStart_Success(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn1 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-50.00"))
 	txn2 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-10"), types.MustNewMoney("-100.00"))
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -218,7 +218,7 @@ func TestReconcileCmd_HelpListsStart(t *testing.T) {
 func TestReconcileStart_InvestmentAccountRefused(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.MustParseDate("2024-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

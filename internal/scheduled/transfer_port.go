@@ -1,6 +1,8 @@
 package scheduled
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
@@ -38,7 +40,7 @@ type TransferPort interface {
 	// leg, which is types.NilID for an investment↔investment transfer (both of
 	// whose legs live in investment_transactions). Callers that need a
 	// *transaction.Transaction must tolerate the nil case.
-	CreateTransfer(
+	CreateTransfer(ctx context.Context,
 		q db.Queryer,
 		fromAccountID, toAccountID types.ID,
 		date types.Date,

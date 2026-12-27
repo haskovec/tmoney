@@ -34,11 +34,11 @@ func TestGetByTicker(t *testing.T) {
 			for currency, hidden := range tc.onFile {
 				sec := NewSecurity("FICT", "Fictional "+currency, TypeETF)
 				sec.Currency, sec.Hidden = currency, hidden
-				if err := svc.Create(sec); err != nil {
+				if err := svc.Create(t.Context(), sec); err != nil {
 					t.Fatal(err)
 				}
 			}
-			got, err := svc.GetByTicker("FICT", tc.currency)
+			got, err := svc.GetByTicker(t.Context(), "FICT", tc.currency)
 			var notFound *dberrors.NotFoundError
 			var ambiguous *AmbiguousTickerError
 			switch {
@@ -63,10 +63,10 @@ func TestGetByTicker_AnEmptyTickerNamesNothing(t *testing.T) {
 	database := dbtest.New(t)
 	svc := NewService(NewRepository(database), database)
 	for _, name := range []string{"Fictional Trust One", "Fictional Trust Two"} {
-		if err := svc.Create(NewSecurity("", name, TypeOther)); err != nil {
+		if err := svc.Create(t.Context(), NewSecurity("", name, TypeOther)); err != nil {
 			t.Fatal(err)
 		}
-		got, err := svc.GetByTickerOrID("")
+		got, err := svc.GetByTickerOrID(t.Context(), "")
 		if _, notFound := errors.AsType[*dberrors.NotFoundError](err); !notFound {
 			t.Errorf("after %s: got %v, %v, want not found", name, got, err)
 		}

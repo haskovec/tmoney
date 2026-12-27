@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -70,16 +71,16 @@ func NewAutoPostCommand(
 
 // Execute writes back the rows and schedules that the last Undo removed.
 // Before an Undo, the auto-post's rows still exist, so it refuses.
-func (c *AutoPostCommand) Execute() error {
-	return c.batch.redo()
+func (c *AutoPostCommand) Execute(ctx context.Context) error {
+	return c.batch.redo(ctx)
 }
 
 // Undo reverses the auto-post session by deleting all created transactions
 // and restoring each scheduled transaction to its pre-post state. It keeps a
 // copy of each deleted row and of each schedule as the auto-post left it, for
 // Execute.
-func (c *AutoPostCommand) Undo() error {
-	return c.batch.undo()
+func (c *AutoPostCommand) Undo(ctx context.Context) error {
+	return c.batch.undo(ctx)
 }
 
 // Description returns a human-readable description of the auto-post session.

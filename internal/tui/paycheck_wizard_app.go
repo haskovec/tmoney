@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -120,7 +121,7 @@ func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 	return load.failing(func() tea.Msg {
 		var accounts []*account.Account
 		if svc := deps.accounts(); svc != nil {
-			acs, err := svc.List(true)
+			acs, err := svc.List(context.TODO(), true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -129,7 +130,7 @@ func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 
 		var categories []*category.Category
 		if svc := deps.categories(); svc != nil {
-			cs, err := svc.List()
+			cs, err := svc.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -311,7 +312,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		if existing != nil {
 			applyWizard(existing)
 			cmd := withNewPayee(database, payees, employer, existing.SetPayee, undo.NewEditScheduledTransactionCommand(schedSvc, existing))
-			if err := undoMgr.Execute(cmd); err != nil {
+			if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
 			return scheduledDialogSavedMsg{fileOf: file}
@@ -320,7 +321,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		st := scheduled.NewTransaction(accountID, freqOpt.frequency, nextDate)
 		applyWizard(st)
 		cmd := withNewPayee(database, payees, employer, st.SetPayee, undo.NewCreateScheduledTransactionCommand(schedSvc, st))
-		if err := undoMgr.Execute(cmd); err != nil {
+		if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}

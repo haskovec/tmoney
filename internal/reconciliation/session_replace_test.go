@@ -33,7 +33,7 @@ type fileSession struct {
 // reads of an unchanged table are equal.
 func sessionsOnFile(t *testing.T, svc *Service, accountID types.ID) []fileSession {
 	t.Helper()
-	sessions, err := svc.reconRepo.ListByAccountID(accountID)
+	sessions, err := svc.reconRepo.ListByAccountID(t.Context(), accountID)
 	if err != nil {
 		t.Fatalf("ListByAccountID: %v", err)
 	}
@@ -74,7 +74,7 @@ func requireSameSessions(t *testing.T, step string, svc *Service, accountID type
 // statusOf reads the status of a row.
 func statusOf(t *testing.T, svc *Service, id types.ID) transaction.Status {
 	t.Helper()
-	txn, err := svc.txnRepo.GetByID(id)
+	txn, err := svc.txnRepo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID(%s): %v", id, err)
 	}
@@ -86,7 +86,7 @@ func addClearedRow(t *testing.T, txnSvc *transaction.Service, accountID types.ID
 	t.Helper()
 	txn := transaction.NewTransaction(accountID, date, types.MustNewMoney(amount))
 	txn.SetStatus(transaction.StatusCleared)
-	if err := txnSvc.Create(txn); err != nil {
+	if err := txnSvc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	return txn.ID
@@ -103,7 +103,7 @@ func TestStartReconciliation_RefusedStartKeepsTheSession(t *testing.T) {
 	acct := createTestCheckingAccount(t, accountRepo, "Refusal Checking", "1000.00")
 	addClearedRow(t, txnSvc, acct.ID, types.NewDate(2024, 1, 10), "-100.00")
 
-	first, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
+	first, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
 	if err != nil {
 		t.Fatalf("StartReconciliation: %v", err)
 	}
@@ -137,12 +137,12 @@ func TestStartReconciliation_RefusedStartKeepsTheSession(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			before := sessionsOnFile(t, svc, acct.ID)
-			_, err := svc.StartReconciliation(acct.ID, tt.date, tt.balance)
+			_, err := svc.StartReconciliation(t.Context(), acct.ID, tt.date, tt.balance)
 			if !tt.wantErr(err) {
 				t.Fatalf("StartReconciliation error = %v, want a refusal", err)
 			}
 			requireSameSessions(t, tt.name, svc, acct.ID, before)
-			active, err := svc.GetActiveSession(acct.ID)
+			active, err := svc.GetActiveSession(t.Context(), acct.ID)
 			if err != nil {
 				t.Fatalf("GetActiveSession: %v", err)
 			}
@@ -162,14 +162,14 @@ func TestReopenSession_RefusedWhileAnotherSessionIsInProgress(t *testing.T) {
 	acct := createTestCheckingAccount(t, accountRepo, "Reopen Checking", "1000.00")
 	row := addClearedRow(t, txnSvc, acct.ID, types.NewDate(2024, 1, 10), "-100.00")
 
-	first, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
+	first, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
 	if err != nil {
 		t.Fatalf("StartReconciliation: %v", err)
 	}
-	if err := svc.FinishReconciliation(acct.ID, []types.ID{row}, false); err != nil {
+	if err := svc.FinishReconciliation(t.Context(), acct.ID, []types.ID{row}, false); err != nil {
 		t.Fatalf("FinishReconciliation: %v", err)
 	}
-	second, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 29), types.MustNewMoney("900.00"))
+	second, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 2, 29), types.MustNewMoney("900.00"))
 	if err != nil {
 		t.Fatalf("StartReconciliation: %v", err)
 	}
@@ -177,8 +177,8 @@ func TestReopenSession_RefusedWhileAnotherSessionIsInProgress(t *testing.T) {
 	before := sessionsOnFile(t, svc, acct.ID)
 	prev := map[types.ID]transaction.Status{row: transaction.StatusCleared}
 	for name, call := range map[string]func() error{
-		"UndoFinish":    func() error { return svc.UndoFinish(first.ID, prev) },
-		"ReopenSession": func() error { return svc.ReopenSession(first.ID) },
+		"UndoFinish":    func() error { return svc.UndoFinish(t.Context(), first.ID, prev) },
+		"ReopenSession": func() error { return svc.ReopenSession(t.Context(), first.ID) },
 	} {
 		err := call()
 		var inProgress *SessionInProgressError
@@ -196,10 +196,10 @@ func TestReopenSession_RefusedWhileAnotherSessionIsInProgress(t *testing.T) {
 	}
 
 	// When the session in progress is cancelled, the undo works.
-	if err := svc.CancelReconciliation(acct.ID); err != nil {
+	if err := svc.CancelReconciliation(t.Context(), acct.ID); err != nil {
 		t.Fatalf("CancelReconciliation: %v", err)
 	}
-	if err := svc.UndoFinish(first.ID, prev); err != nil {
+	if err := svc.UndoFinish(t.Context(), first.ID, prev); err != nil {
 		t.Fatalf("UndoFinish after the cancel: %v", err)
 	}
 	if got := inProgressOnFile(t, svc, acct.ID); !slices.Equal(got, []types.ID{first.ID}) {
@@ -245,20 +245,20 @@ func TestReopenSession_RefusedOnAnAccountThatStartRefuses(t *testing.T) {
 				rows = append(rows, id)
 				prev[id] = transaction.StatusCleared
 			}
-			session, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.ZeroMoney)
+			session, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.ZeroMoney)
 			if err != nil {
 				t.Fatalf("StartReconciliation: %v", err)
 			}
-			if err := svc.FinishReconciliation(acct.ID, rows, false); err != nil {
+			if err := svc.FinishReconciliation(t.Context(), acct.ID, rows, false); err != nil {
 				t.Fatalf("FinishReconciliation: %v", err)
 			}
 			tt.change(acct)
-			if err := accountRepo.Update(acct); err != nil {
+			if err := accountRepo.Update(t.Context(), acct); err != nil {
 				t.Fatalf("account Update: %v", err)
 			}
 
 			before := sessionsOnFile(t, svc, acct.ID)
-			if err := svc.UndoFinish(session.ID, prev); !tt.wantErr(err) {
+			if err := svc.UndoFinish(t.Context(), session.ID, prev); !tt.wantErr(err) {
 				t.Fatalf("UndoFinish error = %v, want a refusal", err)
 			}
 			requireSameSessions(t, "UndoFinish", svc, acct.ID, before)
@@ -278,7 +278,7 @@ func addInProgressSession(t *testing.T, svc *Service, accountID types.ID, create
 	s := NewSession(accountID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
 	s.CreatedAt = types.NewTimestamp(createdAt)
 	s.UpdatedAt = s.CreatedAt
-	if err := svc.reconRepo.Create(s); err != nil {
+	if err := svc.reconRepo.Create(t.Context(), s); err != nil {
 		t.Fatalf("Create session: %v", err)
 	}
 	return s
@@ -297,7 +297,7 @@ func TestStartAndCancel_ClearEverySessionInProgress(t *testing.T) {
 	newest := addInProgressSession(t, svc, acct.ID, base.Add(time.Hour))
 	addInProgressSession(t, svc, acct.ID, base.Add(time.Minute))
 
-	active, err := svc.GetActiveSession(acct.ID)
+	active, err := svc.GetActiveSession(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("GetActiveSession: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestStartAndCancel_ClearEverySessionInProgress(t *testing.T) {
 		t.Fatalf("active session = %v, want the newest session %s", active, newest.ID)
 	}
 
-	started, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 2, 29), types.MustNewMoney("1000.00"))
+	started, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 2, 29), types.MustNewMoney("1000.00"))
 	if err != nil {
 		t.Fatalf("StartReconciliation: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestStartAndCancel_ClearEverySessionInProgress(t *testing.T) {
 	}
 
 	addInProgressSession(t, svc, acct.ID, base)
-	if err := svc.CancelReconciliation(acct.ID); err != nil {
+	if err := svc.CancelReconciliation(t.Context(), acct.ID); err != nil {
 		t.Fatalf("CancelReconciliation: %v", err)
 	}
 	if got := inProgressOnFile(t, svc, acct.ID); len(got) != 0 {
@@ -337,7 +337,7 @@ func TestFinishReconciliation_ClearsAnOlderSessionInProgress(t *testing.T) {
 	addInProgressSession(t, svc, acct.ID, base)
 	newest := addInProgressSession(t, svc, acct.ID, base.Add(time.Hour))
 
-	done, err := svc.FinishReconciliationUndoable(acct.ID, []types.ID{row}, false)
+	done, err := svc.FinishReconciliationUndoable(t.Context(), acct.ID, []types.ID{row}, false)
 	if err != nil {
 		t.Fatalf("FinishReconciliationUndoable: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestFinishReconciliation_ClearsAnOlderSessionInProgress(t *testing.T) {
 		t.Fatalf("sessions in progress after the finish = %v, want none", got)
 	}
 
-	if err := svc.UndoFinish(done.SessionID, done.PreviousStatuses); err != nil {
+	if err := svc.UndoFinish(t.Context(), done.SessionID, done.PreviousStatuses); err != nil {
 		t.Fatalf("UndoFinish: %v", err)
 	}
 	if got := inProgressOnFile(t, svc, acct.ID); !slices.Equal(got, []types.ID{newest.ID}) {
@@ -431,7 +431,7 @@ func TestSessionLifecycle_Property(t *testing.T) {
 					if closed {
 						kind = "closed"
 					}
-					s, err := svc.StartReconciliation(acct.ID, date, balance)
+					s, err := svc.StartReconciliation(t.Context(), acct.ID, date, balance)
 					name += " start:" + kind
 					seen["start:"+kind]++
 					if kind != "ok" {
@@ -456,7 +456,7 @@ func TestSessionLifecycle_Property(t *testing.T) {
 							prev[id] = beforeR[id]
 						}
 					}
-					err := svc.FinishReconciliation(acct.ID, ids, true)
+					err := svc.FinishReconciliation(t.Context(), acct.ID, ids, true)
 					switch {
 					case active == types.NilID:
 						name += " finish:no-session"
@@ -478,7 +478,7 @@ func TestSessionLifecycle_Property(t *testing.T) {
 						continue
 					}
 					last := finishes[len(finishes)-1]
-					err := svc.UndoFinish(last.sessionID, last.prev)
+					err := svc.UndoFinish(t.Context(), last.sessionID, last.prev)
 					switch {
 					case closed:
 						name += " undo:closed"
@@ -496,7 +496,7 @@ func TestSessionLifecycle_Property(t *testing.T) {
 					}
 					seen[name[strings.Index(name, "undo"):]]++
 				case op < 12: // cancel
-					err := svc.CancelReconciliation(acct.ID)
+					err := svc.CancelReconciliation(t.Context(), acct.ID)
 					if active == types.NilID {
 						name += " cancel:no-session"
 						refused(name, err, func(err error) bool { return errors.As(err, new(*NoActiveError)) }, beforeS, beforeR)
@@ -514,7 +514,7 @@ func TestSessionLifecycle_Property(t *testing.T) {
 					} else {
 						acct.Close(types.NewDate(2024, 2, 1))
 					}
-					if err := accountRepo.Update(acct); err != nil {
+					if err := accountRepo.Update(t.Context(), acct); err != nil {
 						t.Fatalf("%s: account Update: %v", name, err)
 					}
 					closed = !closed

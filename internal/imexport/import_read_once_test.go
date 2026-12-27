@@ -1,6 +1,7 @@
 package imexport_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -27,12 +28,12 @@ func (c countAccounts) ReadOnce() imexport.AccountResolver {
 	return countAccounts{c.AccountResolver, c.n, true}
 }
 
-func (c countAccounts) ResolveAccountByName(name string) (types.ID, error) {
+func (c countAccounts) ResolveAccountByName(ctx context.Context, name string) (types.ID, error) {
 	if !c.copy {
 		return types.NilID, errLive
 	}
 	c.n.calls++
-	return c.AccountResolver.ResolveAccountByName(name)
+	return c.AccountResolver.ResolveAccountByName(ctx, name)
 }
 
 type countPayees struct {
@@ -46,12 +47,12 @@ func (c countPayees) ReadOnce() imexport.PayeeFinder {
 	return countPayees{c.PayeeFinder, c.n, true}
 }
 
-func (c countPayees) FindPayee(name string) (types.ID, types.NullableID, error) {
+func (c countPayees) FindPayee(ctx context.Context, name string) (types.ID, types.NullableID, error) {
 	if !c.copy {
 		return types.NilID, types.NullableID{}, errLive
 	}
 	c.n.calls++
-	return c.PayeeFinder.FindPayee(name)
+	return c.PayeeFinder.FindPayee(ctx, name)
 }
 
 type countStore struct {
@@ -65,12 +66,12 @@ func (c countStore) ReadOnce() imexport.TransactionStore {
 	return countStore{c.TransactionStore, c.n, true}
 }
 
-func (c countStore) GetPayeeName(id types.ID) (string, error) {
+func (c countStore) GetPayeeName(ctx context.Context, id types.ID) (string, error) {
 	if !c.copy {
 		return "", errLive
 	}
 	c.n.calls++
-	return c.TransactionStore.GetPayeeName(id)
+	return c.TransactionStore.GetPayeeName(ctx, id)
 }
 
 type countCreator struct {
@@ -84,12 +85,12 @@ func (c countCreator) ReadOnce() imexport.TransactionCreator {
 	return countCreator{c.TransactionCreator, c.n, true}
 }
 
-func (c countCreator) CheckTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error {
+func (c countCreator) CheckTransaction(ctx context.Context, txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error {
 	if !c.copy {
 		return errLive
 	}
 	c.n.calls++
-	return c.TransactionCreator.CheckTransaction(txn, splits, newPayee, taken)
+	return c.TransactionCreator.CheckTransaction(ctx, txn, splits, newPayee, taken)
 }
 
 // TestImport_PreviewReadsOnce checks that a preview asks a ReadOnce copy of
@@ -110,7 +111,7 @@ func TestImport_PreviewReadsOnce(t *testing.T) {
 		{Date: openDate.AddDays(11), Amount: money("-11.00"), Payee: "Shop", TransferAccount: "Savings", SourceLine: 2},
 	}}
 	for preview := 1; preview <= 2; preview++ {
-		res, err := importer.PreviewRecords(file, e.acct.ID, imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingSkip})
+		res, err := importer.PreviewRecords(t.Context(), file, e.acct.ID, imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingSkip})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,7 +135,7 @@ func TestImport_PreviewSeesTheFileAsItIs(t *testing.T) {
 	}}
 	preview := func() *imexport.ImportResult {
 		t.Helper()
-		res, err := e.importer.PreviewRecords(file, e.acct.ID, imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingNone})
+		res, err := e.importer.PreviewRecords(t.Context(), file, e.acct.ID, imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingNone})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,10 +144,10 @@ func TestImport_PreviewSeesTheFileAsItIs(t *testing.T) {
 	if res := preview(); len(res.NewPayees()) != 1 || len(res.Refusals()) != 0 {
 		t.Fatalf("first preview: new payees %v, refusals %v", res.NewPayees(), res.Refusals())
 	}
-	if err := payee.NewRepository(e.db).Create(payee.NewPayee("Shop")); err != nil {
+	if err := payee.NewRepository(e.db).Create(t.Context(), payee.NewPayee("Shop")); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.Account.Close(e.id("Savings"), openDate.AddDays(20)); err != nil {
+	if err := e.svc.Account.Close(t.Context(), e.id("Savings"), openDate.AddDays(20)); err != nil {
 		t.Fatal(err)
 	}
 	if res := preview(); len(res.NewPayees()) != 0 || len(res.Refusals()) != 1 {
@@ -182,22 +183,22 @@ func TestAdapters_ReadOnce(t *testing.T) {
 		return transaction.NewTransaction(e.acct.ID, openDate.AddDays(10), money("-10.00"))
 	}
 	account := func(r imexport.AccountResolver) bool {
-		id, err := r.ResolveAccountByName("Savings")
+		id, err := r.ResolveAccountByName(t.Context(), "Savings")
 		return err == nil && id == e.id("Savings")
 	}
 	payeeID := func(f imexport.PayeeFinder) bool {
-		id, _, err := f.FindPayee("Shop")
+		id, _, err := f.FindPayee(t.Context(), "Shop")
 		return err == nil && id == shop.ID
 	}
 	payeeName := func(s imexport.TransactionStore) bool {
-		name, err := s.GetPayeeName(shop.ID)
+		name, err := s.GetPayeeName(t.Context(), shop.ID)
 		return err == nil && name == "Shop"
 	}
 	plain := func(c imexport.TransactionCreator) bool {
-		return c.CheckTransaction(row(), nil, "", nil) == nil
+		return c.CheckTransaction(t.Context(), row(), nil, "", nil) == nil
 	}
 	transferRow := func(c imexport.TransactionCreator) bool {
-		_, err := c.CheckTransferRow(row(), e.id("Savings"), "", nil)
+		_, err := c.CheckTransferRow(t.Context(), row(), e.id("Savings"), "", nil)
 		return err == nil
 	}
 	check := func(when string, wantLive bool) {
@@ -222,7 +223,7 @@ func TestAdapters_ReadOnce(t *testing.T) {
 		`UPDATE payees SET name = 'Store'`,
 		`UPDATE accounts SET active = FALSE, name = name || ' old'`,
 	} {
-		if _, err := e.db.Conn().Exec(sql); err != nil {
+		if _, err := e.db.Conn().ExecContext(t.Context(), sql); err != nil {
 			t.Fatal(err)
 		}
 	}

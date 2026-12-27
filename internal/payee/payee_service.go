@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -35,29 +36,29 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 
 // runInTx runs fn in a new transaction, or in the bound one when the service
 // has one (db.WithTx must not be nested).
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) runInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s)
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
 
 // GetByID retrieves a payee by its ID.
-func (s *Service) GetByID(id types.ID) (*Payee, error) {
-	return s.repo.GetByID(id)
+func (s *Service) GetByID(ctx context.Context, id types.ID) (*Payee, error) {
+	return s.repo.GetByID(ctx, id)
 }
 
 // GetByName retrieves a payee by its name (see Repository.GetByName). It does
 // not match aliases; ResolvePayee does.
-func (s *Service) GetByName(name string) (*Payee, error) {
-	return s.repo.GetByName(name)
+func (s *Service) GetByName(ctx context.Context, name string) (*Payee, error) {
+	return s.repo.GetByName(ctx, name)
 }
 
 // List returns all payees ordered by name.
-func (s *Service) List() ([]*Payee, error) {
-	return s.repo.List()
+func (s *Service) List(ctx context.Context) ([]*Payee, error) {
+	return s.repo.List(ctx)
 }
 
 // =============================================================================
@@ -69,9 +70,9 @@ func (s *Service) List() ([]*Payee, error) {
 // it. It refuses a system category: Value Adjustment is for asset accounts
 // only, and a payee's rows can be in any account. It returns the payee as it
 // was before, for RestoreDefaultCategory.
-func (s *Service) SetDefaultCategory(id types.ID, categoryID types.NullableID) (before *Payee, err error) {
-	err = s.runInTx(func(b *Service) error {
-		before, err = b.repo.GetByID(id)
+func (s *Service) SetDefaultCategory(ctx context.Context, id types.ID, categoryID types.NullableID) (before *Payee, err error) {
+	err = s.runInTx(ctx, func(b *Service) error {
+		before, err = b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -79,7 +80,7 @@ func (s *Service) SetDefaultCategory(id types.ID, categoryID types.NullableID) (
 			return &types.ServiceValidationError{Errors: errs}
 		}
 		if categoryID.Valid {
-			name, system, err := b.repo.defaultCategoryKind(categoryID.ID)
+			name, system, err := b.repo.defaultCategoryKind(ctx, categoryID.ID)
 			if err != nil {
 				return err
 			}
@@ -89,7 +90,7 @@ func (s *Service) SetDefaultCategory(id types.ID, categoryID types.NullableID) (
 				return &types.ServiceValidationError{Errors: errs}
 			}
 		}
-		return b.repo.UpdateDefaultCategory(id, categoryID)
+		return b.repo.UpdateDefaultCategory(ctx, id, categoryID)
 	})
 	if err != nil {
 		return nil, err
@@ -101,9 +102,9 @@ func (s *Service) SetDefaultCategory(id types.ID, categoryID types.NullableID) (
 // is for an undo, so it does not run the checks of SetDefaultCategory: the
 // payee had the value, and an undo that refuses stops every undo under it. The
 // category must still be on file.
-func (s *Service) RestoreDefaultCategory(id types.ID, categoryID types.NullableID) error {
-	return s.runInTx(func(b *Service) error {
-		return b.repo.UpdateDefaultCategory(id, categoryID)
+func (s *Service) RestoreDefaultCategory(ctx context.Context, id types.ID, categoryID types.NullableID) error {
+	return s.runInTx(ctx, func(b *Service) error {
+		return b.repo.UpdateDefaultCategory(ctx, id, categoryID)
 	})
 }
 
@@ -119,10 +120,10 @@ func (s *Service) RestoreDefaultCategory(id types.ID, categoryID types.NullableI
 //
 // The lookup and the create run in one transaction, so two calls at the same
 // time with one name give one payee.
-func (s *Service) GetOrCreate(name string) (p *Payee, created bool, err error) {
-	err = s.runInTx(func(b *Service) error {
+func (s *Service) GetOrCreate(ctx context.Context, name string) (p *Payee, created bool, err error) {
+	err = s.runInTx(ctx, func(b *Service) error {
 		var err error
-		p, err = b.repo.GetByName(name)
+		p, err = b.repo.GetByName(ctx, name)
 		if err == nil {
 			return nil
 		}
@@ -131,7 +132,7 @@ func (s *Service) GetOrCreate(name string) (p *Payee, created bool, err error) {
 			return fmt.Errorf("failed to check existing payee: %w", err)
 		}
 		created = true
-		p, err = b.create(name)
+		p, err = b.create(ctx, name)
 		return err
 	})
 	if err != nil {
@@ -159,12 +160,12 @@ func newValidPayee(name string) (*Payee, error) {
 }
 
 // create stores a new payee with the name, without the spaces around it.
-func (s *Service) create(name string) (*Payee, error) {
+func (s *Service) create(ctx context.Context, name string) (*Payee, error) {
 	p, err := newValidPayee(name)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.Create(p); err != nil {
+	if err := s.repo.Create(ctx, p); err != nil {
 		return nil, fmt.Errorf("failed to create payee: %w", err)
 	}
 	return p, nil
@@ -179,14 +180,14 @@ func (s *Service) create(name string) (*Payee, error) {
 // 2. Alias pattern match, without the spaces around the name
 // If no match is found, or the name is blank, returns nil (caller can then use
 // GetOrCreate if desired).
-func (s *Service) ResolvePayee(name string) (*Payee, error) {
+func (s *Service) ResolvePayee(ctx context.Context, name string) (*Payee, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, nil
 	}
 
 	// Try exact name match first
-	p, err := s.repo.GetByName(name)
+	p, err := s.repo.GetByName(ctx, name)
 	if err == nil {
 		return p, nil
 	}
@@ -197,7 +198,7 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 	}
 
 	// Try alias pattern match
-	p, err = s.repo.FindPayeeByPattern(trimmed)
+	p, err = s.repo.FindPayeeByPattern(ctx, trimmed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find payee by pattern: %w", err)
 	}
@@ -208,15 +209,15 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 // ResolveOrCreate attempts to find a payee by name or alias pattern.
 // If not found, creates a new payee with the given name, as GetOrCreate does.
 // Returns the payee and whether it was newly created.
-func (s *Service) ResolveOrCreate(name string) (p *Payee, created bool, err error) {
-	err = s.runInTx(func(b *Service) error {
+func (s *Service) ResolveOrCreate(ctx context.Context, name string) (p *Payee, created bool, err error) {
+	err = s.runInTx(ctx, func(b *Service) error {
 		var err error
-		p, err = b.ResolvePayee(name)
+		p, err = b.ResolvePayee(ctx, name)
 		if err != nil || p != nil {
 			return err
 		}
 		created = true
-		p, err = b.create(name)
+		p, err = b.create(ctx, name)
 		return err
 	})
 	if err != nil {

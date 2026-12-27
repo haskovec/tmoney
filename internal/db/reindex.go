@@ -1,5 +1,7 @@
 package db
 
+import "context"
+
 // Reindex drops and recreates every secondary index in the database, rebuilding
 // each ART index from the table data. It repairs a desynced index — DuckDB can
 // leave a secondary index out of sync with the table on disk (a row present in
@@ -40,17 +42,17 @@ package db
 // that reconnect, so no write of WithTx runs in between. So do not call it
 // inside WithTx. The reconnect waits for the reads that are still open, so close
 // them first.
-func (db *DB) Reindex() (int, error) {
+func (db *DB) Reindex(ctx context.Context) (int, error) {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
 
 	var indexes []indexDef
-	if err := db.withTxLocked(func(tx Queryer) error {
+	if err := db.withTxLocked(ctx, func(tx Queryer) error {
 		var err error
-		if indexes, err = listIndexes(tx); err != nil {
+		if indexes, err = listIndexes(ctx, tx); err != nil {
 			return err
 		}
-		return rebuildIndexes(tx, indexes)
+		return rebuildIndexes(ctx, tx, indexes)
 	}); err != nil {
 		return 0, err
 	}
@@ -67,8 +69,8 @@ func (db *DB) Reindex() (int, error) {
 type indexDef struct{ name, sql string }
 
 // listIndexes reads every secondary index from the catalog.
-func listIndexes(q Queryer) ([]indexDef, error) {
-	rows, err := q.Query(`
+func listIndexes(ctx context.Context, q Queryer) ([]indexDef, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT index_name, sql FROM duckdb_indexes()
 		WHERE NOT is_primary AND sql IS NOT NULL
 		ORDER BY table_name, index_name
@@ -93,12 +95,12 @@ func listIndexes(q Queryer) ([]indexDef, error) {
 }
 
 // rebuildIndexes drops each index and creates it again from the table data.
-func rebuildIndexes(q Queryer, indexes []indexDef) error {
+func rebuildIndexes(ctx context.Context, q Queryer, indexes []indexDef) error {
 	for _, d := range indexes {
-		if _, err := q.Exec("DROP INDEX IF EXISTS " + d.name); err != nil {
+		if _, err := q.ExecContext(ctx, "DROP INDEX IF EXISTS "+d.name); err != nil {
 			return &DatabaseError{Op: "drop index " + d.name, Err: err}
 		}
-		if _, err := q.Exec(d.sql); err != nil {
+		if _, err := q.ExecContext(ctx, d.sql); err != nil {
 			return &DatabaseError{Op: "create index " + d.name, Err: err}
 		}
 	}

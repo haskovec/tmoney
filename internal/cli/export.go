@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -105,7 +106,7 @@ func runExport(opts *exportOptions, w, errW io.Writer) error {
 
 	// Resolve account filter
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -142,7 +143,7 @@ func runExport(opts *exportOptions, w, errW io.Writer) error {
 	var result *imexport.ExportResult
 	err = writeExportFile(opts.exportFile, func(out io.Writer) error {
 		var err error
-		result, err = exportSvc.Export(out, exportOpts)
+		result, err = exportSvc.Export(context.TODO(), out, exportOpts)
 		return err
 	})
 	if err != nil {

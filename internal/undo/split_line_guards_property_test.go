@@ -115,12 +115,12 @@ func runSplitLineGuardsProperty(t *testing.T, seed uint64) {
 	l.groceries = createTestCategory(t, env.categoryRepo, "Groceries").ID
 	for _, name := range []string{"Transfer", category.ValueAdjustmentCategoryName} {
 		c := category.NewSystemCategory(name, category.TypeExpense)
-		if err := env.categoryRepo.Create(c); err != nil {
+		if err := env.categoryRepo.Create(t.Context(), c); err != nil {
 			t.Fatalf("create system category %s: %v", name, err)
 		}
 		l.system = append(l.system, c.ID)
 	}
-	res, err := env.transferSvc.Create(transfer.Spec{
+	res, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 		FromAccountID: l.checking,
 		ToAccountID:   vacation,
 		Date:          types.Today().AddDays(-2),
@@ -146,7 +146,7 @@ func runSplitLineGuardsProperty(t *testing.T, seed uint64) {
 				s.CategoryID = l.groceries
 			}
 		}
-		if err := env.txnSvc.CreateWithSplits(parent, lines); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), parent, lines); err != nil {
 			t.Fatalf("seed a split: %v", err)
 		}
 	}
@@ -178,7 +178,7 @@ func runSplitLineGuardsProperty(t *testing.T, seed uint64) {
 		when = fmt.Sprintf("step %d: %s", step, when)
 
 		mgr := undo.NewManager()
-		err := mgr.Execute(cmd)
+		err := mgr.Execute(t.Context(), cmd)
 		if want != "" {
 			if got := guardRefusal(err); got != want {
 				t.Fatalf("%s: error = %v (%s), want the %s refusal", when, err, got, want)
@@ -193,11 +193,11 @@ func runSplitLineGuardsProperty(t *testing.T, seed uint64) {
 
 		afterTables := ledgerTables(t, env.database)
 		for cycle := range 1 + rng.IntN(2) {
-			if _, err := mgr.Undo(); err != nil {
+			if _, err := mgr.Undo(t.Context()); err != nil {
 				t.Fatalf("%s, cycle %d: Undo() error = %v", when, cycle, err)
 			}
 			assertLedgerTables(t, env.database, beforeTables, fmt.Sprintf("%s, cycle %d: undo", when, cycle))
-			if _, err := mgr.Redo(); err != nil {
+			if _, err := mgr.Redo(t.Context()); err != nil {
 				t.Fatalf("%s, cycle %d: Redo() error = %v", when, cycle, err)
 			}
 			assertLedgerTables(t, env.database, afterTables, fmt.Sprintf("%s, cycle %d: redo", when, cycle))
@@ -212,12 +212,12 @@ func runSplitLineGuardsProperty(t *testing.T, seed uint64) {
 func (l *guardsLedger) perturb() {
 	t := l.t
 	for _, id := range l.targets {
-		acct, err := l.env.accountRepo.GetByID(id)
+		acct, err := l.env.accountRepo.GetByID(l.t.Context(), id)
 		if err != nil {
 			t.Fatalf("read account: %v", err)
 		}
 		acct.Active = l.rng.IntN(5) != 0
-		if err := l.env.accountRepo.Update(acct); err != nil {
+		if err := l.env.accountRepo.Update(l.t.Context(), acct); err != nil {
 			t.Fatalf("open or close account %s: %v", acct.Name, err)
 		}
 	}
@@ -226,7 +226,7 @@ func (l *guardsLedger) perturb() {
 		WHERE c.status <> 'void' ORDER BY c.id`) {
 		switch n := l.rng.IntN(30); {
 		case n < 3:
-			if _, err := l.env.database.Conn().Exec(
+			if _, err := l.env.database.Conn().ExecContext(l.t.Context(),
 				`UPDATE transactions SET status = 'void', amount = 0, memo = '**VOID**' WHERE id = CAST(? AS UUID)`,
 				id.String()); err != nil {
 				t.Fatalf("void a counterpart: %v", err)
@@ -242,7 +242,7 @@ func (l *guardsLedger) perturb() {
 		if l.rng.IntN(6) == 0 {
 			status = investment.TransactionStatusReconciled
 		}
-		if err := l.invRepo.UpdateStatus(id, status); err != nil {
+		if err := l.invRepo.UpdateStatus(l.t.Context(), id, status); err != nil {
 			t.Fatalf("set investment counterpart status: %v", err)
 		}
 	}
@@ -389,7 +389,7 @@ func (l *guardsLedger) cascadeStep(beforeRows map[string]string, void bool) (und
 	when := fmt.Sprintf("%s of %s", verb, l.describeLines(splits))
 	return cmd, want, when, func() {
 		if void {
-			row, err := l.env.txnSvc.GetByID(parentID)
+			row, err := l.env.txnSvc.GetByID(l.t.Context(), parentID)
 			if err != nil {
 				l.t.Fatalf("%s: read the parent: %v", when, err)
 			}
@@ -435,7 +435,7 @@ func (l *guardsLedger) counterpartWriteRefusal(s *transaction.Split, mirror, amo
 func (l *guardsLedger) editStep(beforeRows map[string]string) (undo.Command, string, string, func()) {
 	t := l.t
 	parentID := pick(l.rng, l.parents())
-	before, err := l.env.txnSvc.GetByID(parentID)
+	before, err := l.env.txnSvc.GetByID(l.t.Context(), parentID)
 	if err != nil {
 		t.Fatalf("read the parent: %v", err)
 	}
@@ -564,7 +564,7 @@ func (l *guardsLedger) transferRowStep(step int, beforeTables string) {
 	candidates := slices.Clone(l.legs)
 	candidates = append(candidates, l.rows.counterparts("transactions")...)
 	id := pick(l.rng, candidates)
-	row, err := l.env.txnSvc.GetByID(id)
+	row, err := l.env.txnSvc.GetByID(l.t.Context(), id)
 	if err != nil {
 		t.Fatalf("read the row: %v", err)
 	}
@@ -586,7 +586,7 @@ func (l *guardsLedger) transferRowStep(step int, beforeTables string) {
 		want = "closed"
 	}
 	when := fmt.Sprintf("step %d: splits for %s row %s", step, want, describeRow(row))
-	err = l.env.txnSvc.ReplaceSplits(id, []*transaction.Split{split})
+	err = l.env.txnSvc.ReplaceSplits(l.t.Context(), id, []*transaction.Split{split})
 	if got := guardRefusal(err); got != want {
 		t.Fatalf("%s: error = %v (%s), want the %s refusal", when, err, got, want)
 	}
@@ -596,7 +596,7 @@ func (l *guardsLedger) transferRowStep(step int, beforeTables string) {
 // splits returns the lines of parentID in the order that the service reads
 // them.
 func (l *guardsLedger) splits(parentID types.ID) []*transaction.Split {
-	splits, err := l.env.txnSvc.GetSplits(parentID)
+	splits, err := l.env.txnSvc.GetSplits(l.t.Context(), parentID)
 	if err != nil {
 		l.t.Fatalf("read splits: %v", err)
 	}
@@ -633,7 +633,7 @@ func (l *guardsLedger) checkSplit(when string, parentID types.ID) {
 			t.Fatalf("%s: the counterpart of a line to %s is in %s", when, s.TransferAccountID.ID, cp.accountID)
 		}
 		if l.isInv[s.TransferAccountID.ID] {
-			row, err := l.invRepo.GetByID(cpID)
+			row, err := l.invRepo.GetByID(l.t.Context(), cpID)
 			if err != nil {
 				t.Fatalf("%s: read the investment counterpart: %v", when, err)
 			}
@@ -642,7 +642,7 @@ func (l *guardsLedger) checkSplit(when string, parentID types.ID) {
 			}
 			continue
 		}
-		row, err := l.env.txnSvc.GetByID(cpID)
+		row, err := l.env.txnSvc.GetByID(l.t.Context(), cpID)
 		if err != nil {
 			t.Fatalf("%s: read the bank counterpart: %v", when, err)
 		}

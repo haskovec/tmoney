@@ -47,12 +47,12 @@ func TestValidateFileChangesNothing(t *testing.T) {
 // it into the other folders, because Create cannot open a path with a "%".
 func walOnlyFile(t *testing.T, path string) string {
 	t.Helper()
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	for _, q := range []string{`CHECKPOINT`, `PRAGMA disable_checkpoint_on_shutdown`} {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
@@ -146,15 +146,15 @@ func TestCheckedPoolOnEveryConnection(t *testing.T) {
 
 	file := &DB{conn: pool, path: path}
 	for i := range 3 {
-		if err := file.validateTMoneyFile(); err != nil {
+		if err := file.validateTMoneyFile(t.Context()); err != nil {
 			t.Fatalf("pass %d: validateTMoneyFile() error = %v", i, err)
 		}
-		if _, err := file.SchemaVersion(); err != nil {
+		if _, err := file.SchemaVersion(t.Context()); err != nil {
 			t.Fatalf("pass %d: SchemaVersion() error = %v", i, err)
 		}
 		for _, setting := range []string{"autoinstall_known_extensions", "autoload_known_extensions"} {
 			var on bool
-			if err := pool.QueryRow(`SELECT current_setting('` + setting + `')`).Scan(&on); err != nil || on {
+			if err := pool.QueryRowContext(t.Context(), `SELECT current_setting('`+setting+`')`).Scan(&on); err != nil || on {
 				t.Errorf("pass %d: %s = %v, %v; want false", i, setting, on, err)
 			}
 		}
@@ -198,7 +198,7 @@ func TestCheckpointFileNeverCreatesADatabase(t *testing.T) {
 func TestCheckpointFileLeavesAnIgnoredLog(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "fin.tdb")
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

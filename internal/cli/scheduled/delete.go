@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -59,12 +60,12 @@ func runScheduledDelete(opts *scheduledDeleteOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(id)
+	st, err := svc.Scheduled.GetByID(context.TODO(), id)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
-	if err := svc.Scheduled.Delete(id); err != nil {
+	if err := svc.Scheduled.Delete(context.TODO(), id); err != nil {
 		return fmt.Errorf("failed to delete scheduled transaction: %w", err)
 	}
 

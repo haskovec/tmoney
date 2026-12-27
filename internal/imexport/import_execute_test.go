@@ -30,12 +30,12 @@ func ledgerState(t *testing.T, e *importEnv, accountIDs ...types.ID) map[types.I
 	t.Helper()
 	rows := map[types.ID]rowState{}
 	for _, acctID := range accountIDs {
-		txns, err := e.svc.Transaction.ListByAccount(acctID)
+		txns, err := e.svc.Transaction.ListByAccount(t.Context(), acctID)
 		if err != nil {
 			t.Fatalf("list rows: %v", err)
 		}
 		for _, txn := range txns {
-			splits, err := e.svc.Transaction.GetSplits(txn.ID)
+			splits, err := e.svc.Transaction.GetSplits(t.Context(), txn.ID)
 			if err != nil {
 				t.Fatalf("list splits: %v", err)
 			}
@@ -58,7 +58,7 @@ func ledgerState(t *testing.T, e *importEnv, accountIDs ...types.ID) map[types.I
 // shape on create.
 func setRowField(t *testing.T, e *importEnv, id types.ID, column, value string) {
 	t.Helper()
-	if _, err := e.db.Conn().Exec(
+	if _, err := e.db.Conn().ExecContext(t.Context(),
 		fmt.Sprintf(`UPDATE transactions SET %s = ? WHERE CAST(id AS VARCHAR) = ?`, column), value, id.String(),
 	); err != nil {
 		t.Fatalf("set %s: %v", column, err)
@@ -93,18 +93,18 @@ func TestExecute_Property(t *testing.T) {
 			r := rand.New(rand.NewPCG(seed, 33))
 			e := newImportEnv(t)
 			savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, openDate)
-			if err := e.svc.Account.Create(savings); err != nil {
+			if err := e.svc.Account.Create(t.Context(), savings); err != nil {
 				t.Fatal(err)
 			}
 			dining := category.NewCategory("Dining", category.TypeExpense)
 			utilities := category.NewCategory("Utilities", category.TypeExpense)
 			for _, c := range []*category.Category{dining, utilities} {
-				if err := e.svc.Category.Create(c); err != nil {
+				if err := e.svc.Category.Create(t.Context(), c); err != nil {
 					t.Fatal(err)
 				}
 			}
 			coffee := category.NewSubcategory("Coffee", dining.ID, category.TypeExpense)
-			if err := e.svc.Category.Create(coffee); err != nil {
+			if err := e.svc.Category.Create(t.Context(), coffee); err != nil {
 				t.Fatal(err)
 			}
 			categoryIDs := map[string]types.ID{"Dining": dining.ID, "Dining:Coffee": coffee.ID, "Utilities": utilities.ID}
@@ -119,7 +119,7 @@ func TestExecute_Property(t *testing.T) {
 				switch r.IntN(5) {
 				case 0, 1:
 					txn := transaction.NewTransaction(e.acct.ID, day, amount.Neg())
-					if err := e.svc.Transaction.Create(txn); err != nil {
+					if err := e.svc.Transaction.Create(t.Context(), txn); err != nil {
 						t.Fatal(err)
 					}
 					shapeOf[txn.ID] = "plain"
@@ -128,7 +128,7 @@ func TestExecute_Property(t *testing.T) {
 					if r.IntN(2) == 0 {
 						spec.FromAccountID, spec.ToAccountID = savings.ID, e.acct.ID
 					}
-					res, err := e.svc.Transfer.Create(spec)
+					res, err := e.svc.Transfer.Create(t.Context(), spec)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -143,7 +143,7 @@ func TestExecute_Property(t *testing.T) {
 						last.CategoryID = types.NilID
 						last.TransferAccountID = types.NullableID{ID: savings.ID, Valid: true}
 					}
-					if err := e.svc.Transaction.CreateWithSplits(parent, append(lines, last)); err != nil {
+					if err := e.svc.Transaction.CreateWithSplits(t.Context(), parent, append(lines, last)); err != nil {
 						t.Fatal(err)
 					}
 					shapeOf[parent.ID] = "split parent"
@@ -154,12 +154,12 @@ func TestExecute_Property(t *testing.T) {
 					cat := transaction.NewSplit(parent.ID, dining.ID, types.MustNewMoney("-1.00"))
 					line := transaction.NewSplit(parent.ID, types.NilID, amount.Neg())
 					line.TransferAccountID = types.NullableID{ID: e.acct.ID, Valid: true}
-					if err := e.svc.Transaction.CreateWithSplits(parent, []*transaction.Split{cat, line}); err != nil {
+					if err := e.svc.Transaction.CreateWithSplits(t.Context(), parent, []*transaction.Split{cat, line}); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
-			onFile, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+			onFile, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,13 +178,13 @@ func TestExecute_Property(t *testing.T) {
 				}
 				if shapeOf[txn.ID] == "plain" && r.IntN(5) == 0 {
 					setRowField(t, e, txn.ID, "status", transaction.StatusUncleared.String())
-					if err := e.svc.Transaction.VoidTransaction(txn.ID); err != nil {
+					if err := e.svc.Transaction.VoidTransaction(t.Context(), txn.ID); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
 			before := ledgerState(t, e, e.acct.ID, savings.ID)
-			onFile, err = e.svc.Transaction.ListByAccount(e.acct.ID)
+			onFile, err = e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -245,7 +245,7 @@ func TestExecute_Property(t *testing.T) {
 				imexport.DuplicateHandlingNone, imexport.DuplicateHandlingSkip, imexport.DuplicateHandlingUpdate,
 			}[r.IntN(3)]
 
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 				imexport.ImportOptions{DuplicateHandling: handling})
 			if err != nil {
 				t.Fatalf("PreviewRecords: %v", err)
@@ -316,7 +316,7 @@ func TestExecute_Property(t *testing.T) {
 				}
 			}
 
-			err = e.importer.Execute(result, e.acct.ID)
+			err = e.importer.Execute(t.Context(), result, e.acct.ID)
 			if !isRowsFailed(err, wantFailed) {
 				t.Fatalf("Execute: %v, want %d rows failed (errors %q)", err, wantFailed, result.Errors)
 			}
@@ -349,7 +349,7 @@ func TestExecute_Property(t *testing.T) {
 					t.Errorf("%s row %s:\n got %+v\nwant %+v", shapeOf[id], id, got, w)
 				}
 			}
-			txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+			txns, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -367,7 +367,7 @@ func TestExecute_Property(t *testing.T) {
 				if !txn.Amount.Equal(rec.Amount) || !txn.Date.Equal(rec.Date) {
 					t.Errorf("row %q = %s on %s, want %s on %s", txn.Memo.String, txn.Amount, txn.Date, rec.Amount, rec.Date)
 				}
-				splits, err := e.svc.Transaction.GetSplits(txn.ID)
+				splits, err := e.svc.Transaction.GetSplits(t.Context(), txn.ID)
 				if err != nil {
 					t.Fatal(err)
 				}

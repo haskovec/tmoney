@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,8 +19,8 @@ import (
 // same way. The one difference is a holding with no price: the holdings
 // report values it at cost, and this report leaves it out of every value and
 // percentage and lists it in its class's NoPrice.
-func (s *Service) Allocation() (*Allocation, error) {
-	h, err := s.Holdings()
+func (s *Service) Allocation(ctx context.Context) (*Allocation, error) {
+	h, err := s.Holdings(ctx)
 	if err != nil {
 		return nil, err
 	}

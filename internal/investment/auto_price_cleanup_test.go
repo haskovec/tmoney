@@ -37,22 +37,22 @@ func TestAutoPriceCleanup_EditBuyDate_MovesPrice(t *testing.T) {
 	shares := types.MustNewQuantity("1")
 	buyPrice := types.MustNewMoney("135.05")
 
-	buy, err := env.svc.Buy(acct.ID, sec.ID, origDate, shares, nil, &buyPrice, types.ZeroMoney, "")
+	buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, origDate, shares, nil, &buyPrice, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := env.priceRepo.GetBySecurityAndDate(sec.ID, origDate); err != nil {
+	if _, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, origDate); err != nil {
 		t.Fatalf("expected auto-price at original date after Buy: %v", err)
 	}
 
-	if _, err := env.editSvc.UpdateBuy(buy.ID, acct.ID, sec.ID, editedDate, shares, nil, &buyPrice, types.ZeroMoney, ""); err != nil {
+	if _, err := env.editSvc.UpdateBuy(t.Context(), buy.ID, acct.ID, sec.ID, editedDate, shares, nil, &buyPrice, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
 
-	if p, err := env.priceRepo.GetBySecurityAndDate(sec.ID, origDate); err == nil {
+	if p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, origDate); err == nil {
 		t.Errorf("expected original-date auto-price removed, still present: %s", p.Price.String())
 	}
-	got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, editedDate)
+	got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, editedDate)
 	if err != nil {
 		t.Fatalf("expected auto-price at corrected date: %v", err)
 	}
@@ -74,26 +74,26 @@ func TestAutoPriceCleanup_SharedDateAcrossAccounts_PriceSurvives(t *testing.T) {
 	pB := types.MustNewMoney("135.20")
 
 	// A is entered first and seeds the (security, date) price at 135.05.
-	buyA, err := env.svc.Buy(acctA.ID, sec.ID, date, shares, nil, &pA, types.ZeroMoney, "")
+	buyA, err := env.svc.Buy(t.Context(), acctA.ID, sec.ID, date, shares, nil, &pA, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(A) error = %v", err)
 	}
 	// B buys the same security on the same day; autoCreatePrice no-ops (price exists).
-	if _, err := env.svc.Buy(acctB.ID, sec.ID, date, shares, nil, &pB, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acctB.ID, sec.ID, date, shares, nil, &pB, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(B) error = %v", err)
 	}
-	seed, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+	seed, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 	if !seed.Price.Equal(pA) {
 		t.Fatalf("seed price = %s, want %s (A first)", seed.Price.String(), pA.String())
 	}
 
 	// Move A's buy off the shared date.
-	if _, err := env.editSvc.UpdateBuy(buyA.ID, acctA.ID, sec.ID, otherDate, shares, nil, &pA, types.ZeroMoney, ""); err != nil {
+	if _, err := env.editSvc.UpdateBuy(t.Context(), buyA.ID, acctA.ID, sec.ID, otherDate, shares, nil, &pA, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
 
 	// The shared-date price must survive (B still holds it) and re-point to B's price.
-	got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+	got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 	if err != nil {
 		t.Fatalf("expected shared-date price to survive: %v", err)
 	}
@@ -117,25 +117,25 @@ func TestAutoPriceCleanup_TwoSameDayLots_DifferentPrices(t *testing.T) {
 	p1 := types.MustNewMoney("135.05")
 	p2 := types.MustNewMoney("135.20")
 
-	buy1, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &p1, types.ZeroMoney, "")
+	buy1, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &p1, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() 1 error = %v", err)
 	}
-	if _, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &p2, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &p2, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() 2 error = %v", err)
 	}
-	lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+	lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 	if len(lots) != 2 {
 		t.Fatalf("expected 2 lots, got %d", len(lots))
 	}
 
 	// Edit lot 1's date.
-	if _, err := env.editSvc.UpdateBuy(buy1.ID, acct.ID, sec.ID, otherDate, shares, nil, &p1, types.ZeroMoney, ""); err != nil {
+	if _, err := env.editSvc.UpdateBuy(t.Context(), buy1.ID, acct.ID, sec.ID, otherDate, shares, nil, &p1, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
 
 	// Original date keeps a price, re-pointed to surviving lot 2.
-	got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+	got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 	if err != nil {
 		t.Fatalf("price at original date should survive: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestAutoPriceCleanup_TwoSameDayLots_DifferentPrices(t *testing.T) {
 		t.Errorf("original-date price = %s, want %s (surviving lot)", got.Price.String(), p2.String())
 	}
 	// Moved lot created a price at its new date.
-	moved, err := env.priceRepo.GetBySecurityAndDate(sec.ID, otherDate)
+	moved, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, otherDate)
 	if err != nil {
 		t.Fatalf("price at moved date expected: %v", err)
 	}
@@ -164,20 +164,20 @@ func TestAutoPriceCleanup_ManualPriceUntouched(t *testing.T) {
 	manualPrice := types.MustNewMoney("130.00")
 
 	// A manually entered price on the date — autoCreatePrice will not overwrite it.
-	if err := env.priceRepo.Create(price.NewPrice(sec.ID, date, manualPrice, price.SourceManual)); err != nil {
+	if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec.ID, date, manualPrice, price.SourceManual)); err != nil {
 		t.Fatalf("seed manual price: %v", err)
 	}
-	buy, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
+	buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 
 	// Move the buy off the date — the manual price must be left completely alone.
-	if _, err := env.editSvc.UpdateBuy(buy.ID, acct.ID, sec.ID, otherDate, shares, nil, &buyPrice, types.ZeroMoney, ""); err != nil {
+	if _, err := env.editSvc.UpdateBuy(t.Context(), buy.ID, acct.ID, sec.ID, otherDate, shares, nil, &buyPrice, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
 
-	got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+	got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 	if err != nil {
 		t.Fatalf("manual price should survive: %v", err)
 	}
@@ -201,14 +201,14 @@ func TestAutoPriceCleanup_SameDatePriceEdit_RefreshesDailyPrice(t *testing.T) {
 	p1 := types.MustNewMoney("135.05")
 	p2 := types.MustNewMoney("136.00")
 
-	buy, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &p1, types.ZeroMoney, "")
+	buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &p1, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := env.editSvc.UpdateBuy(buy.ID, acct.ID, sec.ID, date, shares, nil, &p2, types.ZeroMoney, ""); err != nil {
+	if _, err := env.editSvc.UpdateBuy(t.Context(), buy.ID, acct.ID, sec.ID, date, shares, nil, &p2, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
-	got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+	got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 	if err != nil {
 		t.Fatalf("price expected at date: %v", err)
 	}
@@ -226,14 +226,14 @@ func TestAutoPriceCleanup_DeleteBuy(t *testing.T) {
 		date := types.NewDate(2018, time.May, 3)
 		buyPrice := types.MustNewMoney("135.05")
 
-		buy, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("1"), nil, &buyPrice, types.ZeroMoney, "")
+		buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("1"), nil, &buyPrice, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		if err := env.svc.DeleteTransaction(buy.ID); err != nil {
+		if err := env.svc.DeleteTransaction(t.Context(), buy.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
-		if p, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date); err == nil {
+		if p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date); err == nil {
 			t.Errorf("expected auto-price removed after delete, still present: %s", p.Price.String())
 		}
 	})
@@ -247,19 +247,19 @@ func TestAutoPriceCleanup_DeleteBuy(t *testing.T) {
 		p1 := types.MustNewMoney("135.05")
 		p2 := types.MustNewMoney("135.20")
 
-		buy1, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &p1, types.ZeroMoney, "")
+		buy1, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &p1, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() 1 error = %v", err)
 		}
-		if _, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &p2, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &p2, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() 2 error = %v", err)
 		}
 
-		if err := env.svc.DeleteTransaction(buy1.ID); err != nil {
+		if err := env.svc.DeleteTransaction(t.Context(), buy1.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 
-		got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+		got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 		if err != nil {
 			t.Fatalf("price should survive (buy2 remains): %v", err)
 		}
@@ -290,14 +290,14 @@ func TestAutoPriceCleanup_SpinOffPriceStays(t *testing.T) {
 				other := createInvAccount(t, env.accountRepo, "Other")
 				parent := createSec(t, env.secRepo, "PRNT")
 				child := createSec(t, env.secRepo, "CHLD")
-				if _, err := env.invSvc.Buy(holder.ID, parent.ID, buyDate, ten, nil, &parentPrice, types.ZeroMoney, ""); err != nil {
+				if _, err := env.invSvc.Buy(t.Context(), holder.ID, parent.ID, buyDate, ten, nil, &parentPrice, types.ZeroMoney, ""); err != nil {
 					t.Fatalf("Buy() error = %v", err)
 				}
-				if _, err := env.caSvc.SpinOff(parent.ID, child.ID, spinDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, spinPrice); err != nil {
+				if _, err := env.caSvc.SpinOff(t.Context(), parent.ID, child.ID, spinDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, spinPrice); err != nil {
 					t.Fatalf("SpinOff() error = %v", err)
 				}
 				// Shares for the sell and the fee liquidation.
-				if _, err := env.invSvc.ReinvestDividend(other.ID, child.ID, spinDate, ten, nil, &tradePrice, ""); err != nil {
+				if _, err := env.invSvc.ReinvestDividend(t.Context(), other.ID, child.ID, spinDate, ten, nil, &tradePrice, ""); err != nil {
 					t.Fatalf("ReinvestDividend() error = %v", err)
 				}
 
@@ -305,29 +305,29 @@ func TestAutoPriceCleanup_SpinOffPriceStays(t *testing.T) {
 				var err error
 				switch typ {
 				case TransactionTypeBuy:
-					row, err = env.invSvc.Buy(other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "")
+					row, err = env.invSvc.Buy(t.Context(), other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "")
 				case TransactionTypeSell:
-					row, err = env.invSvc.Sell(other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "", nil)
+					row, err = env.invSvc.Sell(t.Context(), other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "", nil)
 				case TransactionTypeReinvestDividend:
-					row, err = env.invSvc.ReinvestDividend(other.ID, child.ID, spinDate, two, nil, &tradePrice, "")
+					row, err = env.invSvc.ReinvestDividend(t.Context(), other.ID, child.ID, spinDate, two, nil, &tradePrice, "")
 				case TransactionTypeFeeLiquidation:
-					row, err = env.invSvc.FeeLiquidation(other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "", nil)
+					row, err = env.invSvc.FeeLiquidation(t.Context(), other.ID, child.ID, spinDate, two, nil, &tradePrice, types.ZeroMoney, "", nil)
 				case TransactionTypeDividend:
-					row, err = env.invSvc.Dividend(other.ID, child.ID, spinDate, tradePrice, "")
+					row, err = env.invSvc.Dividend(t.Context(), other.ID, child.ID, spinDate, tradePrice, "")
 				}
 				if err != nil {
 					t.Fatalf("create the %s: %v", typ, err)
 				}
 
 				if verb == "delete" {
-					err = env.invSvc.DeleteTransaction(row.ID)
+					err = env.invSvc.DeleteTransaction(t.Context(), row.ID)
 				} else {
-					_, err = env.editSvc.UpdateDividend(row.ID, other.ID, child.ID, spinDate, tradePrice, "edited")
+					_, err = env.editSvc.UpdateDividend(t.Context(), row.ID, other.ID, child.ID, spinDate, tradePrice, "edited")
 				}
 				if err != nil {
 					t.Fatalf("%s of the %s: %v", verb, typ, err)
 				}
-				got, err := env.priceRepo.GetBySecurityAndDate(child.ID, spinDate)
+				got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), child.ID, spinDate)
 				if err != nil {
 					t.Fatalf("the price from the spin-off is gone: %v", err)
 				}
@@ -356,18 +356,18 @@ func TestAutoPriceCleanup_RowThatCreatesNoPriceLeavesIt(t *testing.T) {
 				if err != nil {
 					t.Fatalf("create the %s: %v", typ, err)
 				}
-				if err := env.priceRepo.Create(price.NewPrice(sec.ID, date, quote, price.SourceTransaction)); err != nil {
+				if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec.ID, date, quote, price.SourceTransaction)); err != nil {
 					t.Fatalf("Create() price error = %v", err)
 				}
 				if verb == "delete" {
-					err = env.svc.DeleteTransaction(row.ID)
+					err = env.svc.DeleteTransaction(t.Context(), row.ID)
 				} else {
-					_, err = env.editSvc.UpdateDividend(row.ID, acct.ID, sec.ID, date, amount, "edited")
+					_, err = env.editSvc.UpdateDividend(t.Context(), row.ID, acct.ID, sec.ID, date, amount, "edited")
 				}
 				if err != nil {
 					t.Fatalf("%s of the %s: %v", verb, typ, err)
 				}
-				got, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+				got, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 				if err != nil {
 					t.Fatalf("the price is gone: %v", err)
 				}
@@ -388,14 +388,14 @@ func TestAutoPriceCleanup_FaultRefusesTheEdit(t *testing.T) {
 	sec := createSec(t, env.secRepo, "VTI")
 	date, moved := types.NewDate(2024, time.March, 4), types.NewDate(2024, time.March, 5)
 	one, p := types.MustNewQuantity("1"), types.MustNewMoney("135.05")
-	buy, err := env.svc.Buy(acct.ID, sec.ID, date, one, nil, &p, types.ZeroMoney, "")
+	buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, one, nil, &p, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 
-	err = env.db.WithTx(func(tx db.Queryer) error {
+	err = env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failSubstr: "DELETE FROM security_prices"}
-		_, e := env.editSvc.InTx(fw).UpdateBuy(buy.ID, acct.ID, sec.ID, moved, one, nil, &p, types.ZeroMoney, "")
+		_, e := env.editSvc.InTx(fw).UpdateBuy(t.Context(), buy.ID, acct.ID, sec.ID, moved, one, nil, &p, types.ZeroMoney, "")
 		if e == nil {
 			t.Error("UpdateBuy() error = nil, want the failed price cleanup")
 		}
@@ -404,13 +404,13 @@ func TestAutoPriceCleanup_FaultRefusesTheEdit(t *testing.T) {
 	if err == nil {
 		t.Fatal("WithTx() error = nil, want the failed price cleanup")
 	}
-	if _, err := env.invRepo.GetByID(buy.ID); err != nil {
+	if _, err := env.invRepo.GetByID(t.Context(), buy.ID); err != nil {
 		t.Errorf("the original buy is gone: %v", err)
 	}
-	if _, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date); err != nil {
+	if _, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date); err != nil {
 		t.Errorf("the price of the original buy is gone: %v", err)
 	}
-	if _, err := env.priceRepo.GetBySecurityAndDate(sec.ID, moved); !isNotFound(err) {
+	if _, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, moved); !isNotFound(err) {
 		t.Errorf("price on the new date: error = %v, want none", err)
 	}
 }

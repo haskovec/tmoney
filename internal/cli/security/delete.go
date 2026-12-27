@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +58,12 @@ func runSecurityDelete(opts *securityDeleteOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	if err := svc.Security.Delete(sec.ID); err != nil {
+	if err := svc.Security.Delete(context.TODO(), sec.ID); err != nil {
 		if depErr, ok := errors.AsType[*securitydom.HasDependentsError](err); ok {
 			hint := sec.Ticker
 			if hint == "" && sec.ISIN != "" {

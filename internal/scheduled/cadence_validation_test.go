@@ -119,18 +119,18 @@ func TestValidate_SecondDayAndEndDate(t *testing.T) {
 func TestDelete_RefusedDeleteKeepsLines(t *testing.T) {
 	f := newLoanShapeFixture(t)
 	st := f.buildLoanSchedule(t)
-	if err := f.svc.Create(st); err != nil {
+	if err := f.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if _, err := f.svc.db.Conn().Exec(`DELETE FROM scheduled_transactions WHERE CAST(id AS VARCHAR) = ?`, st.ID.String()); err != nil {
+	if _, err := f.svc.db.Conn().ExecContext(t.Context(), `DELETE FROM scheduled_transactions WHERE CAST(id AS VARCHAR) = ?`, st.ID.String()); err != nil {
 		t.Fatalf("setup: delete the parent row: %v", err)
 	}
 
-	err := f.svc.Delete(st.ID)
+	err := f.svc.Delete(t.Context(), st.ID)
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Fatalf("Delete error = %v, want *dberrors.NotFoundError", err)
 	}
-	n, err := f.svc.repo.SplitRepo().CountByScheduledTransaction(st.ID)
+	n, err := f.svc.repo.SplitRepo().CountByScheduledTransaction(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("CountByScheduledTransaction: %v", err)
 	}
@@ -153,20 +153,20 @@ func TestFindLoanSchedule_SkipsCompleted(t *testing.T) {
 			f := newLoanShapeFixture(t)
 			old := f.buildLoanSchedule(t)
 			end(old)
-			if err := f.svc.Create(old); err != nil {
+			if err := f.svc.Create(t.Context(), old); err != nil {
 				t.Fatalf("create the completed schedule: %v", err)
 			}
-			got, err := f.svc.FindLoanSchedule(f.loan.ID)
+			got, err := f.svc.FindLoanSchedule(t.Context(), f.loan.ID)
 			if err != nil || got != nil {
 				t.Fatalf("FindLoanSchedule = %v, %v; want nil: the schedule posts no more payments", got, err)
 			}
 
 			live := f.buildLoanSchedule(t)
 			live.NextDate = live.NextDate.AddDays(90) // listed after the completed one
-			if err := f.svc.Create(live); err != nil {
+			if err := f.svc.Create(t.Context(), live); err != nil {
 				t.Fatalf("create the live schedule: %v", err)
 			}
-			got, err = f.svc.FindLoanSchedule(f.loan.ID)
+			got, err = f.svc.FindLoanSchedule(t.Context(), f.loan.ID)
 			if err != nil {
 				t.Fatalf("FindLoanSchedule: %v", err)
 			}

@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -59,7 +60,7 @@ func runPriceList(opts *priceListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -80,7 +81,7 @@ func runPriceList(opts *priceListOptions, w, errW io.Writer) error {
 		to = &d
 	}
 
-	prices, err := svc.Price.GetPriceHistory(sec.ID, from, to)
+	prices, err := svc.Price.GetPriceHistory(context.TODO(), sec.ID, from, to)
 	if err != nil {
 		return fmt.Errorf("failed to get prices: %w", err)
 	}

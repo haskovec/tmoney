@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,12 +48,12 @@ func runAccountReopen(opts *accountReopenOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.name)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
-	if err := svc.Account.Reopen(acct.ID); err != nil {
+	if err := svc.Account.Reopen(context.TODO(), acct.ID); err != nil {
 		if _, ok := errors.AsType[*accountdom.NotClosedError](err); ok {
 			return fmt.Errorf("account %q is not closed", acct.Name)
 		}

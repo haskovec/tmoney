@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -202,7 +203,7 @@ func newDSEnv(t *testing.T) *dsEnv {
 	for _, a := range dsAccounts {
 		acct := account.NewAccount(a.name, account.TypeInvestment, "USD", types.MustNewMoney("100000"), types.NewDate(2000, time.January, 1))
 		acct.TrackLots = a.trackLots
-		if err := e.env.accountRepo.Create(acct); err != nil {
+		if err := e.env.accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create(account %s) error = %v", a.name, err)
 		}
 		e.accounts = append(e.accounts, acct)
@@ -229,12 +230,12 @@ func (e *dsEnv) write(op dsOp) error {
 	shares := bq(fmt.Sprint(op.shares))
 	if op.buy {
 		p := types.NewMoneyFromInt(int64(op.price))
-		txn, err := e.env.invSvc.Buy(acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "")
+		txn, err := e.env.invSvc.Buy(context.Background(), acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "")
 		if err != nil {
 			return fmt.Errorf("Buy(%s, %d on %s) error = %w", acct.Name, op.shares, op.date, err)
 		}
 		if acct.TrackLots {
-			lot, err := e.env.lotRepo.GetBySourceTransaction(txn.ID)
+			lot, err := e.env.lotRepo.GetBySourceTransaction(context.Background(), txn.ID)
 			if err != nil {
 				return fmt.Errorf("GetBySourceTransaction() error = %w", err)
 			}
@@ -247,14 +248,14 @@ func (e *dsEnv) write(op dsOp) error {
 	if acct.TrackLots {
 		allocs = []SellLotAllocation{{LotID: lots[op.acct][op.lot], Shares: shares}}
 	}
-	if _, err := e.env.invSvc.Sell(acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "", allocs); err != nil {
+	if _, err := e.env.invSvc.Sell(context.Background(), acct.ID, sec, op.date, shares, nil, &p, types.ZeroMoney, "", allocs); err != nil {
 		return fmt.Errorf("Sell(%s, %d on %s) error = %w", acct.Name, op.shares, op.date, err)
 	}
 	return nil
 }
 
 func (e *dsEnv) spinOff(params SpinOffParams) error {
-	_, err := e.env.caSvc.SpinOff(e.parent, e.child, dsDate, params, bm("10"))
+	_, err := e.env.caSvc.SpinOff(context.Background(), e.parent, e.child, dsDate, params, bm("10"))
 	return err
 }
 
@@ -269,7 +270,7 @@ func (e *dsEnv) state(t *testing.T) string {
 	var out []string
 	for _, sec := range []types.ID{e.parent, e.child} {
 		for _, a := range e.accounts {
-			lots, err := e.env.lotRepo.ListByAccountAndSecurity(a.ID, sec, true)
+			lots, err := e.env.lotRepo.ListByAccountAndSecurity(t.Context(), a.ID, sec, true)
 			if err != nil {
 				t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 			}
@@ -278,14 +279,14 @@ func (e *dsEnv) state(t *testing.T) string {
 					a.Name, names[sec], l.PurchaseDate, l.Shares, l.OriginalShares, l.CostPerShare, l.Closed))
 			}
 		}
-		positions, err := e.env.positionRepo.GetPositionsBySecurity(sec)
+		positions, err := e.env.positionRepo.GetPositionsBySecurity(t.Context(), sec)
 		if err != nil {
 			t.Fatalf("GetPositionsBySecurity() error = %v", err)
 		}
 		for _, p := range positions {
 			out = append(out, fmt.Sprintf("position %s %s: %s @ %s", names[p.AccountID], names[sec], p.Shares, p.AverageCostPerShare))
 		}
-		rows, err := e.env.invRepo.ListBySecurity(sec)
+		rows, err := e.env.invRepo.ListBySecurity(t.Context(), sec)
 		if err != nil {
 			t.Fatalf("ListBySecurity() error = %v", err)
 		}
@@ -379,15 +380,15 @@ func TestSpinOff_LeavesSharesBoughtAfterItsDate(t *testing.T) {
 	}
 	assertLotCost(t, e.env, e.lots[0][0], "80")
 	assertLotCost(t, e.env, e.lots[0][1], "200")
-	kids, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[0].ID, e.child, true)
+	kids, err := e.env.lotRepo.ListByAccountAndSecurity(t.Context(), e.accounts[0].ID, e.child, true)
 	if err != nil || len(kids) != 1 || !kids[0].Shares.Equal(bq("10")) {
 		t.Errorf("lots of the new security = %v, %v; want one lot of 10 shares", kids, err)
 	}
-	pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.parent)
+	pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, e.parent)
 	if err != nil || !pos.Shares.Equal(bq("10")) || !pos.AverageCostPerShare.Equal(bm("200")) {
 		t.Errorf("position bought after the date = %v, %v; want 10 @ 200", pos, err)
 	}
-	kidPos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.child)
+	kidPos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, e.child)
 	if err != nil || !kidPos.Shares.IsZero() {
 		t.Errorf("position of the new security = %v, %v; want none", kidPos, err)
 	}
@@ -410,7 +411,7 @@ func newMergerEnv(t *testing.T) mergerEnv {
 }
 
 func (e mergerEnv) merge() error {
-	_, err := e.env.caSvc.Merger(e.parent, e.target, dsDate, MergerParams{ExchangeRatio: paramDec("2")})
+	_, err := e.env.caSvc.Merger(context.Background(), e.parent, e.target, dsDate, MergerParams{ExchangeRatio: paramDec("2")})
 	return err
 }
 
@@ -436,7 +437,7 @@ func TestMerger_DateScope(t *testing.T) {
 			e.apply(t, dsOp{acct: 2, date: day(time.April, 1), shares: 4})
 		}},
 		{"a share transfer", func(t *testing.T, e mergerEnv) {
-			if _, err := e.env.invSvc.TransferShares(e.accounts[2].ID, e.accounts[3].ID, e.parent, day(time.April, 1), bq("3"), "", nil); err != nil {
+			if _, err := e.env.invSvc.TransferShares(t.Context(), e.accounts[2].ID, e.accounts[3].ID, e.parent, day(time.April, 1), bq("3"), "", nil); err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
 		}},
@@ -459,7 +460,7 @@ func TestMerger_DateScope(t *testing.T) {
 			e.apply(t, dsOp{acct: 2, date: dsDate, shares: 4})
 		}},
 		{"a dividend after the merger date", func(t *testing.T, e mergerEnv) {
-			if _, err := e.env.invSvc.Dividend(e.accounts[2].ID, e.parent, day(time.April, 1), bm("12.50"), ""); err != nil {
+			if _, err := e.env.invSvc.Dividend(t.Context(), e.accounts[2].ID, e.parent, day(time.April, 1), bm("12.50"), ""); err != nil {
 				t.Fatalf("Dividend() error = %v", err)
 			}
 		}},
@@ -471,7 +472,7 @@ func TestMerger_DateScope(t *testing.T) {
 			if err := e.merge(); err != nil {
 				t.Fatalf("Merger() error = %v", err)
 			}
-			held, err := e.env.invSvc.SharesBySecurity(e.parent)
+			held, err := e.env.invSvc.SharesBySecurity(t.Context(), e.parent)
 			if err != nil || len(held) != 0 {
 				t.Errorf("shares of the source after the merger = %+v, %v; want none", held, err)
 			}
@@ -487,11 +488,11 @@ func TestCorporateAction_SameOrMissingSecurity_Refused(t *testing.T) {
 	t.Parallel()
 	actions := map[string]func(e mergerEnv, target types.ID) error{
 		"merger": func(e mergerEnv, target types.ID) error {
-			_, err := e.env.caSvc.Merger(e.parent, target, dsDate, MergerParams{ExchangeRatio: paramDec("2")})
+			_, err := e.env.caSvc.Merger(t.Context(), e.parent, target, dsDate, MergerParams{ExchangeRatio: paramDec("2")})
 			return err
 		},
 		"spin-off": func(e mergerEnv, target types.ID) error {
-			_, err := e.env.caSvc.SpinOff(e.parent, target, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
+			_, err := e.env.caSvc.SpinOff(t.Context(), e.parent, target, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
 			return err
 		},
 	}
@@ -500,7 +501,7 @@ func TestCorporateAction_SameOrMissingSecurity_Refused(t *testing.T) {
 			e := newMergerEnv(t)
 			before := investmentTables(t, e.env)
 			assertRefusedUnchanged[*SameSecurityError](t, e.env, name, action(e, e.parent), before)
-			if sec, err := e.env.secRepo.GetByID(e.parent); err != nil || sec.Hidden {
+			if sec, err := e.env.secRepo.GetByID(t.Context(), e.parent); err != nil || sec.Hidden {
 				t.Errorf("security after the refusal = %+v, %v; want it shown", sec, err)
 			}
 		})
@@ -540,7 +541,7 @@ func TestCorporateAction_BeforeLaterAction_Refused(t *testing.T) {
 		{"a split of the target after the date", split(target, day(time.April, 1))},
 		{"a spin-off of the source after the date", func(t *testing.T, e mergerEnv) {
 			other := createSec(t, e.env.secRepo, "OTHR").ID
-			if _, err := e.env.caSvc.SpinOff(e.parent, other, day(time.April, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
+			if _, err := e.env.caSvc.SpinOff(t.Context(), e.parent, other, day(time.April, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
 		}},
@@ -585,19 +586,19 @@ func TestCorporateAction_TargetRemovalAfter(t *testing.T) {
 				t.Run(fmt.Sprintf("%s, %s, sold on %s", name, dsAccounts[acct].name, sold), func(t *testing.T) {
 					e := newMergerEnv(t)
 					p := bm("40")
-					if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.target, day(time.January, 20), bq("6"), nil, &p, types.ZeroMoney, ""); err != nil {
+					if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, e.target, day(time.January, 20), bq("6"), nil, &p, types.ZeroMoney, ""); err != nil {
 						t.Fatalf("Buy(target) error = %v", err)
 					}
 					var allocs []SellLotAllocation
 					if dsAccounts[acct].trackLots {
-						lots, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, e.target, false)
+						lots, err := e.env.lotRepo.ListByAccountAndSecurity(t.Context(), e.accounts[acct].ID, e.target, false)
 						if err != nil || len(lots) != 1 {
 							t.Fatalf("lots of the target = %v, %v", lots, err)
 						}
 						allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("2")}}
 					}
 					sale := bm("45")
-					if _, err := e.env.invSvc.Sell(e.accounts[acct].ID, e.target, sold, bq("2"), nil, &sale, types.ZeroMoney, "", allocs); err != nil {
+					if _, err := e.env.invSvc.Sell(t.Context(), e.accounts[acct].ID, e.target, sold, bq("2"), nil, &sale, types.ZeroMoney, "", allocs); err != nil {
 						t.Fatalf("Sell(target) error = %v", err)
 					}
 					before := investmentTables(t, e.env)
@@ -630,7 +631,7 @@ func TestSpinOff_FractionFromAPositionWithALaterRow(t *testing.T) {
 	laterBuy := func(t *testing.T, e mergerEnv, acct int) {
 		t.Helper()
 		p := bm("100")
-		if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.child, day(time.April, 1), bq("10"), nil, &p, types.ZeroMoney, ""); err != nil {
+		if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, e.child, day(time.April, 1), bq("10"), nil, &p, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy(spin-off security) error = %v", err)
 		}
 	}
@@ -654,7 +655,7 @@ func TestSpinOff_FractionFromAPositionWithALaterRow(t *testing.T) {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 		// 10 bought at $100, and 5 from the spin-off at $200 of basis / 5.
-		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.child)
+		pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, e.child)
 		if err != nil || !pos.Shares.Equal(bq("15")) || !pos.AverageCostPerShare.Equal(bm("80")) {
 			t.Errorf("position of the spin-off security = %v, %v; want 15 @ 80", pos, err)
 		}
@@ -666,7 +667,7 @@ func TestSpinOff_FractionFromAPositionWithALaterRow(t *testing.T) {
 		if err := e.spinOff(SpinOffParams{ShareRatio: 0.25, ParentAllocationPct: 80}); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
-		lots, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[0].ID, e.child, false)
+		lots, err := e.env.lotRepo.ListByAccountAndSecurity(t.Context(), e.accounts[0].ID, e.child, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -710,17 +711,17 @@ func TestCorporateAction_BlockedByARowOfALaterAction(t *testing.T) {
 	target := func(e mergerEnv) types.ID { return e.target }
 	laters := []later{
 		{"a spin-off into the source", source, func(t *testing.T, e mergerEnv, other types.ID) {
-			if _, err := e.env.caSvc.SpinOff(other, e.parent, april, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
+			if _, err := e.env.caSvc.SpinOff(t.Context(), other, e.parent, april, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
 				t.Fatalf("SpinOff(OTHR into PARN) error = %v", err)
 			}
 		}, "the spin-off of OTHR on " + april.String(), "reverse the spin-off of OTHR, record the %s, then record the spin-off of OTHR again"},
 		{"a merger into the source", source, func(t *testing.T, e mergerEnv, other types.ID) {
-			if _, err := e.env.caSvc.Merger(other, e.parent, april, MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+			if _, err := e.env.caSvc.Merger(t.Context(), other, e.parent, april, MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
 				t.Fatalf("Merger(OTHR into PARN) error = %v", err)
 			}
 		}, "the merger of OTHR on " + april.String(), "tmoney cannot reverse a merger, so date the %s after it"},
 		{"a cash-in-lieu sale of the target", target, func(t *testing.T, e mergerEnv, other types.ID) {
-			if _, err := e.env.caSvc.SpinOff(other, e.target, april, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 90}, bm("5")); err != nil {
+			if _, err := e.env.caSvc.SpinOff(t.Context(), other, e.target, april, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 90}, bm("5")); err != nil {
 				t.Fatalf("SpinOff(OTHR into KIDS) error = %v", err)
 			}
 		}, "the spin-off of OTHR on " + april.String(), "reverse the spin-off of OTHR, record the %s, then record the spin-off of OTHR again"},
@@ -737,16 +738,16 @@ func TestCorporateAction_BlockedByARowOfALaterAction(t *testing.T) {
 				// account: the error names the action on the date of the row.
 				earlier := createSec(t, e.env.secRepo, "EARL").ID
 				p := bm("50")
-				if _, err := e.env.invSvc.Buy(e.accounts[3].ID, earlier, day(time.January, 10), bq("4"), nil, &p, types.ZeroMoney, ""); err != nil {
+				if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[3].ID, earlier, day(time.January, 10), bq("4"), nil, &p, types.ZeroMoney, ""); err != nil {
 					t.Fatalf("Buy(EARL) error = %v", err)
 				}
-				if _, err := e.env.caSvc.SpinOff(earlier, lt.into(e), day(time.February, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
+				if _, err := e.env.caSvc.SpinOff(t.Context(), earlier, lt.into(e), day(time.February, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 90}, bm("5")); err != nil {
 					t.Fatalf("SpinOff(EARL) error = %v", err)
 				}
 				// 3 shares in the account that does not track lots: a spin-off
 				// at 0.5 sells a fraction of a share for cash.
 				other := createSec(t, e.env.secRepo, "OTHR").ID
-				if _, err := e.env.invSvc.Buy(e.accounts[2].ID, other, day(time.January, 10), bq("3"), nil, &p, types.ZeroMoney, ""); err != nil {
+				if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[2].ID, other, day(time.January, 10), bq("3"), nil, &p, types.ZeroMoney, ""); err != nil {
 					t.Fatalf("Buy(OTHR) error = %v", err)
 				}
 				lt.record(t, e, other)
@@ -775,24 +776,24 @@ func TestCorporateAction_BlockedByARowOfALaterAction(t *testing.T) {
 		e := newMergerEnv(t)
 		other := createSec(t, e.env.secRepo, "OTHR").ID
 		p := bm("50")
-		if _, err := e.env.invSvc.Buy(e.accounts[2].ID, other, day(time.January, 10), bq("3"), nil, &p, types.ZeroMoney, ""); err != nil {
+		if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[2].ID, other, day(time.January, 10), bq("3"), nil, &p, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy(OTHR) error = %v", err)
 		}
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 90}
-		ca, err := e.env.caSvc.SpinOff(other, e.target, april, params, bm("5"))
+		ca, err := e.env.caSvc.SpinOff(t.Context(), other, e.target, april, params, bm("5"))
 		if err != nil {
 			t.Fatalf("SpinOff(OTHR into KIDS) error = %v", err)
 		}
 		if _, refused := errors.AsType[*ActionBeforeLaterEventError](e.merge()); !refused {
 			t.Fatalf("Merger() before the spin-off's cash-in-lieu sale was not refused")
 		}
-		if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+		if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 			t.Fatalf("DeleteAction() error = %v", err)
 		}
 		if err := e.merge(); err != nil {
 			t.Fatalf("Merger(PARN into KIDS) error = %v", err)
 		}
-		if _, err := e.env.caSvc.SpinOff(other, e.target, april, params, bm("5")); err != nil {
+		if _, err := e.env.caSvc.SpinOff(t.Context(), other, e.target, april, params, bm("5")); err != nil {
 			t.Fatalf("SpinOff(OTHR into KIDS) again error = %v", err)
 		}
 	})
@@ -817,16 +818,16 @@ func TestSpinOff_KeepsPricesItDidNotWrite(t *testing.T) {
 		t.Run(fmt.Sprintf("price before: %q", tc.source), func(t *testing.T) {
 			e := newMergerEnv(t)
 			if tc.source != "" {
-				if err := e.env.priceRepo.Create(price.NewPrice(e.child, dsDate, bm("12.34"), tc.source)); err != nil {
+				if err := e.env.priceRepo.Create(t.Context(), price.NewPrice(e.child, dsDate, bm("12.34"), tc.source)); err != nil {
 					t.Fatalf("Create(price) error = %v", err)
 				}
 			}
-			ca, err := e.env.caSvc.SpinOff(e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
+			ca, err := e.env.caSvc.SpinOff(t.Context(), e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
 			if err != nil {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
 			assertStoredPrice(t, e.env, e.child, dsDate, tc.afterSpin)
-			if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+			if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 				t.Fatalf("DeleteAction() error = %v", err)
 			}
 			assertStoredPrice(t, e.env, e.child, dsDate, tc.undone)
@@ -835,14 +836,14 @@ func TestSpinOff_KeepsPricesItDidNotWrite(t *testing.T) {
 
 	t.Run("a price written over the spin-off's", func(t *testing.T) {
 		e := newMergerEnv(t)
-		ca, err := e.env.caSvc.SpinOff(e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
+		ca, err := e.env.caSvc.SpinOff(t.Context(), e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
-		if err := e.env.priceRepo.CreateOrUpdate(price.NewPrice(e.child, dsDate, bm("11.11"), price.SourceManual)); err != nil {
+		if err := e.env.priceRepo.CreateOrUpdate(t.Context(), price.NewPrice(e.child, dsDate, bm("11.11"), price.SourceManual)); err != nil {
 			t.Fatalf("CreateOrUpdate(price) error = %v", err)
 		}
-		if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+		if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 			t.Fatalf("DeleteAction() error = %v", err)
 		}
 		assertStoredPrice(t, e.env, e.child, dsDate, "11.1100")
@@ -868,7 +869,7 @@ func TestSharesBySecurityAsOf_AfterAMerger(t *testing.T) {
 		{dsDate, ""}, // the merger exchanged them on that date
 		{day(time.June, 1), ""},
 	} {
-		held, err := e.env.invSvc.SharesBySecurityAsOf(e.parent, tc.on)
+		held, err := e.env.invSvc.SharesBySecurityAsOf(t.Context(), e.parent, tc.on)
 		if err != nil {
 			t.Fatalf("SharesBySecurityAsOf(%s) error = %v", tc.on, err)
 		}

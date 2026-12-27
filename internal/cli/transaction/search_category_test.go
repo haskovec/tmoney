@@ -22,17 +22,17 @@ func TestTransactionSearch_ByCategory_MatchesCategorizedTransfer(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("create savings: %v", err)
 	}
 
 	catRepo := category.NewRepository(database)
 	bills := category.NewCategory("Bills", category.TypeExpense)
-	if err := catRepo.Create(bills); err != nil {
+	if err := catRepo.Create(t.Context(), bills); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
@@ -44,14 +44,14 @@ func TestTransactionSearch_ByCategory_MatchesCategorizedTransfer(t *testing.T) {
 	from.SetTransfer(transferID, savings.ID)
 	from.SetCategory(bills.ID)
 	from.SetMemo("rent transfer")
-	if err := txnRepo.Create(from); err != nil {
+	if err := txnRepo.Create(t.Context(), from); err != nil {
 		t.Fatalf("create from leg: %v", err)
 	}
 	to := transactiondom.NewTransaction(savings.ID, types.Today(), types.MustNewMoney("500.00"))
 	to.SetTransfer(transferID, checking.ID)
 	to.SetCategory(bills.ID)
 	to.SetMemo("rent transfer")
-	if err := txnRepo.Create(to); err != nil {
+	if err := txnRepo.Create(t.Context(), to); err != nil {
 		t.Fatalf("create to leg: %v", err)
 	}
 

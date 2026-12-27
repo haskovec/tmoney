@@ -24,39 +24,39 @@ func TestListIncomeOnlyTransactionPrices(t *testing.T) {
 	d4 := types.NewDate(2023, time.August, 1) // reinvest + manual price → not transaction-sourced
 
 	p100 := types.MustNewMoney("100.00")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, d1, types.MustNewQuantity("10"), nil, &p100, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, d1, types.MustNewQuantity("10"), nil, &p100, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("buy d1: %v", err)
 	}
 
 	// d2: reinvest creates no price now; seed the legacy transaction price by hand.
 	r2 := types.MustNewMoney("0.16")
-	if _, err := env.svc.ReinvestDividend(acct.ID, sec.ID, d2, types.MustNewQuantity("0.002"), &r2, nil, ""); err != nil {
+	if _, err := env.svc.ReinvestDividend(t.Context(), acct.ID, sec.ID, d2, types.MustNewQuantity("0.002"), &r2, nil, ""); err != nil {
 		t.Fatalf("reinvest d2: %v", err)
 	}
-	if err := env.priceRepo.Create(price.NewPrice(sec.ID, d2, types.MustNewMoney("80.00"), price.SourceTransaction)); err != nil {
+	if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec.ID, d2, types.MustNewMoney("80.00"), price.SourceTransaction)); err != nil {
 		t.Fatalf("seed d2 price: %v", err)
 	}
 
 	// d3: a buy on the same day as a reinvest — the buy's price is justified.
 	p150 := types.MustNewMoney("150.00")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, d3, types.MustNewQuantity("5"), nil, &p150, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, d3, types.MustNewQuantity("5"), nil, &p150, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("buy d3: %v", err)
 	}
 	r3 := types.MustNewMoney("1.50")
-	if _, err := env.svc.ReinvestDividend(acct.ID, sec.ID, d3, types.MustNewQuantity("0.01"), &r3, nil, ""); err != nil {
+	if _, err := env.svc.ReinvestDividend(t.Context(), acct.ID, sec.ID, d3, types.MustNewQuantity("0.01"), &r3, nil, ""); err != nil {
 		t.Fatalf("reinvest d3: %v", err)
 	}
 
 	// d4: reinvest with a MANUAL price — not transaction-sourced, so never a candidate.
 	r4 := types.MustNewMoney("0.50")
-	if _, err := env.svc.ReinvestDividend(acct.ID, sec.ID, d4, types.MustNewQuantity("0.005"), &r4, nil, ""); err != nil {
+	if _, err := env.svc.ReinvestDividend(t.Context(), acct.ID, sec.ID, d4, types.MustNewQuantity("0.005"), &r4, nil, ""); err != nil {
 		t.Fatalf("reinvest d4: %v", err)
 	}
-	if err := env.priceRepo.Create(price.NewPrice(sec.ID, d4, types.MustNewMoney("90.00"), price.SourceManual)); err != nil {
+	if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec.ID, d4, types.MustNewMoney("90.00"), price.SourceManual)); err != nil {
 		t.Fatalf("seed d4 manual price: %v", err)
 	}
 
-	got, err := env.svc.ListIncomeOnlyTransactionPrices(sec.ID)
+	got, err := env.svc.ListIncomeOnlyTransactionPrices(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatalf("ListIncomeOnlyTransactionPrices: %v", err)
 	}
@@ -90,10 +90,10 @@ func TestListIncomeOnlyTransactionPrices_ConsecutiveFallback(t *testing.T) {
 	reinvest := func(date types.Date) {
 		t.Helper()
 		total := types.MustNewMoney("0.16")
-		if _, err := env.svc.ReinvestDividend(acct.ID, sec.ID, date, types.MustNewQuantity("0.002"), &total, nil, ""); err != nil {
+		if _, err := env.svc.ReinvestDividend(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("0.002"), &total, nil, ""); err != nil {
 			t.Fatalf("reinvest %s: %v", date, err)
 		}
-		if err := env.priceRepo.Create(price.NewPrice(sec.ID, date, types.MustNewMoney("80"), price.SourceTransaction)); err != nil {
+		if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec.ID, date, types.MustNewMoney("80"), price.SourceTransaction)); err != nil {
 			t.Fatalf("seed price %s: %v", date, err)
 		}
 	}
@@ -102,14 +102,14 @@ func TestListIncomeOnlyTransactionPrices_ConsecutiveFallback(t *testing.T) {
 	reinvest(day(1))
 	reinvest(day(2))
 	hundred := types.MustNewMoney("100")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, day(3), types.MustNewQuantity("10"), nil, &hundred, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, day(3), types.MustNewQuantity("10"), nil, &hundred, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("buy: %v", err)
 	}
 	reinvest(day(4))
 	reinvest(day(5))
 	reinvest(day(6))
 
-	got, err := env.svc.ListIncomeOnlyTransactionPrices(sec.ID)
+	got, err := env.svc.ListIncomeOnlyTransactionPrices(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatalf("ListIncomeOnlyTransactionPrices: %v", err)
 	}

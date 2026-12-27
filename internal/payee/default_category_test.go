@@ -24,7 +24,7 @@ func addCategory(t *testing.T, database *db.DB, name string, system bool) types.
 	t.Helper()
 	c := category.NewCategory(name, category.TypeExpense)
 	c.IsSystem = system
-	if err := category.NewRepository(database).Create(c); err != nil {
+	if err := category.NewRepository(database).Create(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
 	return c.ID
@@ -48,7 +48,7 @@ func TestService_SetDefaultCategory_Property(t *testing.T) {
 	for _, name := range names {
 		p := NewPayee(name)
 		p.Notes = types.NullableString{String: "note of " + name, Valid: true}
-		if err := svc.repo.Create(p); err != nil {
+		if err := svc.repo.Create(t.Context(), p); err != nil {
 			t.Fatal(err)
 		}
 		insertAlias(t, svc.repo, testAlias(p.ID, name, MatchTypeExact)) // a row that refers to it
@@ -64,12 +64,12 @@ func TestService_SetDefaultCategory_Property(t *testing.T) {
 			if rng.IntN(2) == 0 {
 				bad = valid(types.NewID())
 			}
-			if _, err := svc.SetDefaultCategory(id, bad); err == nil {
+			if _, err := svc.SetDefaultCategory(t.Context(), id, bad); err == nil {
 				t.Fatalf("step %d: a bad category was accepted", step)
 			}
 		default:
 			next := good[rng.IntN(len(good))]
-			before, err := svc.SetDefaultCategory(id, next)
+			before, err := svc.SetDefaultCategory(t.Context(), id, next)
 			if err != nil {
 				t.Fatalf("step %d: %v", step, err)
 			}
@@ -77,7 +77,7 @@ func TestService_SetDefaultCategory_Property(t *testing.T) {
 				t.Fatalf("step %d: before = %v, want %v", step, before.DefaultCategoryID, want[id])
 			}
 			if rng.IntN(3) == 0 {
-				if err := svc.RestoreDefaultCategory(id, before.DefaultCategoryID); err != nil {
+				if err := svc.RestoreDefaultCategory(t.Context(), id, before.DefaultCategoryID); err != nil {
 					t.Fatalf("step %d: restore: %v", step, err)
 				}
 			} else {
@@ -85,7 +85,7 @@ func TestService_SetDefaultCategory_Property(t *testing.T) {
 			}
 		}
 		for i, pid := range ids {
-			p, err := svc.GetByID(pid)
+			p, err := svc.GetByID(t.Context(), pid)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,22 +100,22 @@ func TestService_SetDefaultCategory_Refuses(t *testing.T) {
 	svc := newTestService(t)
 	garden := valid(addCategory(t, svc.db, "Garden", false))
 	system := valid(addCategory(t, svc.db, "Fictional System", true))
-	p, _, err := svc.GetOrCreate("Corner Market")
+	p, _, err := svc.GetOrCreate(t.Context(), "Corner Market")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = svc.SetDefaultCategory(p.ID, system)
+	_, err = svc.SetDefaultCategory(t.Context(), p.ID, system)
 	if e, ok := errors.AsType[*types.ServiceValidationError](err); !ok || e.Errors[0].Field != "default_category" {
 		t.Errorf("a system category: error = %v, want a validation error of default_category", err)
 	}
 	for name, set := range map[string]func() error{
-		"set, no such payee":    func() error { _, err := svc.SetDefaultCategory(types.NewID(), garden); return err },
-		"set, no such category": func() error { _, err := svc.SetDefaultCategory(p.ID, valid(types.NewID())); return err },
+		"set, no such payee":    func() error { _, err := svc.SetDefaultCategory(t.Context(), types.NewID(), garden); return err },
+		"set, no such category": func() error { _, err := svc.SetDefaultCategory(t.Context(), p.ID, valid(types.NewID())); return err },
 		"restore, no such payee": func() error {
-			return svc.RestoreDefaultCategory(types.NewID(), types.NullableID{})
+			return svc.RestoreDefaultCategory(t.Context(), types.NewID(), types.NullableID{})
 		},
-		"restore, no such category": func() error { return svc.RestoreDefaultCategory(p.ID, valid(types.NewID())) },
+		"restore, no such category": func() error { return svc.RestoreDefaultCategory(t.Context(), p.ID, valid(types.NewID())) },
 	} {
 		if _, ok := errors.AsType[*dberrors.NotFoundError](set()); !ok {
 			t.Errorf("%s: want a NotFoundError", name)
@@ -124,15 +124,15 @@ func TestService_SetDefaultCategory_Refuses(t *testing.T) {
 
 	// Payee.Validate runs: an old file can hold a name that is too long.
 	long := NewPayee(strings.Repeat("x", MaxNameLength+1))
-	if err := svc.repo.Create(long); err != nil {
+	if err := svc.repo.Create(t.Context(), long); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetDefaultCategory(long.ID, garden); err == nil {
+	if _, err := svc.SetDefaultCategory(t.Context(), long.ID, garden); err == nil {
 		t.Error("a payee that Validate refuses was written")
 	}
 
 	// An undo writes back what the payee had, also a system category.
-	if err := svc.RestoreDefaultCategory(p.ID, system); err != nil {
+	if err := svc.RestoreDefaultCategory(t.Context(), p.ID, system); err != nil {
 		t.Errorf("RestoreDefaultCategory() = %v", err)
 	}
 }
@@ -141,13 +141,13 @@ func TestService_SetDefaultCategory_Refuses(t *testing.T) {
 func TestService_SetDefaultCategory_JoinsTheTransaction(t *testing.T) {
 	svc := newTestService(t)
 	garden := valid(addCategory(t, svc.db, "Garden", false))
-	p, _, err := svc.GetOrCreate("Corner Market")
+	p, _, err := svc.GetOrCreate(t.Context(), "Corner Market")
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop := errors.New("stop")
-	err = svc.db.WithTx(func(tx db.Queryer) error {
-		if _, err := svc.InTx(tx).SetDefaultCategory(p.ID, garden); err != nil {
+	err = svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
+		if _, err := svc.InTx(tx).SetDefaultCategory(t.Context(), p.ID, garden); err != nil {
 			t.Errorf("SetDefaultCategory() in a transaction = %v", err)
 		}
 		return stop
@@ -155,7 +155,7 @@ func TestService_SetDefaultCategory_JoinsTheTransaction(t *testing.T) {
 	if !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
-	if got, err := svc.GetByID(p.ID); err != nil || got.HasDefaultCategory() {
+	if got, err := svc.GetByID(t.Context(), p.ID); err != nil || got.HasDefaultCategory() {
 		t.Errorf("after the rollback: payee = %+v, error = %v", got, err)
 	}
 }
@@ -166,17 +166,17 @@ func TestService_SetDefaultCategory_UpdatedAt(t *testing.T) {
 	garden := valid(addCategory(t, svc.db, "Garden", false))
 	var ids []types.ID
 	for _, name := range []string{"Corner Market", "Cedar Books"} {
-		p, _, err := svc.GetOrCreate(name)
+		p, _, err := svc.GetOrCreate(t.Context(), name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, p.ID)
 	}
 	for name, write := range map[string]func() error{
-		"set":     func() error { _, err := svc.SetDefaultCategory(ids[0], garden); return err },
-		"restore": func() error { return svc.RestoreDefaultCategory(ids[0], types.NullableID{}) },
+		"set":     func() error { _, err := svc.SetDefaultCategory(t.Context(), ids[0], garden); return err },
+		"restore": func() error { return svc.RestoreDefaultCategory(t.Context(), ids[0], types.NullableID{}) },
 	} {
-		if _, err := svc.db.Conn().Exec("UPDATE payees SET updated_at = TIMESTAMP '2020-01-02 03:04:05'"); err != nil {
+		if _, err := svc.db.Conn().ExecContext(t.Context(), "UPDATE payees SET updated_at = TIMESTAMP '2020-01-02 03:04:05'"); err != nil {
 			t.Fatal(err)
 		}
 		if err := write(); err != nil {
@@ -184,7 +184,7 @@ func TestService_SetDefaultCategory_UpdatedAt(t *testing.T) {
 		}
 		for i, id := range ids {
 			var old bool
-			if err := svc.db.Conn().QueryRow("SELECT year(updated_at) = 2020 FROM payees WHERE id = CAST(? AS UUID)", id.String()).Scan(&old); err != nil {
+			if err := svc.db.Conn().QueryRowContext(t.Context(), "SELECT year(updated_at) = 2020 FROM payees WHERE id = CAST(? AS UUID)", id.String()).Scan(&old); err != nil {
 				t.Fatal(err)
 			}
 			if want := i == 1; old != want {

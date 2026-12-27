@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -107,7 +108,7 @@ func runAccountAdd(opts *accountAddOptions, w, errW io.Writer) error {
 	defer database.Close()
 
 	// Check if account name already exists
-	if _, err := svc.Account.GetByName(opts.name); err == nil {
+	if _, err := svc.Account.GetByName(context.TODO(), opts.name); err == nil {
 		return fmt.Errorf("account %q already exists", opts.name)
 	}
 
@@ -153,7 +154,7 @@ func runAccountAdd(opts *accountAddOptions, w, errW io.Writer) error {
 	acct.TrackLots = acctType.IsInvestmentType() && opts.trackLots
 
 	// Save account
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(context.TODO(), acct); err != nil {
 		return fmt.Errorf("failed to create account: %w", err)
 	}
 

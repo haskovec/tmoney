@@ -28,10 +28,10 @@ func newShareEditEnv(t *testing.T) shareEditEnv {
 	sec := createSec(t, env.secRepo, "VTI")
 	date := types.NewDate(2020, time.March, 1)
 	price := types.MustNewMoney("50.00")
-	if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy error = %v", err)
 	}
-	res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
+	res, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares error = %v", err)
 	}
@@ -41,7 +41,7 @@ func newShareEditEnv(t *testing.T) shareEditEnv {
 // shares returns the account's position in the env's security.
 func (e shareEditEnv) shares(t *testing.T, acctID types.ID) types.Quantity {
 	t.Helper()
-	pos, err := e.env.positionRepo.GetByAccountAndSecurity(acctID, e.secID)
+	pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), acctID, e.secID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity error = %v", err)
 	}
@@ -52,7 +52,7 @@ func (e shareEditEnv) shares(t *testing.T, acctID types.ID) types.Quantity {
 func (e shareEditEnv) transferRows(t *testing.T, acctID types.ID) int {
 	t.Helper()
 	typ := TransactionTypeTransferShares
-	rows, err := e.env.invRepo.ListByAccount(acctID, TransactionFilter{Type: &typ})
+	rows, err := e.env.invRepo.ListByAccount(t.Context(), acctID, TransactionFilter{Type: &typ})
 	if err != nil {
 		t.Fatalf("ListByAccount error = %v", err)
 	}
@@ -64,7 +64,7 @@ func (e shareEditEnv) assertUnchanged(t *testing.T) {
 	if got := e.shares(t, e.src.ID); !got.Equal(types.MustNewQuantity("5")) {
 		t.Errorf("source position = %s, want 5 (unchanged)", got)
 	}
-	if _, err := e.env.invRepo.GetByID(e.res.SourceTransaction.ID); err != nil {
+	if _, err := e.env.invRepo.GetByID(t.Context(), e.res.SourceTransaction.ID); err != nil {
 		t.Errorf("source leg is gone after a refused edit: %v", err)
 	}
 }
@@ -73,18 +73,18 @@ func TestUpdateTransferShares_SameAccounts(t *testing.T) {
 	t.Parallel()
 	e := newShareEditEnv(t)
 
-	res, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
+	res, err := e.env.editSvc.UpdateTransferShares(t.Context(), e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
 	if err != nil {
 		t.Fatalf("UpdateTransferShares error = %v", err)
 	}
 
 	for _, id := range []types.ID{e.res.SourceTransaction.ID, e.res.DestinationTransaction.ID} {
-		if _, err := e.env.invRepo.GetByID(id); err == nil {
+		if _, err := e.env.invRepo.GetByID(t.Context(), id); err == nil {
 			t.Errorf("old leg %s still exists", id)
 		}
 	}
-	pair, err := e.env.invRepo.ListByTransferID(res.SourceTransaction.TransferID.ID)
+	pair, err := e.env.invRepo.ListByTransferID(t.Context(), res.SourceTransaction.TransferID.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +107,11 @@ func TestUpdateTransferShares_SameAccounts(t *testing.T) {
 func TestUpdateTransferShares_OtherLegMissing(t *testing.T) {
 	t.Parallel()
 	e := newShareEditEnv(t)
-	if err := e.env.invRepo.Delete(e.res.DestinationTransaction.ID); err != nil {
+	if err := e.env.invRepo.Delete(t.Context(), e.res.DestinationTransaction.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
+	_, err := e.env.editSvc.UpdateTransferShares(t.Context(), e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
 	if _, ok := errors.AsType[*BrokenShareTransferError](err); !ok {
 		t.Fatalf("error = %v, want a BrokenShareTransferError", err)
@@ -127,11 +127,11 @@ func TestUpdateTransferShares_NoTransferAccount(t *testing.T) {
 	e := newShareEditEnv(t)
 	src := e.res.SourceTransaction
 	src.TransferAccountID = types.NullableID{}
-	if err := e.env.invRepo.Update(src); err != nil {
+	if err := e.env.invRepo.Update(t.Context(), src); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := e.env.editSvc.UpdateTransferShares(src.ID, e.src.ID, e.dst.ID,
+	_, err := e.env.editSvc.UpdateTransferShares(t.Context(), src.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
 	if _, ok := errors.AsType[*BrokenShareTransferError](err); !ok {
 		t.Fatalf("error = %v, want a BrokenShareTransferError", err)
@@ -147,7 +147,7 @@ func TestUpdateTransferShares_MovesDestination(t *testing.T) {
 	e := newShareEditEnv(t)
 	other := createInvAccount(t, e.env.accountRepo, "Other")
 
-	if _, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, other.ID,
+	if _, err := e.env.editSvc.UpdateTransferShares(t.Context(), e.res.SourceTransaction.ID, e.src.ID, other.ID,
 		e.date, e.secID, types.MustNewQuantity("5"), "", nil); err != nil {
 		t.Fatalf("UpdateTransferShares error = %v", err)
 	}
@@ -170,7 +170,7 @@ func TestUpdateTransferShares_RefusesDestinationLeg(t *testing.T) {
 	t.Parallel()
 	e := newShareEditEnv(t)
 
-	_, err := e.env.editSvc.UpdateTransferShares(e.res.DestinationTransaction.ID, e.dst.ID, e.src.ID,
+	_, err := e.env.editSvc.UpdateTransferShares(t.Context(), e.res.DestinationTransaction.ID, e.dst.ID, e.src.ID,
 		e.date, e.secID, types.MustNewQuantity("5"), "", nil)
 	var dest *ShareTransferDestinationLegError
 	if !errors.As(err, &dest) {
@@ -194,12 +194,12 @@ func TestUpdateTransferShares_RefusesZeroBasis(t *testing.T) {
 	e := newShareEditEnv(t)
 	for _, leg := range []*Transaction{e.res.SourceTransaction, e.res.DestinationTransaction} {
 		leg.TotalAmount = types.ZeroMoney
-		if err := e.env.invRepo.Update(leg); err != nil {
+		if err := e.env.invRepo.Update(t.Context(), leg); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	_, err := e.env.editSvc.UpdateTransferShares(e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
+	_, err := e.env.editSvc.UpdateTransferShares(t.Context(), e.res.SourceTransaction.ID, e.src.ID, e.dst.ID,
 		e.date, e.secID, types.MustNewQuantity("3"), "", nil)
 	if _, ok := errors.AsType[*BrokenShareTransferError](err); !ok {
 		t.Fatalf("error = %v, want a BrokenShareTransferError", err)
@@ -215,15 +215,15 @@ func TestDeleteShareTransfer_FindsLegByTransferID(t *testing.T) {
 	e := newShareEditEnv(t)
 	src := e.res.SourceTransaction
 	src.TransferAccountID = types.NullableID{}
-	if err := e.env.invRepo.Update(src); err != nil {
+	if err := e.env.invRepo.Update(t.Context(), src); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := e.env.svc.DeleteTransaction(src.ID); err != nil {
+	if err := e.env.svc.DeleteTransaction(t.Context(), src.ID); err != nil {
 		t.Fatalf("DeleteTransaction error = %v", err)
 	}
 
-	if _, err := e.env.invRepo.GetByID(e.res.DestinationTransaction.ID); err == nil {
+	if _, err := e.env.invRepo.GetByID(t.Context(), e.res.DestinationTransaction.ID); err == nil {
 		t.Error("the destination leg survived the delete")
 	}
 	if got := e.shares(t, e.dst.ID); !got.IsZero() {
@@ -242,15 +242,15 @@ func TestDeleteShareTransfer_RefusesClosedOtherLeg(t *testing.T) {
 	e := newShareEditEnv(t)
 	src := e.res.SourceTransaction
 	src.TransferAccountID = types.NullableID{}
-	if err := e.env.invRepo.Update(src); err != nil {
+	if err := e.env.invRepo.Update(t.Context(), src); err != nil {
 		t.Fatal(err)
 	}
 	closeInvAccount(t, e.env.accountRepo, e.dst)
 
-	assertInvClosed(t, e.env.svc.DeleteTransaction(src.ID))
+	assertInvClosed(t, e.env.svc.DeleteTransaction(t.Context(), src.ID))
 
 	e.assertUnchanged(t)
-	if _, err := e.env.invRepo.GetByID(e.res.DestinationTransaction.ID); err != nil {
+	if _, err := e.env.invRepo.GetByID(t.Context(), e.res.DestinationTransaction.ID); err != nil {
 		t.Errorf("the closed account's leg is gone: %v", err)
 	}
 	if got := e.shares(t, e.dst.ID); !got.Equal(types.MustNewQuantity("5")) {

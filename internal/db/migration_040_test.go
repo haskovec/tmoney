@@ -70,7 +70,7 @@ func TestMigration040(t *testing.T) {
 		        ('` + umbr + `', '2024-07-01', 50, 'transaction')`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -96,7 +96,7 @@ func TestMigration040(t *testing.T) {
 	}
 	for _, r := range txnRows {
 		var price, total string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT CAST(price_per_share AS VARCHAR), CAST(total_amount AS VARCHAR)
 			 FROM investment_transactions WHERE CAST(id AS VARCHAR) = ?`, r.id,
 		).Scan(&price, &total); err != nil {
@@ -120,7 +120,7 @@ func TestMigration040(t *testing.T) {
 	}
 	for _, r := range priceRows {
 		var got string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT CAST(price AS VARCHAR) FROM security_prices
 			 WHERE CAST(security_id AS VARCHAR) = ? AND date = CAST(? AS DATE)`, r.sec, r.date,
 		).Scan(&got); err != nil {
@@ -132,7 +132,7 @@ func TestMigration040(t *testing.T) {
 	}
 
 	var junctions int
-	if err := database.Conn().QueryRow(
+	if err := database.Conn().QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM investment_transaction_lots WHERE CAST(transaction_id AS VARCHAR) = ?`, sellNet,
 	).Scan(&junctions); err != nil {
 		t.Fatalf("count junctions: %v", err)

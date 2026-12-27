@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -37,8 +38,8 @@ type SplitLineParent struct {
 // before it asks the user. The verbs refuse the row anyway: VoidTransaction
 // and Delete with SplitLineCounterpartError, and transfer.Service with
 // SplitLineError.
-func (s *Service) SplitLineParents(accountID types.ID) (map[types.ID]SplitLineParent, error) {
-	return s.splitRepo.ListLineParentsByTarget(accountID)
+func (s *Service) SplitLineParents(ctx context.Context, accountID types.ID) (map[types.ID]SplitLineParent, error) {
+	return s.splitRepo.ListLineParentsByTarget(ctx, accountID)
 }
 
 // LineCounterpart is the counterpart of a split's transfer line as it was
@@ -113,7 +114,7 @@ type InvestmentCounterpart struct {
 // dated before that account opened (account.DateBeforeOpeningError), on the
 // bank side as on the investment side (CreateCounterpart). A row that an undo
 // writes back is not checked against the opening date (see validateRestored).
-func (s *Service) createTransferLineCounterpart(
+func (s *Service) createTransferLineCounterpart(ctx context.Context,
 	parentAcctID types.ID,
 	parentDate types.Date,
 	split *Split,
@@ -126,7 +127,7 @@ func (s *Service) createTransferLineCounterpart(
 	// Guard the target account: it must be open, and an investment target
 	// requires the counterpart adapter. Guards CreateWithSplits and
 	// ReplaceSplits (whose added lines include a line moved to a new target).
-	isInv, err := s.ensureTransferTargetRoutable(targetAcctID)
+	isInv, err := s.ensureTransferTargetRoutable(ctx, targetAcctID)
 	if err != nil {
 		return err
 	}
@@ -139,7 +140,7 @@ func (s *Service) createTransferLineCounterpart(
 				date = inv.Date
 			}
 		}
-		if _, err := s.investmentCounterpart.CreateCounterpart(
+		if _, err := s.investmentCounterpart.CreateCounterpart(ctx,
 			s.q(),
 			targetAcctID, parentAcctID, date, counterAmount, memo, status, transferID, rowID,
 		); err != nil {
@@ -162,10 +163,10 @@ func (s *Service) createTransferLineCounterpart(
 		paired = newLineCounterpart(parentAcctID, parentDate, split)
 	}
 	paired.SetTransfer(transferID, parentAcctID)
-	if err := validate(paired); err != nil {
+	if err := validate(ctx, paired); err != nil {
 		return err
 	}
-	if err := s.txnRepo.Create(paired); err != nil {
+	if err := s.txnRepo.Create(ctx, paired); err != nil {
 		return fmt.Errorf("failed to create paired transfer transaction: %w", err)
 	}
 	return nil
@@ -185,15 +186,15 @@ func newLineCounterpart(parentAcctID types.ID, parentDate types.Date, split *Spl
 // checkNewLineCounterpart returns the error that createTransferLineCounterpart
 // gives for a new counterpart (one that no undo writes back), or nil. It only
 // reads.
-func (s *Service) checkNewLineCounterpart(parentAcctID types.ID, parentDate types.Date, split *Split) error {
-	isInv, err := s.ensureTransferTargetRoutable(split.TransferAccountID.ID)
+func (s *Service) checkNewLineCounterpart(ctx context.Context, parentAcctID types.ID, parentDate types.Date, split *Split) error {
+	isInv, err := s.ensureTransferTargetRoutable(ctx, split.TransferAccountID.ID)
 	if err != nil {
 		return err
 	}
 	if !isInv {
-		return s.validateTransaction(newLineCounterpart(parentAcctID, parentDate, split))
+		return s.validateTransaction(ctx, newLineCounterpart(parentAcctID, parentDate, split))
 	}
-	if err := s.investmentCounterpart.CheckCounterpart(
+	if err := s.investmentCounterpart.CheckCounterpart(ctx,
 		s.accountRepo, split.TransferAccountID.ID, parentAcctID, parentDate, split.Amount.Neg(),
 	); err != nil {
 		return investmentCounterpartError(err)
@@ -207,8 +208,8 @@ func investmentCounterpartError(err error) error {
 
 // targetIsInvestment reports whether the given account is an investment-
 // type account (TypeInvestment or TypeHSAInvestment).
-func (s *Service) targetIsInvestment(acctID types.ID) (bool, error) {
-	acct, err := s.accountRepo.GetByID(acctID)
+func (s *Service) targetIsInvestment(ctx context.Context, acctID types.ID) (bool, error) {
+	acct, err := s.accountRepo.GetByID(ctx, acctID)
 	if err != nil {
 		return false, fmt.Errorf("failed to load target account: %w", err)
 	}
@@ -222,11 +223,11 @@ func (s *Service) targetIsInvestment(acctID types.ID) (bool, error) {
 // counterpart to the right table without re-loading it. Reused by
 // createTransferLineCounterpart and ReplaceSplits' pre-flight so a rewrite of
 // the split rows can't strand a would-be counterpart.
-func (s *Service) ensureTransferTargetRoutable(targetAcctID types.ID) (bool, error) {
-	if err := s.ensureAccountOpen(targetAcctID); err != nil {
+func (s *Service) ensureTransferTargetRoutable(ctx context.Context, targetAcctID types.ID) (bool, error) {
+	if err := s.ensureAccountOpen(ctx, targetAcctID); err != nil {
 		return false, err
 	}
-	isInv, err := s.targetIsInvestment(targetAcctID)
+	isInv, err := s.targetIsInvestment(ctx, targetAcctID)
 	if err != nil {
 		return false, err
 	}
@@ -243,11 +244,11 @@ func (s *Service) ensureTransferTargetRoutable(targetAcctID types.ID) (bool, err
 // NoInvestmentCounterpartError: the counterpart can be there, and a write
 // that skipped it would leave it behind (a delete of the parent), or lose it
 // (an undo that did not keep it), or leave it on its old date.
-func (s *Service) investmentPort(targetAcctID types.ID) (InvestmentCounterpartPort, error) {
+func (s *Service) investmentPort(ctx context.Context, targetAcctID types.ID) (InvestmentCounterpartPort, error) {
 	if s.investmentCounterpart != nil {
 		return s.investmentCounterpart, nil
 	}
-	isInv, err := s.targetIsInvestment(targetAcctID)
+	isInv, err := s.targetIsInvestment(ctx, targetAcctID)
 	if err != nil || !isInv {
 		return nil, err
 	}
@@ -259,20 +260,20 @@ func (s *Service) investmentPort(targetAcctID types.ID) (InvestmentCounterpartPo
 // with a *account.CurrencyMismatchError. The line's counterpart gets the
 // line's amount, negated, so the two accounts must keep one currency: tmoney
 // has no exchange rates. The parent's account is the From side of the error.
-func (s *Service) ensureLineCurrencies(parentAcctID types.ID, splits []*Split) error {
+func (s *Service) ensureLineCurrencies(ctx context.Context, parentAcctID types.ID, splits []*Split) error {
 	var parent *account.Account
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid {
 			continue
 		}
 		if parent == nil {
-			acct, err := s.accountRepo.GetByID(parentAcctID)
+			acct, err := s.accountRepo.GetByID(ctx, parentAcctID)
 			if err != nil {
 				return fmt.Errorf("failed to load the account of the split transaction: %w", err)
 			}
 			parent = acct
 		}
-		target, err := s.accountRepo.GetByID(split.TransferAccountID.ID)
+		target, err := s.accountRepo.GetByID(ctx, split.TransferAccountID.ID)
 		if err != nil {
 			return fmt.Errorf("failed to load target account: %w", err)
 		}
@@ -288,12 +289,12 @@ func (s *Service) ensureLineCurrencies(parentAcctID types.ID, splits []*Split) e
 // *SystemCategoryTransferError: a transfer line is a transfer, and
 // ValidateTransferCategory is the rule of every transfer. A line without a
 // category, and a categorized line that moves no money, are not checked.
-func (s *Service) ensureTransferLineCategories(splits []*Split) error {
+func (s *Service) ensureTransferLineCategories(ctx context.Context, splits []*Split) error {
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid || split.CategoryID.IsNil() {
 			continue
 		}
-		if err := s.ensureTransferCategory(split.CategoryID); err != nil {
+		if err := s.ensureTransferCategory(ctx, split.CategoryID); err != nil {
 			return err
 		}
 	}
@@ -302,8 +303,8 @@ func (s *Service) ensureTransferLineCategories(splits []*Split) error {
 
 // ensureTransferCategory refuses the category id as the label of a transfer
 // line when it is a system category (see ensureTransferLineCategories).
-func (s *Service) ensureTransferCategory(id types.ID) error {
-	cat, err := s.splitRepo.lineCategory(id)
+func (s *Service) ensureTransferCategory(ctx context.Context, id types.ID) error {
+	cat, err := s.splitRepo.lineCategory(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -317,14 +318,14 @@ func (s *Service) ensureTransferCategory(id types.ID) error {
 // A command that removes split lines (a delete, a void, an edit) keeps the
 // result before it writes, and the write that puts the lines back gets it, so
 // that each counterpart comes back as it was (see LineCounterpart).
-func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]LineCounterpart, error) {
+func (s *Service) TransferLineCounterparts(ctx context.Context, splits []*Split) (map[types.ID]LineCounterpart, error) {
 	saved := make(map[types.ID]LineCounterpart)
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
 			continue
 		}
 		transferID := split.TransferID.ID
-		paired, err := s.findPairedByTransferID(transferID)
+		paired, err := s.findPairedByTransferID(ctx, transferID)
 		if err != nil {
 			return nil, err
 		}
@@ -332,21 +333,21 @@ func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]LineCo
 			saved[transferID] = LineCounterpart{Bank: paired}
 			continue
 		}
-		port, err := s.investmentPort(split.TransferAccountID.ID)
+		port, err := s.investmentPort(ctx, split.TransferAccountID.ID)
 		if err != nil {
 			return nil, err
 		}
 		if port == nil {
 			continue
 		}
-		rowID, _, found, err := port.FindCounterpart(s.q(), transferID)
+		rowID, _, found, err := port.FindCounterpart(ctx, s.q(), transferID)
 		if err != nil {
 			return nil, err
 		}
 		if !found {
 			continue
 		}
-		date, memo, status, err := port.ReadCounterpart(s.q(), rowID)
+		date, memo, status, err := port.ReadCounterpart(ctx, s.q(), rowID)
 		if err != nil {
 			return nil, err
 		}
@@ -359,8 +360,8 @@ func (s *Service) TransferLineCounterparts(splits []*Split) (map[types.ID]LineCo
 // for a transfer-line's transfer_id, or nil if none exists. The parent
 // (multi-line) transaction is not marked as a transfer, so only the paired
 // counterpart lives on the transactions table with that transfer_id.
-func (s *Service) findPairedByTransferID(transferID types.ID) (*Transaction, error) {
-	matches, err := s.txnRepo.ListByTransferID(transferID)
+func (s *Service) findPairedByTransferID(ctx context.Context, transferID types.ID) (*Transaction, error) {
+	matches, err := s.txnRepo.ListByTransferID(ctx, transferID)
 	if err != nil {
 		return nil, err
 	}
@@ -417,8 +418,8 @@ type foundCounterpart struct {
 //
 // mirrorCategory does not touch an investment counterpart, so it does not
 // look one up. found is false when there is no counterpart to write.
-func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write counterpartWrite) (foundCounterpart, error) {
-	paired, err := s.findPairedByTransferID(transferID)
+func (s *Service) guardCounterpartWrite(ctx context.Context, transferID, targetAcctID types.ID, write counterpartWrite) (foundCounterpart, error) {
+	paired, err := s.findPairedByTransferID(ctx, transferID)
 	if err != nil {
 		return foundCounterpart{}, err
 	}
@@ -430,16 +431,16 @@ func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write
 		case paired.IsReconciled():
 			return row, &IsReconciledError{ID: paired.ID.String()}
 		}
-		return row, s.ensureAccountOpen(paired.AccountID)
+		return row, s.ensureAccountOpen(ctx, paired.AccountID)
 	}
 	if write == mirrorCategory {
 		return foundCounterpart{}, nil
 	}
-	port, err := s.investmentPort(targetAcctID)
+	port, err := s.investmentPort(ctx, targetAcctID)
 	if err != nil || port == nil {
 		return foundCounterpart{}, err
 	}
-	rowID, reconciled, found, err := port.FindCounterpart(s.q(), transferID)
+	rowID, reconciled, found, err := port.FindCounterpart(ctx, s.q(), transferID)
 	if err != nil || !found {
 		return foundCounterpart{}, err
 	}
@@ -447,7 +448,7 @@ func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write
 	if reconciled {
 		return row, &IsReconciledError{ID: rowID.String()}
 	}
-	return row, s.ensureAccountOpen(targetAcctID)
+	return row, s.ensureAccountOpen(ctx, targetAcctID)
 }
 
 // mirrorToPairedCounterpart syncs the counterpart of a retained transfer line
@@ -463,8 +464,8 @@ func (s *Service) guardCounterpartWrite(transferID, targetAcctID types.ID, write
 // saved is the counterpart as an undo kept it, and the zero value for an edit.
 // A bank counterpart gets back the category that saved has, which can be
 // another than the line's.
-func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange, saved LineCounterpart) error {
-	row, err := s.guardCounterpartWrite(change.transferID, change.targetAcctID, change.write())
+func (s *Service) mirrorToPairedCounterpart(ctx context.Context, change retainedTransferChange, saved LineCounterpart) error {
+	row, err := s.guardCounterpartWrite(ctx, change.transferID, change.targetAcctID, change.write())
 	if err != nil || !row.found {
 		return err
 	}
@@ -477,9 +478,9 @@ func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange, saved
 		case change.categoryChanged:
 			row.bank.CategoryID = change.newCategory
 		}
-		return s.txnRepo.Update(row.bank)
+		return s.txnRepo.Update(ctx, row.bank)
 	}
-	return s.investmentCounterpart.UpdateCounterpartAmount(s.q(), row.invID, newAmount)
+	return s.investmentCounterpart.UpdateCounterpartAmount(ctx, s.q(), row.invID, newAmount)
 }
 
 // redateLineCounterparts moves the counterpart of each transfer line in splits
@@ -495,7 +496,7 @@ func (s *Service) mirrorToPairedCounterpart(change retainedTransferChange, saved
 //
 // restore is an undo that writes back each counterpart's own date: that date
 // is not checked against the account's opening date (see validateRestored).
-func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID types.ID) (types.Date, bool), restore bool) error {
+func (s *Service) redateLineCounterparts(ctx context.Context, splits []*Split, dateOf func(transferID types.ID) (types.Date, bool), restore bool) error {
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
 			continue
@@ -504,7 +505,7 @@ func (s *Service) redateLineCounterparts(splits []*Split, dateOf func(transferID
 		if !ok {
 			continue
 		}
-		if err := s.redateLineCounterpart(split.TransferID.ID, split.TransferAccountID.ID, date, restore); err != nil {
+		if err := s.redateLineCounterpart(ctx, split.TransferID.ID, split.TransferAccountID.ID, date, restore); err != nil {
 			return err
 		}
 	}
@@ -524,8 +525,8 @@ func keptDates(counterparts map[types.ID]LineCounterpart, parentDate types.Date)
 // redateLineCounterpart moves the counterpart linked to transferID, in either
 // ledger, to date. targetAcctID is the account of the line's target. See
 // redateLineCounterparts.
-func (s *Service) redateLineCounterpart(transferID, targetAcctID types.ID, date types.Date, restore bool) error {
-	paired, err := s.findPairedByTransferID(transferID)
+func (s *Service) redateLineCounterpart(ctx context.Context, transferID, targetAcctID types.ID, date types.Date, restore bool) error {
+	paired, err := s.findPairedByTransferID(ctx, transferID)
 	if err != nil {
 		return err
 	}
@@ -539,7 +540,7 @@ func (s *Service) redateLineCounterpart(transferID, targetAcctID types.ID, date 
 		if paired.IsReconciled() {
 			return &IsReconciledError{ID: paired.ID.String()}
 		}
-		if err := s.ensureAccountOpen(paired.AccountID); err != nil {
+		if err := s.ensureAccountOpen(ctx, paired.AccountID); err != nil {
 			return err
 		}
 		paired.Date = date
@@ -547,23 +548,23 @@ func (s *Service) redateLineCounterpart(transferID, targetAcctID types.ID, date 
 		if restore {
 			validate = validateRestored
 		}
-		if err := validate(paired); err != nil {
+		if err := validate(ctx, paired); err != nil {
 			return err
 		}
-		if err := s.txnRepo.Update(paired); err != nil {
+		if err := s.txnRepo.Update(ctx, paired); err != nil {
 			return fmt.Errorf("failed to move the counterpart of a transfer line: %w", err)
 		}
 		return nil
 	}
-	port, err := s.investmentPort(targetAcctID)
+	port, err := s.investmentPort(ctx, targetAcctID)
 	if err != nil || port == nil {
 		return err
 	}
-	rowID, reconciled, found, err := port.FindCounterpart(s.q(), transferID)
+	rowID, reconciled, found, err := port.FindCounterpart(ctx, s.q(), transferID)
 	if err != nil || !found {
 		return err
 	}
-	current, _, _, err := port.ReadCounterpart(s.q(), rowID)
+	current, _, _, err := port.ReadCounterpart(ctx, s.q(), rowID)
 	if err != nil {
 		return err
 	}
@@ -573,7 +574,7 @@ func (s *Service) redateLineCounterpart(transferID, targetAcctID types.ID, date 
 	if reconciled {
 		return &IsReconciledError{ID: rowID.String()}
 	}
-	if err := port.UpdateCounterpartDate(s.q(), rowID, date, restore); err != nil {
+	if err := port.UpdateCounterpartDate(ctx, s.q(), rowID, date, restore); err != nil {
 		return fmt.Errorf("failed to move the investment-side counterpart of a transfer line: %w", err)
 	}
 	return nil
@@ -584,8 +585,8 @@ func (s *Service) redateLineCounterpart(transferID, targetAcctID types.ID, date 
 // row: a leg of a whole transfer gets IsTransferError, and the counterpart of
 // a split's transfer line gets SplitLineCounterpartError, which names the
 // parent.
-func (s *Service) transferRowError(txn *Transaction) error {
-	parentSplit, err := s.splitRepo.GetByTransferID(txn.TransferID.ID)
+func (s *Service) transferRowError(ctx context.Context, txn *Transaction) error {
+	parentSplit, err := s.splitRepo.GetByTransferID(ctx, txn.TransferID.ID)
 	if err != nil {
 		return err
 	}
@@ -599,8 +600,8 @@ func (s *Service) transferRowError(txn *Transaction) error {
 // parent transaction parentID. A counterpart that guardCounterpartWrite does
 // not let go (reconciled, or in a closed account) refuses the cascade, so the
 // parent and its other splits stay as they are.
-func (s *Service) deleteTransferLinePairs(parentID types.ID) error {
-	splits, err := s.splitRepo.ListByTransaction(parentID)
+func (s *Service) deleteTransferLinePairs(ctx context.Context, parentID types.ID) error {
+	splits, err := s.splitRepo.ListByTransaction(ctx, parentID)
 	if err != nil {
 		return fmt.Errorf("failed to list splits for delete cascade: %w", err)
 	}
@@ -608,7 +609,7 @@ func (s *Service) deleteTransferLinePairs(parentID types.ID) error {
 		if !split.TransferAccountID.Valid || !split.TransferID.Valid {
 			continue
 		}
-		if err := s.deletePairedCounterTransaction(split.TransferID.ID, split.TransferAccountID.ID); err != nil {
+		if err := s.deletePairedCounterTransaction(ctx, split.TransferID.ID, split.TransferAccountID.ID); err != nil {
 			return err
 		}
 	}
@@ -618,18 +619,18 @@ func (s *Service) deleteTransferLinePairs(parentID types.ID) error {
 // deletePairedCounterTransaction removes the counterpart of the transfer line
 // transferID, whose target account is targetAcctID, from either ledger, after
 // guardCounterpartWrite lets it. A line with no counterpart is a no-op.
-func (s *Service) deletePairedCounterTransaction(transferID, targetAcctID types.ID) error {
-	row, err := s.guardCounterpartWrite(transferID, targetAcctID, deleteCounterpart)
+func (s *Service) deletePairedCounterTransaction(ctx context.Context, transferID, targetAcctID types.ID) error {
+	row, err := s.guardCounterpartWrite(ctx, transferID, targetAcctID, deleteCounterpart)
 	if err != nil || !row.found {
 		return err
 	}
 	if row.bank != nil {
-		if err := s.txnRepo.Delete(row.bank.ID); err != nil {
+		if err := s.txnRepo.Delete(ctx, row.bank.ID); err != nil {
 			return fmt.Errorf("failed to delete paired transfer transaction: %w", err)
 		}
 		return nil
 	}
-	if err := s.investmentCounterpart.DeleteCounterpart(s.q(), row.invID); err != nil {
+	if err := s.investmentCounterpart.DeleteCounterpart(ctx, s.q(), row.invID); err != nil {
 		return fmt.Errorf("failed to delete investment-side paired transfer transaction: %w", err)
 	}
 	return nil

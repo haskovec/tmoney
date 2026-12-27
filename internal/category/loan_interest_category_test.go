@@ -8,7 +8,7 @@ func TestGetOrCreateLoanInterestCategory_FreshDB(t *testing.T) {
 	database := createTestDB(t)
 	svc := NewService(NewRepository(database), database)
 
-	child, err := svc.GetOrCreateLoanInterestCategory()
+	child, err := svc.GetOrCreateLoanInterestCategory(t.Context())
 	if err != nil {
 		t.Fatalf("GetOrCreateLoanInterestCategory: %v", err)
 	}
@@ -26,7 +26,7 @@ func TestGetOrCreateLoanInterestCategory_FreshDB(t *testing.T) {
 	}
 
 	// Parent must exist, be named Loan, and be top-level.
-	parent, err := svc.repo.GetByName(LoanCategoryName, nil)
+	parent, err := svc.repo.GetByName(t.Context(), LoanCategoryName, nil)
 	if err != nil {
 		t.Fatalf("parent lookup: %v", err)
 	}
@@ -42,11 +42,11 @@ func TestGetOrCreateLoanInterestCategory_Idempotent(t *testing.T) {
 	database := createTestDB(t)
 	svc := NewService(NewRepository(database), database)
 
-	first, err := svc.GetOrCreateLoanInterestCategory()
+	first, err := svc.GetOrCreateLoanInterestCategory(t.Context())
 	if err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	second, err := svc.GetOrCreateLoanInterestCategory()
+	second, err := svc.GetOrCreateLoanInterestCategory(t.Context())
 	if err != nil {
 		t.Fatalf("second: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestGetOrCreateLoanInterestCategory_Idempotent(t *testing.T) {
 	}
 
 	// No duplicate Loan parents or Interest children created.
-	cats, err := svc.repo.List()
+	cats, err := svc.repo.List(t.Context())
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -82,11 +82,11 @@ func TestGetOrCreateLoanInterestCategory_ReusesExistingParent(t *testing.T) {
 
 	// A pre-existing user "Loan" parent (one that the user made).
 	existingParent := NewCategory(LoanCategoryName, TypeExpense)
-	if err := svc.repo.Create(existingParent); err != nil {
+	if err := svc.repo.Create(t.Context(), existingParent); err != nil {
 		t.Fatalf("seed parent: %v", err)
 	}
 
-	child, err := svc.GetOrCreateLoanInterestCategory()
+	child, err := svc.GetOrCreateLoanInterestCategory(t.Context())
 	if err != nil {
 		t.Fatalf("GetOrCreateLoanInterestCategory: %v", err)
 	}

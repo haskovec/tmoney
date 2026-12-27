@@ -25,7 +25,7 @@ import (
 func dumpTables(t *testing.T, database *db.DB) string {
 	t.Helper()
 	conn := database.Conn()
-	names, err := conn.Query(`SELECT table_name FROM duckdb_tables() WHERE NOT internal ORDER BY table_name`)
+	names, err := conn.QueryContext(t.Context(), `SELECT table_name FROM duckdb_tables() WHERE NOT internal ORDER BY table_name`)
 	if err != nil {
 		t.Fatalf("list tables: %v", err)
 	}
@@ -51,7 +51,7 @@ func dumpTables(t *testing.T, database *db.DB) string {
 
 func dumpRows(t *testing.T, conn *sql.DB, table string, b *strings.Builder) {
 	t.Helper()
-	rows, err := conn.Query(fmt.Sprintf(`SELECT * FROM "%s" ORDER BY ALL`, table))
+	rows, err := conn.QueryContext(t.Context(), fmt.Sprintf(`SELECT * FROM "%s" ORDER BY ALL`, table))
 	if err != nil {
 		t.Fatalf("read %s: %v", table, err)
 	}
@@ -101,11 +101,11 @@ func newImportEnv(t *testing.T) *importEnv {
 	t.Helper()
 	database := dbtest.New(t)
 	svc := app.NewServices(database)
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(t.Context()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, openDate)
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	return &importEnv{
@@ -126,7 +126,7 @@ func (e *importEnv) createPayee(t *testing.T, name string, defaultCategory types
 	t.Helper()
 	p := payee.NewPayee(name)
 	p.DefaultCategoryID = defaultCategory
-	if err := payee.NewRepository(e.db).Create(p); err != nil {
+	if err := payee.NewRepository(e.db).Create(t.Context(), p); err != nil {
 		t.Fatalf("create payee %q: %v", name, err)
 	}
 	return p
@@ -134,7 +134,7 @@ func (e *importEnv) createPayee(t *testing.T, name string, defaultCategory types
 
 func (e *importEnv) payeeNames(t *testing.T) []string {
 	t.Helper()
-	payees, err := e.svc.Payee.List()
+	payees, err := e.svc.Payee.List(t.Context())
 	if err != nil {
 		t.Fatalf("list payees: %v", err)
 	}
@@ -188,12 +188,12 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			dining := category.NewCategory("Dining", category.TypeExpense)
 			utilities := category.NewCategory("Utilities", category.TypeExpense)
 			for _, c := range []*category.Category{dining, utilities} {
-				if err := e.svc.Category.Create(c); err != nil {
+				if err := e.svc.Category.Create(t.Context(), c); err != nil {
 					t.Fatalf("create category: %v", err)
 				}
 			}
 			coffeeCat := category.NewSubcategory("Coffee", dining.ID, category.TypeExpense)
-			if err := e.svc.Category.Create(coffeeCat); err != nil {
+			if err := e.svc.Category.Create(t.Context(), coffeeCat); err != nil {
 				t.Fatalf("create category: %v", err)
 			}
 			categoryNames := []string{"", "Dining:Coffee", "Utilities", "Missing", "Dining:Missing"}
@@ -211,7 +211,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 				found[name] = e.createPayee(t, name, def)
 			}
 			if p := found[powerName]; p != nil && r.IntN(3) > 0 {
-				if _, err := e.svc.Payee.AddAlias(p.ID, "contoso", payee.MatchTypeStartsWith); err != nil {
+				if _, err := e.svc.Payee.AddAlias(t.Context(), p.ID, "contoso", payee.MatchTypeStartsWith); err != nil {
 					t.Fatalf("create alias: %v", err)
 				}
 				found[powerAliasInput] = p
@@ -222,7 +222,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			for i, fit := range fitIDs {
 				txn := transaction.NewTransaction(e.acct.ID, types.NewDate(2024, 1, 10+i), types.MustNewMoney("-10.00"))
 				txn.SetBankReferenceID(fit)
-				if err := e.svc.Transaction.Create(txn); err != nil {
+				if err := e.svc.Transaction.Create(t.Context(), txn); err != nil {
 					t.Fatalf("create row on file: %v", err)
 				}
 			}
@@ -259,7 +259,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			}[r.IntN(3)]
 
 			before := dumpTables(t, e.db)
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 				imexport.ImportOptions{DuplicateHandling: handling})
 			if err != nil {
 				t.Fatalf("PreviewRecords: %v", err)
@@ -335,7 +335,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			}
 
 			// A second preview gives the same result: the first one created nothing.
-			again, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+			again, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 				imexport.ImportOptions{DuplicateHandling: handling})
 			if err != nil {
 				t.Fatalf("second PreviewRecords: %v", err)
@@ -352,7 +352,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 					refused++
 				}
 			}
-			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, refused) {
+			if err := e.importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, refused) {
 				t.Fatalf("Execute: %v, want %d rows refused", err, refused)
 			}
 			wantNames := slices.Clone(namesBefore)
@@ -371,7 +371,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 			}
 
 			// Each written row has its payee; a refused row is not written.
-			txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+			txns, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 			if err != nil {
 				t.Fatalf("list rows: %v", err)
 			}
@@ -403,7 +403,7 @@ func TestImport_PreviewWritesNothing_Property(t *testing.T) {
 				}
 				gotPayee := ""
 				if txn.PayeeID.Valid {
-					p, err := e.svc.Payee.GetByID(txn.PayeeID.ID)
+					p, err := e.svc.Payee.GetByID(t.Context(), txn.PayeeID.ID)
 					if err != nil {
 						t.Fatalf("read payee of row %d: %v", i, err)
 					}
@@ -438,7 +438,7 @@ func TestImport_RefusedRowLeavesNoNewPayee(t *testing.T) {
 		t.Run(fmt.Sprintf("split=%v", split), func(t *testing.T) {
 			e := newImportEnv(t)
 			cat := category.NewCategory("Dining", category.TypeExpense)
-			if err := e.svc.Category.Create(cat); err != nil {
+			if err := e.svc.Category.Create(t.Context(), cat); err != nil {
 				t.Fatal(err)
 			}
 			record := func(date types.Date, memo string) imexport.ImportRecord {
@@ -456,25 +456,25 @@ func TestImport_RefusedRowLeavesNoNewPayee(t *testing.T) {
 				record(openDate, "first"),
 				record(openDate.AddDays(1), "second"),
 			}
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records[:1]}, e.acct.ID, imexport.ImportOptions{})
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records[:1]}, e.acct.ID, imexport.ImportOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+			if err := e.importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, 1) {
 				t.Fatalf("Execute: %v, want 1 row refused", err)
 			}
 			if result.Created != 0 || len(result.Errors) != 1 {
 				t.Fatalf("Created = %d, Errors = %q; want the row refused", result.Created, result.Errors)
 			}
-			if _, err := payee.NewRepository(e.db).GetByName("Fourth Coffee"); err == nil {
+			if _, err := payee.NewRepository(e.db).GetByName(t.Context(), "Fourth Coffee"); err == nil {
 				t.Fatal("a refused row left its new payee")
 			}
 
-			result, err = e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+			result, err = e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+			if err := e.importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, 1) {
 				t.Fatalf("Execute: %v, want 1 row refused", err)
 			}
 			if result.Created != 2 || len(result.Errors) != 1 {
@@ -495,31 +495,31 @@ func TestImport_RefusedRowLeavesNoNewPayee(t *testing.T) {
 func TestServiceResolvers_NotFoundIsNilAndAFailedReadIsAnError(t *testing.T) {
 	e := newImportEnv(t)
 	cat := category.NewCategory("Dining", category.TypeExpense)
-	if err := e.svc.Category.Create(cat); err != nil {
+	if err := e.svc.Category.Create(t.Context(), cat); err != nil {
 		t.Fatal(err)
 	}
 
 	cats := imexport.NewServiceCategoryResolver(e.svc.Category)
 	for _, name := range []string{"Missing", "Missing:Coffee", "Dining:Missing"} {
-		id, err := cats.ResolveCategoryByName(name)
+		id, err := cats.ResolveCategoryByName(t.Context(), name)
 		if err != nil || !id.IsNil() {
 			t.Errorf("ResolveCategoryByName(%q) = %v, %v; want the nil ID and no error", name, id, err)
 		}
 	}
 	payees := imexport.NewServicePayeeFinder(e.svc.Payee)
-	if id, def, err := payees.FindPayee("Nobody"); err != nil || !id.IsNil() || def.Valid {
+	if id, def, err := payees.FindPayee(t.Context(), "Nobody"); err != nil || !id.IsNil() || def.Valid {
 		t.Errorf("FindPayee(Nobody) = %v, %v, %v; want the nil ID and no error", id, def, err)
 	}
 
 	closed := dbtest.Closed(t)
 	brokenCats := imexport.NewServiceCategoryResolver(e.svc.Category.InTx(closed))
 	for _, name := range []string{"Dining", "Dining:Coffee"} {
-		if _, err := brokenCats.ResolveCategoryByName(name); err == nil {
+		if _, err := brokenCats.ResolveCategoryByName(t.Context(), name); err == nil {
 			t.Errorf("ResolveCategoryByName(%q) on a failed read: no error", name)
 		}
 	}
 	brokenPayees := imexport.NewServicePayeeFinder(e.svc.Payee.InTx(closed))
-	if _, _, err := brokenPayees.FindPayee("Fourth Coffee"); err == nil {
+	if _, _, err := brokenPayees.FindPayee(t.Context(), "Fourth Coffee"); err == nil {
 		t.Error("FindPayee on a failed read: no error")
 	}
 
@@ -530,7 +530,7 @@ func TestServiceResolvers_NotFoundIsNilAndAFailedReadIsAnError(t *testing.T) {
 		"payee":    imexport.NewImportService(nil, cats, brokenPayees, store, creator),
 		"category": imexport.NewImportService(nil, brokenCats, payees, store, creator),
 	} {
-		if _, err := importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{}); err == nil {
+		if _, err := importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{}); err == nil {
 			t.Errorf("a preview with a failed %s read gave no error", name)
 		}
 	}
@@ -545,7 +545,7 @@ func TestServiceResolvers_NotFoundIsNilAndAFailedReadIsAnError(t *testing.T) {
 func TestExecute_SplitCategoryReadErrorFailsTheRow(t *testing.T) {
 	e := newImportEnv(t)
 	cat := category.NewCategory("Dining", category.TypeExpense)
-	if err := e.svc.Category.Create(cat); err != nil {
+	if err := e.svc.Category.Create(t.Context(), cat); err != nil {
 		t.Fatal(err)
 	}
 	records := []imexport.ImportRecord{
@@ -567,17 +567,17 @@ func TestExecute_SplitCategoryReadErrorFailsTheRow(t *testing.T) {
 		imexport.NewServiceTransactionStore(e.svc.Transaction, e.svc.Payee),
 		imexport.NewServiceTransactionCreator(e.db, e.svc.Transaction, e.svc.Payee, e.svc.Transfer),
 	)
-	result, err := importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+	result, err := importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 	if err != nil {
 		t.Fatalf("PreviewRecords: %v", err)
 	}
-	if err := importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+	if err := importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, 1) {
 		t.Fatalf("Execute: %v, want 1 row refused", err)
 	}
 	if result.Created != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], "row 2:") {
 		t.Fatalf("Created = %d, Errors = %q; want the plain row and a refusal of row 2", result.Created, result.Errors)
 	}
-	txns, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+	txns, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

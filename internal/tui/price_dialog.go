@@ -5,6 +5,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -266,7 +267,7 @@ func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Mon
 		}
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
-		if err := svc.Price.AddPrice(p); err != nil {
+		if err := svc.Price.AddPrice(context.TODO(), p); err != nil {
 			return errMsg{err: err}
 		}
 		return priceAddedMsg{securityID: securityID, fileOf: file}
@@ -285,7 +286,7 @@ func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
 		p.ID = id
-		if err := svc.Price.EditPrice(p); err != nil {
+		if err := svc.Price.EditPrice(context.TODO(), p); err != nil {
 			return errMsg{err: err}
 		}
 		return priceUpdatedMsg{securityID: securityID, fileOf: file}

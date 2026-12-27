@@ -41,7 +41,7 @@ func TestAutoPostCommand_ExecuteBeforeUndoRefused(t *testing.T) {
 	t.Parallel()
 	summary := &scheduled.AutoPostSummary{PostedCount: 1}
 	cmd := undo.NewAutoPostCommand(nil, nil, nil, nil, summary)
-	if err := cmd.Execute(); err == nil {
+	if err := cmd.Execute(t.Context()); err == nil {
 		t.Error("Execute() before Undo = nil, want an error")
 	}
 }
@@ -57,14 +57,14 @@ func TestAutoPostCommand_UndoDeletesTransactionsAndRestoresSchedule(t *testing.T
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), amount)
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		originalNextDate := st.NextDate
 
 		// Run auto-post (this creates transactions and modifies the schedule)
-		summary, err := env.scheduledSvc.AutoPost()
+		summary, err := env.scheduledSvc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
@@ -74,31 +74,31 @@ func TestAutoPostCommand_UndoDeletesTransactionsAndRestoresSchedule(t *testing.T
 
 		// Verify the transaction was created
 		txn := summary.Results[0].Transactions[0]
-		_, err = env.txnSvc.GetByID(txn.ID)
+		_, err = env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("Transaction should exist after auto-post: %v", err)
 		}
 
 		// Verify schedule was advanced
-		updatedST, _ := env.scheduledSvc.GetByID(st.ID)
+		updatedST, _ := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if updatedST.NextDate == originalNextDate {
 			t.Fatal("Schedule should have been advanced after auto-post")
 		}
 
 		// Create the undo command and undo
 		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
 		// Transaction should be deleted
-		_, err = env.txnSvc.GetByID(txn.ID)
+		_, err = env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("Transaction should not exist after undo")
 		}
 
 		// Schedule should be restored
-		restoredST, err := env.scheduledSvc.GetByID(st.ID)
+		restoredST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after undo error = %v", err)
 		}
@@ -124,14 +124,14 @@ func TestAutoPostCommand_UndoMultipleOverdueOccurrences(t *testing.T) {
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, pastStartDate, amount)
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		originalNextDate := st.NextDate
 
 		// Run auto-post
-		summary, err := env.scheduledSvc.AutoPost()
+		summary, err := env.scheduledSvc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
@@ -149,26 +149,26 @@ func TestAutoPostCommand_UndoMultipleOverdueOccurrences(t *testing.T) {
 
 		// Verify all transactions exist
 		for _, id := range txnIDs {
-			if _, err := env.txnSvc.GetByID(id); err != nil {
+			if _, err := env.txnSvc.GetByID(t.Context(), id); err != nil {
 				t.Fatalf("Transaction %s should exist: %v", id.String(), err)
 			}
 		}
 
 		// Undo the entire auto-post session
 		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
 		// All transactions should be deleted
 		for _, id := range txnIDs {
-			if _, err := env.txnSvc.GetByID(id); err == nil {
+			if _, err := env.txnSvc.GetByID(t.Context(), id); err == nil {
 				t.Errorf("Transaction %s should not exist after undo", id.String())
 			}
 		}
 
 		// Schedule should be restored to original state
-		restoredST, err := env.scheduledSvc.GetByID(st.ID)
+		restoredST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after undo error = %v", err)
 		}
@@ -190,14 +190,14 @@ func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
 		st1 := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), amount1)
 		st1.SetAutoPost(true)
 		st1.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st1); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st1); err != nil {
 			t.Fatalf("Create(st1) error = %v", err)
 		}
 
 		st2 := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), amount2)
 		st2.SetAutoPost(true)
 		st2.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st2); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st2); err != nil {
 			t.Fatalf("Create(st2) error = %v", err)
 		}
 
@@ -205,7 +205,7 @@ func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
 		originalNextDate2 := st2.NextDate
 
 		// Run auto-post
-		summary, err := env.scheduledSvc.AutoPost()
+		summary, err := env.scheduledSvc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
@@ -215,16 +215,16 @@ func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
 
 		// Undo
 		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
 		// Both schedules should be restored
-		restored1, _ := env.scheduledSvc.GetByID(st1.ID)
+		restored1, _ := env.scheduledSvc.GetByID(t.Context(), st1.ID)
 		if restored1.NextDate != originalNextDate1 {
 			t.Errorf("st1 next_date after undo = %v, want %v", restored1.NextDate, originalNextDate1)
 		}
-		restored2, _ := env.scheduledSvc.GetByID(st2.ID)
+		restored2, _ := env.scheduledSvc.GetByID(t.Context(), st2.ID)
 		if restored2.NextDate != originalNextDate2 {
 			t.Errorf("st2 next_date after undo = %v, want %v", restored2.NextDate, originalNextDate2)
 		}
@@ -232,7 +232,7 @@ func TestAutoPostCommand_UndoMultipleScheduledTransactions(t *testing.T) {
 		// All transactions should be deleted
 		for _, result := range summary.Results {
 			for _, txn := range result.Transactions {
-				if _, err := env.txnSvc.GetByID(txn.ID); err == nil {
+				if _, err := env.txnSvc.GetByID(t.Context(), txn.ID); err == nil {
 					t.Errorf("Transaction %s should not exist after undo", txn.ID.String())
 				}
 			}
@@ -250,12 +250,12 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), amount)
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Run auto-post
-		summary, err := env.scheduledSvc.AutoPost()
+		summary, err := env.scheduledSvc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
@@ -278,7 +278,7 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 		}
 
 		// Undo via manager
-		desc, err := mgr.Undo()
+		desc, err := mgr.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Undo() error = %v", err)
 		}
@@ -287,7 +287,7 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 		}
 
 		// Transaction should be gone
-		_, err = env.txnSvc.GetByID(txnID)
+		_, err = env.txnSvc.GetByID(t.Context(), txnID)
 		if err == nil {
 			t.Error("Transaction should not exist after undo")
 		}
@@ -299,13 +299,13 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 		// Redo writes the row back under its own ID and advances the
 		// schedule again. It used to do nothing, and the next undo then
 		// failed on the missing row and stuck on top of the stack.
-		if _, err := mgr.Redo(); err != nil {
+		if _, err := mgr.Redo(t.Context()); err != nil {
 			t.Fatalf("Manager.Redo() error = %v", err)
 		}
-		if _, err := env.txnSvc.GetByID(txnID); err != nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), txnID); err != nil {
 			t.Errorf("Transaction should exist again after redo: %v", err)
 		}
-		redone, err := env.scheduledSvc.GetByID(st.ID)
+		redone, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after redo error = %v", err)
 		}
@@ -313,10 +313,10 @@ func TestAutoPostCommand_WithManagerPush(t *testing.T) {
 			t.Errorf("next_date after redo = %v, want the schedule advanced past it", redone.NextDate)
 		}
 
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("Manager.Undo() after redo error = %v", err)
 		}
-		if _, err := env.txnSvc.GetByID(txnID); err == nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), txnID); err == nil {
 			t.Error("Transaction should not exist after the second undo")
 		}
 	})
@@ -332,19 +332,19 @@ func TestAutoPostCommand_SkippedResultsNotUndone(t *testing.T) {
 		st := scheduled.NewTransaction(acct.ID, scheduled.FrequencyMonthly, types.Today())
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Run auto-post - should skip (no amount, no estimate)
-		summary, err := env.scheduledSvc.AutoPost()
+		summary, err := env.scheduledSvc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
 
 		// Create undo command (should handle gracefully even with no transactions)
 		cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() should succeed even with only skipped results, got error = %v", err)
 		}
 	})
@@ -360,13 +360,13 @@ func TestAutoPostCommand_BeforeScheduleCaptured(t *testing.T) {
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), amount)
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		originalNextDate := st.NextDate
 
-		summary, err := env.scheduledSvc.AutoPost()
+		summary, err := env.scheduledSvc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}

@@ -91,7 +91,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) newAccount(name string, t account.Type, opening string, openDate types.Date) *account.Account {
 	h.t.Helper()
 	a := account.NewAccount(name, t, "USD", types.MustNewMoney(opening), openDate)
-	if err := h.accountRepo.Create(a); err != nil {
+	if err := h.accountRepo.Create(h.t.Context(), a); err != nil {
 		h.t.Fatalf("setup: create account %q: %v", name, err)
 	}
 	return a
@@ -100,7 +100,7 @@ func (h *harness) newAccount(name string, t account.Type, opening string, openDa
 func (h *harness) newCategory(name string, t category.Type) *category.Category {
 	h.t.Helper()
 	c := category.NewCategory(name, t)
-	if err := h.categoryRepo.Create(c); err != nil {
+	if err := h.categoryRepo.Create(h.t.Context(), c); err != nil {
 		h.t.Fatalf("setup: create category %q: %v", name, err)
 	}
 	return c
@@ -127,12 +127,12 @@ func (h *harness) forceLegStatus(ledger Ledger, rowID types.ID, status transacti
 		if err != nil {
 			h.t.Fatalf("setup: status %q on investment leg %s: %v", status, rowID, err)
 		}
-		if err := h.invRepo.UpdateStatus(rowID, invStatus); err != nil {
+		if err := h.invRepo.UpdateStatus(h.t.Context(), rowID, invStatus); err != nil {
 			h.t.Fatalf("setup: set investment leg %s status: %v", rowID, err)
 		}
 		return
 	}
-	if err := h.txnRepo.UpdateStatus(rowID, status); err != nil {
+	if err := h.txnRepo.UpdateStatus(h.t.Context(), rowID, status); err != nil {
 		h.t.Fatalf("setup: set regular leg %s status: %v", rowID, err)
 	}
 }
@@ -142,7 +142,7 @@ func (h *harness) forceLegStatus(ledger Ledger, rowID types.ID, status transacti
 func (h *harness) closeAccount(a *account.Account) {
 	h.t.Helper()
 	a.Active = false
-	if err := h.accountRepo.Update(a); err != nil {
+	if err := h.accountRepo.Update(h.t.Context(), a); err != nil {
 		h.t.Fatalf("setup: close account %q: %v", a.Name, err)
 	}
 }
@@ -159,7 +159,7 @@ func testDate() types.Date { return types.NewDate(2024, time.June, 15) }
 // exists to delete, so the fixtures go through the one door too.
 func (h *harness) seed(from, to *account.Account, amount string, memo string, categoryID types.NullableID) (types.ID, types.ID, types.ID) {
 	h.t.Helper()
-	res, err := h.svc.Create(Spec{
+	res, err := h.svc.Create(h.t.Context(), Spec{
 		FromAccountID: from.ID,
 		ToAccountID:   to.ID,
 		Date:          testDate(),
@@ -211,7 +211,7 @@ func (h *harness) seedShareTransferPair() (types.ID, types.ID, types.ID) {
 	h.t.Helper()
 
 	sec := security.NewSecurity("VTI", "Vanguard Total Stock Market ETF", security.TypeETF)
-	if err := h.securityRepo.Create(sec); err != nil {
+	if err := h.securityRepo.Create(h.t.Context(), sec); err != nil {
 		h.t.Fatalf("seed share transfer: create security: %v", err)
 	}
 
@@ -222,7 +222,7 @@ func (h *harness) seedShareTransferPair() (types.ID, types.ID, types.ID) {
 		investment.TransactionTypeTransferShares, types.MustNewMoney("-1500.00"), sec.ID, shares)
 	src.TransferID = types.NullableID{ID: transferID, Valid: true}
 	src.TransferAccountID = types.NullableID{ID: h.ira.ID, Valid: true}
-	if err := h.invRepo.Create(src); err != nil {
+	if err := h.invRepo.Create(h.t.Context(), src); err != nil {
 		h.t.Fatalf("seed share transfer: create source row: %v", err)
 	}
 
@@ -230,7 +230,7 @@ func (h *harness) seedShareTransferPair() (types.ID, types.ID, types.ID) {
 		investment.TransactionTypeTransferShares, types.MustNewMoney("1500.00"), sec.ID, shares)
 	dst.TransferID = types.NullableID{ID: transferID, Valid: true}
 	dst.TransferAccountID = types.NullableID{ID: h.brokerage.ID, Valid: true}
-	if err := h.invRepo.Create(dst); err != nil {
+	if err := h.invRepo.Create(h.t.Context(), dst); err != nil {
 		h.t.Fatalf("seed share transfer: create dest row: %v", err)
 	}
 
@@ -251,17 +251,17 @@ func (h *harness) seedSplitTransferLine() (types.ID, types.ID, types.ID) {
 	xfer := transaction.NewSplit(parent.ID, savingsCat.ID, types.MustNewMoney("-200.00"))
 	xfer.TransferAccountID = types.NullableID{ID: h.savings.ID, Valid: true}
 
-	if err := h.txnSvc.CreateWithSplits(parent, []*transaction.Split{earnings, xfer}); err != nil {
+	if err := h.txnSvc.CreateWithSplits(h.t.Context(), parent, []*transaction.Split{earnings, xfer}); err != nil {
 		h.t.Fatalf("seed split transfer line: %v", err)
 	}
 
-	splits, err := h.txnSvc.GetSplits(parent.ID)
+	splits, err := h.txnSvc.GetSplits(h.t.Context(), parent.ID)
 	if err != nil {
 		h.t.Fatalf("seed split transfer line: GetSplits: %v", err)
 	}
 	for _, s := range splits {
 		if s.TransferID.Valid {
-			legs, err := h.txnRepo.ListByTransferID(s.TransferID.ID)
+			legs, err := h.txnRepo.ListByTransferID(h.t.Context(), s.TransferID.ID)
 			if err != nil {
 				h.t.Fatalf("seed split transfer line: list legs: %v", err)
 			}

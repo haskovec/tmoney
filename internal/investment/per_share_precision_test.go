@@ -57,7 +57,7 @@ func accountKinds(t *testing.T, fn func(t *testing.T, env *testServiceEnv, newAc
 func buySubCent(t *testing.T, env *testServiceEnv, acct *account.Account, sec *security.Security) *Transaction {
 	t.Helper()
 	total := subCentTotal
-	buy, err := env.svc.Buy(acct.ID, sec.ID, subCentBuyDate, subCentShares, &total, nil, types.ZeroMoney, "")
+	buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, subCentBuyDate, subCentShares, &total, nil, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
@@ -67,7 +67,7 @@ func buySubCent(t *testing.T, env *testServiceEnv, acct *account.Account, sec *s
 // holdingOf returns the holding of sec in acct on asOf, or fails.
 func holdingOf(t *testing.T, env *testServiceEnv, acctID, secID types.ID, asOf types.Date) Holding {
 	t.Helper()
-	holdings, err := env.valSvc.GetHoldings(acctID, asOf, ValuationOptions{})
+	holdings, err := env.valSvc.GetHoldings(t.Context(), acctID, asOf, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetHoldings() error = %v", err)
 	}
@@ -99,7 +99,7 @@ func wantCents(t *testing.T, what string, got types.Money, want string) {
 // openLot returns the one open lot of sec in acct.
 func openLot(t *testing.T, env *testServiceEnv, acctID, secID types.ID) *Lot {
 	t.Helper()
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acctID, secID, false)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acctID, secID, false)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -112,7 +112,7 @@ func openLot(t *testing.T, env *testServiceEnv, acctID, secID types.ID) *Lot {
 // storedTotal reads the total_amount that the row has in the database.
 func storedTotal(t *testing.T, env *testServiceEnv, id types.ID) types.Money {
 	t.Helper()
-	row, err := env.invRepo.GetByID(id)
+	row, err := env.invRepo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
@@ -139,7 +139,7 @@ func TestSubCentBuy_KeepsItsCostBasis(t *testing.T) {
 		sec := createSec(t, env.secRepo, "PNNY")
 		buy := buySubCent(t, env, acct, sec)
 
-		stored, err := env.invRepo.GetByID(buy.ID)
+		stored, err := env.invRepo.GetByID(t.Context(), buy.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -147,13 +147,13 @@ func TestSubCentBuy_KeepsItsCostBasis(t *testing.T) {
 		if acct.TrackLots {
 			wantMoney(t, "lot cost_per_share", openLot(t, env, acct.ID, sec.ID).CostPerShare, subCentPrice.String())
 		} else {
-			pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+			pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 			if err != nil {
 				t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 			}
 			wantMoney(t, "average_cost_per_share", pos.AverageCostPerShare, subCentPrice.String())
 		}
-		p, err := env.priceRepo.GetBySecurityAndDate(sec.ID, subCentBuyDate)
+		p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, subCentBuyDate)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -173,7 +173,7 @@ func TestSubCentSell_KeepsItsCostBasis(t *testing.T) {
 
 		proceeds := types.MustNewMoney("120")
 		alloc := lotAllocation(t, env, acct, sec.ID, "400000")
-		if _, err := env.svc.Sell(acct.ID, sec.ID, subCentLaterDate, types.MustNewQuantity("400000"), &proceeds, nil, types.ZeroMoney, "", alloc); err != nil {
+		if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, subCentLaterDate, types.MustNewQuantity("400000"), &proceeds, nil, types.ZeroMoney, "", alloc); err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 		h := holdingOf(t, env, acct.ID, sec.ID, subCentLaterDate)
@@ -191,7 +191,7 @@ func TestSubCentSplit_KeepsItsCostBasis(t *testing.T) {
 		sec := createSec(t, env.secRepo, "PNNY")
 		buySubCent(t, env, acct, sec)
 
-		if _, err := newCASvc(env).Split(sec.ID, subCentLaterDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+		if _, err := newCASvc(env).Split(t.Context(), sec.ID, subCentLaterDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 		h := holdingOf(t, env, acct.ID, sec.ID, subCentLastDate)
@@ -202,7 +202,7 @@ func TestSubCentSplit_KeepsItsCostBasis(t *testing.T) {
 		if acct.TrackLots {
 			wantMoney(t, "lot cost_per_share", openLot(t, env, acct.ID, sec.ID).CostPerShare, "0.000075")
 		}
-		p, err := env.priceRepo.GetBySecurityAndDate(sec.ID, subCentBuyDate)
+		p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, subCentBuyDate)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -221,12 +221,12 @@ func TestSubCentSpinOff_KeepsItsCostBasis(t *testing.T) {
 		buySubCent(t, env, acct, sec)
 
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		if _, err := newCASvc(env).SpinOff(sec.ID, spin.ID, subCentLaterDate, params, types.MustNewMoney("0.00006")); err != nil {
+		if _, err := newCASvc(env).SpinOff(t.Context(), sec.ID, spin.ID, subCentLaterDate, params, types.MustNewMoney("0.00006")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 		wantCents(t, "parent cost basis", holdingOf(t, env, acct.ID, sec.ID, subCentLastDate).CostBasis, "120")
 		wantCents(t, "spin-off cost basis", holdingOf(t, env, acct.ID, spin.ID, subCentLastDate).CostBasis, "30")
-		p, err := env.priceRepo.GetBySecurityAndDate(spin.ID, subCentLaterDate)
+		p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), spin.ID, subCentLaterDate)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -244,7 +244,7 @@ func TestSubCentMerger_KeepsItsCostBasis(t *testing.T) {
 		target := createSec(t, env.secRepo, "BUYR")
 		buySubCent(t, env, acct, sec)
 
-		if _, err := newCASvc(env).Merger(sec.ID, target.ID, subCentLaterDate, MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
+		if _, err := newCASvc(env).Merger(t.Context(), sec.ID, target.ID, subCentLaterDate, MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 		h := holdingOf(t, env, acct.ID, target.ID, subCentLastDate)
@@ -266,7 +266,7 @@ func TestSubCentTransfer_KeepsItsCostBasis(t *testing.T) {
 		buySubCent(t, env, src, sec)
 
 		alloc := lotAllocation(t, env, src, sec.ID, "1000000")
-		res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, subCentLaterDate, subCentShares, "", alloc)
+		res, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, subCentLaterDate, subCentShares, "", alloc)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
@@ -299,7 +299,7 @@ func TestBuy_StoredBasisIsThePricePaid_Property(t *testing.T) {
 		n++
 		sec := createSec(t, env.secRepo, fmt.Sprintf("P%04d", n))
 		for _, acct := range []*account.Account{lots, avg} {
-			buy, err := env.svc.Buy(acct.ID, sec.ID, subCentBuyDate, shares, &total, nil, types.ZeroMoney, "")
+			buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, subCentBuyDate, shares, &total, nil, types.ZeroMoney, "")
 			if err != nil {
 				t.Errorf("Buy(%s shares for %s) error = %v", shares, total, err)
 				return false
@@ -307,14 +307,14 @@ func TestBuy_StoredBasisIsThePricePaid_Property(t *testing.T) {
 			var heldShares types.Quantity
 			var cost types.Money
 			if acct.TrackLots {
-				lot, err := env.lotRepo.GetBySourceTransaction(buy.ID)
+				lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), buy.ID)
 				if err != nil {
 					t.Errorf("GetBySourceTransaction() error = %v", err)
 					return false
 				}
 				heldShares, cost = lot.Shares, lot.CostPerShare
 			} else {
-				pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+				pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 				if err != nil {
 					t.Errorf("GetByAccountAndSecurity() error = %v", err)
 					return false
@@ -350,10 +350,10 @@ func TestSentBasis_LegFromBeforeMigration046Moves(t *testing.T) {
 	dst := createInvAccount(t, env.accountRepo, "Alder Brokerage")
 	sec := createSec(t, env.secRepo, "THRD")
 	first := types.MustNewMoney("100")
-	if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.March, 1), types.MustNewQuantity("3"), &first, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.March, 1), types.MustNewQuantity("3"), &first, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, types.NewDate(2024, time.March, 3), types.MustNewQuantity("3"), "", nil)
+	res, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, types.NewDate(2024, time.March, 3), types.MustNewQuantity("3"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
@@ -362,14 +362,14 @@ func TestSentBasis_LegFromBeforeMigration046Moves(t *testing.T) {
 	// Before migration 046 the average was $33.3333, and the legs carried
 	// $99.9999.
 	for id, total := range map[types.ID]string{res.SourceTransaction.ID: "-99.9999", res.DestinationTransaction.ID: "99.9999"} {
-		if err := env.invRepo.UpdateTotalAmount(id, types.MustNewMoney(total)); err != nil {
+		if err := env.invRepo.UpdateTotalAmount(t.Context(), id, types.MustNewMoney(total)); err != nil {
 			t.Fatalf("UpdateTotalAmount() error = %v", err)
 		}
 	}
 
 	// A back-dated buy makes the average at the transfer $35.
 	second := types.MustNewMoney("110")
-	if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.March, 2), types.MustNewQuantity("3"), &second, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.March, 2), types.MustNewQuantity("3"), &second, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 	for id, want := range map[types.ID]string{res.SourceTransaction.ID: "-105", res.DestinationTransaction.ID: "105"} {
@@ -387,10 +387,10 @@ func TestBuy_PriceBelowFourPlacesIsKept(t *testing.T) {
 		acct := newAcct("Birch Brokerage")
 		sec := createSec(t, env.secRepo, "DUST")
 		total := types.MustNewMoney("40")
-		if _, err := env.svc.Buy(acct.ID, sec.ID, subCentBuyDate, subCentShares, &total, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, subCentBuyDate, subCentShares, &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		p, err := env.priceRepo.GetBySecurityAndDate(sec.ID, subCentBuyDate)
+		p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, subCentBuyDate)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}

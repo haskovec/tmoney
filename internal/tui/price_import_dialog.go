@@ -5,6 +5,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -109,7 +110,7 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 		seen := make(map[types.ID]bool)
 		var refused []string
 		for _, rec := range result.Records {
-			sec, reason, err := imexport.PriceSecurity(svc.Security, rec)
+			sec, reason, err := imexport.PriceSecurity(context.TODO(), svc.Security, rec)
 			if err != nil {
 				return errMsg{err: fmt.Errorf("line %d: failed to look up ticker %q: %w", rec.SourceLine, rec.Ticker, err)}
 			}
@@ -138,7 +139,7 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 			return errMsg{err: fmt.Errorf("no price was imported:\n%s", strings.Join(refused, "\n"))}
 		}
 
-		importResult, err := svc.Price.BulkImport(prices, overwrite)
+		importResult, err := svc.Price.BulkImport(context.TODO(), prices, overwrite)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("import failed: %w", err)}
 		}

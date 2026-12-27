@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -60,14 +61,14 @@ func runAccountDelete(opts *accountDeleteOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.name)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
 	// Scheduled templates that reference this account would be orphaned by a
 	// delete (the repo does not check this), so it is refused at both stages.
-	refs, err := svc.Scheduled.ListReferencing(acct.ID)
+	refs, err := svc.Scheduled.ListReferencing(context.TODO(), acct.ID)
 	if err != nil {
 		return fmt.Errorf("failed to check scheduled transactions: %w", err)
 	}
@@ -78,7 +79,7 @@ func runAccountDelete(opts *accountDeleteOptions, w, errW io.Writer) error {
 		fmt.Fprintf(w, "  Type: %s\n", acct.Type.DisplayName())
 		// The preview reports what the account holds; a valuation error is
 		// shown, not fatal, so the blocking warning below still prints.
-		if figs, ferr := svc.Report.AccountFigures([]*accountdom.Account{acct}); ferr == nil {
+		if figs, ferr := svc.Report.AccountFigures(context.TODO(), []*accountdom.Account{acct}); ferr == nil {
 			label, line := "Balance", formatFigure(figs[0])
 			if acct.Type.IsInvestmentType() {
 				label = "Total Value"
@@ -92,7 +93,7 @@ func runAccountDelete(opts *accountDeleteOptions, w, errW io.Writer) error {
 			fmt.Fprintf(w, "\nWarning: %d scheduled transaction(s) reference this account; "+
 				"delete is blocked until they are redirected (tmoney scheduled edit --account) "+
 				"or removed (tmoney scheduled delete).\n", len(refs))
-		} else if berr := svc.Account.DeleteBlocker(acct.ID); berr != nil {
+		} else if berr := svc.Account.DeleteBlocker(context.TODO(), acct.ID); berr != nil {
 			fmt.Fprintf(w, "\nWarning: %v\n", deleteRefusal(acct.Name, berr))
 		}
 		fmt.Fprintln(w, "\nRe-run with --confirm to delete.")
@@ -105,7 +106,7 @@ func runAccountDelete(opts *accountDeleteOptions, w, errW io.Writer) error {
 			acct.Name, len(refs))
 	}
 
-	if err := svc.Account.Delete(acct.ID); err != nil {
+	if err := svc.Account.Delete(context.TODO(), acct.ID); err != nil {
 		return deleteRefusal(acct.Name, err)
 	}
 

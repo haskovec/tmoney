@@ -36,13 +36,13 @@ func TestMigration045(t *testing.T) {
 		        ('` + plain + `', '` + acme + `', 3, 90), ('` + plain + `', '` + umbr + `', 0, 0),
 		        ('` + half + `', '` + acme + `', 7, 100)`,
 	} {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
 	query := func(q string) []string {
 		t.Helper()
-		rows, err := database.Conn().Query(q)
+		rows, err := database.Conn().QueryContext(t.Context(), q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}

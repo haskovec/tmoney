@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -68,7 +69,7 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(stID)
+	st, err := svc.Scheduled.GetByID(context.TODO(), stID)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
@@ -93,13 +94,13 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 		date = &d
 	}
 
-	acct, err := svc.Account.GetByID(st.AccountID)
+	acct, err := svc.Account.GetByID(context.TODO(), st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the schedule's account: %w", err)
 	}
 	payeeName := "-"
 	if st.HasPayee() {
-		py, err := svc.Payee.GetByID(st.PayeeID.ID)
+		py, err := svc.Payee.GetByID(context.TODO(), st.PayeeID.ID)
 		if err != nil {
 			return fmt.Errorf("failed to read the schedule's payee: %w", err)
 		}
@@ -107,7 +108,7 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 	}
 	var dest *account.Account
 	if st.IsTransfer() {
-		dest, err = svc.Account.GetByID(st.TransferAccountID.ID)
+		dest, err = svc.Account.GetByID(context.TODO(), st.TransferAccountID.ID)
 		if err != nil {
 			return fmt.Errorf("failed to read the transfer destination account: %w", err)
 		}
@@ -115,9 +116,9 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 
 	var txn *transaction.Transaction
 	if date != nil {
-		txn, err = svc.Scheduled.PostWithDate(stID, *date, amount)
+		txn, err = svc.Scheduled.PostWithDate(context.TODO(), stID, *date, amount)
 	} else {
-		txn, err = svc.Scheduled.Post(stID, amount)
+		txn, err = svc.Scheduled.Post(context.TODO(), stID, amount)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to post scheduled transaction: %w", err)
@@ -125,7 +126,7 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 
 	// Read back the schedule for its next date. The post is already saved, so
 	// a failed read is shown in the summary and does not fail the command.
-	stUpdated, readErr := svc.Scheduled.GetByID(stID)
+	stUpdated, readErr := svc.Scheduled.GetByID(context.TODO(), stID)
 
 	// A posted occurrence does not always produce a regular-ledger row. An
 	// investment-to-investment transfer writes BOTH its legs to

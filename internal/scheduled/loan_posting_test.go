@@ -20,7 +20,7 @@ func makeLoanAccount(t *testing.T, repo *account.Repository, name, owed, apr str
 	if apr != "" {
 		acct.SetInterestRate(types.MustNewMoney(apr))
 	}
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create loan account %q: %v", name, err)
 	}
 	return acct
@@ -31,7 +31,7 @@ func makeLoanAccount(t *testing.T, repo *account.Repository, name, owed, apr str
 // transaction service).
 func insertLoanTxn(t *testing.T, svc *Service, acctID types.ID, date types.Date, amount string) {
 	t.Helper()
-	_, err := svc.db.Conn().Exec(
+	_, err := svc.db.Conn().ExecContext(t.Context(),
 		`INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, ?)`,
 		types.NewID(), acctID, date, types.MustNewMoney(amount), "cleared",
 	)
@@ -85,7 +85,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "250000.00", "6.5")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, f.escrow, "2401.86", "650.00")
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}
@@ -125,7 +125,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "250000.00", "6.5")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, f.escrow, "2401.86", "650.00")
 
-		first, err := f.svc.ComputeLoanSplits(st, aug1)
+		first, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("first ComputeLoanSplits: %v", err)
 		}
@@ -133,7 +133,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		// Simulate the principal payment posting into the loan (+principal).
 		insertLoanTxn(t, f.svc, loanAcct.ID, aug1, first.Principal.String())
 
-		second, err := f.svc.ComputeLoanSplits(st, types.NewDate(2026, time.September, 1))
+		second, err := f.svc.ComputeLoanSplits(t.Context(), st, types.NewDate(2026, time.September, 1))
 		if err != nil {
 			t.Fatalf("second ComputeLoanSplits: %v", err)
 		}
@@ -154,7 +154,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "1000.00", "6.5")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, nil, "2401.86", "0")
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}
@@ -175,7 +175,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Car", "500.00", "0")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, nil, nil, "100.00", "0")
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}
@@ -196,7 +196,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "0.01", "6.5")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, nil, "2401.86", "0")
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}
@@ -218,7 +218,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "250000.00", "6.5")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, nil, nil, "2401.86", "0") // no interest line
 
-		_, err := f.svc.ComputeLoanSplits(st, aug1)
+		_, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if !errors.Is(err, ErrLoanMissingInterestLine) {
 			t.Errorf("expected ErrLoanMissingInterestLine, got %v", err)
 		}
@@ -229,7 +229,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "250000.00", "") // no rate
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, nil, "2401.86", "0")
 
-		_, err := f.svc.ComputeLoanSplits(st, aug1)
+		_, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if !errors.Is(err, ErrLoanNoInterestRate) {
 			t.Errorf("expected ErrLoanNoInterestRate, got %v", err)
 		}
@@ -240,7 +240,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "0.00", "6.5") // owed 0
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, nil, "2401.86", "0")
 
-		_, err := f.svc.ComputeLoanSplits(st, aug1)
+		_, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if !errors.Is(err, ErrLoanPaidOff) {
 			t.Errorf("expected ErrLoanPaidOff, got %v", err)
 		}
@@ -252,7 +252,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		// P&I of 1000 < month-one interest of 1354.17.
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, nil, "1000.00", "0")
 
-		_, err := f.svc.ComputeLoanSplits(st, aug1)
+		_, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if !errors.Is(err, loan.ErrNegativeAmortization) {
 			t.Errorf("expected ErrNegativeAmortization, got %v", err)
 		}
@@ -267,7 +267,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		tmplP := findLoanSection([]*Split(st.Splits), LoanSectionPrincipal)
 		tmplP.CategoryID = types.NullableID{ID: principalCat.ID, Valid: true}
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}
@@ -290,7 +290,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "250000.00", "6.5")
 		st := buildTaggedLoanSchedule(t, f.funding, loanAcct, f.interest, nil, "2401.86", "0")
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}
@@ -309,7 +309,7 @@ func TestComputeLoanSplits(t *testing.T) {
 		tmplP := findLoanSection([]*Split(st.Splits), LoanSectionPrincipal)
 		tmplP.CategoryID = types.NullableID{ID: principalCat.ID, Valid: true}
 
-		ls, err := f.svc.ComputeLoanSplits(st, aug1)
+		ls, err := f.svc.ComputeLoanSplits(t.Context(), st, aug1)
 		if err != nil {
 			t.Fatalf("ComputeLoanSplits: %v", err)
 		}

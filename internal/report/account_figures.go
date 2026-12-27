@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -40,12 +41,12 @@ type AccountFigure struct {
 
 // AccountFigure returns one account's figure as of today. A valuation error
 // is returned, not stored in the figure.
-func (s *Service) AccountFigure(id types.ID) (*AccountFigure, error) {
-	acct, err := s.accountRepo.GetByID(id)
+func (s *Service) AccountFigure(ctx context.Context, id types.ID) (*AccountFigure, error) {
+	acct, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	figs, err := s.AccountFigures([]*account.Account{acct})
+	figs, err := s.AccountFigures(ctx, []*account.Account{acct})
 	if err != nil {
 		return nil, err
 	}
@@ -59,28 +60,28 @@ func (s *Service) AccountFigure(id types.ID) (*AccountFigure, error) {
 // today: the figures that NetWorthReport adds up. A valuation error goes into
 // that account's Err and the others are still valued; only a failure to read
 // the register balances is returned.
-func (s *Service) AccountFigures(accounts []*account.Account) ([]AccountFigure, error) {
+func (s *Service) AccountFigures(ctx context.Context, accounts []*account.Account) ([]AccountFigure, error) {
 	today := types.Today()
-	registerBalances, err := s.registerBalancesOn(today)
+	registerBalances, err := s.registerBalancesOn(ctx, today)
 	if err != nil {
 		return nil, err
 	}
 	figs := make([]AccountFigure, len(accounts))
 	for i, acct := range accounts {
-		figs[i] = s.figureAsOf(acct.ID, acct.Type, acct.Currency, registerBalances[acct.ID], today)
+		figs[i] = s.figureAsOf(ctx, acct.ID, acct.Type, acct.Currency, registerBalances[acct.ID], today)
 	}
 	return figs, nil
 }
 
 // figureAsOf is an account's figure as of asOf. registerBalance is its
 // register balance as of asOf; an investment account is valued instead.
-func (s *Service) figureAsOf(id types.ID, typ account.Type, currency string, registerBalance types.Money, asOf types.Date) AccountFigure {
+func (s *Service) figureAsOf(ctx context.Context, id types.ID, typ account.Type, currency string, registerBalance types.Money, asOf types.Date) AccountFigure {
 	fig := AccountFigure{AccountID: id, Type: typ, Currency: currency}
 	if !typ.IsInvestmentType() {
 		fig.Displayed, fig.Cash = registerBalance, registerBalance
 		return fig
 	}
-	val, err := s.valueAccount(id, asOf)
+	val, err := s.valueAccount(ctx, id, asOf)
 	if err != nil {
 		fig.Err = err
 		return fig
@@ -93,11 +94,11 @@ func (s *Service) figureAsOf(id types.ID, typ account.Type, currency string, reg
 
 // valueAccount values one investment account. Without a valuer it refuses
 // with ErrNoInvestmentValuer rather than guess from the register balance.
-func (s *Service) valueAccount(id types.ID, asOf types.Date) (*ValuationResult, error) {
+func (s *Service) valueAccount(ctx context.Context, id types.ID, asOf types.Date) (*ValuationResult, error) {
 	if s.investmentValue == nil {
 		return nil, ErrNoInvestmentValuer
 	}
-	val, err := s.investmentValue.GetAccountValuation(id, asOf)
+	val, err := s.investmentValue.GetAccountValuation(ctx, id, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("valuation failed: %w", err)
 	}
@@ -106,8 +107,8 @@ func (s *Service) valueAccount(id types.ID, asOf types.Date) (*ValuationResult, 
 
 // registerBalancesOn reads every account's register balance as of asOf
 // (registerBalanceAsOfSQL, the rule of the net worth report).
-func (s *Service) registerBalancesOn(asOf types.Date) (map[types.ID]types.Money, error) {
-	rows, err := s.db.Conn().Query(`SELECT a.id, `+registerBalanceAsOfSQL+` FROM accounts a`, asOf)
+func (s *Service) registerBalancesOn(ctx context.Context, asOf types.Date) (map[types.ID]types.Money, error) {
+	rows, err := s.db.Conn().QueryContext(ctx, `SELECT a.id, `+registerBalanceAsOfSQL+` FROM accounts a`, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read register balances: %w", err)
 	}

@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"sort"
 
 	"github.com/haskovec/tmoney/internal/investment"
@@ -35,14 +36,14 @@ func (s *Service) ReadOnce() *Service {
 
 // bankRows gives the rows of a bank account from first to last, the newest
 // first.
-func (s *Service) bankRows(id types.ID, first, last types.Date) ([]*transaction.Transaction, error) {
+func (s *Service) bankRows(ctx context.Context, id types.ID, first, last types.Date) ([]*transaction.Transaction, error) {
 	if s.once == nil {
-		return s.txnRepo.ListByAccountAndDateRange(id, first, last)
+		return s.txnRepo.ListByAccountAndDateRange(ctx, id, first, last)
 	}
 	rows, ok := s.once.bank[id]
 	if !ok {
 		var err error
-		if rows, err = s.txnRepo.ListByAccount(id); err != nil {
+		if rows, err = s.txnRepo.ListByAccount(ctx, id); err != nil {
 			return nil, err
 		}
 		s.once.bank[id] = rows
@@ -51,14 +52,14 @@ func (s *Service) bankRows(id types.ID, first, last types.Date) ([]*transaction.
 }
 
 // investmentRows is bankRows for an investment account.
-func (s *Service) investmentRows(id types.ID, first, last types.Date) ([]*investment.Transaction, error) {
+func (s *Service) investmentRows(ctx context.Context, id types.ID, first, last types.Date) ([]*investment.Transaction, error) {
 	if s.once == nil {
-		return s.invRepo.ListByAccount(id, investment.TransactionFilter{FromDate: &first, ToDate: &last})
+		return s.invRepo.ListByAccount(ctx, id, investment.TransactionFilter{FromDate: &first, ToDate: &last})
 	}
 	rows, ok := s.once.inv[id]
 	if !ok {
 		var err error
-		if rows, err = s.invRepo.ListByAccount(id, investment.TransactionFilter{}); err != nil {
+		if rows, err = s.invRepo.ListByAccount(ctx, id, investment.TransactionFilter{}); err != nil {
 			return nil, err
 		}
 		s.once.inv[id] = rows

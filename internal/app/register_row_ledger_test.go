@@ -36,9 +36,9 @@ func TestRegisterRow_LedgerRule(t *testing.T) {
 					var err error
 					if write == "Update" {
 						row.SetCategory(e.groceries.ID)
-						err = e.svc.Transaction.Create(row)
+						err = e.svc.Transaction.Create(t.Context(), row)
 					} else {
-						err = e.svc.Transaction.CreateWithSplits(row, splits)
+						err = e.svc.Transaction.CreateWithSplits(t.Context(), row, splits)
 					}
 					if err != nil {
 						t.Fatalf("setup: %v", err)
@@ -50,13 +50,13 @@ func TestRegisterRow_LedgerRule(t *testing.T) {
 				var err error
 				switch write {
 				case "Create":
-					err = e.svc.Transaction.Create(row)
+					err = e.svc.Transaction.Create(t.Context(), row)
 				case "CreateWithSplits":
-					err = e.svc.Transaction.CreateWithSplits(row, splits)
+					err = e.svc.Transaction.CreateWithSplits(t.Context(), row, splits)
 				case "Update":
-					err = e.svc.Transaction.Update(row)
+					err = e.svc.Transaction.Update(t.Context(), row)
 				default:
-					err = e.svc.Transaction.UpdateWithSplits(row, splits)
+					err = e.svc.Transaction.UpdateWithSplits(t.Context(), row, splits)
 				}
 
 				if typ.IsInvestmentType() {
@@ -71,7 +71,7 @@ func TestRegisterRow_LedgerRule(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s in a %s account: error = %v, want nil", write, typ, err)
 				}
-				stored, err := e.svc.Transaction.GetByID(row.ID)
+				stored, err := e.svc.Transaction.GetByID(t.Context(), row.ID)
 				if err != nil {
 					t.Fatalf("GetByID: %v", err)
 				}
@@ -96,12 +96,12 @@ func TestRegisterRow_LegacyRowInInvestmentAccount(t *testing.T) {
 	checking := e.account(t, account.TypeChecking, "USD")
 
 	row := transaction.NewTransaction(inv.ID, curDate, types.MustNewMoney("-40.00"))
-	if err := transaction.NewRepository(e.db).Create(row); err != nil {
+	if err := transaction.NewRepository(e.db).Create(t.Context(), row); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	read := func() *transaction.Transaction {
 		t.Helper()
-		got, err := e.svc.Transaction.GetByID(row.ID)
+		got, err := e.svc.Transaction.GetByID(t.Context(), row.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -110,27 +110,27 @@ func TestRegisterRow_LegacyRowInInvestmentAccount(t *testing.T) {
 
 	edit := read()
 	edit.SetMemo("still here")
-	if _, ok := errors.AsType[*transaction.NotRegularAccountError](e.svc.Transaction.Update(edit)); !ok {
+	if _, ok := errors.AsType[*transaction.NotRegularAccountError](e.svc.Transaction.Update(t.Context(), edit)); !ok {
 		t.Fatal("an edit that keeps the row in the investment account was not refused with *transaction.NotRegularAccountError")
 	}
 
 	legacy := read()
 	moved := read()
 	moved.AccountID = checking.ID
-	if err := e.svc.Transaction.Update(moved); err != nil {
+	if err := e.svc.Transaction.Update(t.Context(), moved); err != nil {
 		t.Fatalf("an edit that moves the row to a register account: %v", err)
 	}
-	if err := e.svc.Transaction.Revert(legacy, nil); err != nil {
+	if err := e.svc.Transaction.Revert(t.Context(), legacy, nil); err != nil {
 		t.Fatalf("the undo of the move (Revert): %v", err)
 	}
 	if got := read(); got.AccountID != inv.ID {
 		t.Fatalf("after the undo the row is in %s, want the investment account", got.AccountID)
 	}
 
-	if err := e.svc.Transaction.Delete(row.ID); err != nil {
+	if err := e.svc.Transaction.Delete(t.Context(), row.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	if err := e.svc.Transaction.RecreateWithSplits(legacy, nil, nil); err != nil {
+	if err := e.svc.Transaction.RecreateWithSplits(t.Context(), legacy, nil, nil); err != nil {
 		t.Fatalf("the undo of the delete (RecreateWithSplits): %v", err)
 	}
 	if got := read(); got.AccountID != inv.ID {

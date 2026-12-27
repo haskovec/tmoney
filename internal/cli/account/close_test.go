@@ -44,7 +44,7 @@ func TestAccountClose_HappyPath(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -75,7 +75,7 @@ func TestAccountClose_DefaultsToToday(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -93,7 +93,7 @@ func TestAccountClose_NonZeroBalanceRejected(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("100.00"), types.MustParseDate("2020-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -109,7 +109,7 @@ func TestAccountClose_FutureDateRejected(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -126,7 +126,7 @@ func TestAccountClose_BadDateRejected(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -143,7 +143,7 @@ func TestAccountClose_AlreadyClosedRejected(t *testing.T) {
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
 	acct.Close(types.MustParseDate("2024-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -159,12 +159,12 @@ func TestAccountClose_ScheduledWarning(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup account: %v", err)
 	}
 	schedRepo := scheduled.NewRepository(database)
 	st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	if err := schedRepo.Create(st); err != nil {
+	if err := schedRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup schedule: %v", err)
 	}
 	database.Close()
@@ -203,18 +203,18 @@ func TestAccountClose_BrokerageWithSharesRejected(t *testing.T) {
 	svc := app.NewServices(database)
 	date := types.MustParseDate("2020-01-01")
 	acct := accountdom.NewAccount("Northwind Brokerage", accountdom.TypeInvestment, "USD", types.ZeroMoney, date)
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if _, err := svc.Investment.Deposit(acct.ID, date, types.MustNewMoney("500.00"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("500.00"), ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	total := types.MustNewMoney("500.00")
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -233,10 +233,10 @@ func TestAccountClose_BrokerageWithCashRejected(t *testing.T) {
 	svc := app.NewServices(database)
 	date := types.MustParseDate("2020-01-01")
 	acct := accountdom.NewAccount("Northwind Brokerage", accountdom.TypeInvestment, "USD", types.ZeroMoney, date)
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if _, err := svc.Investment.Deposit(acct.ID, date, types.MustNewMoney("125.00"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("125.00"), ""); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

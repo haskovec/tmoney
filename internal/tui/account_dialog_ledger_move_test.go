@@ -29,12 +29,12 @@ func newLedgerMoveApp(t *testing.T, rows ...*investment.Transaction) (*App, *acc
 	invRepo := investment.NewRepository(database)
 
 	acct := account.NewAccount("Cedar Bank HSA", account.TypeHSAInvestment, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range rows {
 		r.AccountID = acct.ID
-		if err := invRepo.Create(r); err != nil {
+		if err := invRepo.Create(t.Context(), r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,15 +98,15 @@ func TestSubmitAccountDialog_LedgerMove_OpensConfirmAndMovesOnYes(t *testing.T) 
 	// The pre-move backup holds the state before the move.
 	assertPreMoveBackup(t, saved.backupPath, acct.ID, 2)
 
-	got, err := a.services.Account.GetByID(acct.ID)
+	got, err := a.services.Account.GetByID(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Type != account.TypeHSA {
 		t.Errorf("type = %s, want hsa", got.Type)
 	}
-	rows, _ := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
-	reg, _ := txnRepo.CountByAccount(acct.ID)
+	rows, _ := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
+	reg, _ := txnRepo.CountByAccount(t.Context(), acct.ID)
 	if len(rows) != 0 || reg != 2 {
 		t.Errorf("rows after move: inv %d reg %d", len(rows), reg)
 	}
@@ -128,8 +128,8 @@ func TestSubmitAccountDialog_LedgerMove_NoOnConfirmWritesNothing(t *testing.T) {
 	if cmd != nil {
 		t.Error("cancel should not return a command")
 	}
-	got, _ := a.services.Account.GetByID(acct.ID)
-	rows, _ := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
+	got, _ := a.services.Account.GetByID(t.Context(), acct.ID)
+	rows, _ := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
 	if got.Type != account.TypeHSAInvestment || len(rows) != 1 {
 		t.Errorf("cancel changed data: type %s rows %d", got.Type, len(rows))
 	}
@@ -165,16 +165,16 @@ func assertPreMoveBackup(t *testing.T, path string, acctID types.ID, invRows int
 	if path == "" || !strings.Contains(path, ".manual-backup.") {
 		t.Fatalf("backup path = %q, want a manual backup", path)
 	}
-	bk, err := db.Open(path)
+	bk, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open backup: %v", err)
 	}
 	defer func() { _ = bk.Close() }()
-	got, err := account.NewRepository(bk).GetByID(acctID)
+	got, err := account.NewRepository(bk).GetByID(t.Context(), acctID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := investment.NewRepository(bk).ListByAccount(acctID, investment.TransactionFilter{})
+	rows, err := investment.NewRepository(bk).ListByAccount(t.Context(), acctID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestSubmitAccountDialog_EmptyLotTrackedAccountChangesType(t *testing.T) {
 	// An edit cannot turn lot tracking on (enable-lots owns the flag), so the
 	// setup writes the flag through the repository.
 	acct.TrackLots = true
-	if err := account.NewRepository(a.db).Update(acct); err != nil {
+	if err := account.NewRepository(a.db).Update(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 
@@ -202,7 +202,7 @@ func TestSubmitAccountDialog_EmptyLotTrackedAccountChangesType(t *testing.T) {
 	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("save failed: %v", msg.err)
 	}
-	got, err := a.services.Account.GetByID(acct.ID)
+	got, err := a.services.Account.GetByID(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestSubmitAccountDialog_EmptyLotTrackedAccountChangesType(t *testing.T) {
 func TestSubmitAccountDialog_LedgerMove_DuplicateNameStopsBeforeConfirm(t *testing.T) {
 	a, acct, invRepo, _ := newLedgerMoveApp(t, invRow(investment.TransactionTypeDeposit, "250.00"))
 	other := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(other); err != nil {
+	if err := a.services.Account.Create(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
 	a.acct.dlg.Fields()[acctFieldName].Value = "Checking"
@@ -229,7 +229,7 @@ func TestSubmitAccountDialog_LedgerMove_DuplicateNameStopsBeforeConfirm(t *testi
 	if a.acct.dlg == nil || a.acct.dlg.Fields()[acctFieldName].Error == "" {
 		t.Error("the name field should carry the error")
 	}
-	rows, _ := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
+	rows, _ := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
 	if len(rows) != 1 {
 		t.Errorf("rows moved: %d left", len(rows))
 	}
@@ -263,16 +263,16 @@ func TestSubmitAccountDialog_LedgerMove_FailedCommitChangesNothing(t *testing.T)
 	// A row added between the plan and the confirm makes the plan stale.
 	late := invRow(investment.TransactionTypeDeposit, "5.00")
 	late.AccountID = acct.ID
-	if err := invRepo.Create(late); err != nil {
+	if err := invRepo.Create(t.Context(), late); err != nil {
 		t.Fatal(err)
 	}
 	_, cmd := a.confirmDialogAction(dialog.DialogActionSubmit)
 	if _, ok := savedReply(cmd()).(errMsg); !ok {
 		t.Fatal("expected an error for the stale plan")
 	}
-	got, _ := a.services.Account.GetByID(acct.ID)
-	rows, _ := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
-	reg, _ := txnRepo.CountByAccount(acct.ID)
+	got, _ := a.services.Account.GetByID(t.Context(), acct.ID)
+	rows, _ := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
+	reg, _ := txnRepo.CountByAccount(t.Context(), acct.ID)
 	if got.Type != account.TypeHSAInvestment || len(rows) != 2 || reg != 0 {
 		t.Errorf("a failed commit changed data: type %s inv %d reg %d", got.Type, len(rows), reg)
 	}

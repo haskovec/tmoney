@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -159,7 +160,7 @@ func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd 
 		if priceSvc == nil {
 			return nil
 		}
-		prices, err := priceSvc.GetPriceHistory(secID, nil, nil)
+		prices, err := priceSvc.GetPriceHistory(context.TODO(), secID, nil, nil)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}

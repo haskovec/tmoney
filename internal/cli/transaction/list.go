@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -62,7 +63,7 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
@@ -94,9 +95,9 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 		if opts.toDate == "" {
 			endDate = types.Today()
 		}
-		transactions, err = svc.Transaction.ListByAccountAndDateRange(acct.ID, startDate, endDate)
+		transactions, err = svc.Transaction.ListByAccountAndDateRange(context.TODO(), acct.ID, startDate, endDate)
 	} else {
-		transactions, err = svc.Transaction.ListByAccount(acct.ID)
+		transactions, err = svc.Transaction.ListByAccount(context.TODO(), acct.ID)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to list transactions: %w", err)
@@ -123,7 +124,7 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 	payeeNames := make(map[types.ID]string)
 	categoryNames := make(map[types.ID]string)
 
-	payees, err := svc.Payee.List()
+	payees, err := svc.Payee.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -131,7 +132,7 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, err := svc.Category.List()
+	categories, err := svc.Category.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}

@@ -24,18 +24,18 @@ func legacySpinOff(t *testing.T, env *testCAServiceEnv, parent, child types.ID, 
 	}
 	ca := NewCorporateAction(ActionTypeSpinOff, parent, date, paramsJSON)
 	ca.SetTargetSecurity(child)
-	if err := env.caSvc.runInTx(func(b *CorporateActionService) error {
-		lots, err := b.lotRepo.GetOpenLotsBySecurity(parent)
+	if err := env.caSvc.runInTx(t.Context(), func(b *CorporateActionService) error {
+		lots, err := b.lotRepo.GetOpenLotsBySecurity(t.Context(), parent)
 		if err != nil {
 			return err
 		}
-		all, err := b.positionRepo.GetPositionsBySecurity(parent)
+		all, err := b.positionRepo.GetPositionsBySecurity(t.Context(), parent)
 		if err != nil {
 			return err
 		}
 		var positions []*Position
 		for _, pos := range all {
-			usesLots, err := b.accountUsesLotsFor(pos.AccountID, parent)
+			usesLots, err := b.accountUsesLotsFor(t.Context(), pos.AccountID, parent)
 			if err != nil {
 				return err
 			}
@@ -43,7 +43,7 @@ func legacySpinOff(t *testing.T, env *testCAServiceEnv, parent, child types.ID, 
 				positions = append(positions, pos)
 			}
 		}
-		return b.applySpinOff(ca, params, spinOffPrice, lots, positions)
+		return b.applySpinOff(t.Context(), ca, params, spinOffPrice, lots, positions)
 	}); err != nil {
 		t.Fatalf("legacy SpinOff() error = %v", err)
 	}
@@ -60,8 +60,8 @@ func legacyMerger(t *testing.T, env *testCAServiceEnv, source, target types.ID, 
 	}
 	ca := NewCorporateAction(ActionTypeMerger, source, date, paramsJSON)
 	ca.SetTargetSecurity(target)
-	if err := env.caSvc.runInTx(func(b *CorporateActionService) error {
-		return b.applyMerger(ca, params.ExchangeRatio.Decimal(), params)
+	if err := env.caSvc.runInTx(t.Context(), func(b *CorporateActionService) error {
+		return b.applyMerger(t.Context(), ca, params.ExchangeRatio.Decimal(), params)
 	}); err != nil {
 		t.Fatalf("legacy Merger() error = %v", err)
 	}

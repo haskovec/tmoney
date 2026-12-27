@@ -289,15 +289,15 @@ func TestInvestmentBuy_WithLotTracking(t *testing.T) {
 	}
 
 	// Verify a lot was created
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to open database: %v", err)
 	}
 	defer database.Close()
 
 	svc := app.NewServices(database)
-	sec, _ := svc.Security.GetByTicker("AAPL", "")
-	lots, err := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
+	sec, _ := svc.Security.GetByTicker(t.Context(), "AAPL", "")
+	lots, err := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatalf("failed to list lots: %v", err)
 	}

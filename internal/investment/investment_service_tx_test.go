@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -24,7 +25,7 @@ type failingQueryer struct {
 	execN      int
 }
 
-func (f *failingQueryer) Exec(query string, args ...any) (sql.Result, error) {
+func (f *failingQueryer) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	f.execN++
 	if f.failSubstr != "" && strings.Contains(query, f.failSubstr) {
 		return nil, fmt.Errorf("injected fault on query containing %q", f.failSubstr)
@@ -32,15 +33,15 @@ func (f *failingQueryer) Exec(query string, args ...any) (sql.Result, error) {
 	if f.failOn != 0 && f.execN == f.failOn {
 		return nil, fmt.Errorf("injected fault on exec #%d", f.execN)
 	}
-	return f.inner.Exec(query, args...)
+	return f.inner.ExecContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) Query(query string, args ...any) (*sql.Rows, error) {
-	return f.inner.Query(query, args...)
+func (f *failingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return f.inner.QueryContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
-	return f.inner.QueryRow(query, args...)
+func (f *failingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return f.inner.QueryRowContext(ctx, query, args...)
 }
 
 // TestService_Buy_LotFaultRollsBack forces the lot insert (the second Exec of
@@ -61,23 +62,23 @@ func TestService_Buy_LotFaultRollsBack(t *testing.T) {
 	shares := types.MustNewQuantity("10")
 	price := types.MustNewMoney("100.00")
 
-	err := env.db.WithTx(func(tx db.Queryer) error {
+	err := env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failOn: 2}
-		_, e := env.svc.InTx(fw).Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
+		_, e := env.svc.InTx(fw).Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
 		return e
 	})
 	if err == nil {
 		t.Fatal("expected injected fault error, got nil")
 	}
 
-	txns, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+	txns, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
 	if len(txns) != 0 {
 		t.Fatalf("expected no investment transaction rows after rollback, got %d", len(txns))
 	}
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -101,19 +102,19 @@ func TestService_Buy_HappyPathAtomic(t *testing.T) {
 		acct := createLotTrackingAccount(t, env.accountRepo, "Brokerage")
 		sec := createSec(t, env.secRepo, "VOO")
 
-		txn, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
+		txn, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
-		txns, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+		txns, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
 		if len(txns) != 1 || txns[0].ID != txn.ID {
 			t.Fatalf("expected exactly the buy transaction, got %d rows", len(txns))
 		}
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -127,19 +128,19 @@ func TestService_Buy_HappyPathAtomic(t *testing.T) {
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
 		sec := createSec(t, env.secRepo, "VTI")
 
-		txn, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
+		txn, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
-		txns, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+		txns, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
 		if len(txns) != 1 || txns[0].ID != txn.ID {
 			t.Fatalf("expected exactly the buy transaction, got %d rows", len(txns))
 		}
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -166,7 +167,7 @@ func TestService_UpdateBuy_ReapplyFaultLeavesOriginalIntact(t *testing.T) {
 	shares := types.MustNewQuantity("10")
 	price := types.MustNewMoney("100.00")
 
-	orig, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
+	orig, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
@@ -179,9 +180,9 @@ func TestService_UpdateBuy_ReapplyFaultLeavesOriginalIntact(t *testing.T) {
 	// is the first (and only) such insert in the edit tx — the reverse/delete
 	// phase issues DELETEs only.
 	newPrice := types.MustNewMoney("105.00")
-	err = env.db.WithTx(func(tx db.Queryer) error {
+	err = env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failSubstr: "INSERT INTO investment_transactions"}
-		_, e := env.editSvc.InTx(fw).UpdateBuy(orig.ID, acct.ID, sec.ID, date, shares, nil, &newPrice, types.ZeroMoney, "")
+		_, e := env.editSvc.InTx(fw).UpdateBuy(t.Context(), orig.ID, acct.ID, sec.ID, date, shares, nil, &newPrice, types.ZeroMoney, "")
 		return e
 	})
 	if err == nil {
@@ -189,7 +190,7 @@ func TestService_UpdateBuy_ReapplyFaultLeavesOriginalIntact(t *testing.T) {
 	}
 
 	// The original buy row must still exist, unchanged.
-	txns, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+	txns, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -201,7 +202,7 @@ func TestService_UpdateBuy_ReapplyFaultLeavesOriginalIntact(t *testing.T) {
 	}
 
 	// The original lot must still exist, unchanged.
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -227,19 +228,19 @@ func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
 
 	// Two lots so the fault can land mid-loop after the first was updated.
 	p := types.MustNewMoney("100.00")
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &p, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &p, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() 1 error = %v", err)
 	}
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &p, types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &p, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() 2 error = %v", err)
 	}
 
 	// adjustLots is the first write phase; with two eligible lots the two lot
 	// UPDATEs are Exec #1 and #2. Fault the second.
 	params := SplitParams{Numerator: 2, Denominator: 1}
-	err := env.invRepo.db.WithTx(func(tx db.Queryer) error {
+	err := env.invRepo.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failOn: 2}
-		_, e := env.caSvc.InTx(fw).Split(sec.ID, splitDate, params)
+		_, e := env.caSvc.InTx(fw).Split(t.Context(), sec.ID, splitDate, params)
 		return e
 	})
 	if err == nil {
@@ -248,7 +249,7 @@ func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
 
 	// No lot changed: both still 10/5 shares at cost 100 (a 2:1 split would have
 	// doubled shares and halved cost).
-	lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+	lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -265,7 +266,7 @@ func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
 	}
 
 	// No audit row was created.
-	actions, err := env.caRepo.ListBySecurity(sec.ID)
+	actions, err := env.caRepo.ListBySecurity(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatalf("ListBySecurity() error = %v", err)
 	}
@@ -274,7 +275,7 @@ func TestCorporateActionService_Split_FaultRollsBack(t *testing.T) {
 	}
 
 	// The auto price from the buys was not adjusted (2:1 would have halved it).
-	pr, err := env.priceRepo.GetBySecurityAndDate(sec.ID, date)
+	pr, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, date)
 	if err != nil {
 		t.Fatalf("GetBySecurityAndDate() error = %v", err)
 	}
@@ -298,22 +299,22 @@ func TestService_RebuildPositions_FaultLeavesPositionsUnchanged(t *testing.T) {
 
 	shares := types.MustNewQuantity("10")
 	price := types.MustNewMoney("100.00")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	stored, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	stored, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
 	shares = types.MustNewQuantity("7")
 	stored.Shares = shares
-	if err := env.positionRepo.CreateOrUpdate(stored); err != nil {
+	if err := env.positionRepo.CreateOrUpdate(t.Context(), stored); err != nil {
 		t.Fatalf("CreateOrUpdate() error = %v", err)
 	}
 
-	err = env.db.WithTx(func(tx db.Queryer) error {
+	err = env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failSubstr: "INSERT INTO investment_positions"}
-		_, e := env.svc.InTx(fw).RebuildPositions(acct.ID)
+		_, e := env.svc.InTx(fw).RebuildPositions(t.Context(), acct.ID)
 		return e
 	})
 	if err == nil {
@@ -321,7 +322,7 @@ func TestService_RebuildPositions_FaultLeavesPositionsUnchanged(t *testing.T) {
 	}
 
 	// The position survived the faulted rebuild intact.
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}

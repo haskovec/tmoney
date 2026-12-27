@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -74,12 +75,12 @@ func runInvestmentDeposit(opts *investmentDepositOptions, w, errW io.Writer) err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	_, err = svc.Investment.Deposit(acct.ID, date, amount, opts.memo)
+	_, err = svc.Investment.Deposit(context.TODO(), acct.ID, date, amount, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create deposit transaction: %w", err)
 	}

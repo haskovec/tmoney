@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -46,10 +47,10 @@ func splitEventsOf(actions []*CorporateAction) ([]splitEvent, error) {
 // corporate action other than a split or reverse split. DisableLots refuses
 // such a security: the lots that it deletes are what a merger or a spin-off
 // changed.
-func (s *Service) securityHasNonSplitAction(securityID types.ID) (bool, error) {
+func (s *Service) securityHasNonSplitAction(ctx context.Context, securityID types.ID) (bool, error) {
 	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
 	// uncommitted writes.
-	found, err := securityHasAction(s.corporateActionRepo, securityID, func(t ActionType) bool {
+	found, err := securityHasAction(ctx, s.corporateActionRepo, securityID, func(t ActionType) bool {
 		return !isSplitAction(t)
 	})
 	if err != nil {
@@ -71,12 +72,12 @@ func isSplitAction(t ActionType) bool {
 // Two callers wanted this with opposite predicates — "has a split" gates the
 // catch-up replay, "has anything but a split" gates the heal — and each had its
 // own copy of the query and the loop. They are one question asked twice.
-func securityHasAction(
+func securityHasAction(ctx context.Context,
 	corporateActionRepo *CorporateActionRepository,
 	securityID types.ID,
 	match func(ActionType) bool,
 ) (bool, error) {
-	actions, err := corporateActionRepo.ListBySecurity(securityID)
+	actions, err := corporateActionRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return false, err
 	}

@@ -16,10 +16,10 @@ func TestReopenAccount_UnfreezesInvestmentRegister(t *testing.T) {
 	a.width, a.height = 120, 40
 
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.services.Account.Close(acct.ID, types.Today()); err != nil {
+	if err := a.services.Account.Close(t.Context(), acct.ID, types.Today()); err != nil {
 		t.Fatal(err)
 	}
 

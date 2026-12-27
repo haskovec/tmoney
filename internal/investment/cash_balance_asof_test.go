@@ -17,28 +17,28 @@ func TestCashBalanceAsOf(t *testing.T) {
 	env := createFullTestService(t)
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD",
 		types.MustNewMoney("1000.00"), types.Today().AddDays(-60))
-	if err := env.accountRepo.Create(acct); err != nil {
+	if err := env.accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	sec := createSec(t, env.secRepo, "IDXF")
 	today := types.Today()
 
 	buyTotal := types.MustNewMoney("50.00")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, today.AddDays(-10), types.MustNewQuantity("5"), &buyTotal, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, today.AddDays(-10), types.MustNewQuantity("5"), &buyTotal, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("buy: %v", err)
 	}
-	if _, err := env.svc.Dividend(acct.ID, sec.ID, today.AddDays(-5), types.MustNewMoney("7.00"), ""); err != nil {
+	if _, err := env.svc.Dividend(t.Context(), acct.ID, sec.ID, today.AddDays(-5), types.MustNewMoney("7.00"), ""); err != nil {
 		t.Fatalf("dividend: %v", err)
 	}
 	sellTotal := types.MustNewMoney("20.00")
-	if _, err := env.svc.Sell(acct.ID, sec.ID, today, types.MustNewQuantity("2"), &sellTotal, nil, types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, today, types.MustNewQuantity("2"), &sellTotal, nil, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("sell: %v", err)
 	}
 	// Posted ahead of their dates, as an auto-post with lead days does.
-	if _, err := env.svc.Withdrawal(acct.ID, today.AddDays(2), types.MustNewMoney("50.00"), ""); err != nil {
+	if _, err := env.svc.Withdrawal(t.Context(), acct.ID, today.AddDays(2), types.MustNewMoney("50.00"), ""); err != nil {
 		t.Fatalf("withdrawal: %v", err)
 	}
-	if _, err := env.svc.Deposit(acct.ID, today.AddDays(3), types.MustNewMoney("200.00"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acct.ID, today.AddDays(3), types.MustNewMoney("200.00"), ""); err != nil {
 		t.Fatalf("deposit: %v", err)
 	}
 
@@ -58,7 +58,7 @@ func TestCashBalanceAsOf(t *testing.T) {
 		{"after every row", today.AddDays(30), "1127.00"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := env.valSvc.CashBalanceAsOf(acct.ID, tc.asOf)
+			got, err := env.valSvc.CashBalanceAsOf(t.Context(), acct.ID, tc.asOf)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func TestCashBalanceAsOf(t *testing.T) {
 		})
 	}
 
-	book, err := env.svc.GetCashBalance(acct.ID)
+	book, err := env.svc.GetCashBalance(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestCashBalanceAsOf(t *testing.T) {
 
 	checking := createCheckAccount(t, env.accountRepo, "Contoso Checking")
 	var notInv *account.NotInvestmentError
-	if _, err := env.valSvc.CashBalanceAsOf(checking.ID, today); !errors.As(err, &notInv) {
+	if _, err := env.valSvc.CashBalanceAsOf(t.Context(), checking.ID, today); !errors.As(err, &notInv) {
 		t.Errorf("CashBalanceAsOf of a checking account: err = %v, want *account.NotInvestmentError", err)
 	}
 }

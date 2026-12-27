@@ -485,22 +485,22 @@ func TestAllocation_EditFromTheDrillDown(t *testing.T) {
 	app.styles.Resize(app.width, app.height)
 	svc := app.services
 	brokerage := account.NewAccount("Maple Invest Brokerage", account.TypeInvestment, "USD", types.MustNewMoney("5000.00"), types.NewDate(2024, 1, 1))
-	if err := svc.Account.Create(brokerage); err != nil {
+	if err := svc.Account.Create(t.Context(), brokerage); err != nil {
 		t.Fatal(err)
 	}
 	buy := func(ticker, name string, class security.AssetClass, shares, total, last string) *security.Security {
 		t.Helper()
 		sec := security.NewSecurity(ticker, name, security.TypeETF)
 		sec.AssetClass = class
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		amount := types.MustNewMoney(total)
-		if _, err := svc.Investment.Buy(brokerage.ID, sec.ID, types.NewDate(2024, 1, 3),
+		if _, err := svc.Investment.Buy(t.Context(), brokerage.ID, sec.ID, types.NewDate(2024, 1, 3),
 			types.MustNewQuantity(shares), &amount, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := svc.Price.AddPrice(price.NewPrice(sec.ID, types.NewDate(2024, 2, 1),
+		if err := svc.Price.AddPrice(t.Context(), price.NewPrice(sec.ID, types.NewDate(2024, 2, 1),
 			types.MustNewMoney(last), price.SourceManual)); err != nil {
 			t.Fatal(err)
 		}
@@ -585,20 +585,20 @@ func TestAllocation_StaleEditReply(t *testing.T) {
 	app.styles.Resize(app.width, app.height)
 	svc := app.services
 	brokerage := account.NewAccount("Maple Invest Brokerage", account.TypeInvestment, "USD", types.MustNewMoney("5000.00"), types.NewDate(2024, 1, 1))
-	if err := svc.Account.Create(brokerage); err != nil {
+	if err := svc.Account.Create(t.Context(), brokerage); err != nil {
 		t.Fatal(err)
 	}
 	sec := security.NewSecurity("ACME", "Acme Total Market Index", security.TypeETF)
 	sec.AssetClass = security.AssetClassLargeCapStock
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	amount := types.MustNewMoney("3000.00")
-	if _, err := svc.Investment.Buy(brokerage.ID, sec.ID, types.NewDate(2024, 1, 3),
+	if _, err := svc.Investment.Buy(t.Context(), brokerage.ID, sec.ID, types.NewDate(2024, 1, 3),
 		types.MustNewQuantity("30"), &amount, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Price.AddPrice(price.NewPrice(sec.ID, types.NewDate(2024, 2, 1),
+	if err := svc.Price.AddPrice(t.Context(), price.NewPrice(sec.ID, types.NewDate(2024, 2, 1),
 		types.MustNewMoney("120.00"), price.SourceManual)); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,8 @@
 package investment
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -8,11 +10,11 @@ import (
 // the account's book again, so it sees the rows as they are now.
 
 func (s *ValuationService) testBook(accountID types.ID) (*accountBook, error) {
-	acct, err := s.accountRepo.GetByID(accountID)
+	acct, err := s.accountRepo.GetByID(context.Background(), accountID)
 	if err != nil {
 		return nil, err
 	}
-	return s.openBook(acct)
+	return s.openBook(context.Background(), acct)
 }
 
 func (s *ValuationService) bookFigure(accountID types.ID, figure func(b *accountBook) types.Money) (types.Money, error) {
@@ -60,7 +62,7 @@ func (s *ValuationService) realizedGainLotTracked(accountID, securityID types.ID
 	if err != nil {
 		return types.ZeroMoney, err
 	}
-	return b.realizedGainLotTracked(securityID)
+	return b.realizedGainLotTracked(context.Background(), securityID)
 }
 
 func (s *ValuationService) realizedGainNonLot(accountID, securityID types.ID) (types.Money, error) {
@@ -68,7 +70,7 @@ func (s *ValuationService) realizedGainNonLot(accountID, securityID types.ID) (t
 	if err != nil {
 		return types.ZeroMoney, err
 	}
-	actions, err := b.actionsOf(securityID)
+	actions, err := b.actionsOf(context.Background(), securityID)
 	if err != nil {
 		return types.ZeroMoney, err
 	}
@@ -83,5 +85,5 @@ func (s *ValuationService) realizedGain(accountID, securityID types.ID, trackLot
 		return types.ZeroMoney, false, err
 	}
 	b.acct.TrackLots = trackLots
-	return b.realizedGain(securityID)
+	return b.realizedGain(context.Background(), securityID)
 }

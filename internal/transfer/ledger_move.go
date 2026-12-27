@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -117,11 +118,11 @@ func (e *StalePlanError) Error() string {
 // refused with an account.LockedWhileClosedError (Field "type"), on the same
 // ledger or across. A move would rewrite the rows of a frozen account.
 // Reopen the account first.
-func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*LedgerMovePlan, error) {
+func (s *Service) PlanAccountTypeChange(ctx context.Context, acctID types.ID, to account.Type) (*LedgerMovePlan, error) {
 	if !to.IsValid() {
 		return nil, fmt.Errorf("invalid account type: %q", to)
 	}
-	acct, err := s.accountRepo.GetByID(acctID)
+	acct, err := s.accountRepo.GetByID(ctx, acctID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load account: %w", err)
 	}
@@ -151,7 +152,7 @@ func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*Ledg
 	}
 
 	if plan.FromLedger == LedgerRegular {
-		rows, err := s.accountRepo.CountLedgerRows(acct.ID, false)
+		rows, err := s.accountRepo.CountLedgerRows(ctx, acct.ID, false)
 		if err != nil {
 			return nil, err
 		}
@@ -161,7 +162,7 @@ func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*Ledg
 		return plan, nil
 	}
 
-	rows, err := s.invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
+	rows, err := s.invRepo.ListByAccount(ctx, acct.ID, investment.TransactionFilter{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list investment rows: %w", err)
 	}
@@ -188,7 +189,7 @@ func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*Ledg
 	}
 
 	var holdings int
-	if err := s.q().QueryRow(`
+	if err := s.q().QueryRowContext(ctx, `
 		SELECT (SELECT COUNT(*) FROM investment_positions WHERE account_id = CAST(? AS UUID))
 		     + (SELECT COUNT(*) FROM investment_lots WHERE account_id = CAST(? AS UUID))`,
 		acct.ID.String(), acct.ID.String()).Scan(&holdings); err != nil {
@@ -229,7 +230,7 @@ func (e *InvalidEditError) Error() string { return "invalid account edit: " + e.
 // They get no payee and no category; pending becomes uncleared.
 //
 // A nil plan or a nil edited account is refused with InvalidEditError.
-func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Account) error {
+func (s *Service) ChangeAccountType(ctx context.Context, plan *LedgerMovePlan, edited *account.Account) error {
 	if plan == nil {
 		return &InvalidEditError{Reason: "no plan was given; make one with PlanAccountTypeChange"}
 	}
@@ -243,8 +244,8 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 	// change, also when the change is refused.
 	work := *edited
 
-	return s.runInTx(func(b *Service) error {
-		fresh, err := b.PlanAccountTypeChange(plan.AccountID, plan.To)
+	return s.runInTx(ctx, func(b *Service) error {
+		fresh, err := b.PlanAccountTypeChange(ctx, plan.AccountID, plan.To)
 		if err != nil {
 			return err
 		}
@@ -256,7 +257,7 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 		// account.Service.Update: it cannot change a field that another
 		// operation owns (account.CheckEdit), and it can change the currency
 		// only when no transfer then joins two currencies.
-		before, err := b.accountRepo.GetByID(plan.AccountID)
+		before, err := b.accountRepo.GetByID(ctx, plan.AccountID)
 		if err != nil {
 			return fmt.Errorf("failed to load account %s: %w", plan.AccountID.String(), err)
 		}
@@ -274,26 +275,26 @@ func (s *Service) ChangeAccountType(plan *LedgerMovePlan, edited *account.Accoun
 		if errs := work.Validate(); errs.HasErrors() {
 			return &types.ServiceValidationError{Errors: errs}
 		}
-		if err := b.accountRepo.CheckCurrencyChange(before, work.Currency); err != nil {
+		if err := b.accountRepo.CheckCurrencyChange(ctx, before, work.Currency); err != nil {
 			return err
 		}
 
 		if fresh.MovesRows() {
-			rows, err := b.invRepo.ListByAccount(plan.AccountID, investment.TransactionFilter{})
+			rows, err := b.invRepo.ListByAccount(ctx, plan.AccountID, investment.TransactionFilter{})
 			if err != nil {
 				return fmt.Errorf("failed to list investment rows: %w", err)
 			}
 			for _, r := range rows {
-				if err := b.txnRepo.Create(registerRowFrom(r)); err != nil {
+				if err := b.txnRepo.Create(ctx, registerRowFrom(r)); err != nil {
 					return fmt.Errorf("failed to move row %s: %w", r.ID.String(), err)
 				}
-				if err := b.invRepo.Delete(r.ID); err != nil {
+				if err := b.invRepo.Delete(ctx, r.ID); err != nil {
 					return fmt.Errorf("failed to remove moved row %s: %w", r.ID.String(), err)
 				}
 			}
 		}
 
-		return b.accountRepo.Update(&work)
+		return b.accountRepo.Update(ctx, &work)
 	})
 }
 

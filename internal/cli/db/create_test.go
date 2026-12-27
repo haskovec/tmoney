@@ -27,7 +27,7 @@ func TestDBCreate_CreatesNewDatabase(t *testing.T) {
 		t.Errorf("output should contain path, got: %s", out)
 	}
 
-	database, err := dbpkg.Open(dbPath)
+	database, err := dbpkg.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to open created database: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestDBCreate_AlreadyExists(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "existing.tdb")
 
-	database, err := dbpkg.Create(dbPath)
+	database, err := dbpkg.Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("setup: failed to create initial database: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestDBCreate_AddsExtension(t *testing.T) {
 		t.Errorf("output should show .tdb extension was added, got: %s", out)
 	}
 
-	database, err := dbpkg.Open(dbPath + ".tdb")
+	database, err := dbpkg.Open(t.Context(), dbPath+".tdb")
 	if err != nil {
 		t.Fatalf("failed to open created database with .tdb extension: %v", err)
 	}

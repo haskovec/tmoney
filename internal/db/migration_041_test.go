@@ -182,7 +182,7 @@ func TestMigration041(t *testing.T) {
 		        ('` + jX1 + `', '` + sell + `', '` + gone + `', 1, '2024-02-01 10:00:00')`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -226,7 +226,7 @@ func TestMigration041(t *testing.T) {
 	for _, w := range want {
 		var lotShares string
 		var cost sql.NullString
-		err := database.Conn().QueryRow(
+		err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT CAST(lot_shares AS VARCHAR), CAST(cost_per_share AS VARCHAR)
 			 FROM investment_transaction_lots WHERE id = CAST(? AS UUID)`, w.id).Scan(&lotShares, &cost)
 		if err != nil {
@@ -245,7 +245,7 @@ func TestMigration041(t *testing.T) {
 	// lotH cannot.
 	for _, lot := range []string{lotA, lotB, lotC, lotG, lotD, lotF, lotP, lotR, lotS, lotT, lotU, lotV, lotW} {
 		var bad bool
-		if err := database.Conn().QueryRow(`
+		if err := database.Conn().QueryRowContext(t.Context(), `
 			SELECT l.shares <> l.original_shares - SUM(j.lot_shares)
 			FROM investment_lots l JOIN investment_transaction_lots j ON j.lot_id = l.id
 			WHERE l.id = CAST(? AS UUID)
@@ -259,7 +259,7 @@ func TestMigration041(t *testing.T) {
 
 	// The temporary tables are gone.
 	var n int
-	if err := database.Conn().QueryRow(
+	if err := database.Conn().QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM duckdb_tables() WHERE table_name LIKE 'crit08_%'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

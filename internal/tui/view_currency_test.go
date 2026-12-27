@@ -244,10 +244,10 @@ func TestOpeners_AccountCurrency(t *testing.T) {
 func TestSchedules_ClosedAccountCurrency(t *testing.T) {
 	env := newSchedulePreviewMultiLineEnv(t)
 	env.acct.Currency = "EUR"
-	if err := account.NewRepository(env.database).Update(env.acct); err != nil {
+	if err := account.NewRepository(env.database).Update(t.Context(), env.acct); err != nil {
 		t.Fatalf("Update account: %v", err)
 	}
-	if err := env.app.services.Account.Close(env.acct.ID, types.Today()); err != nil {
+	if err := env.app.services.Account.Close(t.Context(), env.acct.ID, types.Today()); err != nil {
 		t.Fatalf("Close account: %v", err)
 	}
 

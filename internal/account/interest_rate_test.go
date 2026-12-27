@@ -22,7 +22,7 @@ func rateFromUnits(n int64) types.Money {
 // exactly want.
 func assertStoredRate(t *testing.T, svc *Service, id types.ID, want types.Money) {
 	t.Helper()
-	got, err := svc.GetByID(id)
+	got, err := svc.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
@@ -52,7 +52,7 @@ func TestInterestRate_RatesOfTenPercentAndMore(t *testing.T) {
 
 			acct := NewAccount("Juniper "+tc.name, tc.typ, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 			acct.SetInterestRate(types.MustNewMoney(tc.rate))
-			if err := svc.Create(acct); err != nil {
+			if err := svc.Create(t.Context(), acct); err != nil {
 				t.Fatalf("Create() with rate %s error = %v", tc.rate, err)
 			}
 			assertStoredRate(t, svc, acct.ID, types.MustNewMoney(tc.rate))
@@ -65,11 +65,11 @@ func TestInterestRate_RatesOfTenPercentAndMore(t *testing.T) {
 
 		acct := NewAccount("Juniper Auto Loan", TypeLoan, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 		acct.SetInterestRate(types.MustNewMoney("6.5"))
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		acct.SetInterestRate(types.MustNewMoney("18.75"))
-		if err := svc.Update(acct); err != nil {
+		if err := svc.Update(t.Context(), acct); err != nil {
 			t.Fatalf("Update() to 18.75 error = %v", err)
 		}
 		assertStoredRate(t, svc, acct.ID, types.MustNewMoney("18.75"))
@@ -86,18 +86,18 @@ func TestInterestRate_EveryValidRateRoundTrips(t *testing.T) {
 
 	acct := NewAccount("Juniper Mortgage", TypeLoan, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
 	acct.SetInterestRate(types.ZeroMoney)
-	if err := svc.Create(acct); err != nil {
+	if err := svc.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 
 	stores := func(n uint32) bool {
 		rate := rateFromUnits(int64(n % (maxRateUnits + 1)))
 		acct.SetInterestRate(rate)
-		if err := svc.Update(acct); err != nil {
+		if err := svc.Update(t.Context(), acct); err != nil {
 			t.Logf("Update() with rate %s error = %v", rate, err)
 			return false
 		}
-		got, err := svc.GetByID(acct.ID)
+		got, err := svc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Logf("GetByID() error = %v", err)
 			return false
@@ -115,7 +115,7 @@ func TestInterestRate_EveryValidRateRoundTrips(t *testing.T) {
 	refusesAbove100 := func(n uint16) bool {
 		rate := rateFromUnits(maxRateUnits + 1 + int64(n))
 		acct.SetInterestRate(rate)
-		_, ok := errors.AsType[*types.ServiceValidationError](svc.Update(acct))
+		_, ok := errors.AsType[*types.ServiceValidationError](svc.Update(t.Context(), acct))
 		if !ok {
 			t.Logf("rate %s was not refused by validation", rate)
 		}

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -36,22 +37,22 @@ var ErrTxAborted = errors.New("a statement in the transaction failed and its err
 // error loses every write and sees success. Before the commit, WithTx runs a
 // probe statement, which fails only in an aborted transaction; then it rolls
 // back and returns ErrTxAborted with the first statement error that fn saw.
-func (db *DB) WithTx(fn func(tx Queryer) error) error {
+func (db *DB) WithTx(ctx context.Context, fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
-	return db.withTxLocked(fn)
+	return db.withTxLocked(ctx, fn)
 }
 
 // withTxLocked is WithTx for a caller that holds txMu, such as Reindex, which
 // keeps other writes out until it has also reconnected.
-func (db *DB) withTxLocked(fn func(tx Queryer) error) error {
+func (db *DB) withTxLocked(ctx context.Context, fn func(tx Queryer) error) error {
 	// A restore replaced the file while this write waited (ReplaceFile): the
 	// write belongs to the rows before, so it does not run.
 	if db.replaced.Load() {
 		return ErrFileReplaced
 	}
 
-	tx, err := db.live().Begin() // fresh pool each call — safe across reconnect()
+	tx, err := db.live().BeginTx(ctx, nil) // fresh pool each call — safe across reconnect()
 	if err != nil {
 		return db.healAfterFatal(&DatabaseError{Op: "begin transaction", Err: err})
 	}
@@ -74,7 +75,7 @@ func (db *DB) withTxLocked(fn func(tx Queryer) error) error {
 
 	done = true
 	var probe int
-	if err := tx.QueryRow(`SELECT 1`).Scan(&probe); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT 1`).Scan(&probe); err != nil {
 		cause := rec.firstErr()
 		if cause == nil {
 			cause = err
@@ -118,24 +119,24 @@ func (r *stmtRecorder) firstErr() error {
 	return r.first
 }
 
-// Exec runs query in the transaction and records its error.
-func (r *stmtRecorder) Exec(query string, args ...any) (sql.Result, error) {
-	res, err := r.tx.Exec(query, args...)
+// ExecContext runs query in the transaction and records its error.
+func (r *stmtRecorder) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	res, err := r.tx.ExecContext(ctx, query, args...)
 	r.note(err)
 	return res, err
 }
 
-// Query runs query in the transaction and records its error.
-func (r *stmtRecorder) Query(query string, args ...any) (*sql.Rows, error) {
-	rows, err := r.tx.Query(query, args...)
+// QueryContext runs query in the transaction and records its error.
+func (r *stmtRecorder) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := r.tx.QueryContext(ctx, query, args...)
 	r.note(err)
 	return rows, err
 }
 
-// QueryRow runs query in the transaction and records its error. Row.Err does
+// QueryRowContext runs query in the transaction and records its error. Row.Err does
 // not report sql.ErrNoRows, so a lookup that finds nothing is not recorded.
-func (r *stmtRecorder) QueryRow(query string, args ...any) *sql.Row {
-	row := r.tx.QueryRow(query, args...)
+func (r *stmtRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	row := r.tx.QueryRowContext(ctx, query, args...)
 	r.note(row.Err())
 	return row
 }

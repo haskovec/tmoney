@@ -25,15 +25,15 @@ func TestScheduleWrites_ReadInTheWriteTransaction(t *testing.T) {
 		dates []types.Date // the rows after the write
 	}{
 		{"Post", func(svc *Service, st *Transaction) error {
-			_, err := svc.Post(st.ID, nil)
+			_, err := svc.Post(t.Context(), st.ID, nil)
 			return err
 		}, []types.Date{start, february}},
 		{"PostWithEdits", func(svc *Service, st *Transaction) error {
-			_, err := svc.PostWithEdits(st.ID, transaction.NewTransaction(st.AccountID, february, types.MustNewMoney("-20.00")), nil)
+			_, err := svc.PostWithEdits(t.Context(), st.ID, transaction.NewTransaction(st.AccountID, february, types.MustNewMoney("-20.00")), nil)
 			return err
 		}, []types.Date{start, february}},
 		{"Skip", func(svc *Service, st *Transaction) error {
-			return svc.Skip(st.ID)
+			return svc.Skip(t.Context(), st.ID)
 		}, []types.Date{start}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,18 +41,18 @@ func TestScheduleWrites_ReadInTheWriteTransaction(t *testing.T) {
 			svc, accounts, _, _ := createTestScheduledTransactionService(t)
 			acct := createTestAccountForScheduled(t, accounts, "Fictional Checking")
 			st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, start, types.MustNewMoney("-20.00"))
-			if err := svc.Create(st); err != nil {
+			if err := svc.Create(t.Context(), st); err != nil {
 				t.Fatal(err)
 			}
 
 			if err := dbtest.RunBehindOpenTx(t, svc.db, func(tx db.Queryer) error {
-				_, err := svc.InTx(tx).Post(st.ID, nil)
+				_, err := svc.InTx(tx).Post(t.Context(), st.ID, nil)
 				return err
 			}, func() error { return tc.write(svc, st) }); err != nil {
 				t.Fatalf("%s() = %v", tc.name, err)
 			}
 
-			got, err := svc.GetByID(st.ID)
+			got, err := svc.GetByID(t.Context(), st.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,26 +77,26 @@ func TestAutoPost_ReadsTheScheduleInTheWriteTransaction(t *testing.T) {
 		rows   int
 	}{
 		{"posted", func(b *Service, st *Transaction) error {
-			_, err := b.AutoPost()
+			_, err := b.AutoPost(t.Context())
 			return err
 		}, 1},
-		{"deleted", func(b *Service, st *Transaction) error { return b.Delete(st.ID) }, 0},
+		{"deleted", func(b *Service, st *Transaction) error { return b.Delete(t.Context(), st.ID) }, 0},
 		{"auto-post off", func(b *Service, st *Transaction) error {
 			off := st.Clone()
 			off.SetAutoPost(false)
-			return b.Update(off)
+			return b.Update(t.Context(), off)
 		}, 0},
 		// Not due now, so the closed account is no reason to report a skip.
 		{"skipped, account closed", func(b *Service, st *Transaction) error {
-			if err := b.Skip(st.ID); err != nil {
+			if err := b.Skip(t.Context(), st.ID); err != nil {
 				return err
 			}
-			acct, err := b.accountRepo.GetByID(st.AccountID)
+			acct, err := b.accountRepo.GetByID(t.Context(), st.AccountID)
 			if err != nil {
 				return err
 			}
 			acct.Close(types.Today())
-			return b.accountRepo.Update(acct)
+			return b.accountRepo.Update(t.Context(), acct)
 		}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -106,7 +106,7 @@ func TestAutoPost_ReadsTheScheduleInTheWriteTransaction(t *testing.T) {
 			today := types.Today()
 			st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, today, types.MustNewMoney("-20.00"))
 			st.SetAutoPost(true)
-			if err := svc.Create(st); err != nil {
+			if err := svc.Create(t.Context(), st); err != nil {
 				t.Fatal(err)
 			}
 
@@ -115,7 +115,7 @@ func TestAutoPost_ReadsTheScheduleInTheWriteTransaction(t *testing.T) {
 				return tc.change(svc.InTx(tx), st)
 			}, func() error {
 				var err error
-				summary, err = svc.AutoPost()
+				summary, err = svc.AutoPost(t.Context())
 				return err
 			}); err != nil {
 				t.Fatalf("AutoPost() = %v", err)
@@ -138,7 +138,7 @@ func TestHealTransferCategories_RunsInOneTransaction(t *testing.T) {
 	t.Parallel()
 	svc, _, _, _ := createTestScheduledTransactionService(t)
 	if err := dbtest.RunBehindOpenTx(t, svc.db, func(db.Queryer) error { return nil }, func() error {
-		_, err := svc.HealTransferCategories()
+		_, err := svc.HealTransferCategories(t.Context())
 		return err
 	}); err != nil {
 		t.Fatalf("HealTransferCategories() = %v", err)
@@ -148,7 +148,7 @@ func TestHealTransferCategories_RunsInOneTransaction(t *testing.T) {
 // assertRowDates checks the dates of the account's rows, in any order.
 func assertRowDates(t *testing.T, svc *Service, acctID types.ID, want []types.Date) {
 	t.Helper()
-	rows, err := svc.txnRepo.ListByAccount(acctID)
+	rows, err := svc.txnRepo.ListByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatal(err)
 	}

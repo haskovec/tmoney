@@ -4,6 +4,7 @@
 package payee
 
 import (
+	"context"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
@@ -42,9 +43,9 @@ func resolvePayee(svc *payeedom.Service, ref string) (*payeedom.Payee, error) {
 	var p *payeedom.Payee
 	var err error
 	if id, perr := types.ParseID(ref); perr == nil {
-		p, err = svc.GetByID(id)
+		p, err = svc.GetByID(context.TODO(), id)
 	} else {
-		p, err = svc.GetByName(ref)
+		p, err = svc.GetByName(context.TODO(), ref)
 	}
 	if err != nil {
 		return nil, cmdutil.LookupError(err, "payee %q", ref)

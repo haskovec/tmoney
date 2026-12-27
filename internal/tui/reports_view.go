@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
@@ -116,7 +117,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 		switch rt {
 		case reportTypeNetWorth:
 			if reports := d.reports(); reports != nil {
-				report, err := reports.NetWorthReport()
+				report, err := reports.NetWorthReport(context.TODO())
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -127,9 +128,9 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 				var report *report.Spending
 				var err error
 				if month > 0 {
-					report, err = reports.SpendingByCategoryMonth(year, month, includeTransfers)
+					report, err = reports.SpendingByCategoryMonth(context.TODO(), year, month, includeTransfers)
 				} else {
-					report, err = reports.SpendingByCategoryYear(year, includeTransfers)
+					report, err = reports.SpendingByCategoryYear(context.TODO(), year, includeTransfers)
 				}
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
@@ -138,7 +139,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 			}
 		case reportTypeHoldings:
 			if reports := d.reports(); reports != nil {
-				report, err := reports.Holdings()
+				report, err := reports.Holdings(context.TODO())
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -146,7 +147,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 			}
 		case reportTypeAllocation:
 			if reports := d.reports(); reports != nil {
-				report, err := reports.Allocation()
+				report, err := reports.Allocation(context.TODO())
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}

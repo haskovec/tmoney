@@ -288,17 +288,17 @@ func newSchedulePreviewTestEnv(t *testing.T) *schedulePreviewTestEnv {
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 
 	landlord := payee.NewPayee("Landlord")
-	if err := payeeRepo.Create(landlord); err != nil {
+	if err := payeeRepo.Create(t.Context(), landlord); err != nil {
 		t.Fatalf("Create payee: %v", err)
 	}
 
 	rentCat := category.NewCategory("Rent", category.TypeExpense)
-	if err := categoryRepo.Create(rentCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), rentCat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -315,7 +315,7 @@ func newSchedulePreviewTestEnv(t *testing.T) *schedulePreviewTestEnv {
 		Amount:     types.NullableMoney{Money: types.MustNewMoney("-1500.00"), Valid: true},
 	}
 	dueTxn.SetMemo("Monthly rent")
-	if err := schedSvc.Create(dueTxn); err != nil {
+	if err := schedSvc.Create(t.Context(), dueTxn); err != nil {
 		t.Fatalf("Create scheduled txn: %v", err)
 	}
 
@@ -426,7 +426,7 @@ func TestSchedulePreview_SaveCreatesTransactionAndAdvances(t *testing.T) {
 	// Verify the real transaction was created with the edited memo, in
 	// the schedule's account, on the template's next_date, and with the
 	// template's payee/category/amount.
-	posted, err := env.txnRepo.ListByAccount(env.acct.ID)
+	posted, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -456,7 +456,7 @@ func TestSchedulePreview_SaveCreatesTransactionAndAdvances(t *testing.T) {
 	// Verify the schedule advanced to the template's *next* occurrence.
 	// The advancement is based on the template's original next_date so
 	// any one-off date edit in the preview never shifts the cadence.
-	reloaded, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	reloaded, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}
@@ -502,7 +502,7 @@ func TestSchedulePreview_Cancel_NoChanges(t *testing.T) {
 	}
 
 	// No transactions in any account.
-	posted, err := env.txnRepo.ListByAccount(env.acct.ID)
+	posted, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -511,7 +511,7 @@ func TestSchedulePreview_Cancel_NoChanges(t *testing.T) {
 	}
 
 	// Schedule's next_date and other fields unchanged.
-	reloaded, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	reloaded, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}
@@ -561,7 +561,7 @@ func TestSchedulePreview_EditDate_OneOff(t *testing.T) {
 	}
 
 	// The posted transaction's date is the *edited* date the user typed.
-	posted, err := env.txnRepo.ListByAccount(env.acct.ID)
+	posted, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -577,7 +577,7 @@ func TestSchedulePreview_EditDate_OneOff(t *testing.T) {
 	// The schedule's next_date advances by one cadence from the
 	// template's original next_date — NOT from the edited date. If the
 	// advancement leaked off the edited date, this assertion fails.
-	reloaded, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	reloaded, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}
@@ -642,19 +642,19 @@ func newSchedulePreviewMultiLineEnv(t *testing.T) *schedulePreviewMultiLineEnv {
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 	employer := payee.NewPayee("Employer Inc")
-	if err := payeeRepo.Create(employer); err != nil {
+	if err := payeeRepo.Create(t.Context(), employer); err != nil {
 		t.Fatalf("Create payee: %v", err)
 	}
 	incomeCat := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(incomeCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), incomeCat); err != nil {
 		t.Fatalf("Create income category: %v", err)
 	}
 	taxCat := category.NewCategory("Federal Tax", category.TypeExpense)
-	if err := categoryRepo.Create(taxCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), taxCat); err != nil {
 		t.Fatalf("Create tax category: %v", err)
 	}
 
@@ -672,7 +672,7 @@ func newSchedulePreviewMultiLineEnv(t *testing.T) *schedulePreviewMultiLineEnv {
 		scheduled.NewCategorizedSplit(dueTxn.ID, incomeCat.ID, grossAmount),
 		scheduled.NewCategorizedSplit(dueTxn.ID, taxCat.ID, taxAmount),
 	}
-	if err := schedSvc.Create(dueTxn); err != nil {
+	if err := schedSvc.Create(t.Context(), dueTxn); err != nil {
 		t.Fatalf("Create scheduled txn: %v", err)
 	}
 
@@ -873,7 +873,7 @@ func TestSchedulePreview_EditLineAmount_OneOff(t *testing.T) {
 	}
 
 	// Posted transaction must carry the EDITED line amounts.
-	posted, err := env.txnRepo.ListByAccount(env.acct.ID)
+	posted, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -884,7 +884,7 @@ func TestSchedulePreview_EditLineAmount_OneOff(t *testing.T) {
 		t.Errorf("posted parent amount = %s, want %s",
 			posted[0].Amount.String(), env.netAmount.String())
 	}
-	postedSplits, err := env.splitRepo.ListByTransaction(posted[0].ID)
+	postedSplits, err := env.splitRepo.ListByTransaction(t.Context(), posted[0].ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction: %v", err)
 	}
@@ -910,7 +910,7 @@ func TestSchedulePreview_EditLineAmount_OneOff(t *testing.T) {
 	// Template's stored children must be UNCHANGED — per-instance line
 	// edits never flow back to the template. Reload from the DB to be
 	// sure we're not just reading the in-memory pointer.
-	reloaded, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	reloaded, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}
@@ -968,7 +968,7 @@ func TestSchedulePreview_ImbalancedSaveDisabled(t *testing.T) {
 	}
 
 	// No transaction was created.
-	posted, err := env.txnRepo.ListByAccount(env.acct.ID)
+	posted, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -977,7 +977,7 @@ func TestSchedulePreview_ImbalancedSaveDisabled(t *testing.T) {
 	}
 
 	// Schedule's next_date is unchanged.
-	reloaded, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	reloaded, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}
@@ -1031,14 +1031,14 @@ func TestSchedulePreview_EditParentAmount_OneOff(t *testing.T) {
 		t.Fatalf("Save command produced an error: %v", msg.err)
 	}
 
-	posted, err := env.txnRepo.ListByAccount(env.acct.ID)
+	posted, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil || len(posted) != 1 {
 		t.Fatalf("posted = %d transactions (err %v), want 1", len(posted), err)
 	}
 	if !posted[0].Amount.Equal(want) {
 		t.Errorf("posted amount = %s, want %s", posted[0].Amount, want)
 	}
-	reloaded, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	reloaded, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}
@@ -1070,7 +1070,7 @@ func TestSchedulePreview_InvalidParentAmount(t *testing.T) {
 	if amount.Error != "Invalid amount" {
 		t.Errorf("Amount error = %q, want %q", amount.Error, "Invalid amount")
 	}
-	if posted, _ := env.txnRepo.ListByAccount(env.acct.ID); len(posted) != 0 {
+	if posted, _ := env.txnRepo.ListByAccount(t.Context(), env.acct.ID); len(posted) != 0 {
 		t.Errorf("posted %d transactions, want 0", len(posted))
 	}
 }
@@ -1236,7 +1236,7 @@ func TestApp_SchedPreview_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	app = model.(*App)
 
 	// New category persisted.
-	got, err := env.app.services.Category.List()
+	got, err := env.app.services.Category.List(t.Context())
 	if err != nil {
 		t.Fatalf("categorySvc.List: %v", err)
 	}

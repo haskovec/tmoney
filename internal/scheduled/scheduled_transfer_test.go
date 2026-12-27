@@ -51,7 +51,7 @@ func newTransferTestEnv(t *testing.T) *transferTestEnv {
 func (e *transferTestEnv) category(t *testing.T, name string) *category.Category {
 	t.Helper()
 	cat := category.NewCategory(name, category.TypeExpense)
-	if err := e.categoryRepo.Create(cat); err != nil {
+	if err := e.categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create category %q: %v", name, err)
 	}
 	return cat
@@ -60,7 +60,7 @@ func (e *transferTestEnv) category(t *testing.T, name string) *category.Category
 func (e *transferTestEnv) account(t *testing.T, name string, typ account.Type) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, typ, "USD", types.ZeroMoney, types.Today())
-	if err := e.accountRepo.Create(acct); err != nil {
+	if err := e.accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account %q: %v", name, err)
 	}
 	return acct
@@ -155,12 +155,12 @@ func TestService_PostSingleLineTransfer(t *testing.T) {
 		visa := env.account(t, "Visa", account.TypeCreditCard)
 
 		st := newTransferSchedule(checking.ID, visa.ID, "200.00")
-		if err := env.svc.Create(st); err != nil {
+		if err := env.svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 		originalNext := st.NextDate
 
-		from, err := env.svc.Post(st.ID, nil)
+		from, err := env.svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Post: %v", err)
 		}
@@ -177,7 +177,7 @@ func TestService_PostSingleLineTransfer(t *testing.T) {
 		}
 
 		// To side: Visa +200.
-		to, err := env.txnRepo.ListByAccount(visa.ID)
+		to, err := env.txnRepo.ListByAccount(t.Context(), visa.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount(Visa): %v", err)
 		}
@@ -192,7 +192,7 @@ func TestService_PostSingleLineTransfer(t *testing.T) {
 		}
 
 		// Schedule advanced.
-		updated, _ := env.svc.GetByID(st.ID)
+		updated, _ := env.svc.GetByID(t.Context(), st.ID)
 		if updated.NextDate.Equal(originalNext) {
 			t.Error("schedule should have advanced")
 		}
@@ -207,14 +207,14 @@ func TestService_PostSingleLineTransfer(t *testing.T) {
 		visa := env.account(t, "Visa", account.TypeCreditCard)
 
 		st := newTransferSchedule(checking.ID, visa.ID, "200.00")
-		if err := env.svc.Create(st); err != nil {
+		if err := env.svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		// User edits the estimate to the real statement balance. The preview
 		// passes the magnitude; sign is normalized via Abs.
 		override := types.MustNewMoney("213.47")
-		from, err := env.svc.Post(st.ID, &override)
+		from, err := env.svc.Post(t.Context(), st.ID, &override)
 		if err != nil {
 			t.Fatalf("Post: %v", err)
 		}
@@ -223,7 +223,7 @@ func TestService_PostSingleLineTransfer(t *testing.T) {
 		}
 
 		// Template keeps the estimate.
-		updated, _ := env.svc.GetByID(st.ID)
+		updated, _ := env.svc.GetByID(t.Context(), st.ID)
 		if !updated.Amount.Money.Equal(types.MustNewMoney("-200.00")) {
 			t.Errorf("template amount = %s, want -200.00 (unchanged)", updated.Amount.Money.String())
 		}
@@ -236,10 +236,10 @@ func TestService_PostSingleLineTransfer(t *testing.T) {
 
 		st := newTransferSchedule(checking.ID, savings.ID, "500.00")
 		st.SetMemo("monthly savings")
-		if err := env.svc.Create(st); err != nil {
+		if err := env.svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
-		from, err := env.svc.Post(st.ID, nil)
+		from, err := env.svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Post: %v", err)
 		}
@@ -257,11 +257,11 @@ func TestService_AutoPostTransfer(t *testing.T) {
 	st := newTransferSchedule(checking.ID, savings.ID, "500.00")
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
-	summary, err := env.svc.AutoPost()
+	summary, err := env.svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost: %v", err)
 	}
@@ -269,7 +269,7 @@ func TestService_AutoPostTransfer(t *testing.T) {
 		t.Fatalf("expected 1 auto-posted transfer, got %d", summary.PostedCount)
 	}
 
-	rows, err := env.txnRepo.ListByAccount(savings.ID)
+	rows, err := env.txnRepo.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(Savings): %v", err)
 	}

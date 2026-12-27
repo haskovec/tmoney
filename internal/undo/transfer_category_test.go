@@ -26,7 +26,7 @@ func wantLegCategory(t *testing.T, txn *transaction.Transaction, want types.Null
 func newUndoCategory(t *testing.T, env *testEnv, name string) *category.Category {
 	t.Helper()
 	cat := category.NewCategory(name, category.TypeExpense)
-	if err := env.categoryRepo.Create(cat); err != nil {
+	if err := env.categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create category %q: %v", name, err)
 	}
 	return cat
@@ -47,7 +47,7 @@ func TestCreateTransferCommand_RoundTripsCategory(t *testing.T) {
 		Memo:          "rent",
 		CategoryID:    types.NullableID{ID: bills.ID, Valid: true},
 	})
-	if err := cmd.Execute(); err != nil {
+	if err := cmd.Execute(t.Context()); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 
@@ -59,7 +59,7 @@ func TestCreateTransferCommand_RoundTripsCategory(t *testing.T) {
 
 	// Both legs of a bank↔bank pair carry the category.
 	for label, rowID := range map[string]types.ID{"from": res.From.RowID, "to": res.To.RowID} {
-		leg, err := env.txnSvc.GetByID(rowID)
+		leg, err := env.txnSvc.GetByID(t.Context(), rowID)
 		if err != nil {
 			t.Fatalf("GetByID(%s leg): %v", label, err)
 		}
@@ -67,13 +67,13 @@ func TestCreateTransferCommand_RoundTripsCategory(t *testing.T) {
 	}
 
 	// Undo deletes both legs.
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
-	if _, err := env.txnSvc.GetByID(res.From.RowID); err == nil {
+	if _, err := env.txnSvc.GetByID(t.Context(), res.From.RowID); err == nil {
 		t.Error("from leg should be gone after undo")
 	}
-	if _, err := env.txnSvc.GetByID(res.To.RowID); err == nil {
+	if _, err := env.txnSvc.GetByID(t.Context(), res.To.RowID); err == nil {
 		t.Error("to leg should be gone after undo")
 	}
 }
@@ -87,7 +87,7 @@ func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
 	catB := newUndoCategory(t, env, "Groceries")
 
 	// Create with category A.
-	created, err := env.transferSvc.Create(transfer.Spec{
+	created, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 		FromAccountID: from.ID,
 		ToAccountID:   to.ID,
 		Date:          types.Today(),
@@ -106,12 +106,12 @@ func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
 		Amount:     types.MustNewMoney("100.00"),
 		CategoryID: types.NullableID{ID: catB.ID, Valid: true},
 	})
-	if err := cmd.Execute(); err != nil {
+	if err := cmd.Execute(t.Context()); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 
 	wantB := types.NullableID{ID: catB.ID, Valid: true}
-	afterEdit, err := env.transferSvc.Get(transferID)
+	afterEdit, err := env.transferSvc.Get(t.Context(), transferID)
 	if err != nil {
 		t.Fatalf("Get after edit: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
 		t.Errorf("transfer category after edit = %+v, want %+v", afterEdit.CategoryID, wantB)
 	}
 	for label, rowID := range map[string]types.ID{"from": created.From.RowID, "to": created.To.RowID} {
-		leg, err := env.txnSvc.GetByID(rowID)
+		leg, err := env.txnSvc.GetByID(t.Context(), rowID)
 		if err != nil {
 			t.Fatalf("GetByID(%s leg) after edit: %v", label, err)
 		}
@@ -127,12 +127,12 @@ func TestEditTransferCommand_RoundTripsCategory(t *testing.T) {
 	}
 
 	// Undo restores category A on both legs.
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
 	wantA := types.NullableID{ID: catA.ID, Valid: true}
 	for label, rowID := range map[string]types.ID{"from": created.From.RowID, "to": created.To.RowID} {
-		leg, err := env.txnSvc.GetByID(rowID)
+		leg, err := env.txnSvc.GetByID(t.Context(), rowID)
 		if err != nil {
 			t.Fatalf("GetByID(%s leg) after undo: %v", label, err)
 		}
@@ -150,7 +150,7 @@ func TestEditTransferCommand_UndoRestoresClearedCategory(t *testing.T) {
 	to := createTestAccount(t, env.accountRepo, "Savings")
 	bills := newUndoCategory(t, env, "Bills")
 
-	created, err := env.transferSvc.Create(transfer.Spec{
+	created, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 		FromAccountID: from.ID,
 		ToAccountID:   to.ID,
 		Date:          types.Today(),
@@ -166,10 +166,10 @@ func TestEditTransferCommand_UndoRestoresClearedCategory(t *testing.T) {
 		Amount: types.MustNewMoney("40.00"),
 		// CategoryID left zero: clear the label.
 	})
-	if err := cmd.Execute(); err != nil {
+	if err := cmd.Execute(t.Context()); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	cleared, err := env.transferSvc.Get(created.TransferID)
+	cleared, err := env.transferSvc.Get(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Get after clear: %v", err)
 	}
@@ -177,10 +177,10 @@ func TestEditTransferCommand_UndoRestoresClearedCategory(t *testing.T) {
 		t.Fatalf("category should be cleared, got %s", cleared.CategoryID.ID)
 	}
 
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
-	restored, err := env.transferSvc.Get(created.TransferID)
+	restored, err := env.transferSvc.Get(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Get after undo: %v", err)
 	}

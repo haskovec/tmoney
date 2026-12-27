@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,12 +13,12 @@ import (
 
 // OpenLotChecker checks if a security has open lots across any account.
 type OpenLotChecker interface {
-	HasOpenLots(securityID types.ID) (bool, error)
+	HasOpenLots(ctx context.Context, securityID types.ID) (bool, error)
 }
 
 // OpenPositionChecker checks if a security has non-zero positions across any account.
 type OpenPositionChecker interface {
-	HasOpenPositions(securityID types.ID) (bool, error)
+	HasOpenPositions(ctx context.Context, securityID types.ID) (bool, error)
 }
 
 // Service provides business logic for security operations.
@@ -72,19 +73,19 @@ func WithPositionChecker[C OpenPositionChecker](checker txBinder[C]) ServiceOpti
 // =============================================================================
 
 // Create validates and creates a new security.
-func (s *Service) Create(security *Security) error {
+func (s *Service) Create(ctx context.Context, security *Security) error {
 	security.ISIN = NormalizeISIN(security.ISIN)
 	if err := s.validateSecurity(security); err != nil {
 		return err
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
-		return s.repo.WithTx(tx).Create(security)
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).Create(ctx, security)
 	})
 }
 
 // GetByID retrieves a security by its ID.
-func (s *Service) GetByID(id types.ID) (*Security, error) {
-	return s.repo.GetByID(id)
+func (s *Service) GetByID(ctx context.Context, id types.ID) (*Security, error) {
+	return s.repo.GetByID(ctx, id)
 }
 
 // GetByTicker finds the one security that a ticker names, in currency when
@@ -93,8 +94,8 @@ func (s *Service) GetByID(id types.ID) (*Security, error) {
 // *AmbiguousTickerError and never a guess: a trade or a price on the wrong
 // one gives wrong values. A hidden security is found only when no visible one
 // matches. No match is a *dberrors.NotFoundError.
-func (s *Service) GetByTicker(ticker, currency string) (*Security, error) {
-	all, err := s.repo.FindByTicker(ticker)
+func (s *Service) GetByTicker(ctx context.Context, ticker, currency string) (*Security, error) {
+	all, err := s.repo.FindByTicker(ctx, ticker)
 	if err != nil {
 		return nil, err
 	}
@@ -124,22 +125,22 @@ func (s *Service) GetByTicker(ticker, currency string) (*Security, error) {
 // GetByTickerOrID finds the security that a command argument names: a ticker
 // (see GetByTicker), or a security ID. The ID picks one of the securities that
 // share a ticker. A ticker has at most 20 characters, so it is never an ID.
-func (s *Service) GetByTickerOrID(ref string) (*Security, error) {
+func (s *Service) GetByTickerOrID(ctx context.Context, ref string) (*Security, error) {
 	if id, err := types.ParseID(ref); err == nil {
-		return s.repo.GetByID(id)
+		return s.repo.GetByID(ctx, id)
 	}
-	return s.GetByTicker(ref, "")
+	return s.GetByTicker(ctx, ref, "")
 }
 
 // GetByISIN retrieves a security by its ISIN (case-insensitive).
-func (s *Service) GetByISIN(isin string) (*Security, error) {
-	return s.repo.GetByISIN(isin)
+func (s *Service) GetByISIN(ctx context.Context, isin string) (*Security, error) {
+	return s.repo.GetByISIN(ctx, isin)
 }
 
 // FindByName retrieves every security whose name matches exactly
 // (case-insensitive, trimmed).
-func (s *Service) FindByName(name string) ([]*Security, error) {
-	return s.repo.FindByName(name)
+func (s *Service) FindByName(ctx context.Context, name string) ([]*Security, error) {
+	return s.repo.FindByName(ctx, name)
 }
 
 // Resolve looks up a single security by exactly one of the supplied selectors:
@@ -150,7 +151,7 @@ func (s *Service) FindByName(name string) ([]*Security, error) {
 //
 // This is the lookup path for CLI commands that need to reference a security
 // that may have no ticker.
-func (s *Service) Resolve(ticker, isin, name string) (*Security, error) {
+func (s *Service) Resolve(ctx context.Context, ticker, isin, name string) (*Security, error) {
 	ticker = strings.TrimSpace(ticker)
 	isin = strings.TrimSpace(isin)
 	name = strings.TrimSpace(name)
@@ -170,7 +171,7 @@ func (s *Service) Resolve(ticker, isin, name string) (*Security, error) {
 
 	switch {
 	case ticker != "":
-		sec, err := s.GetByTickerOrID(ticker)
+		sec, err := s.GetByTickerOrID(ctx, ticker)
 		if _, ambiguous := errors.AsType[*AmbiguousTickerError](err); ambiguous {
 			return nil, err
 		}
@@ -179,13 +180,13 @@ func (s *Service) Resolve(ticker, isin, name string) (*Security, error) {
 		}
 		return sec, nil
 	case isin != "":
-		sec, err := s.repo.GetByISIN(isin)
+		sec, err := s.repo.GetByISIN(ctx, isin)
 		if err != nil {
 			return nil, resolveError(err, fmt.Sprintf("security with ISIN %q", isin))
 		}
 		return sec, nil
 	default:
-		matches, err := s.repo.FindByName(name)
+		matches, err := s.repo.FindByName(ctx, name)
 		if err != nil {
 			return nil, fmt.Errorf("failed to look up security with name %q: %w", name, err)
 		}
@@ -212,13 +213,13 @@ func resolveError(err error, what string) error {
 }
 
 // Update validates and updates an existing security.
-func (s *Service) Update(security *Security) error {
+func (s *Service) Update(ctx context.Context, security *Security) error {
 	security.ISIN = NormalizeISIN(security.ISIN)
 	if err := s.validateSecurity(security); err != nil {
 		return err
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
-		return s.repo.WithTx(tx).Update(security)
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).Update(ctx, security)
 	})
 }
 
@@ -226,9 +227,9 @@ func (s *Service) Update(security *Security) error {
 // corporate action or price refers to the security, it returns a
 // HasDependentsError that suggests hiding instead, and writes nothing. The
 // checks and the delete run in one transaction.
-func (s *Service) Delete(id types.ID) error {
-	err := s.db.WithTx(func(tx db.Queryer) error {
-		return s.repo.WithTx(tx).Delete(id)
+func (s *Service) Delete(ctx context.Context, id types.ID) error {
+	err := s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).Delete(ctx, id)
 	})
 	if depErr, ok := errors.AsType[*dberrors.HasDependentsError](err); ok {
 		return &HasDependentsError{
@@ -241,8 +242,8 @@ func (s *Service) Delete(id types.ID) error {
 }
 
 // List returns securities matching the given filter.
-func (s *Service) List(filter Filter) ([]*Security, error) {
-	return s.repo.List(filter)
+func (s *Service) List(ctx context.Context, filter Filter) ([]*Security, error) {
+	return s.repo.List(ctx, filter)
 }
 
 // =============================================================================
@@ -253,10 +254,10 @@ func (s *Service) List(filter Filter) ([]*Security, error) {
 // Fails if any account holds shares of this security (via lots or positions).
 // The checks and the write run in one transaction, so a buy that comes just
 // before the write is seen.
-func (s *Service) Hide(id types.ID) error {
-	return s.db.WithTx(func(tx db.Queryer) error {
+func (s *Service) Hide(ctx context.Context, id types.ID) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		repo := s.repo.WithTx(tx)
-		sec, err := repo.GetByID(id)
+		sec, err := repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -267,7 +268,7 @@ func (s *Service) Hide(id types.ID) error {
 
 		// Check for open lots (lot-tracking accounts).
 		if s.lotChecker != nil {
-			hasLots, err := s.lotChecker(tx).HasOpenLots(id)
+			hasLots, err := s.lotChecker(tx).HasOpenLots(ctx, id)
 			if err != nil {
 				return fmt.Errorf("failed to check open lots: %w", err)
 			}
@@ -278,7 +279,7 @@ func (s *Service) Hide(id types.ID) error {
 
 		// Check for non-zero positions (non-lot-tracking accounts).
 		if s.positionChecker != nil {
-			hasPositions, err := s.positionChecker(tx).HasOpenPositions(id)
+			hasPositions, err := s.positionChecker(tx).HasOpenPositions(ctx, id)
 			if err != nil {
 				return fmt.Errorf("failed to check open positions: %w", err)
 			}
@@ -288,16 +289,16 @@ func (s *Service) Hide(id types.ID) error {
 		}
 
 		sec.Hide()
-		return repo.Update(sec)
+		return repo.Update(ctx, sec)
 	})
 }
 
 // Unhide marks a security as visible. It reads and writes the security in one
 // transaction.
-func (s *Service) Unhide(id types.ID) error {
-	return s.db.WithTx(func(tx db.Queryer) error {
+func (s *Service) Unhide(ctx context.Context, id types.ID) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		repo := s.repo.WithTx(tx)
-		security, err := repo.GetByID(id)
+		security, err := repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -307,7 +308,7 @@ func (s *Service) Unhide(id types.ID) error {
 		}
 
 		security.Unhide()
-		return repo.Update(security)
+		return repo.Update(ctx, security)
 	})
 }
 

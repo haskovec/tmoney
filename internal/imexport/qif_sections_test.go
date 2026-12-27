@@ -154,7 +154,7 @@ func TestExport_QIFAllAccounts(t *testing.T) {
 		&mockSplitProvider{}, &mockPayeeProvider{}, &mockCategoryProvider{},
 	)
 	var buf bytes.Buffer
-	if _, err := svc.Export(&buf, ExportOptions{Format: FormatQIF}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatQIF}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{

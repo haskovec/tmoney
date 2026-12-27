@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -31,7 +32,7 @@ type ShareTransferResult struct {
 // For lot-tracking destination accounts, new lots are created preserving original purchase_date and cost_per_share.
 // A source that does not track lots has neither, so the destination gets one lot at the
 // source's average cost, dated the transfer.
-func (s *Service) TransferShares(
+func (s *Service) TransferShares(ctx context.Context,
 	sourceAccountID, destAccountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -39,7 +40,7 @@ func (s *Service) TransferShares(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*ShareTransferResult, error) {
-	return s.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, nil, types.Now(), nil, nil)
+	return s.transferShares(ctx, sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, nil, types.Now(), nil, nil)
 }
 
 // transferShares is TransferShares with the legs' CreatedAt, which orders each
@@ -50,7 +51,7 @@ func (s *Service) TransferShares(
 // replaces and the lot that leg opened (replaced, replacedLot), so the new lot
 // keeps their units (carrySplits), and what its sending leg took from its lots
 // (taken, lotsOrFIFO); a new transfer passes nil for each.
-func (s *Service) transferShares(
+func (s *Service) transferShares(ctx context.Context,
 	sourceAccountID, destAccountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -67,12 +68,12 @@ func (s *Service) transferShares(
 	shares = roundShares(shares) // what the legs and their lots store
 
 	// Validate both accounts are investment accounts
-	srcAcct, err := s.getInvestmentAccount(sourceAccountID)
+	srcAcct, err := s.getInvestmentAccount(ctx, sourceAccountID)
 	if err != nil {
 		return nil, err
 	}
 
-	dstAcct, err := s.getInvestmentAccount(destAccountID)
+	dstAcct, err := s.getInvestmentAccount(ctx, destAccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -112,21 +113,21 @@ func (s *Service) transferShares(
 	// refused before its lots and position are read: those of a merged source
 	// are closed, and their error would not say why (HIGH-50).
 	// validateTransaction checks each leg again before anything is written.
-	if err := s.refuseRowBlocked(TransactionTypeTransferShares, sourceAccountID, securityID, date, true); err != nil {
+	if err := s.refuseRowBlocked(ctx, TransactionTypeTransferShares, sourceAccountID, securityID, date, true); err != nil {
 		return nil, err
 	}
 
 	// The heals commit on their own, so they run after the account checks: a
 	// refused transfer writes nothing.
-	if err := s.healInOwnTx(sourceAccountID, securityID); err != nil {
+	if err := s.healInOwnTx(ctx, sourceAccountID, securityID); err != nil {
 		return nil, err
 	}
-	if err := s.healInOwnTx(destAccountID, securityID); err != nil {
+	if err := s.healInOwnTx(ctx, destAccountID, securityID); err != nil {
 		return nil, err
 	}
 	if s.tx == nil {
-		return inOwnTx(s, func(b *Service) (*ShareTransferResult, error) {
-			return b.transferShares(sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, taken, placedAt, replaced, replacedLot)
+		return inOwnTx(ctx, s, func(b *Service) (*ShareTransferResult, error) {
+			return b.transferShares(ctx, sourceAccountID, destAccountID, securityID, date, shares, memo, lotAllocations, taken, placedAt, replaced, replacedLot)
 		})
 	}
 
@@ -143,10 +144,10 @@ func (s *Service) transferShares(
 		// the lots open on the date, or keep the lots of the old sending leg
 		// of an edit (lotsOrFIFO); then validate the lot allocations before
 		// any persistence.
-		if lotAllocations, err = s.lotsOrFIFO(TransactionTypeTransferShares, srcAcct, securityID, date, shares, lotAllocations, taken); err != nil {
+		if lotAllocations, err = s.lotsOrFIFO(ctx, TransactionTypeTransferShares, srcAcct, securityID, date, shares, lotAllocations, taken); err != nil {
 			return nil, err
 		}
-		srcLots, err = s.allocatedLots(TransactionTypeTransferShares, sourceAccountID, securityID, date, shares, lotAllocations)
+		srcLots, err = s.allocatedLots(ctx, TransactionTypeTransferShares, sourceAccountID, securityID, date, shares, lotAllocations)
 		if err != nil {
 			return nil, err
 		}
@@ -164,14 +165,14 @@ func (s *Service) transferShares(
 		// The shares leave at the average cost at the transfer's place in the
 		// ledger, which is what a replay gives them: a later buy must not move
 		// a back-dated transfer's basis.
-		srcPos, ok, err := s.replayedPosition(srcAcct, securityID, &ledgerPlace{Date: date, Removes: true, CreatedAt: placedAt})
+		srcPos, ok, err := s.replayedPosition(ctx, srcAcct, securityID, &ledgerPlace{Date: date, Removes: true, CreatedAt: placedAt})
 		if err != nil {
 			return nil, fmt.Errorf("failed to replay source position: %w", err)
 		}
 		srcReplayed = ok
 		if !ok {
 			// No replay rebuilds it: the stored position is all there is.
-			srcPos, err = s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
+			srcPos, err = s.positionRepo.GetByAccountAndSecurity(ctx, sourceAccountID, securityID)
 			if err != nil {
 				return nil, fmt.Errorf("failed to get source position: %w", err)
 			}
@@ -198,7 +199,7 @@ func (s *Service) transferShares(
 	}
 
 	if !dstAcct.TrackLots {
-		if _, dstReplayed, err = s.replayGate(dstAcct, securityID); err != nil {
+		if _, dstReplayed, err = s.replayGate(ctx, dstAcct, securityID); err != nil {
 			return nil, fmt.Errorf("failed to check destination replay: %w", err)
 		}
 	}
@@ -214,7 +215,7 @@ func (s *Service) transferShares(
 		srcTxn.SetMemo(memo)
 	}
 
-	if err := s.validateTransaction(srcTxn); err != nil {
+	if err := s.validateTransaction(ctx, srcTxn); err != nil {
 		return nil, err
 	}
 
@@ -226,7 +227,7 @@ func (s *Service) transferShares(
 		dstTxn.SetMemo(memo)
 	}
 
-	if err := s.validateTransaction(dstTxn); err != nil {
+	if err := s.validateTransaction(ctx, dstTxn); err != nil {
 		return nil, err
 	}
 
@@ -235,12 +236,12 @@ func (s *Service) transferShares(
 	// back-dated transfer moves the averages after it on both sides, and with
 	// them the basis of later share transfers from either account
 	// (keepSentBases).
-	if err := s.keepSentBases([][2]types.ID{{sourceAccountID, securityID}, {destAccountID, securityID}}, func() error {
+	if err := s.keepSentBases(ctx, [][2]types.ID{{sourceAccountID, securityID}, {destAccountID, securityID}}, func() error {
 		writeLegs := func() error {
-			if err := s.repo.Create(srcTxn); err != nil {
+			if err := s.repo.Create(ctx, srcTxn); err != nil {
 				return fmt.Errorf("failed to create source transfer transaction: %w", err)
 			}
-			if err := s.repo.Create(dstTxn); err != nil {
+			if err := s.repo.Create(ctx, dstTxn); err != nil {
 				return fmt.Errorf("failed to create destination transfer transaction: %w", err)
 			}
 			return nil
@@ -248,7 +249,7 @@ func (s *Service) transferShares(
 
 		// Write the legs and update the source side
 		if srcAcct.TrackLots {
-			if err := s.validateAndConsumeLots(srcTxn, lotAllocations, writeLegs); err != nil {
+			if err := s.validateAndConsumeLots(ctx, srcTxn, lotAllocations, writeLegs); err != nil {
 				return err
 			}
 		} else if err := writeLegs(); err != nil {
@@ -256,7 +257,7 @@ func (s *Service) transferShares(
 		} else if !srcReplayed {
 			// Non-lot-tracking source no replay can rebuild: reduce the stored
 			// position in steps.
-			srcPos, err := s.positionRepo.GetByAccountAndSecurity(sourceAccountID, securityID)
+			srcPos, err := s.positionRepo.GetByAccountAndSecurity(ctx, sourceAccountID, securityID)
 			if err != nil {
 				return fmt.Errorf("failed to get source position: %w", err)
 			}
@@ -266,11 +267,11 @@ func (s *Service) transferShares(
 			}
 
 			if srcPos.Shares.IsZero() {
-				if err := s.positionRepo.Delete(sourceAccountID, securityID); err != nil {
+				if err := s.positionRepo.Delete(ctx, sourceAccountID, securityID); err != nil {
 					return fmt.Errorf("failed to delete zero source position: %w", err)
 				}
 			} else {
-				if err := s.positionRepo.CreateOrUpdate(srcPos); err != nil {
+				if err := s.positionRepo.CreateOrUpdate(ctx, srcPos); err != nil {
 					return fmt.Errorf("failed to save source position: %w", err)
 				}
 			}
@@ -283,7 +284,7 @@ func (s *Service) transferShares(
 			for i, alloc := range lotAllocations {
 				srcLot := srcLots[i]
 				newLot := NewLot(destAccountID, securityID, alloc.Shares, srcLot.CostPerShare, srcLot.PurchaseDate, dstTxn.ID)
-				if err := s.lotRepo.Create(&newLot); err != nil {
+				if err := s.lotRepo.Create(ctx, &newLot); err != nil {
 					return fmt.Errorf("failed to create destination lot: %w", err)
 				}
 			}
@@ -294,13 +295,13 @@ func (s *Service) transferShares(
 			// only the row's total, at 4 places, so its cost can differ from
 			// the average after the 4th place; both give the row's total.
 			newLot := NewLot(destAccountID, securityID, shares, costPerShare, date, dstTxn.ID)
-			if err := s.lotRepo.Create(&newLot); err != nil {
+			if err := s.lotRepo.Create(ctx, &newLot); err != nil {
 				return fmt.Errorf("failed to create destination lot: %w", err)
 			}
 		case !dstReplayed:
 			// Non-lot-tracking destination no replay can rebuild: update the
 			// stored position in steps.
-			dstPos, err := s.positionRepo.GetByAccountAndSecurity(destAccountID, securityID)
+			dstPos, err := s.positionRepo.GetByAccountAndSecurity(ctx, destAccountID, securityID)
 			if err != nil {
 				return fmt.Errorf("failed to get destination position: %w", err)
 			}
@@ -314,7 +315,7 @@ func (s *Service) transferShares(
 				return fmt.Errorf("failed to update destination position: %w", err)
 			}
 
-			if err := s.positionRepo.CreateOrUpdate(dstPos); err != nil {
+			if err := s.positionRepo.CreateOrUpdate(ctx, dstPos); err != nil {
 				return fmt.Errorf("failed to save destination position: %w", err)
 			}
 		}
@@ -326,7 +327,7 @@ func (s *Service) transferShares(
 		// shares on or before a split (refuseLotSaleBeforeAction), and an
 		// average-cost source that no replay rebuilds cannot either
 		// (refuseRowBlockedByAction), so their lots get none.
-		if err := s.carrySplits(replaced, replacedLot, dstTxn); err != nil {
+		if err := s.carrySplits(ctx, replaced, replacedLot, dstTxn); err != nil {
 			return err
 		}
 
@@ -343,12 +344,12 @@ func (s *Service) transferShares(
 				continue
 			}
 			if side.replayed {
-				if err := s.replayKept(side.acct, securityID); err != nil {
+				if err := s.replayKept(ctx, side.acct, securityID); err != nil {
 					return err
 				}
 				continue
 			}
-			if _, err := s.replayToPosition(side.acct, securityID); err != nil {
+			if _, err := s.replayToPosition(ctx, side.acct, securityID); err != nil {
 				return err
 			}
 		}

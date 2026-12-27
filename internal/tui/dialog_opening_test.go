@@ -111,12 +111,12 @@ func newOpeningFixture(t *testing.T, view View) *raceFixture {
 		transaction.NewTransaction(acct, types.Today(), amount),
 		transaction.NewTransaction(f.checking[1].ID, types.Today(), amount.Neg()),
 	} {
-		if err := a.services.Transaction.Create(txn); err != nil {
+		if err := a.services.Transaction.Create(t.Context(), txn); err != nil {
 			t.Fatal(err)
 		}
 	}
 	st := scheduled.NewTransactionWithAmount(acct, scheduled.FrequencyMonthly, types.Today(), amount)
-	if err := a.services.Scheduled.Create(st); err != nil {
+	if err := a.services.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatal(err)
 	}
 	runCmd(t, a, a.loadSidebarData(), 1)

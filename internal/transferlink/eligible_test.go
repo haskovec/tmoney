@@ -56,7 +56,7 @@ func TestFindUnlinked_SplitReadErrorIsReturned(t *testing.T) {
 	t.Parallel()
 	env := newLinkTestEnv(t)
 	env.svc.splitRepo = env.splitRepo.WithTx(dbtest.Closed(t))
-	res, err := env.svc.FindUnlinked(DefaultMaxDateDiffDays)
+	res, err := env.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 	if err == nil {
 		t.Fatalf("expected the failed read to be returned, got %+v and no error", res)
 	}

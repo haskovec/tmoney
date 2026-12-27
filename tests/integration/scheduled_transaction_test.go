@@ -41,7 +41,7 @@ func TestScheduledTransactionCreate(t *testing.T) {
 	accountRepo := account.NewRepository(database)
 	account := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -54,11 +54,11 @@ func TestScheduledTransactionCreate(t *testing.T) {
 		)
 		st.SetMemo("Monthly rent")
 
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create scheduled transaction: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(st.ID)
+		retrieved, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve: %v", err)
 		}
@@ -78,12 +78,12 @@ func TestScheduledTransactionCreate(t *testing.T) {
 		categoryRepo := category.NewRepository(database)
 
 		payee := payee.NewPayee("Landlord")
-		if err := payeeRepo.Create(payee); err != nil {
+		if err := payeeRepo.Create(t.Context(), payee); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 
 		category := category.NewCategory("Housing", category.TypeExpense)
-		if err := categoryRepo.Create(category); err != nil {
+		if err := categoryRepo.Create(t.Context(), category); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -97,11 +97,11 @@ func TestScheduledTransactionCreate(t *testing.T) {
 			"Rent payment",
 		)
 
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(st.ID)
+		retrieved, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve: %v", err)
 		}
@@ -120,7 +120,7 @@ func TestScheduledTransactionCRUD(t *testing.T) {
 
 	accountRepo := account.NewRepository(database)
 	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -130,18 +130,18 @@ func TestScheduledTransactionCRUD(t *testing.T) {
 		types.NewDate(2024, 1, 1),
 		types.MustNewMoney("-25.00"),
 	)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Failed to create: %v", err)
 	}
 
 	t.Run("update scheduled transaction", func(t *testing.T) {
 		st.SetAmount(types.MustNewMoney("-30.00"))
 		st.SetMemo("Updated memo")
-		if err := svc.Update(st); err != nil {
+		if err := svc.Update(t.Context(), st); err != nil {
 			t.Fatalf("Failed to update: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(st.ID)
+		retrieved, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve: %v", err)
 		}
@@ -154,7 +154,7 @@ func TestScheduledTransactionCRUD(t *testing.T) {
 	})
 
 	t.Run("list scheduled transactions", func(t *testing.T) {
-		all, err := svc.List()
+		all, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to list: %v", err)
 		}
@@ -164,7 +164,7 @@ func TestScheduledTransactionCRUD(t *testing.T) {
 	})
 
 	t.Run("list by account", func(t *testing.T) {
-		byAccount, err := svc.ListByAccount(account.ID)
+		byAccount, err := svc.ListByAccount(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to list by account: %v", err)
 		}
@@ -178,15 +178,15 @@ func TestScheduledTransactionCRUD(t *testing.T) {
 			account.ID, scheduled.FrequencyDaily,
 			types.NewDate(2024, 6, 1), types.MustNewMoney("-5.00"),
 		)
-		if err := svc.Create(deleteMe); err != nil {
+		if err := svc.Create(t.Context(), deleteMe); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		if err := svc.Delete(deleteMe.ID); err != nil {
+		if err := svc.Delete(t.Context(), deleteMe.ID); err != nil {
 			t.Fatalf("Failed to delete: %v", err)
 		}
 
-		_, err := svc.GetByID(deleteMe.ID)
+		_, err := svc.GetByID(t.Context(), deleteMe.ID)
 		if err == nil {
 			t.Error("Expected error when getting deleted scheduled transaction")
 		}
@@ -202,7 +202,7 @@ func TestScheduledTransactionPost(t *testing.T) {
 
 	account := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("5000.00"), types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -215,12 +215,12 @@ func TestScheduledTransactionPost(t *testing.T) {
 		)
 		st.SetMemo("Rent")
 
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		// Post with the scheduled amount (pass nil to use the fixed amount)
-		txn, err := svc.Post(st.ID, nil)
+		txn, err := svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Failed to post: %v", err)
 		}
@@ -240,13 +240,13 @@ func TestScheduledTransactionPost(t *testing.T) {
 		}
 
 		// Verify the transaction exists in the database
-		_, err = txnRepo.GetByID(txn.ID)
+		_, err = txnRepo.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("Created transaction should exist in DB: %v", err)
 		}
 
 		// Verify the schedule advanced
-		updated, err := svc.GetByID(st.ID)
+		updated, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to get updated schedule: %v", err)
 		}
@@ -264,12 +264,12 @@ func TestScheduledTransactionPost(t *testing.T) {
 			types.NewDate(2024, 3, 1),
 			types.MustNewMoney("-100.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		customAmount := types.MustNewMoney("-75.00")
-		txn, err := svc.Post(st.ID, &customAmount)
+		txn, err := svc.Post(t.Context(), st.ID, &customAmount)
 		if err != nil {
 			t.Fatalf("Failed to post with custom amount: %v", err)
 		}
@@ -287,17 +287,17 @@ func TestScheduledTransactionPost(t *testing.T) {
 			types.MustNewMoney("-50.00"),
 		)
 		st.SetOccurrences(3)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		// Post first occurrence
-		_, err := svc.Post(st.ID, nil)
+		_, err := svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Failed to post first: %v", err)
 		}
 
-		updated, err := svc.GetByID(st.ID)
+		updated, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to get updated: %v", err)
 		}
@@ -314,18 +314,18 @@ func TestScheduledTransactionPost(t *testing.T) {
 			types.MustNewMoney("-10.00"),
 		)
 		st.SetOccurrences(1)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		// Post the only occurrence
-		_, err := svc.Post(st.ID, nil)
+		_, err := svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Failed to post: %v", err)
 		}
 
 		// Try to post again - should fail
-		_, err = svc.Post(st.ID, nil)
+		_, err = svc.Post(t.Context(), st.ID, nil)
 		if err == nil {
 			t.Error("Expected error when posting completed schedule")
 		}
@@ -341,7 +341,7 @@ func TestScheduledTransactionPostWithDate(t *testing.T) {
 
 	accountRepo := account.NewRepository(database)
 	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -352,12 +352,12 @@ func TestScheduledTransactionPostWithDate(t *testing.T) {
 			types.NewDate(2024, 1, 15),
 			types.MustNewMoney("-200.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		customDate := types.NewDate(2024, 1, 20)
-		txn, err := svc.PostWithDate(st.ID, customDate, nil)
+		txn, err := svc.PostWithDate(t.Context(), st.ID, customDate, nil)
 		if err != nil {
 			t.Fatalf("Failed to post with date: %v", err)
 		}
@@ -376,7 +376,7 @@ func TestScheduledTransactionSkip(t *testing.T) {
 	txnRepo := transaction.NewRepository(database)
 
 	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -387,24 +387,24 @@ func TestScheduledTransactionSkip(t *testing.T) {
 			types.NewDate(2024, 1, 1),
 			types.MustNewMoney("-25.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		// Count transactions before
-		txns, err := txnRepo.ListByAccount(account.ID)
+		txns, err := txnRepo.ListByAccount(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to list transactions: %v", err)
 		}
 		countBefore := len(txns)
 
 		// Skip
-		if err := svc.Skip(st.ID); err != nil {
+		if err := svc.Skip(t.Context(), st.ID); err != nil {
 			t.Fatalf("Failed to skip: %v", err)
 		}
 
 		// Count transactions after - should be same
-		txns, err = txnRepo.ListByAccount(account.ID)
+		txns, err = txnRepo.ListByAccount(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to list transactions: %v", err)
 		}
@@ -413,7 +413,7 @@ func TestScheduledTransactionSkip(t *testing.T) {
 		}
 
 		// Verify the schedule advanced
-		updated, err := svc.GetByID(st.ID)
+		updated, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to get updated: %v", err)
 		}
@@ -431,17 +431,17 @@ func TestScheduledTransactionSkip(t *testing.T) {
 			types.MustNewMoney("-10.00"),
 		)
 		st.SetOccurrences(1)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		// Skip the only occurrence to complete
-		if err := svc.Skip(st.ID); err != nil {
+		if err := svc.Skip(t.Context(), st.ID); err != nil {
 			t.Fatalf("Failed to skip: %v", err)
 		}
 
 		// Try to skip again
-		err := svc.Skip(st.ID)
+		err := svc.Skip(t.Context(), st.ID)
 		if err == nil {
 			t.Error("Expected error when skipping completed schedule")
 		}
@@ -459,7 +459,7 @@ func TestScheduledTransactionDueAndUpcoming(t *testing.T) {
 	// The account opens before the past-due date: a schedule cannot have a
 	// next date before its account's opening date.
 	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2019, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -470,7 +470,7 @@ func TestScheduledTransactionDueAndUpcoming(t *testing.T) {
 		types.NewDate(2020, 1, 1), // Far in the past
 		types.MustNewMoney("-100.00"),
 	)
-	if err := svc.Create(pastDue); err != nil {
+	if err := svc.Create(t.Context(), pastDue); err != nil {
 		t.Fatalf("Failed to create past due: %v", err)
 	}
 
@@ -481,12 +481,12 @@ func TestScheduledTransactionDueAndUpcoming(t *testing.T) {
 		types.NewDate(2099, 12, 31), // Far in the future
 		types.MustNewMoney("-50.00"),
 	)
-	if err := svc.Create(future); err != nil {
+	if err := svc.Create(t.Context(), future); err != nil {
 		t.Fatalf("Failed to create future: %v", err)
 	}
 
 	t.Run("list due returns past-due scheduled transactions", func(t *testing.T) {
-		due, err := svc.ListDue(types.Today())
+		due, err := svc.ListDue(t.Context(), types.Today())
 		if err != nil {
 			t.Fatalf("Failed to list due: %v", err)
 		}
@@ -516,7 +516,7 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 
 	accountRepo := account.NewRepository(database)
 	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -527,11 +527,11 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 			types.NewDate(2024, 1, 15),
 			types.MustNewMoney("-100.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		nextDate, err := svc.CalculateNextDate(st.ID)
+		nextDate, err := svc.CalculateNextDate(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to calculate next date: %v", err)
 		}
@@ -549,11 +549,11 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 			types.NewDate(2024, 1, 1),
 			types.MustNewMoney("-25.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		nextDate, err := svc.CalculateNextDate(st.ID)
+		nextDate, err := svc.CalculateNextDate(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to calculate: %v", err)
 		}
@@ -571,11 +571,11 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 			types.NewDate(2024, 1, 5),
 			types.MustNewMoney("-50.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		nextDate, err := svc.CalculateNextDate(st.ID)
+		nextDate, err := svc.CalculateNextDate(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to calculate: %v", err)
 		}
@@ -593,11 +593,11 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 			types.NewDate(2024, 3, 15),
 			types.MustNewMoney("-1000.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		nextDate, err := svc.CalculateNextDate(st.ID)
+		nextDate, err := svc.CalculateNextDate(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to calculate: %v", err)
 		}
@@ -615,11 +615,11 @@ func TestScheduledTransactionNextDateCalculation(t *testing.T) {
 			types.NewDate(2024, 6, 1),
 			types.MustNewMoney("-200.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		nextDate, err := svc.GetNextDate(st.ID)
+		nextDate, err := svc.GetNextDate(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to get next date: %v", err)
 		}
@@ -638,7 +638,7 @@ func TestScheduledTransactionIsCompleted(t *testing.T) {
 
 	accountRepo := account.NewRepository(database)
 	account := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -649,11 +649,11 @@ func TestScheduledTransactionIsCompleted(t *testing.T) {
 			types.NewDate(2024, 1, 1),
 			types.MustNewMoney("-100.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		got, err := svc.GetByID(st.ID)
+		got, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to reload: %v", err)
 		}
@@ -670,19 +670,19 @@ func TestScheduledTransactionIsCompleted(t *testing.T) {
 			types.MustNewMoney("-10.00"),
 		)
 		st.SetOccurrences(2)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
 		// Post twice to exhaust occurrences
 		for i := range 2 {
-			_, err := svc.Post(st.ID, nil)
+			_, err := svc.Post(t.Context(), st.ID, nil)
 			if err != nil {
 				t.Fatalf("Failed to post occurrence %d: %v", i+1, err)
 			}
 		}
 
-		got, err := svc.GetByID(st.ID)
+		got, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to reload: %v", err)
 		}
@@ -702,12 +702,12 @@ func TestScheduledTransactionEstimateAmount(t *testing.T) {
 
 	account := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("10000.00"), types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
 	payee := payee.NewPayee("Electric Company")
-	if err := payeeRepo.Create(payee); err != nil {
+	if err := payeeRepo.Create(t.Context(), payee); err != nil {
 		t.Fatalf("Failed to create payee: %v", err)
 	}
 
@@ -722,7 +722,7 @@ func TestScheduledTransactionEstimateAmount(t *testing.T) {
 				types.MustNewMoney(amtStr),
 				payee.ID,
 			)
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Failed to create transaction: %v", err)
 			}
 		}
@@ -735,11 +735,11 @@ func TestScheduledTransactionEstimateAmount(t *testing.T) {
 		)
 		st.SetPayee(payee.ID)
 		st.SetAmountEstimateCount(3)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		estimated, err := svc.EstimateAmount(st.ID)
+		estimated, err := svc.EstimateAmount(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to estimate: %v", err)
 		}
@@ -761,11 +761,11 @@ func TestScheduledTransactionEstimateAmount(t *testing.T) {
 			types.NewDate(2024, 5, 1),
 			types.MustNewMoney("-75.00"),
 		)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		estimated, err := svc.EstimateAmount(st.ID)
+		estimated, err := svc.EstimateAmount(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to estimate: %v", err)
 		}
@@ -784,11 +784,11 @@ func TestScheduledTransactionEstimateAmount(t *testing.T) {
 			types.NewDate(2024, 6, 1),
 		)
 		st.SetAmountEstimateCount(3)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Failed to create: %v", err)
 		}
 
-		estimated, err := svc.EstimateAmount(st.ID)
+		estimated, err := svc.EstimateAmount(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Failed to estimate: %v", err)
 		}

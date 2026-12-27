@@ -138,10 +138,10 @@ func ValidateFile(path string) error {
 	}
 
 	file := &DB{conn: conn, path: path}
-	if err := file.validateTMoneyFile(); err != nil {
+	if err := file.validateTMoneyFile(context.TODO()); err != nil {
 		return err
 	}
-	version, err := file.SchemaVersion()
+	version, err := file.SchemaVersion(context.TODO())
 	if err != nil {
 		return err
 	}

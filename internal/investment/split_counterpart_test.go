@@ -37,16 +37,16 @@ func TestSplitCounterpart_PaycheckToIRA_CreatesInvestmentTransferCashRow(t *test
 	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, NewCounterpartService(invRepo, accountRepo), database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(checking); err != nil {
+	if err := accountRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
 	ira := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(ira); err != nil {
+	if err := accountRepo.Create(t.Context(), ira); err != nil {
 		t.Fatalf("create IRA: %v", err)
 	}
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("create salary category: %v", err)
 	}
 
@@ -61,12 +61,12 @@ func TestSplitCounterpart_PaycheckToIRA_CreatesInvestmentTransferCashRow(t *test
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
 
-	if err := txnSvc.CreateWithSplits(parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
+	if err := txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
 	// Pull the transfer_id minted onto the split.
-	splits, err := txnSvc.GetSplits(parent.ID)
+	splits, err := txnSvc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestSplitCounterpart_PaycheckToIRA_CreatesInvestmentTransferCashRow(t *test
 	// The IRA must hold a real investment.Transaction of TransferCash,
 	// positive +200, linked by the same transfer_id, pointing back at
 	// the checking account.
-	invRows, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
+	invRows, err := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA): %v", err)
 	}
@@ -106,7 +106,7 @@ func TestSplitCounterpart_PaycheckToIRA_CreatesInvestmentTransferCashRow(t *test
 
 	// And: the IRA's regular-transactions ledger must NOT contain a row —
 	// historically the bug created one here.
-	regRows, err := txnRepo.ListByAccount(ira.ID)
+	regRows, err := txnRepo.ListByAccount(t.Context(), ira.ID)
 	if err != nil {
 		t.Fatalf("txnRepo.ListByAccount(IRA): %v", err)
 	}
@@ -132,12 +132,12 @@ func TestSplitCounterpart_DeleteParent_CascadesToInvestmentRow(t *testing.T) {
 	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, NewCounterpartService(invRepo, accountRepo), database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(checking)
+	_ = accountRepo.Create(t.Context(), checking)
 	ira := account.NewAccount("IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(ira)
+	_ = accountRepo.Create(t.Context(), ira)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	_ = categoryRepo.Create(salary)
+	_ = categoryRepo.Create(t.Context(), salary)
 
 	parent := transaction.NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
 	salaryLine := transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
@@ -148,19 +148,19 @@ func TestSplitCounterpart_DeleteParent_CascadesToInvestmentRow(t *testing.T) {
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := txnSvc.CreateWithSplits(parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
+	if err := txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
-	if rows, _ := invRepo.ListByAccount(ira.ID, TransactionFilter{}); len(rows) != 1 {
+	if rows, _ := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{}); len(rows) != 1 {
 		t.Fatalf("expected 1 investment row pre-delete, got %d", len(rows))
 	}
 
-	if err := txnSvc.Delete(parent.ID); err != nil {
+	if err := txnSvc.Delete(t.Context(), parent.ID); err != nil {
 		t.Fatalf("Delete(parent): %v", err)
 	}
 
-	rows, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
+	rows, err := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA) post-delete: %v", err)
 	}
@@ -191,12 +191,12 @@ func TestSplitCounterpart_ScheduledPaycheckPosting_LandsInvestmentRow(t *testing
 	scheduledSvc := scheduled.NewService(scheduledRepo, txnRepo, txnSvc, database, accountRepo)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(checking)
+	_ = accountRepo.Create(t.Context(), checking)
 	ira := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(ira)
+	_ = accountRepo.Create(t.Context(), ira)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	_ = categoryRepo.Create(salary)
+	_ = categoryRepo.Create(t.Context(), salary)
 
 	net, _ := types.NewMoney("800.00")
 	gross, _ := types.NewMoney("1000.00")
@@ -207,7 +207,7 @@ func TestSplitCounterpart_ScheduledPaycheckPosting_LandsInvestmentRow(t *testing
 		scheduled.NewCategorizedSplit(st.ID, salary.ID, gross),
 		scheduled.NewTransferSplit(st.ID, ira.ID, retire),
 	}
-	if err := scheduledSvc.Create(st); err != nil {
+	if err := scheduledSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("scheduledSvc.Create: %v", err)
 	}
 
@@ -223,11 +223,11 @@ func TestSplitCounterpart_ScheduledPaycheckPosting_LandsInvestmentRow(t *testing
 		Amount:            retire,
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if _, err := scheduledSvc.PostWithEdits(st.ID, parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
+	if _, err := scheduledSvc.PostWithEdits(t.Context(), st.ID, parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("PostWithEdits: %v", err)
 	}
 
-	invRows, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
+	invRows, err := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA): %v", err)
 	}
@@ -244,7 +244,7 @@ func TestSplitCounterpart_ScheduledPaycheckPosting_LandsInvestmentRow(t *testing
 
 	// Confirm IRA's regular ledger is empty (the bug we're fixing put a row
 	// here).
-	regRows, err := txnRepo.ListByAccount(ira.ID)
+	regRows, err := txnRepo.ListByAccount(t.Context(), ira.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA, regular): %v", err)
 	}
@@ -276,14 +276,14 @@ func TestSplitCounterpart_FutureDatedPaycheckPosting_LandsInvestmentRows(t *test
 	scheduledSvc := scheduled.NewService(scheduledRepo, txnRepo, txnSvc, database, accountRepo)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(checking)
+	_ = accountRepo.Create(t.Context(), checking)
 	retirement := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(retirement)
+	_ = accountRepo.Create(t.Context(), retirement)
 	hsa := account.NewAccount("HSA", account.TypeHSAInvestment, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(hsa)
+	_ = accountRepo.Create(t.Context(), hsa)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	_ = categoryRepo.Create(salary)
+	_ = categoryRepo.Create(t.Context(), salary)
 
 	// Paycheck: +1000 salary, −200 to 401k, −100 to HSA → net +700 in checking.
 	net, _ := types.NewMoney("700.00")
@@ -297,7 +297,7 @@ func TestSplitCounterpart_FutureDatedPaycheckPosting_LandsInvestmentRows(t *test
 		scheduled.NewTransferSplit(st.ID, retirement.ID, retire),
 		scheduled.NewTransferSplit(st.ID, hsa.ID, health),
 	}
-	if err := scheduledSvc.Create(st); err != nil {
+	if err := scheduledSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("scheduledSvc.Create: %v", err)
 	}
 
@@ -321,7 +321,7 @@ func TestSplitCounterpart_FutureDatedPaycheckPosting_LandsInvestmentRows(t *test
 		TransferAccountID: types.NullableID{ID: hsa.ID, Valid: true},
 	}
 
-	if _, err := scheduledSvc.PostWithEdits(st.ID, parent, []*transaction.Split{salaryLine, retireLine, hsaLine}); err != nil {
+	if _, err := scheduledSvc.PostWithEdits(t.Context(), st.ID, parent, []*transaction.Split{salaryLine, retireLine, hsaLine}); err != nil {
 		t.Fatalf("PostWithEdits (future-dated paycheck): %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestSplitCounterpart_FutureDatedPaycheckPosting_LandsInvestmentRows(t *test
 		{"401k", retirement.ID, "200.00"},
 		{"HSA", hsa.ID, "100.00"},
 	} {
-		invRows, err := invRepo.ListByAccount(tc.acctID, TransactionFilter{})
+		invRows, err := invRepo.ListByAccount(t.Context(), tc.acctID, TransactionFilter{})
 		if err != nil {
 			t.Fatalf("ListByAccount(%s): %v", tc.name, err)
 		}
@@ -373,12 +373,12 @@ func TestSplitCounterpart_VoidParent_CascadesToInvestmentRow(t *testing.T) {
 	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, NewCounterpartService(invRepo, accountRepo), database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(checking)
+	_ = accountRepo.Create(t.Context(), checking)
 	ira := account.NewAccount("IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(ira)
+	_ = accountRepo.Create(t.Context(), ira)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	_ = categoryRepo.Create(salary)
+	_ = categoryRepo.Create(t.Context(), salary)
 
 	parent := transaction.NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
 	salaryLine := transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
@@ -389,19 +389,19 @@ func TestSplitCounterpart_VoidParent_CascadesToInvestmentRow(t *testing.T) {
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := txnSvc.CreateWithSplits(parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
+	if err := txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
-	if rows, _ := invRepo.ListByAccount(ira.ID, TransactionFilter{}); len(rows) != 1 {
+	if rows, _ := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{}); len(rows) != 1 {
 		t.Fatalf("expected 1 investment row pre-void, got %d", len(rows))
 	}
 
-	if err := txnSvc.VoidTransaction(parent.ID); err != nil {
+	if err := txnSvc.VoidTransaction(t.Context(), parent.ID); err != nil {
 		t.Fatalf("VoidTransaction(parent): %v", err)
 	}
 
-	rows, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
+	rows, err := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA) post-void: %v", err)
 	}
@@ -409,7 +409,7 @@ func TestSplitCounterpart_VoidParent_CascadesToInvestmentRow(t *testing.T) {
 		t.Errorf("expected 0 investment rows after parent void, got %d (cascade missed)", len(rows))
 	}
 
-	got, err := txnSvc.GetByID(parent.ID)
+	got, err := txnSvc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID(parent) post-void: %v", err)
 	}
@@ -438,12 +438,12 @@ func TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow(t *testi
 	txnSvc := transaction.NewService(txnRepo, splitRepo, payeeRepo, accountRepo, NewCounterpartService(invRepo, accountRepo), database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(checking)
+	_ = accountRepo.Create(t.Context(), checking)
 	ira := account.NewAccount("IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	_ = accountRepo.Create(ira)
+	_ = accountRepo.Create(t.Context(), ira)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	_ = categoryRepo.Create(salary)
+	_ = categoryRepo.Create(t.Context(), salary)
 
 	parent := transaction.NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
 	salaryLine := transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
@@ -454,11 +454,11 @@ func TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow(t *testi
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := txnSvc.CreateWithSplits(parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
+	if err := txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
-	invBefore, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
+	invBefore, err := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA) pre-edit: %v", err)
 	}
@@ -469,7 +469,7 @@ func TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow(t *testi
 	// Raise the contribution from -200 to -250 and the salary line from 1000
 	// to 1050, so the parent stays at +800. The split set is sent whole, with
 	// no transfer_id, as the TUI split dialog sends it.
-	if err := txnSvc.ReplaceSplits(parent.ID, []*transaction.Split{
+	if err := txnSvc.ReplaceSplits(t.Context(), parent.ID, []*transaction.Split{
 		transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1050.00")),
 		{
 			BaseModel:         types.NewBaseModel(),
@@ -483,7 +483,7 @@ func TestSplitCounterpart_ReplaceSplitsAmount_PropagatesToInvestmentRow(t *testi
 	}
 
 	// Investment side must now read +250.
-	invRows, err := invRepo.ListByAccount(ira.ID, TransactionFilter{})
+	invRows, err := invRepo.ListByAccount(t.Context(), ira.ID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA) post-edit: %v", err)
 	}

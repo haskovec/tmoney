@@ -90,7 +90,7 @@ func runOpeningDateCase(t *testing.T, e *currencyEnv, rng *rand.Rand, i int) {
 		base := *st
 		base.Splits = st.Splits.Clone()
 		base.StartDate, base.NextDate = curDate.AddDays(10), curDate.AddDays(10)
-		if err := e.svc.Scheduled.Recreate(&base); err != nil {
+		if err := e.svc.Scheduled.Recreate(t.Context(), &base); err != nil {
 			t.Fatalf("case %d: setup: Recreate: %v", i, err)
 		}
 	}
@@ -123,13 +123,13 @@ func runOpeningDateCase(t *testing.T, e *currencyEnv, rng *rand.Rand, i int) {
 	var err error
 	switch writer {
 	case "Create":
-		err = e.svc.Scheduled.Create(st)
+		err = e.svc.Scheduled.Create(t.Context(), st)
 	case "Recreate":
-		err = e.svc.Scheduled.Recreate(st)
+		err = e.svc.Scheduled.Recreate(t.Context(), st)
 	case "Update":
-		err = e.svc.Scheduled.Update(st)
+		err = e.svc.Scheduled.Update(t.Context(), st)
 	case "Revert":
-		err = e.svc.Scheduled.Revert(st)
+		err = e.svc.Scheduled.Revert(t.Context(), st)
 	}
 
 	if refused {
@@ -148,7 +148,7 @@ func runOpeningDateCase(t *testing.T, e *currencyEnv, rng *rand.Rand, i int) {
 	if err != nil {
 		t.Fatalf("%s: %v, want no error", desc, err)
 	}
-	got, err := e.svc.Scheduled.GetByID(st.ID)
+	got, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("%s: GetByID: %v", desc, err)
 	}
@@ -163,7 +163,7 @@ func (e *currencyEnv) openingDateAccount(t *testing.T, typ account.Type, opening
 	t.Helper()
 	e.n++
 	a := account.NewAccount(fmt.Sprintf("%s %d", typ, e.n), typ, "USD", types.ZeroMoney, opening)
-	if err := e.svc.Account.Create(a); err != nil {
+	if err := e.svc.Account.Create(t.Context(), a); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	return a
@@ -180,20 +180,20 @@ func TestSchedule_SkipPastOpeningDate(t *testing.T) {
 	own := e.openingDateAccount(t, account.TypeChecking, curDate)
 	st := scheduled.NewTransactionWithAmount(own.ID, scheduled.FrequencyMonthly, curDate.AddDays(-60), types.MustNewMoney("-100.00"))
 	st.SetCategory(e.groceries.ID)
-	if err := e.svc.Scheduled.Recreate(st); err != nil {
+	if err := e.svc.Scheduled.Recreate(t.Context(), st); err != nil {
 		t.Fatalf("setup: Recreate: %v", err)
 	}
 
 	edit := func() error {
-		stored, err := e.svc.Scheduled.GetByID(st.ID)
+		stored, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
 		stored.SetMemo("rent")
-		return e.svc.Scheduled.Update(stored)
+		return e.svc.Scheduled.Update(t.Context(), stored)
 	}
 	for skips := 0; ; skips++ {
-		stored, err := e.svc.Scheduled.GetByID(st.ID)
+		stored, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -210,7 +210,7 @@ func TestSchedule_SkipPastOpeningDate(t *testing.T) {
 		if _, ok := errors.AsType[*account.DateBeforeOpeningError](err); !ok {
 			t.Fatalf("edit with next date %s, before the opening date %s: error = %v, want *account.DateBeforeOpeningError", stored.NextDate, own.OpeningDate, err)
 		}
-		if err := e.svc.Scheduled.Skip(st.ID); err != nil {
+		if err := e.svc.Scheduled.Skip(t.Context(), st.ID); err != nil {
 			t.Fatalf("Skip with next date %s: %v", stored.NextDate, err)
 		}
 		if skips > 5 {

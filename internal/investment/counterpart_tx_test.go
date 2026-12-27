@@ -29,11 +29,11 @@ func newCounterpartFixture(t *testing.T) (*CounterpartService, *account.Reposito
 
 	open := types.NewDate(2000, time.January, 1)
 	brokerage := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, open)
-	if err := accountRepo.Create(brokerage); err != nil {
+	if err := accountRepo.Create(t.Context(), brokerage); err != nil {
 		t.Fatalf("create brokerage: %v", err)
 	}
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, open)
-	if err := accountRepo.Create(checking); err != nil {
+	if err := accountRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
 
@@ -58,8 +58,8 @@ func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
 	var rowID types.ID
 
 	// Roll the outer transaction back deliberately.
-	err := database.WithTx(func(tx db.Queryer) error {
-		id, cerr := cp.CreateCounterpart(tx, brokerage.ID, checking.ID,
+	err := database.WithTx(t.Context(), func(tx db.Queryer) error {
+		id, cerr := cp.CreateCounterpart(t.Context(), tx, brokerage.ID, checking.ID,
 			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "401k line", "", transferID, types.NilID)
 		if cerr != nil {
 			return cerr
@@ -68,7 +68,7 @@ func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
 
 		// Inside the same transaction the row must already be visible, which is
 		// only true if the read is also bound.
-		_, _, found, ferr := cp.FindCounterpart(tx, transferID)
+		_, _, found, ferr := cp.FindCounterpart(t.Context(), tx, transferID)
 		if ferr != nil {
 			return ferr
 		}
@@ -81,11 +81,11 @@ func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
 		t.Fatalf("WithTx() error = %v, want the deliberate rollback", err)
 	}
 
-	if _, gerr := invRepo.GetByID(rowID); gerr == nil {
+	if _, gerr := invRepo.GetByID(t.Context(), rowID); gerr == nil {
 		t.Error("the counterpart row survived the caller's rollback — CreateCounterpart did not join the transaction")
 	}
 
-	rows, lerr := invRepo.ListByTransferID(transferID)
+	rows, lerr := invRepo.ListByTransferID(t.Context(), transferID)
 	if lerr != nil {
 		t.Fatalf("ListByTransferID(): %v", lerr)
 	}
@@ -103,9 +103,9 @@ func TestCounterpart_FaultLeavesNoPartialState(t *testing.T) {
 	cp, _, invRepo, database, brokerage, checking := newCounterpartFixture(t)
 
 	transferID := types.NewID()
-	err := database.WithTx(func(tx db.Queryer) error {
+	err := database.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failOn: 1}
-		_, cerr := cp.CreateCounterpart(fw, brokerage.ID, checking.ID,
+		_, cerr := cp.CreateCounterpart(t.Context(), fw, brokerage.ID, checking.ID,
 			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", "", transferID, types.NilID)
 		return cerr
 	})
@@ -113,7 +113,7 @@ func TestCounterpart_FaultLeavesNoPartialState(t *testing.T) {
 		t.Fatal("expected the injected fault to surface, got nil")
 	}
 
-	rows, lerr := invRepo.ListByTransferID(transferID)
+	rows, lerr := invRepo.ListByTransferID(t.Context(), transferID)
 	if lerr != nil {
 		t.Fatalf("ListByTransferID(): %v", lerr)
 	}
@@ -132,8 +132,8 @@ func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
 	// Commit one counterpart to work against.
 	transferID := types.NewID()
 	var rowID types.ID
-	if err := database.WithTx(func(tx db.Queryer) error {
-		id, cerr := cp.CreateCounterpart(tx, brokerage.ID, checking.ID,
+	if err := database.WithTx(t.Context(), func(tx db.Queryer) error {
+		id, cerr := cp.CreateCounterpart(t.Context(), tx, brokerage.ID, checking.ID,
 			types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", "", transferID, types.NilID)
 		rowID = id
 		return cerr
@@ -142,15 +142,15 @@ func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
 	}
 
 	// An amount edit inside a rolled-back transaction must not stick.
-	if err := database.WithTx(func(tx db.Queryer) error {
-		if uerr := cp.UpdateCounterpartAmount(tx, rowID, types.MustNewMoney("999.00")); uerr != nil {
+	if err := database.WithTx(t.Context(), func(tx db.Queryer) error {
+		if uerr := cp.UpdateCounterpartAmount(t.Context(), tx, rowID, types.MustNewMoney("999.00")); uerr != nil {
 			return uerr
 		}
 		return errRollbackOnPurpose
 	}); !errors.Is(err, errRollbackOnPurpose) {
 		t.Fatalf("WithTx() error = %v, want the deliberate rollback", err)
 	}
-	row, gerr := invRepo.GetByID(rowID)
+	row, gerr := invRepo.GetByID(t.Context(), rowID)
 	if gerr != nil {
 		t.Fatalf("GetByID(): %v", gerr)
 	}
@@ -159,15 +159,15 @@ func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
 	}
 
 	// Nor must a delete.
-	if err := database.WithTx(func(tx db.Queryer) error {
-		if derr := cp.DeleteCounterpart(tx, rowID); derr != nil {
+	if err := database.WithTx(t.Context(), func(tx db.Queryer) error {
+		if derr := cp.DeleteCounterpart(t.Context(), tx, rowID); derr != nil {
 			return derr
 		}
 		return errRollbackOnPurpose
 	}); !errors.Is(err, errRollbackOnPurpose) {
 		t.Fatalf("WithTx() error = %v, want the deliberate rollback", err)
 	}
-	if _, gerr := invRepo.GetByID(rowID); gerr != nil {
+	if _, gerr := invRepo.GetByID(t.Context(), rowID); gerr != nil {
 		t.Error("the row stayed deleted after rollback — DeleteCounterpart did not join the transaction")
 	}
 }

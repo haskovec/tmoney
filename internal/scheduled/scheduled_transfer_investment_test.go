@@ -26,12 +26,12 @@ func TestService_PostSingleLineTransfer_ToInvestmentAccount(t *testing.T) {
 	ira := env.account(t, "Rollover IRA", account.TypeInvestment)
 
 	st := newTransferSchedule(checking.ID, ira.ID, "500.00")
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	originalNext := st.NextDate
 
-	from, err := env.svc.Post(st.ID, nil)
+	from, err := env.svc.Post(t.Context(), st.ID, nil)
 	if err != nil {
 		t.Fatalf("Post to an investment account: %v (this is the bug phase 4 fixes)", err)
 	}
@@ -51,7 +51,7 @@ func TestService_PostSingleLineTransfer_ToInvestmentAccount(t *testing.T) {
 	}
 
 	// The investment leg exists, is typed transfer_cash, and is positive.
-	invRows, err := investment.NewRepository(env.svc.db).ListByAccount(ira.ID, investment.TransactionFilter{})
+	invRows, err := investment.NewRepository(env.svc.db).ListByAccount(t.Context(), ira.ID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatalf("list investment rows: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestService_PostSingleLineTransfer_ToInvestmentAccount(t *testing.T) {
 	}
 
 	// And the schedule advanced, in the same transaction as the two legs.
-	reloaded, err := env.svc.GetByID(st.ID)
+	reloaded, err := env.svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -99,18 +99,18 @@ func TestService_AutoPostTransfer_ToInvestmentAccountDoesNotAbortBatch(t *testin
 	toIRA := newTransferSchedule(checking.ID, ira.ID, "300.00")
 	toIRA.NextDate = types.Today()
 	toIRA.AutoPost = true
-	if err := env.svc.Create(toIRA); err != nil {
+	if err := env.svc.Create(t.Context(), toIRA); err != nil {
 		t.Fatalf("Create IRA schedule: %v", err)
 	}
 
 	toSavings := newTransferSchedule(checking.ID, savings.ID, "125.00")
 	toSavings.NextDate = types.Today()
 	toSavings.AutoPost = true
-	if err := env.svc.Create(toSavings); err != nil {
+	if err := env.svc.Create(t.Context(), toSavings); err != nil {
 		t.Fatalf("Create savings schedule: %v", err)
 	}
 
-	summary, err := env.svc.AutoPost()
+	summary, err := env.svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost: %v (the IRA schedule used to abort the whole batch)", err)
 	}
@@ -125,7 +125,7 @@ func TestService_AutoPostTransfer_ToInvestmentAccountDoesNotAbortBatch(t *testin
 	}
 
 	// Both transfers landed: two bank legs in Checking, one investment leg.
-	checkingRows, err := env.txnRepo.ListByAccount(checking.ID)
+	checkingRows, err := env.txnRepo.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("list checking rows: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestService_AutoPostTransfer_ToInvestmentAccountDoesNotAbortBatch(t *testin
 		t.Errorf("expected 2 transfer-linked bank legs in Checking, got %d", linked)
 	}
 
-	invRows, err := investment.NewRepository(env.svc.db).ListByAccount(ira.ID, investment.TransactionFilter{})
+	invRows, err := investment.NewRepository(env.svc.db).ListByAccount(t.Context(), ira.ID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatalf("list investment rows: %v", err)
 	}

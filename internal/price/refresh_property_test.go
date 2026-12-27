@@ -46,7 +46,7 @@ func newRefreshCase(t *testing.T, svc *Service, fp *fakeProvider, secRepo *secur
 			continue
 		}
 		p := NewPrice(c.sec.ID, refreshPropertyBase.AddDays(day), randomCents(rng), sources[rng.IntN(len(sources))])
-		if err := svc.repo.Create(p); err != nil {
+		if err := svc.repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("store %s price on %s: %v", ticker, p.Date, err)
 		}
 		c.stored[p.Date] = p
@@ -74,7 +74,7 @@ func (c *refreshCase) hasLaterPrice() bool {
 // history reads every price of the case's security, keyed by date.
 func (c *refreshCase) history(t *testing.T, svc *Service) map[types.Date]*Price {
 	t.Helper()
-	rows, err := svc.GetPriceHistory(c.sec.ID, nil, nil)
+	rows, err := svc.GetPriceHistory(t.Context(), c.sec.ID, nil, nil)
 	if err != nil {
 		t.Fatalf("GetPriceHistory(%s): %v", c.sec.Ticker, err)
 	}
@@ -142,7 +142,7 @@ func TestRefreshPrices_KeepsStoredPrices_Property(t *testing.T) {
 // refreshEntries runs one refresh and gives its entries by ticker.
 func refreshEntries(t *testing.T, svc *Service, want int) map[string]RefreshEntry {
 	t.Helper()
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}

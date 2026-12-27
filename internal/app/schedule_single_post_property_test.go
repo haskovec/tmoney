@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -92,14 +93,14 @@ type singlePostFixture struct {
 func newSinglePostFixture(t *testing.T, e *currencyEnv) *singlePostFixture {
 	t.Helper()
 	fx := &singlePostFixture{rent: category.NewCategory("Rent", category.TypeExpense)}
-	if err := e.svc.Category.Create(fx.rent); err != nil {
+	if err := e.svc.Category.Create(t.Context(), fx.rent); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	fx.withDefault = payee.NewPayee("Cedar Market")
 	fx.withDefault.DefaultCategoryID = types.NullableID{ID: e.groceries.ID, Valid: true}
 	fx.noDefault = payee.NewPayee("Contoso Utilities")
 	for _, p := range []*payee.Payee{fx.withDefault, fx.noDefault} {
-		if err := payee.NewRepository(e.db).Create(p); err != nil {
+		if err := payee.NewRepository(e.db).Create(t.Context(), p); err != nil {
 			t.Fatalf("setup: create payee: %v", err)
 		}
 	}
@@ -188,7 +189,7 @@ func runSinglePostCase(t *testing.T, e *currencyEnv, fx *singlePostFixture, rng 
 		st.SetPostLeadDays(0)
 		st.SetOccurrences(1)
 	}
-	if err := e.svc.Scheduled.Recreate(st); err != nil {
+	if err := e.svc.Scheduled.Recreate(t.Context(), st); err != nil {
 		t.Fatalf("case %d: setup: Recreate: %v", i, err)
 	}
 	// The payee's history, written past the service, so that it can be in
@@ -196,7 +197,7 @@ func runSinglePostCase(t *testing.T, e *currencyEnv, fx *singlePostFixture, rng 
 	for _, amt := range singlePostHistories[history] {
 		row := transaction.NewTransaction(own.ID, curOpen.AddDays(-30), types.MustNewMoney(amt))
 		row.SetPayee(p.ID)
-		if err := transaction.NewRepository(e.db).Create(row); err != nil {
+		if err := transaction.NewRepository(e.db).Create(t.Context(), row); err != nil {
 			t.Fatalf("case %d: setup: history row: %v", i, err)
 		}
 	}
@@ -313,7 +314,7 @@ func runSinglePostCase(t *testing.T, e *currencyEnv, fx *singlePostFixture, rng 
 		t.Fatalf("%s: posted row date %s, amount %s, category %v; want %s, %s, %v",
 			desc, posted.Date, posted.Amount, posted.CategoryID, date, amount, wantCategory)
 	}
-	after, gerr := e.svc.Scheduled.GetByID(st.ID)
+	after, gerr := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 	if gerr != nil {
 		t.Fatalf("%s: GetByID: %v", desc, gerr)
 	}
@@ -329,10 +330,10 @@ func runSinglePostCase(t *testing.T, e *currencyEnv, fx *singlePostFixture, rng 
 func postSingleThrough(e *currencyEnv, door string, st *scheduled.Transaction, date types.Date, amount types.Money, override *types.Money) error {
 	switch door {
 	case "Post":
-		_, err := e.svc.Scheduled.Post(st.ID, override)
+		_, err := e.svc.Scheduled.Post(context.Background(), st.ID, override)
 		return err
 	case "PostWithDate":
-		_, err := e.svc.Scheduled.PostWithDate(st.ID, date, override)
+		_, err := e.svc.Scheduled.PostWithDate(context.Background(), st.ID, date, override)
 		return err
 	default:
 		row := transaction.NewTransaction(st.AccountID, date, amount)
@@ -342,7 +343,7 @@ func postSingleThrough(e *currencyEnv, door string, st *scheduled.Transaction, d
 		if st.HasCategory() {
 			row.SetCategory(st.CategoryID.ID)
 		}
-		_, err := e.svc.Scheduled.PostWithEdits(st.ID, row, nil)
+		_, err := e.svc.Scheduled.PostWithEdits(context.Background(), st.ID, row, nil)
 		return err
 	}
 }
@@ -351,7 +352,7 @@ func postSingleThrough(e *currencyEnv, door string, st *scheduled.Transaction, d
 // AutoPost error is a failure: a schedule that cannot post is a skip, and a
 // refusal that is not a skip stops every other schedule's post too.
 func autoPostResult(e *currencyEnv, id types.ID) (scheduled.AutoPostResult, error) {
-	summary, err := e.svc.Scheduled.AutoPost()
+	summary, err := e.svc.Scheduled.AutoPost(context.Background())
 	if err != nil {
 		return scheduled.AutoPostResult{}, fmt.Errorf("AutoPost error = %w, want nil: a schedule that cannot post is a skip", err)
 	}
@@ -386,7 +387,7 @@ func refusedAs(err error, want string) bool {
 // date and is not completed.
 func assertScheduleKept(t *testing.T, e *currencyEnv, desc string, st *scheduled.Transaction) {
 	t.Helper()
-	after, err := e.svc.Scheduled.GetByID(st.ID)
+	after, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("%s: GetByID: %v", desc, err)
 	}
@@ -398,7 +399,7 @@ func assertScheduleKept(t *testing.T, e *currencyEnv, desc string, st *scheduled
 // accountRows lists the register rows of the account id, past the service.
 func accountRows(t *testing.T, e *currencyEnv, id types.ID) []*transaction.Transaction {
 	t.Helper()
-	rows, err := transaction.NewRepository(e.db).ListByAccount(id)
+	rows, err := transaction.NewRepository(e.db).ListByAccount(t.Context(), id)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}

@@ -102,7 +102,7 @@ func runDeleteTransactionProperty(t *testing.T, seed uint64) {
 	for _, target := range targets {
 		name := fmt.Sprintf("%s %s", target.what, target.id)
 		mgr := undo.NewManager()
-		err := mgr.Execute(undo.NewDeleteTransactionCommand(env.txnSvc, target.id))
+		err := mgr.Execute(t.Context(), undo.NewDeleteTransactionCommand(env.txnSvc, target.id))
 		if !target.want.matches(err) {
 			t.Fatalf("%s: Execute() error = %T %v, want %s", name, err, err, target.want)
 		}
@@ -119,17 +119,17 @@ func runDeleteTransactionProperty(t *testing.T, seed uint64) {
 			t.Fatalf("%s: the delete changed no row", name)
 		}
 		for cycle := range 1 + rng.IntN(3) {
-			if _, err := mgr.Undo(); err != nil {
+			if _, err := mgr.Undo(t.Context()); err != nil {
 				t.Fatalf("%s, cycle %d: Undo() error = %v", name, cycle, err)
 			}
 			assertLedgerTables(t, env.database, before, fmt.Sprintf("%s, cycle %d, after undo", name, cycle))
-			if _, err := mgr.Redo(); err != nil {
+			if _, err := mgr.Redo(t.Context()); err != nil {
 				t.Fatalf("%s, cycle %d: Redo() error = %v", name, cycle, err)
 			}
 			assertLedgerTables(t, env.database, after, fmt.Sprintf("%s, cycle %d, after redo", name, cycle))
 		}
 		// End on an undo, so the next target sees the whole ledger.
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("%s: last Undo() error = %v", name, err)
 		}
 		assertLedgerTables(t, env.database, before, name+", after the last undo")
@@ -150,7 +150,7 @@ func seedDeleteRows(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, f autoP
 		txn.SetPayee(f.market)
 		mustCreate(t, env.txnSvc, txn)
 		txn.CategoryID = types.NullableID{}
-		if err := env.txnSvc.Update(txn); err != nil {
+		if err := env.txnSvc.Update(t.Context(), txn); err != nil {
 			t.Fatalf("clear category: %v", err)
 		}
 		return []deleteTarget{{id: txn.ID, what: "uncategorized row", want: setRandomStatus(t, rng, env, txn.ID)}}
@@ -166,7 +166,7 @@ func seedDeleteRows(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, f autoP
 		return seedSplitRow(t, rng, env, f, date)
 
 	default: // a whole transfer, bank to bank
-		res, err := env.transferSvc.Create(transfer.Spec{
+		res, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 			FromAccountID: f.checking,
 			ToAccountID:   f.savings,
 			Date:          date,
@@ -207,7 +207,7 @@ func seedSplitRow(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, f autoPos
 		lines = append(lines, line)
 	}
 	parent.Amount = total
-	if err := env.txnSvc.CreateWithSplits(parent, lines); err != nil {
+	if err := env.txnSvc.CreateWithSplits(t.Context(), parent, lines); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
@@ -246,7 +246,7 @@ func seedSplitRow(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, f autoPos
 
 func mustCreate(t *testing.T, svc *transaction.Service, txn *transaction.Transaction) {
 	t.Helper()
-	if err := svc.Create(txn); err != nil {
+	if err := svc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 }
@@ -262,7 +262,7 @@ func setRandomStatus(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, id typ
 		setTransactionStatus(t, env.database, id, transaction.StatusReconciled)
 		return deleteRefusedReconciled
 	case 2:
-		if err := env.txnSvc.VoidTransaction(id); err != nil {
+		if err := env.txnSvc.VoidTransaction(t.Context(), id); err != nil {
 			t.Fatalf("VoidTransaction: %v", err)
 		}
 		return deleteRefusedVoid
@@ -275,7 +275,7 @@ func setRandomStatus(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, id typ
 func bankCounterpart(t *testing.T, env *scheduledTestEnv, transferID types.ID) types.ID {
 	t.Helper()
 	var id string
-	if err := env.database.Conn().QueryRow(
+	if err := env.database.Conn().QueryRowContext(t.Context(),
 		`SELECT CAST(id AS VARCHAR) FROM transactions WHERE transfer_id = CAST(? AS UUID)`, transferID.String(),
 	).Scan(&id); err != nil {
 		t.Fatalf("counterpart of %s: %v", transferID, err)
@@ -285,7 +285,7 @@ func bankCounterpart(t *testing.T, env *scheduledTestEnv, transferID types.ID) t
 
 func setInvestmentCounterpartReconciled(t *testing.T, database *db.DB, transferID types.ID) {
 	t.Helper()
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`UPDATE investment_transactions SET status = 'reconciled' WHERE transfer_id = CAST(? AS UUID)`, transferID.String(),
 	); err != nil {
 		t.Fatalf("reconcile counterpart of %s: %v", transferID, err)

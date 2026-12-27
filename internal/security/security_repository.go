@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -78,8 +79,8 @@ func scanSecurity(scan func(dest ...any) error) (*Security, error) {
 }
 
 // Create inserts a new security into the database.
-func (r *Repository) Create(security *Security) error {
-	if err := r.ensureUnique(security); err != nil {
+func (r *Repository) Create(ctx context.Context, security *Security) error {
+	if err := r.ensureUnique(ctx, security); err != nil {
 		return err
 	}
 
@@ -90,7 +91,7 @@ func (r *Repository) Create(security *Security) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		security.ID,
 		security.Ticker,
 		security.Name,
@@ -119,13 +120,13 @@ func (r *Repository) Create(security *Security) error {
 //   - among tickerless securities, name+currency must be unique (a guard rail
 //     against entering the same un-tickered fund twice).
 //   - isin must be globally unique (case-insensitive) when present.
-func (r *Repository) ensureUnique(s *Security) error {
+func (r *Repository) ensureUnique(ctx context.Context, s *Security) error {
 	conn := r.q()
 	id := s.ID.String()
 
 	if s.Ticker != "" {
 		var exists bool
-		if err := conn.QueryRow(
+		if err := conn.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM securities WHERE ticker = ? AND currency = ? AND id != CAST(? AS UUID))`,
 			s.Ticker, s.Currency, id,
 		).Scan(&exists); err != nil {
@@ -136,7 +137,7 @@ func (r *Repository) ensureUnique(s *Security) error {
 		}
 	} else {
 		var exists bool
-		if err := conn.QueryRow(
+		if err := conn.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM securities WHERE ticker = '' AND LOWER(name) = LOWER(?) AND currency = ? AND id != CAST(? AS UUID))`,
 			s.Name, s.Currency, id,
 		).Scan(&exists); err != nil {
@@ -149,7 +150,7 @@ func (r *Repository) ensureUnique(s *Security) error {
 
 	if s.ISIN != "" {
 		var exists bool
-		if err := conn.QueryRow(
+		if err := conn.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM securities WHERE COALESCE(isin, '') != '' AND UPPER(isin) = UPPER(?) AND id != CAST(? AS UUID))`,
 			s.ISIN, id,
 		).Scan(&exists); err != nil {
@@ -164,10 +165,10 @@ func (r *Repository) ensureUnique(s *Security) error {
 }
 
 // GetByID retrieves a security by its ID.
-func (r *Repository) GetByID(id types.ID) (*Security, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Security, error) {
 	query := `SELECT ` + securityColumns + ` FROM securities WHERE id = CAST(? AS UUID)`
 
-	sec, err := scanSecurity(r.q().QueryRow(query, id.String()).Scan)
+	sec, err := scanSecurity(r.q().QueryRowContext(ctx, query, id.String()).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security", ID: id.String()}
 	}
@@ -181,11 +182,11 @@ func (r *Repository) GetByID(id types.ID) (*Security, error) {
 // FindByTicker retrieves every security with the ticker, visible or hidden:
 // one per currency at most (see ensureUnique). An empty ticker names none: a
 // security with no ticker has empty text in the file, and many can have it.
-func (r *Repository) FindByTicker(ticker string) ([]*Security, error) {
+func (r *Repository) FindByTicker(ctx context.Context, ticker string) ([]*Security, error) {
 	if ticker == "" {
 		return nil, nil
 	}
-	rows, err := r.q().Query(`SELECT `+securityColumns+` FROM securities WHERE ticker = ? ORDER BY currency`, ticker)
+	rows, err := r.q().QueryContext(ctx, `SELECT `+securityColumns+` FROM securities WHERE ticker = ? ORDER BY currency`, ticker)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find securities by ticker: %w", err)
 	}
@@ -196,7 +197,7 @@ func (r *Repository) FindByTicker(ticker string) ([]*Security, error) {
 
 // GetByISIN retrieves a security by its ISIN (case-insensitive). An empty ISIN
 // never matches. Returns a NotFoundError when no security has the given ISIN.
-func (r *Repository) GetByISIN(isin string) (*Security, error) {
+func (r *Repository) GetByISIN(ctx context.Context, isin string) (*Security, error) {
 	norm := NormalizeISIN(isin)
 	if norm == "" {
 		return nil, &dberrors.NotFoundError{Entity: "security", ID: isin}
@@ -204,7 +205,7 @@ func (r *Repository) GetByISIN(isin string) (*Security, error) {
 
 	query := `SELECT ` + securityColumns + ` FROM securities WHERE COALESCE(isin, '') != '' AND UPPER(isin) = ?`
 
-	sec, err := scanSecurity(r.q().QueryRow(query, norm).Scan)
+	sec, err := scanSecurity(r.q().QueryRowContext(ctx, query, norm).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security", ID: isin}
 	}
@@ -218,11 +219,11 @@ func (r *Repository) GetByISIN(isin string) (*Security, error) {
 // FindByName retrieves every security whose name matches exactly
 // (case-insensitive, trimmed). Names are not unique among tickered securities,
 // so this returns a slice; callers resolve ambiguity.
-func (r *Repository) FindByName(name string) ([]*Security, error) {
+func (r *Repository) FindByName(ctx context.Context, name string) ([]*Security, error) {
 	trimmed := strings.TrimSpace(name)
 	query := `SELECT ` + securityColumns + ` FROM securities WHERE LOWER(name) = LOWER(?) ORDER BY ticker, isin`
 
-	rows, err := r.q().Query(query, trimmed)
+	rows, err := r.q().QueryContext(ctx, query, trimmed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find securities by name: %w", err)
 	}
@@ -232,7 +233,7 @@ func (r *Repository) FindByName(name string) ([]*Security, error) {
 }
 
 // List retrieves securities with optional filters.
-func (r *Repository) List(filter Filter) ([]*Security, error) {
+func (r *Repository) List(ctx context.Context, filter Filter) ([]*Security, error) {
 	query := `SELECT ` + securityColumns + ` FROM securities WHERE 1=1`
 	var args []any
 
@@ -250,7 +251,7 @@ func (r *Repository) List(filter Filter) ([]*Security, error) {
 
 	query += " ORDER BY ticker"
 
-	rows, err := r.q().Query(query, args...)
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list securities: %w", err)
 	}
@@ -276,14 +277,14 @@ func scanSecurityRows(rows *sql.Rows) ([]*Security, error) {
 }
 
 // Update updates an existing security in the database.
-func (r *Repository) Update(security *Security) error {
+func (r *Repository) Update(ctx context.Context, security *Security) error {
 	security.Touch()
 
-	if err := r.ensureUnique(security); err != nil {
+	if err := r.ensureUnique(ctx, security); err != nil {
 		return err
 	}
 
-	result, err := r.q().Exec(`
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE securities SET
 			ticker = ?,
 			name = ?,
@@ -339,10 +340,10 @@ var securityDependents = []struct{ label, query string }{
 // HasDependentsError, and writes nothing, if any row in securityDependents
 // refers to the security. Run it in a transaction (WithTx) so that no such
 // row can be added between the checks and the delete.
-func (r *Repository) Delete(id types.ID) error {
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
 	for _, dep := range securityDependents {
 		var count int
-		if err := r.q().QueryRow(dep.query, id.String()).Scan(&count); err != nil {
+		if err := r.q().QueryRowContext(ctx, dep.query, id.String()).Scan(&count); err != nil {
 			return fmt.Errorf("failed to check security %s: %w", dep.label, err)
 		}
 		if count > 0 {
@@ -355,7 +356,7 @@ func (r *Repository) Delete(id types.ID) error {
 		}
 	}
 
-	result, err := r.q().Exec(`DELETE FROM securities WHERE id = CAST(? AS UUID)`, id.String())
+	result, err := r.q().ExecContext(ctx, `DELETE FROM securities WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete security: %w", err)
 	}

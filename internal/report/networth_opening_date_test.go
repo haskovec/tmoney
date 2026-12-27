@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 // countingValuer records which accounts were valued.
 type countingValuer struct{ calls map[types.ID]int }
 
-func (v *countingValuer) GetAccountValuation(id types.ID, _ types.Date) (*ValuationResult, error) {
+func (v *countingValuer) GetAccountValuation(_ context.Context, id types.ID, _ types.Date) (*ValuationResult, error) {
 	v.calls[id]++
 	return &ValuationResult{}, nil
 }
@@ -26,7 +27,7 @@ func TestNetWorthAsOf_LeavesOutAccountsNotYetOpen(t *testing.T) {
 	create := func(name string, typ account.Type, opening string, opened types.Date) *account.Account {
 		t.Helper()
 		acct := account.NewAccount(name, typ, "USD", types.MustNewMoney(opening), opened)
-		if err := repo.Create(acct); err != nil {
+		if err := repo.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 		return acct
@@ -36,7 +37,7 @@ func TestNetWorthAsOf_LeavesOutAccountsNotYetOpen(t *testing.T) {
 	later := create("Fabrikam Checking", account.TypeChecking, "5000.00", types.NewDate(2025, time.March, 1))
 	laterBrokerage := create("Northwind Brokerage", account.TypeInvestment, "0", types.NewDate(2025, time.March, 1))
 
-	nw, err := svc.NetWorthAsOf(asOf)
+	nw, err := svc.NetWorthAsOf(t.Context(), asOf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestNetWorthAsOf_LeavesOutAccountsNotYetOpen(t *testing.T) {
 	}
 
 	t.Run("including closed accounts", func(t *testing.T) {
-		nw, err := svc.NetWorthAsOfIncludingClosed(asOf)
+		nw, err := svc.NetWorthAsOfIncludingClosed(t.Context(), asOf)
 		if err != nil {
 			t.Fatal(err)
 		}

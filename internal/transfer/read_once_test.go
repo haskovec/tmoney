@@ -26,13 +26,13 @@ func TestService_ReadOnce_Property(t *testing.T) {
 			for range 14 {
 				day := base.AddDays(r.IntN(41) - 20)
 				row := transaction.NewTransaction(h.savings.ID, day, amount())
-				if err := h.txnRepo.Create(row); err != nil {
+				if err := h.txnRepo.Create(t.Context(), row); err != nil {
 					t.Fatal(err)
 				}
 				ids = append(ids, row.ID)
 				if r.IntN(2) == 0 {
 					cash := investment.NewTransaction(h.brokerage.ID, day, investment.TransactionTypeDeposit, amount())
-					if err := h.invRepo.Create(cash); err != nil {
+					if err := h.invRepo.Create(t.Context(), cash); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -45,13 +45,13 @@ func TestService_ReadOnce_Property(t *testing.T) {
 				for _, other := range []*account.Account{h.savings, h.brokerage} {
 					for _, amt := range []string{"-10.00", "-20.00"} {
 						row := transaction.NewTransaction(h.checking.ID, base.AddDays(offset), types.MustNewMoney(amt))
-						wantID, wantErr := h.svc.CheckFromRow(row, other.ID, taken)
-						gotID, gotErr := once.CheckFromRow(row, other.ID, taken)
+						wantID, wantErr := h.svc.CheckFromRow(t.Context(), row, other.ID, taken)
+						gotID, gotErr := once.CheckFromRow(t.Context(), row, other.ID, taken)
 						if got, want := text(gotID, gotErr), text(wantID, wantErr); got != want {
 							t.Errorf("day %+d, %s to %s: ReadOnce gives %s; the service gives %s", offset, amt, other.Name, got, want)
 						}
-						want := h.svc.CheckImportLine(other.ID, row.Amount, row.Date, taken)
-						got := once.CheckImportLine(other.ID, row.Amount, row.Date, taken)
+						want := h.svc.CheckImportLine(t.Context(), other.ID, row.Amount, row.Date, taken)
+						got := once.CheckImportLine(t.Context(), other.ID, row.Amount, row.Date, taken)
 						if fmt.Sprint(got) != fmt.Sprint(want) {
 							t.Errorf("day %+d, line %s to %s: ReadOnce gives %v; the service gives %v", offset, amt, other.Name, got, want)
 						}
@@ -68,27 +68,27 @@ func TestService_ReadOnce_Property(t *testing.T) {
 			// The copy reads each account one time, and InTx reads again.
 			far := base.AddDays(100)
 			late := transaction.NewTransaction(h.savings.ID, far, types.MustNewMoney("10.00"))
-			if err := h.txnRepo.Create(late); err != nil {
+			if err := h.txnRepo.Create(t.Context(), late); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.invRepo.Create(investment.NewTransaction(h.brokerage.ID, far, investment.TransactionTypeDeposit, types.MustNewMoney("10.00"))); err != nil {
+			if err := h.invRepo.Create(t.Context(), investment.NewTransaction(h.brokerage.ID, far, investment.TransactionTypeDeposit, types.MustNewMoney("10.00"))); err != nil {
 				t.Fatal(err)
 			}
 			for _, other := range []*account.Account{h.savings, h.brokerage} {
 				line := types.MustNewMoney("-10.00")
-				if err := once.CheckImportLine(other.ID, line, far, nil); err != nil {
+				if err := once.CheckImportLine(t.Context(), other.ID, line, far, nil); err != nil {
 					t.Errorf("the ReadOnce copy read %s again: %v", other.Name, err)
 				}
-				if err := once.InTx(h.db.Conn()).CheckImportLine(other.ID, line, far, nil); err == nil {
+				if err := once.InTx(h.db.Conn()).CheckImportLine(t.Context(), other.ID, line, far, nil); err == nil {
 					t.Errorf("InTx of a ReadOnce copy must read %s from the database", other.Name)
 				}
 			}
 			h.closeAccount(h.brokerage)
 			row := transaction.NewTransaction(h.checking.ID, far, types.MustNewMoney("-10.00"))
-			if _, err := once.CheckFromRow(row, h.brokerage.ID, nil); err != nil {
+			if _, err := once.CheckFromRow(t.Context(), row, h.brokerage.ID, nil); err != nil {
 				t.Errorf("the ReadOnce copy read the accounts again: %v", err)
 			}
-			if _, err := h.svc.CheckFromRow(row, h.brokerage.ID, nil); err == nil {
+			if _, err := h.svc.CheckFromRow(t.Context(), row, h.brokerage.ID, nil); err == nil {
 				t.Error("the service must refuse a transfer to a closed account")
 			}
 		})

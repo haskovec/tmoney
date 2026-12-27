@@ -39,13 +39,13 @@ func newLotCLIFixture(t *testing.T) lotCLIFixture {
 	for _, name := range []string{"Brokerage", "Rollover IRA"} {
 		acct := account.NewAccount(name, account.TypeInvestment, "USD", types.MustNewMoney("50000"), types.NewDate(2020, time.January, 1))
 		acct.TrackLots = true
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		accts = append(accts, acct)
 	}
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	f := lotCLIFixture{path: path, sec: sec.ID, acct: accts[0].ID}
@@ -57,11 +57,11 @@ func newLotCLIFixture(t *testing.T) lotCLIFixture {
 		{types.NewDate(2024, time.January, 15), "10", &f.jan},
 		{types.NewDate(2024, time.March, 1), "5", &f.mar},
 	} {
-		buy, err := svc.Investment.Buy(accts[0].ID, sec.ID, b.date, types.MustNewQuantity(b.shares), nil, clitest.PtrMoney("150"), types.ZeroMoney, "")
+		buy, err := svc.Investment.Buy(t.Context(), accts[0].ID, sec.ID, b.date, types.MustNewQuantity(b.shares), nil, clitest.PtrMoney("150"), types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("buy: %v", err)
 		}
-		lots, err := investmentdom.NewLotRepository(database).ListBySourceTransaction(buy.ID)
+		lots, err := investmentdom.NewLotRepository(database).ListBySourceTransaction(t.Context(), buy.ID)
 		if err != nil || len(lots) != 1 {
 			t.Fatalf("lots of the buy = %d, %v", len(lots), err)
 		}
@@ -88,7 +88,7 @@ func (f lotCLIFixture) lotShares(t *testing.T) string {
 	repo := investmentdom.NewLotRepository(database)
 	var out []string
 	for _, id := range []types.ID{f.jan, f.mar} {
-		lot, err := repo.GetByID(id)
+		lot, err := repo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("get lot: %v", err)
 		}
@@ -103,7 +103,7 @@ func (f lotCLIFixture) taken(t *testing.T, rowID types.ID) string {
 	t.Helper()
 	_, database := clitest.OpenSvcDB(t, f.path)
 	defer database.Close()
-	junctions, err := investmentdom.NewTransactionLotRepository(database).GetByTransaction(rowID)
+	junctions, err := investmentdom.NewTransactionLotRepository(database).GetByTransaction(t.Context(), rowID)
 	if err != nil {
 		t.Fatalf("junctions: %v", err)
 	}
@@ -127,7 +127,7 @@ func (f lotCLIFixture) onlyRow(t *testing.T, typ investmentdom.TransactionType) 
 	t.Helper()
 	svc, database := clitest.OpenSvcDB(t, f.path)
 	defer database.Close()
-	rows, err := svc.InvestmentValuation.ListTransactions(f.acct, investmentdom.TransactionFilter{Type: &typ})
+	rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), f.acct, investmentdom.TransactionFilter{Type: &typ})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("%s rows = %d, %v; want 1", typ, len(rows), err)
 	}
@@ -241,7 +241,7 @@ func TestLotCLI_EditKeepsTheRowsLots(t *testing.T) {
 		t.Helper()
 		f := newLotCLIFixture(t)
 		svc, database := clitest.OpenSvcDB(t, f.path)
-		sale, err := svc.Investment.Sell(f.acct, f.sec, types.NewDate(2024, time.April, 1), types.MustNewQuantity("7"), nil, clitest.PtrMoney("170"), types.ZeroMoney, "",
+		sale, err := svc.Investment.Sell(t.Context(), f.acct, f.sec, types.NewDate(2024, time.April, 1), types.MustNewQuantity("7"), nil, clitest.PtrMoney("170"), types.ZeroMoney, "",
 			[]investmentdom.SellLotAllocation{{LotID: f.jan, Shares: types.MustNewQuantity("3")}, {LotID: f.mar, Shares: types.MustNewQuantity("4")}})
 		if err != nil {
 			t.Fatalf("seed sale: %v", err)

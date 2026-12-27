@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -22,15 +23,15 @@ func newEditTypeEnv(t *testing.T) (*invRegTransferEnv, *security.Security, *inve
 	env := newInvRegTransferEnv(t, account.TypeChecking)
 	env.app.services = *env.svc
 	sec := security.NewSecurity("EDTT", "Edit Type Corp", security.TypeStock)
-	if err := env.svc.Security.Create(sec); err != nil {
+	if err := env.svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	price := types.MustNewMoney("75.00")
-	buy, err := env.svc.Investment.Buy(env.brokerage.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
+	buy, err := env.svc.Investment.Buy(t.Context(), env.brokerage.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("buy: %v", err)
 	}
-	if err := env.svc.Investment.SetClearedStatus(buy.ID, true); err != nil {
+	if err := env.svc.Investment.SetClearedStatus(t.Context(), buy.ID, true); err != nil {
 		t.Fatalf("clear the buy: %v", err)
 	}
 	return env, sec, buy
@@ -57,7 +58,7 @@ func TestEditBuy_ToDeposit_TakesTheSharesBack(t *testing.T) {
 		t.Fatalf("save gave %+v, want a cashOperationDialogSavedMsg", saved)
 	}
 
-	row, err := env.svc.InvestmentValuation.GetTransaction(saved.savedID)
+	row, err := env.svc.InvestmentValuation.GetTransaction(t.Context(), saved.savedID)
 	if err != nil {
 		t.Fatalf("load the deposit: %v", err)
 	}
@@ -81,18 +82,18 @@ func TestEditExchangeRow_Refused(t *testing.T) {
 	env, sec, _ := newEditTypeEnv(t)
 	a := env.app
 	target := security.NewSecurity("EDTU", "Edit Target Corp", security.TypeStock)
-	if err := env.svc.Security.Create(target); err != nil {
+	if err := env.svc.Security.Create(t.Context(), target); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	ratio, err := investment.ParseParamDecimal("1")
 	if err != nil {
 		t.Fatalf("ratio: %v", err)
 	}
-	if _, err := env.svc.CorporateAction.Merger(sec.ID, target.ID, types.NewDate(2024, time.July, 1), investment.MergerParams{ExchangeRatio: ratio}); err != nil {
+	if _, err := env.svc.CorporateAction.Merger(t.Context(), sec.ID, target.ID, types.NewDate(2024, time.July, 1), investment.MergerParams{ExchangeRatio: ratio}); err != nil {
 		t.Fatalf("merger: %v", err)
 	}
 	typ := investment.TransactionTypeExchange
-	rows, err := env.svc.InvestmentValuation.ListTransactions(env.brokerage.ID, investment.TransactionFilter{Type: &typ})
+	rows, err := env.svc.InvestmentValuation.ListTransactions(t.Context(), env.brokerage.ID, investment.TransactionFilter{Type: &typ})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("exchange rows = %d, %v; want 1", len(rows), err)
 	}
@@ -140,21 +141,21 @@ func TestReconciledInvestmentRow_Locked(t *testing.T) {
 	env, sec, buy := newEditTypeEnv(t)
 	a := env.app
 	day, amount := types.NewDate(2024, time.June, 4), types.MustNewMoney("5.00")
-	dividend, err := env.svc.Investment.Dividend(env.brokerage.ID, sec.ID, day, amount, "")
+	dividend, err := env.svc.Investment.Dividend(t.Context(), env.brokerage.ID, sec.ID, day, amount, "")
 	if err != nil {
 		t.Fatalf("dividend: %v", err)
 	}
-	deposit, err := env.svc.Investment.Deposit(env.brokerage.ID, day, amount, "")
+	deposit, err := env.svc.Investment.Deposit(t.Context(), env.brokerage.ID, day, amount, "")
 	if err != nil {
 		t.Fatalf("deposit: %v", err)
 	}
 	for _, id := range []types.ID{buy.ID, dividend.ID, deposit.ID, env.invLegID} {
 		// No service reconciles an investment row; a row of an older file
 		// can be reconciled.
-		if err := investment.NewRepository(env.db).UpdateStatus(id, investment.TransactionStatusReconciled); err != nil {
+		if err := investment.NewRepository(env.db).UpdateStatus(t.Context(), id, investment.TransactionStatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus: %v", err)
 		}
-		row, err := env.svc.InvestmentValuation.GetTransaction(id)
+		row, err := env.svc.InvestmentValuation.GetTransaction(t.Context(), id)
 		if err != nil {
 			t.Fatalf("load the row: %v", err)
 		}
@@ -173,13 +174,13 @@ func TestReconciledInvestmentRow_Locked(t *testing.T) {
 func TestEditTransfer_RefusedBeforeTheDialog(t *testing.T) {
 	for name, lock := range map[string]func(t *testing.T, env *invRegTransferEnv){
 		"other side reconciled": func(t *testing.T, env *invRegTransferEnv) {
-			if err := transaction.NewRepository(env.db).UpdateStatus(env.regLegID, transaction.StatusReconciled); err != nil {
+			if err := transaction.NewRepository(env.db).UpdateStatus(t.Context(), env.regLegID, transaction.StatusReconciled); err != nil {
 				t.Fatalf("UpdateStatus: %v", err)
 			}
 		},
 		"other account closed": func(t *testing.T, env *invRegTransferEnv) {
 			env.other.Close(types.NewDate(2024, time.December, 31))
-			if err := account.NewRepository(env.db).Update(env.other); err != nil {
+			if err := account.NewRepository(env.db).Update(t.Context(), env.other); err != nil {
 				t.Fatalf("close the other account: %v", err)
 			}
 		},
@@ -190,7 +191,7 @@ func TestEditTransfer_RefusedBeforeTheDialog(t *testing.T) {
 			a.services = *env.svc
 			lock(t, env)
 
-			row, err := env.svc.InvestmentValuation.GetTransaction(env.invLegID)
+			row, err := env.svc.InvestmentValuation.GetTransaction(t.Context(), env.invLegID)
 			if err != nil {
 				t.Fatalf("load the row: %v", err)
 			}
@@ -219,7 +220,7 @@ func TestEditTransfer_RefusedBeforeTheDialog(t *testing.T) {
 // SharesBySecurity gives them: the open lots of an account that tracks lots,
 // and the stored position of one that does not.
 func totalShares(svc *investment.Service, securityID types.ID) (types.Quantity, error) {
-	held, err := svc.SharesBySecurity(securityID)
+	held, err := svc.SharesBySecurity(context.Background(), securityID)
 	total := types.ZeroQuantity
 	for _, h := range held {
 		total = total.Add(h.Shares)

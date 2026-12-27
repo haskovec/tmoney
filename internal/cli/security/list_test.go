@@ -56,7 +56,7 @@ func TestSecurityList_ExcludesHiddenByDefault(t *testing.T) {
 	repo := securitydom.NewRepository(database)
 	sec := securitydom.NewSecurity("MSFT", "Microsoft Corp.", securitydom.TypeStock)
 	sec.Hide()
-	if err := repo.Create(sec); err != nil {
+	if err := repo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: create hidden security: %v", err)
 	}
 	database.Close()
@@ -88,11 +88,11 @@ func TestSecurityList_FilterByType(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := securitydom.NewRepository(database)
 	stock := securitydom.NewSecurity("AAPL", "Apple Inc.", securitydom.TypeStock)
-	if err := repo.Create(stock); err != nil {
+	if err := repo.Create(t.Context(), stock); err != nil {
 		t.Fatalf("setup: create stock: %v", err)
 	}
 	etf := securitydom.NewSecurity("SPY", "SPDR S&P 500 ETF", securitydom.TypeETF)
-	if err := repo.Create(etf); err != nil {
+	if err := repo.Create(t.Context(), etf); err != nil {
 		t.Fatalf("setup: create etf: %v", err)
 	}
 	database.Close()
@@ -129,12 +129,12 @@ func TestSecurityList_FilterByAssetClass(t *testing.T) {
 	repo := securitydom.NewRepository(database)
 	stock := securitydom.NewSecurity("AAPL", "Apple Inc.", securitydom.TypeStock)
 	stock.AssetClass = securitydom.AssetClassLargeCapStock
-	if err := repo.Create(stock); err != nil {
+	if err := repo.Create(t.Context(), stock); err != nil {
 		t.Fatalf("setup: create stock: %v", err)
 	}
 	bond := securitydom.NewSecurity("BND", "Vanguard Bond ETF", securitydom.TypeETF)
 	bond.AssetClass = securitydom.AssetClassDomesticBond
-	if err := repo.Create(bond); err != nil {
+	if err := repo.Create(t.Context(), bond); err != nil {
 		t.Fatalf("setup: create bond: %v", err)
 	}
 	database.Close()

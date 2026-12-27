@@ -14,7 +14,7 @@ func replaceFixture(t *testing.T) (*DB, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fictional.tdb")
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -41,27 +41,27 @@ func TestReplaceFileClosesTheHandleForGood(t *testing.T) {
 	if !database.ClosedForGood() {
 		t.Error("the handle is not closed for good after its file was replaced")
 	}
-	err := database.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('late', 'present')`)
+	err := database.WithTx(t.Context(), func(tx Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('late', 'present')`)
 		return err
 	})
 	if !errors.Is(err, ErrFileReplaced) || !database.Replaced() {
 		t.Errorf("WithTx() after the replace = %v, want ErrFileReplaced", err)
 	}
-	if _, err := database.Conn().Exec(`INSERT INTO _metadata (key, value) VALUES ('direct', 'present')`); err == nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('direct', 'present')`); err == nil {
 		t.Error("a write outside WithTx on the replaced handle succeeded")
 	}
 	if err := database.WithFileClosed(func(string) error { return nil }); !errors.Is(err, ErrClosedForGood) {
 		t.Errorf("WithFileClosed() after the replace = %v, want ErrClosedForGood", err)
 	}
 
-	fresh, err := Open(path)
+	fresh, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Open() of the new file = %v", err)
 	}
 	defer fresh.Close()
 	for key, want := range map[string]bool{"before": true, "after": false, "late": false, "direct": false} {
-		_, err := fresh.GetMetadata(key)
+		_, err := fresh.GetMetadata(t.Context(), key)
 		if got := err == nil; got != want {
 			t.Errorf("the new file has %q = %v, want %v", key, got, want)
 		}
@@ -87,8 +87,8 @@ func TestReplaceFileRefusesTheWriteThatWaited(t *testing.T) {
 	<-inFn
 	wrote := make(chan error, 1)
 	go func() {
-		wrote <- database.WithTx(func(tx Queryer) error {
-			_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('waited', 'present')`)
+		wrote <- database.WithTx(t.Context(), func(tx Queryer) error {
+			_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('waited', 'present')`)
 			return err
 		})
 	}()
@@ -101,12 +101,12 @@ func TestReplaceFileRefusesTheWriteThatWaited(t *testing.T) {
 		t.Errorf("the write that waited = %v, want ErrFileReplaced", err)
 	}
 
-	fresh, err := Open(path)
+	fresh, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Open() of the new file = %v", err)
 	}
 	defer fresh.Close()
-	if _, err := fresh.GetMetadata("waited"); err == nil {
+	if _, err := fresh.GetMetadata(t.Context(), "waited"); err == nil {
 		t.Error("the write that waited for the replace is in the new file")
 	}
 }
@@ -124,7 +124,7 @@ func TestReplaceFileThatFailsReopens(t *testing.T) {
 		t.Error("a replace that failed closed the handle for good")
 	}
 	insertProbe(t, database, "after_failure")
-	if _, err := database.GetMetadata("after"); err != nil {
+	if _, err := database.GetMetadata(t.Context(), "after"); err != nil {
 		t.Errorf("the handle lost the rows of its file after a failed replace: %v", err)
 	}
 }

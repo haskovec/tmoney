@@ -284,7 +284,7 @@ func TestRefreshPrices_ExchangeAheadOfUser(t *testing.T) {
 	if e.Outcome != OutcomeUpdated {
 		t.Fatalf("outcome = %s (%v), want updated", e.Outcome, e.Error)
 	}
-	if _, err := svc.GetBySecurityAndDate(sec.ID, date); err != nil {
+	if _, err := svc.GetBySecurityAndDate(t.Context(), sec.ID, date); err != nil {
 		t.Errorf("stored price: %v", err)
 	}
 }
@@ -315,7 +315,7 @@ func TestBulkImport_AllOrNothing_Property(t *testing.T) {
 				continue
 			}
 			p := NewPrice(sec.ID, base.AddDays(day), randomCents(rng), SourceManual)
-			if err := svc.AddPrice(p); err != nil {
+			if err := svc.AddPrice(t.Context(), p); err != nil {
 				t.Fatal(err)
 			}
 			model[p.Date.String()] = row{p.Price.String(), p.Source}
@@ -339,7 +339,7 @@ func TestBulkImport_AllOrNothing_Property(t *testing.T) {
 			batch = append(batch, NewPrice(sec.ID, base.AddDays(9), tooLarge, SourceImport))
 		}
 
-		result, err := svc.BulkImport(batch, overwrite)
+		result, err := svc.BulkImport(t.Context(), batch, overwrite)
 		if fail {
 			refused++
 			if err == nil {
@@ -356,7 +356,7 @@ func TestBulkImport_AllOrNothing_Property(t *testing.T) {
 			model = next
 		}
 
-		history, err := svc.GetPriceHistory(sec.ID, nil, nil)
+		history, err := svc.GetPriceHistory(t.Context(), sec.ID, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

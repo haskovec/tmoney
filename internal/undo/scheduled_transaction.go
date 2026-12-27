@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -30,22 +31,22 @@ func NewCreateScheduledTransactionCommand(svc *scheduled.Service, st *scheduled.
 	}
 }
 
-func (c *CreateScheduledTransactionCommand) Execute() error {
-	return c.svc.Create(c.st)
+func (c *CreateScheduledTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.Create(ctx, c.st)
 }
 
 // ExecuteIn is Execute in tx.
-func (c *CreateScheduledTransactionCommand) ExecuteIn(tx db.Queryer) error {
-	return c.svc.InTx(tx).Create(c.st)
+func (c *CreateScheduledTransactionCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
+	return c.svc.InTx(tx).Create(ctx, c.st)
 }
 
-func (c *CreateScheduledTransactionCommand) Undo() error {
-	return c.svc.Delete(c.st.ID)
+func (c *CreateScheduledTransactionCommand) Undo(ctx context.Context) error {
+	return c.svc.Delete(ctx, c.st.ID)
 }
 
 // UndoIn is Undo in tx.
-func (c *CreateScheduledTransactionCommand) UndoIn(tx db.Queryer) error {
-	return c.svc.InTx(tx).Delete(c.st.ID)
+func (c *CreateScheduledTransactionCommand) UndoIn(ctx context.Context, tx db.Queryer) error {
+	return c.svc.InTx(tx).Delete(ctx, c.st.ID)
 }
 
 func (c *CreateScheduledTransactionCommand) Description() string {
@@ -74,34 +75,34 @@ func NewEditScheduledTransactionCommand(svc *scheduled.Service, after *scheduled
 	}
 }
 
-func (c *EditScheduledTransactionCommand) Execute() error {
-	return c.svc.RunInTx(c.edit)
+func (c *EditScheduledTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *scheduled.Service) error { return c.edit(ctx, svc) })
 }
 
 // ExecuteIn is Execute in tx.
-func (c *EditScheduledTransactionCommand) ExecuteIn(tx db.Queryer) error {
-	return c.edit(c.svc.InTx(tx))
+func (c *EditScheduledTransactionCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
+	return c.edit(ctx, c.svc.InTx(tx))
 }
 
 // edit reads the state that Undo writes back and writes the edit, through svc,
 // which is bound to one transaction: no other write can come between the two.
-func (c *EditScheduledTransactionCommand) edit(svc *scheduled.Service) error {
-	before, err := svc.GetByID(c.after.ID)
+func (c *EditScheduledTransactionCommand) edit(ctx context.Context, svc *scheduled.Service) error {
+	before, err := svc.GetByID(ctx, c.after.ID)
 	if err != nil {
 		return err
 	}
 	c.before = before
 
-	return svc.Update(c.after)
+	return svc.Update(ctx, c.after)
 }
 
-func (c *EditScheduledTransactionCommand) Undo() error {
-	return c.svc.Revert(c.before)
+func (c *EditScheduledTransactionCommand) Undo(ctx context.Context) error {
+	return c.svc.Revert(ctx, c.before)
 }
 
 // UndoIn is Undo in tx.
-func (c *EditScheduledTransactionCommand) UndoIn(tx db.Queryer) error {
-	return c.svc.InTx(tx).Revert(c.before)
+func (c *EditScheduledTransactionCommand) UndoIn(ctx context.Context, tx db.Queryer) error {
+	return c.svc.InTx(tx).Revert(ctx, c.before)
 }
 
 func (c *EditScheduledTransactionCommand) Description() string {
@@ -130,21 +131,21 @@ func NewDeleteScheduledTransactionCommand(svc *scheduled.Service, id types.ID) *
 	}
 }
 
-func (c *DeleteScheduledTransactionCommand) Execute() error {
-	return c.svc.RunInTx(func(svc *scheduled.Service) error {
+func (c *DeleteScheduledTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *scheduled.Service) error {
 		// Capture full entity before deleting
-		st, err := svc.GetByID(c.id)
+		st, err := svc.GetByID(ctx, c.id)
 		if err != nil {
 			return err
 		}
 		c.before = st
 
-		return svc.Delete(c.id)
+		return svc.Delete(ctx, c.id)
 	})
 }
 
-func (c *DeleteScheduledTransactionCommand) Undo() error {
-	return c.svc.Recreate(c.before)
+func (c *DeleteScheduledTransactionCommand) Undo(ctx context.Context) error {
+	return c.svc.Recreate(ctx, c.before)
 }
 
 func (c *DeleteScheduledTransactionCommand) Description() string {
@@ -221,9 +222,9 @@ func NewPostScheduledTransferCommand(
 	}
 }
 
-func (c *PostScheduledTransferCommand) Execute() error {
+func (c *PostScheduledTransferCommand) Execute(ctx context.Context) error {
 	if len(c.posted.schedules) > 0 {
-		return c.posted.redo()
+		return c.posted.redo(ctx)
 	}
 
 	// The read of the schedule, the post and the amend of the posted pair run
@@ -237,13 +238,13 @@ func (c *PostScheduledTransferCommand) Execute() error {
 		posted postedSchedule
 		txn    *transaction.Transaction
 	)
-	if err := c.posted.inTx(func(b postServices) error {
-		before, err := b.schedules.GetByID(c.id)
+	if err := c.posted.inTx(ctx, func(b postServices) error {
+		before, err := b.schedules.GetByID(ctx, c.id)
 		if err != nil {
 			return err
 		}
 		amount := c.amount
-		leg, transferID, err := b.schedules.PostWithDateReturningTransfer(c.id, c.date, &amount)
+		leg, transferID, err := b.schedules.PostWithDateReturningTransfer(ctx, c.id, c.date, &amount)
 		if err != nil {
 			return err
 		}
@@ -293,7 +294,7 @@ func (c *PostScheduledTransferCommand) Execute() error {
 		if leg != nil {
 			edit.CategoryID = c.category
 		}
-		if _, err := b.transfers.Update(transferID, edit); err != nil {
+		if _, err := b.transfers.Update(ctx, transferID, edit); err != nil {
 			return err
 		}
 		posted = postedSchedule{before: before, posts: []postedOccurrence{{transferID: transferID}}}
@@ -310,11 +311,11 @@ func (c *PostScheduledTransferCommand) Execute() error {
 // wherever they live, and rewinds the schedule, in one transaction. Deleting
 // the regular leg through transaction.Service is refused outright, and would
 // leave the counterpart behind even when it worked.
-func (c *PostScheduledTransferCommand) Undo() error {
+func (c *PostScheduledTransferCommand) Undo(ctx context.Context) error {
 	if len(c.posted.schedules) == 0 {
 		return errors.New("PostScheduledTransferCommand: cannot undo before Execute")
 	}
-	return c.posted.undo()
+	return c.posted.undo(ctx)
 }
 
 func (c *PostScheduledTransferCommand) Description() string {
@@ -380,9 +381,9 @@ func NewPostScheduledTransactionWithEditsCommand(
 	}
 }
 
-func (c *PostScheduledTransactionWithEditsCommand) Execute() error {
+func (c *PostScheduledTransactionWithEditsCommand) Execute(ctx context.Context) error {
 	if len(c.posted.schedules) > 0 {
-		return c.posted.redo()
+		return c.posted.redo(ctx)
 	}
 
 	// The read of the schedule that Undo writes back and the post run in one
@@ -391,9 +392,9 @@ func (c *PostScheduledTransactionWithEditsCommand) Execute() error {
 		before *scheduled.Transaction
 		txn    *transaction.Transaction
 	)
-	if err := c.posted.inTx(func(b postServices) error {
+	if err := c.posted.inTx(ctx, func(b postServices) error {
 		var err error
-		before, txn, err = c.post(b)
+		before, txn, err = c.post(ctx, b)
 		return err
 	}); err != nil {
 		return err
@@ -404,7 +405,7 @@ func (c *PostScheduledTransactionWithEditsCommand) Execute() error {
 
 // ExecuteIn posts in tx. It is the first Execute only: a Redo writes back the
 // rows and the schedule that the Undo found, through Execute.
-func (c *PostScheduledTransactionWithEditsCommand) ExecuteIn(tx db.Queryer) error {
+func (c *PostScheduledTransactionWithEditsCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
 	if len(c.posted.schedules) > 0 {
 		return errors.New("PostScheduledTransactionWithEditsCommand: ExecuteIn after a post")
 	}
@@ -412,7 +413,7 @@ func (c *PostScheduledTransactionWithEditsCommand) ExecuteIn(tx db.Queryer) erro
 	if err != nil {
 		return err
 	}
-	before, txn, err := c.post(b)
+	before, txn, err := c.post(ctx, b)
 	if err != nil {
 		return err
 	}
@@ -422,12 +423,12 @@ func (c *PostScheduledTransactionWithEditsCommand) ExecuteIn(tx db.Queryer) erro
 
 // post reads the schedule that Undo writes back and posts the occurrence,
 // through b.
-func (c *PostScheduledTransactionWithEditsCommand) post(b postServices) (*scheduled.Transaction, *transaction.Transaction, error) {
-	before, err := b.schedules.GetByID(c.id)
+func (c *PostScheduledTransactionWithEditsCommand) post(ctx context.Context, b postServices) (*scheduled.Transaction, *transaction.Transaction, error) {
+	before, err := b.schedules.GetByID(ctx, c.id)
 	if err != nil {
 		return nil, nil, err
 	}
-	txn, err := b.schedules.PostWithEdits(c.id, c.txn, c.splits)
+	txn, err := b.schedules.PostWithEdits(ctx, c.id, c.txn, c.splits)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -442,11 +443,11 @@ func (c *PostScheduledTransactionWithEditsCommand) keep(before *scheduled.Transa
 
 // Undo deletes the posted row (Delete removes its splits and the counterpart
 // of each transfer line too) and rewinds the schedule, in one transaction.
-func (c *PostScheduledTransactionWithEditsCommand) Undo() error {
+func (c *PostScheduledTransactionWithEditsCommand) Undo(ctx context.Context) error {
 	if len(c.posted.schedules) == 0 {
 		return errors.New("PostScheduledTransactionWithEditsCommand: cannot undo before Execute")
 	}
-	return c.posted.undo()
+	return c.posted.undo(ctx)
 }
 
 func (c *PostScheduledTransactionWithEditsCommand) Description() string {
@@ -481,22 +482,22 @@ func NewSkipScheduledTransactionCommand(svc *scheduled.Service, id types.ID) *Sk
 	}
 }
 
-func (c *SkipScheduledTransactionCommand) Execute() error {
-	return c.svc.RunInTx(func(svc *scheduled.Service) error {
+func (c *SkipScheduledTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *scheduled.Service) error {
 		// Capture schedule state before skipping
-		before, err := svc.GetByID(c.id)
+		before, err := svc.GetByID(ctx, c.id)
 		if err != nil {
 			return err
 		}
 		c.beforeST = before
 
-		return svc.Skip(c.id)
+		return svc.Skip(ctx, c.id)
 	})
 }
 
-func (c *SkipScheduledTransactionCommand) Undo() error {
+func (c *SkipScheduledTransactionCommand) Undo(ctx context.Context) error {
 	// Restore the scheduled transaction to its previous state
-	return c.svc.Revert(c.beforeST)
+	return c.svc.Revert(ctx, c.beforeST)
 }
 
 func (c *SkipScheduledTransactionCommand) Description() string {

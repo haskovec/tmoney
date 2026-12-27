@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -23,20 +24,25 @@ type modelStep struct {
 	execErr, undoErr error
 }
 
-func (s *modelStep) Execute() error { return s.database.WithTx(s.ExecuteIn) }
-func (s *modelStep) Undo() error    { return s.database.WithTx(s.UndoIn) }
+func (s *modelStep) Execute(ctx context.Context) error {
+	return s.database.WithTx(ctx, func(tx db.Queryer) error { return s.ExecuteIn(ctx, tx) })
+}
 
-func (s *modelStep) ExecuteIn(tx db.Queryer) error {
+func (s *modelStep) Undo(ctx context.Context) error {
+	return s.database.WithTx(ctx, func(tx db.Queryer) error { return s.UndoIn(ctx, tx) })
+}
+
+func (s *modelStep) ExecuteIn(ctx context.Context, tx db.Queryer) error {
 	*s.log = append(*s.log, fmt.Sprintf("x%d", s.key))
-	if _, err := tx.Exec(`INSERT INTO compound_steps VALUES (?)`, s.key); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO compound_steps VALUES (?)`, s.key); err != nil {
 		return err
 	}
 	return s.execErr
 }
 
-func (s *modelStep) UndoIn(tx db.Queryer) error {
+func (s *modelStep) UndoIn(ctx context.Context, tx db.Queryer) error {
 	*s.log = append(*s.log, fmt.Sprintf("u%d", s.key))
-	res, err := tx.Exec(`DELETE FROM compound_steps WHERE key = ?`, s.key)
+	res, err := tx.ExecContext(ctx, `DELETE FROM compound_steps WHERE key = ?`, s.key)
 	if err != nil {
 		return err
 	}
@@ -52,7 +58,7 @@ func (s *modelStep) Description() string { return fmt.Sprintf("step %d", s.key) 
 func newStepsDB(t *testing.T) *db.DB {
 	t.Helper()
 	database := dbtest.New(t)
-	if _, err := database.Conn().Exec(`CREATE TABLE compound_steps (key INTEGER)`); err != nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `CREATE TABLE compound_steps (key INTEGER)`); err != nil {
 		t.Fatal(err)
 	}
 	return database
@@ -61,7 +67,7 @@ func newStepsDB(t *testing.T) *db.DB {
 // stepKeys reads the keys in compound_steps, in order.
 func stepKeys(t *testing.T, database *db.DB) []int {
 	t.Helper()
-	rows, err := database.Conn().Query(`SELECT key FROM compound_steps ORDER BY key`)
+	rows, err := database.Conn().QueryContext(t.Context(), `SELECT key FROM compound_steps ORDER BY key`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +113,7 @@ func TestCompoundCommand_AllOrNothing_Property(t *testing.T) {
 
 		for _, call := range []struct {
 			name          string
-			run           func() error
+			run           func(context.Context) error
 			fault         func(s *modelStep) *error
 			before, after []int
 			order         []string
@@ -121,7 +127,7 @@ func TestCompoundCommand_AllOrNothing_Property(t *testing.T) {
 			failure := fmt.Errorf("iteration %d: fictional fault", iter)
 			fault := call.fault(model[failAt])
 			*fault, log = failure, nil
-			if err := call.run(); err != failure { //nolint:errorlint // the failure itself, not wrapped
+			if err := call.run(t.Context()); err != failure { //nolint:errorlint // the failure itself, not wrapped
 				t.Fatalf("iteration %d: %s() = %v, want the failure %v itself", iter, call.name, err, failure)
 			}
 			if got := stepKeys(t, database); !slices.Equal(got, call.before) {
@@ -132,7 +138,7 @@ func TestCompoundCommand_AllOrNothing_Property(t *testing.T) {
 			}
 
 			*fault, log = nil, nil
-			if err := call.run(); err != nil {
+			if err := call.run(t.Context()); err != nil {
 				t.Fatalf("iteration %d: %s() = %v", iter, call.name, err)
 			}
 			if got := stepKeys(t, database); !slices.Equal(got, call.after) {
@@ -152,7 +158,7 @@ func TestCompoundCommand_WithManager(t *testing.T) {
 	database := newStepsDB(t)
 	var log []string
 	m := NewManager()
-	if err := m.Execute(NewCompoundCommand(database, "Create loan",
+	if err := m.Execute(t.Context(), NewCompoundCommand(database, "Create loan",
 		&modelStep{database: database, key: 1, log: &log},
 		&modelStep{database: database, key: 2, log: &log},
 	)); err != nil {
@@ -161,7 +167,7 @@ func TestCompoundCommand_WithManager(t *testing.T) {
 	if got := m.UndoDescription(); got != "Create loan" {
 		t.Errorf("UndoDescription() = %q, want %q", got, "Create loan")
 	}
-	if desc, err := m.Undo(); err != nil || desc != "Create loan" {
+	if desc, err := m.Undo(t.Context()); err != nil || desc != "Create loan" {
 		t.Fatalf("Undo() = %q, %v", desc, err)
 	}
 	if m.CanUndo() || !m.CanRedo() {
@@ -174,10 +180,10 @@ func TestCompoundCommand_WithManager(t *testing.T) {
 func TestCompoundCommand_NoDatabase(t *testing.T) {
 	t.Parallel()
 	c := NewCompoundCommand(nil, "Create loan")
-	if err := c.Execute(); err == nil {
+	if err := c.Execute(t.Context()); err == nil {
 		t.Error("Execute() = nil, want an error")
 	}
-	if err := c.Undo(); err == nil {
+	if err := c.Undo(t.Context()); err == nil {
 		t.Error("Undo() = nil, want an error")
 	}
 }

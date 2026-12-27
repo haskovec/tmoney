@@ -21,7 +21,7 @@ func TestCategoryRename_ByName(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	cat, err := repo.GetByID(id)
+	cat, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestCategoryRename_ByID(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	cat, err := repo.GetByID(id)
+	cat, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

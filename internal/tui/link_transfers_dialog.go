@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -41,7 +42,7 @@ func (a *App) startLinkTransfers() tea.Cmd {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
 		}
-		res, err := svc.FindUnlinked(transferlink.DefaultMaxDateDiffDays)
+		res, err := svc.FindUnlinked(context.TODO(), transferlink.DefaultMaxDateDiffDays)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err), fileOf: file}
 		}
@@ -61,11 +62,11 @@ func (a *App) runLinkTransfersExecute() tea.Cmd {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
-		res, err := svc.FindUnlinked(transferlink.DefaultMaxDateDiffDays)
+		res, err := svc.FindUnlinked(context.TODO(), transferlink.DefaultMaxDateDiffDays)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err)}
 		}
-		linked, errs := svc.Link(res.Clean)
+		linked, errs := svc.Link(context.TODO(), res.Clean)
 		completed := linkTransfersCompletedMsg{
 			linked:    linked,
 			ambiguous: len(res.Ambiguous),

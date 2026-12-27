@@ -101,7 +101,7 @@ func newInvRegTransferEnv(t *testing.T, otherType account.Type) *invRegTransferE
 
 	mk := func(name string, at account.Type) *account.Account {
 		a := account.NewAccount(name, at, "USD", types.MustNewMoney("1000.00"), types.NewDate(2020, time.January, 1))
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		return a
@@ -109,7 +109,7 @@ func newInvRegTransferEnv(t *testing.T, otherType account.Type) *invRegTransferE
 	brokerage := mk("Brokerage", account.TypeInvestment)
 	other := mk("Other", otherType)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: brokerage.ID,
 		ToAccountID:   other.ID,
 		Date:          types.NewDate(2024, time.June, 1),
@@ -119,7 +119,7 @@ func newInvRegTransferEnv(t *testing.T, otherType account.Type) *invRegTransferE
 		t.Fatalf("create transfer: %v", err)
 	}
 
-	invLeg, err := svc.InvestmentValuation.GetTransaction(res.From.RowID)
+	invLeg, err := svc.InvestmentValuation.GetTransaction(t.Context(), res.From.RowID)
 	if err != nil {
 		t.Fatalf("load investment leg: %v", err)
 	}
@@ -179,10 +179,10 @@ func TestInvestmentRegister_DeleteKey_CashTransfer(t *testing.T) {
 			}
 
 			// Both legs are gone, wherever they lived.
-			if _, err := env.svc.Transfer.Get(env.transferID); err == nil {
+			if _, err := env.svc.Transfer.Get(t.Context(), env.transferID); err == nil {
 				t.Error("transfer still readable after delete")
 			}
-			if _, err := env.svc.InvestmentValuation.GetTransaction(env.invLegID); err == nil {
+			if _, err := env.svc.InvestmentValuation.GetTransaction(t.Context(), env.invLegID); err == nil {
 				t.Error("investment leg survived the delete")
 			}
 
@@ -190,10 +190,10 @@ func TestInvestmentRegister_DeleteKey_CashTransfer(t *testing.T) {
 			if !a.undoManager.CanUndo() {
 				t.Fatal("deleting a transfer from the investment register should be undoable")
 			}
-			if _, err := a.undoManager.Undo(); err != nil {
+			if _, err := a.undoManager.Undo(t.Context()); err != nil {
 				t.Fatalf("undo: %v", err)
 			}
-			if _, err := env.svc.Transfer.Get(env.transferID); err != nil {
+			if _, err := env.svc.Transfer.Get(t.Context(), env.transferID); err != nil {
 				t.Errorf("transfer should be back after undo: %v", err)
 			}
 		})
@@ -215,7 +215,7 @@ func TestInvestmentRegister_ClearKey_CashTransfer(t *testing.T) {
 		}
 	}
 
-	got, err := env.svc.Transfer.Get(env.transferID)
+	got, err := env.svc.Transfer.Get(t.Context(), env.transferID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -232,10 +232,10 @@ func TestInvestmentRegister_ClearKey_CashTransfer(t *testing.T) {
 	if !env.app.undoManager.CanUndo() {
 		t.Fatal("clearing a transfer leg should be undoable")
 	}
-	if _, err := env.app.undoManager.Undo(); err != nil {
+	if _, err := env.app.undoManager.Undo(t.Context()); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	reverted, err := env.svc.Transfer.Get(env.transferID)
+	reverted, err := env.svc.Transfer.Get(t.Context(), env.transferID)
 	if err != nil {
 		t.Fatalf("Get after undo: %v", err)
 	}

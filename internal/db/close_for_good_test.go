@@ -13,7 +13,7 @@ import (
 // newClosableDB creates a database file and returns its open handle.
 func newClosableDB(t *testing.T) *DB {
 	t.Helper()
-	database, err := Create(filepath.Join(t.TempDir(), "fictional.tdb"))
+	database, err := Create(t.Context(), filepath.Join(t.TempDir(), "fictional.tdb"))
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}

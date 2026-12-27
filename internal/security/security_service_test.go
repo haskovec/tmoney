@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -15,7 +16,7 @@ type mockLotChecker struct {
 	err     error
 }
 
-func (m *mockLotChecker) HasOpenLots(_ types.ID) (bool, error) {
+func (m *mockLotChecker) HasOpenLots(_ context.Context, _ types.ID) (bool, error) {
 	return m.hasLots, m.err
 }
 
@@ -27,7 +28,7 @@ type mockPositionChecker struct {
 	err          error
 }
 
-func (m *mockPositionChecker) HasOpenPositions(_ types.ID) (bool, error) {
+func (m *mockPositionChecker) HasOpenPositions(_ context.Context, _ types.ID) (bool, error) {
 	return m.hasPositions, m.err
 }
 
@@ -45,12 +46,12 @@ func TestService_Create(t *testing.T) {
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
 
-		err := svc.Create(sec)
+		err := svc.Create(t.Context(), sec)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -80,11 +81,11 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("", "MFS Mid Cap Value CT", TypeOther)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() unexpected error for tickerless security: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -101,10 +102,10 @@ func TestService_Create(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		if err := svc.Create(NewSecurity("", "MFS Mid Cap Value CT", TypeOther)); err != nil {
+		if err := svc.Create(t.Context(), NewSecurity("", "MFS Mid Cap Value CT", TypeOther)); err != nil {
 			t.Fatalf("Create() first error = %v", err)
 		}
-		err := svc.Create(NewSecurity("", "MFS Mid Cap Value CT", TypeOther))
+		err := svc.Create(t.Context(), NewSecurity("", "MFS Mid Cap Value CT", TypeOther))
 		if err == nil {
 			t.Error("Create() expected duplicate error for second tickerless name+currency")
 		}
@@ -116,7 +117,7 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "", TypeStock)
-		err := svc.Create(sec)
+		err := svc.Create(t.Context(), sec)
 		if err == nil {
 			t.Error("Create() expected error for empty name")
 		}
@@ -131,7 +132,7 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", Type("invalid"))
-		err := svc.Create(sec)
+		err := svc.Create(t.Context(), sec)
 		if err == nil {
 			t.Error("Create() expected error for invalid security type")
 		}
@@ -146,12 +147,12 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec1 := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec1); err != nil {
+		if err := svc.Create(t.Context(), sec1); err != nil {
 			t.Fatalf("Create() first error = %v", err)
 		}
 
 		sec2 := NewSecurity("AAPL", "Apple Inc. Duplicate", TypeStock)
-		err := svc.Create(sec2)
+		err := svc.Create(t.Context(), sec2)
 		if err == nil {
 			t.Error("Create() expected error for duplicate ticker+currency")
 		}
@@ -164,13 +165,13 @@ func TestService_Create(t *testing.T) {
 
 		sec1 := NewSecurity("AAPL", "Apple Inc. USD", TypeStock)
 		sec1.Currency = "USD"
-		if err := svc.Create(sec1); err != nil {
+		if err := svc.Create(t.Context(), sec1); err != nil {
 			t.Fatalf("Create() first error = %v", err)
 		}
 
 		sec2 := NewSecurity("AAPL", "Apple Inc. EUR", TypeStock)
 		sec2.Currency = "EUR"
-		err := svc.Create(sec2)
+		err := svc.Create(t.Context(), sec2)
 		if err != nil {
 			t.Fatalf("Create() second error = %v (should allow same ticker with different currency)", err)
 		}
@@ -188,18 +189,18 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		sec.Name = "Apple Corporation"
 		sec.AssetClass = AssetClassLargeCapStock
 		sec.SetExchange("NASDAQ")
-		if err := svc.Update(sec); err != nil {
+		if err := svc.Update(t.Context(), sec); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -220,16 +221,16 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		sec.Ticker = "AAPL2"
-		if err := svc.Update(sec); err != nil {
+		if err := svc.Update(t.Context(), sec); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -244,12 +245,12 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		sec.ISIN = "US0378331004" // Invalid: wrong check digit
-		err := svc.Update(sec)
+		err := svc.Update(t.Context(), sec)
 		if err == nil {
 			t.Error("Update() expected error for invalid ISIN")
 		}
@@ -266,13 +267,13 @@ func TestService_Update(t *testing.T) {
 		sec1 := NewSecurity("AAPL", "Apple Inc.", TypeStock)
 		sec2 := NewSecurity("GOOG", "Alphabet Inc.", TypeStock)
 		for _, s := range []*Security{sec1, sec2} {
-			if err := svc.Create(s); err != nil {
+			if err := svc.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
 		sec2.Ticker = "AAPL" // Conflict with sec1
-		err := svc.Update(sec2)
+		err := svc.Update(t.Context(), sec2)
 		if err == nil {
 			t.Error("Update() expected error for duplicate ticker+currency")
 		}
@@ -290,15 +291,15 @@ func TestService_Hide(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Hide(sec.ID); err != nil {
+		if err := svc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -313,14 +314,14 @@ func TestService_Hide(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Hide(sec.ID); err != nil {
+		if err := svc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
-		err := svc.Hide(sec.ID)
+		err := svc.Hide(t.Context(), sec.ID)
 		if err == nil {
 			t.Error("Hide() expected error for already hidden security")
 		}
@@ -334,7 +335,7 @@ func TestService_Hide(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		err := svc.Hide(types.NewID())
+		err := svc.Hide(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Hide() expected error for non-existent security")
 		}
@@ -351,11 +352,11 @@ func TestService_Hide(t *testing.T) {
 		)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Hide(sec.ID)
+		err := svc.Hide(t.Context(), sec.ID)
 		if err == nil {
 			t.Fatal("Hide() expected error when security has open lots")
 		}
@@ -373,11 +374,11 @@ func TestService_Hide(t *testing.T) {
 		)
 
 		sec := NewSecurity("MSFT", "Microsoft Corp.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Hide(sec.ID)
+		err := svc.Hide(t.Context(), sec.ID)
 		if err == nil {
 			t.Fatal("Hide() expected error when security has open positions")
 		}
@@ -395,15 +396,15 @@ func TestService_Hide(t *testing.T) {
 		)
 
 		sec := NewSecurity("GOOG", "Alphabet Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Hide(sec.ID); err != nil {
+		if err := svc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -421,11 +422,11 @@ func TestService_Hide(t *testing.T) {
 		)
 
 		sec := NewSecurity("TSLA", "Tesla Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Hide(sec.ID)
+		err := svc.Hide(t.Context(), sec.ID)
 		if err == nil {
 			t.Fatal("Hide() expected error when lot checker fails")
 		}
@@ -443,11 +444,11 @@ func TestService_Hide(t *testing.T) {
 		)
 
 		sec := NewSecurity("AMZN", "Amazon.com Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Hide(sec.ID)
+		err := svc.Hide(t.Context(), sec.ID)
 		if err == nil {
 			t.Fatal("Hide() expected error when position checker fails")
 		}
@@ -464,18 +465,18 @@ func TestService_Unhide(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Hide(sec.ID); err != nil {
+		if err := svc.Hide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Hide() error = %v", err)
 		}
 
-		if err := svc.Unhide(sec.ID); err != nil {
+		if err := svc.Unhide(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Unhide() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(sec.ID)
+		retrieved, err := svc.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -490,11 +491,11 @@ func TestService_Unhide(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Unhide(sec.ID)
+		err := svc.Unhide(t.Context(), sec.ID)
 		if err == nil {
 			t.Error("Unhide() expected error for visible security")
 		}
@@ -508,7 +509,7 @@ func TestService_Unhide(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		err := svc.Unhide(types.NewID())
+		err := svc.Unhide(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Unhide() expected error for non-existent security")
 		}
@@ -526,15 +527,15 @@ func TestService_Delete(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Delete(sec.ID); err != nil {
+		if err := svc.Delete(t.Context(), sec.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := svc.GetByID(sec.ID)
+		_, err := svc.GetByID(t.Context(), sec.ID)
 		if err == nil {
 			t.Error("GetByID() expected error after delete")
 		}
@@ -546,12 +547,12 @@ func TestService_Delete(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Insert a price directly
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES (?, CURRENT_DATE, 150.00, 'manual')
 		`, sec.ID.String())
@@ -559,7 +560,7 @@ func TestService_Delete(t *testing.T) {
 			t.Fatalf("Failed to insert price: %v", err)
 		}
 
-		err = svc.Delete(sec.ID)
+		err = svc.Delete(t.Context(), sec.ID)
 		if err == nil {
 			t.Error("Delete() expected error for security with prices")
 		}
@@ -574,12 +575,12 @@ func TestService_Delete(t *testing.T) {
 		svc := NewService(repo, database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := svc.Create(sec); err != nil {
+		if err := svc.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Insert a price directly
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES (?, CURRENT_DATE, 150.00, 'manual')
 		`, sec.ID.String())
@@ -587,7 +588,7 @@ func TestService_Delete(t *testing.T) {
 			t.Fatalf("Failed to insert price: %v", err)
 		}
 
-		err = svc.Delete(sec.ID)
+		err = svc.Delete(t.Context(), sec.ID)
 		if err == nil {
 			t.Fatal("Delete() expected error")
 		}
@@ -608,7 +609,7 @@ func TestService_Delete(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		err := svc.Delete(types.NewID())
+		err := svc.Delete(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Delete() expected error for non-existent security")
 		}
@@ -622,15 +623,15 @@ func TestService_GetByID_ReturnsAHiddenSecurity(t *testing.T) {
 	svc := NewService(repo, database)
 
 	sec := NewSecurity("GOOG", "Alphabet Inc.", TypeStock)
-	if err := svc.Create(sec); err != nil {
+	if err := svc.Create(t.Context(), sec); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if err := svc.Hide(sec.ID); err != nil {
+	if err := svc.Hide(t.Context(), sec.ID); err != nil {
 		t.Fatalf("Hide() error = %v", err)
 	}
 
 	// GetByID should still return hidden securities (for portfolio/historical)
-	retrieved, err := svc.GetByID(sec.ID)
+	retrieved, err := svc.GetByID(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}

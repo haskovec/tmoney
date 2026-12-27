@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -56,12 +57,12 @@ func runSecurityUnhide(opts *securityUnhideOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	if err := svc.Security.Unhide(sec.ID); err != nil {
+	if err := svc.Security.Unhide(context.TODO(), sec.ID); err != nil {
 		return fmt.Errorf("failed to unhide security: %w", err)
 	}
 

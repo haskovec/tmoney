@@ -20,20 +20,20 @@ func TestNetWorth_InvestmentOpeningBalanceIsCash(t *testing.T) {
 
 	acct := account.NewAccount("Maple Invest HSA", account.TypeHSAInvestment, "USD",
 		types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 
 	netWorth := func() types.Money {
 		t.Helper()
-		rpt, err := svc.Report.NetWorthReport()
+		rpt, err := svc.Report.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport: %v", err)
 		}
 		return onlyTotal(t, rpt).NetWorth
 	}
 
-	cash, err := svc.Investment.GetCashBalance(acct.ID)
+	cash, err := svc.Investment.GetCashBalance(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,16 +45,16 @@ func TestNetWorth_InvestmentOpeningBalanceIsCash(t *testing.T) {
 	}
 
 	sec := security.NewSecurity("ACME", "Acme Index Fund", security.TypeETF)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	total := types.MustNewMoney("400.00")
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, 1, 3),
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, 1, 3),
 		types.MustNewQuantity("4"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy: %v", err)
 	}
 
-	val, err := svc.InvestmentValuation.GetAccountValuation(acct.ID, types.Today(), investment.ValuationOptions{})
+	val, err := svc.InvestmentValuation.GetAccountValuation(t.Context(), acct.ID, types.Today(), investment.ValuationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

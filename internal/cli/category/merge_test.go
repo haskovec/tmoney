@@ -22,13 +22,13 @@ func TestCategoryMerge_HappyPath(t *testing.T) {
 	// A transaction on the source that must be reassigned.
 	acctRepo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("100.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-12.00"))
 	txn.SetCategory(srcID)
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("create transaction: %v", err)
 	}
 	database.Close()
@@ -45,11 +45,11 @@ func TestCategoryMerge_HappyPath(t *testing.T) {
 	defer reDB.Close()
 
 	// Source is gone.
-	if _, err := repo.GetByID(srcID); err == nil {
+	if _, err := repo.GetByID(t.Context(), srcID); err == nil {
 		t.Error("source category should be deleted after merge")
 	}
 	// Child now points at the target.
-	child, err := repo.GetByID(childID)
+	child, err := repo.GetByID(t.Context(), childID)
 	if err != nil {
 		t.Fatalf("reload child: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestCategoryMerge_HappyPath(t *testing.T) {
 
 	// Transaction now points at the target.
 	txnRepo2 := transactiondom.NewRepository(reDB)
-	got, err := txnRepo2.GetByID(txn.ID)
+	got, err := txnRepo2.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("reload transaction: %v", err)
 	}

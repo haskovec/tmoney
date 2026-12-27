@@ -36,10 +36,10 @@ func newNonLotToLotFixture(t *testing.T, ticker string, bought types.Quantity, c
 		sec: createSec(t, env.secRepo, ticker),
 	}
 	buyDate := types.NewDate(2023, time.February, 1)
-	if _, err := env.svc.Deposit(f.src.ID, buyDate, cost, ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), f.src.ID, buyDate, cost, ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
-	if _, err := env.svc.Buy(f.src.ID, f.sec.ID, buyDate, bought, &cost, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), f.src.ID, f.sec.ID, buyDate, bought, &cost, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 	return f
@@ -47,7 +47,7 @@ func newNonLotToLotFixture(t *testing.T, ticker string, bought types.Quantity, c
 
 func (f nonLotToLotFixture) srcShares(t *testing.T) types.Quantity {
 	t.Helper()
-	pos, err := f.env.positionRepo.GetByAccountAndSecurity(f.src.ID, f.sec.ID)
+	pos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), f.src.ID, f.sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 	}
@@ -56,7 +56,7 @@ func (f nonLotToLotFixture) srcShares(t *testing.T) types.Quantity {
 
 func (f nonLotToLotFixture) dstLots(t *testing.T) []*Lot {
 	t.Helper()
-	lots, err := f.env.lotRepo.ListByAccountAndSecurity(f.dst.ID, f.sec.ID, true)
+	lots, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), f.dst.ID, f.sec.ID, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity(dst) error = %v", err)
 	}
@@ -69,7 +69,7 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 		f := newNonLotToLotFixture(t, "VTI", types.MustNewQuantity("50"), types.MustNewMoney("5000.00"))
 		xferDate := types.NewDate(2024, time.June, 3)
 
-		result, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, xferDate, types.MustNewQuantity("20"), "in kind", nil)
+		result, err := f.env.svc.TransferShares(t.Context(), f.src.ID, f.dst.ID, f.sec.ID, xferDate, types.MustNewQuantity("20"), "in kind", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
@@ -101,7 +101,7 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 			t.Errorf("destination leg total = %s, want 2000", got)
 		}
 
-		holdings, err := f.env.valSvc.GetHoldings(f.dst.ID, xferDate, ValuationOptions{})
+		holdings, err := f.env.valSvc.GetHoldings(t.Context(), f.dst.ID, xferDate, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetHoldings(dst) error = %v", err)
 		}
@@ -118,7 +118,7 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 		date := types.NewDate(2024, time.June, 3)
 		allocs := []SellLotAllocation{{LotID: types.NewID(), Shares: types.MustNewQuantity("5")}}
 
-		_, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("5"), "", allocs)
+		_, err := f.env.svc.TransferShares(t.Context(), f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("5"), "", allocs)
 		if err == nil {
 			t.Fatal("TransferShares() error = nil, want refusal of lot allocations")
 		}
@@ -133,7 +133,7 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 			t.Errorf("destination lots = %d, want 0", len(lots))
 		}
 		for _, acct := range []*account.Account{f.src, f.dst} {
-			txns, err := f.env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+			txns, err := f.env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 			if err != nil {
 				t.Fatalf("ListByAccount(%s) error = %v", acct.Name, err)
 			}
@@ -149,11 +149,11 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 		f := newNonLotToLotFixture(t, "BND", types.MustNewQuantity("40"), types.MustNewMoney("3000.00"))
 		date := types.NewDate(2024, time.June, 3)
 
-		result, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("40"), "", nil)
+		result, err := f.env.svc.TransferShares(t.Context(), f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("40"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
-		if err := f.env.svc.DeleteTransaction(result.SourceTransaction.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), result.SourceTransaction.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 
@@ -171,17 +171,17 @@ func TestService_TransferShares_NonLotToLot(t *testing.T) {
 
 		// The whole position moves, so the source position row is deleted and
 		// the edit must restore its basis from the leg, not from that row.
-		result, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("30"), "", nil)
+		result, err := f.env.svc.TransferShares(t.Context(), f.src.ID, f.dst.ID, f.sec.ID, date, types.MustNewQuantity("30"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		editDate := types.NewDate(2024, time.July, 1)
-		edited, err := f.env.editSvc.UpdateTransferShares(result.SourceTransaction.ID, f.src.ID, f.dst.ID, editDate, f.sec.ID, types.MustNewQuantity("12"), "", nil)
+		edited, err := f.env.editSvc.UpdateTransferShares(t.Context(), result.SourceTransaction.ID, f.src.ID, f.dst.ID, editDate, f.sec.ID, types.MustNewQuantity("12"), "", nil)
 		if err != nil {
 			t.Fatalf("UpdateTransferShares() error = %v", err)
 		}
 
-		srcPos, err := f.env.positionRepo.GetByAccountAndSecurity(f.src.ID, f.sec.ID)
+		srcPos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), f.src.ID, f.sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 		}
@@ -232,14 +232,14 @@ func TestService_TransferShares_NonLotToLot_Conserves(t *testing.T) {
 			bought := types.MustNewQuantity(tc.bought)
 			moved := types.MustNewQuantity(tc.moved)
 			f := newNonLotToLotFixture(t, "SEC"+string(rune('A'+i)), bought, types.MustNewMoney(tc.cost))
-			srcPos, err := f.env.positionRepo.GetByAccountAndSecurity(f.src.ID, f.sec.ID)
+			srcPos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), f.src.ID, f.sec.ID)
 			if err != nil {
 				t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 			}
 			avgCost := srcPos.AverageCostPerShare
 			date := types.NewDate(2024, time.June, 3)
 
-			result, err := f.env.svc.TransferShares(f.src.ID, f.dst.ID, f.sec.ID, date, moved, "", nil)
+			result, err := f.env.svc.TransferShares(t.Context(), f.src.ID, f.dst.ID, f.sec.ID, date, moved, "", nil)
 			if err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
@@ -262,14 +262,14 @@ func TestService_TransferShares_NonLotToLot_Conserves(t *testing.T) {
 				t.Errorf("lot cost basis = %s, want destination leg total %s", lots[0].CostBasis(), result.DestinationTransaction.TotalAmount)
 			}
 
-			plan, err := f.env.svc.PlanLotBackfill(f.dst.ID, LotMethodFIFO)
+			plan, err := f.env.svc.PlanLotBackfill(t.Context(), f.dst.ID, LotMethodFIFO)
 			if err != nil {
 				t.Fatalf("PlanLotBackfill(dst) error = %v", err)
 			}
 			if len(plan.Lots) != len(lots) {
 				t.Fatalf("backfill plans %d lots, transfer wrote %d", len(plan.Lots), len(lots))
 			}
-			leg, err := f.env.invRepo.GetByID(result.DestinationTransaction.ID)
+			leg, err := f.env.invRepo.GetByID(t.Context(), result.DestinationTransaction.ID)
 			if err != nil {
 				t.Fatalf("GetByID(leg) error = %v", err)
 			}
@@ -333,37 +333,37 @@ func TestService_DeleteShareTransfer_RestoresSourceBasis(t *testing.T) {
 			}
 			sec := createSec(t, env.secRepo, "DEL"+string(rune('A'+i)))
 			buyDate := types.NewDate(2023, time.February, 1)
-			if _, err := env.svc.Deposit(src.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
+			if _, err := env.svc.Deposit(t.Context(), src.ID, buyDate, types.MustNewMoney("10000.00"), ""); err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
 			// 40 shares at $75.
 			cost := types.MustNewMoney("3000.00")
-			if _, err := env.svc.Buy(src.ID, sec.ID, buyDate, types.MustNewQuantity("40"), &cost, nil, types.ZeroMoney, ""); err != nil {
+			if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, buyDate, types.MustNewQuantity("40"), &cost, nil, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
-			result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity(tc.moved), "", nil)
+			result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity(tc.moved), "", nil)
 			if err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
 			if tc.laterBuy {
 				// 10 shares at $100: with the 40 at $75 that is 50 at $80.
 				later := types.MustNewMoney("1000.00")
-				if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.July, 1), types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
+				if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.July, 1), types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
 					t.Fatalf("later Buy() error = %v", err)
 				}
 			}
 			if tc.laterSell != "" {
 				price := types.MustNewMoney("120.00")
-				if _, err := env.svc.Sell(src.ID, sec.ID, types.NewDate(2024, time.August, 1), types.MustNewQuantity(tc.laterSell), nil, &price, types.ZeroMoney, "", nil); err != nil {
+				if _, err := env.svc.Sell(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.August, 1), types.MustNewQuantity(tc.laterSell), nil, &price, types.ZeroMoney, "", nil); err != nil {
 					t.Fatalf("later Sell() error = %v", err)
 				}
 			}
 
-			if err := env.svc.DeleteTransaction(result.SourceTransaction.ID); err != nil {
+			if err := env.svc.DeleteTransaction(t.Context(), result.SourceTransaction.ID); err != nil {
 				t.Fatalf("DeleteTransaction() error = %v", err)
 			}
 
-			got, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+			got, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID)
 			if err != nil {
 				t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 			}
@@ -382,18 +382,18 @@ func TestService_DeleteShareTransfer_RestoresSourceBasis(t *testing.T) {
 // is replayed here, from the rows, not through the code under test.
 func assertPositionMatchesReplay(t *testing.T, env *testServiceEnv, accountID, securityID types.ID) {
 	t.Helper()
-	acct, err := env.accountRepo.GetByID(accountID)
+	acct, err := env.accountRepo.GetByID(t.Context(), accountID)
 	if err != nil {
 		t.Fatalf("GetByID(account) error = %v", err)
 	}
 	if acct.TrackLots {
 		return
 	}
-	got, err := env.positionRepo.GetByAccountAndSecurity(accountID, securityID)
+	got, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), accountID, securityID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
-	txns, err := env.invRepo.ListByAccount(accountID, TransactionFilter{})
+	txns, err := env.invRepo.ListByAccount(t.Context(), accountID, TransactionFilter{})
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -439,15 +439,15 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 			dst = createInvAccount(t, env.accountRepo, "Other Brokerage")
 		}
 		sec := createSec(t, env.secRepo, ticker)
-		if _, err := env.svc.Deposit(src.ID, types.NewDate(2023, time.February, 1), types.MustNewMoney("10000.00"), ""); err != nil {
+		if _, err := env.svc.Deposit(t.Context(), src.ID, types.NewDate(2023, time.February, 1), types.MustNewMoney("10000.00"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		first := types.MustNewMoney("3000.00")
-		if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2023, time.February, 1), types.MustNewQuantity("40"), &first, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, types.NewDate(2023, time.February, 1), types.MustNewQuantity("40"), &first, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 		later := types.MustNewMoney("1000.00")
-		if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.July, 1), types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.July, 1), types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("later Buy() error = %v", err)
 		}
 		return env, src, dst, sec
@@ -457,14 +457,14 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 	t.Run("a new transfer leaves at the average on its date", func(t *testing.T) {
 		env, src, dst, sec := setup(t, "BDA", true)
 
-		result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)
+		result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		if got := result.DestinationTransaction.TotalAmount.String(); got != "1125" {
 			t.Errorf("destination leg total = %s, want 1125 (15 @ 75, not the later average)", got)
 		}
-		lots, err := env.lotRepo.ListByAccountAndSecurity(dst.ID, sec.ID, true)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), dst.ID, sec.ID, true)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity(dst) error = %v", err)
 		}
@@ -472,7 +472,7 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 			t.Fatalf("destination lots = %+v, want one lot at 75", lots)
 		}
 		// 25 @ 75 then 10 @ 100: 35 @ 82.14285714.
-		pos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 		}
@@ -485,11 +485,11 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 	t.Run("an edit keeps the average on the transfer date", func(t *testing.T) {
 		env, src, dst, sec := setup(t, "BDB", false)
 
-		result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)
+		result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
-		edited, err := env.editSvc.UpdateTransferShares(result.SourceTransaction.ID, src.ID, dst.ID, june, sec.ID, types.MustNewQuantity("12"), "", nil)
+		edited, err := env.editSvc.UpdateTransferShares(t.Context(), result.SourceTransaction.ID, src.ID, dst.ID, june, sec.ID, types.MustNewQuantity("12"), "", nil)
 		if err != nil {
 			t.Fatalf("UpdateTransferShares() error = %v", err)
 		}
@@ -503,22 +503,22 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 	t.Run("a transfer a later sell needs is refused", func(t *testing.T) {
 		env, src, dst, sec := setup(t, "BDC", true)
 		proceeds := types.MustNewMoney("5400.00")
-		if _, err := env.svc.Sell(src.ID, sec.ID, types.NewDate(2024, time.August, 1), types.MustNewQuantity("45"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.svc.Sell(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.August, 1), types.MustNewQuantity("45"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// 40 shares on the transfer date, but the sell of 45 needs 35 of them.
-		if _, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil); err == nil {
+		if _, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil); err == nil {
 			t.Fatal("TransferShares() error = nil, want a refusal: the later sell would be short of shares")
 		}
-		pos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 		}
 		if pos.Shares.String() != "5" {
 			t.Errorf("source shares = %s, want 5 (unchanged)", pos.Shares)
 		}
-		if lots, _ := env.lotRepo.ListByAccountAndSecurity(dst.ID, sec.ID, true); len(lots) != 0 {
+		if lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), dst.ID, sec.ID, true); len(lots) != 0 {
 			t.Errorf("destination lots = %d, want 0", len(lots))
 		}
 	})
@@ -529,11 +529,11 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 		// The first buy is dated 2023-02-01. A transfer out on 2023-01-15 would
 		// send shares the replay does not have yet, and the heal that every
 		// share operation runs first would then fail for this account.
-		if _, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, types.NewDate(2023, time.January, 15), types.MustNewQuantity("5"), "", nil); err == nil {
+		if _, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, types.NewDate(2023, time.January, 15), types.MustNewQuantity("5"), "", nil); err == nil {
 			t.Fatal("TransferShares() error = nil, want insufficient shares on the transfer date")
 		}
 		more := types.MustNewMoney("100.00")
-		if _, err := env.svc.Buy(src.ID, sec.ID, types.NewDate(2024, time.September, 2), types.MustNewQuantity("1"), &more, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, types.NewDate(2024, time.September, 2), types.MustNewQuantity("1"), &more, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() after the refused transfer error = %v", err)
 		}
 		assertPositionMatchesReplay(t, env, src.ID, sec.ID)
@@ -541,22 +541,22 @@ func TestService_TransferShares_BackDated(t *testing.T) {
 
 	t.Run("deleting a transfer-in a later sell needs is refused", func(t *testing.T) {
 		env, src, dst, sec := setup(t, "BDD", false)
-		result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)
+		result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, june, types.MustNewQuantity("15"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		proceeds := types.MustNewMoney("1200.00")
-		if _, err := env.svc.Sell(dst.ID, sec.ID, types.NewDate(2024, time.August, 1), types.MustNewQuantity("10"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.svc.Sell(t.Context(), dst.ID, sec.ID, types.NewDate(2024, time.August, 1), types.MustNewQuantity("10"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("Sell(dst) error = %v", err)
 		}
 
-		if err := env.svc.DeleteTransaction(result.SourceTransaction.ID); err == nil {
+		if err := env.svc.DeleteTransaction(t.Context(), result.SourceTransaction.ID); err == nil {
 			t.Fatal("DeleteTransaction() error = nil, want a refusal: the destination sold the shares")
 		}
-		if _, err := env.invRepo.GetByID(result.DestinationTransaction.ID); err != nil {
+		if _, err := env.invRepo.GetByID(t.Context(), result.DestinationTransaction.ID); err != nil {
 			t.Errorf("destination leg is gone after a refused delete: %v", err)
 		}
-		pos, err := env.positionRepo.GetByAccountAndSecurity(dst.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), dst.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(dst) error = %v", err)
 		}
@@ -587,29 +587,29 @@ func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
 			dst := createInvAccount(t, env.accountRepo, "Other Brokerage")
 			sec := createSec(t, env.secRepo, "PNY")
 			date := types.NewDate(2024, time.March, 1)
-			if _, err := env.svc.Deposit(src.ID, date, types.MustNewMoney("10.00"), ""); err != nil {
+			if _, err := env.svc.Deposit(t.Context(), src.ID, date, types.MustNewMoney("10.00"), ""); err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
 			// Shares received at no cost: a buy at exactly $0 leaves a $0 basis.
 			zero := types.ZeroMoney
-			if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("1000000"), nil, &zero, types.ZeroMoney, ""); err != nil {
+			if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("1000000"), nil, &zero, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
 			var allocs []SellLotAllocation
 			if srcLots {
-				lots, err := env.lotRepo.ListByAccountAndSecurity(src.ID, sec.ID, false)
+				lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), src.ID, sec.ID, false)
 				if err != nil || len(lots) != 1 {
 					t.Fatalf("source lots = %v, %v; want one lot", lots, err)
 				}
 				allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("10")}}
 			}
 
-			_, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("10"), "", allocs)
+			_, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("10"), "", allocs)
 			if _, ok := errors.AsType[*ZeroBasisShareTransferError](err); !ok {
 				t.Fatalf("TransferShares() error = %v, want a ZeroBasisShareTransferError", err)
 			}
 			for _, acct := range []*account.Account{src, dst} {
-				txns, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+				txns, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 				if err != nil {
 					t.Fatalf("ListByAccount(%s) error = %v", acct.Name, err)
 				}
@@ -621,7 +621,7 @@ func TestService_TransferShares_ZeroBasisRefused(t *testing.T) {
 			}
 			// The ledger still replays: a later buy heals the pair first.
 			more := types.MustNewMoney("1.00")
-			if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("1"), &more, nil, types.ZeroMoney, ""); err != nil {
+			if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("1"), &more, nil, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("later Buy() error = %v", err)
 			}
 			assertPositionMatchesReplay(t, env, src.ID, sec.ID)
@@ -641,19 +641,19 @@ func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 	dst := createInvAccount(t, env.accountRepo, "Other Brokerage")
 	sec := createSec(t, env.secRepo, "RSPL")
 	buyDate := types.NewDate(2024, time.January, 2)
-	if _, err := env.svc.Deposit(src.ID, buyDate, types.MustNewMoney("5000.00"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), src.ID, buyDate, types.MustNewMoney("5000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	cost := types.MustNewMoney("1000.00") // 100 @ $10
-	if _, err := env.svc.Buy(src.ID, sec.ID, buyDate, types.MustNewQuantity("100"), &cost, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, buyDate, types.MustNewQuantity("100"), &cost, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := caSvc.Split(sec.ID, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 1, Denominator: 10}); err != nil {
+	if _, err := caSvc.Split(t.Context(), sec.ID, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 1, Denominator: 10}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
 	// 50 of the 100 pre-split shares; the stored position holds only 10.
-	result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, types.NewDate(2024, time.February, 1), types.MustNewQuantity("50"), "", nil)
+	result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, types.NewDate(2024, time.February, 1), types.MustNewQuantity("50"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
@@ -661,7 +661,7 @@ func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 		t.Errorf("destination leg total = %s, want 500 (50 @ 10)", got)
 	}
 	for _, acct := range []*account.Account{src, dst} {
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity(%s) error = %v", acct.Name, err)
 		}
@@ -670,17 +670,17 @@ func TestService_TransferShares_BeforeLaterReverseSplit(t *testing.T) {
 		}
 	}
 
-	if err := env.svc.DeleteTransaction(result.SourceTransaction.ID); err != nil {
+	if err := env.svc.DeleteTransaction(t.Context(), result.SourceTransaction.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
-	srcPos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+	srcPos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 	}
 	if srcPos.Shares.String() != "10" || srcPos.AverageCostPerShare.String() != "100" {
 		t.Errorf("source position after delete = %s @ %s, want 10 @ 100", srcPos.Shares, srcPos.AverageCostPerShare)
 	}
-	dstPos, err := env.positionRepo.GetByAccountAndSecurity(dst.ID, sec.ID)
+	dstPos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), dst.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity(dst) error = %v", err)
 	}
@@ -703,21 +703,21 @@ func TestService_TransferShares_ToLotsBeforeLaterSplit(t *testing.T) {
 	sec := createSec(t, env.secRepo, "RSPT")
 	buyDate := types.NewDate(2024, time.January, 2)
 	cost := types.MustNewMoney("1000.00") // 100 @ $10
-	if _, err := env.svc.Buy(src.ID, sec.ID, buyDate, types.MustNewQuantity("100"), &cost, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, buyDate, types.MustNewQuantity("100"), &cost, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := caSvc.Split(sec.ID, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 1, Denominator: 10}); err != nil {
+	if _, err := caSvc.Split(t.Context(), sec.ID, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 1, Denominator: 10}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
 	date := types.NewDate(2024, time.February, 1)
-	result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("50"), "", nil)
+	result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("50"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
 	wantLot := func(when string) {
 		t.Helper()
-		lots, err := env.lotRepo.ListByAccountAndSecurity(dst.ID, sec.ID, true)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), dst.ID, sec.ID, true)
 		if err != nil || len(lots) != 1 {
 			t.Fatalf("%s: ListByAccountAndSecurity() = %v, %v; want one lot", when, lots, err)
 		}
@@ -726,7 +726,7 @@ func TestService_TransferShares_ToLotsBeforeLaterSplit(t *testing.T) {
 		}
 	}
 	wantLot("after the transfer")
-	srcPos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+	srcPos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 	}
@@ -734,16 +734,16 @@ func TestService_TransferShares_ToLotsBeforeLaterSplit(t *testing.T) {
 		t.Errorf("source shares = %s, want 5", srcPos.Shares)
 	}
 
-	edited, err := env.editSvc.UpdateTransferShares(result.SourceTransaction.ID, src.ID, dst.ID, date, sec.ID, types.MustNewQuantity("50"), "memo", nil)
+	edited, err := env.editSvc.UpdateTransferShares(t.Context(), result.SourceTransaction.ID, src.ID, dst.ID, date, sec.ID, types.MustNewQuantity("50"), "memo", nil)
 	if err != nil {
 		t.Fatalf("UpdateTransferShares() error = %v", err)
 	}
 	wantLot("after an edit of the memo")
 
-	if err := env.svc.DeleteTransaction(edited.SourceTransaction.ID); err != nil {
+	if err := env.svc.DeleteTransaction(t.Context(), edited.SourceTransaction.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
-	if srcPos, err = env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID); err != nil {
+	if srcPos, err = env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID); err != nil {
 		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 	}
 	if srcPos.Shares.String() != "10" || srcPos.AverageCostPerShare.String() != "100" {
@@ -763,23 +763,23 @@ func TestUpdateTransferShares_SameDayBuyComesFirst(t *testing.T) {
 	sec := createSec(t, env.secRepo, "SAME")
 	first := types.NewDate(2023, time.February, 1)
 	day := types.NewDate(2024, time.June, 3)
-	if _, err := env.svc.Deposit(src.ID, first, types.MustNewMoney("10000.00"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), src.ID, first, types.MustNewMoney("10000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	cost := types.MustNewMoney("3000.00") // 40 @ $75
-	if _, err := env.svc.Buy(src.ID, sec.ID, first, types.MustNewQuantity("40"), &cost, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, first, types.MustNewQuantity("40"), &cost, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	result, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, day, types.MustNewQuantity("15"), "", nil)
+	result, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, day, types.MustNewQuantity("15"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
 	later := types.MustNewMoney("1000.00") // 10 @ $100, the same day, after the transfer
-	if _, err := env.svc.Buy(src.ID, sec.ID, day, types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, day, types.MustNewQuantity("10"), &later, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("same-day Buy() error = %v", err)
 	}
 
-	edited, err := env.editSvc.UpdateTransferShares(result.SourceTransaction.ID, src.ID, dst.ID, day, sec.ID, types.MustNewQuantity("12"), "", nil)
+	edited, err := env.editSvc.UpdateTransferShares(t.Context(), result.SourceTransaction.ID, src.ID, dst.ID, day, sec.ID, types.MustNewQuantity("12"), "", nil)
 	if err != nil {
 		t.Fatalf("UpdateTransferShares() error = %v", err)
 	}
@@ -787,7 +787,7 @@ func TestUpdateTransferShares_SameDayBuyComesFirst(t *testing.T) {
 	if got := edited.DestinationTransaction.TotalAmount.String(); got != "960" {
 		t.Errorf("edited destination leg total = %s, want 960 (12 @ 80, after the same-day buy)", got)
 	}
-	pos, err := env.positionRepo.GetByAccountAndSecurity(src.ID, sec.ID)
+	pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), src.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity(src) error = %v", err)
 	}

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -30,12 +31,12 @@ type IncomeOnlyPrice struct {
 // A buy or sell on the same date justifies the price (a real execution), so it
 // is kept; corporate-action `exchange` and `transfer_shares` dates are likewise
 // left alone — they are not income events. Used by the `price cleanup` command.
-func (s *Service) ListIncomeOnlyTransactionPrices(securityID types.ID) ([]IncomeOnlyPrice, error) {
-	history, err := s.priceRepo.GetPriceHistory(securityID, nil, nil)
+func (s *Service) ListIncomeOnlyTransactionPrices(ctx context.Context, securityID types.ID) ([]IncomeOnlyPrice, error) {
+	history, err := s.priceRepo.GetPriceHistory(ctx, securityID, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load price history for %s: %w", securityID, err)
 	}
-	txns, err := s.repo.ListBySecurity(securityID)
+	txns, err := s.repo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load transactions for %s: %w", securityID, err)
 	}

@@ -15,11 +15,11 @@ import (
 // counts the splits of each row on its own and compares every pair of rows.
 func referenceCandidates(t *testing.T, env *linkTestEnv, maxDays int) (clean, ambiguous []*Candidate, scanned int) {
 	t.Helper()
-	txns, err := env.txnRepo.List()
+	txns, err := env.txnRepo.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	accounts, err := env.accountRepo.List(false)
+	accounts, err := env.accountRepo.List(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func referenceCandidates(t *testing.T, env *linkTestEnv, maxDays int) (clean, am
 	}
 	var rows []*transaction.Transaction
 	for _, txn := range txns {
-		splits, err := env.splitRepo.CountByTransaction(txn.ID)
+		splits, err := env.splitRepo.CountByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ func TestFindUnlinked_Reference_Property(t *testing.T) {
 			euro := account.NewAccount("Euro", account.TypeChecking, "EUR", types.ZeroMoney, types.NewDate(2000, time.January, 1))
 			euro2 := account.NewAccount("Euro Savings", account.TypeSavings, "EUR", types.ZeroMoney, types.NewDate(2000, time.January, 1))
 			for _, a := range []*account.Account{euro, euro2} {
-				if err := env.accountRepo.Create(a); err != nil {
+				if err := env.accountRepo.Create(t.Context(), a); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -105,29 +105,29 @@ func TestFindUnlinked_Reference_Property(t *testing.T) {
 				}
 				txn := transaction.NewTransaction(accounts[rng.IntN(len(accounts))].ID,
 					types.NewDate(2024, time.February, 20).AddDays(rng.IntN(40)), amount)
-				if err := env.txnRepo.Create(txn); err != nil {
+				if err := env.txnRepo.Create(t.Context(), txn); err != nil {
 					t.Fatal(err)
 				}
 				rows = append(rows, txn)
 				switch rng.IntN(12) {
 				case 0:
-					if err := env.txnRepo.UpdateStatus(txn.ID, transaction.StatusVoid); err != nil {
+					if err := env.txnRepo.UpdateStatus(t.Context(), txn.ID, transaction.StatusVoid); err != nil {
 						t.Fatal(err)
 					}
 				case 1:
-					if err := env.splitRepo.Create(transaction.NewSplit(txn.ID, food.ID, amount)); err != nil {
+					if err := env.splitRepo.Create(t.Context(), transaction.NewSplit(txn.ID, food.ID, amount)); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
 			closed.Active = false
-			if err := env.accountRepo.Update(closed); err != nil {
+			if err := env.accountRepo.Update(t.Context(), closed); err != nil {
 				t.Fatal(err)
 			}
 
 			for _, days := range []int{0, 1, DefaultMaxDateDiffDays, 1000} {
 				clean, ambiguous, scanned := referenceCandidates(t, env, days)
-				got, err := env.svc.FindUnlinked(days)
+				got, err := env.svc.FindUnlinked(t.Context(), days)
 				if err != nil {
 					t.Fatal(err)
 				}

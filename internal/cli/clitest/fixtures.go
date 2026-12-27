@@ -32,7 +32,7 @@ func CreateTestDBWithSecurity(t *testing.T) (string, *security.Security) {
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
 	sec.AssetClass = security.AssetClassLargeCapStock
 	sec.SetExchange("NASDAQ")
-	if err := repo.Create(sec); err != nil {
+	if err := repo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create test security: %v", err)
 	}
 
@@ -50,21 +50,21 @@ func CreateTestDBWithSecurityAndPrices(t *testing.T) (string, *security.Security
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
 	sec.AssetClass = security.AssetClassLargeCapStock
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create test security: %v", err)
 	}
 
 	priceRepo := price.NewRepository(database)
 	p1 := price.NewPrice(sec.ID, types.MustParseDate("2024-01-15"), types.MustNewMoney("150.00"), price.SourceManual)
-	if err := priceRepo.Create(p1); err != nil {
+	if err := priceRepo.Create(t.Context(), p1); err != nil {
 		t.Fatalf("failed to create price 1: %v", err)
 	}
 	p2 := price.NewPrice(sec.ID, types.MustParseDate("2024-02-15"), types.MustNewMoney("160.50"), price.SourceTransaction)
-	if err := priceRepo.Create(p2); err != nil {
+	if err := priceRepo.Create(t.Context(), p2); err != nil {
 		t.Fatalf("failed to create price 2: %v", err)
 	}
 	p3 := price.NewPrice(sec.ID, types.MustParseDate("2024-03-15"), types.MustNewMoney("170.25"), price.SourceImport)
-	if err := priceRepo.Create(p3); err != nil {
+	if err := priceRepo.Create(t.Context(), p3); err != nil {
 		t.Fatalf("failed to create price 3: %v", err)
 	}
 
@@ -83,18 +83,18 @@ func CreateInvestmentTestDB(t *testing.T, trackLots bool) string {
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
 	acct.TrackLots = trackLots
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create security: %v", err)
 	}
 
 	svc := app.NewServices(database)
-	_, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("50000"), "initial deposit")
+	_, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("50000"), "initial deposit")
 	if err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
@@ -120,31 +120,31 @@ func CreateCorporateActionTestDB(t *testing.T, trackLots bool, withSecondSecurit
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
 	acct.TrackLots = trackLots
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create security: %v", err)
 	}
 
 	if withSecondSecurity {
 		sec2 := security.NewSecurity("GOOG", "Alphabet Inc.", security.TypeStock)
-		if err := secRepo.Create(sec2); err != nil {
+		if err := secRepo.Create(t.Context(), sec2); err != nil {
 			t.Fatalf("failed to create second security: %v", err)
 		}
 	}
 
 	svc := app.NewServices(database)
-	_, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit")
+	_, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit")
 	if err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
 
 	totalAmount := types.MustNewMoney("15000")
-	_, err = svc.Investment.Buy(acct.ID, sec.ID, types.Today(), types.MustNewQuantity("100"), &totalAmount, nil, types.ZeroMoney, "")
+	_, err = svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.Today(), types.MustNewQuantity("100"), &totalAmount, nil, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("failed to buy shares: %v", err)
 	}

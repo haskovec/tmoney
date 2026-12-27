@@ -57,7 +57,7 @@ func TestTransactionList_NoTransactions(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -82,19 +82,19 @@ func TestTransactionList_WithTransactions(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Coffee Shop")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("setup: create payee: %v", err)
 	}
 
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Food", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 
@@ -103,13 +103,13 @@ func TestTransactionList_WithTransactions(t *testing.T) {
 	txn1.SetPayee(py.ID)
 	txn1.SetCategory(cat.ID)
 	txn1.Clear()
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("setup: create transaction 1: %v", err)
 	}
 
 	txn2 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-25.00"))
 	txn2.SetPayee(py.ID)
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("setup: create transaction 2: %v", err)
 	}
 	database.Close()
@@ -136,14 +136,14 @@ func TestTransactionList_WithLimit(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	for i := range 5 {
 		txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-10.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("setup: create transaction %d: %v", i, err)
 		}
 	}
@@ -165,7 +165,7 @@ func TestTransactionList_WithDateFilter(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
@@ -175,7 +175,7 @@ func TestTransactionList_WithDateFilter(t *testing.T) {
 	for i, ds := range dates {
 		d, _ := types.ParseDate(ds)
 		txn := transactiondom.NewTransaction(acct.ID, d, types.MustNewMoney(amts[i]))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("setup: create transaction %d: %v", i, err)
 		}
 	}
@@ -206,7 +206,7 @@ func TestTransactionList_InvalidFromDate(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -225,7 +225,7 @@ func TestTransactionList_InvalidToDate(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -245,23 +245,23 @@ func TestTransactionList_StatusFilter(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn1 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-10.00"))
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("setup: txn1: %v", err)
 	}
 	txn2 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-20.00"))
 	txn2.Clear()
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("setup: txn2: %v", err)
 	}
 	txn3 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-30.00"))
 	txn3.Clear()
-	if err := txnRepo.Create(txn3); err != nil {
+	if err := txnRepo.Create(t.Context(), txn3); err != nil {
 		t.Fatalf("setup: txn3: %v", err)
 	}
 	database.Close()
@@ -290,7 +290,7 @@ func TestTransactionList_InvalidStatus(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -309,7 +309,7 @@ func TestTransactionList_NegativeLimit(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -329,13 +329,13 @@ func TestTransactionList_ShowIDs_AddsIDColumn(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-12.34"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup: create transaction: %v", err)
 	}
 	database.Close()
@@ -360,13 +360,13 @@ func TestTransactionList_DefaultOmitsIDColumn(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-12.34"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup: create transaction: %v", err)
 	}
 	database.Close()

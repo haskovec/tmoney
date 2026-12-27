@@ -1,6 +1,8 @@
 package investment
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
@@ -93,11 +95,11 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) runInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
@@ -107,9 +109,9 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 // reads everything that decides what it writes in the transaction of the
 // write. The checks that it made before the heal only keep a refused write
 // from committing the heal.
-func inOwnTx[T any](s *Service, write func(b *Service) (T, error)) (T, error) {
+func inOwnTx[T any](ctx context.Context, s *Service, write func(b *Service) (T, error)) (T, error) {
 	var out T
-	if err := s.runInTx(func(b *Service) error {
+	if err := s.runInTx(ctx, func(b *Service) error {
 		var err error
 		out, err = write(b)
 		return err
@@ -129,12 +131,12 @@ func inOwnTx[T any](s *Service, write func(b *Service) (T, error)) (T, error) {
 // reverse/re-create flow), the re-heal is skipped: the outermost entry point
 // healed before opening the main tx, and the in-tx state is being mutated
 // deliberately.
-func (s *Service) healInOwnTx(accountID, securityID types.ID) error {
+func (s *Service) healInOwnTx(ctx context.Context, accountID, securityID types.ID) error {
 	if s.tx != nil {
 		return nil // bound — the outermost entry point already healed
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
-		return s.InTx(tx).syncPositionAndLots(accountID, securityID)
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.InTx(tx).syncPositionAndLots(ctx, accountID, securityID)
 	})
 }
 
@@ -144,29 +146,29 @@ func (s *Service) healInOwnTx(accountID, securityID types.ID) error {
 
 // requireInvestmentAccount verifies that the given account exists, is an
 // investment account, and is not closed.
-func (s *Service) requireInvestmentAccount(accountID types.ID) error {
-	return requireOpenInvestmentAccount(s.accountRepo, accountID)
+func (s *Service) requireInvestmentAccount(ctx context.Context, accountID types.ID) error {
+	return requireOpenInvestmentAccount(ctx, s.accountRepo, accountID)
 }
 
 // ensureAccountOpen returns an AccountClosedError when the account is closed.
-func (s *Service) ensureAccountOpen(accountID types.ID) error {
-	return requireOpenAccount(s.accountRepo, accountID)
+func (s *Service) ensureAccountOpen(ctx context.Context, accountID types.ID) error {
+	return requireOpenAccount(ctx, s.accountRepo, accountID)
 }
 
 // getInvestmentAccount retrieves and validates that the account is an investment account.
-func (s *Service) getInvestmentAccount(accountID types.ID) (*account.Account, error) {
-	return loadInvestmentAccount(s.accountRepo, accountID)
+func (s *Service) getInvestmentAccount(ctx context.Context, accountID types.ID) (*account.Account, error) {
+	return loadInvestmentAccount(ctx, s.accountRepo, accountID)
 }
 
 // validateTransaction validates an investment transaction and returns any validation errors.
 // A new row that moves shares is also refused when a corporate action that is
 // already recorded cannot be given to it (refuseRowBlockedByAction). Every new
 // share row, and the row that an edit writes, comes through here.
-func (s *Service) validateTransaction(txn *Transaction) error {
-	if err := validateInvestmentTransaction(s.accountRepo, txn); err != nil {
+func (s *Service) validateTransaction(ctx context.Context, txn *Transaction) error {
+	if err := validateInvestmentTransaction(ctx, s.accountRepo, txn); err != nil {
 		return err
 	}
-	return s.refuseRowBlockedByAction(txn)
+	return s.refuseRowBlockedByAction(ctx, txn)
 }
 
 // SetClearedStatus marks an investment transaction cleared or pending. It is the
@@ -175,18 +177,18 @@ func (s *Service) validateTransaction(txn *Transaction) error {
 // does the refusal of a reconciled row. It writes only the status column
 // (Repository.UpdateStatus), in one transaction with the reads of its guards,
 // so it cannot write old values over a change of the row made after a read.
-func (s *Service) SetClearedStatus(txnID types.ID, cleared bool) error {
-	return s.runInTx(func(b *Service) error { return b.setClearedStatus(txnID, cleared) })
+func (s *Service) SetClearedStatus(ctx context.Context, txnID types.ID, cleared bool) error {
+	return s.runInTx(ctx, func(b *Service) error { return b.setClearedStatus(ctx, txnID, cleared) })
 }
 
 // setClearedStatus is the body of SetClearedStatus, on the service bound to its
 // transaction.
-func (s *Service) setClearedStatus(txnID types.ID, cleared bool) error {
-	txn, err := s.repo.GetByID(txnID)
+func (s *Service) setClearedStatus(ctx context.Context, txnID types.ID, cleared bool) error {
+	txn, err := s.repo.GetByID(ctx, txnID)
 	if err != nil {
 		return err
 	}
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, txn.AccountID); err != nil {
 		return err
 	}
 	if err := refuseReconciled(txn); err != nil {
@@ -196,5 +198,5 @@ func (s *Service) setClearedStatus(txnID types.ID, cleared bool) error {
 	if cleared {
 		status = TransactionStatusCleared
 	}
-	return s.repo.UpdateStatus(txn.ID, status)
+	return s.repo.UpdateStatus(ctx, txn.ID, status)
 }

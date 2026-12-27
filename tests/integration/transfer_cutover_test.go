@@ -40,7 +40,7 @@ func TestCutover_InvestmentRegisterDelete_CashTransfer(t *testing.T) {
 			brokerage := makeTransferAccount(t, svc, "Brokerage", account.TypeInvestment)
 			other := makeTransferAccount(t, svc, "Other "+sh.name, sh.toType)
 
-			res, err := svc.Transfer.Create(transfer.Spec{
+			res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 				FromAccountID: brokerage.ID,
 				ToAccountID:   other.ID,
 				Date:          types.NewDate(2024, 6, 1),
@@ -59,13 +59,13 @@ func TestCutover_InvestmentRegisterDelete_CashTransfer(t *testing.T) {
 
 			// Deleting the whole transfer by transfer_id must succeed and remove
 			// BOTH legs, wherever they live.
-			if _, err := svc.Transfer.Delete(res.TransferID); err != nil {
+			if _, err := svc.Transfer.Delete(t.Context(), res.TransferID); err != nil {
 				t.Fatalf("Transfer.Delete from the investment side: %v", err)
 			}
-			if _, err := svc.Transfer.Get(res.TransferID); err == nil {
+			if _, err := svc.Transfer.Get(t.Context(), res.TransferID); err == nil {
 				t.Error("transfer still readable after Delete")
 			}
-			rows, err := svc.InvestmentValuation.ListTransactions(brokerage.ID, investment.TransactionFilter{})
+			rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), brokerage.ID, investment.TransactionFilter{})
 			if err != nil {
 				t.Fatalf("list investment rows: %v", err)
 			}
@@ -86,7 +86,7 @@ func TestCutover_InvestmentServiceStillRefusesCashTransferLeg(t *testing.T) {
 	brokerage := makeTransferAccount(t, svc, "Brokerage", account.TypeInvestment)
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: brokerage.ID,
 		ToAccountID:   checking.ID,
 		Date:          types.NewDate(2024, 6, 1),
@@ -96,7 +96,7 @@ func TestCutover_InvestmentServiceStillRefusesCashTransferLeg(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	err = svc.Investment.DeleteTransaction(res.From.RowID)
+	err = svc.Investment.DeleteTransaction(t.Context(), res.From.RowID)
 	if _, ok := errors.AsType[*investment.IsCashTransferLegError](err); !ok {
 		t.Fatalf("DeleteTransaction(cash transfer leg) = %T (%v), want *investment.IsCashTransferLegError", err, err)
 	}
@@ -112,7 +112,7 @@ func TestCutover_CLIVoid_TransferLeg(t *testing.T) {
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 	savings := makeTransferAccount(t, svc, "Savings", account.TypeSavings)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID,
 		ToAccountID:   savings.ID,
 		Date:          types.NewDate(2024, 6, 1),
@@ -124,20 +124,20 @@ func TestCutover_CLIVoid_TransferLeg(t *testing.T) {
 
 	// The old CLI path.
 	var refused *transaction.IsTransferError
-	if err := svc.Transaction.VoidTransaction(res.From.RowID); !errors.As(err, &refused) {
+	if err := svc.Transaction.VoidTransaction(t.Context(), res.From.RowID); !errors.As(err, &refused) {
 		t.Fatalf("precondition: VoidTransaction should refuse a transfer leg, got %T (%v)", err, err)
 	}
 
 	// The path the CLI must take instead: resolve the leg, void the transfer.
-	resolved, err := svc.Transfer.Resolve(res.From.RowID)
+	resolved, err := svc.Transfer.Resolve(t.Context(), res.From.RowID)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if _, err := svc.Transfer.Void(resolved.TransferID); err != nil {
+	if _, err := svc.Transfer.Void(t.Context(), resolved.TransferID); err != nil {
 		t.Fatalf("Transfer.Void: %v", err)
 	}
 
-	voided, err := svc.Transfer.Get(res.TransferID)
+	voided, err := svc.Transfer.Get(t.Context(), res.TransferID)
 	if err != nil {
 		t.Fatalf("Get after Void: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestCutover_CLIVoid_InvestmentInvolvingIsNamed(t *testing.T) {
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 	brokerage := makeTransferAccount(t, svc, "Brokerage", account.TypeInvestment)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID,
 		ToAccountID:   brokerage.ID,
 		Date:          types.NewDate(2024, 6, 1),
@@ -169,11 +169,11 @@ func TestCutover_CLIVoid_InvestmentInvolvingIsNamed(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	resolved, err := svc.Transfer.Resolve(res.From.RowID)
+	resolved, err := svc.Transfer.Resolve(t.Context(), res.From.RowID)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	_, err = svc.Transfer.Void(resolved.TransferID)
+	_, err = svc.Transfer.Void(t.Context(), resolved.TransferID)
 	if _, ok := errors.AsType[*transfer.VoidNotSupportedError](err); !ok {
 		t.Fatalf("Void(inv-involving) = %T (%v), want *transfer.VoidNotSupportedError", err, err)
 	}
@@ -195,11 +195,11 @@ func TestCutover_AutoPostUndo_TransferSchedule(t *testing.T) {
 	st.SetTransfer(savings.ID)
 	st.AutoPost = true
 	st.NextDate = types.Today()
-	if err := svc.Scheduled.Create(st); err != nil {
+	if err := svc.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create schedule: %v", err)
 	}
 
-	summary, err := svc.Scheduled.AutoPost()
+	summary, err := svc.Scheduled.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost: %v", err)
 	}
@@ -217,13 +217,13 @@ func TestCutover_AutoPostUndo_TransferSchedule(t *testing.T) {
 	}
 
 	cmd := undo.NewAutoPostCommand(database, svc.Transaction, svc.Transfer, svc.Scheduled, summary)
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(t.Context()); err != nil {
 		t.Fatalf("AutoPostCommand.Undo after a transfer post: %v", err)
 	}
 
 	// Both legs are gone.
 	for _, acctID := range []types.ID{checking.ID, savings.ID} {
-		rows, err := svc.Transaction.ListByAccount(acctID)
+		rows, err := svc.Transaction.ListByAccount(t.Context(), acctID)
 		if err != nil {
 			t.Fatalf("list rows: %v", err)
 		}
@@ -248,7 +248,7 @@ func TestCutover_InvestmentRegisterClear_UsesTheOwner(t *testing.T) {
 	brokerage := makeTransferAccount(t, svc, "Brokerage", account.TypeInvestment)
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: brokerage.ID,
 		ToAccountID:   checking.ID,
 		Date:          types.NewDate(2024, 6, 1),
@@ -262,11 +262,11 @@ func TestCutover_InvestmentRegisterClear_UsesTheOwner(t *testing.T) {
 	// undoable.
 	mgr := undo.NewManager()
 	cmd := undo.NewSetTransferLegStatusCommand(svc.Transfer, res.From.RowID, transaction.StatusCleared)
-	if err := mgr.Execute(cmd); err != nil {
+	if err := mgr.Execute(t.Context(), cmd); err != nil {
 		t.Fatalf("SetTransferLegStatusCommand: %v", err)
 	}
 
-	got, err := svc.Transfer.Get(res.TransferID)
+	got, err := svc.Transfer.Get(t.Context(), res.TransferID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -281,10 +281,10 @@ func TestCutover_InvestmentRegisterClear_UsesTheOwner(t *testing.T) {
 	}
 
 	// And it undoes.
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
-	reverted, err := svc.Transfer.Get(res.TransferID)
+	reverted, err := svc.Transfer.Get(t.Context(), res.TransferID)
 	if err != nil {
 		t.Fatalf("Get after undo: %v", err)
 	}

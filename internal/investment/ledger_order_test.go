@@ -125,11 +125,11 @@ func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
 		f.sell(t, avgDay(time.March, 1), "10")
 		price := types.MustNewMoney("12.00")
 
-		if _, err := f.env.editSvc.UpdateBuy(bought.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := f.env.editSvc.UpdateBuy(t.Context(), bought.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("UpdateBuy() error = %v (the moved buy replayed after the same-day sell)", err)
 		}
 		f.wantPosition(t, "0", "0")
-		if _, err := f.env.svc.RebuildPositions(f.acct.ID); err != nil {
+		if _, err := f.env.svc.RebuildPositions(t.Context(), f.acct.ID); err != nil {
 			t.Errorf("RebuildPositions() error = %v", err)
 		}
 	})
@@ -141,7 +141,7 @@ func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
 		f.feeLiquidation(t, avgDay(time.March, 1), "11")
 		price := types.MustNewMoney("20.00")
 
-		if _, err := f.env.editSvc.UpdateReinvestDividend(reinvested.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("2"), nil, &price, ""); err != nil {
+		if _, err := f.env.editSvc.UpdateReinvestDividend(t.Context(), reinvested.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("2"), nil, &price, ""); err != nil {
 			t.Fatalf("UpdateReinvestDividend() error = %v (the moved reinvest replayed after the same-day fee liquidation)", err)
 		}
 		// 10 @ 10 and 2 @ 20 is 12 @ 11.66666667; the fee liquidation takes 11.
@@ -152,12 +152,12 @@ func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
 		f := newAvgFixture(t, "HMBC")
 		dest := createInvAccount(t, f.env.accountRepo, "Other Brokerage")
 		bought := f.buy(t, avgDay(time.January, 2), "10", "10.00")
-		if _, err := f.env.svc.TransferShares(f.acct.ID, dest.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), "", nil); err != nil {
+		if _, err := f.env.svc.TransferShares(t.Context(), f.acct.ID, dest.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), "", nil); err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		price := types.MustNewMoney("10.00")
 
-		if _, err := f.env.editSvc.UpdateBuy(bought.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := f.env.editSvc.UpdateBuy(t.Context(), bought.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("UpdateBuy() error = %v (the moved buy replayed after the same-day transfer)", err)
 		}
 		f.wantPosition(t, "0", "0")
@@ -173,7 +173,7 @@ func TestUpdateShareAddition_MovedOntoARemovalDate(t *testing.T) {
 
 		// The edit keeps the sell's CreatedAt, which is before the second
 		// buy's. The buy still comes first, so the sell can take 12.
-		if _, err := f.env.editSvc.UpdateSell(sold.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("12"), nil, &price, types.ZeroMoney, "", nil); err != nil {
+		if _, err := f.env.editSvc.UpdateSell(t.Context(), sold.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("12"), nil, &price, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("UpdateSell() error = %v (the sell did not see the same-day buy)", err)
 		}
 		// 10 @ 10 and 5 @ 16 is 15 @ 12; the sell takes 12.
@@ -190,7 +190,7 @@ func TestPlanLotBackfill_SameDayRemovalWrittenFirst(t *testing.T) {
 	bought := f.buy(t, avgDay(time.January, 2), "10", "10.00")
 	sold := f.sell(t, avgDay(time.March, 1), "10")
 	price := types.MustNewMoney("10.00")
-	moved, err := f.env.editSvc.UpdateBuy(bought.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
+	moved, err := f.env.editSvc.UpdateBuy(t.Context(), bought.ID, f.acct.ID, f.sec.ID, avgDay(time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
@@ -198,7 +198,7 @@ func TestPlanLotBackfill_SameDayRemovalWrittenFirst(t *testing.T) {
 		t.Fatalf("the moved buy was written at %v, not after the sell at %v", moved.CreatedAt.Time(), sold.CreatedAt.Time())
 	}
 
-	plan, err := f.env.svc.PlanLotBackfill(f.acct.ID, LotMethodFIFO)
+	plan, err := f.env.svc.PlanLotBackfill(t.Context(), f.acct.ID, LotMethodFIFO)
 	if err != nil {
 		t.Fatalf("PlanLotBackfill() error = %v", err)
 	}
@@ -227,15 +227,15 @@ func TestPerformance_SameDayRemovalWrittenFirst(t *testing.T) {
 	deposit(t, f.env, f.acct.ID, start, "1000")
 	bought := f.buy(t, start, "10", "100.00")
 	price := types.MustNewMoney("100.00")
-	if _, err := f.env.svc.Sell(f.acct.ID, f.sec.ID, sellDay, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "", nil); err != nil {
+	if _, err := f.env.svc.Sell(t.Context(), f.acct.ID, f.sec.ID, sellDay, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("Sell() error = %v", err)
 	}
-	if _, err := f.env.editSvc.UpdateBuy(bought.ID, f.acct.ID, f.sec.ID, sellDay, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := f.env.editSvc.UpdateBuy(t.Context(), bought.ID, f.acct.ID, f.sec.ID, sellDay, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("UpdateBuy() error = %v", err)
 	}
 	addPrice(t, f.env, f.sec.ID, end, "200")
 
-	val, err := f.env.valSvc.GetAccountValuation(f.acct.ID, end, ValuationOptions{})
+	val, err := f.env.valSvc.GetAccountValuation(t.Context(), f.acct.ID, end, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}

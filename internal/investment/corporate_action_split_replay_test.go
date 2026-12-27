@@ -40,7 +40,7 @@ func (f splitFixture) account(t *testing.T, name string, trackLots bool) *accoun
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeInvestment, "USD", types.MustNewMoney("100000"), types.NewDate(2000, time.January, 1))
 	acct.TrackLots = trackLots
-	if err := f.env.accountRepo.Create(acct); err != nil {
+	if err := f.env.accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create(account %s) error = %v", name, err)
 	}
 	return acct
@@ -49,7 +49,7 @@ func (f splitFixture) account(t *testing.T, name string, trackLots bool) *accoun
 func (f splitFixture) buy(t *testing.T, acct *account.Account, date types.Date, shares, price string) {
 	t.Helper()
 	p := types.MustNewMoney(price)
-	if _, err := f.env.invSvc.Buy(acct.ID, f.sec, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, ""); err != nil {
+	if _, err := f.env.invSvc.Buy(t.Context(), acct.ID, f.sec, date, types.MustNewQuantity(shares), nil, &p, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(%s @ %s on %s) error = %v", shares, price, date, err)
 	}
 }
@@ -61,20 +61,20 @@ func (f splitFixture) sell(t *testing.T, acct *account.Account, date types.Date,
 	q := types.MustNewQuantity(shares)
 	var allocs []SellLotAllocation
 	if acct.TrackLots {
-		lots, err := f.env.lotRepo.ListByAccountAndSecurity(acct.ID, f.sec, false)
+		lots, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, f.sec, false)
 		if err != nil || len(lots) == 0 {
 			t.Fatalf("ListByAccountAndSecurity() = %v, %v; want a lot", lots, err)
 		}
 		allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: q}}
 	}
-	if _, err := f.env.invSvc.Sell(acct.ID, f.sec, date, q, nil, &p, types.ZeroMoney, "", allocs); err != nil {
+	if _, err := f.env.invSvc.Sell(t.Context(), acct.ID, f.sec, date, q, nil, &p, types.ZeroMoney, "", allocs); err != nil {
 		t.Fatalf("Sell(%s on %s) error = %v", shares, date, err)
 	}
 }
 
 func (f splitFixture) split(t *testing.T, date types.Date, num, den int) *CorporateAction {
 	t.Helper()
-	ca, err := f.env.caSvc.Split(f.sec, date, SplitParams{Numerator: num, Denominator: den})
+	ca, err := f.env.caSvc.Split(t.Context(), f.sec, date, SplitParams{Numerator: num, Denominator: den})
 	if err != nil {
 		t.Fatalf("Split(%d:%d on %s) error = %v", num, den, date, err)
 	}
@@ -86,14 +86,14 @@ func (f splitFixture) split(t *testing.T, date types.Date, num, den int) *Corpor
 func (f splitFixture) wantPosition(t *testing.T, acct *account.Account, shares, avg string) {
 	t.Helper()
 	for _, when := range []string{"after the split", "after the heal"} {
-		pos, err := f.env.positionRepo.GetByAccountAndSecurity(acct.ID, f.sec)
+		pos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, f.sec)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
 		if !pos.Shares.Equal(types.MustNewQuantity(shares)) || !pos.AverageCostPerShare.Equal(types.MustNewMoney(avg)) {
 			t.Errorf("%s %s: position = %s @ %s, want %s @ %s", acct.Name, when, pos.Shares, pos.AverageCostPerShare, shares, avg)
 		}
-		if _, err := f.env.invSvc.HealAllAccounts(); err != nil {
+		if _, err := f.env.invSvc.HealAllAccounts(t.Context()); err != nil {
 			t.Fatalf("HealAllAccounts() error = %v", err)
 		}
 	}
@@ -105,27 +105,27 @@ func (f splitFixture) wantPosition(t *testing.T, acct *account.Account, shares, 
 func (f splitFixture) snapshot(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
-	positions, err := f.env.positionRepo.GetPositionsBySecurity(f.sec)
+	positions, err := f.env.positionRepo.GetPositionsBySecurity(t.Context(), f.sec)
 	if err != nil {
 		t.Fatalf("GetPositionsBySecurity() error = %v", err)
 	}
 	for _, p := range positions {
 		fmt.Fprintf(&b, "position %s %s @ %s\n", p.AccountID, p.Shares, p.AverageCostPerShare)
 	}
-	txns, err := f.env.invRepo.ListBySecurity(f.sec)
+	txns, err := f.env.invRepo.ListBySecurity(t.Context(), f.sec)
 	if err != nil {
 		t.Fatalf("ListBySecurity() error = %v", err)
 	}
 	for _, txn := range txns {
 		fmt.Fprintf(&b, "row %s %s %s %s %s\n", txn.ID, txn.Type, txn.Date, txn.Shares.Quantity, txn.TotalAmount)
-		lots, err := f.env.lotRepo.ListBySourceTransaction(txn.ID)
+		lots, err := f.env.lotRepo.ListBySourceTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListBySourceTransaction() error = %v", err)
 		}
 		for _, l := range lots {
 			fmt.Fprintf(&b, "lot %s %s/%s @ %s closed=%t\n", l.ID, l.Shares, l.OriginalShares, l.CostPerShare, l.Closed)
 		}
-		junctions, err := f.env.transactionLotRepo.GetByTransaction(txn.ID)
+		junctions, err := f.env.transactionLotRepo.GetByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -133,14 +133,14 @@ func (f splitFixture) snapshot(t *testing.T) string {
 			fmt.Fprintf(&b, "junction %s %s/%s @ %v\n", j.LotID, j.Shares, j.LotShares, j.CostPerShare)
 		}
 	}
-	prices, err := f.env.priceRepo.GetPriceHistory(f.sec, nil, nil)
+	prices, err := f.env.priceRepo.GetPriceHistory(t.Context(), f.sec, nil, nil)
 	if err != nil {
 		t.Fatalf("GetPriceHistory() error = %v", err)
 	}
 	for _, p := range prices {
 		fmt.Fprintf(&b, "price %s %s\n", p.Date, p.Price)
 	}
-	actions, err := f.env.caRepo.ListBySecurity(f.sec)
+	actions, err := f.env.caRepo.ListBySecurity(t.Context(), f.sec)
 	if err != nil {
 		t.Fatalf("ListBySecurity(actions) error = %v", err)
 	}
@@ -178,14 +178,14 @@ func TestSplit_NonLot_BackDatedReverseSplitShortOfShares_Refused(t *testing.T) {
 	before := f.snapshot(t)
 
 	// 100 shares are 10 after a 1:10 split, so the sell of 50 has too few.
-	_, err := f.env.caSvc.Split(f.sec, splitDay(2, 1), SplitParams{Numerator: 1, Denominator: 10})
+	_, err := f.env.caSvc.Split(t.Context(), f.sec, splitDay(2, 1), SplitParams{Numerator: 1, Denominator: 10})
 	if _, ok := errors.AsType[*LedgerShortOfSharesError](err); !ok {
 		t.Fatalf("Split() error = %v, want a *LedgerShortOfSharesError", err)
 	}
 	if after := f.snapshot(t); after != before {
 		t.Errorf("a refused split wrote:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
-	if _, err := f.env.invSvc.HealAllAccounts(); err != nil {
+	if _, err := f.env.invSvc.HealAllAccounts(t.Context()); err != nil {
 		t.Errorf("HealAllAccounts() after the refused split error = %v", err)
 	}
 }
@@ -198,7 +198,7 @@ func TestSplit_NonLot_BackDatedBeforeAShareTransfer_MovesTheBasis(t *testing.T) 
 			src := f.account(t, "Source", false)
 			dst := f.account(t, "Destination", lots)
 			f.buy(t, src, splitDay(1, 2), "10", "100")
-			res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(3, 1), types.MustNewQuantity("4"), "", nil)
+			res, err := f.env.invSvc.TransferShares(t.Context(), src.ID, dst.ID, f.sec, splitDay(3, 1), types.MustNewQuantity("4"), "", nil)
 			if err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
@@ -211,7 +211,7 @@ func TestSplit_NonLot_BackDatedBeforeAShareTransfer_MovesTheBasis(t *testing.T) 
 				id   types.ID
 				want string
 			}{{res.SourceTransaction.ID, "-200"}, {res.DestinationTransaction.ID, "200"}} {
-				txn, err := f.env.invRepo.GetByID(leg.id)
+				txn, err := f.env.invRepo.GetByID(t.Context(), leg.id)
 				if err != nil {
 					t.Fatalf("GetByID(leg) error = %v", err)
 				}
@@ -223,7 +223,7 @@ func TestSplit_NonLot_BackDatedBeforeAShareTransfer_MovesTheBasis(t *testing.T) 
 				f.wantPosition(t, dst, "4", "50")
 				return
 			}
-			opened, err := f.env.lotRepo.ListBySourceTransaction(res.DestinationTransaction.ID)
+			opened, err := f.env.lotRepo.ListBySourceTransaction(t.Context(), res.DestinationTransaction.ID)
 			if err != nil || len(opened) != 1 {
 				t.Fatalf("ListBySourceTransaction() = %v, %v; want one lot", opened, err)
 			}
@@ -241,7 +241,7 @@ func TestDeleteAction_LaterOfTwoSplits_NonLot(t *testing.T) {
 	f.buy(t, a, splitDay(1, 2), "10", "100")
 	f.split(t, splitDay(2, 1), 2, 1)
 	second := f.split(t, splitDay(3, 1), 2, 1)
-	if err := f.env.caSvc.DeleteAction(second.ID); err != nil {
+	if err := f.env.caSvc.DeleteAction(t.Context(), second.ID); err != nil {
 		t.Fatalf("DeleteAction() error = %v", err)
 	}
 	// Before HIGH-16 this gave 30: 40 less the 10 shares of the ledger.
@@ -258,7 +258,7 @@ func TestSplit_LotSaleAfterTheSplitDate_Refused(t *testing.T) {
 			f.sell(t, a, splitDay(3, 1), sold)
 			before := f.snapshot(t)
 
-			_, err := f.env.caSvc.Split(f.sec, splitDay(2, 1), SplitParams{Numerator: 2, Denominator: 1})
+			_, err := f.env.caSvc.Split(t.Context(), f.sec, splitDay(2, 1), SplitParams{Numerator: 2, Denominator: 1})
 			refused, ok := errors.AsType[*SplitBeforeLaterRowError](err)
 			if !ok {
 				t.Fatalf("Split() error = %v, want a *SplitBeforeLaterRowError", err)
@@ -282,7 +282,7 @@ func TestSplit_LotSaleOnTheSplitDate_Scaled(t *testing.T) {
 	f.buy(t, a, splitDay(1, 2), "10", "100")
 	f.sell(t, a, splitDay(2, 1), "4")
 	f.split(t, splitDay(2, 1), 2, 1)
-	lots, err := f.env.lotRepo.ListByAccountAndSecurity(a.ID, f.sec, true)
+	lots, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), a.ID, f.sec, true)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("ListByAccountAndSecurity() = %v, %v; want one lot", lots, err)
 	}
@@ -299,13 +299,13 @@ func TestSplit_SkipsALotOpenedAfterTheSplitDate(t *testing.T) {
 	child := createSec(t, f.env.secRepo, "KID").ID
 	a := f.account(t, "Lots", true)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
-	if _, err := f.env.caSvc.SpinOff(f.sec, child, splitDay(3, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("20")); err != nil {
+	if _, err := f.env.caSvc.SpinOff(t.Context(), f.sec, child, splitDay(3, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("20")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
-	if _, err := f.env.caSvc.Split(child, splitDay(2, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := f.env.caSvc.Split(t.Context(), child, splitDay(2, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split(child) error = %v", err)
 	}
-	lots, err := f.env.lotRepo.ListByAccountAndSecurity(a.ID, child, false)
+	lots, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), a.ID, child, false)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("ListByAccountAndSecurity(child) = %v, %v; want one lot", lots, err)
 	}
@@ -327,7 +327,7 @@ func TestSplit_NonLot_SecurityWithASpinOff(t *testing.T) {
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
 	f.split(t, splitDay(2, 1), 2, 1)
-	if _, err := f.env.caSvc.SpinOff(f.sec, child, splitDay(3, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
+	if _, err := f.env.caSvc.SpinOff(t.Context(), f.sec, child, splitDay(3, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	// The spin-off left 20 @ 40 ($800). Before HIGH-16 this gave 30 shares.
@@ -350,7 +350,7 @@ func TestSharesBySecurityAsOf_CountsTheRecordedSplits(t *testing.T) {
 	f.split(t, splitDay(2, 1), 2, 1)
 	want := func(date types.Date, shares string) {
 		t.Helper()
-		got, err := f.env.invSvc.SharesBySecurityAsOf(f.sec, date)
+		got, err := f.env.invSvc.SharesBySecurityAsOf(t.Context(), f.sec, date)
 		if err != nil {
 			t.Fatalf("SharesBySecurityAsOf() error = %v", err)
 		}
@@ -434,19 +434,19 @@ func (m *splitModel) step() {
 		a, d, q := m.averageCost(), m.day(), m.shares()
 		p := types.MustNewMoney(fmt.Sprintf("%d.%02d", 5+m.rng.IntN(150), m.rng.IntN(100)))
 		what = fmt.Sprintf("buy %s on %s in %s", q, d, a.Name)
-		_, err = f.env.invSvc.Buy(a.ID, f.sec, d, q, nil, &p, types.ZeroMoney, "")
+		_, err = f.env.invSvc.Buy(m.t.Context(), a.ID, f.sec, d, q, nil, &p, types.ZeroMoney, "")
 	case k < 4:
 		a, d, q := m.averageCost(), m.day(), m.shares()
 		p := types.MustNewMoney("50")
 		what = fmt.Sprintf("sell %s on %s in %s", q, d, a.Name)
-		_, err = f.env.invSvc.Sell(a.ID, f.sec, d, q, nil, &p, types.ZeroMoney, "", nil)
+		_, err = f.env.invSvc.Sell(m.t.Context(), a.ID, f.sec, d, q, nil, &p, types.ZeroMoney, "", nil)
 	case k < 6:
 		src, dst, d, q := m.averageCost(), m.accts[m.rng.IntN(len(m.accts))], m.day(), m.shares()
 		if src == dst {
 			return
 		}
 		what = fmt.Sprintf("send %s on %s from %s to %s", q, d, src.Name, dst.Name)
-		_, err = f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, d, q, "", nil)
+		_, err = f.env.invSvc.TransferShares(m.t.Context(), src.ID, dst.ID, f.sec, d, q, "", nil)
 	default:
 		r, d := splitRatios[m.rng.IntN(len(splitRatios))], m.day()
 		what = fmt.Sprintf("split %d:%d on %s", r[0], r[1], d)
@@ -470,7 +470,7 @@ func (m *splitModel) splitStep(what string, d types.Date, r [2]int) {
 		}
 	}
 	before := f.snapshot(m.t)
-	_, err := f.env.caSvc.Split(f.sec, d, SplitParams{Numerator: r[0], Denominator: r[1]})
+	_, err := f.env.caSvc.Split(m.t.Context(), f.sec, d, SplitParams{Numerator: r[0], Denominator: r[1]})
 	_, ledger := errors.AsType[*LedgerShortOfSharesError](err)
 	_, circle := errors.AsType[*SentBasisMoveError](err)
 	switch {
@@ -488,7 +488,7 @@ func (m *splitModel) splitStep(what string, d types.Date, r [2]int) {
 
 // splits returns the recorded splits of the security, oldest first.
 func (m *splitModel) splits() []splitEvent {
-	actions, err := m.f.env.caRepo.ListBySecurity(m.f.sec)
+	actions, err := m.f.env.caRepo.ListBySecurity(m.t.Context(), m.f.sec)
 	if err != nil {
 		m.t.Fatalf("ListBySecurity(actions) error = %v", err)
 	}
@@ -505,7 +505,7 @@ func (m *splitModel) splits() []splitEvent {
 }
 
 func (m *splitModel) rows(a *account.Account) []*Transaction {
-	txns, err := m.f.env.invRepo.ListByAccount(a.ID, TransactionFilter{SecurityID: &m.f.sec})
+	txns, err := m.f.env.invRepo.ListByAccount(m.t.Context(), a.ID, TransactionFilter{SecurityID: &m.f.sec})
 	if err != nil {
 		m.t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -571,7 +571,7 @@ func (m *splitModel) check(what string) {
 		want := heldByModel(rows, splits)
 		var got alpacadecimal.Decimal
 		if a.TrackLots {
-			lots, err := f.env.lotRepo.ListByAccountAndSecurity(a.ID, f.sec, false)
+			lots, err := f.env.lotRepo.ListByAccountAndSecurity(m.t.Context(), a.ID, f.sec, false)
 			if err != nil {
 				m.t.Fatalf("%s: ListByAccountAndSecurity() error = %v", what, err)
 			}
@@ -580,12 +580,12 @@ func (m *splitModel) check(what string) {
 			}
 			m.checkOpenedLots(what, rows, splits)
 		} else {
-			pos, err := f.env.positionRepo.GetByAccountAndSecurity(a.ID, f.sec)
+			pos, err := f.env.positionRepo.GetByAccountAndSecurity(m.t.Context(), a.ID, f.sec)
 			if err != nil {
 				m.t.Fatalf("%s: GetByAccountAndSecurity() error = %v", what, err)
 			}
 			got = pos.Shares.Decimal()
-			replayed, ok, err := led.replayedPosition(a, f.sec, nil)
+			replayed, ok, err := led.replayedPosition(m.t.Context(), a, f.sec, nil)
 			if err != nil || !ok {
 				m.t.Fatalf("%s: replayedPosition(%s) = %v, %v", what, a.Name, ok, err)
 			}
@@ -607,13 +607,13 @@ func (m *splitModel) check(what string) {
 // both legs, the basis that the replay gives it.
 func (m *splitModel) checkSentLegs(what string, a *account.Account) {
 	m.t.Helper()
-	legs, err := m.f.env.invSvc.replayedSentLegs(a.ID, m.f.sec)
+	legs, err := m.f.env.invSvc.replayedSentLegs(m.t.Context(), a.ID, m.f.sec)
 	if err != nil {
 		m.t.Fatalf("%s: replayedSentLegs(%s) error = %v", what, a.Name, err)
 	}
 	for _, l := range legs {
 		want := l.basis()
-		dst, err := m.f.env.invSvc.shareTransferCounterpart(l.txn)
+		dst, err := m.f.env.invSvc.shareTransferCounterpart(m.t.Context(), l.txn)
 		if err != nil {
 			m.t.Fatalf("%s: shareTransferCounterpart() error = %v", what, err)
 		}
@@ -630,7 +630,7 @@ func (m *splitModel) checkSentLegs(what string, a *account.Account) {
 func (m *splitModel) checkOpenedLots(what string, rows []*Transaction, splits []splitEvent) {
 	m.t.Helper()
 	for _, t := range rows {
-		lots, err := m.f.env.lotRepo.ListBySourceTransaction(t.ID)
+		lots, err := m.f.env.lotRepo.ListBySourceTransaction(m.t.Context(), t.ID)
 		if err != nil || len(lots) != 1 {
 			m.t.Fatalf("%s: ListBySourceTransaction(leg on %s) = %v, %v; want one lot", what, t.Date, lots, err)
 		}
@@ -660,14 +660,14 @@ func TestTransferShares_ToLots_SourceWithASpinOff(t *testing.T) {
 	src := f.account(t, "Average", false)
 	dst := f.account(t, "Lots", true)
 	f.buy(t, src, splitDay(1, 2), "10", "100")
-	if _, err := f.env.caSvc.SpinOff(f.sec, child, splitDay(2, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
+	if _, err := f.env.caSvc.SpinOff(t.Context(), f.sec, child, splitDay(2, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	f.split(t, splitDay(3, 1), 2, 1) // 20 @ 40
 
 	wantLot := func(res *ShareTransferResult, shares, cost string) {
 		t.Helper()
-		lot, err := f.env.lotRepo.GetBySourceTransaction(res.DestinationTransaction.ID)
+		lot, err := f.env.lotRepo.GetBySourceTransaction(t.Context(), res.DestinationTransaction.ID)
 		if err != nil {
 			t.Fatalf("GetBySourceTransaction() error = %v", err)
 		}
@@ -675,14 +675,14 @@ func TestTransferShares_ToLots_SourceWithASpinOff(t *testing.T) {
 			t.Errorf("destination lot = %s @ %s, want %s @ %s", lot.Shares, lot.CostPerShare, shares, cost)
 		}
 	}
-	res, err := f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
+	res, err := f.env.invSvc.TransferShares(t.Context(), src.ID, dst.ID, f.sec, splitDay(2, 15), types.MustNewQuantity("5"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() before the split: error = %v", err)
 	}
 	wantLot(res, "10", "40")
 	f.wantPosition(t, src, "10", "40")
 
-	res, err = f.env.invSvc.TransferShares(src.ID, dst.ID, f.sec, splitDay(3, 15), types.MustNewQuantity("5"), "", nil)
+	res, err = f.env.invSvc.TransferShares(t.Context(), src.ID, dst.ID, f.sec, splitDay(3, 15), types.MustNewQuantity("5"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() after the split: error = %v", err)
 	}
@@ -702,7 +702,7 @@ func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T
 	holder := f.account(t, "Holder", false)
 	later := f.account(t, "Later", false)
 	f.buy(t, holder, splitDay(1, 2), "10", "100")
-	if _, err := f.env.caSvc.SpinOff(f.sec, child, splitDay(2, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
+	if _, err := f.env.caSvc.SpinOff(t.Context(), f.sec, child, splitDay(2, 1), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, types.MustNewMoney("10")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	f.buy(t, later, splitDay(5, 2), "10", "50")
@@ -716,7 +716,7 @@ func TestSplit_NonLot_SecurityWithASpinOff_SoldOutAfterTheSplitDate(t *testing.T
 
 	f.sell(t, holder, splitDay(6, 1), "20")
 	before := f.snapshot(t)
-	_, err := f.env.caSvc.Split(f.sec, splitDay(5, 20), SplitParams{Numerator: 1, Denominator: 10})
+	_, err := f.env.caSvc.Split(t.Context(), f.sec, splitDay(5, 20), SplitParams{Numerator: 1, Denominator: 10})
 	if short, ok := errors.AsType[*LedgerShortOfSharesError](err); !ok || short.Date.String() != splitDay(6, 1).String() {
 		t.Fatalf("Split() error = %v, want a *LedgerShortOfSharesError for the sell on %s", err, splitDay(6, 1))
 	}
@@ -733,7 +733,7 @@ func TestSharesBySecurityAsOf_AccountSoldOutAfterTheDate(t *testing.T) {
 	a := f.account(t, "Brokerage", false)
 	f.buy(t, a, splitDay(1, 2), "10", "100")
 	f.sell(t, a, splitDay(3, 1), "10")
-	got, err := f.env.invSvc.SharesBySecurityAsOf(f.sec, splitDay(2, 1))
+	got, err := f.env.invSvc.SharesBySecurityAsOf(t.Context(), f.sec, splitDay(2, 1))
 	if err != nil {
 		t.Fatalf("SharesBySecurityAsOf() error = %v", err)
 	}

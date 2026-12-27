@@ -30,12 +30,12 @@ func TestCorporateActionRepository_Create(t *testing.T) {
 
 		ca := NewCorporateAction(ActionTypeSplit, sec.ID, types.NewDate(2024, 8, 9), paramsJSON)
 
-		err = caRepo.Create(ca)
+		err = caRepo.Create(t.Context(), ca)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := caRepo.GetByID(ca.ID)
+		retrieved, err := caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -86,12 +86,12 @@ func TestCorporateActionRepository_Create(t *testing.T) {
 		ca := NewCorporateAction(ActionTypeMerger, source.ID, types.NewDate(2023, 10, 13), paramsJSON)
 		ca.SetTargetSecurity(target.ID)
 
-		err = caRepo.Create(ca)
+		err = caRepo.Create(t.Context(), ca)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := caRepo.GetByID(ca.ID)
+		retrieved, err := caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -135,12 +135,12 @@ func TestCorporateActionRepository_Create(t *testing.T) {
 		ca := NewCorporateAction(ActionTypeSpinOff, parent.ID, types.NewDate(2024, 4, 2), paramsJSON)
 		ca.SetTargetSecurity(spinoff.ID)
 
-		err = caRepo.Create(ca)
+		err = caRepo.Create(t.Context(), ca)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := caRepo.GetByID(ca.ID)
+		retrieved, err := caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -175,7 +175,7 @@ func TestCorporateActionRepository_Create(t *testing.T) {
 
 		ca := NewCorporateAction(ActionTypeSplit, types.NewID(), types.NewDate(2024, 1, 1), paramsJSON)
 
-		err := caRepo.Create(ca)
+		err := caRepo.Create(t.Context(), ca)
 		if err != nil {
 			t.Fatalf("Expected insert to succeed (FK removed in migration 010), got error: %v", err)
 		}
@@ -193,12 +193,12 @@ func TestCorporateActionRepository_Create(t *testing.T) {
 
 		ca := NewCorporateAction(ActionTypeReverseSplit, sec.ID, types.NewDate(2021, 8, 2), paramsJSON)
 
-		err := caRepo.Create(ca)
+		err := caRepo.Create(t.Context(), ca)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := caRepo.GetByID(ca.ID)
+		retrieved, err := caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -214,7 +214,7 @@ func TestCorporateActionRepository_GetByID(t *testing.T) {
 		database := createTestDB(t)
 		caRepo := NewCorporateActionRepository(database)
 
-		_, err := caRepo.GetByID(types.NewID())
+		_, err := caRepo.GetByID(t.Context(), types.NewID())
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
@@ -245,14 +245,14 @@ func TestCorporateActionRepository_ListBySecurity(t *testing.T) {
 		ca2 := NewCorporateAction(ActionTypeSplit, sec.ID, types.NewDate(2020, 8, 31), split2Params)
 
 		// Insert in reverse order
-		if err := caRepo.Create(ca2); err != nil {
+		if err := caRepo.Create(t.Context(), ca2); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := caRepo.Create(ca1); err != nil {
+		if err := caRepo.Create(t.Context(), ca1); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		results, err := caRepo.ListBySecurity(sec.ID)
+		results, err := caRepo.ListBySecurity(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity() error = %v", err)
 		}
@@ -280,12 +280,12 @@ func TestCorporateActionRepository_ListBySecurity(t *testing.T) {
 		ca := NewCorporateAction(ActionTypeMerger, source.ID, types.NewDate(2023, 10, 13), mergerParams)
 		ca.SetTargetSecurity(target.ID)
 
-		if err := caRepo.Create(ca); err != nil {
+		if err := caRepo.Create(t.Context(), ca); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Should appear when querying by source security
-		sourceResults, err := caRepo.ListBySecurity(source.ID)
+		sourceResults, err := caRepo.ListBySecurity(t.Context(), source.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity(source) error = %v", err)
 		}
@@ -294,7 +294,7 @@ func TestCorporateActionRepository_ListBySecurity(t *testing.T) {
 		}
 
 		// Should also appear when querying by target security
-		targetResults, err := caRepo.ListBySecurity(target.ID)
+		targetResults, err := caRepo.ListBySecurity(t.Context(), target.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity(target) error = %v", err)
 		}
@@ -314,7 +314,7 @@ func TestCorporateActionRepository_ListBySecurity(t *testing.T) {
 
 		sec := createInvestmentSecurityForTest(t, secRepo, "GOOG", "Alphabet Inc.")
 
-		results, err := caRepo.ListBySecurity(sec.ID)
+		results, err := caRepo.ListBySecurity(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity() error = %v", err)
 		}
@@ -336,14 +336,14 @@ func TestCorporateActionRepository_ListBySecurity(t *testing.T) {
 		ca1 := NewCorporateAction(ActionTypeSplit, sec1.ID, types.NewDate(2020, 8, 31), splitParams)
 		ca2 := NewCorporateAction(ActionTypeSplit, sec2.ID, types.NewDate(2003, 2, 18), splitParams)
 
-		if err := caRepo.Create(ca1); err != nil {
+		if err := caRepo.Create(t.Context(), ca1); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := caRepo.Create(ca2); err != nil {
+		if err := caRepo.Create(t.Context(), ca2); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		results, err := caRepo.ListBySecurity(sec1.ID)
+		results, err := caRepo.ListBySecurity(t.Context(), sec1.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity() error = %v", err)
 		}

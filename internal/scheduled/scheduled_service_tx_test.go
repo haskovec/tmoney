@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"testing"
@@ -23,20 +24,20 @@ type failingQueryer struct {
 	execN  int
 }
 
-func (f *failingQueryer) Exec(query string, args ...any) (sql.Result, error) {
+func (f *failingQueryer) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	f.execN++
 	if f.failOn != 0 && f.execN == f.failOn {
 		return nil, fmt.Errorf("injected fault on exec #%d", f.execN)
 	}
-	return f.inner.Exec(query, args...)
+	return f.inner.ExecContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) Query(query string, args ...any) (*sql.Rows, error) {
-	return f.inner.Query(query, args...)
+func (f *failingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return f.inner.QueryContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
-	return f.inner.QueryRow(query, args...)
+func (f *failingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return f.inner.QueryRowContext(ctx, query, args...)
 }
 
 // TestPost_DoublePostRegression is the flagship regression from the WithTx
@@ -52,11 +53,11 @@ func TestPost_DoublePostRegression(t *testing.T) {
 
 	amount, _ := types.NewMoney("-50.00")
 	st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.NewDate(2020, time.January, 1), amount)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() setup error = %v", err)
 	}
 
-	before, err := svc.GetByID(st.ID)
+	before, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID() before error = %v", err)
 	}
@@ -64,9 +65,9 @@ func TestPost_DoublePostRegression(t *testing.T) {
 
 	// Exec order inside postManually's tx: transaction INSERT (#1), then the
 	// schedule-advance UPDATE (#2). Fail #2 so the posted row must roll back too.
-	err = svc.db.WithTx(func(tx db.Queryer) error {
+	err = svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failOn: 2}
-		_, e := svc.InTx(fw).Post(st.ID, nil)
+		_, e := svc.InTx(fw).Post(t.Context(), st.ID, nil)
 		return e
 	})
 	if err == nil {
@@ -75,7 +76,7 @@ func TestPost_DoublePostRegression(t *testing.T) {
 
 	// The posted transaction must NOT exist.
 	txnRepo := transaction.NewRepository(svc.db)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -84,7 +85,7 @@ func TestPost_DoublePostRegression(t *testing.T) {
 	}
 
 	// next_date must be UNCHANGED — the schedule never advanced.
-	after, err := svc.GetByID(st.ID)
+	after, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID() after error = %v", err)
 	}
@@ -102,7 +103,7 @@ func TestCreate_MultiLineFaultRollsBack(t *testing.T) {
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -115,20 +116,20 @@ func TestCreate_MultiLineFaultRollsBack(t *testing.T) {
 
 	// Exec order inside Create's tx: parent INSERT (#1), split #1 (#2),
 	// split #2 (#3). Fail #3 so the parent and first split must roll back too.
-	err := svc.db.WithTx(func(tx db.Queryer) error {
+	err := svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw := &failingQueryer{inner: tx, failOn: 3}
-		return svc.InTx(fw).Create(st)
+		return svc.InTx(fw).Create(t.Context(), st)
 	})
 	if err == nil {
 		t.Fatal("expected injected fault error, got nil")
 	}
 
 	// No schedule row.
-	if _, err := svc.GetByID(st.ID); err == nil {
+	if _, err := svc.GetByID(t.Context(), st.ID); err == nil {
 		t.Error("expected no schedule row after rollback, got one")
 	}
 	// No split rows.
-	splits, err := svc.repo.SplitRepo().ListByScheduledTransaction(st.ID)
+	splits, err := svc.repo.SplitRepo().ListByScheduledTransaction(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("ListByScheduledTransaction() error = %v", err)
 	}
@@ -147,11 +148,11 @@ func TestPost_HappyPath(t *testing.T) {
 	amount, _ := types.NewMoney("-50.00")
 	start := types.NewDate(2020, time.January, 1)
 	st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, start, amount)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() setup error = %v", err)
 	}
 
-	txn, err := svc.Post(st.ID, nil)
+	txn, err := svc.Post(t.Context(), st.ID, nil)
 	if err != nil {
 		t.Fatalf("Post() error = %v", err)
 	}
@@ -161,7 +162,7 @@ func TestPost_HappyPath(t *testing.T) {
 
 	// The transaction landed.
 	txnRepo := transaction.NewRepository(svc.db)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -173,7 +174,7 @@ func TestPost_HappyPath(t *testing.T) {
 	}
 
 	// next_date advanced past the original occurrence.
-	after, err := svc.GetByID(st.ID)
+	after, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}

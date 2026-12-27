@@ -22,14 +22,14 @@ func TestHideSecurity_SeesABuyMadeMeanwhile(t *testing.T) {
 			e := newCloseEnvWithOpening(t, trackLots, "500")
 			err := dbtest.RunBehindOpenTx(t, e.db, func(tx db.Queryer) error {
 				total := types.MustNewMoney("500.00")
-				_, err := e.svc.Investment.InTx(tx).Buy(e.acct.ID, e.secID, types.NewDate(2024, time.February, 1),
+				_, err := e.svc.Investment.InTx(tx).Buy(t.Context(), e.acct.ID, e.secID, types.NewDate(2024, time.February, 1),
 					types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
 				return err
-			}, func() error { return e.svc.Security.Hide(e.secID) })
+			}, func() error { return e.svc.Security.Hide(t.Context(), e.secID) })
 			if _, ok := errors.AsType[*security.HasOpenPositionsError](err); !ok {
 				t.Fatalf("Hide() = %v (%T), want *security.HasOpenPositionsError", err, err)
 			}
-			sec, err := e.svc.Security.GetByID(e.secID)
+			sec, err := e.svc.Security.GetByID(t.Context(), e.secID)
 			if err != nil {
 				t.Fatal(err)
 			}

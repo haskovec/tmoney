@@ -81,11 +81,11 @@ func TestAutoPost_EndDateBoundedScheduleTerminates(t *testing.T) {
 	st.SetEndDate(types.NewDate(2024, time.August, 1))
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
 
-	summary, err := svc.AutoPost()
+	summary, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost(): %v", err)
 	}
@@ -93,7 +93,7 @@ func TestAutoPost_EndDateBoundedScheduleTerminates(t *testing.T) {
 		t.Errorf("PostedCount = %d, want 3 (June, July and August)", summary.PostedCount)
 	}
 
-	after, err := svc.GetByID(st.ID)
+	after, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID(): %v", err)
 	}
@@ -103,7 +103,7 @@ func TestAutoPost_EndDateBoundedScheduleTerminates(t *testing.T) {
 
 	// A second run must be a no-op. This is the assertion that would catch a
 	// schedule that looks advanced but was never persisted.
-	second, err := svc.AutoPost()
+	second, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("second AutoPost(): %v", err)
 	}
@@ -133,12 +133,12 @@ func TestAutoPost_InvestmentToInvestmentTransferAdvancesTheSchedule(t *testing.T
 	st.SetOccurrences(1)
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
 	originalNext := st.NextDate
 
-	summary, err := env.svc.AutoPost()
+	summary, err := env.svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost(): %v", err)
 	}
@@ -157,7 +157,7 @@ func TestAutoPost_InvestmentToInvestmentTransferAdvancesTheSchedule(t *testing.T
 	}
 
 	// The advance must have been PERSISTED, not just made in memory.
-	after, err := env.svc.GetByID(st.ID)
+	after, err := env.svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID(): %v", err)
 	}
@@ -166,7 +166,7 @@ func TestAutoPost_InvestmentToInvestmentTransferAdvancesTheSchedule(t *testing.T
 	}
 
 	// Which a second run proves directly.
-	second, err := env.svc.AutoPost()
+	second, err := env.svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("second AutoPost(): %v", err)
 	}
@@ -180,7 +180,7 @@ func TestAutoPost_InvestmentToInvestmentTransferAdvancesTheSchedule(t *testing.T
 		name string
 		id   types.ID
 	}{{"Rollover IRA", from.ID}, {"Roth IRA", to.ID}} {
-		rows, rerr := invRepo.ListByAccount(acct.id, investment.TransactionFilter{})
+		rows, rerr := invRepo.ListByAccount(t.Context(), acct.id, investment.TransactionFilter{})
 		if rerr != nil {
 			t.Fatalf("ListByAccount(%s): %v", acct.name, rerr)
 		}
@@ -209,18 +209,18 @@ func TestPost_EndDateBoundedScheduleRefusesAfterItsLastOccurrence(t *testing.T) 
 	start := types.NewDate(2024, time.June, 1)
 	st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, start, types.MustNewMoney("-50.00"))
 	st.SetEndDate(types.NewDate(2024, time.July, 1))
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
 
 	for i := 1; i <= 2; i++ {
-		if _, err := svc.Post(st.ID, nil); err != nil {
+		if _, err := svc.Post(t.Context(), st.ID, nil); err != nil {
 			t.Fatalf("Post() %d: %v", i, err)
 		}
 	}
 
 	// The series is over. A third post must be refused, not silently accepted.
-	_, err := svc.Post(st.ID, nil)
+	_, err := svc.Post(t.Context(), st.ID, nil)
 	if err == nil {
 		t.Fatal("Post() succeeded past the end date — the schedule can be posted forever")
 	}
@@ -229,7 +229,7 @@ func TestPost_EndDateBoundedScheduleRefusesAfterItsLastOccurrence(t *testing.T) 
 	}
 
 	// And exactly two transactions exist.
-	txns, lerr := transaction.NewRepository(svc.db).ListByAccount(acct.ID)
+	txns, lerr := transaction.NewRepository(svc.db).ListByAccount(t.Context(), acct.ID)
 	if lerr != nil {
 		t.Fatalf("ListByAccount(): %v", lerr)
 	}
@@ -259,7 +259,7 @@ func TestListPredicates_ExcludeCompletedSchedules(t *testing.T) {
 	byEndDate.SetEndDate(types.NewDate(2024, time.July, 1))
 	byEndDate.SetAutoPost(true)
 	byEndDate.SetPostLeadDays(0)
-	if err := svc.Create(byEndDate); err != nil {
+	if err := svc.Create(t.Context(), byEndDate); err != nil {
 		t.Fatalf("Create(byEndDate): %v", err)
 	}
 
@@ -269,16 +269,16 @@ func TestListPredicates_ExcludeCompletedSchedules(t *testing.T) {
 	byCount.SetOccurrences(2)
 	byCount.SetAutoPost(true)
 	byCount.SetPostLeadDays(0)
-	if err := svc.Create(byCount); err != nil {
+	if err := svc.Create(t.Context(), byCount); err != nil {
 		t.Fatalf("Create(byCount): %v", err)
 	}
 
 	// Run both to exhaustion.
-	if _, err := svc.AutoPost(); err != nil {
+	if _, err := svc.AutoPost(t.Context()); err != nil {
 		t.Fatalf("AutoPost(): %v", err)
 	}
 	for _, st := range []*Transaction{byEndDate, byCount} {
-		after, err := svc.GetByID(st.ID)
+		after, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID(): %v", err)
 		}
@@ -288,7 +288,7 @@ func TestListPredicates_ExcludeCompletedSchedules(t *testing.T) {
 	}
 
 	// None of the three list surfaces may still offer them.
-	due, err := svc.ListDue(types.Today())
+	due, err := svc.ListDue(t.Context(), types.Today())
 	if err != nil {
 		t.Fatalf("ListDue(): %v", err)
 	}
@@ -296,7 +296,7 @@ func TestListPredicates_ExcludeCompletedSchedules(t *testing.T) {
 		t.Errorf("ListDue returned %d completed schedules, want 0", len(due))
 	}
 
-	upcoming, err := svc.ListUpcoming(3650)
+	upcoming, err := svc.ListUpcoming(t.Context(), 3650)
 	if err != nil {
 		t.Fatalf("ListUpcoming(): %v", err)
 	}
@@ -305,7 +305,7 @@ func TestListPredicates_ExcludeCompletedSchedules(t *testing.T) {
 			"phantom on the dashboard, on a date that will never occur", len(upcoming))
 	}
 
-	second, err := svc.AutoPost()
+	second, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("second AutoPost(): %v", err)
 	}

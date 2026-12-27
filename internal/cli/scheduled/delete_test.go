@@ -64,22 +64,22 @@ func TestScheduledDelete_MultiLineDeletable(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-100.00"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create multi-line scheduled transaction: %v", err)
 	}
 	for _, amt := range []string{"-60.00", "-40.00"} {
 		sp := scheduleddom.NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney(amt))
-		if err := stRepo.SplitRepo().Create(sp); err != nil {
+		if err := stRepo.SplitRepo().Create(t.Context(), sp); err != nil {
 			t.Fatalf("setup: create split: %v", err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestScheduledDelete_MultiLineDeletable(t *testing.T) {
 
 	database2, repo := reopenScheduled(t, dbPath)
 	defer database2.Close()
-	if _, err := repo.GetByID(id); err == nil {
+	if _, err := repo.GetByID(t.Context(), id); err == nil {
 		t.Error("multi-line template should be gone after delete")
 	}
 }
@@ -114,18 +114,18 @@ func TestScheduledDelete_PostedHistoryUntouched(t *testing.T) {
 	}
 
 	// The posted transaction still exists on the account.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer database.Close()
 	acctRepo := account.NewRepository(database)
-	acct, err := acctRepo.GetByName("Checking")
+	acct, err := acctRepo.GetByName(t.Context(), "Checking")
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}

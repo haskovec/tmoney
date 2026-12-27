@@ -83,19 +83,19 @@ func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit cash and buy shares
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		total := types.MustNewMoney("1000.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Verify lot before split
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -111,13 +111,13 @@ func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
 
 		// Apply 4:1 split
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// Verify lot after split
-		lots, err = env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, err = env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() after split error = %v", err)
 		}
@@ -148,33 +148,33 @@ func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit cash
-		_, err := env.invSvc.Deposit(acct.ID, date1, types.MustNewMoney("20000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date1, types.MustNewMoney("20000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		// Buy two lots at different prices
 		total1 := types.MustNewMoney("1000.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date1, types.MustNewQuantity("10"), &total1, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date1, types.MustNewQuantity("10"), &total1, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() lot 1 error = %v", err)
 		}
 
 		total2 := types.MustNewMoney("3000.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date2, types.MustNewQuantity("20"), &total2, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date2, types.MustNewQuantity("20"), &total2, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() lot 2 error = %v", err)
 		}
 
 		// Apply 4:1 split
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// Verify both lots adjusted
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -208,28 +208,28 @@ func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit, buy, then sell to close the lot
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		total := types.MustNewMoney("1000.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Get the lot ID for sell
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		sellTotal := types.MustNewMoney("1200.00")
-		_, err = env.invSvc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "",
+		_, err = env.invSvc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "",
 			[]SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("10")}})
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Verify lot is closed
-		closedLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+		closedLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 		if len(closedLots) != 1 || !closedLots[0].Closed {
 			t.Fatal("expected lot to be closed")
 		}
@@ -238,13 +238,13 @@ func TestCorporateActionService_Split_AdjustLots(t *testing.T) {
 
 		// Apply split — should not affect the closed lot
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// Re-read closed lots — should be unchanged
-		closedLots, _ = env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+		closedLots, _ = env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 		if !closedLots[0].CostPerShare.Equal(closedCost) {
 			t.Errorf("closed lot cost_per_share changed: got %s, want %s", closedLots[0].CostPerShare.String(), closedCost.String())
 		}
@@ -266,19 +266,19 @@ func TestCorporateActionService_Split_AdjustPositions(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit and buy
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		total := types.MustNewMoney("1000.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Verify position before split
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -291,13 +291,13 @@ func TestCorporateActionService_Split_AdjustPositions(t *testing.T) {
 
 		// Apply 4:1 split
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// Verify position after split
-		pos, err = env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err = env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() after split error = %v", err)
 		}
@@ -320,12 +320,12 @@ func TestCorporateActionService_Split_AdjustPositions(t *testing.T) {
 
 		// Deposit and buy in both accounts
 		for _, acct := range []*account.Account{acct1, acct2} {
-			_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+			_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 			if err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
 			total := types.MustNewMoney("500.00")
-			_, err = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
+			_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
 			if err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
@@ -333,14 +333,14 @@ func TestCorporateActionService_Split_AdjustPositions(t *testing.T) {
 
 		// Apply 2:1 split
 		params := SplitParams{Numerator: 2, Denominator: 1}
-		_, err := env.caSvc.Split(sec.ID, splitDate, params)
+		_, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// Verify both accounts adjusted
 		for _, acct := range []*account.Account{acct1, acct2} {
-			pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+			pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 			if err != nil {
 				t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 			}
@@ -373,36 +373,36 @@ func TestCorporateActionService_Split_AdjustPrices(t *testing.T) {
 		priceAfter := price.NewPrice(sec.ID, types.NewDate(2024, time.July, 1), types.MustNewMoney("40.00"), price.SourceManual)
 
 		for _, p := range []*price.Price{priceBefore1, priceBefore2, priceOnDate, priceAfter} {
-			if err := env.priceRepo.Create(p); err != nil {
+			if err := env.priceRepo.Create(t.Context(), p); err != nil {
 				t.Fatalf("Create price error = %v", err)
 			}
 		}
 
 		// Apply 4:1 split
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err := env.caSvc.Split(sec.ID, splitDate, params)
+		_, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// Verify prices before/on split date are divided by 4
-		p1, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, types.NewDate(2024, time.January, 1))
+		p1, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, types.NewDate(2024, time.January, 1))
 		if !p1.Price.Equal(types.MustNewMoney("25")) {
 			t.Errorf("price 2024-01-01 = %s, want 25", p1.Price.String())
 		}
 
-		p2, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, types.NewDate(2024, time.March, 15))
+		p2, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, types.NewDate(2024, time.March, 15))
 		if !p2.Price.Equal(types.MustNewMoney("30")) {
 			t.Errorf("price 2024-03-15 = %s, want 30", p2.Price.String())
 		}
 
-		p3, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, splitDate)
+		p3, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, splitDate)
 		if !p3.Price.Equal(types.MustNewMoney("40")) {
 			t.Errorf("price on split date = %s, want 40", p3.Price.String())
 		}
 
 		// Price after split date should be unchanged
-		p4, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, types.NewDate(2024, time.July, 1))
+		p4, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, types.NewDate(2024, time.July, 1))
 		if !p4.Price.Equal(types.MustNewMoney("40")) {
 			t.Errorf("price after split = %s, want 40 (unchanged)", p4.Price.String())
 		}
@@ -415,7 +415,7 @@ func TestCorporateActionService_Split_AdjustPrices(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err := env.caSvc.Split(sec.ID, splitDate, params)
+		_, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() with no prices error = %v", err)
 		}
@@ -435,7 +435,7 @@ func TestCorporateActionService_Split_AuditLog(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		ca, err := env.caSvc.Split(sec.ID, splitDate, params)
+		ca, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
@@ -463,7 +463,7 @@ func TestCorporateActionService_Split_AuditLog(t *testing.T) {
 		}
 
 		// Verify record persisted
-		retrieved, err := env.caRepo.GetByID(ca.ID)
+		retrieved, err := env.caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -479,12 +479,12 @@ func TestCorporateActionService_Split_AuditLog(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, err := env.caSvc.Split(sec.ID, splitDate, params)
+		_, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
-		actions, err := env.caRepo.ListBySecurity(sec.ID)
+		actions, err := env.caRepo.ListBySecurity(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity() error = %v", err)
 		}
@@ -511,25 +511,25 @@ func TestCorporateActionService_ReverseSplit(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		splitDate := types.NewDate(2024, time.June, 1)
 
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		total := types.MustNewMoney("500.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Apply 1:10 reverse split
 		params := SplitParams{Numerator: 1, Denominator: 10}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(lots) != 1 {
 			t.Fatalf("expected 1 lot, got %d", len(lots))
 		}
@@ -552,25 +552,25 @@ func TestCorporateActionService_ReverseSplit(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		splitDate := types.NewDate(2024, time.June, 1)
 
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		total := types.MustNewMoney("500.00")
-		_, err = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Apply 1:10 reverse split
 		params := SplitParams{Numerator: 1, Denominator: 10}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		// 100 shares × 0.1 = 10 shares
 		if !pos.Shares.Equal(types.MustNewQuantity("10")) {
 			t.Errorf("post-split shares = %s, want 10", pos.Shares.String())
@@ -589,31 +589,31 @@ func TestCorporateActionService_ReverseSplit(t *testing.T) {
 
 		// Price before split: $5
 		priceBefore := price.NewPrice(sec.ID, types.NewDate(2024, time.January, 1), types.MustNewMoney("5.00"), price.SourceManual)
-		if err := env.priceRepo.Create(priceBefore); err != nil {
+		if err := env.priceRepo.Create(t.Context(), priceBefore); err != nil {
 			t.Fatalf("Create price error = %v", err)
 		}
 
 		// Price after split: $50 (already post-split)
 		priceAfter := price.NewPrice(sec.ID, types.NewDate(2024, time.July, 1), types.MustNewMoney("50.00"), price.SourceManual)
-		if err := env.priceRepo.Create(priceAfter); err != nil {
+		if err := env.priceRepo.Create(t.Context(), priceAfter); err != nil {
 			t.Fatalf("Create price error = %v", err)
 		}
 
 		// Apply 1:10 reverse split
 		params := SplitParams{Numerator: 1, Denominator: 10}
-		_, err := env.caSvc.Split(sec.ID, splitDate, params)
+		_, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// $5 ÷ 0.1 = $50
-		p1, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, types.NewDate(2024, time.January, 1))
+		p1, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, types.NewDate(2024, time.January, 1))
 		if !p1.Price.Equal(types.MustNewMoney("50")) {
 			t.Errorf("price before split = %s, want 50", p1.Price.String())
 		}
 
 		// After split date: unchanged
-		p2, _ := env.priceRepo.GetBySecurityAndDate(sec.ID, types.NewDate(2024, time.July, 1))
+		p2, _ := env.priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, types.NewDate(2024, time.July, 1))
 		if !p2.Price.Equal(types.MustNewMoney("50")) {
 			t.Errorf("price after split = %s, want 50 (unchanged)", p2.Price.String())
 		}
@@ -626,7 +626,7 @@ func TestCorporateActionService_ReverseSplit(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 
 		params := SplitParams{Numerator: 1, Denominator: 10}
-		ca, err := env.caSvc.Split(sec.ID, splitDate, params)
+		ca, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
@@ -651,21 +651,21 @@ func TestCorporateActionService_Split_Validation(t *testing.T) {
 
 		// Zero numerator
 		params := SplitParams{Numerator: 0, Denominator: 1}
-		_, err := env.caSvc.Split(sec.ID, splitDate, params)
+		_, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err == nil {
 			t.Error("Split() with zero numerator should error")
 		}
 
 		// Zero denominator
 		params = SplitParams{Numerator: 4, Denominator: 0}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err == nil {
 			t.Error("Split() with zero denominator should error")
 		}
 
 		// Negative values
 		params = SplitParams{Numerator: -1, Denominator: 1}
-		_, err = env.caSvc.Split(sec.ID, splitDate, params)
+		_, err = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 		if err == nil {
 			t.Error("Split() with negative numerator should error")
 		}
@@ -679,20 +679,20 @@ func TestCorporateActionService_Split_Validation(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		splitDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
 		// Get cost basis before split
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		costBasisBefore := lots[0].CostBasis()
 
 		// Apply split
 		params := SplitParams{Numerator: 4, Denominator: 1}
-		_, _ = env.caSvc.Split(sec.ID, splitDate, params)
+		_, _ = env.caSvc.Split(t.Context(), sec.ID, splitDate, params)
 
 		// Verify cost basis preserved (40 shares × $25 = $1000 = 10 shares × $100)
-		lots, _ = env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ = env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		costBasisAfter := lots[0].CostBasis()
 
 		if !costBasisBefore.Equal(costBasisAfter) {
@@ -717,18 +717,18 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit cash and buy 100 shares of source at $50/share
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		total := types.MustNewMoney("5000.00")
-		_, err = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Verify source lot before merger
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sourceSec.ID, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sourceSec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -739,13 +739,13 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 
 		// Apply 2:1 merger (2 old shares = 1 new share): ratio 0.5 target shares per source share
 		params := MergerParams{ExchangeRatio: paramDec("0.5")}
-		_, err = env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err = env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Source lots should be closed
-		sourceLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sourceSec.ID, true)
+		sourceLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sourceSec.ID, true)
 		if len(sourceLots) != 1 {
 			t.Fatalf("expected 1 source lot (closed), got %d", len(sourceLots))
 		}
@@ -757,7 +757,7 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 		}
 
 		// Target lots should be created: 100 × 0.5 = 50 shares
-		targetLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, targetSec.ID, false)
+		targetLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID, false)
 		if len(targetLots) != 1 {
 			t.Fatalf("expected 1 target lot, got %d", len(targetLots))
 		}
@@ -786,38 +786,38 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit cash
-		_, err := env.invSvc.Deposit(acct.ID, date1, types.MustNewMoney("20000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date1, types.MustNewMoney("20000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 
 		// Buy two lots at different prices
 		total1 := types.MustNewMoney("1000.00") // 10 shares at $100
-		_, err = env.invSvc.Buy(acct.ID, sourceSec.ID, date1, types.MustNewQuantity("10"), &total1, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date1, types.MustNewQuantity("10"), &total1, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() lot 1 error = %v", err)
 		}
 		total2 := types.MustNewMoney("3000.00") // 20 shares at $150
-		_, err = env.invSvc.Buy(acct.ID, sourceSec.ID, date2, types.MustNewQuantity("20"), &total2, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date2, types.MustNewQuantity("20"), &total2, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() lot 2 error = %v", err)
 		}
 
 		// Apply 2:1 merger (ratio 0.5)
 		params := MergerParams{ExchangeRatio: paramDec("0.5")}
-		_, err = env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err = env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Source lots should all be closed
-		sourceLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sourceSec.ID, false)
+		sourceLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sourceSec.ID, false)
 		if len(sourceLots) != 0 {
 			t.Errorf("expected 0 open source lots, got %d", len(sourceLots))
 		}
 
 		// Target lots created: lot1: 10/2=5 at $200, lot2: 20/2=10 at $300
-		targetLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, targetSec.ID, false)
+		targetLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID, false)
 		if len(targetLots) != 2 {
 			t.Fatalf("expected 2 target lots, got %d", len(targetLots))
 		}
@@ -848,17 +848,17 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 		purchaseDate := types.NewDate(2024, time.January, 15)
 		mergerDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, purchaseDate, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, purchaseDate, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, purchaseDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, purchaseDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
-		targetLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, targetSec.ID, false)
+		targetLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID, false)
 		if len(targetLots) != 1 {
 			t.Fatalf("expected 1 target lot, got %d", len(targetLots))
 		}
@@ -879,21 +879,21 @@ func TestCorporateActionService_Merger_ExchangeShares(t *testing.T) {
 
 		// Both accounts buy source security
 		for _, acct := range []*account.Account{acct1, acct2} {
-			_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+			_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 			total := types.MustNewMoney("1000.00")
-			_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+			_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		}
 
 		// Apply merger
 		params := MergerParams{ExchangeRatio: paramDec("0.5")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Both accounts should have target lots
 		for _, acct := range []*account.Account{acct1, acct2} {
-			targetLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, targetSec.ID, false)
+			targetLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID, false)
 			if len(targetLots) != 1 {
 				t.Errorf("account %s: expected 1 target lot, got %d", acct.Name, len(targetLots))
 			}
@@ -935,28 +935,28 @@ func TestCorporateActionService_Merger_RatioIsTargetPerSource(t *testing.T) {
 			date := types.NewDate(2024, time.January, 15)
 
 			// 100 shares at $10, a $1,000 basis.
-			if _, err := env.invSvc.Deposit(acctID, date, types.MustNewMoney("2000.00"), ""); err != nil {
+			if _, err := env.invSvc.Deposit(t.Context(), acctID, date, types.MustNewMoney("2000.00"), ""); err != nil {
 				t.Fatal(err)
 			}
 			total := types.MustNewMoney("1000.00")
-			if _, err := env.invSvc.Buy(acctID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, ""); err != nil {
+			if _, err := env.invSvc.Buy(t.Context(), acctID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, ""); err != nil {
 				t.Fatal(err)
 			}
 
-			if _, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, types.NewDate(2024, time.June, 1),
+			if _, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, types.NewDate(2024, time.June, 1),
 				MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
 				t.Fatalf("Merger() error = %v", err)
 			}
 
 			var shares types.Quantity
 			var cost types.Money
-			if lots, _ := env.lotRepo.ListByAccountAndSecurity(acctID, targetSec.ID, false); len(lots) > 0 {
+			if lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acctID, targetSec.ID, false); len(lots) > 0 {
 				if len(lots) != 1 {
 					t.Fatalf("target lots = %d, want 1", len(lots))
 				}
 				shares, cost = lots[0].Shares, lots[0].CostPerShare
 			} else {
-				pos, err := env.positionRepo.GetByAccountAndSecurity(acctID, targetSec.ID)
+				pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acctID, targetSec.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1016,24 +1016,24 @@ func TestCorporateActionService_Merger_OneRoundedCost(t *testing.T) {
 				targetSec := createSec(t, env.secRepo, "NEW")
 				date := types.NewDate(2024, time.January, 15)
 
-				if _, err := env.invSvc.Deposit(acctID, date, types.MustNewMoney("10000.00"), ""); err != nil {
+				if _, err := env.invSvc.Deposit(t.Context(), acctID, date, types.MustNewMoney("10000.00"), ""); err != nil {
 					t.Fatal(err)
 				}
 				total := types.MustNewMoney(tc.sourceCost).Mul(alpacadecimal.NewFromInt(100))
-				if _, err := env.invSvc.Buy(acctID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, ""); err != nil {
+				if _, err := env.invSvc.Buy(t.Context(), acctID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, ""); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, types.NewDate(2024, time.June, 1),
+				if _, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, types.NewDate(2024, time.June, 1),
 					MergerParams{ExchangeRatio: paramDec(tc.ratio)}); err != nil {
 					t.Fatalf("Merger() error = %v", err)
 				}
 
 				var shares types.Quantity
 				var cost types.Money
-				if lots, _ := env.lotRepo.ListByAccountAndSecurity(acctID, targetSec.ID, false); len(lots) > 0 {
+				if lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acctID, targetSec.ID, false); len(lots) > 0 {
 					shares, cost = lots[0].Shares, lots[0].CostPerShare
 				} else {
-					pos, err := env.positionRepo.GetByAccountAndSecurity(acctID, targetSec.ID)
+					pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acctID, targetSec.ID)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -1068,7 +1068,7 @@ func TestCorporateActionService_Merger_OneRoundedCost(t *testing.T) {
 // investmentTransactionsOfType reloads an account's rows of one type.
 func investmentTransactionsOfType(t *testing.T, env *testCAServiceEnv, acctID types.ID, typ TransactionType) []*Transaction {
 	t.Helper()
-	rows, err := env.invRepo.ListByAccount(acctID, TransactionFilter{Type: &typ})
+	rows, err := env.invRepo.ListByAccount(t.Context(), acctID, TransactionFilter{Type: &typ})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1086,22 +1086,22 @@ func TestCorporateActionService_Merger_CashConsideration(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		mergerDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("5000.00") // 100 shares at $50
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 
 		// Cash balance before merger: 10000 - 5000 = 5000
-		cashBefore, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashBefore, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 
 		// Apply merger with $5/share cash consideration
 		params := MergerParams{ExchangeRatio: paramDec("2.0"), CashPerShare: paramDec("5.0")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Cash consideration: $5 × 100 old shares = $500
-		cashAfter, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashAfter, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 		expectedCash := cashBefore.Add(types.MustNewMoney("500"))
 		if !cashAfter.Equal(expectedCash) {
 			t.Errorf("cash balance = %s, want %s", cashAfter.String(), expectedCash.String())
@@ -1117,19 +1117,19 @@ func TestCorporateActionService_Merger_CashConsideration(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		mergerDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("5000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 
-		cashBefore, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashBefore, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0"), CashPerShare: paramDec("5.0")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
-		cashAfter, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashAfter, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 		expectedCash := cashBefore.Add(types.MustNewMoney("500"))
 		if !cashAfter.Equal(expectedCash) {
 			t.Errorf("cash balance = %s, want %s", cashAfter.String(), expectedCash.String())
@@ -1145,19 +1145,19 @@ func TestCorporateActionService_Merger_CashConsideration(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		mergerDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("5000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 
-		cashBefore, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashBefore, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0")} // No cash
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
-		cashAfter, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashAfter, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 		if !cashAfter.Equal(cashBefore) {
 			t.Errorf("cash balance changed: before %s, after %s", cashBefore.String(), cashAfter.String())
 		}
@@ -1179,30 +1179,30 @@ func TestCorporateActionService_Merger_AutoHide(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		mergerDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
 		// Source not hidden before merger
-		sec, _ := env.secRepo.GetByID(sourceSec.ID)
+		sec, _ := env.secRepo.GetByID(t.Context(), sourceSec.ID)
 		if sec.Hidden {
 			t.Fatal("source security should not be hidden before merger")
 		}
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Source should be hidden after merger
-		sec, _ = env.secRepo.GetByID(sourceSec.ID)
+		sec, _ = env.secRepo.GetByID(t.Context(), sourceSec.ID)
 		if !sec.Hidden {
 			t.Error("source security should be hidden after merger")
 		}
 
 		// Target should not be hidden
-		tgtSec, _ := env.secRepo.GetByID(targetSec.ID)
+		tgtSec, _ := env.secRepo.GetByID(t.Context(), targetSec.ID)
 		if tgtSec.Hidden {
 			t.Error("target security should not be hidden")
 		}
@@ -1216,16 +1216,16 @@ func TestCorporateActionService_Merger_AutoHide(t *testing.T) {
 
 		// Pre-hide source security
 		sourceSec.Hide()
-		_ = env.secRepo.Update(sourceSec)
+		_ = env.secRepo.Update(t.Context(), sourceSec)
 
 		mergerDate := types.NewDate(2024, time.June, 1)
 		params := MergerParams{ExchangeRatio: paramDec("2.0")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
-		sec, _ := env.secRepo.GetByID(sourceSec.ID)
+		sec, _ := env.secRepo.GetByID(t.Context(), sourceSec.ID)
 		if !sec.Hidden {
 			t.Error("source security should remain hidden")
 		}
@@ -1248,29 +1248,29 @@ func TestCorporateActionService_Merger_Positions(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit and buy 100 shares at $50
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("5000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 
 		// Verify position before merger
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sourceSec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sourceSec.ID)
 		costBasisBefore := pos.CostBasis()
 
 		// Apply 2:1 merger (ratio 0.5)
 		params := MergerParams{ExchangeRatio: paramDec("0.5")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Source position should be zeroed
-		sourcePos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sourceSec.ID)
+		sourcePos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sourceSec.ID)
 		if !sourcePos.Shares.IsZero() {
 			t.Errorf("source position shares = %s, want 0", sourcePos.Shares.String())
 		}
 
 		// Target position: 100 × 0.5 = 50 shares at $100 avg cost
-		targetPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, targetSec.ID)
+		targetPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID)
 		if !targetPos.Shares.Equal(types.MustNewQuantity("50")) {
 			t.Errorf("target position shares = %s, want 50", targetPos.Shares.String())
 		}
@@ -1296,19 +1296,19 @@ func TestCorporateActionService_Merger_Positions(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 1)
 
 		for _, acct := range []*account.Account{acct1, acct2} {
-			_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+			_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 			total := types.MustNewMoney("500.00")
-			_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
+			_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
 		}
 
 		params := MergerParams{ExchangeRatio: paramDec("1.0")} // 1:1 exchange for simplicity
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		for _, acct := range []*account.Account{acct1, acct2} {
-			targetPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, targetSec.ID)
+			targetPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID)
 			if !targetPos.Shares.Equal(types.MustNewQuantity("5")) {
 				t.Errorf("account %s target shares = %s, want 5", acct.Name, targetPos.Shares.String())
 			}
@@ -1327,26 +1327,26 @@ func TestCorporateActionService_Merger_Positions(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		mergerDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 
 		// Already holding 10 shares of target at $200
 		targetTotal := types.MustNewMoney("2000.00")
-		_, _ = env.invSvc.Buy(acct.ID, targetSec.ID, date, types.MustNewQuantity("10"), &targetTotal, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, targetSec.ID, date, types.MustNewQuantity("10"), &targetTotal, nil, types.ZeroMoney, "")
 
 		// Buy 20 shares of source at $50
 		sourceTotal := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, sourceSec.ID, date, types.MustNewQuantity("20"), &sourceTotal, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sourceSec.ID, date, types.MustNewQuantity("20"), &sourceTotal, nil, types.ZeroMoney, "")
 
 		// Apply 2:1 merger (ratio 0.5): 20 source → 10 target at $100 each
 		params := MergerParams{ExchangeRatio: paramDec("0.5")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
 		// Target: existing 10@$200 + merged 10@$100 = 20 shares
 		// Weighted avg: ($2000 + $1000) / 20 = $150
-		targetPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, targetSec.ID)
+		targetPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, targetSec.ID)
 		if !targetPos.Shares.Equal(types.MustNewQuantity("20")) {
 			t.Errorf("target shares = %s, want 20", targetPos.Shares.String())
 		}
@@ -1370,7 +1370,7 @@ func TestCorporateActionService_Merger_AuditLog(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 15)
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0"), CashPerShare: paramDec("5.0")}
-		ca, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		ca, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
@@ -1412,10 +1412,10 @@ func TestCorporateActionService_Merger_AuditLog(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 15)
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0")}
-		ca, _ := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		ca, _ := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 
 		// Verify persisted
-		retrieved, err := env.caRepo.GetByID(ca.ID)
+		retrieved, err := env.caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -1424,7 +1424,7 @@ func TestCorporateActionService_Merger_AuditLog(t *testing.T) {
 		}
 
 		// Queryable by source security
-		actions, err := env.caRepo.ListBySecurity(sourceSec.ID)
+		actions, err := env.caRepo.ListBySecurity(t.Context(), sourceSec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity(source) error = %v", err)
 		}
@@ -1433,7 +1433,7 @@ func TestCorporateActionService_Merger_AuditLog(t *testing.T) {
 		}
 
 		// Queryable by target security
-		actions, err = env.caRepo.ListBySecurity(targetSec.ID)
+		actions, err = env.caRepo.ListBySecurity(t.Context(), targetSec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity(target) error = %v", err)
 		}
@@ -1458,21 +1458,21 @@ func TestCorporateActionService_Merger_Validation(t *testing.T) {
 
 		// Zero exchange ratio
 		params := MergerParams{ExchangeRatio: paramDec("0")}
-		_, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err == nil {
 			t.Error("Merger() with zero exchange ratio should error")
 		}
 
 		// Negative exchange ratio
 		params = MergerParams{ExchangeRatio: paramDec("-1.0")}
-		_, err = env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err = env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err == nil {
 			t.Error("Merger() with negative exchange ratio should error")
 		}
 
 		// Negative cash per share
 		params = MergerParams{ExchangeRatio: paramDec("2.0"), CashPerShare: paramDec("-5.0")}
-		_, err = env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		_, err = env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err == nil {
 			t.Error("Merger() with negative cash per share should error")
 		}
@@ -1486,7 +1486,7 @@ func TestCorporateActionService_Merger_Validation(t *testing.T) {
 		mergerDate := types.NewDate(2024, time.June, 1)
 
 		params := MergerParams{ExchangeRatio: paramDec("2.0")}
-		ca, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, mergerDate, params)
+		ca, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, mergerDate, params)
 		if err != nil {
 			t.Fatalf("Merger() with no holdings error = %v", err)
 		}
@@ -1512,18 +1512,18 @@ func TestCorporateActionService_SpinOff_CostBasisAllocation(t *testing.T) {
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
 		// Deposit cash and buy 100 shares at $100/share
-		_, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 		if err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		total := types.MustNewMoney("10000.00")
-		_, err = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, err = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
 		// Verify lot before spin-off
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, parentSec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, parentSec.ID, false)
 		if len(lots) != 1 {
 			t.Fatalf("expected 1 lot, got %d", len(lots))
 		}
@@ -1533,13 +1533,13 @@ func TestCorporateActionService_SpinOff_CostBasisAllocation(t *testing.T) {
 
 		// Apply spin-off: 80% allocation to parent, 20% to spin-off
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		_, err = env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err = env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		// Parent lot cost should be reduced: $100 × 0.80 = $80
-		parentLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, parentSec.ID, false)
+		parentLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, parentSec.ID, false)
 		if len(parentLots) != 1 {
 			t.Fatalf("expected 1 parent lot, got %d", len(parentLots))
 		}
@@ -1562,24 +1562,24 @@ func TestCorporateActionService_SpinOff_CostBasisAllocation(t *testing.T) {
 		date2 := types.NewDate(2024, time.March, 1)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date1, types.MustNewMoney("30000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date1, types.MustNewMoney("30000.00"), "")
 
 		// Lot 1: 10 shares at $100
 		total1 := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date1, types.MustNewQuantity("10"), &total1, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date1, types.MustNewQuantity("10"), &total1, nil, types.ZeroMoney, "")
 
 		// Lot 2: 20 shares at $150
 		total2 := types.MustNewMoney("3000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date2, types.MustNewQuantity("20"), &total2, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date2, types.MustNewQuantity("20"), &total2, nil, types.ZeroMoney, "")
 
 		// 80% parent allocation
 		params := SpinOffParams{ShareRatio: 1.0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		parentLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, parentSec.ID, false)
+		parentLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, parentSec.ID, false)
 		if len(parentLots) != 2 {
 			t.Fatalf("expected 2 parent lots, got %d", len(parentLots))
 		}
@@ -1609,21 +1609,21 @@ func TestCorporateActionService_SpinOff_CreateLots(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 
 		// Buy 100 shares at $100
 		total := types.MustNewMoney("10000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 
 		// Spin-off: 0.5 share ratio, 80/20 allocation, price $25
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		// Spin-off lot: shares = 100 × 0.5 = 50
-		spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, spinOffSec.ID, false)
+		spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID, false)
 		if len(spinOffLots) != 1 {
 			t.Fatalf("expected 1 spin-off lot, got %d", len(spinOffLots))
 		}
@@ -1638,7 +1638,7 @@ func TestCorporateActionService_SpinOff_CreateLots(t *testing.T) {
 		}
 
 		// Total cost basis preserved: parent $8000 + spinoff $2000 = $10000
-		parentLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, parentSec.ID, false)
+		parentLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, parentSec.ID, false)
 		totalCostBasis := parentLots[0].CostBasis().Add(spinOffLots[0].CostBasis())
 		if !totalCostBasis.Equal(types.MustNewMoney("10000")) {
 			t.Errorf("total cost basis = %s, want 10000", totalCostBasis.String())
@@ -1654,17 +1654,17 @@ func TestCorporateActionService_SpinOff_CreateLots(t *testing.T) {
 		purchaseDate := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, purchaseDate, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, purchaseDate, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, purchaseDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, purchaseDate, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
 		params := SpinOffParams{ShareRatio: 1.0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, spinOffSec.ID, false)
+		spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID, false)
 		if len(spinOffLots) != 1 {
 			t.Fatalf("expected 1 spin-off lot, got %d", len(spinOffLots))
 		}
@@ -1684,19 +1684,19 @@ func TestCorporateActionService_SpinOff_CreateLots(t *testing.T) {
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
 		for _, acct := range []*account.Account{acct1, acct2} {
-			_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+			_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 			total := types.MustNewMoney("1000.00")
-			_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+			_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		}
 
 		params := SpinOffParams{ShareRatio: 1.0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		for _, acct := range []*account.Account{acct1, acct2} {
-			spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, spinOffSec.ID, false)
+			spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID, false)
 			if len(spinOffLots) != 1 {
 				t.Errorf("account %s: expected 1 spin-off lot, got %d", acct.Name, len(spinOffLots))
 			}
@@ -1722,24 +1722,24 @@ func TestCorporateActionService_SpinOff_FractionalShares(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 
 		// Buy 10 shares at $100
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
-		cashBefore, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashBefore, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 
 		// Share ratio 0.33 → 10 × 0.33 = 3.3 → 3 whole + 0.3 fractional
 		params := SpinOffParams{ShareRatio: 0.33, ParentAllocationPct: 80}
 		spinOffPrice := types.MustNewMoney("25.00")
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		// Should get 3 whole shares (floor of 3.3)
-		spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, spinOffSec.ID, false)
+		spinOffLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID, false)
 		if len(spinOffLots) != 1 {
 			t.Fatalf("expected 1 spin-off lot, got %d", len(spinOffLots))
 		}
@@ -1748,7 +1748,7 @@ func TestCorporateActionService_SpinOff_FractionalShares(t *testing.T) {
 		}
 
 		// Cash-in-lieu: 0.3 shares × $25 = $7.50
-		cashAfter, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashAfter, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 		expectedCash := cashBefore.Add(types.MustNewMoney("7.5"))
 		if !cashAfter.Equal(expectedCash) {
 			t.Errorf("cash balance = %s, want %s (cash-in-lieu for fractional shares)", cashAfter.String(), expectedCash.String())
@@ -1764,20 +1764,20 @@ func TestCorporateActionService_SpinOff_FractionalShares(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
-		cashBefore, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashBefore, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 
 		// 10 × 0.5 = 5.0 exactly — no fractional
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		cashAfter, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashAfter, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 		if !cashAfter.Equal(cashBefore) {
 			t.Errorf("cash balance changed: before %s, after %s (no fractional expected)", cashBefore.String(), cashAfter.String())
 		}
@@ -1799,23 +1799,23 @@ func TestCorporateActionService_SpinOff_Positions(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 		total := types.MustNewMoney("10000.00") // 100 shares at $100
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, "")
 
 		// Verify position before spin-off
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, parentSec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, parentSec.ID)
 		costBasisBefore := pos.CostBasis()
 
 		// 80% parent, 20% spin-off, 0.5 share ratio
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		// Parent position: avg cost = $100 × 0.80 = $80, shares unchanged
-		parentPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, parentSec.ID)
+		parentPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, parentSec.ID)
 		if !parentPos.AverageCostPerShare.Equal(types.MustNewMoney("80")) {
 			t.Errorf("parent avg cost = %s, want 80", parentPos.AverageCostPerShare.String())
 		}
@@ -1826,7 +1826,7 @@ func TestCorporateActionService_SpinOff_Positions(t *testing.T) {
 		// Spin-off position: 100 × 0.5 = 50 shares
 		// Cost basis: $100 × 0.20 × 100 = $2000
 		// Cost per share: $2000 / 50 = $40
-		spinOffPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, spinOffSec.ID)
+		spinOffPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID)
 		if !spinOffPos.Shares.Equal(types.MustNewQuantity("50")) {
 			t.Errorf("spin-off shares = %s, want 50", spinOffPos.Shares.String())
 		}
@@ -1850,27 +1850,27 @@ func TestCorporateActionService_SpinOff_Positions(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 		total := types.MustNewMoney("1000.00") // 10 shares at $100
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
-		cashBefore, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashBefore, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 
 		// 10 × 0.33 = 3.3 → 3 whole + 0.3 fractional
 		params := SpinOffParams{ShareRatio: 0.33, ParentAllocationPct: 80}
 		spinOffPrice := types.MustNewMoney("25.00")
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		spinOffPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, spinOffSec.ID)
+		spinOffPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID)
 		if !spinOffPos.Shares.Equal(types.MustNewQuantity("3")) {
 			t.Errorf("spin-off shares = %s, want 3", spinOffPos.Shares.String())
 		}
 
 		// Cash-in-lieu: 0.3 × $25 = $7.50
-		cashAfter, _ := env.invSvc.GetCashBalance(acct.ID)
+		cashAfter, _ := env.invSvc.GetCashBalance(t.Context(), acct.ID)
 		expectedCash := cashBefore.Add(types.MustNewMoney("7.5"))
 		if !cashAfter.Equal(expectedCash) {
 			t.Errorf("cash balance = %s, want %s", cashAfter.String(), expectedCash.String())
@@ -1888,19 +1888,19 @@ func TestCorporateActionService_SpinOff_Positions(t *testing.T) {
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
 		for _, acct := range []*account.Account{acct1, acct2} {
-			_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+			_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 			total := types.MustNewMoney("500.00")
-			_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
+			_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
 		}
 
 		params := SpinOffParams{ShareRatio: 1.0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("10.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		for _, acct := range []*account.Account{acct1, acct2} {
-			spinOffPos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, spinOffSec.ID)
+			spinOffPos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, spinOffSec.ID)
 			if !spinOffPos.Shares.Equal(types.MustNewQuantity("5")) {
 				t.Errorf("account %s: spin-off shares = %s, want 5", acct.Name, spinOffPos.Shares.String())
 			}
@@ -1923,19 +1923,19 @@ func TestCorporateActionService_SpinOff_PriceRecord(t *testing.T) {
 		date := types.NewDate(2024, time.January, 15)
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("1000.00")
-		_, _ = env.invSvc.Buy(acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, parentSec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 
 		spinOffPrice := types.MustNewMoney("25.00")
 		params := SpinOffParams{ShareRatio: 1.0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		// Verify price record exists for spin-off security
-		p, err := env.priceRepo.GetBySecurityAndDate(spinOffSec.ID, spinOffDate)
+		p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), spinOffSec.ID, spinOffDate)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -1956,12 +1956,12 @@ func TestCorporateActionService_SpinOff_PriceRecord(t *testing.T) {
 
 		spinOffPrice := types.MustNewMoney("25.00")
 		params := SpinOffParams{ShareRatio: 1.0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, spinOffPrice)
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
-		p, err := env.priceRepo.GetBySecurityAndDate(spinOffSec.ID, spinOffDate)
+		p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), spinOffSec.ID, spinOffDate)
 		if err != nil {
 			t.Fatalf("GetBySecurityAndDate() error = %v", err)
 		}
@@ -1985,7 +1985,7 @@ func TestCorporateActionService_SpinOff_AuditLog(t *testing.T) {
 		spinOffDate := types.NewDate(2024, time.June, 15)
 
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		ca, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		ca, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
@@ -2027,10 +2027,10 @@ func TestCorporateActionService_SpinOff_AuditLog(t *testing.T) {
 		spinOffDate := types.NewDate(2024, time.June, 15)
 
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		ca, _ := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		ca, _ := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 
 		// Verify persisted
-		retrieved, err := env.caRepo.GetByID(ca.ID)
+		retrieved, err := env.caRepo.GetByID(t.Context(), ca.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -2039,7 +2039,7 @@ func TestCorporateActionService_SpinOff_AuditLog(t *testing.T) {
 		}
 
 		// Queryable by parent security
-		actions, err := env.caRepo.ListBySecurity(parentSec.ID)
+		actions, err := env.caRepo.ListBySecurity(t.Context(), parentSec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity(parent) error = %v", err)
 		}
@@ -2048,7 +2048,7 @@ func TestCorporateActionService_SpinOff_AuditLog(t *testing.T) {
 		}
 
 		// Queryable by spin-off security
-		actions, err = env.caRepo.ListBySecurity(spinOffSec.ID)
+		actions, err = env.caRepo.ListBySecurity(t.Context(), spinOffSec.ID)
 		if err != nil {
 			t.Fatalf("ListBySecurity(spinoff) error = %v", err)
 		}
@@ -2073,35 +2073,35 @@ func TestCorporateActionService_SpinOff_Validation(t *testing.T) {
 
 		// Zero share ratio
 		params := SpinOffParams{ShareRatio: 0, ParentAllocationPct: 80}
-		_, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err == nil {
 			t.Error("SpinOff() with zero share ratio should error")
 		}
 
 		// Negative share ratio
 		params = SpinOffParams{ShareRatio: -1.0, ParentAllocationPct: 80}
-		_, err = env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err = env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err == nil {
 			t.Error("SpinOff() with negative share ratio should error")
 		}
 
 		// Allocation at 0%
 		params = SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 0}
-		_, err = env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err = env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err == nil {
 			t.Error("SpinOff() with 0% allocation should error")
 		}
 
 		// Allocation at 100%
 		params = SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 100}
-		_, err = env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		_, err = env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err == nil {
 			t.Error("SpinOff() with 100% allocation should error")
 		}
 
 		// Zero spin-off price
 		params = SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		_, err = env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.ZeroMoney)
+		_, err = env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.ZeroMoney)
 		if err == nil {
 			t.Error("SpinOff() with zero price should error")
 		}
@@ -2115,7 +2115,7 @@ func TestCorporateActionService_SpinOff_Validation(t *testing.T) {
 		spinOffDate := types.NewDate(2024, time.June, 1)
 
 		params := SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}
-		ca, err := env.caSvc.SpinOff(parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
+		ca, err := env.caSvc.SpinOff(t.Context(), parentSec.ID, spinOffSec.ID, spinOffDate, params, types.MustNewMoney("25.00"))
 		if err != nil {
 			t.Fatalf("SpinOff() with no holdings error = %v", err)
 		}
@@ -2138,27 +2138,27 @@ func TestCorporateActionService_DeleteAction_ReverseSplit(t *testing.T) {
 		buyDate := types.NewDate(2024, time.January, 15)
 		splitDate := types.NewDate(2024, time.June, 1)
 
-		_, _ = env.invSvc.Deposit(acct.ID, buyDate, types.MustNewMoney("10000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, buyDate, types.MustNewMoney("10000.00"), "")
 		total := types.MustNewMoney("500.00")
-		if _, err := env.invSvc.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 
-		ca, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1})
+		ca, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1})
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 		// Sanity: post-split lot shows 10 shares @ $50.
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(lots) != 1 || lots[0].Shares.String() != "10" {
 			t.Fatalf("post-split lot shares = %v, want 10", lots)
 		}
 
-		if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+		if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 			t.Fatalf("DeleteAction() error = %v", err)
 		}
 
-		lots, _ = env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ = env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(lots) != 1 {
 			t.Fatalf("expected 1 lot after reversal, got %d", len(lots))
 		}
@@ -2170,7 +2170,7 @@ func TestCorporateActionService_DeleteAction_ReverseSplit(t *testing.T) {
 		}
 
 		// Audit row gone
-		if _, err := env.caRepo.GetByID(ca.ID); err == nil {
+		if _, err := env.caRepo.GetByID(t.Context(), ca.ID); err == nil {
 			t.Error("expected GetByID to return NotFound after deletion")
 		}
 	})
@@ -2183,22 +2183,22 @@ func TestCorporateActionService_DeleteAction_ReverseSplit(t *testing.T) {
 		splitDate := types.NewDate(2024, time.June, 1)
 		postSplitBuy := types.NewDate(2024, time.July, 10)
 
-		_, _ = env.invSvc.Deposit(acct.ID, buyDate, types.MustNewMoney("20000.00"), "")
+		_, _ = env.invSvc.Deposit(t.Context(), acct.ID, buyDate, types.MustNewMoney("20000.00"), "")
 		total := types.MustNewMoney("500.00")
-		_, _ = env.invSvc.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
+		_, _ = env.invSvc.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("5"), &total, nil, types.ZeroMoney, "")
 
-		ca, err := env.caSvc.Split(sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1})
+		ca, err := env.caSvc.Split(t.Context(), sec.ID, splitDate, SplitParams{Numerator: 2, Denominator: 1})
 		if err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 
 		// A post-split buy adds 3 more shares at the new price.
 		postTotal := types.MustNewMoney("150.00")
-		if _, err := env.invSvc.Buy(acct.ID, sec.ID, postSplitBuy, types.MustNewQuantity("3"), &postTotal, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, postSplitBuy, types.MustNewQuantity("3"), &postTotal, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("post-split Buy() error = %v", err)
 		}
 
-		err = env.caSvc.DeleteAction(ca.ID)
+		err = env.caSvc.DeleteAction(t.Context(), ca.ID)
 		if err == nil {
 			t.Fatal("expected DeleteAction to refuse with downstream events")
 		}
@@ -2217,11 +2217,11 @@ func TestCorporateActionService_DeleteAction_ReverseSplit(t *testing.T) {
 		target := createSec(t, env.secRepo, "NEW")
 		date := types.NewDate(2024, time.June, 1)
 
-		ca, err := env.caSvc.Merger(sec.ID, target.ID, date, MergerParams{ExchangeRatio: paramDec("1.0")})
+		ca, err := env.caSvc.Merger(t.Context(), sec.ID, target.ID, date, MergerParams{ExchangeRatio: paramDec("1.0")})
 		if err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
-		err = env.caSvc.DeleteAction(ca.ID)
+		err = env.caSvc.DeleteAction(t.Context(), ca.ID)
 		if err == nil {
 			t.Fatal("expected UnsupportedReversalError for merger")
 		}
@@ -2269,11 +2269,11 @@ func TestCorporateActionService_MergerHoldings(t *testing.T) {
 	date := types.NewDate(2024, time.January, 15)
 	buy := func(acct *account.Account, shares, amount string) {
 		t.Helper()
-		if _, err := env.invSvc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), ""); err != nil {
+		if _, err := env.invSvc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		total := types.MustNewMoney(amount)
-		if _, err := env.invSvc.Buy(acct.ID, source.ID, date, types.MustNewQuantity(shares), &total, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := env.invSvc.Buy(t.Context(), acct.ID, source.ID, date, types.MustNewQuantity(shares), &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 	}
@@ -2285,14 +2285,14 @@ func TestCorporateActionService_MergerHoldings(t *testing.T) {
 	buy(posAcct, "7", "700.00")
 	soldOut := createLotTrackingAccount(t, env.accountRepo, "Fabrikam Sold Out")
 	buy(soldOut, "4", "400.00")
-	lots, _ := env.lotRepo.ListByAccountAndSecurity(soldOut.ID, source.ID, false)
+	lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), soldOut.ID, source.ID, false)
 	sellTotal := types.MustNewMoney("480.00")
-	if _, err := env.invSvc.Sell(soldOut.ID, source.ID, date, types.MustNewQuantity("4"), &sellTotal, nil, types.ZeroMoney, "",
+	if _, err := env.invSvc.Sell(t.Context(), soldOut.ID, source.ID, date, types.MustNewQuantity("4"), &sellTotal, nil, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("4")}}); err != nil {
 		t.Fatalf("Sell() error = %v", err)
 	}
 
-	got, err := env.caSvc.MergerHoldings(source.ID)
+	got, err := env.caSvc.MergerHoldings(t.Context(), source.ID)
 	if err != nil {
 		t.Fatalf("MergerHoldings() error = %v", err)
 	}

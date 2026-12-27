@@ -19,22 +19,22 @@ func twoListings(t *testing.T) (path string, eur, usd, other *security.Security)
 	t.Helper()
 	path = clitest.CreateInvestmentTestDB(t, false)
 	svc, database := clitest.OpenSvcDB(t, path)
-	acct, err := svc.Account.GetByName("Brokerage")
+	acct, err := svc.Account.GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatal(err)
 	}
 	day := types.MustParseDate("2024-02-01")
-	if _, err := svc.Investment.Deposit(acct.ID, day, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, day, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatal(err)
 	}
 	add := func(ticker, currency string) *security.Security {
 		sec := security.NewSecurity(ticker, "Fictional "+ticker+" "+currency, security.TypeStock)
 		sec.Currency = currency
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		total := types.MustNewMoney("100")
-		if _, err := svc.Investment.Buy(acct.ID, sec.ID, day, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, day, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatal(err)
 		}
 		return sec
@@ -52,7 +52,7 @@ func fileRows(t *testing.T, path string) string {
 	var b strings.Builder
 	for _, table := range []string{"securities", "security_prices", "investment_transactions", "corporate_actions"} {
 		var text string
-		if err := database.Conn().QueryRow("SELECT COALESCE(string_agg(CAST(t AS VARCHAR), ';' ORDER BY CAST(t AS VARCHAR)), '') FROM " + table + " t").Scan(&text); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(), "SELECT COALESCE(string_agg(CAST(t AS VARCHAR), ';' ORDER BY CAST(t AS VARCHAR)), '') FROM "+table+" t").Scan(&text); err != nil {
 			t.Fatal(err)
 		}
 		fmt.Fprintf(&b, "%s: %s\n", table, text)
@@ -130,21 +130,21 @@ func TestASecurityID_PicksOneOfTwoListings(t *testing.T) {
 	svc, database := clitest.OpenSvcDB(t, path)
 	defer database.Close()
 	for id, want := range map[types.ID]string{usd.ID: "Changed Fictional", eur.ID: eur.Name} {
-		if sec, err := svc.Security.GetByID(id); err != nil || sec.Name != want {
+		if sec, err := svc.Security.GetByID(t.Context(), id); err != nil || sec.Name != want {
 			t.Errorf("the name of %s is %v (%v), want %q", id, sec, err, want)
 		}
 	}
-	if p, err := svc.Price.GetBySecurityAndDate(usd.ID, types.MustParseDate("2024-02-02")); err != nil || p.Price.String() != "11" {
+	if p, err := svc.Price.GetBySecurityAndDate(t.Context(), usd.ID, types.MustParseDate("2024-02-02")); err != nil || p.Price.String() != "11" {
 		t.Errorf("the USD price is %v (%v), want 11", p, err)
 	}
-	acct, err := svc.Account.GetByName("Brokerage")
+	acct, err := svc.Account.GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The spin-off gives 10 EUR shares for the 10 USD shares, and the merger
 	// turns the 10 USD shares into 20 of OTHER.
 	held := map[types.ID]string{}
-	positions, err := investment.NewPositionRepository(database).ListByAccount(acct.ID, true)
+	positions, err := investment.NewPositionRepository(database).ListByAccount(t.Context(), acct.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}

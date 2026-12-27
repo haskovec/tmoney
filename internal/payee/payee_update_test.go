@@ -13,7 +13,7 @@ func TestRepository_Create_RejectsNonexistentDefaultCategory(t *testing.T) {
 	repo := NewRepository(database)
 
 	p := payeeWithCategory("Bad Default", types.NewID())
-	err := repo.Create(p)
+	err := repo.Create(t.Context(), p)
 	if err == nil {
 		t.Fatal("Create() expected error for nonexistent default_category_id")
 	}

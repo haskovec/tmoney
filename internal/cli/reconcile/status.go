@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -49,12 +50,12 @@ func runReconcileStatus(opts *reconcileStatusOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	account, err := svc.Account.GetByName(opts.account)
+	account, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	status, err := svc.Reconciliation.GetReconciliationStatus(account.ID)
+	status, err := svc.Reconciliation.GetReconciliationStatus(context.TODO(), account.ID)
 	if err != nil {
 		return fmt.Errorf("failed to get reconciliation status: %w", err)
 	}

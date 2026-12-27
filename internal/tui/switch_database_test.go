@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -76,9 +77,9 @@ func TestSwitchDatabase_RepointsEveryService(t *testing.T) {
 // closed file. The test needs only the shape, not a real write.
 type staleCommand struct{}
 
-func (staleCommand) Execute() error      { return nil }
-func (staleCommand) Undo() error         { return nil }
-func (staleCommand) Description() string { return "stale" }
+func (staleCommand) Execute(_ context.Context) error { return nil }
+func (staleCommand) Undo(_ context.Context) error    { return nil }
+func (staleCommand) Description() string             { return "stale" }
 
 // TestSwitchDatabase_ClearsUndoHistory pins the other half of a file switch.
 // Re-pointing the services is not enough: the commands already on the undo
@@ -90,13 +91,13 @@ func TestSwitchDatabase_ClearsUndoHistory(t *testing.T) {
 	second := dbtest.New(t)
 
 	a := NewApp(first, &config.Config{})
-	if err := a.undoManager.Execute(staleCommand{}); err != nil {
+	if err := a.undoManager.Execute(t.Context(), staleCommand{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.undoManager.Execute(staleCommand{}); err != nil {
+	if err := a.undoManager.Execute(t.Context(), staleCommand{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.undoManager.Undo(); err != nil {
+	if _, err := a.undoManager.Undo(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if a.undoManager.UndoLen() != 1 || a.undoManager.RedoLen() != 1 {

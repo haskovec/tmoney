@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -31,15 +32,15 @@ func seedHolding(t *testing.T, env *testServiceEnv, trackLots bool) (*account.Ac
 	}
 	sec := createSec(t, env.secRepo, "VTI")
 	date := types.NewDate(2024, time.March, 15)
-	if _, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("5000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("5000"), ""); err != nil {
 		t.Fatalf("Deposit(): %v", err)
 	}
 	total := types.MustNewMoney("1000")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(): %v", err)
 	}
 	p := price.NewPrice(sec.ID, types.NewDate(2024, time.March, 20), types.MustNewMoney("120"), price.SourceManual)
-	if err := env.priceRepo.Create(p); err != nil {
+	if err := env.priceRepo.Create(t.Context(), p); err != nil {
 		t.Fatalf("Create price: %v", err)
 	}
 	return acct, sec.ID
@@ -72,7 +73,7 @@ var valuationReadPaths = []struct {
 		name:      "lot detail",
 		trackLots: true,
 		read: func(env *testServiceEnv, acctID, secID types.ID, asOf types.Date) (bool, error) {
-			details, err := env.valSvc.GetLotDetail(acctID, secID, asOf)
+			details, err := env.valSvc.GetLotDetail(context.Background(), acctID, secID, asOf)
 			if err != nil {
 				return false, err
 			}
@@ -86,7 +87,7 @@ var valuationReadPaths = []struct {
 }
 
 func readHoldingPricing(env *testServiceEnv, acctID, _ types.ID, asOf types.Date) (bool, error) {
-	holdings, err := env.valSvc.GetHoldings(acctID, asOf, ValuationOptions{})
+	holdings, err := env.valSvc.GetHoldings(context.Background(), acctID, asOf, ValuationOptions{})
 	if err != nil {
 		return false, err
 	}
@@ -164,7 +165,7 @@ func TestService_SharesBySecurityAsOf_ReadErrorIsReturned(t *testing.T) {
 				env.svc.corporateActionRepo = env.caRepo.WithTx(dbtest.Closed(t))
 			}
 
-			held, err := env.svc.SharesBySecurityAsOf(secID, types.NewDate(2024, time.December, 31))
+			held, err := env.svc.SharesBySecurityAsOf(t.Context(), secID, types.NewDate(2024, time.December, 31))
 			if err == nil {
 				t.Fatalf("expected the failed read to be returned, got %+v and no error", held)
 			}
@@ -187,7 +188,7 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 		{
 			name: "sell",
 			run: func(s *Service, src, _, secID, lotID types.ID) error {
-				_, err := s.Sell(src, secID, date, two, nil, &px, types.ZeroMoney, "",
+				_, err := s.Sell(t.Context(), src, secID, date, two, nil, &px, types.ZeroMoney, "",
 					[]SellLotAllocation{{LotID: lotID, Shares: two}})
 				return err
 			},
@@ -195,7 +196,7 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 		{
 			name: "fee liquidation",
 			run: func(s *Service, src, _, secID, lotID types.ID) error {
-				_, err := s.FeeLiquidation(src, secID, date, two, nil, &px, types.ZeroMoney, "",
+				_, err := s.FeeLiquidation(t.Context(), src, secID, date, two, nil, &px, types.ZeroMoney, "",
 					[]SellLotAllocation{{LotID: lotID, Shares: two}})
 				return err
 			},
@@ -203,7 +204,7 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 		{
 			name: "transfer shares",
 			run: func(s *Service, src, dst, secID, lotID types.ID) error {
-				_, err := s.TransferShares(src, dst, secID, date, two, "",
+				_, err := s.TransferShares(t.Context(), src, dst, secID, date, two, "",
 					[]SellLotAllocation{{LotID: lotID, Shares: two}})
 				return err
 			},
@@ -214,7 +215,7 @@ func TestService_LotReadErrorIsNotLotNotFound(t *testing.T) {
 			env := createFullTestService(t)
 			src, secID := seedHolding(t, env, true)
 			dst := createLotTrackingAccount(t, env.accountRepo, "Destination")
-			lots, err := env.lotRepo.ListByAccountAndSecurity(src.ID, secID, false)
+			lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), src.ID, secID, false)
 			if err != nil || len(lots) != 1 {
 				t.Fatalf("ListByAccountAndSecurity() = %d lots, %v; want 1 lot", len(lots), err)
 			}
@@ -245,7 +246,7 @@ func TestService_MissingLotIsLotNotFound(t *testing.T) {
 	two := types.MustNewQuantity("2")
 	px := types.MustNewMoney("120")
 
-	_, err := env.svc.Sell(src.ID, secID, types.NewDate(2024, time.March, 20), two, nil, &px, types.ZeroMoney, "",
+	_, err := env.svc.Sell(t.Context(), src.ID, secID, types.NewDate(2024, time.March, 20), two, nil, &px, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: types.NewID(), Shares: two}})
 	if _, ok := errors.AsType[*LotNotFoundError](err); !ok {
 		t.Fatalf("expected *LotNotFoundError for a lot that does not exist, got %T: %v", err, err)

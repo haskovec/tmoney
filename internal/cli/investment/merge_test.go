@@ -306,7 +306,7 @@ func TestInvestmentMerge_IntoItself_Refused(t *testing.T) {
 		}
 
 		svc := clitest.OpenSvc(t, dbPath)
-		sec, err := svc.Security.GetByTicker("AAPL", "")
+		sec, err := svc.Security.GetByTicker(t.Context(), "AAPL", "")
 		if err != nil {
 			t.Fatalf("GetByTicker() error = %v", err)
 		}

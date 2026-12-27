@@ -54,13 +54,13 @@ func TestScheduledList_WithTransactions(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Netflix")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
@@ -72,7 +72,7 @@ func TestScheduledList_WithTransactions(t *testing.T) {
 		types.MustNewMoney("-15.99"),
 	)
 	st.SetPayee(py.ID)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -103,7 +103,7 @@ func TestScheduledList_DueOnly(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
@@ -114,7 +114,7 @@ func TestScheduledList_DueOnly(t *testing.T) {
 		types.Today(),
 		types.MustNewMoney("-10.00"),
 	)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -140,21 +140,21 @@ func TestScheduledList_FilterByAccount(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("failed to create checking account: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("failed to create savings account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st1 := scheduleddom.NewTransactionWithAmount(checking.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-10.00"))
-	if err := stRepo.Create(st1); err != nil {
+	if err := stRepo.Create(t.Context(), st1); err != nil {
 		t.Fatalf("failed to create scheduled transaction 1: %v", err)
 	}
 	st2 := scheduleddom.NewTransactionWithAmount(savings.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-20.00"))
-	if err := stRepo.Create(st2); err != nil {
+	if err := stRepo.Create(t.Context(), st2); err != nil {
 		t.Fatalf("failed to create scheduled transaction 2: %v", err)
 	}
 
@@ -180,13 +180,13 @@ func TestScheduledList_VariableAmount(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransaction(acct.ID, scheduleddom.FrequencyMonthly, types.Today())
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -209,14 +209,14 @@ func TestScheduledList_WithOccurrences(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
 	st.SetOccurrences(5)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -245,7 +245,7 @@ func TestScheduledList_ShowsAutoPostIndicator(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
@@ -258,7 +258,7 @@ func TestScheduledList_ShowsAutoPostIndicator(t *testing.T) {
 	)
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(3)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -268,7 +268,7 @@ func TestScheduledList_ShowsAutoPostIndicator(t *testing.T) {
 		types.Today(),
 		types.MustNewMoney("-50.00"),
 	)
-	if err := stRepo.Create(st2); err != nil {
+	if err := stRepo.Create(t.Context(), st2); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -300,7 +300,7 @@ func TestScheduledList_AutoPostZeroLeadDays(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
@@ -312,7 +312,7 @@ func TestScheduledList_AutoPostZeroLeadDays(t *testing.T) {
 		types.MustNewMoney("-100.00"),
 	)
 	st.SetAutoPost(true)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 
@@ -349,13 +349,13 @@ func TestScheduledList_ShowIDs(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-15.99"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	fullID := st.ID.String()

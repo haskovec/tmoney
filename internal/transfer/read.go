@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -124,10 +125,10 @@ func scanLegs(rows *sql.Rows) ([]Leg, error) {
 // *MalformedPairError otherwise, naming the per-table counts. That single
 // wrong assertion is why `tmoney transaction void <regular leg of an inv↔reg
 // transfer>` fails today with "expected 2 transactions for transfer, found 1".
-func (s *Service) Get(transferID types.ID) (*Transfer, error) {
+func (s *Service) Get(ctx context.Context, transferID types.ID) (*Transfer, error) {
 	query := `SELECT * FROM (` + legSelect + `) legs WHERE legs.transfer_id = ?`
 
-	rows, err := s.q().Query(query, transferID.String())
+	rows, err := s.q().QueryContext(ctx, query, transferID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to query transfer legs: %w", err)
 	}
@@ -142,18 +143,18 @@ func (s *Service) Get(transferID types.ID) (*Transfer, error) {
 	// in the target account) plus the split row itself, which lives in
 	// transaction_splits and has no transaction row of its own. Asserting two
 	// ledger rows first would report every split line as malformed.
-	split, err := s.splitRepo.GetByTransferID(transferID)
+	split, err := s.splitRepo.GetByTransferID(ctx, transferID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check whether transfer %s is a split line: %w", transferID.String(), err)
 	}
 	if split != nil {
-		return s.assembleSplitLine(transferID, legs, split)
+		return s.assembleSplitLine(ctx, transferID, legs, split)
 	}
 
 	if len(legs) != 2 {
 		return nil, malformed(transferID, legs)
 	}
-	return s.assembleWhole(transferID, legs)
+	return s.assembleWhole(ctx, transferID, legs)
 }
 
 // malformed builds the leg-count error, or NotFound when nothing was found at
@@ -194,9 +195,9 @@ func malformed(transferID types.ID, legs []Leg) error {
 // Errors: *dberrors.NotFoundError when no such row exists in either table;
 // *transaction.IsNotTransferError when the row exists but carries no
 // transfer_id.
-func (s *Service) Resolve(legRowID types.ID) (*Transfer, error) {
+func (s *Service) Resolve(ctx context.Context, legRowID types.ID) (*Transfer, error) {
 	var transferID types.ID
-	err := s.q().QueryRow(
+	err := s.q().QueryRowContext(ctx,
 		`SELECT legs.transfer_id FROM (`+legSelect+`) legs WHERE legs.row_id = ?`,
 		legRowID.String(),
 	).Scan(&transferID)
@@ -205,7 +206,7 @@ func (s *Service) Resolve(legRowID types.ID) (*Transfer, error) {
 	case errors.Is(err, sql.ErrNoRows):
 		// The row is either absent or present-but-not-a-transfer. Distinguish,
 		// so callers get an actionable error instead of a bare "not found".
-		exists, existsErr := s.rowExists(legRowID)
+		exists, existsErr := s.rowExists(ctx, legRowID)
 		if existsErr != nil {
 			return nil, existsErr
 		}
@@ -217,14 +218,14 @@ func (s *Service) Resolve(legRowID types.ID) (*Transfer, error) {
 		return nil, fmt.Errorf("failed to resolve transfer for leg %s: %w", legRowID.String(), err)
 	}
 
-	return s.Get(transferID)
+	return s.Get(ctx, transferID)
 }
 
 // rowExists reports whether legRowID names a row in either ledger, regardless
 // of whether it is part of a transfer.
-func (s *Service) rowExists(legRowID types.ID) (bool, error) {
+func (s *Service) rowExists(ctx context.Context, legRowID types.ID) (bool, error) {
 	var exists bool
-	err := s.q().QueryRow(`
+	err := s.q().QueryRowContext(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM transactions WHERE id = CAST(? AS UUID)
 			UNION ALL
@@ -245,14 +246,14 @@ func (s *Service) rowExists(legRowID types.ID) (bool, error) {
 //
 // Every verb refuses ShapeSplitLine; this exists so the refusal can name the
 // parent instead of the caller seeing "not found" or "malformed".
-func (s *Service) assembleSplitLine(transferID types.ID, legs []Leg, split *transaction.Split) (*Transfer, error) {
+func (s *Service) assembleSplitLine(ctx context.Context, transferID types.ID, legs []Leg, split *transaction.Split) (*Transfer, error) {
 	if len(legs) != 1 {
 		// The counterpart is missing (or duplicated) — genuinely corrupt.
 		return nil, malformed(transferID, legs)
 	}
 	counterpart := legs[0]
 
-	parent, err := s.txnRepo.GetByID(split.TransactionID)
+	parent, err := s.txnRepo.GetByID(ctx, split.TransactionID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load split-line parent %s: %w", split.TransactionID.String(), err)
 	}
@@ -274,11 +275,11 @@ func (s *Service) assembleSplitLine(transferID types.ID, legs []Leg, split *tran
 
 	from, to := orientLegs([]Leg{splitLeg, counterpart})
 
-	parentAcct, err := s.accountRepo.GetByID(parent.AccountID)
+	parentAcct, err := s.accountRepo.GetByID(ctx, parent.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load split-line parent account: %w", err)
 	}
-	targetAcct, err := s.accountRepo.GetByID(counterpart.AccountID)
+	targetAcct, err := s.accountRepo.GetByID(ctx, counterpart.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load split-line target account: %w", err)
 	}
@@ -307,14 +308,14 @@ func (s *Service) assembleSplitLine(transferID types.ID, legs []Leg, split *tran
 
 // assembleWhole turns two ledger legs into a Transfer: orients them, classifies
 // Kind and Movement, and picks the transfer-level fields.
-func (s *Service) assembleWhole(transferID types.ID, legs []Leg) (*Transfer, error) {
+func (s *Service) assembleWhole(ctx context.Context, transferID types.ID, legs []Leg) (*Transfer, error) {
 	from, to := orientLegs(legs)
 
-	fromAcct, err := s.accountRepo.GetByID(from.AccountID)
+	fromAcct, err := s.accountRepo.GetByID(ctx, from.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load from-account for transfer %s: %w", transferID.String(), err)
 	}
-	toAcct, err := s.accountRepo.GetByID(to.AccountID)
+	toAcct, err := s.accountRepo.GetByID(ctx, to.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load to-account for transfer %s: %w", transferID.String(), err)
 	}

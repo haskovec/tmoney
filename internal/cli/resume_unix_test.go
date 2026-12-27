@@ -207,7 +207,7 @@ func TestLinkOrCopy_CopiesOnlyWhereNoHardLink(t *testing.T) {
 func TestTUI_ResumeReportsItsScreenAndClearsOnQuit(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "resume.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := account.NewService(account.NewRepository(database), database).Create(acct); err != nil {
+	if err := account.NewService(account.NewRepository(database), database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {

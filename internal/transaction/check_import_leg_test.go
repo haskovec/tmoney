@@ -18,7 +18,7 @@ func TestService_CheckImportLeg_KeepsTheLeg(t *testing.T) {
 	file.SetMemo("from the file")
 	file.SetCheckNumber("12")
 	file.SetStatus(StatusCleared)
-	if err := svc.CheckImportLeg(leg, file); err != nil {
+	if err := svc.CheckImportLeg(t.Context(), leg, file); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(*leg, before) {

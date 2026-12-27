@@ -3,6 +3,7 @@ package payee
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -51,10 +52,10 @@ func (r *Repository) WithTx(tx db.Queryer) *Repository {
 // =============================================================================
 
 // Create inserts a new payee into the database.
-func (r *Repository) Create(payee *Payee) error {
+func (r *Repository) Create(ctx context.Context, payee *Payee) error {
 	// Check for duplicate name
 	var exists bool
-	err := r.q().QueryRow(`SELECT EXISTS(SELECT 1 FROM payees WHERE name = ?)`, payee.Name).Scan(&exists)
+	err := r.q().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payees WHERE name = ?)`, payee.Name).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check payee name uniqueness: %w", err)
 	}
@@ -62,7 +63,7 @@ func (r *Repository) Create(payee *Payee) error {
 		return &dberrors.DuplicateError{Entity: "payee", Field: "name", Value: payee.Name}
 	}
 
-	if err := r.verifyDefaultCategory(payee.DefaultCategoryID); err != nil {
+	if err := r.verifyDefaultCategory(ctx, payee.DefaultCategoryID); err != nil {
 		return err
 	}
 
@@ -73,7 +74,7 @@ func (r *Repository) Create(payee *Payee) error {
 		) VALUES (?, ?, ?, ?, ?, ?)
 	`
 
-	_, err = r.q().Exec(query,
+	_, err = r.q().ExecContext(ctx, query,
 		payee.ID,
 		payee.Name,
 		dbutil.NullID(payee.DefaultCategoryID),
@@ -89,9 +90,9 @@ func (r *Repository) Create(payee *Payee) error {
 }
 
 // GetByID retrieves a payee by its ID.
-func (r *Repository) GetByID(id types.ID) (*Payee, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Payee, error) {
 	if r.once != nil {
-		return r.findByID(id)
+		return r.findByID(ctx, id)
 	}
 	query := `
 		SELECT id, name, default_category_id, notes,
@@ -101,7 +102,7 @@ func (r *Repository) GetByID(id types.ID) (*Payee, error) {
 	`
 
 	payee := &Payee{}
-	err := r.q().QueryRow(query, id.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(
 		&payee.ID,
 		&payee.Name,
 		&payee.DefaultCategoryID,
@@ -129,13 +130,13 @@ const nameSpaces = " \t\n\v\f\r\u0085\u00a0\u1680" +
 // matter, on either side: a new payee is stored without them, but an old file
 // can hold a name that has them. The exact name comes first, then the name
 // without the spaces. A blank name is no payee's name.
-func (r *Repository) GetByName(name string) (*Payee, error) {
+func (r *Repository) GetByName(ctx context.Context, name string) (*Payee, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, &dberrors.NotFoundError{Entity: "payee", ID: name}
 	}
 	if r.once != nil {
-		return r.findByName(name, trimmed)
+		return r.findByName(ctx, name, trimmed)
 	}
 
 	query := `
@@ -148,7 +149,7 @@ func (r *Repository) GetByName(name string) (*Payee, error) {
 	`
 
 	payee := &Payee{}
-	err := r.q().QueryRow(query, nameSpaces, trimmed, name, trimmed).Scan(
+	err := r.q().QueryRowContext(ctx, query, nameSpaces, trimmed, name, trimmed).Scan(
 		&payee.ID,
 		&payee.Name,
 		&payee.DefaultCategoryID,
@@ -167,7 +168,7 @@ func (r *Repository) GetByName(name string) (*Payee, error) {
 }
 
 // List retrieves all payees ordered by name.
-func (r *Repository) List() ([]*Payee, error) {
+func (r *Repository) List(ctx context.Context) ([]*Payee, error) {
 	query := `
 		SELECT id, name, default_category_id, notes,
 			created_at, updated_at
@@ -175,17 +176,17 @@ func (r *Repository) List() ([]*Payee, error) {
 		ORDER BY name
 	`
 
-	return r.queryPayees(query)
+	return r.queryPayees(ctx, query)
 }
 
 // UpdateDefaultCategory sets or clears the default category of one payee. It is
 // an in-place UPDATE, so it works for a payee that rows refer to (see
 // migration 038).
-func (r *Repository) UpdateDefaultCategory(id types.ID, categoryID types.NullableID) error {
-	if err := r.verifyDefaultCategory(categoryID); err != nil {
+func (r *Repository) UpdateDefaultCategory(ctx context.Context, id types.ID, categoryID types.NullableID) error {
+	if err := r.verifyDefaultCategory(ctx, categoryID); err != nil {
 		return err
 	}
-	result, err := r.q().Exec(fmt.Sprintf(`
+	result, err := r.q().ExecContext(ctx, fmt.Sprintf(`
 		UPDATE payees
 		SET default_category_id = %s, updated_at = ?
 		WHERE id = CAST(? AS UUID)
@@ -206,8 +207,8 @@ func (r *Repository) UpdateDefaultCategory(id types.ID, categoryID types.Nullabl
 
 // defaultCategoryKind returns the name of a category and whether it is a
 // system category.
-func (r *Repository) defaultCategoryKind(id types.ID) (name string, system bool, err error) {
-	err = r.q().QueryRow(
+func (r *Repository) defaultCategoryKind(ctx context.Context, id types.ID) (name string, system bool, err error) {
+	err = r.q().QueryRowContext(ctx,
 		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	).Scan(&name, &system)
@@ -223,12 +224,12 @@ func (r *Repository) defaultCategoryKind(id types.ID) (name string, system bool,
 // verifyDefaultCategory confirms that an assigned default_category_id refers
 // to an existing category row (the outbound FK was dropped in migration 038 so
 // referenced payees can be updated in place).
-func (r *Repository) verifyDefaultCategory(catID types.NullableID) error {
+func (r *Repository) verifyDefaultCategory(ctx context.Context, catID types.NullableID) error {
 	if !catID.Valid {
 		return nil
 	}
 	var exists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 		catID.ID.String(),
 	).Scan(&exists)
@@ -248,9 +249,9 @@ func (r *Repository) verifyDefaultCategory(catID types.NullableID) error {
 // FindPayeeByPattern searches all aliases for a match against the input string.
 // Returns the payee of the most specific alias that matches (see
 // compareAliases), or nil if no match is found. Matching is case-insensitive.
-func (r *Repository) FindPayeeByPattern(input string) (*Payee, error) {
+func (r *Repository) FindPayeeByPattern(ctx context.Context, input string) (*Payee, error) {
 	// Get all aliases, the most specific first
-	aliases, err := r.listAllAliases()
+	aliases, err := r.listAllAliases(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +259,7 @@ func (r *Repository) FindPayeeByPattern(input string) (*Payee, error) {
 	// Test each alias against the input
 	for _, alias := range aliases {
 		if alias.MatchesCaseInsensitive(input) {
-			return r.GetByID(alias.PayeeID)
+			return r.GetByID(ctx, alias.PayeeID)
 		}
 	}
 
@@ -270,8 +271,8 @@ func (r *Repository) FindPayeeByPattern(input string) (*Payee, error) {
 // =============================================================================
 
 // queryPayees executes a query and returns a slice of payees.
-func (r *Repository) queryPayees(query string) ([]*Payee, error) {
-	rows, err := r.q().Query(query)
+func (r *Repository) queryPayees(ctx context.Context, query string) ([]*Payee, error) {
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query payees: %w", err)
 	}
@@ -341,7 +342,7 @@ func matchTypeRank(mt MatchType) int {
 
 // listAllAliases retrieves all aliases from the database, the most specific
 // first (see compareAliases).
-func (r *Repository) listAllAliases() ([]*Alias, error) {
+func (r *Repository) listAllAliases(ctx context.Context) ([]*Alias, error) {
 	if r.once != nil && r.once.aliases != nil {
 		return r.once.aliases, nil
 	}
@@ -350,7 +351,7 @@ func (r *Repository) listAllAliases() ([]*Alias, error) {
 		FROM payee_aliases
 	`
 
-	rows, err := r.q().Query(query)
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query aliases: %w", err)
 	}

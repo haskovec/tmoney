@@ -46,23 +46,23 @@ func TestReportNetWorth_WithAccounts(t *testing.T) {
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("5000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD",
 		types.MustNewMoney("10000.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 	creditCard := account.NewAccount("Credit Card", account.TypeCreditCard, "USD",
 		types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(creditCard); err != nil {
+	if err := acctRepo.Create(t.Context(), creditCard); err != nil {
 		t.Fatalf("setup: create credit card: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(creditCard.ID, types.Today(), types.MustNewMoney("-500.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup: create transaction: %v", err)
 	}
 	database.Close()
@@ -100,14 +100,14 @@ func TestReportNetWorth_CreditBalanceLiability(t *testing.T) {
 	acctRepo := account.NewRepository(database)
 	creditCard := account.NewAccount("Apple Card", account.TypeCreditCard, "USD",
 		types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(creditCard); err != nil {
+	if err := acctRepo.Create(t.Context(), creditCard); err != nil {
 		t.Fatalf("setup: create credit card: %v", err)
 	}
 
 	// A payment with nothing charged leaves the card in credit (+625.21).
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(creditCard.ID, types.Today(), types.MustNewMoney("625.21"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup: create transaction: %v", err)
 	}
 	database.Close()
@@ -159,16 +159,16 @@ func TestReportNetWorth_IncludeClosed(t *testing.T) {
 	acctRepo := account.NewRepository(database)
 	open := account.NewAccount("OpenCheck", account.TypeChecking, "USD",
 		types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(open); err != nil {
+	if err := acctRepo.Create(t.Context(), open); err != nil {
 		t.Fatalf("setup: create open: %v", err)
 	}
 	closed := account.NewAccount("ClosedSavings", account.TypeSavings, "USD",
 		types.MustNewMoney("250.00"), types.Today())
-	if err := acctRepo.Create(closed); err != nil {
+	if err := acctRepo.Create(t.Context(), closed); err != nil {
 		t.Fatalf("setup: create closed: %v", err)
 	}
 	closed.Close(types.Today())
-	if err := acctRepo.Update(closed); err != nil {
+	if err := acctRepo.Update(t.Context(), closed); err != nil {
 		t.Fatalf("setup: close savings: %v", err)
 	}
 	database.Close()
@@ -235,7 +235,7 @@ func TestReportNetWorth_PerCurrency(t *testing.T) {
 		account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.MustNewMoney("100.00"), types.Today()),
 		account.NewAccount("Fabrikam Sparkonto", account.TypeSavings, "EUR", types.MustNewMoney("40.00"), types.Today()),
 	} {
-		if err := repo.Create(a); err != nil {
+		if err := repo.Create(t.Context(), a); err != nil {
 			t.Fatalf("setup: %v", err)
 		}
 	}
@@ -260,7 +260,7 @@ func TestReportNetWorth_PerCurrency(t *testing.T) {
 func TestReportNetWorth_AsOfInvestmentNote(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

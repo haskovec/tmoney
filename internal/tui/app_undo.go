@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -27,7 +28,7 @@ func (a *App) performUndo() tea.Cmd {
 	}
 	undoManager, file := a.undoManager, a.fileOfOpen()
 	return asWrite(file, func() tea.Msg {
-		desc, err := undoManager.Undo()
+		desc, err := undoManager.Undo(context.TODO())
 		return undoResult("Undo", desc, err, file)
 	})
 }
@@ -39,7 +40,7 @@ func (a *App) performRedo() tea.Cmd {
 	}
 	undoManager, file := a.undoManager, a.fileOfOpen()
 	return asWrite(file, func() tea.Msg {
-		desc, err := undoManager.Redo()
+		desc, err := undoManager.Redo(context.TODO())
 		return undoResult("Redo", desc, err, file)
 	})
 }

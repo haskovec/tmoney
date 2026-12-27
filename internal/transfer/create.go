@@ -1,6 +1,8 @@
 package transfer
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -81,19 +83,19 @@ func (r *Result) LegForAccount(acctID types.ID) (LegRef, bool) {
 // This ONE method replaces transaction.Service.CreateTransfer,
 // investment.Service.TransferCash, investment.Service.DepositFromAccount and
 // investment.Service.TransferCashBetweenInvestments.
-func (s *Service) Create(spec Spec) (*Result, error) {
+func (s *Service) Create(ctx context.Context, spec Spec) (*Result, error) {
 	spec = spec.withDefaults()
 
 	// The guards read the accounts in the transaction that writes the legs, so
 	// an account that is closed, or that gets another type or currency, just
 	// before the write is seen.
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		from, to, err := b.guardSpec(spec, guardWrite)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		from, to, err := b.guardSpec(ctx, spec, guardWrite)
 		if err != nil {
 			return err
 		}
-		res, err = b.writePair(from, to, spec)
+		res, err = b.writePair(ctx, from, to, spec)
 		return err
 	}); err != nil {
 		return nil, err
@@ -104,20 +106,20 @@ func (s *Service) Create(spec Spec) (*Result, error) {
 
 // writePair inserts both legs of a new transfer on the bound service b. The
 // caller owns the transaction and has already run guardSpec.
-func (b *Service) writePair(from, to *account.Account, spec Spec) (*Result, error) {
+func (b *Service) writePair(ctx context.Context, from, to *account.Account, spec Spec) (*Result, error) {
 	transferID := types.NewID()
-	return b.writePlans(transferID, from, to, planLegs(from, to, spec, transferID))
+	return b.writePlans(ctx, transferID, from, to, planLegs(from, to, spec, transferID))
 }
 
 // writePlans inserts the two planned legs of a new transfer, in (From, To)
 // order, on the bound service b. writePair plans both legs from one Spec;
 // ReplaceWithTransfer changes the status of one leg first.
-func (b *Service) writePlans(transferID types.ID, from, to *account.Account, plans [2]legPlan) (*Result, error) {
-	fromRef, err := b.insertLeg(transferID, plans[0])
+func (b *Service) writePlans(ctx context.Context, transferID types.ID, from, to *account.Account, plans [2]legPlan) (*Result, error) {
+	fromRef, err := b.insertLeg(ctx, transferID, plans[0])
 	if err != nil {
 		return nil, err
 	}
-	toRef, err := b.insertLeg(transferID, plans[1])
+	toRef, err := b.insertLeg(ctx, transferID, plans[1])
 	if err != nil {
 		return nil, err
 	}
@@ -151,19 +153,19 @@ func (b *Service) writePlans(transferID types.ID, from, to *account.Account, pla
 // The row is read and checked inside the transaction that deletes it, as Update
 // reads the transfer it edits, so the row that is deleted is the row that was
 // checked.
-func (s *Service) ReplaceWithTransfer(rowID types.ID, spec Spec) (*Result, error) {
+func (s *Service) ReplaceWithTransfer(ctx context.Context, rowID types.ID, spec Spec) (*Result, error) {
 	spec = spec.withDefaults()
 
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		row, err := b.invRepo.GetByID(rowID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		row, err := b.invRepo.GetByID(ctx, rowID)
 		if err != nil {
 			return err
 		}
 		if err := checkReplaceable(row, spec); err != nil {
 			return err
 		}
-		from, to, err := b.guardSpec(spec, guardWrite)
+		from, to, err := b.guardSpec(ctx, spec, guardWrite)
 		if err != nil {
 			return err
 		}
@@ -176,10 +178,10 @@ func (s *Service) ReplaceWithTransfer(rowID types.ID, spec Spec) (*Result, error
 		}
 		plans[rowLeg].status = StatusToRegular(row.Status)
 
-		if err := b.invRepo.Delete(rowID); err != nil {
+		if err := b.invRepo.Delete(ctx, rowID); err != nil {
 			return err
 		}
-		res, err = b.writePlans(transferID, from, to, plans)
+		res, err = b.writePlans(ctx, transferID, from, to, plans)
 		return err
 	}); err != nil {
 		return nil, err

@@ -40,19 +40,19 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 			sec.ID,
 			types.MustNewQuantity("5"),
 		)
-		if err := txnRepo.Create(sellTxn); err != nil {
+		if err := txnRepo.Create(t.Context(), sellTxn); err != nil {
 			t.Fatalf("Create sell transaction error = %v", err)
 		}
 		_ = buyTxn // used indirectly via lot creation
 
 		tl := NewTransactionLot(sellTxn.ID, lot.ID, types.MustNewQuantity("5"), lot.CostPerShare)
-		err := tlRepo.Create(&tl)
+		err := tlRepo.Create(t.Context(), &tl)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify by reading back
-		results, err := tlRepo.GetByTransaction(sellTxn.ID)
+		results, err := tlRepo.GetByTransaction(t.Context(), sellTxn.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -97,7 +97,7 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		fakeTxnID := types.NewID()
 		tl := NewTransactionLot(fakeTxnID, lot.ID, types.MustNewQuantity("5"), lot.CostPerShare)
 
-		if err := tlRepo.Create(&tl); err != nil {
+		if err := tlRepo.Create(t.Context(), &tl); err != nil {
 			t.Fatalf("Expected Create with orphan transaction_id to succeed, got: %v", err)
 		}
 	})
@@ -120,14 +120,14 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 			sec.ID,
 			types.MustNewQuantity("5"),
 		)
-		if err := txnRepo.Create(sellTxn); err != nil {
+		if err := txnRepo.Create(t.Context(), sellTxn); err != nil {
 			t.Fatalf("Create sell transaction error = %v", err)
 		}
 
 		fakeLotID := types.NewID()
 		tl := NewTransactionLot(sellTxn.ID, fakeLotID, types.MustNewQuantity("5"), types.MustNewMoney("185.00"))
 
-		if err := tlRepo.Create(&tl); err != nil {
+		if err := tlRepo.Create(t.Context(), &tl); err != nil {
 			t.Fatalf("Expected Create with orphan lot_id to succeed, got: %v", err)
 		}
 	})
@@ -147,7 +147,7 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		buyTxn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
 		buyTxn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{buyTxn1, buyTxn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create buy transaction error = %v", err)
 			}
 		}
@@ -155,26 +155,26 @@ func TestTransactionLotRepository_Create(t *testing.T) {
 		lot1 := NewLot(acct.ID, sec.ID, types.MustNewQuantity("5"), types.MustNewMoney("200.00"), types.NewDate(2024, 1, 15), buyTxn1.ID)
 		lot2 := NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("200.00"), types.NewDate(2024, 2, 15), buyTxn2.ID)
 		for _, lot := range []*Lot{&lot1, &lot2} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
 		// Create a sell transaction that pulls from both lots
 		sellTxn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 6, 15), TransactionTypeSell, types.MustNewMoney("1400.00"), sec.ID, types.MustNewQuantity("7"))
-		if err := txnRepo.Create(sellTxn); err != nil {
+		if err := txnRepo.Create(t.Context(), sellTxn); err != nil {
 			t.Fatalf("Create sell transaction error = %v", err)
 		}
 
 		tl1 := NewTransactionLot(sellTxn.ID, lot1.ID, types.MustNewQuantity("5"), lot1.CostPerShare)
 		tl2 := NewTransactionLot(sellTxn.ID, lot2.ID, types.MustNewQuantity("2"), lot2.CostPerShare)
 		for _, tl := range []*TransactionLot{&tl1, &tl2} {
-			if err := tlRepo.Create(tl); err != nil {
+			if err := tlRepo.Create(t.Context(), tl); err != nil {
 				t.Fatalf("Create transaction lot error = %v", err)
 			}
 		}
 
-		results, err := tlRepo.GetByTransaction(sellTxn.ID)
+		results, err := tlRepo.GetByTransaction(t.Context(), sellTxn.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -205,7 +205,7 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 		buyTxn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
 		buyTxn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{buyTxn1, buyTxn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create buy transaction error = %v", err)
 			}
 		}
@@ -213,26 +213,26 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 		lot1 := NewLot(acct.ID, sec.ID, types.MustNewQuantity("5"), types.MustNewMoney("200.00"), types.NewDate(2024, 1, 15), buyTxn1.ID)
 		lot2 := NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("200.00"), types.NewDate(2024, 2, 15), buyTxn2.ID)
 		for _, lot := range []*Lot{&lot1, &lot2} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
 		// Create sell transaction with two lot allocations
 		sellTxn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 6, 15), TransactionTypeSell, types.MustNewMoney("1400.00"), sec.ID, types.MustNewQuantity("7"))
-		if err := txnRepo.Create(sellTxn); err != nil {
+		if err := txnRepo.Create(t.Context(), sellTxn); err != nil {
 			t.Fatalf("Create sell transaction error = %v", err)
 		}
 
 		tl1 := NewTransactionLot(sellTxn.ID, lot1.ID, types.MustNewQuantity("5"), lot1.CostPerShare)
 		tl2 := NewTransactionLot(sellTxn.ID, lot2.ID, types.MustNewQuantity("2"), lot2.CostPerShare)
 		for _, tl := range []*TransactionLot{&tl1, &tl2} {
-			if err := tlRepo.Create(tl); err != nil {
+			if err := tlRepo.Create(t.Context(), tl); err != nil {
 				t.Fatalf("Create transaction lot error = %v", err)
 			}
 		}
 
-		results, err := tlRepo.GetByTransaction(sellTxn.ID)
+		results, err := tlRepo.GetByTransaction(t.Context(), sellTxn.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -265,11 +265,11 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 
 		// Create a transaction with no lot allocations
 		txn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 6, 15), TransactionTypeSell, types.MustNewMoney("925.00"), sec.ID, types.MustNewQuantity("5"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
-		results, err := tlRepo.GetByTransaction(txn.ID)
+		results, err := tlRepo.GetByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -292,19 +292,19 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 		sellTxn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 6, 15), TransactionTypeSell, types.MustNewMoney("500.00"), sec.ID, types.MustNewQuantity("3"))
 		sellTxn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 7, 15), TransactionTypeSell, types.MustNewMoney("500.00"), sec.ID, types.MustNewQuantity("3"))
 		for _, txn := range []*Transaction{sellTxn1, sellTxn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create sell transaction error = %v", err)
 			}
 		}
 
 		// Link only sellTxn1 to the lot
 		tl := NewTransactionLot(sellTxn1.ID, lot.ID, types.MustNewQuantity("3"), lot.CostPerShare)
-		if err := tlRepo.Create(&tl); err != nil {
+		if err := tlRepo.Create(t.Context(), &tl); err != nil {
 			t.Fatalf("Create transaction lot error = %v", err)
 		}
 
 		// sellTxn2 should have no allocations
-		results, err := tlRepo.GetByTransaction(sellTxn2.ID)
+		results, err := tlRepo.GetByTransaction(t.Context(), sellTxn2.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -313,7 +313,7 @@ func TestTransactionLotRepository_GetByTransaction(t *testing.T) {
 		}
 
 		// sellTxn1 should have 1 allocation
-		results, err = tlRepo.GetByTransaction(sellTxn1.ID)
+		results, err = tlRepo.GetByTransaction(t.Context(), sellTxn1.ID)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}
@@ -338,30 +338,30 @@ func TestTransactionLotRepository_RewriteLotShares(t *testing.T) {
 
 	acct, sec, _, lot := createTestTransactionLotData(t, accountRepo, secRepo, txnRepo, lotRepo)
 	other := NewLot(acct.ID, sec.ID, types.MustNewQuantity("4"), types.MustNewMoney("150.00"), types.NewDate(2024, 2, 1), types.NewID())
-	if err := lotRepo.Create(&other); err != nil {
+	if err := lotRepo.Create(t.Context(), &other); err != nil {
 		t.Fatalf("Create other lot error = %v", err)
 	}
 	sell := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 6, 15), TransactionTypeSell, types.MustNewMoney("700.00"), sec.ID, types.MustNewQuantity("4"))
-	if err := txnRepo.Create(sell); err != nil {
+	if err := txnRepo.Create(t.Context(), sell); err != nil {
 		t.Fatalf("Create sell error = %v", err)
 	}
 	onLot := NewTransactionLot(sell.ID, lot.ID, types.MustNewQuantity("3"), lot.CostPerShare)
 	onOther := NewTransactionLot(sell.ID, other.ID, types.MustNewQuantity("1"), other.CostPerShare)
 	for _, tl := range []*TransactionLot{&onLot, &onOther} {
-		if err := tlRepo.Create(tl); err != nil {
+		if err := tlRepo.Create(t.Context(), tl); err != nil {
 			t.Fatalf("Create junction error = %v", err)
 		}
 	}
 	// A junction from before migration 041.
 	legacy := types.NewID()
-	if _, err := database.Conn().Exec(`
+	if _, err := database.Conn().ExecContext(t.Context(), `
 		INSERT INTO investment_transaction_lots (id, transaction_id, lot_id, shares)
 		VALUES (CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), 0.5)`,
 		legacy.String(), sell.ID.String(), lot.ID.String()); err != nil {
 		t.Fatalf("insert legacy junction: %v", err)
 	}
 
-	if err := tlRepo.RewriteLotShares(lot.ID, func(taken []types.Quantity) []types.Quantity {
+	if err := tlRepo.RewriteLotShares(t.Context(), lot.ID, func(taken []types.Quantity) []types.Quantity {
 		for i, q := range taken {
 			taken[i] = q.Add(q)
 		}
@@ -370,7 +370,7 @@ func TestTransactionLotRepository_RewriteLotShares(t *testing.T) {
 		t.Fatalf("RewriteLotShares() error = %v", err)
 	}
 
-	got, err := tlRepo.GetByTransaction(sell.ID)
+	got, err := tlRepo.GetByTransaction(t.Context(), sell.ID)
 	if err != nil {
 		t.Fatalf("GetByTransaction() error = %v", err)
 	}
@@ -398,7 +398,7 @@ func TestTransactionLotRepository_RewriteLotShares(t *testing.T) {
 		}
 	}
 
-	sums, err := tlRepo.SumSharesByLot([]types.ID{lot.ID, other.ID})
+	sums, err := tlRepo.SumSharesByLot(t.Context(), []types.ID{lot.ID, other.ID})
 	if err != nil {
 		t.Fatalf("SumSharesByLot() error = %v", err)
 	}

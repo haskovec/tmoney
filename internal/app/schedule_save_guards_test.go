@@ -17,7 +17,7 @@ import (
 func (e *currencyEnv) closeAccount(t *testing.T, a *account.Account) {
 	t.Helper()
 	a.Close(curDate)
-	if err := account.NewRepository(e.db).Update(a); err != nil {
+	if err := account.NewRepository(e.db).Update(t.Context(), a); err != nil {
 		t.Fatalf("setup: close account: %v", err)
 	}
 }
@@ -67,7 +67,7 @@ func TestScheduleUpdate_ClosedAccount(t *testing.T) {
 					b := e.account(t, account.TypeSavings, "USD")
 
 					stored := build(e, was, old, a, b)
-					if err := e.svc.Scheduled.Create(stored); err != nil {
+					if err := e.svc.Scheduled.Create(t.Context(), stored); err != nil {
 						t.Fatalf("setup: Create: %v", err)
 					}
 					e.closeAccount(t, old)
@@ -78,9 +78,9 @@ func TestScheduleUpdate_ClosedAccount(t *testing.T) {
 					before := tablesState(t, e.db)
 					var err error
 					if writer == "Update" {
-						err = e.svc.Scheduled.Update(edited)
+						err = e.svc.Scheduled.Update(t.Context(), edited)
 					} else {
-						err = e.svc.Scheduled.Revert(edited)
+						err = e.svc.Scheduled.Revert(t.Context(), edited)
 					}
 
 					if writer == "Update" && isPlace != "none" && isPlace != wasPlace {
@@ -95,7 +95,7 @@ func TestScheduleUpdate_ClosedAccount(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s error = %v, want nil", writer, err)
 					}
-					got, err := e.svc.Scheduled.GetByID(stored.ID)
+					got, err := e.svc.Scheduled.GetByID(t.Context(), stored.ID)
 					if err != nil {
 						t.Fatalf("GetByID: %v", err)
 					}
@@ -121,7 +121,7 @@ func TestScheduleSave_AccountClosesDuringSave(t *testing.T) {
 			save := e.svc.Scheduled.Create
 			if writer == "Update" {
 				stored := transferSchedule(from, to)
-				if err := e.svc.Scheduled.Create(stored); err != nil {
+				if err := e.svc.Scheduled.Create(t.Context(), stored); err != nil {
 					t.Fatalf("setup: Create: %v", err)
 				}
 				st.ID = stored.ID
@@ -129,12 +129,12 @@ func TestScheduleSave_AccountClosesDuringSave(t *testing.T) {
 			}
 
 			done := make(chan error, 1)
-			if err := e.db.WithTx(func(tx db.Queryer) error {
+			if err := e.db.WithTx(t.Context(), func(tx db.Queryer) error {
 				closing.Close(curDate)
-				if err := account.NewRepository(e.db).WithTx(tx).Update(closing); err != nil {
+				if err := account.NewRepository(e.db).WithTx(tx).Update(t.Context(), closing); err != nil {
 					return err
 				}
-				go func() { done <- save(st) }()
+				go func() { done <- save(t.Context(), st) }()
 				// Time for a check outside the save's transaction to read the
 				// account as it was, still open.
 				time.Sleep(300 * time.Millisecond)
@@ -178,20 +178,20 @@ func TestScheduleSave_UnsupportedTransferCategory(t *testing.T) {
 					}
 
 					created := build()
-					check("Create", e.svc.Scheduled.Create(created))
+					check("Create", e.svc.Scheduled.Create(t.Context(), created))
 					if !refused {
-						if _, err := e.svc.Scheduled.Post(created.ID, nil); err != nil {
+						if _, err := e.svc.Scheduled.Post(t.Context(), created.ID, nil); err != nil {
 							t.Errorf("Post of an accepted schedule: %v", err)
 						}
 					}
 
 					plain := transferSchedule(from, to)
-					if err := e.svc.Scheduled.Create(plain); err != nil {
+					if err := e.svc.Scheduled.Create(t.Context(), plain); err != nil {
 						t.Fatalf("setup: Create: %v", err)
 					}
 					edited := build()
 					edited.ID = plain.ID
-					check("Update", e.svc.Scheduled.Update(edited))
+					check("Update", e.svc.Scheduled.Update(t.Context(), edited))
 				})
 			}
 		}
@@ -237,24 +237,24 @@ func TestOldScheduleRow_StaysUsable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newCurrencyEnv(t)
 			st := tc.build(e, t)
-			if err := e.svc.Scheduled.Recreate(st); err != nil {
+			if err := e.svc.Scheduled.Recreate(t.Context(), st); err != nil {
 				t.Fatalf("setup: Recreate: %v", err)
 			}
 			if tc.closes {
-				a, err := e.svc.Account.GetByID(st.AccountID)
+				a, err := e.svc.Account.GetByID(t.Context(), st.AccountID)
 				if err != nil {
 					t.Fatalf("GetByID: %v", err)
 				}
 				e.closeAccount(t, a)
 			}
-			if err := e.svc.Prepare(); err != nil {
+			if err := e.svc.Prepare(t.Context()); err != nil {
 				t.Fatalf("Prepare: %v", err)
 			}
-			read, err := e.svc.Scheduled.GetByID(st.ID)
+			read, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
-			if err := e.svc.Scheduled.Update(read.Clone()); (err == nil) != tc.keeps {
+			if err := e.svc.Scheduled.Update(t.Context(), read.Clone()); (err == nil) != tc.keeps {
 				t.Fatalf("Update of the row as it is: error = %v, want accepted = %v", err, tc.keeps)
 			}
 
@@ -269,10 +269,10 @@ func TestOldScheduleRow_StaysUsable(t *testing.T) {
 			}
 			before := tablesStateNoTimes(t, e.db)
 			for _, cmd := range cmds {
-				if err := cmd.Execute(); err != nil {
+				if err := cmd.Execute(t.Context()); err != nil {
 					t.Fatalf("%T.Execute: %v", cmd, err)
 				}
-				if err := cmd.Undo(); err != nil {
+				if err := cmd.Undo(t.Context()); err != nil {
 					t.Fatalf("%T.Undo: %v", cmd, err)
 				}
 				if after := tablesStateNoTimes(t, e.db); after != before {

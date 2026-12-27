@@ -50,7 +50,7 @@ func setupCatBankXfer(t *testing.T) catXferFixture {
 
 	mkCat := func(name string) types.ID {
 		c := category.NewCategory(name, category.TypeExpense)
-		if err := categoryRepo.Create(c); err != nil {
+		if err := categoryRepo.Create(t.Context(), c); err != nil {
 			t.Fatalf("create category %s: %v", name, err)
 		}
 		return c.ID
@@ -62,7 +62,7 @@ func setupCatBankXfer(t *testing.T) catXferFixture {
 	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-100.00"))
 	catLine := NewSplit(parent.ID, foodID, types.MustNewMoney("-60.00"))
 	xfer := makeCategorizedTransferLineSplit(parent.ID, savings.ID, billsID, types.MustNewMoney("-40.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{catLine, xfer}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{catLine, xfer}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
@@ -73,7 +73,7 @@ func setupCatBankXfer(t *testing.T) catXferFixture {
 	if line.CategoryID != billsID {
 		t.Fatalf("transfer line lost its category: got %v, want %v", line.CategoryID, billsID)
 	}
-	cp, err := svc.findPairedByTransferID(line.TransferID.ID)
+	cp, err := svc.findPairedByTransferID(t.Context(), line.TransferID.ID)
 	if err != nil || cp == nil {
 		t.Fatalf("expected a bank counterpart, err=%v cp=%v", err, cp)
 	}
@@ -105,14 +105,14 @@ func TestReplaceSplits_TransferLineCategoryCleared_MirrorsToCounterpart(t *testi
 	f := setupCatBankXfer(t)
 
 	// Amount and target unchanged, category Bills -> none.
-	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-40.00")),
 	}); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart lost: err=%v cp=%v", err, cp)
 	}
@@ -132,7 +132,7 @@ func TestReplaceSplits_TargetChange_CarriesCategoryToNewCounterpart(t *testing.T
 	vacation := createTestAccount(t, f.accountRepo, "Vacation")
 
 	// Same amount and category, target Savings -> Vacation.
-	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeCategorizedTransferLineSplit(f.parentID, vacation.ID, f.billsID, types.MustNewMoney("-40.00")),
 	}); err != nil {
@@ -140,7 +140,7 @@ func TestReplaceSplits_TargetChange_CarriesCategoryToNewCounterpart(t *testing.T
 	}
 
 	// Old counterpart in Savings gone.
-	if oldCP, _ := f.svc.findPairedByTransferID(f.transferID); oldCP != nil {
+	if oldCP, _ := f.svc.findPairedByTransferID(t.Context(), f.transferID); oldCP != nil {
 		t.Errorf("old counterpart should be gone: %s", oldCP.ID)
 	}
 	// New counterpart in Vacation carries the category.
@@ -148,7 +148,7 @@ func TestReplaceSplits_TargetChange_CarriesCategoryToNewCounterpart(t *testing.T
 	if moved == nil || !moved.TransferID.Valid {
 		t.Fatalf("moved transfer line missing transfer_id")
 	}
-	newCP, err := f.svc.findPairedByTransferID(moved.TransferID.ID)
+	newCP, err := f.svc.findPairedByTransferID(t.Context(), moved.TransferID.ID)
 	if err != nil || newCP == nil {
 		t.Fatalf("no counterpart in new target: err=%v", err)
 	}
@@ -169,7 +169,7 @@ func TestReplaceSplits_CategorizedTransferLine_RetainedKeepsCategory(t *testing.
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeCategorizedTransferLineSplit(f.parentID, f.savingsID, f.billsID, types.MustNewMoney("-40.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
@@ -180,7 +180,7 @@ func TestReplaceSplits_CategorizedTransferLine_RetainedKeepsCategory(t *testing.
 	if line.CategoryID != f.billsID {
 		t.Errorf("split line category churned: got %v, want Bills", line.CategoryID)
 	}
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart lost: err=%v", err)
 	}
@@ -201,11 +201,11 @@ func TestReplaceSplits_TransferLineCategoryOnlyChange_MirrorsCounterpart(t *test
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeCategorizedTransferLineSplit(f.parentID, f.savingsID, f.rentID, types.MustNewMoney("-40.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart lost: err=%v", err)
 	}
@@ -221,12 +221,12 @@ func TestReplaceSplits_AddedCategorizedTransferLine_MintsCategorizedCounterpart(
 	f := setupCatBankXfer(t)
 
 	// Drop the transfer line entirely, then add a fresh categorized one back.
-	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00")),
 	}); err != nil {
 		t.Fatalf("ReplaceSplits (drop): %v", err)
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeCategorizedTransferLineSplit(f.parentID, f.savingsID, f.rentID, types.MustNewMoney("-40.00")),
 	}); err != nil {
@@ -237,7 +237,7 @@ func TestReplaceSplits_AddedCategorizedTransferLine_MintsCategorizedCounterpart(
 	if line == nil || !line.TransferID.Valid {
 		t.Fatalf("added transfer line has no minted transfer_id")
 	}
-	cp, err := f.svc.findPairedByTransferID(line.TransferID.ID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), line.TransferID.ID)
 	if err != nil || cp == nil {
 		t.Fatalf("no counterpart minted for added transfer line: err=%v", err)
 	}
@@ -249,18 +249,18 @@ func TestReplaceSplits_AddedCategorizedTransferLine_MintsCategorizedCounterpart(
 func TestReplaceSplits_ReconciledCounterpartBlocksCategoryOnlyChange(t *testing.T) {
 	f := setupCatBankXfer(t)
 
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart missing: %v", err)
 	}
 	cp.SetStatus(StatusReconciled)
-	if err := f.svc.txnRepo.Update(cp); err != nil {
+	if err := f.svc.txnRepo.Update(t.Context(), cp); err != nil {
 		t.Fatalf("reconcile counterpart: %v", err)
 	}
 
 	// Category-only change (amount unchanged) must be blocked by the reconciled
 	// counterpart, with no partial mutation.
-	err = f.svc.ReplaceSplits(f.parentID, []*Split{
+	err = f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeCategorizedTransferLineSplit(f.parentID, f.savingsID, f.rentID, types.MustNewMoney("-40.00")),
 	})
@@ -272,7 +272,7 @@ func TestReplaceSplits_ReconciledCounterpartBlocksCategoryOnlyChange(t *testing.
 	if line == nil || line.CategoryID != f.billsID {
 		t.Errorf("split line mutated despite block: %+v", line)
 	}
-	cpAfter, _ := f.svc.findPairedByTransferID(f.transferID)
+	cpAfter, _ := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if cpAfter == nil || cpAfter.CategoryID.ID != f.billsID || cpAfter.Status != StatusReconciled {
 		t.Errorf("counterpart mutated despite block: %+v", cpAfter)
 	}
@@ -288,18 +288,18 @@ func TestCreateWithSplits_CategorizedInvestmentTransferLine_LineHoldsCategory(t 
 	ira := createTestAccountOfType(t, accountRepo, "Rollover IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("create salary: %v", err)
 	}
 	contrib := category.NewCategory("Retirement", category.TypeExpense)
-	if err := categoryRepo.Create(contrib); err != nil {
+	if err := categoryRepo.Create(t.Context(), contrib); err != nil {
 		t.Fatalf("create retirement: %v", err)
 	}
 
 	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
 	salaryLine := NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
 	xfer := makeCategorizedTransferLineSplit(parent.ID, ira.ID, contrib.ID, types.MustNewMoney("-200.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, xfer}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, xfer}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
@@ -313,7 +313,7 @@ func TestCreateWithSplits_CategorizedInvestmentTransferLine_LineHoldsCategory(t 
 		t.Fatalf("expected 1 investment counterpart, got %d", len(adapter.rows))
 	}
 	// The regular table holds no counterpart for this transfer_id.
-	if cp, _ := svc.findPairedByTransferID(line.TransferID.ID); cp != nil {
+	if cp, _ := svc.findPairedByTransferID(t.Context(), line.TransferID.ID); cp != nil {
 		t.Errorf("investment transfer should have no regular-table counterpart, got %s", cp.ID)
 	}
 }
@@ -339,22 +339,22 @@ func setupCatInvXfer(t *testing.T) catInvXferFixture {
 	ira := createTestAccountOfType(t, accountRepo, "Rollover IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("create salary: %v", err)
 	}
 	retirement := category.NewCategory("Retirement", category.TypeExpense)
-	if err := categoryRepo.Create(retirement); err != nil {
+	if err := categoryRepo.Create(t.Context(), retirement); err != nil {
 		t.Fatalf("create retirement: %v", err)
 	}
 	altCat := category.NewCategory("Retirement Roth", category.TypeExpense)
-	if err := categoryRepo.Create(altCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), altCat); err != nil {
 		t.Fatalf("create alt: %v", err)
 	}
 
 	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
 	salaryLine := NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
 	xfer := makeCategorizedTransferLineSplit(parent.ID, ira.ID, retirement.ID, types.MustNewMoney("-200.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, xfer}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, xfer}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 	line := transferLineOf(t, svc, parent.ID)
@@ -389,7 +389,7 @@ func TestReplaceSplits_CategoryOnlyChange_InvestmentReconciledCounterpart_Allowe
 		NewSplit(f.parentID, f.salaryID, types.MustNewMoney("1000.00")),
 		makeCategorizedTransferLineSplit(f.parentID, f.iraID, f.altCatID, types.MustNewMoney("-200.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("category-only change on investment target should not be blocked by a reconciled counterpart: %v", err)
 	}
 
@@ -420,12 +420,12 @@ func TestReplaceSplits_CounterpartKeepsItsOwnCategory(t *testing.T) {
 					categories := map[string]types.NullableID{
 						"Bills": {ID: f.billsID, Valid: true}, "Rent": {ID: f.rentID, Valid: true}, "none": {},
 					}
-					cp, err := f.svc.GetByID(f.counterpartID)
+					cp, err := f.svc.GetByID(t.Context(), f.counterpartID)
 					if err != nil {
 						t.Fatalf("read counterpart: %v", err)
 					}
 					cp.CategoryID = categories[own]
-					if err := f.svc.Update(cp); err != nil {
+					if err := f.svc.Update(t.Context(), cp); err != nil {
 						t.Fatalf("give the counterpart its category: %v", err)
 					}
 					want := categories[own]
@@ -434,14 +434,14 @@ func TestReplaceSplits_CounterpartKeepsItsOwnCategory(t *testing.T) {
 					}
 
 					amount := types.MustNewMoney(newAmount)
-					if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+					if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 						NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00").Sub(amount)),
 						makeCategorizedTransferLineSplit(f.parentID, f.savingsID, categories[newCategory].ID, amount),
 					}); err != nil {
 						t.Fatalf("ReplaceSplits: %v", err)
 					}
 
-					got, err := f.svc.GetByID(f.counterpartID)
+					got, err := f.svc.GetByID(t.Context(), f.counterpartID)
 					if err != nil {
 						t.Fatalf("read counterpart after the edit: %v", err)
 					}

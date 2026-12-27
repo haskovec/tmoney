@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -64,7 +65,7 @@ func runCategoryDelete(opts *categoryDeleteOptions, w, errW io.Writer) error {
 	}
 
 	name := cat.Name
-	if err := svc.Category.Delete(cat.ID); err != nil {
+	if err := svc.Category.Delete(context.TODO(), cat.ID); err != nil {
 		var dep *dberrors.HasDependentsError
 		if errors.As(err, &dep) && dep.Dependents != "subcategories" {
 			return fmt.Errorf("%w; merge it into another category first with `category merge --from %q --to <target>`", err, name)

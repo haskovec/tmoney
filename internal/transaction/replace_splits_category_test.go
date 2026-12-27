@@ -25,10 +25,10 @@ func TestSplitWrites_CategorizedRow_Refused(t *testing.T) {
 	}
 	verbs := []verb{
 		{"ReplaceSplits", func(svc *Service, row *Transaction, lines []*Split) error {
-			return svc.ReplaceSplits(row.ID, lines)
+			return svc.ReplaceSplits(t.Context(), row.ID, lines)
 		}},
 		{"UpdateWithSplits", func(svc *Service, row *Transaction, lines []*Split) error {
-			return svc.UpdateWithSplits(row, lines)
+			return svc.UpdateWithSplits(t.Context(), row, lines)
 		}},
 	}
 	states := []struct {
@@ -44,7 +44,7 @@ func TestSplitWrites_CategorizedRow_Refused(t *testing.T) {
 		{
 			name: "reconciled row",
 			setup: func(t *testing.T, _ *Service, repo *Repository, id types.ID) {
-				if err := repo.UpdateStatus(id, StatusReconciled); err != nil {
+				if err := repo.UpdateStatus(t.Context(), id, StatusReconciled); err != nil {
 					t.Fatalf("reconcile the row: %v", err)
 				}
 			},
@@ -53,7 +53,7 @@ func TestSplitWrites_CategorizedRow_Refused(t *testing.T) {
 		{
 			name: "void row",
 			setup: func(t *testing.T, svc *Service, _ *Repository, id types.ID) {
-				if err := svc.VoidTransaction(id); err != nil {
+				if err := svc.VoidTransaction(t.Context(), id); err != nil {
 					t.Fatalf("void the row: %v", err)
 				}
 			},
@@ -73,13 +73,13 @@ func TestSplitWrites_CategorizedRow_Refused(t *testing.T) {
 				food := category.NewCategory("Food", category.TypeExpense)
 				household := category.NewCategory("Household", category.TypeExpense)
 				for _, c := range []*category.Category{food, household} {
-					if err := categories.Create(c); err != nil {
+					if err := categories.Create(t.Context(), c); err != nil {
 						t.Fatalf("create category: %v", err)
 					}
 				}
 				row := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-100.00"))
 				row.SetCategory(food.ID)
-				if err := svc.Create(row); err != nil {
+				if err := svc.Create(t.Context(), row); err != nil {
 					t.Fatalf("Create: %v", err)
 				}
 				st.setup(t, svc, repo, row.ID)
@@ -112,11 +112,11 @@ type rowAndSplits struct {
 
 func readRowAndSplits(t *testing.T, svc *Service, id types.ID) rowAndSplits {
 	t.Helper()
-	row, err := svc.GetByID(id)
+	row, err := svc.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	splits, err := svc.GetSplits(id)
+	splits, err := svc.GetSplits(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}

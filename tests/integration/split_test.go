@@ -39,17 +39,17 @@ func createSplitTestData(t *testing.T, database *db.DB) (*account.Account, *cate
 
 	account := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("2000.00"), types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(account); err != nil {
+	if err := accountRepo.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
 	food := category.NewCategory("Food", category.TypeExpense)
-	if err := categoryRepo.Create(food); err != nil {
+	if err := categoryRepo.Create(t.Context(), food); err != nil {
 		t.Fatalf("Failed to create food category: %v", err)
 	}
 
 	household := category.NewCategory("Household", category.TypeExpense)
-	if err := categoryRepo.Create(household); err != nil {
+	if err := categoryRepo.Create(t.Context(), household); err != nil {
 		t.Fatalf("Failed to create household category: %v", err)
 	}
 
@@ -70,13 +70,13 @@ func TestSplitCreateWithSplits(t *testing.T) {
 			transaction.NewSplit(txn.ID, household.ID, types.MustNewMoney("-40.00")),
 		}
 
-		err := svc.CreateWithSplits(txn, splits)
+		err := svc.CreateWithSplits(t.Context(), txn, splits)
 		if err != nil {
 			t.Fatalf("Failed to create transaction with splits: %v", err)
 		}
 
 		// Verify transaction was created
-		retrieved, err := svc.GetByID(txn.ID)
+		retrieved, err := svc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("Failed to get transaction: %v", err)
 		}
@@ -85,7 +85,7 @@ func TestSplitCreateWithSplits(t *testing.T) {
 		}
 
 		// Verify splits were created
-		retrievedSplits, err := svc.GetSplits(txn.ID)
+		retrievedSplits, err := svc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("Failed to get splits: %v", err)
 		}
@@ -102,7 +102,7 @@ func TestSplitCreateWithSplits(t *testing.T) {
 			transaction.NewSplit(txn.ID, household.ID, types.MustNewMoney("-30.00")), // Only -90, not -100
 		}
 
-		err := svc.CreateWithSplits(txn, splits)
+		err := svc.CreateWithSplits(t.Context(), txn, splits)
 		if err == nil {
 			t.Error("Expected error when splits don't sum to transaction amount")
 		}
@@ -117,7 +117,7 @@ func TestSplitCreateWithSplits(t *testing.T) {
 			transaction.NewSplit(txn.ID, household.ID, types.MustNewMoney("-20.00")),
 		}
 
-		err := svc.CreateWithSplits(txn, splits)
+		err := svc.CreateWithSplits(t.Context(), txn, splits)
 		if err == nil {
 			t.Error("Expected error when transaction has both category and splits")
 		}
@@ -139,12 +139,12 @@ func TestSplitGetSplits(t *testing.T) {
 		transaction.NewSplitWithMemo(txn.ID, household.ID, types.MustNewMoney("-25.00"), "Cleaning supplies"),
 	}
 
-	if err := svc.CreateWithSplits(txn, splits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatalf("Failed to create transaction with splits: %v", err)
 	}
 
 	t.Run("returns all splits for a transaction", func(t *testing.T) {
-		retrievedSplits, err := svc.GetSplits(txn.ID)
+		retrievedSplits, err := svc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("Failed to get splits: %v", err)
 		}
@@ -163,11 +163,11 @@ func TestSplitGetSplits(t *testing.T) {
 	t.Run("returns empty for transaction without splits", func(t *testing.T) {
 		noSplitTxn := transaction.NewTransaction(account.ID, types.Today(), types.MustNewMoney("-10.00"))
 		txnRepo := transaction.NewRepository(database)
-		if err := txnRepo.Create(noSplitTxn); err != nil {
+		if err := txnRepo.Create(t.Context(), noSplitTxn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 
-		splits, err := svc.GetSplits(noSplitTxn.ID)
+		splits, err := svc.GetSplits(t.Context(), noSplitTxn.ID)
 		if err != nil {
 			t.Fatalf("Failed to get splits: %v", err)
 		}
@@ -186,7 +186,7 @@ func TestSplitReplaceSplits(t *testing.T) {
 	// Create a third category
 	categoryRepo := category.NewRepository(database)
 	transport := category.NewCategory("Transport", category.TypeExpense)
-	if err := categoryRepo.Create(transport); err != nil {
+	if err := categoryRepo.Create(t.Context(), transport); err != nil {
 		t.Fatalf("Failed to create transport category: %v", err)
 	}
 
@@ -196,7 +196,7 @@ func TestSplitReplaceSplits(t *testing.T) {
 		transaction.NewSplit(txn.ID, food.ID, types.MustNewMoney("-60.00")),
 		transaction.NewSplit(txn.ID, household.ID, types.MustNewMoney("-60.00")),
 	}
-	if err := svc.CreateWithSplits(txn, initialSplits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), txn, initialSplits); err != nil {
 		t.Fatalf("Failed to create transaction with splits: %v", err)
 	}
 
@@ -207,13 +207,13 @@ func TestSplitReplaceSplits(t *testing.T) {
 			transaction.NewSplit(txn.ID, transport.ID, types.MustNewMoney("-50.00")),
 		}
 
-		err := svc.ReplaceSplits(txn.ID, newSplits)
+		err := svc.ReplaceSplits(t.Context(), txn.ID, newSplits)
 		if err != nil {
 			t.Fatalf("Failed to replace splits: %v", err)
 		}
 
 		// Verify new splits
-		splits, err := svc.GetSplits(txn.ID)
+		splits, err := svc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("Failed to get splits: %v", err)
 		}
@@ -229,7 +229,7 @@ func TestSplitReplaceSplits(t *testing.T) {
 			// Total: -80, transaction is -120 - mismatch
 		}
 
-		err := svc.ReplaceSplits(txn.ID, badSplits)
+		err := svc.ReplaceSplits(t.Context(), txn.ID, badSplits)
 		if err == nil {
 			t.Error("Expected error when replacement splits don't sum correctly")
 		}
@@ -251,15 +251,15 @@ func TestSplitTotalsMatchAfterCreateWithSplits(t *testing.T) {
 		transaction.NewSplit(txn.ID, food.ID, types.MustNewMoney("-70.00")),
 		transaction.NewSplit(txn.ID, household.ID, types.MustNewMoney("-30.00")),
 	}
-	if err := svc.CreateWithSplits(txn, splits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatalf("Failed to create: %v", err)
 	}
 
-	stored, err := svc.GetByID(txn.ID)
+	stored, err := svc.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("Failed to read the transaction back: %v", err)
 	}
-	got, err := svc.GetSplits(txn.ID)
+	got, err := svc.GetSplits(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("Failed to read the splits back: %v", err)
 	}

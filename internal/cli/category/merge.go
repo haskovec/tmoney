@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -65,7 +66,7 @@ func runCategoryMerge(opts *categoryMergeOptions, w, errW io.Writer) error {
 		return fmt.Errorf("--to: %w", err)
 	}
 
-	if err := svc.Category.MergeCategories(source.ID, target.ID); err != nil {
+	if err := svc.Category.MergeCategories(context.TODO(), source.ID, target.ID); err != nil {
 		return fmt.Errorf("failed to merge categories: %w", err)
 	}
 

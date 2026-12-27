@@ -36,7 +36,7 @@ func TestAutoPost_MultiOccurrenceVariableAmount(t *testing.T) {
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 	py := payee.NewPayee("Water Utility")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("Create payee: %v", err)
 	}
 
@@ -51,7 +51,7 @@ func TestAutoPost_MultiOccurrenceVariableAmount(t *testing.T) {
 	} {
 		txn := transaction.NewTransaction(acct.ID, seed.date, types.MustNewMoney(seed.amount))
 		txn.SetPayee(py.ID)
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("seed %s: %v", seed.amount, err)
 		}
 	}
@@ -64,11 +64,11 @@ func TestAutoPost_MultiOccurrenceVariableAmount(t *testing.T) {
 	st.SetOccurrences(3)
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 
-	summary, err := svc.AutoPost()
+	summary, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost() error = %v", err)
 	}
@@ -104,7 +104,7 @@ func TestAutoPost_MultiOccurrenceVariableAmount(t *testing.T) {
 		}
 	}
 
-	after, err := svc.GetByID(st.ID)
+	after, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
@@ -135,7 +135,7 @@ func TestAutoPost_MultiOccurrenceCandidateFailsAsAWhole(t *testing.T) {
 	st.SetOccurrences(2)
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	origNextDate := st.NextDate
@@ -144,9 +144,9 @@ func TestAutoPost_MultiOccurrenceCandidateFailsAsAWhole(t *testing.T) {
 	// INSERT (#2), schedule UPDATE (#3). Fail #2 — mid-candidate, one occurrence
 	// already written.
 	fw := &failingQueryer{failOn: 2}
-	err := svc.db.WithTx(func(tx db.Queryer) error {
+	err := svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw.inner = tx
-		_, e := svc.InTx(fw).AutoPost()
+		_, e := svc.InTx(fw).AutoPost(t.Context())
 		return e
 	})
 	if err == nil {
@@ -157,7 +157,7 @@ func TestAutoPost_MultiOccurrenceCandidateFailsAsAWhole(t *testing.T) {
 	}
 
 	txnRepo := transaction.NewRepository(svc.db)
-	txns, lerr := txnRepo.ListByAccount(acct.ID)
+	txns, lerr := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if lerr != nil {
 		t.Fatalf("ListByAccount(): %v", lerr)
 	}
@@ -165,7 +165,7 @@ func TestAutoPost_MultiOccurrenceCandidateFailsAsAWhole(t *testing.T) {
 		t.Errorf("%d rows survived the rollback, want 0 — the first occurrence was not rolled back with the candidate", len(txns))
 	}
 
-	after, gerr := svc.GetByID(st.ID)
+	after, gerr := svc.GetByID(t.Context(), st.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(): %v", gerr)
 	}
@@ -189,7 +189,7 @@ func TestAutoPost_BoundStopsAtTheFirstFailure(t *testing.T) {
 		st.SetOccurrences(1)
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 	}
@@ -197,10 +197,10 @@ func TestAutoPost_BoundStopsAtTheFirstFailure(t *testing.T) {
 	// Exec #1 is the first candidate's INSERT.
 	fw := &failingQueryer{failOn: 1}
 	var summary *AutoPostSummary
-	err := svc.db.WithTx(func(tx db.Queryer) error {
+	err := svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		fw.inner = tx
 		var e error
-		summary, e = svc.InTx(fw).AutoPost()
+		summary, e = svc.InTx(fw).AutoPost(t.Context())
 		return e
 	})
 	if err == nil {
@@ -247,7 +247,7 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 	plain.SetOccurrences(1)
 	plain.SetAutoPost(true)
 	plain.SetPostLeadDays(0)
-	if err := svc.Create(plain); err != nil {
+	if err := svc.Create(t.Context(), plain); err != nil {
 		t.Fatalf("Create(plain): %v", err)
 	}
 
@@ -257,7 +257,7 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 	xfer.SetOccurrences(2)
 	xfer.SetAutoPost(true)
 	xfer.SetPostLeadDays(0)
-	if err := svc.Create(xfer); err != nil {
+	if err := svc.Create(t.Context(), xfer); err != nil {
 		t.Fatalf("Create(xfer): %v", err)
 	}
 	xferNextDate := xfer.NextDate
@@ -268,11 +268,11 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 	later.SetOccurrences(1)
 	later.SetAutoPost(true)
 	later.SetPostLeadDays(0)
-	if err := svc.Create(later); err != nil {
+	if err := svc.Create(t.Context(), later); err != nil {
 		t.Fatalf("Create(later): %v", err)
 	}
 
-	summary, err := svc.AutoPost()
+	summary, err := svc.AutoPost(t.Context())
 	if err == nil {
 		t.Fatal("expected the transfer candidate to fail, got nil")
 	}
@@ -300,7 +300,7 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 	}
 
 	// The plain candidate committed in its OWN transaction and is untouched.
-	firstTxns, lerr := txnRepo.ListByAccount(first.ID)
+	firstTxns, lerr := txnRepo.ListByAccount(t.Context(), first.ID)
 	if lerr != nil {
 		t.Fatalf("ListByAccount(First): %v", lerr)
 	}
@@ -314,7 +314,7 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 			t.Errorf("First holds no row of %s", want)
 		}
 	}
-	plainAfter, gerr := svc.GetByID(plain.ID)
+	plainAfter, gerr := svc.GetByID(t.Context(), plain.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(plain): %v", gerr)
 	}
@@ -327,7 +327,7 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 		name string
 		id   types.ID
 	}{{"Second", second.ID}, {"Third", third.ID}} {
-		txns, terr := txnRepo.ListByAccount(acct.id)
+		txns, terr := txnRepo.ListByAccount(t.Context(), acct.id)
 		if terr != nil {
 			t.Fatalf("ListByAccount(%s): %v", acct.name, terr)
 		}
@@ -335,7 +335,7 @@ func TestAutoPost_EarlierCandidateStaysCommittedWhenALaterOneFails(t *testing.T)
 			t.Errorf("%s holds %d rows, want 0", acct.name, len(txns))
 		}
 	}
-	xferAfter, gerr := svc.GetByID(xfer.ID)
+	xferAfter, gerr := svc.GetByID(t.Context(), xfer.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(xfer): %v", gerr)
 	}
@@ -358,12 +358,12 @@ func TestPost_AmountOverrideBeatsTheTemplateAmount(t *testing.T) {
 
 	st := NewTransactionWithAmount(acct.ID, FrequencyMonthly,
 		types.NewDate(2024, time.June, 1), types.MustNewMoney("-50.00"))
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 
 	override := types.MustNewMoney("-125.00")
-	txn, err := svc.Post(st.ID, &override)
+	txn, err := svc.Post(t.Context(), st.ID, &override)
 	if err != nil {
 		t.Fatalf("Post() error = %v", err)
 	}

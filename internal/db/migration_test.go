@@ -120,7 +120,7 @@ func TestMigrate(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Verify schema version is updated to current
-		version, err := db.SchemaVersion()
+		version, err := db.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -149,7 +149,7 @@ func TestMigrate(t *testing.T) {
 
 		for _, table := range tables {
 			var tableName string
-			err := db.Conn().QueryRow(`
+			err := db.Conn().QueryRowContext(t.Context(), `
 				SELECT table_name FROM information_schema.tables
 				WHERE table_name = ?
 			`, table).Scan(&tableName)
@@ -163,13 +163,13 @@ func TestMigrate(t *testing.T) {
 		tmpDir := t.TempDir()
 		dbPath := filepath.Join(tmpDir, "test.tdb")
 
-		db, err := Create(dbPath)
+		db, err := Create(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Migrate should be idempotent
-		err = db.Migrate()
+		err = db.Migrate(t.Context())
 		if err != nil {
 			t.Errorf("Migrate() second call error = %v", err)
 		}
@@ -177,13 +177,13 @@ func TestMigrate(t *testing.T) {
 		db.Close()
 
 		// Open and migrate again
-		db2, err := Open(dbPath)
+		db2, err := Open(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Open() error = %v", err)
 		}
 		defer db2.Close()
 
-		version, err := db2.SchemaVersion()
+		version, err := db2.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -198,7 +198,7 @@ func TestNeedsMigration(t *testing.T) {
 	t.Run("returns false when up to date", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		needs, err := db.NeedsMigration()
+		needs, err := db.NeedsMigration(t.Context())
 		if err != nil {
 			t.Fatalf("NeedsMigration() error = %v", err)
 		}
@@ -211,18 +211,18 @@ func TestNeedsMigration(t *testing.T) {
 		tmpDir := t.TempDir()
 		dbPath := filepath.Join(tmpDir, "test.tdb")
 
-		db, err := Create(dbPath)
+		db, err := Create(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Set schema version higher than app version
-		err = db.SetMetadata("schema_version", "999")
+		err = db.SetMetadata(t.Context(), "schema_version", "999")
 		if err != nil {
 			t.Fatalf("SetMetadata() error = %v", err)
 		}
 
-		_, err = db.NeedsMigration()
+		_, err = db.NeedsMigration(t.Context())
 		if err == nil {
 			t.Error("NeedsMigration() expected error for newer schema")
 		}
@@ -246,18 +246,18 @@ func TestMigrateVersionMismatch(t *testing.T) {
 		tmpDir := t.TempDir()
 		dbPath := filepath.Join(tmpDir, "test.tdb")
 
-		db, err := Create(dbPath)
+		db, err := Create(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Set schema version higher than app supports
-		err = db.SetMetadata("schema_version", "999")
+		err = db.SetMetadata(t.Context(), "schema_version", "999")
 		if err != nil {
 			t.Fatalf("SetMetadata() error = %v", err)
 		}
 
-		err = db.Migrate()
+		err = db.Migrate(t.Context())
 		if err == nil {
 			t.Error("Migrate() expected error for newer schema")
 		}
@@ -276,7 +276,7 @@ func TestSchemaTablesExist(t *testing.T) {
 
 	// Test accounts table structure
 	t.Run("accounts table has correct columns", func(t *testing.T) {
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (name, type, opening_date)
 			VALUES ('Test Checking', 'checking', '2024-01-01')
 		`)
@@ -287,7 +287,7 @@ func TestSchemaTablesExist(t *testing.T) {
 
 	// Test categories table structure
 	t.Run("categories table has correct columns", func(t *testing.T) {
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (name, type)
 			VALUES ('Groceries', 'expense')
 		`)
@@ -298,7 +298,7 @@ func TestSchemaTablesExist(t *testing.T) {
 
 	// Test payees table structure
 	t.Run("payees table has correct columns", func(t *testing.T) {
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO payees (name)
 			VALUES ('Test Payee')
 		`)
@@ -309,7 +309,7 @@ func TestSchemaTablesExist(t *testing.T) {
 
 	// Test views exist
 	t.Run("account_balances view exists", func(t *testing.T) {
-		rows, err := db.Conn().Query(`SELECT * FROM account_balances`)
+		rows, err := db.Conn().QueryContext(t.Context(), `SELECT * FROM account_balances`)
 		if err != nil {
 			t.Errorf("Failed to query account_balances view: %v", err)
 		}
@@ -317,7 +317,7 @@ func TestSchemaTablesExist(t *testing.T) {
 	})
 
 	t.Run("portfolio_holdings view exists", func(t *testing.T) {
-		rows, err := db.Conn().Query(`SELECT * FROM portfolio_holdings`)
+		rows, err := db.Conn().QueryContext(t.Context(), `SELECT * FROM portfolio_holdings`)
 		if err != nil {
 			t.Errorf("Failed to query portfolio_holdings view: %v", err)
 		}
@@ -331,7 +331,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Insert a transaction with uncleared status (post-migration default)
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -339,7 +339,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-15', -50.00, 'uncleared')
 		`)
@@ -349,7 +349,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 
 		// Verify the transaction has uncleared status
 		var status string
-		err = db.Conn().QueryRow(`SELECT status FROM transactions LIMIT 1`).Scan(&status)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT status FROM transactions LIMIT 1`).Scan(&status)
 		if err != nil {
 			t.Fatalf("Failed to query transaction status: %v", err)
 		}
@@ -361,7 +361,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	t.Run("allows void status after migration", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -370,7 +370,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		// Insert a void transaction
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-15', 0, 'void')
 		`)
@@ -379,7 +379,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		var status string
-		err = db.Conn().QueryRow(`SELECT status FROM transactions WHERE status = 'void'`).Scan(&status)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT status FROM transactions WHERE status = 'void'`).Scan(&status)
 		if err != nil {
 			t.Fatalf("Failed to query void transaction: %v", err)
 		}
@@ -391,7 +391,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	t.Run("rejects pending status after migration", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -400,7 +400,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		// Inserting a 'pending' status should fail due to CHECK constraint
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-15', -50.00, 'pending')
 		`)
@@ -413,7 +413,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create account with opening balance 1000
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, opening_balance)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01', 1000)
 		`)
@@ -422,7 +422,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		// Add an uncleared transaction of -100
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-15', -100, 'uncleared')
 		`)
@@ -431,7 +431,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		// Add a void transaction of -500 (should be excluded from balance)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-16', -500, 'void')
 		`)
@@ -440,7 +440,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		// Add a cleared transaction of -200
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-17', -200, 'cleared')
 		`)
@@ -449,7 +449,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		var currentBalance, clearedBalance float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT current_balance, cleared_balance FROM account_balances
 			WHERE id = '11111111-1111-1111-1111-111111111111'
 		`).Scan(&currentBalance, &clearedBalance)
@@ -471,7 +471,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	t.Run("schema version is current after migration", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		version, err := db.SchemaVersion()
+		version, err := db.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -483,7 +483,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 	t.Run("default status for new transactions is uncleared", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -492,7 +492,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		// Insert without specifying status - should default to uncleared
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (account_id, date, amount)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-15', -50.00)
 		`)
@@ -501,7 +501,7 @@ func TestMigration002TransactionStatus(t *testing.T) {
 		}
 
 		var status string
-		err = db.Conn().QueryRow(`SELECT status FROM transactions LIMIT 1`).Scan(&status)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT status FROM transactions LIMIT 1`).Scan(&status)
 		if err != nil {
 			t.Fatalf("Failed to query transaction status: %v", err)
 		}
@@ -568,20 +568,20 @@ func TestOpenWithMigration(t *testing.T) {
 
 		// Create initial database but simulate older version
 		// by manually creating just metadata table
-		db, err := Create(dbPath)
+		db, err := Create(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		db.Close()
 
 		// Reopen - migrations should already be applied
-		db2, err := Open(dbPath)
+		db2, err := Open(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Open() error = %v", err)
 		}
 		defer db2.Close()
 
-		version, err := db2.SchemaVersion()
+		version, err := db2.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -602,7 +602,7 @@ func TestMigrationRollbackOnError(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Verify the database is in a clean state after successful migrations
-		version, err := db.SchemaVersion()
+		version, err := db.SchemaVersion(t.Context())
 		if err != nil {
 			t.Fatalf("SchemaVersion() error = %v", err)
 		}
@@ -619,7 +619,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a test account
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -628,7 +628,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 		}
 
 		// Insert a reconciliation session
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO reconciliation_sessions (account_id, statement_date, statement_balance)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-31', 5234.56)
 		`)
@@ -638,7 +638,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 
 		// Verify default status is in_progress
 		var status string
-		err = db.Conn().QueryRow(`SELECT status FROM reconciliation_sessions LIMIT 1`).Scan(&status)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT status FROM reconciliation_sessions LIMIT 1`).Scan(&status)
 		if err != nil {
 			t.Fatalf("Failed to query reconciliation session status: %v", err)
 		}
@@ -650,7 +650,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 	t.Run("rejects invalid reconciliation status", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -659,7 +659,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 		}
 
 		// Inserting an invalid status should fail due to CHECK constraint
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO reconciliation_sessions (account_id, statement_date, statement_balance, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-31', 1000, 'invalid')
 		`)
@@ -672,7 +672,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Inserting a session for a non-existent account should fail
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO reconciliation_sessions (account_id, statement_date, statement_balance)
 			VALUES ('99999999-9999-9999-9999-999999999999', '2024-01-31', 1000)
 		`)
@@ -684,7 +684,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 	t.Run("allows completed status with completed_at", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -692,7 +692,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO reconciliation_sessions (account_id, statement_date, statement_balance, status, completed_at)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-01-31', 5234.56, 'completed', CURRENT_TIMESTAMP)
 		`)
@@ -701,7 +701,7 @@ func TestMigration003Reconciliation(t *testing.T) {
 		}
 
 		var status string
-		err = db.Conn().QueryRow(`SELECT status FROM reconciliation_sessions WHERE status = 'completed'`).Scan(&status)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT status FROM reconciliation_sessions WHERE status = 'completed'`).Scan(&status)
 		if err != nil {
 			t.Fatalf("Failed to query completed session: %v", err)
 		}
@@ -717,7 +717,7 @@ func TestMigration004AutoPost(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a test account
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -726,7 +726,7 @@ func TestMigration004AutoPost(t *testing.T) {
 		}
 
 		// Insert a scheduled transaction with auto_post fields
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				account_id, frequency, interval, start_date, next_date,
 				auto_post, post_lead_days
@@ -739,7 +739,7 @@ func TestMigration004AutoPost(t *testing.T) {
 
 		var autoPost bool
 		var postLeadDays int
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT auto_post, post_lead_days FROM scheduled_transactions LIMIT 1
 		`).Scan(&autoPost, &postLeadDays)
 		if err != nil {
@@ -756,7 +756,7 @@ func TestMigration004AutoPost(t *testing.T) {
 	t.Run("auto_post defaults to FALSE", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'checking', '2024-01-01')
 		`)
@@ -765,7 +765,7 @@ func TestMigration004AutoPost(t *testing.T) {
 		}
 
 		// Insert without specifying auto_post - should default to FALSE
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				account_id, frequency, interval, start_date, next_date
 			)
@@ -777,7 +777,7 @@ func TestMigration004AutoPost(t *testing.T) {
 
 		var autoPost bool
 		var postLeadDays int
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT auto_post, post_lead_days FROM scheduled_transactions LIMIT 1
 		`).Scan(&autoPost, &postLeadDays)
 		if err != nil {
@@ -798,7 +798,7 @@ func TestMigration006Securities(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Insert a security
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency, exchange, hidden)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock', 'large_cap_stock', 'USD', 'NASDAQ', FALSE)
 		`)
@@ -810,7 +810,7 @@ func TestMigration006Securities(t *testing.T) {
 		var ticker, name, secType, assetClass, currency string
 		var exchange *string
 		var hidden bool
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT ticker, name, security_type, asset_class, currency, exchange, hidden
 			FROM securities WHERE id = '11111111-1111-1111-1111-111111111111'
 		`).Scan(&ticker, &name, &secType, &assetClass, &currency, &exchange, &hidden)
@@ -843,7 +843,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("rejects invalid security_type", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (ticker, name, security_type)
 			VALUES ('BAD', 'Bad Security', 'bond')
 		`)
@@ -855,7 +855,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("rejects invalid asset_class", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (ticker, name, security_type, asset_class)
 			VALUES ('BAD', 'Bad Security', 'stock', 'not_a_class')
 		`)
@@ -867,7 +867,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("defaults asset_class to unclassified and currency to USD", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (ticker, name, security_type)
 			VALUES ('VTI', 'Vanguard Total Stock Market ETF', 'etf')
 		`)
@@ -876,7 +876,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		var assetClass, currency string
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT asset_class, currency FROM securities WHERE ticker = 'VTI'
 		`).Scan(&assetClass, &currency)
 		if err != nil {
@@ -893,7 +893,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("accepts real_estate asset_class", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (ticker, name, security_type, asset_class)
 			VALUES ('VNQ', 'Vanguard Real Estate ETF', 'etf', 'real_estate')
 		`)
@@ -902,7 +902,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		var assetClass string
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT asset_class FROM securities WHERE ticker = 'VNQ'
 		`).Scan(&assetClass)
 		if err != nil {
@@ -917,7 +917,7 @@ func TestMigration006Securities(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a security first
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -926,7 +926,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		// Insert a price
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 195.50, 'manual')
 		`)
@@ -936,7 +936,7 @@ func TestMigration006Securities(t *testing.T) {
 
 		var price float64
 		var source string
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT price, source FROM security_prices
 			WHERE security_id = '11111111-1111-1111-1111-111111111111'
 		`).Scan(&price, &source)
@@ -954,7 +954,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("security_prices enforces unique constraint on security_id + date", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -963,7 +963,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		// Insert first price
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 195.50, 'manual')
 		`)
@@ -972,7 +972,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		// Insert duplicate (same security_id + date) should fail
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 196.00, 'api')
 		`)
@@ -984,7 +984,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("security_prices rejects non-positive price", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -993,7 +993,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		// Zero price should fail
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 0, 'manual')
 		`)
@@ -1002,7 +1002,7 @@ func TestMigration006Securities(t *testing.T) {
 		}
 
 		// Negative price should fail
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-16', -10.00, 'manual')
 		`)
@@ -1014,7 +1014,7 @@ func TestMigration006Securities(t *testing.T) {
 	t.Run("security_prices rejects invalid source", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1022,7 +1022,7 @@ func TestMigration006Securities(t *testing.T) {
 			t.Fatalf("Failed to insert security: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 195.50, 'scrape')
 		`)
@@ -1036,7 +1036,7 @@ func TestMigration006Securities(t *testing.T) {
 
 		// security_id FK on security_prices was removed in migration 010 for DuckDB UPDATE compatibility.
 		// Validation is enforced at the application level.
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES ('99999999-9999-9999-9999-999999999999', '2024-06-15', 100.00, 'manual')
 		`)
@@ -1053,7 +1053,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create prerequisite account and security
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment Account', 'investment', '2024-01-01')
 		`)
@@ -1061,7 +1061,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1070,7 +1070,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Insert an investment transaction
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (
 				id, account_id, date, transaction_type, security_id,
 				shares, price_per_share, total_amount, commission, memo, status
@@ -1089,7 +1089,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		// Read it back
 		var txType, status, memo string
 		var shares, pricePerShare, totalAmount, commission float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT transaction_type, shares, price_per_share, total_amount, commission, memo, status
 			FROM investment_transactions
 			WHERE id = '33333333-3333-3333-3333-333333333333'
@@ -1123,7 +1123,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_transactions rejects invalid transaction_type", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1131,7 +1131,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (account_id, date, transaction_type, total_amount)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 'invalid_type', 100.00)
 		`)
@@ -1143,7 +1143,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_transactions rejects invalid status", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1151,7 +1151,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (account_id, date, transaction_type, total_amount, status)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 'deposit', 1000.00, 'void')
 		`)
@@ -1163,7 +1163,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_transactions defaults status to pending", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1171,7 +1171,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (account_id, date, transaction_type, total_amount)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 'deposit', 5000.00)
 		`)
@@ -1180,7 +1180,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		var status string
-		err = db.Conn().QueryRow(`SELECT status FROM investment_transactions LIMIT 1`).Scan(&status)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT status FROM investment_transactions LIMIT 1`).Scan(&status)
 		if err != nil {
 			t.Fatalf("Failed to query status: %v", err)
 		}
@@ -1192,7 +1192,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_transactions enforces account foreign key", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (account_id, date, transaction_type, total_amount)
 			VALUES ('99999999-9999-9999-9999-999999999999', '2024-06-15', 'deposit', 1000.00)
 		`)
@@ -1204,7 +1204,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_transactions enforces security foreign key", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1213,7 +1213,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// security_id FK on investment_transactions was removed in migration 010 for DuckDB UPDATE compatibility.
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (account_id, date, transaction_type, security_id, total_amount)
 			VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', 'buy', '99999999-9999-9999-9999-999999999999', 1000.00)
 		`)
@@ -1225,7 +1225,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_transactions allows all 12 transaction types", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1239,7 +1239,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			"interest", "transfer_shares", "transfer_cash", "exchange",
 		}
 		for _, txType := range types {
-			_, err = db.Conn().Exec(`
+			_, err = db.Conn().ExecContext(t.Context(), `
 				INSERT INTO investment_transactions (account_id, date, transaction_type, total_amount)
 				VALUES ('11111111-1111-1111-1111-111111111111', '2024-06-15', ?, 100.00)
 			`, txType)
@@ -1249,7 +1249,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		var count int
-		err = db.Conn().QueryRow(`SELECT COUNT(*) FROM investment_transactions`).Scan(&count)
+		err = db.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM investment_transactions`).Scan(&count)
 		if err != nil {
 			t.Fatalf("Failed to count transactions: %v", err)
 		}
@@ -1263,7 +1263,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create prerequisites
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1271,7 +1271,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1280,7 +1280,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Create a source transaction
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (id, account_id, date, transaction_type, total_amount)
 			VALUES ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', '2024-06-15', 'buy', 1850.00)
 		`)
@@ -1289,7 +1289,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Insert a lot
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (
 				id, account_id, security_id, shares, original_shares,
 				cost_per_share, purchase_date, source_transaction_id, closed
@@ -1308,7 +1308,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		// Read it back
 		var shares, originalShares, costPerShare float64
 		var closed bool
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT shares, original_shares, cost_per_share, closed
 			FROM investment_lots WHERE id = '44444444-4444-4444-4444-444444444444'
 		`).Scan(&shares, &originalShares, &costPerShare, &closed)
@@ -1332,7 +1332,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_lots enforces account foreign key", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1340,7 +1340,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test security: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (
 				account_id, security_id, shares, original_shares,
 				cost_per_share, purchase_date, source_transaction_id
@@ -1359,7 +1359,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_lots enforces security foreign key", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1367,7 +1367,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (
 				account_id, security_id, shares, original_shares,
 				cost_per_share, purchase_date, source_transaction_id
@@ -1388,7 +1388,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_positions inserts and reads back correctly", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1396,7 +1396,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'VTI', 'Vanguard Total Stock Market', 'etf')
 		`)
@@ -1405,7 +1405,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Insert a position
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_positions (
 				id, account_id, security_id, shares, average_cost_per_share
 			) VALUES (
@@ -1420,7 +1420,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		var shares, avgCost float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT shares, average_cost_per_share FROM investment_positions
 			WHERE id = '55555555-5555-5555-5555-555555555555'
 		`).Scan(&shares, &avgCost)
@@ -1438,7 +1438,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 	t.Run("investment_positions enforces unique constraint on account_id + security_id", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1446,7 +1446,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert test account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'VTI', 'Vanguard Total Stock Market', 'etf')
 		`)
@@ -1455,7 +1455,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// First insert should succeed
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_positions (account_id, security_id, shares, average_cost_per_share)
 			VALUES ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 10.0, 200.00)
 		`)
@@ -1464,7 +1464,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Duplicate should fail
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_positions (account_id, security_id, shares, average_cost_per_share)
 			VALUES ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 5.0, 210.00)
 		`)
@@ -1477,7 +1477,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Non-existent account
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_positions (account_id, security_id, shares, average_cost_per_share)
 			VALUES ('99999999-9999-9999-9999-999999999999', '22222222-2222-2222-2222-222222222222', 10.0, 100.00)
 		`)
@@ -1486,7 +1486,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Create account, try non-existent security
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Test', 'investment', '2024-01-01')
 		`)
@@ -1495,7 +1495,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// security_id FK on investment_positions was removed in migration 010 for DuckDB UPDATE compatibility.
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_positions (account_id, security_id, shares, average_cost_per_share)
 			VALUES ('11111111-1111-1111-1111-111111111111', '99999999-9999-9999-9999-999999999999', 10.0, 100.00)
 		`)
@@ -1509,7 +1509,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Set up prerequisites
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1517,7 +1517,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1526,7 +1526,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Create buy transaction (source for lot)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (id, account_id, date, transaction_type, total_amount)
 			VALUES ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', '2024-01-15', 'buy', 1850.00)
 		`)
@@ -1535,7 +1535,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Create lot
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (
 				id, account_id, security_id, shares, original_shares,
 				cost_per_share, purchase_date, source_transaction_id
@@ -1552,7 +1552,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Create sell transaction
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (id, account_id, date, transaction_type, total_amount)
 			VALUES ('55555555-5555-5555-5555-555555555555', '11111111-1111-1111-1111-111111111111', '2024-06-15', 'sell', 2000.00)
 		`)
@@ -1561,7 +1561,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Link sell transaction to lot
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transaction_lots (id, transaction_id, lot_id, shares)
 			VALUES ('66666666-6666-6666-6666-666666666666', '55555555-5555-5555-5555-555555555555', '44444444-4444-4444-4444-444444444444', 5.0)
 		`)
@@ -1571,7 +1571,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 
 		// Read it back
 		var lotShares float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT shares FROM investment_transaction_lots
 			WHERE id = '66666666-6666-6666-6666-666666666666'
 		`).Scan(&lotShares)
@@ -1587,7 +1587,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Set up full chain
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Investment', 'investment', '2024-01-01')
 		`)
@@ -1595,7 +1595,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'AAPL', 'Apple Inc.', 'stock')
 		`)
@@ -1604,7 +1604,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Buy transaction (source for lot)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (id, account_id, date, transaction_type, total_amount)
 			VALUES ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', '2024-01-15', 'buy', 1850.00)
 		`)
@@ -1612,7 +1612,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to insert buy: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (
 				id, account_id, security_id, shares, original_shares,
 				cost_per_share, purchase_date, source_transaction_id
@@ -1629,7 +1629,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Sell transaction
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (id, account_id, date, transaction_type, total_amount)
 			VALUES ('55555555-5555-5555-5555-555555555555', '11111111-1111-1111-1111-111111111111', '2024-06-15', 'sell', 2000.00)
 		`)
@@ -1638,7 +1638,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Link
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transaction_lots (transaction_id, lot_id, shares)
 			VALUES ('55555555-5555-5555-5555-555555555555', '44444444-4444-4444-4444-444444444444', 5.0)
 		`)
@@ -1648,7 +1648,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 
 		// Verify junction record exists
 		var count int
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM investment_transaction_lots
 			WHERE transaction_id = '55555555-5555-5555-5555-555555555555'
 		`).Scan(&count)
@@ -1660,7 +1660,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Deleting junction records first, then transaction should work
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			DELETE FROM investment_transaction_lots
 			WHERE transaction_id = '55555555-5555-5555-5555-555555555555'
 		`)
@@ -1668,7 +1668,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 			t.Fatalf("Failed to delete junction records: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			DELETE FROM investment_transactions
 			WHERE id = '55555555-5555-5555-5555-555555555555'
 		`)
@@ -1677,7 +1677,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		}
 
 		// Verify transaction is gone
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM investment_transactions
 			WHERE id = '55555555-5555-5555-5555-555555555555'
 		`).Scan(&count)
@@ -1696,7 +1696,7 @@ func TestMigration008InvestmentTables(t *testing.T) {
 		// service layer.
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transaction_lots (transaction_id, lot_id, shares)
 			VALUES ('99999999-9999-9999-9999-999999999999', '88888888-8888-8888-8888-888888888888', 5.0)
 		`)
@@ -1712,7 +1712,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 		db := newMigratedDB(t)
 
 		var tableName string
-		err := db.Conn().QueryRow(`
+		err := db.Conn().QueryRowContext(t.Context(), `
 			SELECT table_name FROM information_schema.tables
 			WHERE table_name = 'corporate_actions'
 		`).Scan(&tableName)
@@ -1728,7 +1728,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a security first
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -1737,7 +1737,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 		}
 
 		// Insert a corporate action (split)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO corporate_actions (id, action_type, security_id, action_date, parameters)
 			VALUES (
 				'22222222-2222-2222-2222-222222222222',
@@ -1753,7 +1753,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 
 		// Read it back
 		var actionType, params string
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT action_type, parameters FROM corporate_actions
 			WHERE id = '22222222-2222-2222-2222-222222222222'
 		`).Scan(&actionType, &params)
@@ -1771,7 +1771,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 	t.Run("action_type constraint rejects invalid types", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -1779,7 +1779,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 			t.Fatalf("Failed to create security: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO corporate_actions (action_type, security_id, action_date, parameters)
 			VALUES ('invalid_type', '11111111-1111-1111-1111-111111111111', '2024-08-01', '{}')
 		`)
@@ -1791,7 +1791,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 	t.Run("all valid action types accepted", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -1799,7 +1799,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 			t.Fatalf("Failed to create security: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('33333333-3333-3333-3333-333333333333', 'GOOG', 'Alphabet Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -1809,7 +1809,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 
 		validTypes := []string{"split", "reverse_split", "merger", "spin_off"}
 		for _, actionType := range validTypes {
-			_, err = db.Conn().Exec(`
+			_, err = db.Conn().ExecContext(t.Context(), `
 				INSERT INTO corporate_actions (action_type, security_id, target_security_id, action_date, parameters)
 				VALUES (?, '11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333333', '2024-08-01', '{}')
 			`, actionType)
@@ -1822,7 +1822,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 	t.Run("target_security_id is nullable", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -1831,7 +1831,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 		}
 
 		// Split doesn't require target_security_id
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO corporate_actions (action_type, security_id, action_date, parameters)
 			VALUES ('split', '11111111-1111-1111-1111-111111111111', '2024-08-01', '{"numerator":4,"denominator":1}')
 		`)
@@ -1845,7 +1845,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 	t.Run("security_id foreign key not enforced after migration 010", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO corporate_actions (action_type, security_id, action_date, parameters)
 			VALUES ('split', '99999999-9999-9999-9999-999999999999', '2024-08-01', '{}')
 		`)
@@ -1857,7 +1857,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 	t.Run("parameters column stores JSON", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type, asset_class, currency)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'AAPL', 'Apple Inc', 'stock', 'large_cap_stock', 'USD')
 		`)
@@ -1866,7 +1866,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 		}
 
 		jsonParams := `{"exchange_ratio":"2.5","cash_per_share":"5.00"}`
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO corporate_actions (id, action_type, security_id, action_date, parameters)
 			VALUES ('44444444-4444-4444-4444-444444444444', 'merger', '11111111-1111-1111-1111-111111111111', '2024-06-15', ?)
 		`, jsonParams)
@@ -1875,7 +1875,7 @@ func TestMigration009CorporateActions(t *testing.T) {
 		}
 
 		var readParams string
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT parameters FROM corporate_actions
 			WHERE id = '44444444-4444-4444-4444-444444444444'
 		`).Scan(&readParams)
@@ -1894,7 +1894,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a lot-tracking investment account
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Brokerage', 'investment', '2024-01-01', TRUE, TRUE)
 		`)
@@ -1903,7 +1903,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Create a security
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'AAPL', 'Apple Inc', 'stock')
 		`)
@@ -1912,7 +1912,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Create an investment transaction (needed for lot source_transaction_id)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_transactions (id, account_id, date, transaction_type, security_id, shares, price_per_share, total_amount)
 			VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2024-01-15', 'buy', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 10, 150.00, 1500.00)
 		`)
@@ -1921,7 +1921,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Create open lots: 10 shares @ $150, 5 shares @ $160
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (id, account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id, closed)
 			VALUES
 				('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 10, 10, 150.00, '2024-01-15', 'cccccccc-cccc-cccc-cccc-cccccccccccc', FALSE),
@@ -1932,7 +1932,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Create a closed lot (should be excluded)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_lots (id, account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id, closed)
 			VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 0, 3, 140.00, '2024-01-10', 'cccccccc-cccc-cccc-cccc-cccccccccccc', TRUE)
 		`)
@@ -1941,7 +1941,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var totalShares, totalCostBasis float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT total_shares, total_cost_basis FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 			  AND security_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -1965,7 +1965,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a non-lot-tracking investment account
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '401k', 'investment', '2024-01-01', FALSE, TRUE)
 		`)
@@ -1974,7 +1974,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Create a security
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'VTI', 'Vanguard Total Stock', 'etf')
 		`)
@@ -1983,7 +1983,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Create a position (used for non-lot accounts)
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO investment_positions (id, account_id, security_id, shares, average_cost_per_share)
 			VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 25.5, 200.00)
 		`)
@@ -1992,7 +1992,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var totalShares, totalCostBasis float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT total_shares, total_cost_basis FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 			  AND security_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -2014,7 +2014,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	t.Run("view correctly joins security fields", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Brokerage', 'investment', '2024-01-01', FALSE, TRUE)
 		`)
@@ -2022,7 +2022,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 			t.Fatalf("Failed to insert account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'MSFT', 'Microsoft Corp', 'stock')
 		`)
@@ -2031,7 +2031,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var accountName, ticker, securityName string
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT account_name, ticker, security_name FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 			  AND security_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -2055,7 +2055,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create a checking account (should be excluded)
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Checking', 'checking', '2024-01-01', TRUE)
 		`)
@@ -2063,7 +2063,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 			t.Fatalf("Failed to insert checking account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'AAPL', 'Apple Inc', 'stock')
 		`)
@@ -2072,7 +2072,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var count int
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 		`).Scan(&count)
@@ -2089,7 +2089,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		db := newMigratedDB(t)
 
 		// Create an inactive investment account
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Old Brokerage', 'investment', '2024-01-01', FALSE, FALSE)
 		`)
@@ -2097,7 +2097,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 			t.Fatalf("Failed to insert inactive account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'AAPL', 'Apple Inc', 'stock')
 		`)
@@ -2106,7 +2106,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var count int
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 		`).Scan(&count)
@@ -2122,7 +2122,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	t.Run("view returns zero shares when no lots or positions exist", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Empty Brokerage', 'investment', '2024-01-01', TRUE, TRUE)
 		`)
@@ -2130,7 +2130,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 			t.Fatalf("Failed to insert account: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'AAPL', 'Apple Inc', 'stock')
 		`)
@@ -2139,7 +2139,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var totalShares, totalCostBasis float64
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT total_shares, total_cost_basis FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 			  AND security_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -2159,7 +2159,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 	t.Run("view produces cross join of all securities per investment account", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date, track_lots, active)
 			VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Brokerage', 'investment', '2024-01-01', FALSE, TRUE)
 		`)
@@ -2168,7 +2168,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		// Insert 3 securities
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO securities (id, ticker, name, security_type)
 			VALUES
 				('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'AAPL', 'Apple Inc', 'stock'),
@@ -2180,7 +2180,7 @@ func TestMigration011PortfolioHoldingsView(t *testing.T) {
 		}
 
 		var count int
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM portfolio_holdings
 			WHERE account_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 		`).Scan(&count)
@@ -2202,7 +2202,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 
 		for _, col := range []string{"transfer_account_id", "transfer_id"} {
 			var isNullable string
-			err := db.Conn().QueryRow(`
+			err := db.Conn().QueryRowContext(t.Context(), `
 				SELECT is_nullable FROM information_schema.columns
 				WHERE table_name = 'transaction_splits' AND column_name = ?
 			`, col).Scan(&isNullable)
@@ -2215,7 +2215,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		}
 
 		var catNullable string
-		err := db.Conn().QueryRow(`
+		err := db.Conn().QueryRowContext(t.Context(), `
 			SELECT is_nullable FROM information_schema.columns
 			WHERE table_name = 'transaction_splits' AND column_name = 'category_id'
 		`).Scan(&catNullable)
@@ -2230,21 +2230,21 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	t.Run("categorized split (no transfer) is accepted", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Groceries', 'expense')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2256,7 +2256,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 			t.Fatalf("insert transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (id, transaction_id, category_id, amount)
 			VALUES (
 				'44444444-4444-4444-4444-444444444444',
@@ -2273,7 +2273,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	t.Run("transfer split (no category) is accepted", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2282,7 +2282,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert accounts: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2294,7 +2294,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 			t.Fatalf("insert transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (
 				id, transaction_id, category_id, transfer_account_id, transfer_id, amount
 			) VALUES (
@@ -2314,7 +2314,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	t.Run("split with both category and transfer is accepted (categorized transfer)", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2323,14 +2323,14 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert accounts: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('66666666-6666-6666-6666-666666666666', 'Groceries', 'expense')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2342,7 +2342,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 			t.Fatalf("insert transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (
 				id, transaction_id, category_id, transfer_account_id, transfer_id, amount
 			) VALUES (
@@ -2362,14 +2362,14 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	t.Run("split with neither category nor transfer is rejected", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2381,7 +2381,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 			t.Fatalf("insert transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (
 				id, transaction_id, category_id, transfer_account_id, transfer_id, amount
 			) VALUES (
@@ -2399,7 +2399,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 	t.Run("transfer_account_id without transfer_id is rejected", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2408,7 +2408,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert accounts: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2420,7 +2420,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 			t.Fatalf("insert transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (
 				id, transaction_id, category_id, transfer_account_id, transfer_id, amount
 			) VALUES (
@@ -2443,26 +2443,26 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		tmpDir := t.TempDir()
 		dbPath := filepath.Join(tmpDir, "test.tdb")
 
-		db, err := Create(dbPath)
+		db, err := Create(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Groceries', 'expense')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2473,7 +2473,7 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert transaction: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (id, transaction_id, category_id, amount)
 			VALUES (
 				'44444444-4444-4444-4444-444444444444',
@@ -2488,14 +2488,14 @@ func TestMigration014SplitItemsTransfer(t *testing.T) {
 
 		db.Close()
 
-		db, err = Open(dbPath)
+		db, err = Open(t.Context(), dbPath)
 		if err != nil {
 			t.Fatalf("Open() error = %v", err)
 		}
 		defer db.Close()
 
 		var transferAcct, transferID sql.NullString
-		err = db.Conn().QueryRow(`
+		err = db.Conn().QueryRowContext(t.Context(), `
 			SELECT
 				CAST(transfer_account_id AS VARCHAR),
 				CAST(transfer_id AS VARCHAR)
@@ -2529,7 +2529,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 		}
 		for col, wantNullable := range expected {
 			var isNullable string
-			err := db.Conn().QueryRow(`
+			err := db.Conn().QueryRowContext(t.Context(), `
 				SELECT is_nullable FROM information_schema.columns
 				WHERE table_name = 'scheduled_split_items' AND column_name = ?
 			`, col).Scan(&isNullable)
@@ -2545,21 +2545,21 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	t.Run("categorized scheduled split is accepted", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Salary', 'income')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval,
 				start_date, next_date
@@ -2573,7 +2573,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, amount
 			) VALUES (
@@ -2591,7 +2591,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	t.Run("transfer scheduled split is accepted", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2600,7 +2600,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert accounts: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval,
 				start_date, next_date
@@ -2614,7 +2614,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, transfer_account_id, amount
 			) VALUES (
@@ -2633,7 +2633,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	t.Run("scheduled split with both category and transfer is accepted (categorized transfer)", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
@@ -2642,14 +2642,14 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert accounts: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('66666666-6666-6666-6666-666666666666', 'Salary', 'income')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval,
 				start_date, next_date
@@ -2663,7 +2663,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, transfer_account_id, amount
 			) VALUES (
@@ -2682,14 +2682,14 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 	t.Run("scheduled split with neither category nor transfer is rejected", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval,
 				start_date, next_date
@@ -2703,7 +2703,7 @@ func TestMigration015ScheduledSplitItems(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, transfer_account_id, amount
 			) VALUES (
@@ -2726,7 +2726,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 
 		for _, tableName := range []string{"transaction_splits", "scheduled_split_items"} {
 			var isNullable string
-			err := db.Conn().QueryRow(`
+			err := db.Conn().QueryRowContext(t.Context(), `
 				SELECT is_nullable FROM information_schema.columns
 				WHERE table_name = ? AND column_name = 'paycheck_section'
 			`, tableName).Scan(&isNullable)
@@ -2742,21 +2742,21 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	t.Run("transaction_splits accepts every valid paycheck_section enum value and NULL", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Salary', 'income')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2773,7 +2773,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 		}
 		for i, section := range validSections {
 			rowID := fmt.Sprintf("aaaaaaaa-aaaa-aaaa-aaaa-%012d", i+1)
-			_, err = db.Conn().Exec(`
+			_, err = db.Conn().ExecContext(t.Context(), `
 				INSERT INTO transaction_splits (
 					id, transaction_id, category_id, amount, paycheck_section
 				) VALUES (?, '33333333-3333-3333-3333-333333333333',
@@ -2784,7 +2784,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 			}
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (
 				id, transaction_id, category_id, amount, paycheck_section
 			) VALUES (
@@ -2802,21 +2802,21 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	t.Run("transaction_splits rejects invalid paycheck_section value", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Salary', 'income')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES (
 				'33333333-3333-3333-3333-333333333333',
@@ -2828,7 +2828,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 			t.Fatalf("insert transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transaction_splits (
 				id, transaction_id, category_id, amount, paycheck_section
 			) VALUES (
@@ -2846,21 +2846,21 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	t.Run("scheduled_split_items accepts every valid paycheck_section enum value and NULL", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Salary', 'income')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval, start_date, next_date
 			) VALUES (
@@ -2878,7 +2878,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 		}
 		for i, section := range validSections {
 			rowID := fmt.Sprintf("cccccccc-cccc-cccc-cccc-%012d", i+1)
-			_, err = db.Conn().Exec(`
+			_, err = db.Conn().ExecContext(t.Context(), `
 				INSERT INTO scheduled_split_items (
 					id, scheduled_transaction_id, category_id, amount, paycheck_section
 				) VALUES (?, '33333333-3333-3333-3333-333333333333',
@@ -2889,7 +2889,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 			}
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, amount, paycheck_section
 			) VALUES (
@@ -2907,21 +2907,21 @@ func TestMigration020PaycheckSection(t *testing.T) {
 	t.Run("scheduled_split_items rejects invalid paycheck_section value", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Salary', 'income')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval, start_date, next_date
 			) VALUES (
@@ -2934,7 +2934,7 @@ func TestMigration020PaycheckSection(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, amount, paycheck_section
 			) VALUES (
@@ -2956,7 +2956,7 @@ func TestMigration028LoanSection(t *testing.T) {
 		db := newMigratedDB(t)
 
 		var isNullable string
-		err := db.Conn().QueryRow(`
+		err := db.Conn().QueryRowContext(t.Context(), `
 			SELECT is_nullable FROM information_schema.columns
 			WHERE table_name = 'scheduled_split_items' AND column_name = 'loan_section'
 		`).Scan(&isNullable)
@@ -2972,7 +2972,7 @@ func TestMigration028LoanSection(t *testing.T) {
 		db := newMigratedDB(t)
 
 		var count int
-		err := db.Conn().QueryRow(`
+		err := db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM information_schema.columns
 			WHERE table_name = 'transaction_splits' AND column_name = 'loan_section'
 		`).Scan(&count)
@@ -2987,21 +2987,21 @@ func TestMigration028LoanSection(t *testing.T) {
 	t.Run("scheduled_split_items accepts every valid loan_section enum value and NULL", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Loan:Interest', 'expense')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval, start_date, next_date
 			) VALUES (
@@ -3017,7 +3017,7 @@ func TestMigration028LoanSection(t *testing.T) {
 		validSections := []string{"interest", "principal", "escrow"}
 		for i, section := range validSections {
 			rowID := fmt.Sprintf("eeeeeeee-eeee-eeee-eeee-%012d", i+1)
-			_, err = db.Conn().Exec(`
+			_, err = db.Conn().ExecContext(t.Context(), `
 				INSERT INTO scheduled_split_items (
 					id, scheduled_transaction_id, category_id, amount, loan_section
 				) VALUES (?, '33333333-3333-3333-3333-333333333333',
@@ -3028,7 +3028,7 @@ func TestMigration028LoanSection(t *testing.T) {
 			}
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, amount, loan_section
 			) VALUES (
@@ -3046,21 +3046,21 @@ func TestMigration028LoanSection(t *testing.T) {
 	t.Run("scheduled_split_items rejects invalid loan_section value", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Loan:Interest', 'expense')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval, start_date, next_date
 			) VALUES (
@@ -3073,7 +3073,7 @@ func TestMigration028LoanSection(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, amount, loan_section
 			) VALUES (
@@ -3091,21 +3091,21 @@ func TestMigration028LoanSection(t *testing.T) {
 	t.Run("scheduled_split_items rejects a split tagged with both paycheck_section and loan_section", func(t *testing.T) {
 		db := newMigratedDB(t)
 
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date)
 			VALUES ('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01')
 		`)
 		if err != nil {
 			t.Fatalf("insert account: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type)
 			VALUES ('22222222-2222-2222-2222-222222222222', 'Loan:Interest', 'expense')
 		`)
 		if err != nil {
 			t.Fatalf("insert category: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_transactions (
 				id, account_id, frequency, interval, start_date, next_date
 			) VALUES (
@@ -3118,7 +3118,7 @@ func TestMigration028LoanSection(t *testing.T) {
 			t.Fatalf("insert scheduled_transaction: %v", err)
 		}
 
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO scheduled_split_items (
 				id, scheduled_transaction_id, category_id, amount,
 				paycheck_section, loan_section
@@ -3143,7 +3143,7 @@ func TestMigration029TransferCategories(t *testing.T) {
 	countCategorySpendingRows := func(t *testing.T, db *DB, categoryID string) int {
 		t.Helper()
 		var n int
-		err := db.Conn().QueryRow(`
+		err := db.Conn().QueryRowContext(t.Context(), `
 			SELECT COUNT(*) FROM category_spending
 			WHERE CAST(id AS VARCHAR) = ? AND total IS NOT NULL
 		`, categoryID).Scan(&n)
@@ -3158,7 +3158,7 @@ func TestMigration029TransferCategories(t *testing.T) {
 	// same category, sharing a transfer_id — the legacy `transfer link` shape).
 	seedTransferAndSpend := func(t *testing.T, db *DB) {
 		t.Helper()
-		_, err := db.Conn().Exec(`
+		_, err := db.Conn().ExecContext(t.Context(), `
 			INSERT INTO accounts (id, name, type, opening_date) VALUES
 				('11111111-1111-1111-1111-111111111111', 'Checking', 'checking', '2024-01-01'),
 				('22222222-2222-2222-2222-222222222222', 'Savings',  'savings',  '2024-01-01')
@@ -3166,7 +3166,7 @@ func TestMigration029TransferCategories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert accounts: %v", err)
 		}
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO categories (id, name, type) VALUES
 				('66666666-6666-6666-6666-666666666666', 'Card Payment', 'expense'),
 				('77777777-7777-7777-7777-777777777777', 'Groceries',    'expense')
@@ -3175,7 +3175,7 @@ func TestMigration029TransferCategories(t *testing.T) {
 			t.Fatalf("insert categories: %v", err)
 		}
 		// Normal categorized expense (no transfer) — must appear in the view.
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, category_id, status) VALUES (
 				'88888888-8888-8888-8888-888888888888',
 				'11111111-1111-1111-1111-111111111111',
@@ -3187,7 +3187,7 @@ func TestMigration029TransferCategories(t *testing.T) {
 			t.Fatalf("insert groceries transaction: %v", err)
 		}
 		// Categorized transfer pair — must NOT appear in the view.
-		_, err = db.Conn().Exec(`
+		_, err = db.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, category_id, transfer_id, transfer_account_id, status) VALUES
 				('99999999-9999-9999-9999-999999999999',
 					'11111111-1111-1111-1111-111111111111', '2024-01-15', -50.00,

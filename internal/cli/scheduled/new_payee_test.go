@@ -32,7 +32,7 @@ func setupNewPayeeScheduleFile(t *testing.T) newPayeeScheduleFile {
 	svc := app.NewServices(database)
 	// The seed of the open runs here, so the command's own open adds no
 	// category.
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(t.Context()); err != nil {
 		t.Fatalf("setup: prepare: %v", err)
 	}
 
@@ -42,19 +42,19 @@ func setupNewPayeeScheduleFile(t *testing.T) newPayeeScheduleFile {
 	closed := account.NewAccount("Old Card", account.TypeCreditCard, "USD", types.ZeroMoney, opening)
 	closed.Close(opening)
 	for _, a := range []*account.Account{checking, late, closed} {
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("setup: create account %s: %v", a.Name, err)
 		}
 	}
-	if err := svc.Category.Create(category.NewCategory("Food", category.TypeExpense)); err != nil {
+	if err := svc.Category.Create(t.Context(), category.NewCategory("Food", category.TypeExpense)); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
-	if _, _, err := svc.Payee.GetOrCreate("Corner Shop"); err != nil {
+	if _, _, err := svc.Payee.GetOrCreate(t.Context(), "Corner Shop"); err != nil {
 		t.Fatalf("setup: create payee: %v", err)
 	}
 	st := scheduleddom.NewTransactionWithAmount(checking.ID, scheduleddom.FrequencyMonthly,
 		types.NewDate(2026, 3, 1), types.MustNewMoney("-80"))
-	if err := svc.Scheduled.Create(st); err != nil {
+	if err := svc.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create schedule: %v", err)
 	}
 	return newPayeeScheduleFile{path: path, schedID: st.ID}
@@ -68,7 +68,7 @@ type newPayeeScheduleState struct {
 
 func readNewPayeeScheduleState(t *testing.T, f newPayeeScheduleFile) newPayeeScheduleState {
 	t.Helper()
-	database, err := db.Open(f.path)
+	database, err := db.Open(t.Context(), f.path)
 	if err != nil {
 		t.Fatalf("open %s: %v", f.path, err)
 	}
@@ -78,11 +78,11 @@ func readNewPayeeScheduleState(t *testing.T, f newPayeeScheduleFile) newPayeeSch
 		dst   *int
 		table string
 	}{{&s.payees, "payees"}, {&s.categories, "categories"}, {&s.schedules, "scheduled_transactions"}} {
-		if err := database.Conn().QueryRow("SELECT count(*) FROM " + c.table).Scan(c.dst); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(), "SELECT count(*) FROM "+c.table).Scan(c.dst); err != nil {
 			t.Fatalf("count %s: %v", c.table, err)
 		}
 	}
-	st, err := scheduleddom.NewRepository(database).GetByID(f.schedID)
+	st, err := scheduleddom.NewRepository(database).GetByID(t.Context(), f.schedID)
 	if err != nil {
 		t.Fatalf("read schedule: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestScheduledNewPayee_RefusedWriteLeavesNothing_Property(t *testing.T) {
 // the edited schedule for edit, else the one that is not the fixture's.
 func assertSchedulesHavePayee(t *testing.T, f newPayeeScheduleFile, payeeName, verb string) {
 	t.Helper()
-	database, err := db.Open(f.path)
+	database, err := db.Open(t.Context(), f.path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -206,7 +206,7 @@ func assertSchedulesHavePayee(t *testing.T, f newPayeeScheduleFile, payeeName, v
 		q = "SELECT count(*) FROM scheduled_transactions s JOIN payees p ON p.id = s.payee_id WHERE p.name = ? AND s.id = ?"
 	}
 	var n int
-	if err := database.Conn().QueryRow(q, payeeName, f.schedID.String()).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), q, payeeName, f.schedID.String()).Scan(&n); err != nil {
 		t.Fatalf("count schedules: %v", err)
 	}
 	if n != 1 {

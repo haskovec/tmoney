@@ -29,7 +29,7 @@ func TestInvestmentRebuildPositions_NoInvestmentAccounts(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create account: %v", err)
 	}
 	database.Close()
@@ -49,7 +49,7 @@ func TestInvestmentRebuildPositions_AllAccountsBasic(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	inv := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(inv); err != nil {
+	if err := acctRepo.Create(t.Context(), inv); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 	database.Close()

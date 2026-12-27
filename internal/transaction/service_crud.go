@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -20,28 +21,28 @@ import (
 // Like every write of the service, it reads what it checks in the database
 // transaction that writes, so an account closed between the check and the
 // write is refused.
-func (s *Service) Create(transaction *Transaction) error {
-	return s.RunInTx(func(b *Service) error {
-		if err := b.CheckCreate(transaction); err != nil {
+func (s *Service) Create(ctx context.Context, transaction *Transaction) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		if err := b.CheckCreate(ctx, transaction); err != nil {
 			return err
 		}
 
 		// Auto-populate category from payee's default if not set
 		if !transaction.HasCategory() && transaction.HasPayee() {
-			if err := b.applyPayeeDefaultCategory(transaction); err != nil {
+			if err := b.applyPayeeDefaultCategory(ctx, transaction); err != nil {
 				return err
 			}
 		}
 
-		return b.txnRepo.Create(transaction)
+		return b.txnRepo.Create(ctx, transaction)
 	})
 }
 
 // CheckCreate returns the error that Create gives for transaction as the file
 // is now, or nil. It only reads, so a preview can ask it. Create makes the
 // same check in the transaction that writes.
-func (s *Service) CheckCreate(transaction *Transaction) error {
-	acct, err := s.validateInAccount(transaction)
+func (s *Service) CheckCreate(ctx context.Context, transaction *Transaction) error {
+	acct, err := s.validateInAccount(ctx, transaction)
 	if err != nil {
 		return err
 	}
@@ -49,8 +50,8 @@ func (s *Service) CheckCreate(transaction *Transaction) error {
 }
 
 // GetByID retrieves a transaction by its ID.
-func (s *Service) GetByID(id types.ID) (*Transaction, error) {
-	return s.txnRepo.GetByID(id)
+func (s *Service) GetByID(ctx context.Context, id types.ID) (*Transaction, error) {
+	return s.txnRepo.GetByID(ctx, id)
 }
 
 // Update validates and updates an existing transaction. It reads the row,
@@ -75,16 +76,16 @@ func (s *Service) GetByID(id types.ID) (*Transaction, error) {
 // transfer line to the new date, as a transfer edit moves both legs: a
 // reconciled counterpart, one in a closed account, or one whose account opens
 // after the new date refuses the edit (see redateLineCounterparts).
-func (s *Service) Update(transaction *Transaction) error {
-	return s.RunInTx(func(b *Service) error {
-		existing, splits, err := b.updateRow(transaction, rowEdit)
+func (s *Service) Update(ctx context.Context, transaction *Transaction) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		existing, splits, err := b.updateRow(ctx, transaction, rowEdit)
 		if err != nil {
 			return err
 		}
 		if transaction.Date.Equal(existing.Date) {
 			return nil
 		}
-		return b.redateLineCounterparts(splits, func(types.ID) (types.Date, bool) {
+		return b.redateLineCounterparts(ctx, splits, func(types.ID) (types.Date, bool) {
 			return transaction.Date, true
 		}, false)
 	})
@@ -102,13 +103,13 @@ func (s *Service) Update(transaction *Transaction) error {
 // can have had a date of its own. For the same reason, no date that it writes
 // back, the row's or a counterpart's, is checked against its account's
 // opening date (see validateRestored).
-func (s *Service) Revert(transaction *Transaction, counterparts map[types.ID]LineCounterpart) error {
-	return s.RunInTx(func(b *Service) error {
-		_, splits, err := b.updateRow(transaction, rowRestore)
+func (s *Service) Revert(ctx context.Context, transaction *Transaction, counterparts map[types.ID]LineCounterpart) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		_, splits, err := b.updateRow(ctx, transaction, rowRestore)
 		if err != nil {
 			return err
 		}
-		return b.redateLineCounterparts(splits, keptDates(counterparts, transaction.Date), true)
+		return b.redateLineCounterparts(ctx, splits, keptDates(counterparts, transaction.Date), true)
 	})
 }
 
@@ -132,16 +133,16 @@ const (
 // updateRow checks the row of Update and writes it, on a bound service. It
 // returns the row as it was and its splits. write names the checks that it
 // runs.
-func (s *Service) updateRow(transaction *Transaction, write rowWrite) (*Transaction, []*Split, error) {
+func (s *Service) updateRow(ctx context.Context, transaction *Transaction, write rowWrite) (*Transaction, []*Split, error) {
 	validate := s.validateTransaction
 	if write == rowRestore {
 		validate = validateRestored
 	}
-	if err := validate(transaction); err != nil {
+	if err := validate(ctx, transaction); err != nil {
 		return nil, nil, err
 	}
 
-	existing, err := s.txnRepo.GetByID(transaction.ID)
+	existing, err := s.txnRepo.GetByID(ctx, transaction.ID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -173,7 +174,7 @@ func (s *Service) updateRow(transaction *Transaction, write rowWrite) (*Transact
 	// edits here, but its amount and its account come from the parent's line.
 	moved := transaction.AccountID != existing.AccountID
 	if existing.IsTransfer() {
-		parentSplit, err := s.splitRepo.GetByTransferID(existing.TransferID.ID)
+		parentSplit, err := s.splitRepo.GetByTransferID(ctx, existing.TransferID.ID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -194,16 +195,16 @@ func (s *Service) updateRow(transaction *Transaction, write rowWrite) (*Transact
 	// A closed account is frozen — block edits (incl. the cleared toggle,
 	// which routes through here). Guard both the current account and, if the
 	// edit moves the transaction, the destination account.
-	if err := s.ensureAccountOpen(existing.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, existing.AccountID); err != nil {
 		return nil, nil, err
 	}
 	if moved {
-		if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
+		if err := s.ensureAccountOpen(ctx, transaction.AccountID); err != nil {
 			return nil, nil, err
 		}
 	}
 
-	splits, err := s.splitRepo.ListByTransaction(existing.ID)
+	splits, err := s.splitRepo.ListByTransaction(ctx, existing.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list splits: %w", err)
 	}
@@ -213,7 +214,7 @@ func (s *Service) updateRow(transaction *Transaction, write rowWrite) (*Transact
 		}
 	}
 
-	if err := s.txnRepo.Update(transaction); err != nil {
+	if err := s.txnRepo.Update(ctx, transaction); err != nil {
 		return nil, nil, err
 	}
 	return existing, splits, nil
@@ -272,15 +273,15 @@ func sameNullableID(a, b types.NullableID) bool {
 // SplitLineCounterpartError.
 //
 // It reads the row and checks it in the database transaction that deletes it.
-func (s *Service) Delete(id types.ID) error {
-	return s.RunInTx(func(b *Service) error {
-		return b.deleteTx(id)
+func (s *Service) Delete(ctx context.Context, id types.ID) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		return b.deleteTx(ctx, id)
 	})
 }
 
 // deleteTx is Delete on a bound service.
-func (s *Service) deleteTx(id types.ID) error {
-	txn, err := s.txnRepo.GetByID(id)
+func (s *Service) deleteTx(ctx context.Context, id types.ID) error {
+	txn, err := s.txnRepo.GetByID(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -296,7 +297,7 @@ func (s *Service) deleteTx(id types.ID) error {
 	}
 
 	// A closed account is frozen — block deletes.
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, txn.AccountID); err != nil {
 		return err
 	}
 
@@ -313,7 +314,7 @@ func (s *Service) deleteTx(id types.ID) error {
 	// not the line, so the row had no other side (CRIT-15). Delete the parent,
 	// or remove the line from its splits.
 	if txn.IsTransfer() {
-		return s.transferRowError(txn)
+		return s.transferRowError(ctx, txn)
 	}
 
 	// Cascade to paired counter-transactions of any transfer-typed split-
@@ -322,27 +323,27 @@ func (s *Service) deleteTx(id types.ID) error {
 	// whole transaction (parent, splits, counterparts) intact. The parent
 	// itself is not marked as a transfer (only the split-item carries the
 	// linkage), so the legacy transfer branch above does not run.
-	if err := s.deleteTransferLinePairs(id); err != nil {
+	if err := s.deleteTransferLinePairs(ctx, id); err != nil {
 		return err
 	}
-	if _, err := s.splitRepo.DeleteByTransaction(id); err != nil {
+	if _, err := s.splitRepo.DeleteByTransaction(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete splits: %w", err)
 	}
-	return s.txnRepo.Delete(id)
+	return s.txnRepo.Delete(ctx, id)
 }
 
 // ListByAccount returns all transactions for an account.
-func (s *Service) ListByAccount(accountID types.ID) ([]*Transaction, error) {
-	return s.txnRepo.ListByAccount(accountID)
+func (s *Service) ListByAccount(ctx context.Context, accountID types.ID) ([]*Transaction, error) {
+	return s.txnRepo.ListByAccount(ctx, accountID)
 }
 
 // ListByAccountAndDateRange returns transactions for an account within a date range.
-func (s *Service) ListByAccountAndDateRange(accountID types.ID, startDate, endDate types.Date) ([]*Transaction, error) {
-	return s.txnRepo.ListByAccountAndDateRange(accountID, startDate, endDate)
+func (s *Service) ListByAccountAndDateRange(ctx context.Context, accountID types.ID, startDate, endDate types.Date) ([]*Transaction, error) {
+	return s.txnRepo.ListByAccountAndDateRange(ctx, accountID, startDate, endDate)
 }
 
 // Search returns the transactions that match every set field of criteria,
 // newest first. It is a read with no rule of its own.
-func (s *Service) Search(criteria SearchCriteria) ([]*Transaction, error) {
-	return s.txnRepo.Search(criteria)
+func (s *Service) Search(ctx context.Context, criteria SearchCriteria) ([]*Transaction, error) {
+	return s.txnRepo.Search(ctx, criteria)
 }

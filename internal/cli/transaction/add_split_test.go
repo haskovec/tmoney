@@ -22,17 +22,17 @@ func splitTestEnv(t *testing.T) (dbPath string, checkingID types.ID, savingsID t
 
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 
 	catRepo := category.NewRepository(database)
 	for _, name := range []string{"Food", "Household"} {
-		if err := catRepo.Create(category.NewCategory(name, category.TypeExpense)); err != nil {
+		if err := catRepo.Create(t.Context(), category.NewCategory(name, category.TypeExpense)); err != nil {
 			t.Fatalf("setup: create category %s: %v", name, err)
 		}
 	}
@@ -44,12 +44,12 @@ func splitTestEnv(t *testing.T) (dbPath string, checkingID types.ID, savingsID t
 // listSplits reopens the DB and returns the splits for a transaction.
 func listSplits(t *testing.T, dbPath string, txnID types.ID) []*transactiondom.Split {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
-	splits, err := transactiondom.NewSplitRepository(database).ListByTransaction(txnID)
+	splits, err := transactiondom.NewSplitRepository(database).ListByTransaction(t.Context(), txnID)
 	if err != nil {
 		t.Fatalf("list splits: %v", err)
 	}
@@ -60,12 +60,12 @@ func listSplits(t *testing.T, dbPath string, txnID types.ID) []*transactiondom.S
 // account (fails if there is not exactly one).
 func soleTransaction(t *testing.T, dbPath string, acctID types.ID) *transactiondom.Transaction {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
-	txns, err := transactiondom.NewRepository(database).ListByAccount(acctID)
+	txns, err := transactiondom.NewRepository(database).ListByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}
@@ -161,12 +161,12 @@ func TestTransactionAdd_Split_SumMismatch(t *testing.T) {
 		t.Errorf("expected sum error, got: %v", err)
 	}
 
-	database, oerr := db.Open(dbPath)
+	database, oerr := db.Open(t.Context(), dbPath)
 	if oerr != nil {
 		t.Fatalf("post: db.Open: %v", oerr)
 	}
 	defer database.Close()
-	txns, _ := transactiondom.NewRepository(database).ListByAccount(checkingID)
+	txns, _ := transactiondom.NewRepository(database).ListByAccount(t.Context(), checkingID)
 	if len(txns) != 0 {
 		t.Errorf("expected nothing persisted on mismatch, got %d transactions", len(txns))
 	}

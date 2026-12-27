@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -43,15 +44,15 @@ func NewCreateTransferCommand(svc *transfer.Service, spec transfer.Spec) *Create
 	return &CreateTransferCommand{svc: svc, spec: spec}
 }
 
-func (c *CreateTransferCommand) Execute() error {
+func (c *CreateTransferCommand) Execute(ctx context.Context) error {
 	if c.undone != nil {
-		if err := c.undone.Undo(); err != nil {
+		if err := c.undone.Undo(ctx); err != nil {
 			return err
 		}
 		c.undone = nil
 		return nil
 	}
-	res, err := c.svc.Create(c.spec)
+	res, err := c.svc.Create(ctx, c.spec)
 	if err != nil {
 		return err
 	}
@@ -59,12 +60,12 @@ func (c *CreateTransferCommand) Execute() error {
 	return nil
 }
 
-func (c *CreateTransferCommand) Undo() error {
+func (c *CreateTransferCommand) Undo(ctx context.Context) error {
 	if c.result == nil {
 		return fmt.Errorf("cannot undo a transfer create that did not run")
 	}
 	del := NewDeleteTransferCommand(c.svc, c.result.TransferID)
-	if err := del.Execute(); err != nil {
+	if err := del.Execute(ctx); err != nil {
 		return err
 	}
 	c.undone = del
@@ -102,8 +103,8 @@ func NewEditTransferCommand(svc *transfer.Service, transferID types.ID, edit tra
 	return &EditTransferCommand{svc: svc, transferID: transferID, edit: edit}
 }
 
-func (c *EditTransferCommand) Execute() error {
-	res, err := c.svc.Update(c.transferID, c.edit)
+func (c *EditTransferCommand) Execute(ctx context.Context) error {
+	res, err := c.svc.Update(ctx, c.transferID, c.edit)
 	if err != nil {
 		return err
 	}
@@ -112,14 +113,14 @@ func (c *EditTransferCommand) Execute() error {
 	return nil
 }
 
-func (c *EditTransferCommand) Undo() error {
+func (c *EditTransferCommand) Undo(ctx context.Context) error {
 	if c.before == nil {
 		return fmt.Errorf("cannot undo a transfer edit that did not run")
 	}
 	// Revert, not Update: each leg gets back its own values. The two sides
 	// clear independently, and the legs of a linked pair can have their own
 	// dates and memos.
-	_, err := c.svc.Revert(c.before)
+	_, err := c.svc.Revert(ctx, c.before)
 	return err
 }
 
@@ -147,8 +148,8 @@ func NewDeleteTransferCommand(svc *transfer.Service, transferID types.ID) *Delet
 	return &DeleteTransferCommand{svc: svc, transferID: transferID}
 }
 
-func (c *DeleteTransferCommand) Execute() error {
-	res, err := c.svc.Delete(c.transferID)
+func (c *DeleteTransferCommand) Execute(ctx context.Context) error {
+	res, err := c.svc.Delete(ctx, c.transferID)
 	if err != nil {
 		return err
 	}
@@ -156,11 +157,11 @@ func (c *DeleteTransferCommand) Execute() error {
 	return nil
 }
 
-func (c *DeleteTransferCommand) Undo() error {
+func (c *DeleteTransferCommand) Undo(ctx context.Context) error {
 	if c.before == nil {
 		return fmt.Errorf("cannot undo a transfer delete that did not run")
 	}
-	_, err := c.svc.Recreate(c.before)
+	_, err := c.svc.Recreate(ctx, c.before)
 	return err
 }
 
@@ -195,8 +196,8 @@ func NewVoidTransferCommand(svc *transfer.Service, transferID types.ID) *VoidTra
 // go into a new slice that replaces the old one. Execute used to append to the
 // old one: after a redo it held four snapshots for two legs, and the next undo
 // failed with the transfer void (HIGH-34).
-func (c *VoidTransferCommand) Execute() error {
-	res, err := c.svc.Void(c.transferID)
+func (c *VoidTransferCommand) Execute(ctx context.Context) error {
+	res, err := c.svc.Void(ctx, c.transferID)
 	if err != nil {
 		return err
 	}
@@ -217,11 +218,11 @@ func (c *VoidTransferCommand) Execute() error {
 	return nil
 }
 
-func (c *VoidTransferCommand) Undo() error {
+func (c *VoidTransferCommand) Undo(ctx context.Context) error {
 	if len(c.snapshots) == 0 {
 		return fmt.Errorf("cannot undo a transfer void that did not run")
 	}
-	_, err := c.svc.Restore(c.transferID, c.snapshots)
+	_, err := c.svc.Restore(ctx, c.transferID, c.snapshots)
 	return err
 }
 
@@ -256,8 +257,8 @@ func NewSetTransferLegStatusCommand(svc *transfer.Service, legID types.ID, statu
 	return &SetTransferLegStatusCommand{svc: svc, legID: legID, status: status}
 }
 
-func (c *SetTransferLegStatusCommand) Execute() error {
-	res, err := c.svc.SetLegStatus(c.legID, c.status)
+func (c *SetTransferLegStatusCommand) Execute(ctx context.Context) error {
+	res, err := c.svc.SetLegStatus(ctx, c.legID, c.status)
 	if err != nil {
 		return err
 	}
@@ -275,11 +276,11 @@ func (c *SetTransferLegStatusCommand) Execute() error {
 	return nil
 }
 
-func (c *SetTransferLegStatusCommand) Undo() error {
+func (c *SetTransferLegStatusCommand) Undo(ctx context.Context) error {
 	if !c.ran {
 		return fmt.Errorf("cannot undo a leg status change that did not run")
 	}
-	_, err := c.svc.SetLegStatus(c.legID, c.before)
+	_, err := c.svc.SetLegStatus(ctx, c.legID, c.before)
 	return err
 }
 

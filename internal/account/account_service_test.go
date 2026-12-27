@@ -47,12 +47,12 @@ func TestService_Create(t *testing.T) {
 			types.NewDate(2024, 1, 15),
 		)
 
-		err := svc.Create(account)
+		err := svc.Create(t.Context(), account)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -73,7 +73,7 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		err := svc.Create(account)
+		err := svc.Create(t.Context(), account)
 		if err == nil {
 			t.Error("Create() expected error for empty name")
 		}
@@ -88,7 +88,7 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Test", TypeChecking, "INVALID", types.ZeroMoney, types.Today())
-		err := svc.Create(account)
+		err := svc.Create(t.Context(), account)
 		if err == nil {
 			t.Error("Create() expected error for invalid currency")
 		}
@@ -103,7 +103,7 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Test", Type("invalid"), "USD", types.ZeroMoney, types.Today())
-		err := svc.Create(account)
+		err := svc.Create(t.Context(), account)
 		if err == nil {
 			t.Error("Create() expected error for invalid account type")
 		}
@@ -122,12 +122,12 @@ func TestService_Create(t *testing.T) {
 		account.SetAccountNumber("12345")
 		account.SetNotes("Main checking")
 
-		err := svc.Create(account)
+		err := svc.Create(t.Context(), account)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -150,11 +150,11 @@ func TestService_GetByName(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("My Savings", TypeSavings, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByName("My Savings")
+		retrieved, err := svc.GetByName(t.Context(), "My Savings")
 		if err != nil {
 			t.Fatalf("GetByName() error = %v", err)
 		}
@@ -168,7 +168,7 @@ func TestService_GetByName(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		_, err := svc.GetByName("Does Not Exist")
+		_, err := svc.GetByName(t.Context(), "Does Not Exist")
 		if err == nil {
 			t.Error("GetByName() expected error for non-existent name")
 		}
@@ -182,17 +182,17 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Original", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		account.Name = "Updated"
 		account.SetNotes("Added notes")
-		if err := svc.Update(account); err != nil {
+		if err := svc.Update(t.Context(), account); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -210,12 +210,12 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Valid", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		account.Name = "" // Invalid
-		err := svc.Update(account)
+		err := svc.Update(t.Context(), account)
 		if err == nil {
 			t.Error("Update() expected error for empty name")
 		}
@@ -230,11 +230,11 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Old Name", TypeChecking, "USD", types.MustNewMoney("100.00"), types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES
 				(gen_random_uuid(), ?, CURRENT_DATE, -25.00, 'cleared'),
@@ -245,11 +245,11 @@ func TestService_Update(t *testing.T) {
 		}
 
 		account.Name = "New Name"
-		if err := svc.Update(account); err != nil {
+		if err := svc.Update(t.Context(), account); err != nil {
 			t.Fatalf("Update() failed renaming account with transactions: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -258,7 +258,7 @@ func TestService_Update(t *testing.T) {
 		}
 
 		var txnCount int
-		err = database.Conn().QueryRow(
+		err = database.Conn().QueryRowContext(t.Context(),
 			`SELECT COUNT(*) FROM transactions WHERE CAST(account_id AS VARCHAR) = ?`,
 			account.ID.String(),
 		).Scan(&txnCount)
@@ -278,15 +278,15 @@ func TestService_Delete(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("To Delete", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Delete(account.ID); err != nil {
+		if err := svc.Delete(t.Context(), account.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := svc.GetByID(account.ID)
+		_, err := svc.GetByID(t.Context(), account.ID)
 		if err == nil {
 			t.Error("GetByID() expected error after delete")
 		}
@@ -302,7 +302,7 @@ func TestService_Delete(t *testing.T) {
 		if transferAccountID != "" {
 			transfer = transferAccountID
 		}
-		row := database.Conn().QueryRow(`
+		row := database.Conn().QueryRowContext(t.Context(), `
 			INSERT INTO scheduled_transactions
 				(account_id, amount, frequency, start_date, next_date, transfer_account_id)
 			VALUES (?, -10, 'monthly', DATE '2024-01-01', DATE '2024-01-01', ?)
@@ -313,7 +313,7 @@ func TestService_Delete(t *testing.T) {
 			t.Fatalf("failed to seed scheduled transaction: %v", err)
 		}
 		if withSplitTo != "" {
-			_, err := database.Conn().Exec(`
+			_, err := database.Conn().ExecContext(t.Context(), `
 				INSERT INTO scheduled_split_items
 					(scheduled_transaction_id, transfer_account_id, amount)
 				VALUES (?, ?, -10)
@@ -326,7 +326,7 @@ func TestService_Delete(t *testing.T) {
 
 	assertScheduledDependents := func(t *testing.T, svc *Service, id types.ID) {
 		t.Helper()
-		err := svc.Delete(id)
+		err := svc.Delete(t.Context(), id)
 		var depErr *dberrors.HasDependentsError
 		if !errors.As(err, &depErr) {
 			t.Fatalf("Delete() error = %v, want HasDependentsError", err)
@@ -343,7 +343,7 @@ func TestService_Delete(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Sched Source", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		seedSchedule(t, database, account.ID.String(), "", "")
@@ -358,7 +358,7 @@ func TestService_Delete(t *testing.T) {
 		source := NewAccount("Sched From", TypeChecking, "USD", types.ZeroMoney, types.Today())
 		dest := NewAccount("Sched To", TypeSavings, "USD", types.ZeroMoney, types.Today())
 		for _, a := range []*Account{source, dest} {
-			if err := svc.Create(a); err != nil {
+			if err := svc.Create(t.Context(), a); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
@@ -374,7 +374,7 @@ func TestService_Delete(t *testing.T) {
 		source := NewAccount("Split From", TypeChecking, "USD", types.ZeroMoney, types.Today())
 		dest := NewAccount("Split To", TypeSavings, "USD", types.ZeroMoney, types.Today())
 		for _, a := range []*Account{source, dest} {
-			if err := svc.Create(a); err != nil {
+			if err := svc.Create(t.Context(), a); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
@@ -392,12 +392,12 @@ func TestService_List(t *testing.T) {
 		acct1 := NewAccount("Active 1", TypeChecking, "USD", types.ZeroMoney, types.Today())
 		acct2 := NewAccount("Active 2", TypeSavings, "USD", types.ZeroMoney, types.Today())
 		for _, a := range []*Account{acct1, acct2} {
-			if err := svc.Create(a); err != nil {
+			if err := svc.Create(t.Context(), a); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
-		all, err := svc.List(false)
+		all, err := svc.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("List(false) error = %v", err)
 		}
@@ -414,18 +414,18 @@ func TestService_List(t *testing.T) {
 		active := NewAccount("Active", TypeChecking, "USD", types.ZeroMoney, types.Today())
 		toClose := NewAccount("To Close", TypeSavings, "USD", types.ZeroMoney, types.Today())
 		for _, a := range []*Account{active, toClose} {
-			if err := svc.Create(a); err != nil {
+			if err := svc.Create(t.Context(), a); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
 		// Close one account
-		if err := svc.Close(toClose.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), toClose.ID, types.Today()); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
 
 		// All accounts
-		all, err := svc.List(false)
+		all, err := svc.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("List(false) error = %v", err)
 		}
@@ -434,7 +434,7 @@ func TestService_List(t *testing.T) {
 		}
 
 		// Active only
-		activeList, err := svc.List(true)
+		activeList, err := svc.List(t.Context(), true)
 		if err != nil {
 			t.Fatalf("List(true) error = %v", err)
 		}
@@ -451,7 +451,7 @@ func TestService_List(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		all, err := svc.List(false)
+		all, err := svc.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("List(false) error = %v", err)
 		}
@@ -468,11 +468,11 @@ func TestService_GetBalance(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Checking", TypeChecking, "USD", types.MustNewMoney("500.00"), types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		balance, err := svc.GetBalance(account.ID)
+		balance, err := svc.GetBalance(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetBalance() error = %v", err)
 		}
@@ -494,12 +494,12 @@ func TestService_GetBalance(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Checking", TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Insert transactions directly
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES
 				(gen_random_uuid(), ?, CURRENT_DATE, -100.00, 'cleared'),
@@ -509,7 +509,7 @@ func TestService_GetBalance(t *testing.T) {
 			t.Fatalf("Failed to insert transactions: %v", err)
 		}
 
-		balance, err := svc.GetBalance(account.ID)
+		balance, err := svc.GetBalance(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetBalance() error = %v", err)
 		}
@@ -533,16 +533,16 @@ func TestService_Close(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("To Close", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		closeDate := types.Today()
-		if err := svc.Close(account.ID, closeDate); err != nil {
+		if err := svc.Close(t.Context(), account.ID, closeDate); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -561,11 +561,11 @@ func TestService_Close(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Future Open", TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2024-01-15"))
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Close(account.ID, types.MustParseDate("2024-01-14"))
+		err := svc.Close(t.Context(), account.ID, types.MustParseDate("2024-01-14"))
 		if err == nil {
 			t.Fatal("Close() expected error for close date before opening date")
 		}
@@ -580,11 +580,11 @@ func TestService_Close(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Future Close", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Close(account.ID, types.Today().AddDays(1))
+		err := svc.Close(t.Context(), account.ID, types.Today().AddDays(1))
 		if err == nil {
 			t.Fatal("Close() expected error for future close date")
 		}
@@ -599,11 +599,11 @@ func TestService_Close(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Has Balance", TypeChecking, "USD", types.MustNewMoney("100.00"), types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Close(account.ID, types.Today())
+		err := svc.Close(t.Context(), account.ID, types.Today())
 		if err == nil {
 			t.Error("Close() expected error for account with balance")
 		}
@@ -612,7 +612,7 @@ func TestService_Close(t *testing.T) {
 		}
 
 		// Verify still active
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -627,14 +627,14 @@ func TestService_Close(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Already Closed", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Close(account.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), account.ID, types.Today()); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
 
-		err := svc.Close(account.ID, types.Today())
+		err := svc.Close(t.Context(), account.ID, types.Today())
 		if err == nil {
 			t.Error("Close() expected error for already closed account")
 		}
@@ -648,7 +648,7 @@ func TestService_Close(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		err := svc.Close(types.NewID(), types.Today())
+		err := svc.Close(t.Context(), types.NewID(), types.Today())
 		if err == nil {
 			t.Error("Close() expected error for non-existent account")
 		}
@@ -662,18 +662,18 @@ func TestService_Reopen(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("To Reopen", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Close(account.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), account.ID, types.Today()); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
 
-		if err := svc.Reopen(account.ID); err != nil {
+		if err := svc.Reopen(t.Context(), account.ID); err != nil {
 			t.Fatalf("Reopen() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(account.ID)
+		retrieved, err := svc.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -691,11 +691,11 @@ func TestService_Reopen(t *testing.T) {
 		svc := NewService(repo, database)
 
 		account := NewAccount("Already Active", TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := svc.Create(account); err != nil {
+		if err := svc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := svc.Reopen(account.ID)
+		err := svc.Reopen(t.Context(), account.ID)
 		if err == nil {
 			t.Error("Reopen() expected error for active account")
 		}
@@ -709,7 +709,7 @@ func TestService_Reopen(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		err := svc.Reopen(types.NewID())
+		err := svc.Reopen(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Reopen() expected error for non-existent account")
 		}

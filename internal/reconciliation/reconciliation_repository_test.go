@@ -26,7 +26,7 @@ func createRepoTestAccount(t *testing.T, repo *account.Repository, name string) 
 		types.MustNewMoney("1000.00"),
 		types.NewDate(2024, 1, 1),
 	)
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -49,12 +49,12 @@ func TestRepository_Create(t *testing.T) {
 			types.MustNewMoney("5234.56"),
 		)
 
-		err := repo.Create(session)
+		err := repo.Create(t.Context(), session)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(session.ID)
+		retrieved, err := repo.GetByID(t.Context(), session.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -79,7 +79,7 @@ func TestRepository_Create(t *testing.T) {
 			types.MustNewMoney("1000"),
 		)
 
-		err := repo.Create(session)
+		err := repo.Create(t.Context(), session)
 		if err == nil {
 			t.Error("Create() expected error for non-existent account")
 		}
@@ -101,11 +101,11 @@ func TestRepository_GetByID(t *testing.T) {
 			types.NewDate(2024, 1, 31),
 			types.MustNewMoney("5234.56"),
 		)
-		if err := repo.Create(session); err != nil {
+		if err := repo.Create(t.Context(), session); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(session.ID)
+		retrieved, err := repo.GetByID(t.Context(), session.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -118,7 +118,7 @@ func TestRepository_GetByID(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		_, err := repo.GetByID(types.NewID())
+		_, err := repo.GetByID(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent session")
 		}
@@ -140,11 +140,11 @@ func TestRepository_GetActiveByAccountID(t *testing.T) {
 			types.NewDate(2024, 1, 31),
 			types.MustNewMoney("5234.56"),
 		)
-		if err := repo.Create(session); err != nil {
+		if err := repo.Create(t.Context(), session); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		active, err := repo.GetActiveByAccountID(acct.ID)
+		active, err := repo.GetActiveByAccountID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetActiveByAccountID() error = %v", err)
 		}
@@ -163,7 +163,7 @@ func TestRepository_GetActiveByAccountID(t *testing.T) {
 
 		acct := createRepoTestAccount(t, accountRepo, "Checking")
 
-		active, err := repo.GetActiveByAccountID(acct.ID)
+		active, err := repo.GetActiveByAccountID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetActiveByAccountID() error = %v", err)
 		}
@@ -184,11 +184,11 @@ func TestRepository_GetActiveByAccountID(t *testing.T) {
 			types.MustNewMoney("5234.56"),
 		)
 		session.Complete()
-		if err := repo.Create(session); err != nil {
+		if err := repo.Create(t.Context(), session); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		active, err := repo.GetActiveByAccountID(acct.ID)
+		active, err := repo.GetActiveByAccountID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetActiveByAccountID() error = %v", err)
 		}

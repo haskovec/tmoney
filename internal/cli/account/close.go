@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,12 +66,12 @@ func runAccountClose(opts *accountCloseOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.name)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
-	if err := svc.Account.Close(acct.ID, closeDate); err != nil {
+	if err := svc.Account.Close(context.TODO(), acct.ID, closeDate); err != nil {
 		// Surface the account name (the service errors carry the UUID).
 		var balErr *accountdom.HasBalanceError
 		var dateErr *accountdom.InvalidCloseDateError
@@ -107,7 +108,7 @@ func runAccountClose(opts *accountCloseOptions, w, errW io.Writer) error {
 
 	// Soft warning (print and proceed): schedules still pointed at this account
 	// will be skipped on auto-post and refused on manual post.
-	if refs, rerr := svc.Scheduled.ListReferencing(acct.ID); rerr == nil && len(refs) > 0 {
+	if refs, rerr := svc.Scheduled.ListReferencing(context.TODO(), acct.ID); rerr == nil && len(refs) > 0 {
 		fmt.Fprintf(w, "\nWarning: %d scheduled transaction(s) reference this account; "+
 			"they will be skipped on auto-post and refused on manual post until "+
 			"redirected or deleted.\n", len(refs))

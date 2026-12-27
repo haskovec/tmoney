@@ -32,22 +32,22 @@ func scheduledSplitFixtures(t *testing.T) (
 
 	srcAcct = account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(srcAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), srcAcct); err != nil {
 		t.Fatalf("Create source account: %v", err)
 	}
 	dstAcct = account.NewAccount("401k", account.TypeSavings, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(dstAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), dstAcct); err != nil {
 		t.Fatalf("Create dest account: %v", err)
 	}
 
 	cat = category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
 	st = NewTransaction(srcAcct.ID, FrequencyMonthly, today)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create scheduled transaction: %v", err)
 	}
 	return srcAcct, dstAcct, cat, st, splitRepo
@@ -59,11 +59,11 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.SetMemo("Gross pay")
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create categorized split: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -85,11 +85,11 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, dstAcct, _, st, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-500.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create transfer split: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -108,15 +108,15 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, dstAcct, cat, st, splitRepo := scheduledSplitFixtures(t)
 
 		categorized := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(categorized); err != nil {
+		if err := splitRepo.Create(t.Context(), categorized); err != nil {
 			t.Fatalf("Create categorized: %v", err)
 		}
 		transfer := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-500.00"))
-		if err := splitRepo.Create(transfer); err != nil {
+		if err := splitRepo.Create(t.Context(), transfer); err != nil {
 			t.Fatalf("Create transfer: %v", err)
 		}
 
-		list, err := splitRepo.ListByScheduledTransaction(st.ID)
+		list, err := splitRepo.ListByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("ListByScheduledTransaction: %v", err)
 		}
@@ -155,17 +155,17 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, _, cat, st, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("1000.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.Amount = types.MustNewMoney("1200.00")
 		split.SetMemo("revised")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -185,22 +185,22 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		today := types.NewDate(now.Year(), now.Month(), now.Day())
 		dst2 := account.NewAccount("HSA", account.TypeSavings, "USD",
 			types.ZeroMoney, today)
-		if err := account.NewRepository(splitRepo.db).Create(dst2); err != nil {
+		if err := account.NewRepository(splitRepo.db).Create(t.Context(), dst2); err != nil {
 			t.Fatalf("Create dst2: %v", err)
 		}
 
 		split := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-200.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.TransferAccountID = types.NullableID{ID: dst2.ID, Valid: true}
 		split.Amount = types.MustNewMoney("-150.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -220,15 +220,15 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, _, cat, st, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("100.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		if err := splitRepo.Delete(split.ID); err != nil {
+		if err := splitRepo.Delete(t.Context(), split.ID); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
 
-		_, err := splitRepo.GetByID(split.ID)
+		_, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err == nil {
 			t.Fatal("GetByID after delete: expected error, got nil")
 		}
@@ -240,7 +240,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 	t.Run("delete non-existent returns NotFoundError", func(t *testing.T) {
 		_, _, _, _, splitRepo := scheduledSplitFixtures(t)
 
-		err := splitRepo.Delete(types.NewID())
+		err := splitRepo.Delete(t.Context(), types.NewID())
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
@@ -253,7 +253,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, _, cat, _, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewCategorizedSplit(types.NewID(), cat.ID, types.MustNewMoney("100.00"))
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
@@ -266,7 +266,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, _, _, st, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewCategorizedSplit(st.ID, types.NewID(), types.MustNewMoney("100.00"))
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
@@ -279,7 +279,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		_, _, _, st, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewTransferSplit(st.ID, types.NewID(), types.MustNewMoney("-100.00"))
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
@@ -293,11 +293,11 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 
 		split := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-100.00"))
 		split.CategoryID = types.NullableID{ID: cat.ID, Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create categorized transfer scheduled split: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -317,7 +317,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 
 		split := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-100.00"))
 		split.CategoryID = types.NullableID{ID: types.NewID(), Valid: true}
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Fatal("expected error for categorized transfer with non-existent category, got nil")
 		}
@@ -329,7 +329,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 	t.Run("count by scheduled transaction", func(t *testing.T) {
 		_, dstAcct, cat, st, splitRepo := scheduledSplitFixtures(t)
 
-		got, err := splitRepo.CountByScheduledTransaction(st.ID)
+		got, err := splitRepo.CountByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("CountByScheduledTransaction: %v", err)
 		}
@@ -337,14 +337,14 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 			t.Errorf("CountByScheduledTransaction empty = %d, want 0", got)
 		}
 
-		if err := splitRepo.Create(NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("100.00"))); err != nil {
+		if err := splitRepo.Create(t.Context(), NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("100.00"))); err != nil {
 			t.Fatalf("Create 1: %v", err)
 		}
-		if err := splitRepo.Create(NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-100.00"))); err != nil {
+		if err := splitRepo.Create(t.Context(), NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-100.00"))); err != nil {
 			t.Fatalf("Create 2: %v", err)
 		}
 
-		got, err = splitRepo.CountByScheduledTransaction(st.ID)
+		got, err = splitRepo.CountByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("CountByScheduledTransaction: %v", err)
 		}
@@ -356,14 +356,14 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 	t.Run("delete by scheduled transaction removes all children", func(t *testing.T) {
 		_, dstAcct, cat, st, splitRepo := scheduledSplitFixtures(t)
 
-		if err := splitRepo.Create(NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("100.00"))); err != nil {
+		if err := splitRepo.Create(t.Context(), NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("100.00"))); err != nil {
 			t.Fatalf("Create 1: %v", err)
 		}
-		if err := splitRepo.Create(NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-100.00"))); err != nil {
+		if err := splitRepo.Create(t.Context(), NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-100.00"))); err != nil {
 			t.Fatalf("Create 2: %v", err)
 		}
 
-		n, err := splitRepo.DeleteByScheduledTransaction(st.ID)
+		n, err := splitRepo.DeleteByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("DeleteByScheduledTransaction: %v", err)
 		}
@@ -371,7 +371,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 			t.Errorf("DeleteByScheduledTransaction = %d, want 2", n)
 		}
 
-		count, err := splitRepo.CountByScheduledTransaction(st.ID)
+		count, err := splitRepo.CountByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("CountByScheduledTransaction: %v", err)
 		}
@@ -387,15 +387,15 @@ func TestScheduledRepo_LoadsChildren(t *testing.T) {
 		stRepo := NewRepository(splitRepo.db)
 
 		categorized := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(categorized); err != nil {
+		if err := splitRepo.Create(t.Context(), categorized); err != nil {
 			t.Fatalf("Create categorized: %v", err)
 		}
 		transfer := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-500.00"))
-		if err := splitRepo.Create(transfer); err != nil {
+		if err := splitRepo.Create(t.Context(), transfer); err != nil {
 			t.Fatalf("Create transfer: %v", err)
 		}
 
-		got, err := stRepo.GetByID(st.ID)
+		got, err := stRepo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -434,7 +434,7 @@ func TestScheduledRepo_LoadsChildren(t *testing.T) {
 		_, _, _, st, splitRepo := scheduledSplitFixtures(t)
 		stRepo := NewRepository(splitRepo.db)
 
-		got, err := stRepo.GetByID(st.ID)
+		got, err := stRepo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -448,11 +448,11 @@ func TestScheduledRepo_LoadsChildren(t *testing.T) {
 		stRepo := NewRepository(splitRepo.db)
 
 		categorized := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("250.00"))
-		if err := splitRepo.Create(categorized); err != nil {
+		if err := splitRepo.Create(t.Context(), categorized); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		list, err := stRepo.List()
+		list, err := stRepo.List(t.Context())
 		if err != nil {
 			t.Fatalf("List: %v", err)
 		}
@@ -472,15 +472,15 @@ func TestScheduledRepo_LoadsChildren(t *testing.T) {
 		stRepo := NewRepository(splitRepo.db)
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("100.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		if err := stRepo.Delete(st.ID); err != nil {
+		if err := stRepo.Delete(t.Context(), st.ID); err != nil {
 			t.Fatalf("Delete scheduled transaction: %v", err)
 		}
 
-		count, err := splitRepo.CountByScheduledTransaction(st.ID)
+		count, err := splitRepo.CountByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("CountByScheduledTransaction: %v", err)
 		}
@@ -500,11 +500,11 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "earnings", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -518,11 +518,11 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-200.00"))
 		split.PaycheckSection = types.NullableString{String: "pre_tax", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		list, err := splitRepo.ListByScheduledTransaction(st.ID)
+		list, err := splitRepo.ListByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("ListByScheduledTransaction: %v", err)
 		}
@@ -540,16 +540,16 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "post_tax", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.Amount = types.MustNewMoney("4500.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -565,11 +565,11 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "earnings", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := stRepo.GetByID(st.ID)
+		got, err := stRepo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID parent: %v", err)
 		}
@@ -590,11 +590,11 @@ func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
 
 		// Generic multi-line dialog path: PaycheckSection left at zero value.
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -607,16 +607,16 @@ func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
 		_, _, cat, st, splitRepo := scheduledSplitFixtures(t)
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.Amount = types.MustNewMoney("4500.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -637,11 +637,11 @@ func TestSplitItemRepo_LoanSection_RoundTrip(t *testing.T) {
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("-1200.00"))
 		split.LoanSection = types.NullableString{String: "interest", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -655,11 +655,11 @@ func TestSplitItemRepo_LoanSection_RoundTrip(t *testing.T) {
 
 		split := NewTransferSplit(st.ID, dstAcct.ID, types.MustNewMoney("-800.00"))
 		split.LoanSection = types.NullableString{String: "principal", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		list, err := splitRepo.ListByScheduledTransaction(st.ID)
+		list, err := splitRepo.ListByScheduledTransaction(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("ListByScheduledTransaction: %v", err)
 		}
@@ -682,17 +682,17 @@ func TestSplitItemRepo_LoanSection_RoundTrip(t *testing.T) {
 		// write dropped).
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("-650.00"))
 		split.LoanSection = types.NullableString{String: "interest", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.LoanSection = types.NullableString{String: "escrow", Valid: true}
 		split.Amount = types.MustNewMoney("-700.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -708,11 +708,11 @@ func TestSplitItemRepo_LoanSection_RoundTrip(t *testing.T) {
 
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("-1200.00"))
 		split.LoanSection = types.NullableString{String: "interest", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := stRepo.GetByID(st.ID)
+		got, err := stRepo.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID parent: %v", err)
 		}
@@ -733,11 +733,11 @@ func TestSplitItemRepo_NullLoanSection_RoundTrip(t *testing.T) {
 
 		// Generic multi-line dialog path: LoanSection left at zero value.
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -754,17 +754,17 @@ func TestSplitItemRepo_NullLoanSection_RoundTrip(t *testing.T) {
 		// remain 'escrow' and this assertion would catch it.
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.LoanSection = types.NullableString{String: "escrow", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.LoanSection = types.NullableString{Valid: false}
 		split.Amount = types.MustNewMoney("4500.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -781,11 +781,11 @@ func TestSplitItemRepo_NullLoanSection_RoundTrip(t *testing.T) {
 		// not disturb LoanSection (and vice versa), and both must round-trip.
 		split := NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "earnings", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		got, err := splitRepo.GetByID(split.ID)
+		got, err := splitRepo.GetByID(t.Context(), split.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}

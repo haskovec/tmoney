@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -84,7 +85,7 @@ func (b *accountBook) feesOf(securityID types.ID) types.Money {
 // spin-off changes it in place, and a sale made before the action would then
 // get its gain against the cost after it (CRIT-08). A junction with no cost
 // (see TransactionLot.CostPerShare) uses the lot's cost, as before.
-func (b *accountBook) realizedGainLotTracked(securityID types.ID) (types.Money, error) {
+func (b *accountBook) realizedGainLotTracked(ctx context.Context, securityID types.ID) (types.Money, error) {
 	total := types.ZeroMoney
 	for _, txn := range b.bySecurity[securityID] {
 		if txn.Type != TransactionTypeSell && txn.Type != TransactionTypeFeeLiquidation {
@@ -93,14 +94,14 @@ func (b *accountBook) realizedGainLotTracked(securityID types.ID) (types.Money, 
 		if !txn.PricePerShare.Valid {
 			continue
 		}
-		junctions, err := b.lotsTakenBy(txn.ID)
+		junctions, err := b.lotsTakenBy(ctx, txn.ID)
 		if err != nil {
 			return types.ZeroMoney, fmt.Errorf("failed to get transaction lot junctions: %w", err)
 		}
 		for _, j := range junctions {
 			cost := j.CostPerShare.Money
 			if !j.CostPerShare.Valid {
-				lot, err := b.svc.lotRepo.GetByID(j.LotID)
+				lot, err := b.svc.lotRepo.GetByID(ctx, j.LotID)
 				if err != nil {
 					return types.ZeroMoney, fmt.Errorf("failed to get lot %s: %w", j.LotID, err)
 				}
@@ -232,15 +233,15 @@ func (s *ValuationService) replayRealizedGain(accountID, securityID types.ID, tx
 // transaction_lots junction keeps the cost basis and the shares of its sale in
 // the units of the sale, which no later action changes; see
 // realizedGainLotTracked.
-func (b *accountBook) realizedGain(securityID types.ID) (types.Money, bool, error) {
+func (b *accountBook) realizedGain(ctx context.Context, securityID types.ID) (types.Money, bool, error) {
 	if b.acct.TrackLots {
-		gain, err := b.realizedGainLotTracked(securityID)
+		gain, err := b.realizedGainLotTracked(ctx, securityID)
 		return gain, false, err
 	}
 	// Splits are a dated ratio transform the non-lot replay can reconstruct;
 	// mergers and spin-offs (cross-security, cost-basis reallocation) still
 	// cannot, so they remain "unavailable".
-	actions, err := b.actionsOf(securityID)
+	actions, err := b.actionsOf(ctx, securityID)
 	if err != nil {
 		return types.ZeroMoney, false, fmt.Errorf("failed to inspect corporate actions for security: %w", err)
 	}

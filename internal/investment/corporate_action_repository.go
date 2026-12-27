@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -57,13 +58,13 @@ func scanCorporateAction(row interface{ Scan(...any) error }) (*CorporateAction,
 }
 
 // Create inserts a new corporate action into the database.
-func (r *CorporateActionRepository) Create(ca *CorporateAction) error {
+func (r *CorporateActionRepository) Create(ctx context.Context, ca *CorporateAction) error {
 	query := `
 		INSERT INTO corporate_actions (
 			id, action_type, security_id, target_security_id, action_date, parameters, created_at
 		) VALUES (?, ?, CAST(? AS UUID), ` + dbutil.NullUUIDCast(ca.TargetSecurityID) + `, ?, ?, ?)
 	`
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		ca.ID,
 		ca.ActionType.String(),
 		ca.SecurityID.String(),
@@ -79,9 +80,9 @@ func (r *CorporateActionRepository) Create(ca *CorporateAction) error {
 }
 
 // GetByID retrieves a corporate action by its ID.
-func (r *CorporateActionRepository) GetByID(id types.ID) (*CorporateAction, error) {
+func (r *CorporateActionRepository) GetByID(ctx context.Context, id types.ID) (*CorporateAction, error) {
 	query := `SELECT ` + corporateActionColumns + ` FROM corporate_actions WHERE id = CAST(? AS UUID)`
-	ca, err := scanCorporateAction(r.q().QueryRow(query, id.String()))
+	ca, err := scanCorporateAction(r.q().QueryRowContext(ctx, query, id.String()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "corporate_action", ID: id.String()}
 	}
@@ -94,9 +95,9 @@ func (r *CorporateActionRepository) GetByID(id types.ID) (*CorporateAction, erro
 // CountAll returns the total number of corporate-action records in the database.
 // Used by callers (e.g. rebuild-positions) that need to know whether corporate
 // actions are present and may interfere with naive position reconstruction.
-func (r *CorporateActionRepository) CountAll() (int, error) {
+func (r *CorporateActionRepository) CountAll(ctx context.Context) (int, error) {
 	var n int
-	if err := r.q().QueryRow(`SELECT COUNT(*) FROM corporate_actions`).Scan(&n); err != nil {
+	if err := r.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM corporate_actions`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("failed to count corporate actions: %w", err)
 	}
 	return n, nil
@@ -110,8 +111,8 @@ func (r *CorporateActionRepository) CountAll() (int, error) {
 // A security absent from this set can be safely replayed even when other
 // securities have corporate actions, which is what lets per-security healing
 // run on a database that contains corporate-action history.
-func (r *CorporateActionRepository) InvolvedSecurityIDs() (map[types.ID]bool, error) {
-	rows, err := r.q().Query(`
+func (r *CorporateActionRepository) InvolvedSecurityIDs(ctx context.Context) (map[types.ID]bool, error) {
+	rows, err := r.q().QueryContext(ctx, `
 		SELECT security_id FROM corporate_actions
 		UNION
 		SELECT target_security_id FROM corporate_actions WHERE target_security_id IS NOT NULL
@@ -138,13 +139,13 @@ func (r *CorporateActionRepository) InvolvedSecurityIDs() (map[types.ID]bool, er
 // ListAll retrieves every corporate action in the database, ordered by
 // action_date DESC (most recent first). Used by the global Corporate
 // Action register.
-func (r *CorporateActionRepository) ListAll() ([]*CorporateAction, error) {
+func (r *CorporateActionRepository) ListAll(ctx context.Context) ([]*CorporateAction, error) {
 	query := `
 		SELECT ` + corporateActionColumns + `
 		FROM corporate_actions
 		ORDER BY action_date DESC, created_at DESC
 	`
-	rows, err := r.q().Query(query)
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list all corporate actions: %w", err)
 	}
@@ -166,8 +167,8 @@ func (r *CorporateActionRepository) ListAll() ([]*CorporateAction, error) {
 
 // Delete removes a corporate action by its ID. The caller is responsible
 // for first reversing the action's effects on lots/positions/prices.
-func (r *CorporateActionRepository) Delete(id types.ID) error {
-	res, err := r.q().Exec(`DELETE FROM corporate_actions WHERE id = CAST(? AS UUID)`, id.String())
+func (r *CorporateActionRepository) Delete(ctx context.Context, id types.ID) error {
+	res, err := r.q().ExecContext(ctx, `DELETE FROM corporate_actions WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete corporate action: %w", err)
 	}
@@ -183,14 +184,14 @@ func (r *CorporateActionRepository) Delete(id types.ID) error {
 
 // ListBySecurity retrieves all corporate actions for a security, including actions
 // where the security is the source or the target. Results are ordered by action_date ASC.
-func (r *CorporateActionRepository) ListBySecurity(securityID types.ID) ([]*CorporateAction, error) {
+func (r *CorporateActionRepository) ListBySecurity(ctx context.Context, securityID types.ID) ([]*CorporateAction, error) {
 	query := `
 		SELECT ` + corporateActionColumns + `
 		FROM corporate_actions
 		WHERE security_id = CAST(? AS UUID) OR target_security_id = CAST(? AS UUID)
 		ORDER BY action_date ASC, created_at ASC
 	`
-	rows, err := r.q().Query(query, securityID.String(), securityID.String())
+	rows, err := r.q().QueryContext(ctx, query, securityID.String(), securityID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list corporate actions by security: %w", err)
 	}

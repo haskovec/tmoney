@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -27,14 +28,14 @@ type RebuildResult struct {
 //
 // A security that a corporate action changed outside the ledger is skipped
 // (HasCorporateActions=true); see rebuildPositionsInTx.
-func (s *Service) RebuildPositions(accountID types.ID) (*RebuildResult, error) {
+func (s *Service) RebuildPositions(ctx context.Context, accountID types.ID) (*RebuildResult, error) {
 	// One account's rebuild is all-or-nothing: the persist loop, orphan-position
 	// deletes, and lot updates commit together. runInTx opens its own tx when the
 	// service is unbound (the normal case) or joins a caller's if somehow bound.
 	var result *RebuildResult
-	if err := s.runInTx(func(b *Service) error {
+	if err := s.runInTx(ctx, func(b *Service) error {
 		var err error
-		result, err = b.rebuildPositionsInTx(accountID)
+		result, err = b.rebuildPositionsInTx(ctx, accountID)
 		return err
 	}); err != nil {
 		return nil, err
@@ -44,8 +45,8 @@ func (s *Service) RebuildPositions(accountID types.ID) (*RebuildResult, error) {
 
 // rebuildPositionsInTx is the tx-bound body of RebuildPositions: it recomputes
 // and persists one account's positions/lots on the service's bound repos.
-func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+func (s *Service) rebuildPositionsInTx(ctx context.Context, accountID types.ID) (*RebuildResult, error) {
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -59,16 +60,16 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 	// Read corporate-action state through the service's (bindable) repo, not a
 	// freshly built s.db one: inside the rebuild tx a fresh unbound repo would
 	// read the pool and miss the transaction's own uncommitted writes.
-	involved, err := s.corporateActionRepo.InvolvedSecurityIDs()
+	involved, err := s.corporateActionRepo.InvolvedSecurityIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
 
 	if acct.TrackLots {
-		return s.rebuildLotsInTx(acct, involved)
+		return s.rebuildLotsInTx(ctx, acct, involved)
 	}
 
-	txns, err := s.repo.ListByAccount(accountID, TransactionFilter{})
+	txns, err := s.repo.ListByAccount(ctx, accountID, TransactionFilter{})
 	if err != nil {
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
@@ -92,7 +93,7 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 			// A replay gives splits, and mergers and spin-offs whose rows
 			// agree with the ledger (replayGate); the others stay as stored.
 			var ok bool
-			events, ok, err = s.replayGate(acct, secID)
+			events, ok, err = s.replayGate(ctx, acct, secID)
 			if err != nil {
 				return nil, fmt.Errorf("RebuildPositions: %w", err)
 			}
@@ -105,7 +106,7 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 		if err != nil {
 			return nil, fmt.Errorf("RebuildPositions: %w", err)
 		}
-		if err := s.persistRebuiltPosition(accountID, secID, pos); err != nil {
+		if err := s.persistRebuiltPosition(ctx, accountID, secID, pos); err != nil {
 			return nil, fmt.Errorf("RebuildPositions: %w", err)
 		}
 		result.PositionsRecomputed++
@@ -115,7 +116,7 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 	// Delete any stale position rows that no longer have any transactions.
 	// Corporate-action securities are never treated as orphans — their stored
 	// positions were set by the action, not the ledger.
-	if err := s.deleteOrphanPositions(accountID, bySecurity, involved); err != nil {
+	if err := s.deleteOrphanPositions(ctx, accountID, bySecurity, involved); err != nil {
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
 	return result, nil
@@ -125,11 +126,11 @@ func (s *Service) rebuildPositionsInTx(accountID types.ID) (*RebuildResult, erro
 // brings the lots in line with their junction records, and reads no ledger.
 // Every security with a corporate action (involved) is skipped, also one with
 // only splits.
-func (s *Service) rebuildLotsInTx(acct *account.Account, involved map[types.ID]bool) (*RebuildResult, error) {
-	if err := s.positionRepo.DeleteByAccount(acct.ID); err != nil {
+func (s *Service) rebuildLotsInTx(ctx context.Context, acct *account.Account, involved map[types.ID]bool) (*RebuildResult, error) {
+	if err := s.positionRepo.DeleteByAccount(ctx, acct.ID); err != nil {
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
-	lots, err := s.lotRepo.ListAllByAccount(acct.ID)
+	lots, err := s.lotRepo.ListAllByAccount(ctx, acct.ID)
 	if err != nil {
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
@@ -140,7 +141,7 @@ func (s *Service) rebuildLotsInTx(acct *account.Account, involved map[types.ID]b
 		}
 		return involved[l.SecurityID]
 	})
-	recomputed, err := s.healLots(lots)
+	recomputed, err := s.healLots(ctx, lots)
 	if err != nil {
 		return nil, fmt.Errorf("RebuildPositions: %w", err)
 	}
@@ -155,7 +156,7 @@ func (s *Service) rebuildLotsInTx(acct *account.Account, involved map[types.ID]b
 
 // healLots brings the shares and the closed flag of the lots in line with the
 // junction records, and returns how many it changed.
-func (s *Service) healLots(lots []*Lot) (int, error) {
+func (s *Service) healLots(ctx context.Context, lots []*Lot) (int, error) {
 	if len(lots) == 0 {
 		return 0, nil
 	}
@@ -163,7 +164,7 @@ func (s *Service) healLots(lots []*Lot) (int, error) {
 	for _, l := range lots {
 		lotIDs = append(lotIDs, l.ID)
 	}
-	consumed, err := s.transactionLotRepo.SumSharesByLot(lotIDs)
+	consumed, err := s.transactionLotRepo.SumSharesByLot(ctx, lotIDs)
 	if err != nil {
 		return 0, err
 	}
@@ -179,7 +180,7 @@ func (s *Service) healLots(lots []*Lot) (int, error) {
 		if lot.Shares.Cmp(newShares) == 0 && lot.Closed == closed {
 			continue
 		}
-		if err := s.lotRepo.UpdateSharesAndClosed(lot.ID, newShares, closed); err != nil {
+		if err := s.lotRepo.UpdateSharesAndClosed(ctx, lot.ID, newShares, closed); err != nil {
 			return 0, err
 		}
 		changed++
@@ -199,8 +200,8 @@ func (s *Service) healLots(lots []*Lot) (int, error) {
 // then returns an error that joins every failure and names each account, so
 // the caller can show it (app.Services.Prepare does). The count of accounts
 // where something was actually recomputed is returned for telemetry/testing.
-func (s *Service) HealAllAccounts() (int, error) {
-	accounts, err := s.accountRepo.List(false)
+func (s *Service) HealAllAccounts(ctx context.Context) (int, error) {
+	accounts, err := s.accountRepo.List(ctx, false)
 	if err != nil {
 		return 0, fmt.Errorf("HealAllAccounts: %w", err)
 	}
@@ -210,7 +211,7 @@ func (s *Service) HealAllAccounts() (int, error) {
 		if !acct.Type.IsInvestmentType() {
 			continue
 		}
-		res, err := s.RebuildPositions(acct.ID)
+		res, err := s.RebuildPositions(ctx, acct.ID)
 		if err != nil {
 			// Go on to the other accounts, and report this one: a heal that
 			// failed silently left its positions wrong behind a normal view.
@@ -236,14 +237,14 @@ func (s *Service) HealAllAccounts() (int, error) {
 // Called at the top of share-bearing service operations so that desynced
 // state (e.g. from an older binary or an aborted edit) auto-heals on the
 // next user action.
-func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
-	acct, err := s.getInvestmentAccount(accountID)
+func (s *Service) syncPositionAndLots(ctx context.Context, accountID, securityID types.ID) error {
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 
 	if !acct.TrackLots {
-		if _, err := s.replayToPosition(acct, securityID); err != nil {
+		if _, err := s.replayToPosition(ctx, acct, securityID); err != nil {
 			return fmt.Errorf("syncPositionAndLots: %w", err)
 		}
 		return nil
@@ -251,18 +252,18 @@ func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
 
 	// The lots are the only record of what the account holds. Bring them in
 	// line with the junction records.
-	_, ok, err := s.replayGate(acct, securityID)
+	_, ok, err := s.replayGate(ctx, acct, securityID)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 	if !ok {
 		return nil
 	}
-	lots, err := s.lotRepo.ListByAccountAndSecurity(accountID, securityID, true)
+	lots, err := s.lotRepo.ListByAccountAndSecurity(ctx, accountID, securityID, true)
 	if err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
-	if _, err := s.healLots(lots); err != nil {
+	if _, err := s.healLots(ctx, lots); err != nil {
 		return fmt.Errorf("syncPositionAndLots: %w", err)
 	}
 	return nil
@@ -274,16 +275,16 @@ func (s *Service) syncPositionAndLots(accountID, securityID types.ID) error {
 // once a later row has removed shares; the replay is. A replay that fails — a
 // later sell the change leaves short of shares — fails the caller, so a
 // tx-bound caller rolls the whole change back.
-func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
+func (s *Service) resyncAverageCostPositions(ctx context.Context, pairs ...[2]types.ID) error {
 	for _, p := range pairs {
-		acct, err := s.getInvestmentAccount(p[0])
+		acct, err := s.getInvestmentAccount(ctx, p[0])
 		if err != nil {
 			return err
 		}
 		if acct.TrackLots {
 			continue
 		}
-		if _, err := s.replayToPosition(acct, p[1]); err != nil {
+		if _, err := s.replayToPosition(ctx, acct, p[1]); err != nil {
 			return err
 		}
 	}
@@ -297,8 +298,8 @@ func (s *Service) resyncAverageCostPositions(pairs ...[2]types.ID) error {
 // transaction rolls it back. No change is known to do that: a row or a split
 // that would change what a merger or a spin-off applied to is refused before
 // any write.
-func (s *Service) replayKept(acct *account.Account, securityID types.ID) error {
-	ok, err := s.replayToPosition(acct, securityID)
+func (s *Service) replayKept(ctx context.Context, acct *account.Account, securityID types.ID) error {
+	ok, err := s.replayToPosition(ctx, acct, securityID)
 	if err != nil {
 		return err
 	}
@@ -312,12 +313,12 @@ func (s *Service) replayKept(acct *account.Account, securityID types.ID) error {
 // the position it gives. It reports false and writes nothing when replayGate
 // does: the caller then keeps the stored position. A replay that reaches a row
 // short of shares returns a *LedgerShortOfSharesError.
-func (s *Service) replayToPosition(acct *account.Account, securityID types.ID) (bool, error) {
-	pos, ok, err := s.replayedPosition(acct, securityID, nil)
+func (s *Service) replayToPosition(ctx context.Context, acct *account.Account, securityID types.ID) (bool, error) {
+	pos, ok, err := s.replayedPosition(ctx, acct, securityID, nil)
 	if err != nil || !ok {
 		return false, err
 	}
-	return true, s.persistRebuiltPosition(acct.ID, securityID, pos)
+	return true, s.persistRebuiltPosition(ctx, acct.ID, securityID, pos)
 }
 
 // replayGate reports whether a replay can rebuild the account's position in
@@ -326,10 +327,10 @@ func (s *Service) replayToPosition(acct *account.Account, securityID types.ID) (
 // security has any corporate action, and for an average-cost position whose
 // ledger does not agree with a merger or a spin-off of the security
 // (actionsMatchLedger, replay_actions.go).
-func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]replayEvent, bool, error) {
+func (s *Service) replayGate(ctx context.Context, acct *account.Account, securityID types.ID) ([]replayEvent, bool, error) {
 	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
 	// uncommitted writes.
-	involved, err := s.corporateActionRepo.InvolvedSecurityIDs()
+	involved, err := s.corporateActionRepo.InvolvedSecurityIDs(ctx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -339,7 +340,7 @@ func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]repl
 	if acct.TrackLots {
 		return nil, false, nil
 	}
-	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
+	actions, err := s.corporateActionRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to list corporate actions: %w", err)
 	}
@@ -347,7 +348,7 @@ func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]repl
 	if err != nil {
 		return nil, false, err
 	}
-	ok, err := s.actionsMatchLedger(acct.ID, securityID, actions, events)
+	ok, err := s.actionsMatchLedger(ctx, acct.ID, securityID, actions, events)
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -360,14 +361,14 @@ func (s *Service) replayGate(acct *account.Account, securityID types.ID) ([]repl
 // date sees first: that is the position a new row placed there leaves from.
 //
 // ok is false when replayGate is: the caller then keeps the stored position.
-func (s *Service) replayedPosition(acct *account.Account, securityID types.ID, cutoff *ledgerPlace) (*Position, bool, error) {
-	events, ok, err := s.replayGate(acct, securityID)
+func (s *Service) replayedPosition(ctx context.Context, acct *account.Account, securityID types.ID, cutoff *ledgerPlace) (*Position, bool, error) {
+	events, ok, err := s.replayGate(ctx, acct, securityID)
 	if err != nil || !ok {
 		return nil, false, err
 	}
 
 	secFilter := securityID
-	txns, err := s.repo.ListByAccount(acct.ID, TransactionFilter{SecurityID: &secFilter})
+	txns, err := s.repo.ListByAccount(ctx, acct.ID, TransactionFilter{SecurityID: &secFilter})
 	if err != nil {
 		return nil, false, err
 	}
@@ -493,16 +494,16 @@ func shortOfShares(t *Transaction, held types.Quantity) *LedgerShortOfSharesErro
 // keep, is not written again: CreateOrUpdate deletes the row and inserts a new
 // one, so each heal before a change, which commits on its own, rewrote every
 // position it replayed, also when the change was then refused.
-func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Position) error {
+func (s *Service) persistRebuiltPosition(ctx context.Context, accountID, securityID types.ID, pos *Position) error {
 	if pos.Shares.IsZero() {
-		if err := s.positionRepo.Delete(accountID, securityID); err != nil {
+		if err := s.positionRepo.Delete(ctx, accountID, securityID); err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return err
 			}
 		}
 		return nil
 	}
-	stored, err := s.positionRepo.GetByAccountAndSecurity(accountID, securityID)
+	stored, err := s.positionRepo.GetByAccountAndSecurity(ctx, accountID, securityID)
 	if err != nil {
 		return err
 	}
@@ -510,7 +511,7 @@ func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Po
 		stored.AverageCostPerShare.Decimal().Equal(pos.AverageCostPerShare.Decimal().Round(types.PerSharePlaces)) {
 		return nil
 	}
-	return s.positionRepo.CreateOrUpdate(pos)
+	return s.positionRepo.CreateOrUpdate(ctx, pos)
 }
 
 // deleteOrphanPositions removes stored positions that no longer have any
@@ -518,8 +519,8 @@ func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Po
 // got desynced by an aborted edit. Securities listed in involved (those in a
 // corporate action) are never deleted: an action can have set such a position,
 // and one that no replay rebuilds is kept as it is stored.
-func (s *Service) deleteOrphanPositions(accountID types.ID, hasTxns map[types.ID][]*Transaction, involved map[types.ID]bool) error {
-	existing, err := s.positionRepo.ListByAccount(accountID, false)
+func (s *Service) deleteOrphanPositions(ctx context.Context, accountID types.ID, hasTxns map[types.ID][]*Transaction, involved map[types.ID]bool) error {
+	existing, err := s.positionRepo.ListByAccount(ctx, accountID, false)
 	if err != nil {
 		return err
 	}
@@ -530,7 +531,7 @@ func (s *Service) deleteOrphanPositions(accountID types.ID, hasTxns map[types.ID
 		if involved[p.SecurityID] {
 			continue
 		}
-		if err := s.positionRepo.Delete(accountID, p.SecurityID); err != nil {
+		if err := s.positionRepo.Delete(ctx, accountID, p.SecurityID); err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return err
 			}

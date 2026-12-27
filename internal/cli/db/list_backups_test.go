@@ -15,7 +15,7 @@ func TestDBListBackups_NoBackups(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "finances.tdb")
 
-	database, err := dbpkg.Create(dbPath)
+	database, err := dbpkg.Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("setup: db.Create: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestDBListBackups_WithBackups(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "finances.tdb")
 
-	database, err := dbpkg.Create(dbPath)
+	database, err := dbpkg.Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("setup: db.Create: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestDBListBackups_ShortFileFlag(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "finances.tdb")
 
-	database, err := dbpkg.Create(dbPath)
+	database, err := dbpkg.Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("setup: db.Create: %v", err)
 	}

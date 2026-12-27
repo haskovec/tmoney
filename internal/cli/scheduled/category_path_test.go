@@ -21,18 +21,18 @@ func seedGroceriesTwice(t *testing.T) (dbPath string, acctID, food, shopping typ
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	defer database.Close()
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	ids := map[string]types.ID{}
 	for _, parentName := range []string{"Food", "Shopping"} {
 		parent := category.NewCategory(parentName, category.TypeExpense)
-		if err := catRepo.Create(parent); err != nil {
+		if err := catRepo.Create(t.Context(), parent); err != nil {
 			t.Fatalf("setup: create %s: %v", parentName, err)
 		}
 		child := category.NewSubcategory("Groceries", parent.ID, category.TypeExpense)
-		if err := catRepo.Create(child); err != nil {
+		if err := catRepo.Create(t.Context(), child); err != nil {
 			t.Fatalf("setup: create %s:Groceries: %v", parentName, err)
 		}
 		ids[parentName] = child.ID
@@ -46,7 +46,7 @@ func schedulesOf(t *testing.T, dbPath string, acctID types.ID) []*scheduleddom.T
 	t.Helper()
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	sts, err := repo.ListByAccount(acctID)
+	sts, err := repo.ListByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}

@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,28 +26,28 @@ type securityRef struct {
 
 var securityRefs = []securityRef{
 	{"investment_transactions.security_id", "investment transactions", func(q db.Queryer, sec, acct types.ID) error {
-		_, err := q.Exec(`
+		_, err := q.ExecContext(context.Background(), `
 			INSERT INTO investment_transactions (account_id, date, transaction_type, security_id, shares, price_per_share, total_amount)
 			VALUES (CAST(? AS UUID), DATE '2024-01-15', 'buy', CAST(? AS UUID), 1, 10, -10)
 		`, acct.String(), sec.String())
 		return err
 	}},
 	{"investment_lots.security_id", "lots", func(q db.Queryer, sec, acct types.ID) error {
-		_, err := q.Exec(`
+		_, err := q.ExecContext(context.Background(), `
 			INSERT INTO investment_lots (account_id, security_id, shares, original_shares, cost_per_share, purchase_date, source_transaction_id)
 			VALUES (CAST(? AS UUID), CAST(? AS UUID), 1, 1, 10, DATE '2024-01-15', uuidv7())
 		`, acct.String(), sec.String())
 		return err
 	}},
 	{"investment_positions.security_id", "positions", func(q db.Queryer, sec, acct types.ID) error {
-		_, err := q.Exec(`
+		_, err := q.ExecContext(context.Background(), `
 			INSERT INTO investment_positions (account_id, security_id, shares, average_cost_per_share)
 			VALUES (CAST(? AS UUID), CAST(? AS UUID), 1, 10)
 		`, acct.String(), sec.String())
 		return err
 	}},
 	{"corporate_actions.security_id", "corporate actions", func(q db.Queryer, sec, _ types.ID) error {
-		_, err := q.Exec(`
+		_, err := q.ExecContext(context.Background(), `
 			INSERT INTO corporate_actions (action_type, security_id, action_date, parameters)
 			VALUES ('split', CAST(? AS UUID), DATE '2024-01-15', '{}')
 		`, sec.String())
@@ -54,14 +55,14 @@ var securityRefs = []securityRef{
 	}},
 	{"corporate_actions.target_security_id", "corporate actions", func(q db.Queryer, sec, _ types.ID) error {
 		// A merger into sec. Its source security is not under test.
-		_, err := q.Exec(`
+		_, err := q.ExecContext(context.Background(), `
 			INSERT INTO corporate_actions (action_type, security_id, target_security_id, action_date, parameters)
 			VALUES ('merger', uuidv7(), CAST(? AS UUID), DATE '2024-01-15', '{}')
 		`, sec.String())
 		return err
 	}},
 	{"security_prices.security_id", "prices", func(q db.Queryer, sec, _ types.ID) error {
-		_, err := q.Exec(`
+		_, err := q.ExecContext(context.Background(), `
 			INSERT INTO security_prices (security_id, date, price, source)
 			VALUES (CAST(? AS UUID), DATE '2024-01-15', 10, 'manual')
 		`, sec.String())
@@ -77,7 +78,7 @@ func refCounts(t *testing.T, q db.Queryer, sec types.ID) map[string]int {
 		table, column, _ := strings.Cut(ref.column, ".")
 		var n int
 		query := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = CAST(? AS UUID)`, table, column)
-		if err := q.QueryRow(query, sec.String()).Scan(&n); err != nil {
+		if err := q.QueryRowContext(t.Context(), query, sec.String()).Scan(&n); err != nil {
 			t.Fatalf("count %s: %v", ref.column, err)
 		}
 		counts[ref.column] = n
@@ -92,7 +93,7 @@ func refCounts(t *testing.T, q db.Queryer, sec types.ID) map[string]int {
 func TestSecurityRefs_CoverSchema(t *testing.T) {
 	database := createTestDB(t)
 
-	rows, err := database.Conn().Query(`
+	rows, err := database.Conn().QueryContext(t.Context(), `
 		SELECT c.table_name || '.' || c.column_name
 		FROM information_schema.columns c
 		JOIN information_schema.tables t
@@ -140,7 +141,7 @@ func TestService_Delete_References_Property(t *testing.T) {
 	conn := database.Conn()
 
 	acct := types.NewID()
-	if _, err := conn.Exec(`
+	if _, err := conn.ExecContext(t.Context(), `
 		INSERT INTO accounts (id, name, type, opening_date)
 		VALUES (CAST(? AS UUID), 'Brokerage', 'investment', DATE '2024-01-01')
 	`, acct.String()); err != nil {
@@ -148,7 +149,7 @@ func TestService_Delete_References_Property(t *testing.T) {
 	}
 
 	other := NewSecurity("OTHR", "Other Fund", TypeMutualFund)
-	if err := svc.Create(other); err != nil {
+	if err := svc.Create(t.Context(), other); err != nil {
 		t.Fatalf("create other security: %v", err)
 	}
 	for _, ref := range securityRefs {
@@ -161,7 +162,7 @@ func TestService_Delete_References_Property(t *testing.T) {
 	for mask := range 1 << len(securityRefs) {
 		t.Run(fmt.Sprintf("refs=%06b", mask), func(t *testing.T) {
 			sec := NewSecurity(fmt.Sprintf("T%02d", mask), "Test Fund", TypeStock)
-			if err := svc.Create(sec); err != nil {
+			if err := svc.Create(t.Context(), sec); err != nil {
 				t.Fatalf("create security: %v", err)
 			}
 			want := map[string]int{} // label -> rows that refer to sec
@@ -176,13 +177,13 @@ func TestService_Delete_References_Property(t *testing.T) {
 			}
 			before := refCounts(t, conn, sec.ID)
 
-			err := svc.Delete(sec.ID)
+			err := svc.Delete(t.Context(), sec.ID)
 
 			if mask == 0 {
 				if err != nil {
 					t.Fatalf("Delete() error = %v, want nil", err)
 				}
-				if _, err := repo.GetByID(sec.ID); !isNotFound(err) {
+				if _, err := repo.GetByID(t.Context(), sec.ID); !isNotFound(err) {
 					t.Errorf("GetByID() after Delete() error = %v, want NotFoundError", err)
 				}
 				return
@@ -195,7 +196,7 @@ func TestService_Delete_References_Property(t *testing.T) {
 			if n := want[depErr.Dependents]; n == 0 || depErr.Count != n {
 				t.Errorf("Delete() refused for %d %s, want one of %v", depErr.Count, depErr.Dependents, want)
 			}
-			if _, err := repo.GetByID(sec.ID); err != nil {
+			if _, err := repo.GetByID(t.Context(), sec.ID); err != nil {
 				t.Errorf("GetByID() after refused Delete() error = %v, want the security", err)
 			}
 			if after := refCounts(t, conn, sec.ID); !maps.Equal(before, after) {
@@ -204,7 +205,7 @@ func TestService_Delete_References_Property(t *testing.T) {
 		})
 	}
 
-	if _, err := repo.GetByID(other.ID); err != nil {
+	if _, err := repo.GetByID(t.Context(), other.ID); err != nil {
 		t.Errorf("other security: GetByID() error = %v", err)
 	}
 	if after := refCounts(t, conn, other.ID); !maps.Equal(otherBefore, after) {

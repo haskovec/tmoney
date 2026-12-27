@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -66,7 +67,7 @@ func runCategoryList(opts *categoryListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	topLevel, err := svc.Category.ListTopLevel()
+	topLevel, err := svc.Category.ListTopLevel(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -91,7 +92,7 @@ func runCategoryList(opts *categoryListOptions, w, errW io.Writer) error {
 		printCategoryRow(tw, parent, "", opts.showIDs)
 		rows++
 
-		children, err := svc.Category.ListChildren(parent.ID)
+		children, err := svc.Category.ListChildren(context.TODO(), parent.ID)
 		if err != nil {
 			return fmt.Errorf("failed to list subcategories of %q: %w", parent.Name, err)
 		}

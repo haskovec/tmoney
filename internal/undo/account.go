@@ -1,6 +1,8 @@
 package undo
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
@@ -25,22 +27,22 @@ func NewCreateAccountCommand(svc *account.Service, acct *account.Account) *Creat
 	}
 }
 
-func (c *CreateAccountCommand) Execute() error {
-	return c.svc.Create(c.acct)
+func (c *CreateAccountCommand) Execute(ctx context.Context) error {
+	return c.svc.Create(ctx, c.acct)
 }
 
 // ExecuteIn is Execute in tx.
-func (c *CreateAccountCommand) ExecuteIn(tx db.Queryer) error {
-	return c.svc.InTx(tx).Create(c.acct)
+func (c *CreateAccountCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
+	return c.svc.InTx(tx).Create(ctx, c.acct)
 }
 
-func (c *CreateAccountCommand) Undo() error {
-	return c.svc.Delete(c.acct.ID)
+func (c *CreateAccountCommand) Undo(ctx context.Context) error {
+	return c.svc.Delete(ctx, c.acct.ID)
 }
 
 // UndoIn is Undo in tx.
-func (c *CreateAccountCommand) UndoIn(tx db.Queryer) error {
-	return c.svc.InTx(tx).Delete(c.acct.ID)
+func (c *CreateAccountCommand) UndoIn(ctx context.Context, tx db.Queryer) error {
+	return c.svc.InTx(tx).Delete(ctx, c.acct.ID)
 }
 
 func (c *CreateAccountCommand) Description() string {
@@ -68,34 +70,34 @@ func NewEditAccountCommand(svc *account.Service, after *account.Account) *EditAc
 	}
 }
 
-func (c *EditAccountCommand) Execute() error {
-	return c.svc.RunInTx(c.edit)
+func (c *EditAccountCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *account.Service) error { return c.edit(ctx, svc) })
 }
 
 // ExecuteIn is Execute in tx.
-func (c *EditAccountCommand) ExecuteIn(tx db.Queryer) error {
-	return c.edit(c.svc.InTx(tx))
+func (c *EditAccountCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
+	return c.edit(ctx, c.svc.InTx(tx))
 }
 
 // edit reads the state that Undo writes back and writes the edit, through svc,
 // which is bound to one transaction: no other write can come between the two.
-func (c *EditAccountCommand) edit(svc *account.Service) error {
-	before, err := svc.GetByID(c.after.ID)
+func (c *EditAccountCommand) edit(ctx context.Context, svc *account.Service) error {
+	before, err := svc.GetByID(ctx, c.after.ID)
 	if err != nil {
 		return err
 	}
 	c.before = before
 
-	return svc.Update(c.after)
+	return svc.Update(ctx, c.after)
 }
 
-func (c *EditAccountCommand) Undo() error {
-	return c.svc.Revert(c.before)
+func (c *EditAccountCommand) Undo(ctx context.Context) error {
+	return c.svc.Revert(ctx, c.before)
 }
 
 // UndoIn is Undo in tx.
-func (c *EditAccountCommand) UndoIn(tx db.Queryer) error {
-	return c.svc.InTx(tx).Revert(c.before)
+func (c *EditAccountCommand) UndoIn(ctx context.Context, tx db.Queryer) error {
+	return c.svc.InTx(tx).Revert(ctx, c.before)
 }
 
 func (c *EditAccountCommand) Description() string {
@@ -125,8 +127,8 @@ func NewDeleteAccountCommand(svc *account.Service, id types.ID) *DeleteAccountCo
 	}
 }
 
-func (c *DeleteAccountCommand) Execute() error {
-	deleted, err := c.svc.DeleteUndoable(c.id)
+func (c *DeleteAccountCommand) Execute(ctx context.Context) error {
+	deleted, err := c.svc.DeleteUndoable(ctx, c.id)
 	if err != nil {
 		return err
 	}
@@ -134,8 +136,8 @@ func (c *DeleteAccountCommand) Execute() error {
 	return nil
 }
 
-func (c *DeleteAccountCommand) Undo() error {
-	return c.svc.Create(c.before)
+func (c *DeleteAccountCommand) Undo(ctx context.Context) error {
+	return c.svc.Create(ctx, c.before)
 }
 
 func (c *DeleteAccountCommand) Description() string {
@@ -164,12 +166,12 @@ func NewCloseAccountCommand(svc *account.Service, id types.ID, date types.Date) 
 	}
 }
 
-func (c *CloseAccountCommand) Execute() error {
-	return c.svc.Close(c.id, c.date)
+func (c *CloseAccountCommand) Execute(ctx context.Context) error {
+	return c.svc.Close(ctx, c.id, c.date)
 }
 
-func (c *CloseAccountCommand) Undo() error {
-	return c.svc.Reopen(c.id)
+func (c *CloseAccountCommand) Undo(ctx context.Context) error {
+	return c.svc.Reopen(ctx, c.id)
 }
 
 func (c *CloseAccountCommand) Description() string {
@@ -198,21 +200,21 @@ func NewReopenAccountCommand(svc *account.Service, id types.ID) *ReopenAccountCo
 	}
 }
 
-func (c *ReopenAccountCommand) Execute() error {
+func (c *ReopenAccountCommand) Execute(ctx context.Context) error {
 	// The close date that Undo writes back is read in the transaction that
 	// clears it.
-	return c.svc.RunInTx(func(svc *account.Service) error {
-		acct, err := svc.GetByID(c.id)
+	return c.svc.RunInTx(ctx, func(svc *account.Service) error {
+		acct, err := svc.GetByID(ctx, c.id)
 		if err != nil {
 			return err
 		}
 		c.before = acct.ClosedDate
-		return svc.Reopen(c.id)
+		return svc.Reopen(ctx, c.id)
 	})
 }
 
-func (c *ReopenAccountCommand) Undo() error {
-	return c.svc.RestoreClosed(c.id, c.before)
+func (c *ReopenAccountCommand) Undo(ctx context.Context) error {
+	return c.svc.RestoreClosed(ctx, c.id, c.before)
 }
 
 func (c *ReopenAccountCommand) Description() string {

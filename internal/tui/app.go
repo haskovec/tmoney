@@ -2,6 +2,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"os/signal"
 	"syscall"
@@ -336,7 +337,7 @@ type App struct {
 func newTUIServices(database *db.DB) (*app.Services, error) {
 	svc := app.NewServices(database)
 	svc.Price.ProviderRegistry().Register(price.NewYahooProvider())
-	return svc, svc.Prepare()
+	return svc, svc.Prepare(context.TODO())
 }
 
 // NewApp creates a new TUI application with the given database and optional config.

@@ -55,7 +55,7 @@ func investmentTables(t *testing.T, env *testCAServiceEnv) string {
 // dumpTable returns each row of table as "column=value" pairs, sorted.
 func dumpTable(t *testing.T, database *db.DB, table string) []string {
 	t.Helper()
-	rows, err := database.Conn().Query("SELECT * FROM " + table)
+	rows, err := database.Conn().QueryContext(t.Context(), "SELECT * FROM "+table)
 	if err != nil {
 		t.Fatalf("query %s: %v", table, err)
 	}
@@ -103,7 +103,7 @@ func assertRefusedUnchanged[E error](t *testing.T, env *testCAServiceEnv, what s
 // assertLotCost checks a lot's cost per share.
 func assertLotCost(t *testing.T, env *testCAServiceEnv, id types.ID, want string) {
 	t.Helper()
-	lot, err := env.lotRepo.GetByID(id)
+	lot, err := env.lotRepo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID(%s) error = %v", id, err)
 	}
@@ -133,13 +133,13 @@ func TestDeleteLotSale_ClosedLotAcrossSplit_OpensInPostSplitUnits(t *testing.T) 
 			case "sell":
 				del = basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("10"), price).ID
 			case "fee liquidation":
-				txn, err := env.invSvc.FeeLiquidation(acct, sec, day(time.February, 1), bq("10"), nil, &price, types.ZeroMoney, "", alloc)
+				txn, err := env.invSvc.FeeLiquidation(t.Context(), acct, sec, day(time.February, 1), bq("10"), nil, &price, types.ZeroMoney, "", alloc)
 				if err != nil {
 					t.Fatalf("FeeLiquidation() error = %v", err)
 				}
 				del = txn.ID
 			default:
-				res, err := env.invSvc.TransferShares(acct, dest.ID, sec, day(time.February, 1), bq("10"), "", alloc)
+				res, err := env.invSvc.TransferShares(t.Context(), acct, dest.ID, sec, day(time.February, 1), bq("10"), "", alloc)
 				if err != nil {
 					t.Fatalf("TransferShares() error = %v", err)
 				}
@@ -148,19 +148,19 @@ func TestDeleteLotSale_ClosedLotAcrossSplit_OpensInPostSplitUnits(t *testing.T) 
 					del = res.DestinationTransaction.ID
 				}
 			}
-			if _, err := env.caSvc.Split(sec, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+			if _, err := env.caSvc.Split(t.Context(), sec, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 				t.Fatalf("Split() error = %v", err)
 			}
 			assertLot(t, env, lot.ID, "0", "10", true)
 
-			if err := env.invSvc.DeleteTransaction(del); err != nil {
+			if err := env.invSvc.DeleteTransaction(t.Context(), del); err != nil {
 				t.Fatalf("DeleteTransaction() error = %v", err)
 			}
 			assertLot(t, env, lot.ID, "20", "20", false)
 			assertLotCost(t, env, lot.ID, "50")
 			assertLotBalances(t, env, lot.ID)
 			assertRealizedGain(t, env, acct, sec, "0")
-			destLots, err := env.lotRepo.ListByAccountAndSecurity(dest.ID, sec, true)
+			destLots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), dest.ID, sec, true)
 			if err != nil {
 				t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 			}
@@ -182,17 +182,17 @@ func TestDeleteLotSale_ClosedLotGetsOnlyTheSplitsItMissed(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("120"))
 	first := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("4"), bm("150"))
-	if _, err := env.caSvc.Split(sec, day(time.March, 1), SplitParams{Numerator: 3, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, day(time.March, 1), SplitParams{Numerator: 3, Denominator: 1}); err != nil {
 		t.Fatalf("Split(3:1) error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "18", "30", false)
 	second := basisSell(t, env, acct, sec, day(time.April, 1), lot.ID, bq("18"), bm("50"))
-	if _, err := env.caSvc.Split(sec, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split(2:1) error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "0", "30", true)
 
-	if err := env.invSvc.DeleteTransaction(first.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), first.ID); err != nil {
 		t.Fatalf("DeleteTransaction(first) error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "24", "60", false)
@@ -200,7 +200,7 @@ func TestDeleteLotSale_ClosedLotGetsOnlyTheSplitsItMissed(t *testing.T) {
 	assertLotBalances(t, env, lot.ID)
 	// (50 − 40) × 18: the second sale keeps its gain.
 	assertRealizedGain(t, env, acct, sec, "180")
-	junctions, err := env.transactionLotRepo.GetByTransaction(second.ID)
+	junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), second.ID)
 	if err != nil || len(junctions) != 1 {
 		t.Fatalf("GetByTransaction() = %v, %v; want 1 junction", junctions, err)
 	}
@@ -209,7 +209,7 @@ func TestDeleteLotSale_ClosedLotGetsOnlyTheSplitsItMissed(t *testing.T) {
 	}
 
 	// The lot is open now, in the units of both splits.
-	if err := env.invSvc.DeleteTransaction(second.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), second.ID); err != nil {
 		t.Fatalf("DeleteTransaction(second) error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "60", "60", false)
@@ -223,14 +223,14 @@ func TestDeleteLotSale_ClosedLotSplitReversed(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("100"))
 	sell := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("10"), bm("150"))
-	ca, err := env.caSvc.Split(sec, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1})
+	ca, err := env.caSvc.Split(t.Context(), sec, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1})
 	if err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
-	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() error = %v", err)
 	}
-	if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), sell.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "10", "10", false)
@@ -266,7 +266,7 @@ func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
 	spinOff := func(t *testing.T, s setup, date types.Date) {
 		t.Helper()
 		child := createSec(t, s.env.secRepo, "ACMC").ID
-		if _, err := s.env.caSvc.SpinOff(s.parent, child, date,
+		if _, err := s.env.caSvc.SpinOff(t.Context(), s.parent, child, date,
 			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
@@ -279,8 +279,8 @@ func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
 		sell := basisSell(t, s.env, s.acct, s.parent, day(time.February, 1), s.lot.ID, bq("3"), price)
 		spinOff(t, s, day(time.March, 1))
 		before := investmentTables(t, s.env)
-		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(sell.ID), before)
-		_, err := s.env.editSvc.UpdateSell(sell.ID, s.acct, s.parent, day(time.April, 1), bq("3"), nil, &price, types.ZeroMoney, "",
+		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(t.Context(), sell.ID), before)
+		_, err := s.env.editSvc.UpdateSell(t.Context(), sell.ID, s.acct, s.parent, day(time.April, 1), bq("3"), nil, &price, types.ZeroMoney, "",
 			[]SellLotAllocation{{LotID: s.lot.ID, Shares: bq("3")}})
 		refused(t, s.env, "edit to a date after the spin-off", err, before)
 	})
@@ -289,55 +289,55 @@ func TestReverseLotRow_BeforeSpinOff_Refused(t *testing.T) {
 		s := build(t)
 		sell := basisSell(t, s.env, s.acct, s.parent, day(time.February, 1), s.lot.ID, bq("10"), price)
 		spinOff(t, s, day(time.March, 1))
-		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, s.env))
+		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(t.Context(), sell.ID), investmentTables(t, s.env))
 	})
 
 	t.Run("a sale on the spin-off date", func(t *testing.T) {
 		s := build(t)
 		sell := basisSell(t, s.env, s.acct, s.parent, day(time.March, 1), s.lot.ID, bq("3"), price)
 		spinOff(t, s, day(time.March, 1))
-		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, s.env))
+		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(t.Context(), sell.ID), investmentTables(t, s.env))
 	})
 
 	t.Run("a fee liquidation", func(t *testing.T) {
 		s := build(t)
-		fee, err := s.env.invSvc.FeeLiquidation(s.acct, s.parent, day(time.February, 1), bq("2"), nil, &price, types.ZeroMoney, "",
+		fee, err := s.env.invSvc.FeeLiquidation(t.Context(), s.acct, s.parent, day(time.February, 1), bq("2"), nil, &price, types.ZeroMoney, "",
 			[]SellLotAllocation{{LotID: s.lot.ID, Shares: bq("2")}})
 		if err != nil {
 			t.Fatalf("FeeLiquidation() error = %v", err)
 		}
 		spinOff(t, s, day(time.March, 1))
-		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(fee.ID), investmentTables(t, s.env))
+		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(t.Context(), fee.ID), investmentTables(t, s.env))
 	})
 
 	t.Run("a buy", func(t *testing.T) {
 		s := build(t)
 		spinOff(t, s, day(time.March, 1))
 		before := investmentTables(t, s.env)
-		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(s.lot.SourceTransactionID), before)
+		refused(t, s.env, "delete", s.env.invSvc.DeleteTransaction(t.Context(), s.lot.SourceTransactionID), before)
 		buyPrice := bm("61")
-		_, err := s.env.editSvc.UpdateBuy(s.lot.SourceTransactionID, s.acct, s.parent, day(time.January, 10), bq("10"), nil, &buyPrice, types.ZeroMoney, "")
+		_, err := s.env.editSvc.UpdateBuy(t.Context(), s.lot.SourceTransactionID, s.acct, s.parent, day(time.January, 10), bq("10"), nil, &buyPrice, types.ZeroMoney, "")
 		refused(t, s.env, "edit", err, before)
 	})
 
 	t.Run("a share transfer, from either leg", func(t *testing.T) {
 		s := build(t)
-		res, err := s.env.invSvc.TransferShares(s.acct, s.dest, s.parent, day(time.February, 1), bq("4"), "",
+		res, err := s.env.invSvc.TransferShares(t.Context(), s.acct, s.dest, s.parent, day(time.February, 1), bq("4"), "",
 			[]SellLotAllocation{{LotID: s.lot.ID, Shares: bq("4")}})
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		spinOff(t, s, day(time.March, 1))
 		before := investmentTables(t, s.env)
-		refused(t, s.env, "delete of the source leg", s.env.invSvc.DeleteTransaction(res.SourceTransaction.ID), before)
-		refused(t, s.env, "delete of the destination leg", s.env.invSvc.DeleteTransaction(res.DestinationTransaction.ID), before)
+		refused(t, s.env, "delete of the source leg", s.env.invSvc.DeleteTransaction(t.Context(), res.SourceTransaction.ID), before)
+		refused(t, s.env, "delete of the destination leg", s.env.invSvc.DeleteTransaction(t.Context(), res.DestinationTransaction.ID), before)
 	})
 
 	t.Run("a sale after the spin-off can still be deleted", func(t *testing.T) {
 		s := build(t)
 		spinOff(t, s, day(time.March, 1))
 		sell := basisSell(t, s.env, s.acct, s.parent, day(time.April, 1), s.lot.ID, bq("3"), price)
-		if err := s.env.invSvc.DeleteTransaction(sell.ID); err != nil {
+		if err := s.env.invSvc.DeleteTransaction(t.Context(), sell.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		// 60 × 80%.
@@ -361,7 +361,7 @@ func TestDeleteLotSale_ClosedLotMissedSpinOff_Refused(t *testing.T) {
 	sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("10"), bm("75"))
 	legacySpinOff(t, env, parent, child, day(time.March, 1), SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5"))
 	assertRefusedUnchanged[*RowBeforeCorporateActionError](t, env, "delete",
-		env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+		env.invSvc.DeleteTransaction(t.Context(), sell.ID), investmentTables(t, env))
 }
 
 // A merger on or after a sale of a lot-tracked account closed the lots and
@@ -375,13 +375,13 @@ func TestReverseLotSale_BeforeMerger_Refused(t *testing.T) {
 	lot := basisBuy(t, env, acct, sec, day(time.January, 10), bq("10"), bm("100"))
 	price := bm("150")
 	sell := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("4"), price)
-	if _, err := env.caSvc.Merger(sec, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
+	if _, err := env.caSvc.Merger(t.Context(), sec, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("2")}); err != nil {
 		t.Fatalf("Merger() error = %v", err)
 	}
 	before := investmentTables(t, env)
 	refused := assertRefusedUnchanged[*RowBeforeCorporateActionError]
-	refused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), before)
-	_, err := env.editSvc.UpdateSell(sell.ID, acct, sec, day(time.February, 1), bq("3"), nil, &price, types.ZeroMoney, "",
+	refused(t, env, "delete", env.invSvc.DeleteTransaction(t.Context(), sell.ID), before)
+	_, err := env.editSvc.UpdateSell(t.Context(), sell.ID, acct, sec, day(time.February, 1), bq("3"), nil, &price, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lot.ID, Shares: bq("3")}})
 	refused(t, env, "edit to fewer shares", err, before)
 }
@@ -403,13 +403,13 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 	dest := createInvAccount(t, env.accountRepo, "Average IRA")
 	parent := createSec(t, env.secRepo, "PARN").ID
 	child := createSec(t, env.secRepo, "PARC").ID
-	if _, err := env.invSvc.Deposit(acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	buy := func(date types.Date, shares, price string) *Transaction {
 		t.Helper()
 		p := bm(price)
-		txn, err := env.invSvc.Buy(acct.ID, parent, date, bq(shares), nil, &p, types.ZeroMoney, "")
+		txn, err := env.invSvc.Buy(t.Context(), acct.ID, parent, date, bq(shares), nil, &p, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
@@ -418,7 +418,7 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 	sell := func(date types.Date, shares string) *Transaction {
 		t.Helper()
 		p := bm("110")
-		txn, err := env.invSvc.Sell(acct.ID, parent, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
+		txn, err := env.invSvc.Sell(t.Context(), acct.ID, parent, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
@@ -428,33 +428,33 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 	buy(day(time.January, 10), "10", "100")
 	second := buy(day(time.February, 1), "5", "120")
 	early := sell(day(time.February, 15), "3")
-	transfer, err := env.invSvc.TransferShares(acct.ID, dest.ID, parent, day(time.February, 20), bq("2"), "", nil)
+	transfer, err := env.invSvc.TransferShares(t.Context(), acct.ID, dest.ID, parent, day(time.February, 20), bq("2"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
-	if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
+	if _, err := env.caSvc.SpinOff(t.Context(), parent, child, day(time.March, 1),
 		SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	late := buy(day(time.April, 1), "2", "90")
 	lateSell := sell(day(time.April, 15), "1")
-	if _, err := env.caSvc.Split(parent, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), parent, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	afterSplit := sell(day(time.June, 1), "2")
 
 	refused := assertRefusedUnchanged[*RowBeforeCorporateActionError]
 	before := investmentTables(t, env)
-	refused(t, env, "delete of a buy before the spin-off", env.invSvc.DeleteTransaction(second.ID), before)
-	refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(early.ID), before)
-	refused(t, env, "delete of a share transfer before the spin-off", env.invSvc.DeleteTransaction(transfer.SourceTransaction.ID), before)
+	refused(t, env, "delete of a buy before the spin-off", env.invSvc.DeleteTransaction(t.Context(), second.ID), before)
+	refused(t, env, "delete of a sale before the spin-off", env.invSvc.DeleteTransaction(t.Context(), early.ID), before)
+	refused(t, env, "delete of a share transfer before the spin-off", env.invSvc.DeleteTransaction(t.Context(), transfer.SourceTransaction.ID), before)
 
 	// 15 @ 106.66666667 before the spin-off, which keeps 80% of the cost: 10
 	// @ 85.33333334 after the sale and the transfer, and 20 @ 42.66666667
 	// after the split.
 	wantPos := func(what, shares, avg string) {
 		t.Helper()
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, parent)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, parent)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -471,7 +471,7 @@ func TestReverseAverageCostRow_AroundCorporateActions(t *testing.T) {
 		{"delete of a sale before the split", lateSell, "18"},
 		{"delete of a sale after the split", afterSplit, "20"},
 	} {
-		if err := env.invSvc.DeleteTransaction(step.row.ID); err != nil {
+		if err := env.invSvc.DeleteTransaction(t.Context(), step.row.ID); err != nil {
 			t.Fatalf("%s: error = %v", step.what, err)
 		}
 		wantPos(step.what, step.shares, "42.66666667")
@@ -491,7 +491,7 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		t.Helper()
 		env := createCATestEnv(t)
 		acct := createInvAccount(t, env.accountRepo, "Average Brokerage")
-		if _, err := env.invSvc.Deposit(acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+		if _, err := env.invSvc.Deposit(t.Context(), acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		return env, acct.ID
@@ -499,14 +499,14 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 	buy := func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares, price string) {
 		t.Helper()
 		p := bm(price)
-		if _, err := env.invSvc.Buy(acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, ""); err != nil {
+		if _, err := env.invSvc.Buy(t.Context(), acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
 	}
 	sell := func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares string) *Transaction {
 		t.Helper()
 		p := bm("110")
-		txn, err := env.invSvc.Sell(acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
+		txn, err := env.invSvc.Sell(t.Context(), acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
@@ -514,7 +514,7 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 	}
 	wantPos := func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, shares, avg string) {
 		t.Helper()
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct, sec)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct, sec)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -530,17 +530,17 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		buy(t, env, acct, target, day(time.January, 10), "10", "100")
 		buy(t, env, acct, old, day(time.January, 15), "10", "50")
 		early := sell(t, env, acct, target, day(time.February, 1), "4")
-		if _, err := env.caSvc.Merger(old, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+		if _, err := env.caSvc.Merger(t.Context(), old, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 		late := sell(t, env, acct, target, day(time.April, 1), "1")
 
 		// 10 @ 100 and the merger's 10 @ 50, less the April sale.
-		if err := env.invSvc.DeleteTransaction(early.ID); err != nil {
+		if err := env.invSvc.DeleteTransaction(t.Context(), early.ID); err != nil {
 			t.Fatalf("DeleteTransaction(before the merger) error = %v", err)
 		}
 		wantPos(t, env, acct, target, "19", "75")
-		if err := env.invSvc.DeleteTransaction(late.ID); err != nil {
+		if err := env.invSvc.DeleteTransaction(t.Context(), late.ID); err != nil {
 			t.Fatalf("DeleteTransaction(after the merger) error = %v", err)
 		}
 		wantPos(t, env, acct, target, "20", "75")
@@ -553,13 +553,13 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		buy(t, env, acct, parent, day(time.January, 10), "10", "100")
 		buy(t, env, acct, child, day(time.January, 15), "10", "30")
 		early := sell(t, env, acct, child, day(time.February, 1), "4")
-		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
+		if _, err := env.caSvc.SpinOff(t.Context(), parent, child, day(time.March, 1),
 			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 
 		// 10 @ 30 and the spin-off's 5 @ 40.
-		if err := env.invSvc.DeleteTransaction(early.ID); err != nil {
+		if err := env.invSvc.DeleteTransaction(t.Context(), early.ID); err != nil {
 			t.Fatalf("DeleteTransaction(before the spin-off) error = %v", err)
 		}
 		wantPos(t, env, acct, child, "15", "33.33333333")
@@ -572,17 +572,17 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 	otherAccount := func(t *testing.T, env *testCAServiceEnv) types.ID {
 		t.Helper()
 		acct := createInvAccount(t, env.accountRepo, "Other Brokerage")
-		if _, err := env.invSvc.Deposit(acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+		if _, err := env.invSvc.Deposit(t.Context(), acct.ID, day(time.January, 2), bm("1000000.00"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		return acct.ID
 	}
 	deleteAndCheck := func(t *testing.T, env *testCAServiceEnv, txn *Transaction, sec types.ID, shares, cost string) {
 		t.Helper()
-		if err := env.invSvc.DeleteTransaction(txn.ID); err != nil {
+		if err := env.invSvc.DeleteTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("DeleteTransaction(before the action, in an account it did not change) error = %v", err)
 		}
-		pos, err := env.positionRepo.GetByAccountAndSecurity(txn.AccountID, sec)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), txn.AccountID, sec)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -599,7 +599,7 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		buy(t, env, holder, old, day(time.January, 15), "10", "50")
 		buy(t, env, other, target, day(time.January, 10), "10", "100")
 		early := sell(t, env, other, target, day(time.February, 1), "4")
-		if _, err := env.caSvc.Merger(old, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+		if _, err := env.caSvc.Merger(t.Context(), old, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
 			t.Fatalf("Merger() error = %v", err)
 		}
 
@@ -614,7 +614,7 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		buy(t, env, holder, parent, day(time.January, 10), "10", "100")
 		buy(t, env, other, child, day(time.January, 15), "10", "30")
 		early := sell(t, env, other, child, day(time.February, 1), "4")
-		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1),
+		if _, err := env.caSvc.SpinOff(t.Context(), parent, child, day(time.March, 1),
 			SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
@@ -634,11 +634,11 @@ func TestReverseAverageCostRow_BeforeActionOnTarget(t *testing.T) {
 		target := createSec(t, env.secRepo, "NEWM").ID
 		buy(t, env, other, first, day(time.January, 10), "10", "50")
 		buy(t, env, holder, second, day(time.January, 15), "10", "20")
-		if _, err := env.caSvc.Merger(first, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+		if _, err := env.caSvc.Merger(t.Context(), first, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
 			t.Fatalf("Merger(first) error = %v", err)
 		}
 		sale := sell(t, env, other, target, day(time.April, 1), "4")
-		if _, err := env.caSvc.Merger(second, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
+		if _, err := env.caSvc.Merger(t.Context(), second, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("1")}); err != nil {
 			t.Fatalf("Merger(second) error = %v", err)
 		}
 
@@ -668,12 +668,12 @@ func TestDeleteLotSale_ClosedLotMissedSplits_RoundLikeAnOpenLot(t *testing.T) {
 			sell := basisSell(t, env, acct, sec, day(time.February, 1), lot.ID, bq("10"), bm("150"))
 			for i, p := range splits {
 				for _, s := range []types.ID{sec, twinSec} {
-					if _, err := env.caSvc.Split(s, day(time.March, 1+i), p); err != nil {
+					if _, err := env.caSvc.Split(t.Context(), s, day(time.March, 1+i), p); err != nil {
 						t.Fatalf("Split(%s) error = %v", p.RatioString(), err)
 					}
 				}
 			}
-			if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+			if err := env.invSvc.DeleteTransaction(t.Context(), sell.ID); err != nil {
 				t.Fatalf("DeleteTransaction() error = %v", err)
 			}
 			compareLots(t, env, "the lot opened again", lot.ID, twin.ID)
@@ -703,7 +703,7 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 	spinOff := func(t *testing.T, env *testCAServiceEnv, parent types.ID) {
 		t.Helper()
 		child := createSec(t, env.secRepo, "ACMC").ID
-		if _, err := env.caSvc.SpinOff(parent, child, day(time.March, 1), spinOffParams, bm("5")); err != nil {
+		if _, err := env.caSvc.SpinOff(t.Context(), parent, child, day(time.March, 1), spinOffParams, bm("5")); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 	}
@@ -714,14 +714,14 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
 		sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("4"), bm("75"))
 		legacy(t, env, parent)
-		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(t.Context(), sell.ID), investmentTables(t, env))
 	})
 
 	t.Run("a buy, then a spin-off dated before it", func(t *testing.T) {
 		env, acct, parent := basisEnv(t)
 		lot := basisBuy(t, env, acct, parent, day(time.April, 1), bq("10"), bm("60"))
 		legacy(t, env, parent)
-		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(lot.SourceTransactionID), investmentTables(t, env))
+		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(t.Context(), lot.SourceTransactionID), investmentTables(t, env))
 	})
 
 	t.Run("a sale, then a merger dated before the lot was bought", func(t *testing.T) {
@@ -730,7 +730,7 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		lot := basisBuy(t, env, acct, sec, day(time.March, 15), bq("10"), bm("100"))
 		sell := basisSell(t, env, acct, sec, day(time.April, 1), lot.ID, bq("4"), bm("150"))
 		legacyMerger(t, env, sec, target, day(time.March, 1), MergerParams{ExchangeRatio: paramDec("2")})
-		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+		lotRefused(t, env, "delete", env.invSvc.DeleteTransaction(t.Context(), sell.ID), investmentTables(t, env))
 	})
 
 	t.Run("a sale recorded after the spin-off can still be deleted", func(t *testing.T) {
@@ -738,7 +738,7 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		lot := basisBuy(t, env, acct, parent, day(time.January, 10), bq("10"), bm("60"))
 		spinOff(t, env, parent)
 		sell := basisSell(t, env, acct, parent, day(time.April, 1), lot.ID, bq("4"), bm("75"))
-		if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+		if err := env.invSvc.DeleteTransaction(t.Context(), sell.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		assertLot(t, env, lot.ID, "10", "10", false)
@@ -749,19 +749,19 @@ func TestReverseRow_BeforeBackDatedAction_Refused(t *testing.T) {
 		env := createCATestEnv(t)
 		acct := createInvAccount(t, env.accountRepo, "Average Brokerage").ID
 		parent := createSec(t, env.secRepo, "PARN").ID
-		if _, err := env.invSvc.Deposit(acct, day(time.January, 2), bm("1000000.00"), ""); err != nil {
+		if _, err := env.invSvc.Deposit(t.Context(), acct, day(time.January, 2), bm("1000000.00"), ""); err != nil {
 			t.Fatalf("Deposit() error = %v", err)
 		}
 		p := bm("100")
-		if _, err := env.invSvc.Buy(acct, parent, day(time.January, 10), bq("10"), nil, &p, types.ZeroMoney, ""); err != nil {
+		if _, err := env.invSvc.Buy(t.Context(), acct, parent, day(time.January, 10), bq("10"), nil, &p, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		sell, err := env.invSvc.Sell(acct, parent, day(time.April, 1), bq("4"), nil, &p, types.ZeroMoney, "", nil)
+		sell, err := env.invSvc.Sell(t.Context(), acct, parent, day(time.April, 1), bq("4"), nil, &p, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 		legacy(t, env, parent)
 		assertRefusedUnchanged[*UnreplayableReversalError](t, env, "delete",
-			env.invSvc.DeleteTransaction(sell.ID), investmentTables(t, env))
+			env.invSvc.DeleteTransaction(t.Context(), sell.ID), investmentTables(t, env))
 	})
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -162,7 +163,7 @@ func (a *App) loadDividendDialogData() tea.Cmd {
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(security.Filter{})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -313,9 +314,9 @@ func (a *App) submitDividendDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateDividend(editTxnID, accountID, securityID, date, *amount, memo)
+			saved, err = svc.InvestmentEdit.UpdateDividend(context.TODO(), editTxnID, accountID, securityID, date, *amount, memo)
 		} else {
-			saved, err = svc.Investment.Dividend(accountID, securityID, date, *amount, memo)
+			saved, err = svc.Investment.Dividend(context.TODO(), accountID, securityID, date, *amount, memo)
 		}
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to save dividend transaction: %w", err)}
@@ -416,7 +417,7 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateReinvestDividend(
+			saved, err = svc.InvestmentEdit.UpdateReinvestDividend(context.TODO(),
 				editTxnID,
 				accountID,
 				securityID,
@@ -427,7 +428,7 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 				memo,
 			)
 		} else {
-			saved, err = svc.Investment.ReinvestDividend(
+			saved, err = svc.Investment.ReinvestDividend(context.TODO(),
 				accountID,
 				securityID,
 				date,

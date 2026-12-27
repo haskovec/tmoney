@@ -22,11 +22,11 @@ func aliasTestFile(t *testing.T, dir string) (string, *account.Account) {
 	database, dbPath := dbtest.NewFileIn(t, dir, "test.tdb")
 	defer database.Close()
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	for _, name := range []string{"Contoso Market", "Fabrikam"} {
-		if err := payee.NewRepository(database).Create(payee.NewPayee(name)); err != nil {
+		if err := payee.NewRepository(database).Create(t.Context(), payee.NewPayee(name)); err != nil {
 			t.Fatalf("create payee: %v", err)
 		}
 	}
@@ -76,19 +76,19 @@ func TestPayeeAlias_UsedByImport(t *testing.T) {
 	}
 	mustAliasRun(t, append(preview, "--confirm")...)
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	payees := payee.NewRepository(database)
-	market, err := payees.GetByName("Contoso Market")
+	market, err := payees.GetByName(t.Context(), "Contoso Market")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if all, err := payees.List(); err != nil || len(all) != 2 {
+	if all, err := payees.List(t.Context()); err != nil || len(all) != 2 {
 		t.Errorf("%d payees after the import, %v; want 2", len(all), err)
 	}
-	rows, err := transaction.NewRepository(database).ListByAccount(acct.ID)
+	rows, err := transaction.NewRepository(database).ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

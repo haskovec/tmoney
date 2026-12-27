@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,7 +39,7 @@ type HoldingFigure struct {
 // transfer between the two ledgers counts on both sides or on neither
 // (investment.ValuationService.CashBalanceAsOf).
 type InvestmentValuer interface {
-	GetAccountValuation(accountID types.ID, asOf types.Date) (*ValuationResult, error)
+	GetAccountValuation(ctx context.Context, accountID types.ID, asOf types.Date) (*ValuationResult, error)
 }
 
 // Service provides business logic for generating reports.
@@ -72,19 +73,19 @@ func NewService(accountRepo *account.Repository, database *db.DB, opts ...Servic
 
 // NetWorthReport generates a net worth report as of today. It is the sum of
 // the figures that AccountFigures gives the same accounts.
-func (s *Service) NetWorthReport() (*NetWorth, error) {
-	return s.NetWorthAsOf(types.Today())
+func (s *Service) NetWorthReport(ctx context.Context) (*NetWorth, error) {
+	return s.NetWorthAsOf(ctx, types.Today())
 }
 
 // NetWorthAsOf generates a net worth report as of a calendar day.
-func (s *Service) NetWorthAsOf(asOf types.Date) (*NetWorth, error) {
-	return s.netWorthAsOf(asOf, false)
+func (s *Service) NetWorthAsOf(ctx context.Context, asOf types.Date) (*NetWorth, error) {
+	return s.netWorthAsOf(ctx, asOf, false)
 }
 
 // NetWorthAsOfIncludingClosed generates a net worth report as of a calendar
 // day, closed accounts included.
-func (s *Service) NetWorthAsOfIncludingClosed(asOf types.Date) (*NetWorth, error) {
-	return s.netWorthAsOf(asOf, true)
+func (s *Service) NetWorthAsOfIncludingClosed(ctx context.Context, asOf types.Date) (*NetWorth, error) {
+	return s.netWorthAsOf(ctx, asOf, true)
 }
 
 // netWorthAsOf generates a net worth report with options.
@@ -101,8 +102,8 @@ func (s *Service) NetWorthAsOfIncludingClosed(asOf types.Date) (*NetWorth, error
 // asOf is a calendar day, bound as types.Date against the DATE columns
 // transactions.date and accounts.closed_date, which hold the local calendar
 // day of a row (types.Today).
-func (s *Service) netWorthAsOf(asOf types.Date, includeClosed bool) (*NetWorth, error) {
-	rows, err := s.registerBalancesAsOf(asOf, includeClosed)
+func (s *Service) netWorthAsOf(ctx context.Context, asOf types.Date, includeClosed bool) (*NetWorth, error) {
+	rows, err := s.registerBalancesAsOf(ctx, asOf, includeClosed)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +114,7 @@ func (s *Service) netWorthAsOf(asOf types.Date, includeClosed bool) (*NetWorth, 
 	nw := &NetWorth{AsOfDate: asOf}
 	figs := make([]AccountFigure, 0, len(rows))
 	for _, r := range rows {
-		fig := s.figureAsOf(r.id, r.typ, r.currency, r.balance, asOf)
+		fig := s.figureAsOf(ctx, r.id, r.typ, r.currency, r.balance, asOf)
 		if r.typ.IsInvestmentType() && asOf.Before(types.Today()) {
 			nw.InvestmentAsOfApproximate = true
 		}
@@ -166,7 +167,7 @@ const registerBalanceAsOfSQL = `a.opening_balance + COALESCE(
 
 // registerBalancesAsOf returns the register balance as of asOf of each
 // account that was open by then.
-func (s *Service) registerBalancesAsOf(asOfDate types.Date, includeClosed bool) ([]registerRow, error) {
+func (s *Service) registerBalancesAsOf(ctx context.Context, asOfDate types.Date, includeClosed bool) ([]registerRow, error) {
 	query := `
 		SELECT
 			a.id,
@@ -188,7 +189,7 @@ func (s *Service) registerBalancesAsOf(asOfDate types.Date, includeClosed bool) 
 
 	query += " ORDER BY a.type, a.name"
 
-	rows, err := s.db.Conn().Query(query, args...)
+	rows, err := s.db.Conn().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query account balances: %w", err)
 	}
@@ -211,26 +212,26 @@ func (s *Service) registerBalancesAsOf(asOfDate types.Date, includeClosed bool) 
 // SpendingByCategoryMonth generates a spending by category report for a
 // calendar month. When includeTransfers is false, categorized transfers are
 // excluded (the default); when true, they are folded into the totals.
-func (s *Service) SpendingByCategoryMonth(year int, month int, includeTransfers bool) (*Spending, error) {
+func (s *Service) SpendingByCategoryMonth(ctx context.Context, year int, month int, includeTransfers bool) (*Spending, error) {
 	start := types.NewDate(year, time.Month(month), 1)
 	end := start.AddMonths(1).AddDays(-1)
-	return s.spendingByCategory(start.Time().Format("January 2006"), start, end, includeTransfers)
+	return s.spendingByCategory(ctx, start.Time().Format("January 2006"), start, end, includeTransfers)
 }
 
 // SpendingByCategoryYear generates a spending by category report for a
 // calendar year. See SpendingByCategoryMonth for the includeTransfers
 // semantics.
-func (s *Service) SpendingByCategoryYear(year int, includeTransfers bool) (*Spending, error) {
+func (s *Service) SpendingByCategoryYear(ctx context.Context, year int, includeTransfers bool) (*Spending, error) {
 	start := types.NewDate(year, time.January, 1)
 	end := types.NewDate(year, time.December, 31)
-	return s.spendingByCategory(fmt.Sprintf("%d", year), start, end, includeTransfers)
+	return s.spendingByCategory(ctx, fmt.Sprintf("%d", year), start, end, includeTransfers)
 }
 
 // SpendingByCategoryDateRange generates a spending by category report for the
 // days from start to end, both included. See SpendingByCategoryMonth for the
 // includeTransfers semantics.
-func (s *Service) SpendingByCategoryDateRange(start, end types.Date, includeTransfers bool) (*Spending, error) {
-	return s.spendingByCategory(fmt.Sprintf("%s to %s", start, end), start, end, includeTransfers)
+func (s *Service) SpendingByCategoryDateRange(ctx context.Context, start, end types.Date, includeTransfers bool) (*Spending, error) {
+	return s.spendingByCategory(ctx, fmt.Sprintf("%s to %s", start, end), start, end, includeTransfers)
 }
 
 // spendingRow is the spending of one currency in one category, as the
@@ -252,7 +253,7 @@ type spendingRow struct {
 // time.Time with a clock or a location binds as the day of its own location
 // (or, before duckdb-go v2.20000.0, as its UTC day), which is not always the
 // day that the caller means.
-func (s *Service) spendingByCategory(period string, start, end types.Date, includeTransfers bool) (*Spending, error) {
+func (s *Service) spendingByCategory(ctx context.Context, period string, start, end types.Date, includeTransfers bool) (*Spending, error) {
 	// Query to get spending by category, including both direct transactions and splits.
 	// We need to aggregate:
 	// 1. Direct transactions (non-split) with expense categories
@@ -332,7 +333,7 @@ func (s *Service) spendingByCategory(period string, start, end types.Date, inclu
 		GROUP BY currency, category_id, category_name, parent_id, parent_name
 	`
 
-	rows, err := s.db.Conn().Query(query, start, end, start, end)
+	rows, err := s.db.Conn().QueryContext(ctx, query, start, end, start, end)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query spending by category: %w", err)
 	}

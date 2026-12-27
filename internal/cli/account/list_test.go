@@ -48,7 +48,7 @@ func TestAccountList_WithAccounts(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Test Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -81,12 +81,12 @@ func TestAccountList_IncludeClosed(t *testing.T) {
 	repo := accountdom.NewRepository(database)
 
 	active := accountdom.NewAccount("Active Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := repo.Create(active); err != nil {
+	if err := repo.Create(t.Context(), active); err != nil {
 		t.Fatalf("setup: create active: %v", err)
 	}
 	closed := accountdom.NewAccount("Closed Savings", accountdom.TypeSavings, "USD", types.MustNewMoney("0"), types.Today())
 	closed.Close(types.Today())
-	if err := repo.Create(closed); err != nil {
+	if err := repo.Create(t.Context(), closed); err != nil {
 		t.Fatalf("setup: create closed: %v", err)
 	}
 	database.Close()

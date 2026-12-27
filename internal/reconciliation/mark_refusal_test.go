@@ -29,10 +29,10 @@ func TestReconcileMark_RefusalAfterAWriteWritesNothing(t *testing.T) {
 			other := createTestCheckingAccount(t, acctRepo, "Cedar Bank Checking", "500.00")
 
 			plain := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-40.00"))
-			if err := txnSvc.Create(plain); err != nil {
+			if err := txnSvc.Create(t.Context(), plain); err != nil {
 				t.Fatalf("create row: %v", err)
 			}
-			res, err := svc.transferSvc.Create(transfer.Spec{
+			res, err := svc.transferSvc.Create(t.Context(), transfer.Spec{
 				FromAccountID: acct.ID, ToAccountID: other.ID,
 				Date: types.NewDate(2024, 1, 12), Amount: types.MustNewMoney("100.00"),
 			})
@@ -40,29 +40,29 @@ func TestReconcileMark_RefusalAfterAWriteWritesNothing(t *testing.T) {
 				t.Fatalf("create transfer: %v", err)
 			}
 			for _, id := range []types.ID{plain.ID, res.From.RowID} {
-				if err := svc.txnRepo.UpdateStatus(id, tc.from); err != nil {
+				if err := svc.txnRepo.UpdateStatus(t.Context(), id, tc.from); err != nil {
 					t.Fatal(err)
 				}
 			}
 			// The other leg is void alone.
-			if err := svc.txnRepo.UpdateStatus(res.To.RowID, transaction.StatusVoid); err != nil {
+			if err := svc.txnRepo.UpdateStatus(t.Context(), res.To.RowID, transaction.StatusVoid); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("860.00")); err != nil {
+			if _, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("860.00")); err != nil {
 				t.Fatalf("StartReconciliation: %v", err)
 			}
 
 			ids := []types.ID{plain.ID, res.From.RowID}
 			if tc.mark {
-				_, err = svc.MarkCleared(acct.ID, ids)
+				_, err = svc.MarkCleared(t.Context(), acct.ID, ids)
 			} else {
-				_, err = svc.UnmarkCleared(acct.ID, ids)
+				_, err = svc.UnmarkCleared(t.Context(), acct.ID, ids)
 			}
 			if e, ok := errors.AsType[*transfer.VoidLegError](err); !ok || e.RowID != res.To.RowID {
 				t.Fatalf("%s: error = %T %v, want VoidLegError naming %s", tc.name, err, err, res.To.RowID)
 			}
 			for _, id := range ids {
-				got, err := svc.txnRepo.GetByID(id)
+				got, err := svc.txnRepo.GetByID(t.Context(), id)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -81,18 +81,18 @@ func TestFinishCleared_ReturnsTheCompletedSession(t *testing.T) {
 	svc, txnSvc, acctRepo := createTestReconciliationService(t)
 	acct := createTestCheckingAccount(t, acctRepo, "Contoso Checking", "1000.00")
 	row := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-40.00"))
-	if err := txnSvc.Create(row); err != nil {
+	if err := txnSvc.Create(t.Context(), row); err != nil {
 		t.Fatalf("create row: %v", err)
 	}
-	started, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("960.00"))
+	started, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("960.00"))
 	if err != nil {
 		t.Fatalf("StartReconciliation: %v", err)
 	}
-	if _, err := svc.MarkCleared(acct.ID, []types.ID{row.ID}); err != nil {
+	if _, err := svc.MarkCleared(t.Context(), acct.ID, []types.ID{row.ID}); err != nil {
 		t.Fatalf("MarkCleared: %v", err)
 	}
 
-	session, n, err := svc.FinishCleared(acct.ID, false)
+	session, n, err := svc.FinishCleared(t.Context(), acct.ID, false)
 	if err != nil {
 		t.Fatalf("FinishCleared: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestFinishCleared_ReturnsTheCompletedSession(t *testing.T) {
 		t.Errorf("session status %s, CompletedAt valid %v; want completed with a CompletedAt",
 			session.Status, session.CompletedAt.Valid)
 	}
-	stored, err := svc.reconRepo.GetByID(session.ID)
+	stored, err := svc.reconRepo.GetByID(t.Context(), session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

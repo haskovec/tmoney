@@ -45,26 +45,26 @@ func newPayeeWriteEnv(t *testing.T) *payeeWriteEnv {
 	e := &payeeWriteEnv{database: database, svc: svc}
 	e.checking = account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("5000"),
 		types.NewDate(2020, time.January, 1))
-	if err := svc.Account.Create(e.checking); err != nil {
+	if err := svc.Account.Create(t.Context(), e.checking); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	e.salary = category.NewCategory("Salary", category.TypeIncome)
 	e.groceries = category.NewCategory("Groceries", category.TypeExpense)
 	for _, c := range []*category.Category{e.salary, e.groceries} {
-		if err := svc.Category.Create(c); err != nil {
+		if err := svc.Category.Create(t.Context(), c); err != nil {
 			t.Fatalf("create category: %v", err)
 		}
 	}
-	if _, _, err := svc.Payee.GetOrCreate("Northwind Traders"); err != nil {
+	if _, _, err := svc.Payee.GetOrCreate(t.Context(), "Northwind Traders"); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	e.row = transaction.NewTransaction(e.checking.ID, types.NewDate(2024, time.March, 1), types.MustNewMoney("-40"))
-	if err := svc.Transaction.Create(e.row); err != nil {
+	if err := svc.Transaction.Create(t.Context(), e.row); err != nil {
 		t.Fatalf("create row: %v", err)
 	}
 	e.sched = scheduled.NewTransactionWithAmount(e.checking.ID, scheduled.FrequencyMonthly,
 		types.NewDate(2024, time.June, 1), types.MustNewMoney("-80"))
-	if err := svc.Scheduled.Create(e.sched); err != nil {
+	if err := svc.Scheduled.Create(t.Context(), e.sched); err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}
 	e.a = &App{
@@ -94,7 +94,7 @@ func closeInFile(t *testing.T, database *db.DB, acct *account.Account) {
 	t.Helper()
 	closed := *acct
 	closed.Close(types.NewDate(2024, time.December, 31))
-	if err := account.NewRepository(database).Update(&closed); err != nil {
+	if err := account.NewRepository(database).Update(t.Context(), &closed); err != nil {
 		t.Fatalf("close %s: %v", acct.Name, err)
 	}
 }
@@ -106,7 +106,7 @@ func payeeWriteRows(t *testing.T, database *db.DB) string {
 	var b strings.Builder
 	for _, table := range []string{"payees", "categories", "accounts", "transactions",
 		"transaction_splits", "scheduled_transactions", "scheduled_split_items"} {
-		rows, err := database.Conn().Query("SELECT * FROM " + table)
+		rows, err := database.Conn().QueryContext(t.Context(), "SELECT * FROM "+table)
 		if err != nil {
 			t.Fatalf("query %s: %v", table, err)
 		}
@@ -160,7 +160,7 @@ func assertPayeeWrite(t *testing.T, database *db.DB, msg tea.Msg, refused bool, 
 		t.Fatalf("save failed: %v", e.err)
 	}
 	var n int
-	if err := database.Conn().QueryRow(`SELECT count(*) FROM payees WHERE name = ?`, payeeName).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), `SELECT count(*) FROM payees WHERE name = ?`, payeeName).Scan(&n); err != nil {
 		t.Fatalf("count payees: %v", err)
 	}
 	if n != 1 {
@@ -168,7 +168,7 @@ func assertPayeeWrite(t *testing.T, database *db.DB, msg tea.Msg, refused bool, 
 	}
 	q := `SELECT (SELECT count(*) FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE p.name = ?)
 	           + (SELECT count(*) FROM scheduled_transactions s JOIN payees p ON p.id = s.payee_id WHERE p.name = ?)`
-	if err := database.Conn().QueryRow(q, payeeName, payeeName).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), q, payeeName, payeeName).Scan(&n); err != nil {
 		t.Fatalf("count rows that name the payee: %v", err)
 	}
 	if n == 0 {
@@ -358,7 +358,7 @@ func TestNewSplitTransaction_Saves(t *testing.T) {
 	if !ok {
 		t.Fatalf("save msg = %T (%v), want splitDialogSavedMsg", msg, msg)
 	}
-	splits, err := e.svc.Transaction.GetSplits(saved.savedID)
+	splits, err := e.svc.Transaction.GetSplits(t.Context(), saved.savedID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -399,7 +399,7 @@ func TestNewPayee_LoanWizardRefusedSaveLeavesNoNames(t *testing.T) {
 			if !refused {
 				for _, name := range []string{category.LoanInterestChildName, category.LoanPrincipalChildName} {
 					var n int
-					if err := env.database.Conn().QueryRow(`SELECT count(*) FROM categories WHERE name = ?`, name).Scan(&n); err != nil || n != 1 {
+					if err := env.database.Conn().QueryRowContext(t.Context(), `SELECT count(*) FROM categories WHERE name = ?`, name).Scan(&n); err != nil || n != 1 {
 						t.Errorf("category %q: got %d (%v), want 1", name, n, err)
 					}
 				}
@@ -409,13 +409,13 @@ func TestNewPayee_LoanWizardRefusedSaveLeavesNoNames(t *testing.T) {
 			env := newLoanWizardEnv(t)
 			loanAcct := env.seedLoanAccount(t, "Mortgage", "380000", "6.5")
 			own := category.NewCategory("Bank Interest", category.TypeExpense)
-			if err := env.categorySvc.Create(own); err != nil {
+			if err := env.categorySvc.Create(t.Context(), own); err != nil {
 				t.Fatalf("create category: %v", err)
 			}
 			st := env.seedLoanShapedSchedule(t, loanAcct, "380000", "6.5", "2401.86", own.ID, types.NewDate(2026, time.August, 1))
-			accounts, _ := env.accountSvc.List(true)
-			cats, _ := env.categorySvc.List()
-			owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
+			accounts, _ := env.accountSvc.List(t.Context(), true)
+			cats, _ := env.categorySvc.List(t.Context())
+			owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
 			env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 			// The default interest category is not on file: the save makes it.
 			env.selectOption(t, loanFieldInterestCategory, loanInterestDefaultDisplay)
@@ -437,7 +437,7 @@ func TestNewPayee_LoanWizardRefusedSaveLeavesNoNames(t *testing.T) {
 				t.Fatalf("save msg = %T (%v), want loanWizardSavedMsg", msg, msg)
 			}
 			var n int
-			if err := env.database.Conn().QueryRow(`SELECT count(*) FROM categories WHERE name = ?`, category.LoanInterestChildName).Scan(&n); err != nil || n != 1 {
+			if err := env.database.Conn().QueryRowContext(t.Context(), `SELECT count(*) FROM categories WHERE name = ?`, category.LoanInterestChildName).Scan(&n); err != nil || n != 1 {
 				t.Fatalf("category %q after the edit: got %d (%v), want 1", category.LoanInterestChildName, n, err)
 			}
 		})
@@ -494,7 +494,7 @@ func TestWithNewPayee_NilGuards(t *testing.T) {
 			if tc.set {
 				set = txn.SetPayee
 			}
-			err := e.a.undoManager.Execute(withNewPayee(e.database, e.svc.Payee, tc.payee, set, cmd))
+			err := e.a.undoManager.Execute(t.Context(), withNewPayee(e.database, e.svc.Payee, tc.payee, set, cmd))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Execute() = %v, want an error with %q", err, tc.want)
 			}
@@ -515,7 +515,7 @@ func TestWithNewPayee_TooLongNameRefusesTheSave(t *testing.T) {
 	before := payeeWriteRows(t, e.database)
 	txn := transaction.NewTransaction(e.checking.ID, types.NewDate(2024, time.March, 2), types.MustNewMoney("-3"))
 	name := strings.Repeat("x", payee.MaxNameLength+1)
-	err := e.a.undoManager.Execute(withNewPayee(e.database, e.svc.Payee, name, txn.SetPayee,
+	err := e.a.undoManager.Execute(t.Context(), withNewPayee(e.database, e.svc.Payee, name, txn.SetPayee,
 		undo.NewCreateTransactionCommand(e.svc.Transaction, txn)))
 	if err == nil || !strings.Contains(err.Error(), "name: must be at most 255 characters") {
 		t.Fatalf("Execute() = %v, want the length refusal", err)

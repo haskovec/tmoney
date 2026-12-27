@@ -47,7 +47,7 @@ func newLinkFixture(t *testing.T) (*linkFixture, func()) {
 	visa := account.NewAccount("Visa", account.TypeCreditCard, "USD",
 		types.MustNewMoney("0"), types.NewDate(2024, 1, 1))
 	for _, a := range []*account.Account{checking, savings, visa} {
-		if err := accountRepo.Create(a); err != nil {
+		if err := accountRepo.Create(t.Context(), a); err != nil {
 			t.Fatalf("Failed to create account %s: %v", a.Name, err)
 		}
 	}
@@ -70,7 +70,7 @@ func newLinkFixture(t *testing.T) (*linkFixture, func()) {
 func (f *linkFixture) addTxn(t *testing.T, accountID types.ID, date types.Date, amount string) *transaction.Transaction {
 	t.Helper()
 	tx := transaction.NewTransaction(accountID, date, types.MustNewMoney(amount))
-	if err := f.txnRepo.Create(tx); err != nil {
+	if err := f.txnRepo.Create(t.Context(), tx); err != nil {
 		t.Fatalf("Failed to create transaction: %v", err)
 	}
 	return tx
@@ -83,7 +83,7 @@ func TestTransferLink_CleanPair(t *testing.T) {
 	out := f.addTxn(t, f.checking.ID, types.NewDate(2024, 1, 10), "-200.00")
 	in := f.addTxn(t, f.savings.ID, types.NewDate(2024, 1, 11), "200.00")
 
-	res, err := f.svc.FindUnlinked(transferlink.DefaultMaxDateDiffDays)
+	res, err := f.svc.FindUnlinked(t.Context(), transferlink.DefaultMaxDateDiffDays)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestTransferLink_CleanPair(t *testing.T) {
 		t.Errorf("date diff = %d, want 1", c.DateDiffDays)
 	}
 
-	linked, errs := f.svc.Link(res.Clean)
+	linked, errs := f.svc.Link(t.Context(), res.Clean)
 	if len(errs) != 0 {
 		t.Fatalf("link errors: %v", errs)
 	}
@@ -110,11 +110,11 @@ func TestTransferLink_CleanPair(t *testing.T) {
 	}
 
 	// Re-fetch and confirm both sides are now transfers with matching IDs.
-	outAfter, err := f.txnRepo.GetByID(out.ID)
+	outAfter, err := f.txnRepo.GetByID(t.Context(), out.ID)
 	if err != nil {
 		t.Fatalf("GetByID out: %v", err)
 	}
-	inAfter, err := f.txnRepo.GetByID(in.ID)
+	inAfter, err := f.txnRepo.GetByID(t.Context(), in.ID)
 	if err != nil {
 		t.Fatalf("GetByID in: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestTransferLink_OutsideDateWindow(t *testing.T) {
 	f.addTxn(t, f.checking.ID, types.NewDate(2024, 1, 1), "-100.00")
 	f.addTxn(t, f.savings.ID, types.NewDate(2024, 1, 20), "100.00")
 
-	res, err := f.svc.FindUnlinked(5)
+	res, err := f.svc.FindUnlinked(t.Context(), 5)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestTransferLink_AmbiguousMatch(t *testing.T) {
 	f.addTxn(t, f.checking.ID, types.NewDate(2024, 1, 11), "-100.00")
 	f.addTxn(t, f.savings.ID, types.NewDate(2024, 1, 11), "100.00")
 
-	res, err := f.svc.FindUnlinked(5)
+	res, err := f.svc.FindUnlinked(t.Context(), 5)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -180,11 +180,11 @@ func TestTransferLink_SkipsAlreadyLinked(t *testing.T) {
 
 	// Pre-link them through the transfer owner, which is now the only thing that
 	// stamps a transfer_id and mutual transfer_account_ids.
-	if _, err := f.linker.LinkExisting(out.ID, in.ID); err != nil {
+	if _, err := f.linker.LinkExisting(t.Context(), out.ID, in.ID); err != nil {
 		t.Fatalf("pre-link: %v", err)
 	}
 
-	res, err := f.svc.FindUnlinked(5)
+	res, err := f.svc.FindUnlinked(t.Context(), 5)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -205,15 +205,15 @@ func TestTransferLink_SkipsSplits(t *testing.T) {
 	// eligible for transfer linking.
 	catRepo := category.NewRepository(f.db)
 	cat := category.NewCategory("Misc", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 	split := transaction.NewSplit(out.ID, cat.ID, types.MustNewMoney("-75.00"))
-	if err := f.splitRepo.Create(split); err != nil {
+	if err := f.splitRepo.Create(t.Context(), split); err != nil {
 		t.Fatalf("split create: %v", err)
 	}
 
-	res, err := f.svc.FindUnlinked(5)
+	res, err := f.svc.FindUnlinked(t.Context(), 5)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestTransferLink_SameAccountIgnored(t *testing.T) {
 	f.addTxn(t, f.checking.ID, types.NewDate(2024, 1, 10), "-25.00")
 	f.addTxn(t, f.checking.ID, types.NewDate(2024, 1, 10), "25.00")
 
-	res, err := f.svc.FindUnlinked(5)
+	res, err := f.svc.FindUnlinked(t.Context(), 5)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestTransferLink_LinkInvalidCandidate(t *testing.T) {
 		FromAccount: "Checking",
 		ToAccount:   "Savings",
 	}
-	linked, errs := f.svc.Link([]*transferlink.Candidate{bad})
+	linked, errs := f.svc.Link(t.Context(), []*transferlink.Candidate{bad})
 	if linked != 0 {
 		t.Errorf("linked = %d, want 0 for invalid candidate", linked)
 	}
@@ -268,7 +268,7 @@ func TestTransferLink_LinkInvalidCandidate(t *testing.T) {
 		t.Errorf("transactions should not be linked when validation fails")
 	}
 	for _, id := range []types.ID{out.ID, mismatch.ID} {
-		row, err := f.txnRepo.GetByID(id)
+		row, err := f.txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("reload %s: %v", id, err)
 		}

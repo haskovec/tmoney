@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,7 +54,7 @@ func TestALoadOfTheOldFileShowsNothing(t *testing.T) {
 			t.Run(fmt.Sprintf("%s after %d switches", name, switches), func(t *testing.T) {
 				first, _ := dbtest.NewFile(t, "fictional-a.tdb")
 				acct := account.NewAccount("Cedar Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-				if err := account.NewRepository(first).Create(acct); err != nil {
+				if err := account.NewRepository(first).Create(t.Context(), acct); err != nil {
 					t.Fatal(err)
 				}
 				a := NewApp(first, &config.Config{})
@@ -103,11 +104,11 @@ func TestAWriteRunsOnItsOwnFile(t *testing.T) {
 	if msg, ok := cmd().(errMsg); ok {
 		t.Fatalf("the write failed: %v", msg.err)
 	}
-	inA, err := security.NewRepository(first).List(security.Filter{})
+	inA, err := security.NewRepository(first).List(t.Context(), security.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	inB, err := security.NewRepository(a.db).List(security.Filter{})
+	inB, err := security.NewRepository(a.db).List(t.Context(), security.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func selectAccount(t *testing.T, a *App, acct *account.Account) {
 func newAccountIn(t *testing.T, d *db.DB) *account.Account {
 	t.Helper()
 	acct := account.NewAccount("Cedar Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := account.NewRepository(d).Create(acct); err != nil {
+	if err := account.NewRepository(d).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	return acct
@@ -255,9 +256,9 @@ func TestSecurityReloadKeepsTheShowHiddenToggle(t *testing.T) {
 // return fail.
 type fictionalStep struct{ fail error }
 
-func (s fictionalStep) Execute() error    { return s.fail }
-func (s fictionalStep) Undo() error       { return s.fail }
-func (fictionalStep) Description() string { return "fictional step" }
+func (s fictionalStep) Execute(_ context.Context) error { return s.fail }
+func (s fictionalStep) Undo(_ context.Context) error    { return s.fail }
+func (fictionalStep) Description() string               { return "fictional step" }
 
 var _ undo.Command = fictionalStep{}
 
@@ -275,7 +276,7 @@ func TestAnUndoOfTheOldFileShowsNothing(t *testing.T) {
 			closeAll(t, a)
 			a.undoManager.Push(fictionalStep{})
 			if action == "Redo" {
-				if _, err := a.undoManager.Undo(); err != nil {
+				if _, err := a.undoManager.Undo(t.Context()); err != nil {
 					t.Fatal(err)
 				}
 			}

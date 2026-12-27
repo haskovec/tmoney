@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -122,12 +123,12 @@ func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -135,7 +136,7 @@ func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	txn, err := svc.Investment.Buy(acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo)
+	txn, err := svc.Investment.Buy(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create buy transaction: %w", err)
 	}
@@ -154,7 +155,7 @@ func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(txn.TotalAmount.Neg(), acct.Currency))
 
 	if opts.catchUpSplits {
-		applied, err := svc.CorporateAction.CatchUpSplitsForTransaction(txn.ID)
+		applied, err := svc.CorporateAction.CatchUpSplitsForTransaction(context.TODO(), txn.ID)
 		if err != nil {
 			return fmt.Errorf("buy saved, but catching up splits failed: %w", err)
 		}

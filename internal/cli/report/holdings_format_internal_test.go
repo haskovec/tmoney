@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -182,7 +183,7 @@ func TestPrintHoldingSplit_EstimatedAndPartial(t *testing.T) {
 // birchValuer values every account as cash only, except the ones in fail.
 type birchValuer struct{ fail map[types.ID]error }
 
-func (v birchValuer) GetAccountValuation(id types.ID, _ types.Date) (*reportdom.ValuationResult, error) {
+func (v birchValuer) GetAccountValuation(_ context.Context, id types.ID, _ types.Date) (*reportdom.ValuationResult, error) {
 	if err := v.fail[id]; err != nil {
 		return nil, err
 	}
@@ -200,14 +201,14 @@ func TestReportHoldings_FailedAccount(t *testing.T) {
 	mkAcct := func(name string) *account.Account {
 		t.Helper()
 		acct := account.NewAccount(name, account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 		return acct
 	}
 	mkAcct("Maple Invest Brokerage")
 	birch := mkAcct("Birch 401k")
-	if err := svc.Security.Create(security.NewSecurity("ACME", "Acme Total Market Index", security.TypeETF)); err != nil {
+	if err := svc.Security.Create(t.Context(), security.NewSecurity("ACME", "Acme Total Market Index", security.TypeETF)); err != nil {
 		t.Fatal(err)
 	}
 	svc.Report = reportdom.NewService(account.NewRepository(database), database,

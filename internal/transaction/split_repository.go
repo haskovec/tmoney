@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -57,10 +58,10 @@ func categoryArg(split *Split) any {
 // Transfer-lines must point at an existing account and categorized lines at an
 // existing category; a categorized transfer (both set — migration 029) is
 // verified against both, no longer short-circuiting past the category check.
-func (r *SplitRepository) verifyReferences(split *Split) error {
+func (r *SplitRepository) verifyReferences(ctx context.Context, split *Split) error {
 	if split.TransferAccountID.Valid {
 		var exists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			split.TransferAccountID.ID.String(),
 		).Scan(&exists)
@@ -79,7 +80,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 	}
 
 	var exists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 		split.CategoryID.String(),
 	).Scan(&exists)
@@ -95,9 +96,9 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 // lineCategory returns the name of category id and whether it is a system
 // category: what ValidateTransferCategory needs to judge it as the label of a
 // transfer line. A missing category gives a *dberrors.NotFoundError.
-func (r *SplitRepository) lineCategory(id types.ID) (*category.Category, error) {
+func (r *SplitRepository) lineCategory(ctx context.Context, id types.ID) (*category.Category, error) {
 	c := &category.Category{ID: id}
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	).Scan(&c.Name, &c.IsSystem)
@@ -111,10 +112,10 @@ func (r *SplitRepository) lineCategory(id types.ID) (*category.Category, error) 
 }
 
 // Create inserts a new split into the database.
-func (r *SplitRepository) Create(split *Split) error {
+func (r *SplitRepository) Create(ctx context.Context, split *Split) error {
 	// Verify transaction exists
 	var txnExists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM transactions WHERE id = CAST(? AS UUID))`,
 		split.TransactionID.String(),
 	).Scan(&txnExists)
@@ -125,7 +126,7 @@ func (r *SplitRepository) Create(split *Split) error {
 		return &dberrors.NotFoundError{Entity: "transaction", ID: split.TransactionID.String()}
 	}
 
-	if err := r.verifyReferences(split); err != nil {
+	if err := r.verifyReferences(ctx, split); err != nil {
 		return err
 	}
 
@@ -136,7 +137,7 @@ func (r *SplitRepository) Create(split *Split) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err = r.q().Exec(query,
+	_, err = r.q().ExecContext(ctx, query,
 		split.ID,
 		split.TransactionID,
 		categoryArg(split),
@@ -158,14 +159,14 @@ func (r *SplitRepository) Create(split *Split) error {
 // transaction's transfer_id, or nil if none exists. Multi-line transfer-
 // lines mint a fresh transfer_id per line, so at most one split has any
 // given transfer_id.
-func (r *SplitRepository) GetByTransferID(transferID types.ID) (*Split, error) {
+func (r *SplitRepository) GetByTransferID(ctx context.Context, transferID types.ID) (*Split, error) {
 	query := `
 		SELECT ` + splitColumns + `
 		FROM transaction_splits
 		WHERE transfer_id = CAST(? AS UUID)
 	`
 
-	rows, err := r.q().Query(query, transferID.String())
+	rows, err := r.q().QueryContext(ctx, query, transferID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to query split by transfer_id: %w", err)
 	}
@@ -184,7 +185,7 @@ func (r *SplitRepository) GetByTransferID(transferID types.ID) (*Split, error) {
 // ListLineParentsByTarget returns the parent of every transfer line whose
 // counterpart lives in accountID, keyed by the line's transfer_id. The
 // counterpart can be on either ledger: the target account is on the split row.
-func (r *SplitRepository) ListLineParentsByTarget(accountID types.ID) (map[types.ID]SplitLineParent, error) {
+func (r *SplitRepository) ListLineParentsByTarget(ctx context.Context, accountID types.ID) (map[types.ID]SplitLineParent, error) {
 	query := `
 		SELECT s.transfer_id, t.id, t.account_id, a.name, t.date
 		FROM transaction_splits s
@@ -194,7 +195,7 @@ func (r *SplitRepository) ListLineParentsByTarget(accountID types.ID) (map[types
 		  AND s.transfer_id IS NOT NULL
 	`
 
-	rows, err := r.q().Query(query, accountID.String())
+	rows, err := r.q().QueryContext(ctx, query, accountID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to query split-line parents: %w", err)
 	}
@@ -216,7 +217,7 @@ func (r *SplitRepository) ListLineParentsByTarget(accountID types.ID) (map[types
 }
 
 // ListByTransaction retrieves all splits for a transaction.
-func (r *SplitRepository) ListByTransaction(transactionID types.ID) ([]*Split, error) {
+func (r *SplitRepository) ListByTransaction(ctx context.Context, transactionID types.ID) ([]*Split, error) {
 	query := `
 		SELECT ` + splitColumns + `
 		FROM transaction_splits
@@ -224,13 +225,13 @@ func (r *SplitRepository) ListByTransaction(transactionID types.ID) ([]*Split, e
 		ORDER BY created_at
 	`
 
-	return r.querySplitsWithArgs(query, transactionID.String())
+	return r.querySplitsWithArgs(ctx, query, transactionID.String())
 }
 
 // Update updates an existing split in the database.
-func (r *SplitRepository) Update(split *Split) error {
+func (r *SplitRepository) Update(ctx context.Context, split *Split) error {
 	var txnExists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM transactions WHERE id = CAST(? AS UUID))`,
 		split.TransactionID.String(),
 	).Scan(&txnExists)
@@ -241,7 +242,7 @@ func (r *SplitRepository) Update(split *Split) error {
 		return &dberrors.NotFoundError{Entity: "transaction", ID: split.TransactionID.String()}
 	}
 
-	if err := r.verifyReferences(split); err != nil {
+	if err := r.verifyReferences(ctx, split); err != nil {
 		return err
 	}
 
@@ -267,7 +268,7 @@ func (r *SplitRepository) Update(split *Split) error {
 		WHERE id = CAST(? AS UUID)
 	`, catCast, xferAcctCast, xferIDCast)
 
-	result, err := r.q().Exec(query,
+	result, err := r.q().ExecContext(ctx, query,
 		split.TransactionID.String(),
 		categoryStringArg(split),
 		dbutil.NullID(split.TransferAccountID),
@@ -302,8 +303,8 @@ func categoryStringArg(split *Split) any {
 }
 
 // Delete removes a split from the database.
-func (r *SplitRepository) Delete(id types.ID) error {
-	result, err := r.q().Exec(
+func (r *SplitRepository) Delete(ctx context.Context, id types.ID) error {
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM transaction_splits WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
@@ -323,8 +324,8 @@ func (r *SplitRepository) Delete(id types.ID) error {
 }
 
 // DeleteByTransaction removes all splits for a transaction.
-func (r *SplitRepository) DeleteByTransaction(transactionID types.ID) (int, error) {
-	result, err := r.q().Exec(
+func (r *SplitRepository) DeleteByTransaction(ctx context.Context, transactionID types.ID) (int, error) {
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM transaction_splits WHERE transaction_id = CAST(? AS UUID)`,
 		transactionID.String(),
 	)
@@ -341,9 +342,9 @@ func (r *SplitRepository) DeleteByTransaction(transactionID types.ID) (int, erro
 }
 
 // CountByTransaction returns the number of splits for a transaction.
-func (r *SplitRepository) CountByTransaction(transactionID types.ID) (int, error) {
+func (r *SplitRepository) CountByTransaction(ctx context.Context, transactionID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = CAST(? AS UUID)
 	`, transactionID.String()).Scan(&count)
 	if err != nil {
@@ -354,8 +355,8 @@ func (r *SplitRepository) CountByTransaction(transactionID types.ID) (int, error
 
 // ParentIDs returns the id of every transaction that has a split. A scan of
 // many rows asks it once, where CountByTransaction asks once for each row.
-func (r *SplitRepository) ParentIDs() (map[types.ID]bool, error) {
-	rows, err := r.q().Query(`SELECT DISTINCT transaction_id FROM transaction_splits`)
+func (r *SplitRepository) ParentIDs(ctx context.Context) (map[types.ID]bool, error) {
+	rows, err := r.q().QueryContext(ctx, `SELECT DISTINCT transaction_id FROM transaction_splits`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list split parents: %w", err)
 	}
@@ -376,8 +377,8 @@ func (r *SplitRepository) ParentIDs() (map[types.ID]bool, error) {
 }
 
 // querySplitsWithArgs executes a query with arguments and returns a slice of splits.
-func (r *SplitRepository) querySplitsWithArgs(query string, args ...any) ([]*Split, error) {
-	rows, err := r.q().Query(query, args...)
+func (r *SplitRepository) querySplitsWithArgs(ctx context.Context, query string, args ...any) ([]*Split, error) {
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query splits: %w", err)
 	}

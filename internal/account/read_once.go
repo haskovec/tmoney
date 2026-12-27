@@ -1,6 +1,8 @@
 package account
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -26,9 +28,9 @@ func (r *Repository) ReadOnce() *Repository {
 
 // find gives a copy of the account that get finds in the list, which it reads
 // first when it is not read yet. id is the ID or the name, for the error.
-func (r *Repository) find(id string, get func(*accountList) *Account) (*Account, error) {
+func (r *Repository) find(ctx context.Context, id string, get func(*accountList) *Account) (*Account, error) {
 	if r.once.byID == nil {
-		all, err := r.List(false)
+		all, err := r.List(ctx, false)
 		if err != nil {
 			return nil, err
 		}

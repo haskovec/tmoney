@@ -32,7 +32,7 @@ func assertMoney(t *testing.T, what string, got types.Money, want string) {
 // buyAt buys shares at the price pps with no commission.
 func buyAt(t *testing.T, env *testServiceEnv, acctID, secID types.ID, date types.Date, shares, pps string) {
 	t.Helper()
-	if _, err := env.svc.Buy(acctID, secID, date, types.MustNewQuantity(shares),
+	if _, err := env.svc.Buy(t.Context(), acctID, secID, date, types.MustNewQuantity(shares),
 		nil, moneyPtr(pps), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
@@ -56,12 +56,12 @@ func TestSell_CommissionComesOutOfProceeds(t *testing.T) {
 			acct := createInvAccount(t, env.accountRepo, "Brokerage")
 			sec := createSec(t, env.secRepo, "AAPL")
 			date := types.NewDate(2024, time.March, 15)
-			if _, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000"), ""); err != nil {
+			if _, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000"), ""); err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
 			buyAt(t, env, acct.ID, sec.ID, date, "10", "100")
 
-			txn, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"),
+			txn, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"),
 				tc.total, tc.price, types.MustNewMoney("10"), "", nil)
 			if err != nil {
 				t.Fatalf("Sell() error = %v", err)
@@ -69,7 +69,7 @@ func TestSell_CommissionComesOutOfProceeds(t *testing.T) {
 			assertMoney(t, "sell total", txn.TotalAmount, "1490")
 			assertMoney(t, "sell price per share", txn.PricePerShare.Money, "150")
 
-			cash, err := env.svc.GetCashBalance(acct.ID)
+			cash, err := env.svc.GetCashBalance(t.Context(), acct.ID)
 			if err != nil {
 				t.Fatalf("GetCashBalance() error = %v", err)
 			}
@@ -89,14 +89,14 @@ func TestSell_CommissionAboveGrossProceedsRefused(t *testing.T) {
 
 	// 10 × $0.50 = $5 gross, so a $10 commission leaves −$5: a debit, not
 	// proceeds.
-	if _, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"),
+	if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"),
 		nil, moneyPtr("0.5"), types.MustNewMoney("10"), "", nil); err == nil {
 		t.Fatal("Sell() with a commission above the gross proceeds succeeded, want an error")
 	}
 
 	// Net proceeds of $5 after a $10 commission is a gross of $15, so the
 	// price is $1.50: a commission above the net proceeds is valid.
-	txn, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"),
+	txn, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"),
 		moneyPtr("5"), nil, types.MustNewMoney("10"), "", nil)
 	if err != nil {
 		t.Fatalf("Sell() with net proceeds below the commission error = %v", err)
@@ -127,7 +127,7 @@ func TestFeeLiquidation_CommissionComesOutOfFee(t *testing.T) {
 			d2 := types.NewDate(2024, time.April, 15)
 			buyAt(t, env, acct.ID, sec.ID, d1, "10", "100")
 
-			txn, err := env.svc.FeeLiquidation(acct.ID, sec.ID, d2, types.MustNewQuantity("1"),
+			txn, err := env.svc.FeeLiquidation(t.Context(), acct.ID, sec.ID, d2, types.MustNewQuantity("1"),
 				tc.total, tc.price, types.MustNewMoney("2"), "", nil)
 			if err != nil {
 				t.Fatalf("FeeLiquidation() error = %v", err)
@@ -146,10 +146,10 @@ func TestFeeLiquidation_CommissionComesOutOfFee(t *testing.T) {
 			}
 			assertMoney(t, "account fees", fees, "120")
 
-			if err := env.priceRepo.Create(price.NewPrice(sec.ID, d2, types.MustNewMoney("120"), price.SourceManual)); err != nil {
+			if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec.ID, d2, types.MustNewMoney("120"), price.SourceManual)); err != nil {
 				t.Fatalf("price Create() error = %v", err)
 			}
-			holdings, err := env.valSvc.GetHoldings(acct.ID, d2, ValuationOptions{})
+			holdings, err := env.valSvc.GetHoldings(t.Context(), acct.ID, d2, ValuationOptions{})
 			if err != nil {
 				t.Fatalf("GetHoldings() error = %v", err)
 			}
@@ -215,7 +215,7 @@ func randomCommission(rng *rand.Rand, limit alpacadecimal.Decimal) types.Money {
 
 func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.ID, trackLots bool, rng *rand.Rand) {
 	t.Helper()
-	cashBefore, err := env.svc.GetCashBalance(acctID)
+	cashBefore, err := env.svc.GetCashBalance(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("GetCashBalance() error = %v", err)
 	}
@@ -239,7 +239,7 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 		} else {
 			pps = moneyPtr(px.String())
 		}
-		txn, err := env.svc.Buy(acctID, secID, next(), types.MustNewQuantity(shares.String()), total, pps, comm, "")
+		txn, err := env.svc.Buy(t.Context(), acctID, secID, next(), types.MustNewQuantity(shares.String()), total, pps, comm, "")
 		if err != nil {
 			t.Fatalf("Buy(%s @ %s, commission %s) error = %v", shares, px, comm, err)
 		}
@@ -265,7 +265,7 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 		qty := types.MustNewQuantity(shares.String())
 		d := next()
 		if rng.IntN(4) == 0 {
-			txn, err := env.svc.FeeLiquidation(acctID, secID, d, qty, total, pps, comm, "", nil)
+			txn, err := env.svc.FeeLiquidation(t.Context(), acctID, secID, d, qty, total, pps, comm, "", nil)
 			if err != nil {
 				t.Fatalf("FeeLiquidation(%s @ %s, commission %s) error = %v", shares, px, comm, err)
 			}
@@ -273,7 +273,7 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 		} else {
 			var allocs []SellLotAllocation
 			if trackLots {
-				open, err := env.lotRepo.ListByAccountAndSecurity(acctID, secID, false)
+				open, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acctID, secID, false)
 				if err != nil {
 					t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 				}
@@ -281,7 +281,7 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 					t.Fatalf("fifoLotAllocations() error = %v", err)
 				}
 			}
-			txn, err := env.svc.Sell(acctID, secID, d, qty, total, pps, comm, "", allocs)
+			txn, err := env.svc.Sell(t.Context(), acctID, secID, d, qty, total, pps, comm, "", allocs)
 			if err != nil {
 				t.Fatalf("Sell(%s @ %s, commission %s) error = %v", shares, px, comm, err)
 			}
@@ -291,14 +291,14 @@ func runCommissionLedger(t *testing.T, env *testServiceEnv, acctID, secID types.
 		held = held.Sub(shares)
 	}
 
-	cashAfter, err := env.svc.GetCashBalance(acctID)
+	cashAfter, err := env.svc.GetCashBalance(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("GetCashBalance() error = %v", err)
 	}
 	wantCash := cashBefore.Decimal().Sub(cashIn).Add(cashOut)
 	assertMoney(t, "cash", cashAfter, wantCash.String())
 
-	holdings, err := env.valSvc.GetHoldings(acctID, date, ValuationOptions{IncludeClosed: true})
+	holdings, err := env.valSvc.GetHoldings(t.Context(), acctID, date, ValuationOptions{IncludeClosed: true})
 	if err != nil {
 		t.Fatalf("GetHoldings() error = %v", err)
 	}
@@ -333,12 +333,12 @@ func TestSell_StoredPriceRoundsHalfAway(t *testing.T) {
 	date := types.NewDate(2024, time.May, 3)
 	buyAt(t, env, acct.ID, sec.ID, date, "20000", "40")
 
-	txn, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("20000"),
+	txn, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("20000"),
 		moneyPtr("999999.9601"), nil, types.MustNewMoney("0.04"), "", nil)
 	if err != nil {
 		t.Fatalf("Sell() error = %v", err)
 	}
-	stored, err := env.invRepo.GetByID(txn.ID)
+	stored, err := env.invRepo.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}

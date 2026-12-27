@@ -26,7 +26,7 @@ func createTestLotData(t *testing.T, accountRepo *account.Repository, secRepo *s
 		sec.ID,
 		types.MustNewQuantity("10"),
 	)
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Failed to create investment transaction: %v", err)
 	}
 
@@ -38,7 +38,7 @@ func createTestLotData(t *testing.T, accountRepo *account.Repository, secRepo *s
 		types.NewDate(2024, 3, 15),
 		txn.ID,
 	)
-	if err := lotRepo.Create(&lot); err != nil {
+	if err := lotRepo.Create(t.Context(), &lot); err != nil {
 		t.Fatalf("Failed to create lot: %v", err)
 	}
 
@@ -69,7 +69,7 @@ func TestLotRepository_Create(t *testing.T) {
 			sec.ID,
 			types.MustNewQuantity("10"),
 		)
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
@@ -82,13 +82,13 @@ func TestLotRepository_Create(t *testing.T) {
 			txn.ID,
 		)
 
-		err := lotRepo.Create(&lot)
+		err := lotRepo.Create(t.Context(), &lot)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify by reading back
-		retrieved, err := lotRepo.GetByID(lot.ID)
+		retrieved, err := lotRepo.GetByID(t.Context(), lot.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -136,7 +136,7 @@ func TestLotRepository_Create(t *testing.T) {
 			fakeTxnID,
 		)
 
-		err := lotRepo.Create(&lot)
+		err := lotRepo.Create(t.Context(), &lot)
 		if err == nil {
 			t.Fatal("Expected error for invalid account_id foreign key, got nil")
 		}
@@ -162,7 +162,7 @@ func TestLotRepository_Create(t *testing.T) {
 			fakeTxnID,
 		)
 
-		err := lotRepo.Create(&lot)
+		err := lotRepo.Create(t.Context(), &lot)
 		if err != nil {
 			t.Fatalf("Expected insert to succeed (FK removed in migration 010), got error: %v", err)
 		}
@@ -184,7 +184,7 @@ func TestLotRepository_GetByID(t *testing.T) {
 
 		_, _, _, lot := createTestLotData(t, accountRepo, secRepo, txnRepo, lotRepo)
 
-		retrieved, err := lotRepo.GetByID(lot.ID)
+		retrieved, err := lotRepo.GetByID(t.Context(), lot.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -198,7 +198,7 @@ func TestLotRepository_GetByID(t *testing.T) {
 		lotRepo := NewLotRepository(database)
 
 		fakeID := types.NewID()
-		_, err := lotRepo.GetByID(fakeID)
+		_, err := lotRepo.GetByID(t.Context(), fakeID)
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
@@ -233,7 +233,7 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		txn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 3, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		txn3 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("1500.00"), sec.ID, types.MustNewQuantity("7"))
 		for _, txn := range []*Transaction{txn1, txn2, txn3} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -243,12 +243,12 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		lot3 := NewLot(acct.ID, sec.ID, types.MustNewQuantity("7"), types.MustNewMoney("214.29"), types.NewDate(2024, 2, 15), txn3.ID)
 
 		for _, lot := range []*Lot{&lot1, &lot2, &lot3} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		results, err := lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -280,7 +280,7 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		txn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
 		txn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{txn1, txn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -295,12 +295,12 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		}
 
 		for _, lot := range []*Lot{&openLot, &closedLot} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		results, err := lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -325,7 +325,7 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		txn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
 		txn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{txn1, txn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -337,12 +337,12 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		}
 
 		for _, lot := range []*Lot{&openLot, &closedLot} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+		results, err := lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -360,7 +360,7 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		acct := createInvestmentAccountForTest(t, accountRepo)
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
-		results, err := lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		results, err := lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -383,7 +383,7 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		txn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), aapl.ID, types.MustNewQuantity("5"))
 		txn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), msft.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{txn1, txn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -392,12 +392,12 @@ func TestLotRepository_ListByAccountAndSecurity(t *testing.T) {
 		msftLot := NewLot(acct.ID, msft.ID, types.MustNewQuantity("10"), types.MustNewMoney("200.00"), types.NewDate(2024, 2, 15), txn2.ID)
 
 		for _, lot := range []*Lot{&aaplLot, &msftLot} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.ListByAccountAndSecurity(acct.ID, aapl.ID, false)
+		results, err := lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, aapl.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -427,12 +427,12 @@ func TestLotRepository_Update(t *testing.T) {
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
 		txn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 3, 15), TransactionTypeBuy, types.MustNewMoney("1850.00"), sec.ID, types.MustNewQuantity("10"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		lot := NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("185.00"), types.NewDate(2024, 3, 15), txn.ID)
-		if err := lotRepo.Create(&lot); err != nil {
+		if err := lotRepo.Create(t.Context(), &lot); err != nil {
 			t.Fatalf("Create lot error = %v", err)
 		}
 		originalUpdatedAt := lot.UpdatedAt
@@ -442,12 +442,12 @@ func TestLotRepository_Update(t *testing.T) {
 			t.Fatalf("Reduce() error = %v", err)
 		}
 
-		err := lotRepo.Update(&lot)
+		err := lotRepo.Update(t.Context(), &lot)
 		if err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := lotRepo.GetByID(lot.ID)
+		retrieved, err := lotRepo.GetByID(t.Context(), lot.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -476,12 +476,12 @@ func TestLotRepository_Update(t *testing.T) {
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
 		txn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 3, 15), TransactionTypeBuy, types.MustNewMoney("1850.00"), sec.ID, types.MustNewQuantity("10"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		lot := NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("185.00"), types.NewDate(2024, 3, 15), txn.ID)
-		if err := lotRepo.Create(&lot); err != nil {
+		if err := lotRepo.Create(t.Context(), &lot); err != nil {
 			t.Fatalf("Create lot error = %v", err)
 		}
 
@@ -490,12 +490,12 @@ func TestLotRepository_Update(t *testing.T) {
 			t.Fatalf("Reduce() error = %v", err)
 		}
 
-		err := lotRepo.Update(&lot)
+		err := lotRepo.Update(t.Context(), &lot)
 		if err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := lotRepo.GetByID(lot.ID)
+		retrieved, err := lotRepo.GetByID(t.Context(), lot.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -518,13 +518,13 @@ func TestLotRepository_Update(t *testing.T) {
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
 		txn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 3, 15), TransactionTypeBuy, types.MustNewMoney("1850.00"), sec.ID, types.MustNewQuantity("10"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		lot := NewLot(acct.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("185.00"), types.NewDate(2024, 3, 15), txn.ID)
 		// Don't create — just try to update
-		err := lotRepo.Update(&lot)
+		err := lotRepo.Update(t.Context(), &lot)
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
@@ -551,7 +551,7 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		account1 := createInvestmentAccountForTest(t, accountRepo)
 
 		account2 := account.NewAccount("Roth IRA", account.TypeInvestment, "USD", types.MustNewMoney("0.00"), types.NewDate(2024, 1, 1))
-		if err := accountRepo.Create(account2); err != nil {
+		if err := accountRepo.Create(t.Context(), account2); err != nil {
 			t.Fatalf("Failed to create account2: %v", err)
 		}
 
@@ -561,7 +561,7 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		txn1 := NewTransactionWithSecurity(account1.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
 		txn2 := NewTransactionWithSecurity(account2.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{txn1, txn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -570,12 +570,12 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		lot2 := NewLot(account2.ID, sec.ID, types.MustNewQuantity("10"), types.MustNewMoney("200.00"), types.NewDate(2024, 2, 15), txn2.ID)
 
 		for _, lot := range []*Lot{&lot1, &lot2} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.GetOpenLotsBySecurity(sec.ID)
+		results, err := lotRepo.GetOpenLotsBySecurity(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetOpenLotsBySecurity() error = %v", err)
 		}
@@ -597,7 +597,7 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		txn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
 		txn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), sec.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{txn1, txn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -609,12 +609,12 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		}
 
 		for _, lot := range []*Lot{&openLot, &closedLot} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.GetOpenLotsBySecurity(sec.ID)
+		results, err := lotRepo.GetOpenLotsBySecurity(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetOpenLotsBySecurity() error = %v", err)
 		}
@@ -633,7 +633,7 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
-		results, err := lotRepo.GetOpenLotsBySecurity(sec.ID)
+		results, err := lotRepo.GetOpenLotsBySecurity(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetOpenLotsBySecurity() error = %v", err)
 		}
@@ -656,7 +656,7 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		txn1 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), aapl.ID, types.MustNewQuantity("5"))
 		txn2 := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 2, 15), TransactionTypeBuy, types.MustNewMoney("2000.00"), msft.ID, types.MustNewQuantity("10"))
 		for _, txn := range []*Transaction{txn1, txn2} {
-			if err := txnRepo.Create(txn); err != nil {
+			if err := txnRepo.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create transaction error = %v", err)
 			}
 		}
@@ -665,12 +665,12 @@ func TestLotRepository_GetOpenLotsBySecurity(t *testing.T) {
 		msftLot := NewLot(acct.ID, msft.ID, types.MustNewQuantity("10"), types.MustNewMoney("200.00"), types.NewDate(2024, 2, 15), txn2.ID)
 
 		for _, lot := range []*Lot{&aaplLot, &msftLot} {
-			if err := lotRepo.Create(lot); err != nil {
+			if err := lotRepo.Create(t.Context(), lot); err != nil {
 				t.Fatalf("Create lot error = %v", err)
 			}
 		}
 
-		results, err := lotRepo.GetOpenLotsBySecurity(aapl.ID)
+		results, err := lotRepo.GetOpenLotsBySecurity(t.Context(), aapl.ID)
 		if err != nil {
 			t.Fatalf("GetOpenLotsBySecurity() error = %v", err)
 		}
@@ -700,16 +700,16 @@ func TestLotRepository_HasOpenLots(t *testing.T) {
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
 		txn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		lot := NewLot(acct.ID, sec.ID, types.MustNewQuantity("5"), types.MustNewMoney("200.00"), types.NewDate(2024, 1, 15), txn.ID)
-		if err := lotRepo.Create(&lot); err != nil {
+		if err := lotRepo.Create(t.Context(), &lot); err != nil {
 			t.Fatalf("Create lot error = %v", err)
 		}
 
-		has, err := lotRepo.HasOpenLots(sec.ID)
+		has, err := lotRepo.HasOpenLots(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("HasOpenLots() error = %v", err)
 		}
@@ -725,7 +725,7 @@ func TestLotRepository_HasOpenLots(t *testing.T) {
 
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
-		has, err := lotRepo.HasOpenLots(sec.ID)
+		has, err := lotRepo.HasOpenLots(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("HasOpenLots() error = %v", err)
 		}
@@ -745,7 +745,7 @@ func TestLotRepository_HasOpenLots(t *testing.T) {
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
 		txn := NewTransactionWithSecurity(acct.ID, types.NewDate(2024, 1, 15), TransactionTypeBuy, types.MustNewMoney("1000.00"), sec.ID, types.MustNewQuantity("5"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
@@ -753,11 +753,11 @@ func TestLotRepository_HasOpenLots(t *testing.T) {
 		if err := lot.Reduce(types.MustNewQuantity("5")); err != nil {
 			t.Fatalf("Reduce() error = %v", err)
 		}
-		if err := lotRepo.Create(&lot); err != nil {
+		if err := lotRepo.Create(t.Context(), &lot); err != nil {
 			t.Fatalf("Create lot error = %v", err)
 		}
 
-		has, err := lotRepo.HasOpenLots(sec.ID)
+		has, err := lotRepo.HasOpenLots(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("HasOpenLots() error = %v", err)
 		}

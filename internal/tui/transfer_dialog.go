@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -497,7 +498,7 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 			return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
 		}
 
-		t, err := svc.Resolve(legRowID)
+		t, err := svc.Resolve(context.TODO(), legRowID)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -536,14 +537,14 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 // goroutine, so it reaches every service through deps rather than holding one.
 func loadTransferAccountsAndCategories(deps transferDeps, data *transferDialogData) error {
 	if svc := deps.accounts(); svc != nil {
-		accounts, err := svc.List(true)
+		accounts, err := svc.List(context.TODO(), true)
 		if err != nil {
 			return err
 		}
 		data.accounts = accounts
 	}
 	if svc := deps.categories(); svc != nil {
-		categories, err := svc.List()
+		categories, err := svc.List(context.TODO())
 		if err != nil {
 			return err
 		}
@@ -714,12 +715,12 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 			// Not undoable, like every other investment-row edit: undoing a
 			// create deletes the transfer and would not bring the row back.
 			var err error
-			if res, err = svc.ReplaceWithTransfer(replaces.ID, spec); err != nil {
+			if res, err = svc.ReplaceWithTransfer(context.TODO(), replaces.ID, spec); err != nil {
 				return errMsg{err: fmt.Errorf("failed to change the row to a transfer: %w", err)}
 			}
 		} else {
 			cmd := undo.NewCreateTransferCommand(svc, spec)
-			if err := undoMgr.Execute(cmd); err != nil {
+			if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create transfer: %w", err)}
 			}
 			res = cmd.Result()
@@ -854,7 +855,7 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 		}
 
 		cmd := undo.NewEditTransferCommand(svc, transferID, edit)
-		if err := undoMgr.Execute(cmd); err != nil {
+		if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to update transfer: %w", err)}
 		}
 

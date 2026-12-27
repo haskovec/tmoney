@@ -86,17 +86,17 @@ func TestNewServices(t *testing.T) {
 	})
 
 	t.Run("services are functional", func(t *testing.T) {
-		_, err := svc.Account.List(true)
+		_, err := svc.Account.List(t.Context(), true)
 		if err != nil {
 			t.Errorf("Account.List() error = %v", err)
 		}
 
-		_, err = svc.Category.List()
+		_, err = svc.Category.List(t.Context())
 		if err != nil {
 			t.Errorf("Category.List() error = %v", err)
 		}
 
-		_, err = svc.Payee.List()
+		_, err = svc.Payee.List(t.Context())
 		if err != nil {
 			t.Errorf("Payee.List() error = %v", err)
 		}
@@ -121,11 +121,11 @@ func TestFileInit_PaycheckCategoriesExist(t *testing.T) {
 	assertPresent := func(t *testing.T, svc *category.Service) {
 		t.Helper()
 		for _, r := range required {
-			parent, err := svc.GetByName(r.parent, nil)
+			parent, err := svc.GetByName(t.Context(), r.parent, nil)
 			if err != nil {
 				t.Fatalf("parent %q missing: %v", r.parent, err)
 			}
-			if _, err := svc.GetByName(r.child, &parent.ID); err != nil {
+			if _, err := svc.GetByName(t.Context(), r.child, &parent.ID); err != nil {
 				t.Fatalf("child %q under parent %q missing: %v", r.child, r.parent, err)
 			}
 		}
@@ -134,7 +134,7 @@ func TestFileInit_PaycheckCategoriesExist(t *testing.T) {
 	t.Run("fresh file gets paycheck categories", func(t *testing.T) {
 		database := createTestDB(t)
 		svc := NewServices(database)
-		if err := svc.Prepare(); err != nil {
+		if err := svc.Prepare(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		assertPresent(t, svc.Category)
@@ -143,28 +143,28 @@ func TestFileInit_PaycheckCategoriesExist(t *testing.T) {
 	t.Run("existing file gains missing paycheck categories on reopen", func(t *testing.T) {
 		database := createTestDB(t)
 		svc := NewServices(database)
-		if err := svc.Prepare(); err != nil {
+		if err := svc.Prepare(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 
 		// Simulate an existing database that pre-dates the paycheck-
 		// category seed: delete one of the children and its (also
 		// previously-unseeded) parent.
-		taxParent, err := svc.Category.GetByName("Tax", nil)
+		taxParent, err := svc.Category.GetByName(t.Context(), "Tax", nil)
 		if err != nil {
 			t.Fatalf("initial Tax parent lookup: %v", err)
 		}
-		fedChild, err := svc.Category.GetByName("Federal", &taxParent.ID)
+		fedChild, err := svc.Category.GetByName(t.Context(), "Federal", &taxParent.ID)
 		if err != nil {
 			t.Fatalf("initial Federal child lookup: %v", err)
 		}
-		if err := category.NewRepository(database).Delete(fedChild.ID); err != nil {
+		if err := category.NewRepository(database).Delete(t.Context(), fedChild.ID); err != nil {
 			t.Fatalf("delete Federal child: %v", err)
 		}
 
 		// Reopen; Prepare should re-create the child.
 		svc2 := NewServices(database)
-		if err := svc2.Prepare(); err != nil {
+		if err := svc2.Prepare(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		assertPresent(t, svc2.Category)

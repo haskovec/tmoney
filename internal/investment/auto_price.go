@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,8 +26,8 @@ import (
 // that already ran (priceAcrossSplits). One that rounds to $0 at the places
 // that security_prices keeps (types.PerSharePlaces) is skipped, because CHECK (price > 0) refuses it,
 // and a trade at a fraction of a cent per share is still a valid trade.
-func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePerShare types.Money) error {
-	stored, err := priceAcrossSplits(s.corporateActionRepo, securityID, date, pricePerShare)
+func (s *Service) autoCreatePrice(ctx context.Context, securityID types.ID, date types.Date, pricePerShare types.Money) error {
+	stored, err := priceAcrossSplits(ctx, s.corporateActionRepo, securityID, date, pricePerShare)
 	if err != nil {
 		return err
 	}
@@ -35,7 +36,7 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 	}
 
 	// Check if a price already exists for this security+date
-	existing, err := s.priceRepo.GetBySecurityAndDate(securityID, date)
+	existing, err := s.priceRepo.GetBySecurityAndDate(ctx, securityID, date)
 	if err == nil && existing != nil {
 		// Price already exists — do not overwrite
 		return nil
@@ -45,7 +46,7 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 	}
 
 	p := price.NewPrice(securityID, date, stored, price.SourceTransaction)
-	if err := s.priceRepo.Create(p); err != nil {
+	if err := s.priceRepo.Create(ctx, p); err != nil {
 		return fmt.Errorf("failed to save the price from the trade: %w", err)
 	}
 	return nil
@@ -54,11 +55,11 @@ func (s *Service) autoCreatePrice(securityID types.ID, date types.Date, pricePer
 // cleanupAutoPriceOf reconciles the price that txn can have created, after a
 // delete removed txn or an edit replaced it. Only a buy or a sell creates one
 // (CreatesAutoPrice), so a change of any other row leaves the prices alone.
-func (s *Service) cleanupAutoPriceOf(txn *Transaction) error {
+func (s *Service) cleanupAutoPriceOf(ctx context.Context, txn *Transaction) error {
 	if !txn.SecurityID.Valid || !txn.Type.CreatesAutoPrice() {
 		return nil
 	}
-	return s.cleanupAutoPrice(txn.SecurityID.ID, txn.Date)
+	return s.cleanupAutoPrice(ctx, txn.SecurityID.ID, txn.Date)
 }
 
 // cleanupAutoPrice reconciles the auto-created (source=transaction) price row
@@ -84,8 +85,8 @@ func (s *Service) cleanupAutoPriceOf(txn *Transaction) error {
 // that one again. It runs inside the caller's transaction and returns every
 // repo error: a failed statement discards the whole transaction, so the caller
 // must fail too.
-func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
-	existing, err := s.priceRepo.GetBySecurityAndDate(securityID, date)
+func (s *Service) cleanupAutoPrice(ctx context.Context, securityID types.ID, date types.Date) error {
+	existing, err := s.priceRepo.GetBySecurityAndDate(ctx, securityID, date)
 	if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound || (err == nil && existing == nil) {
 		return nil // nothing on this date
 	}
@@ -95,18 +96,18 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	if existing.Source != price.SourceTransaction {
 		return nil // never disturb a manual / import / api price
 	}
-	fromSpinOff, err := s.spinOffPriced(securityID, date)
+	fromSpinOff, err := s.spinOffPriced(ctx, securityID, date)
 	if err != nil || fromSpinOff {
 		return err
 	}
 
 	// Collect the price-generating transactions still on this date, in creation
 	// order (ListBySecurity returns date ASC, created_at ASC).
-	txns, err := s.repo.ListBySecurity(securityID)
+	txns, err := s.repo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return fmt.Errorf("failed to list the transactions on %s: %w", date, err)
 	}
-	splits, err := splitsRun(s.corporateActionRepo, securityID)
+	splits, err := splitsRun(ctx, s.corporateActionRepo, securityID)
 	if err != nil {
 		return err
 	}
@@ -122,7 +123,7 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	}
 
 	if len(survivors) == 0 {
-		if err := s.priceRepo.Delete(existing.ID); err != nil {
+		if err := s.priceRepo.Delete(ctx, existing.ID); err != nil {
 			return fmt.Errorf("failed to delete the orphan price on %s: %w", date, err)
 		}
 		return nil
@@ -133,7 +134,7 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 	want := survivors[0]
 	if !existing.Price.Equal(want) {
 		existing.Price = want
-		if err := s.priceRepo.CreateOrUpdate(existing); err != nil {
+		if err := s.priceRepo.CreateOrUpdate(ctx, existing); err != nil {
 			return fmt.Errorf("failed to update the price on %s: %w", date, err)
 		}
 	}
@@ -143,8 +144,8 @@ func (s *Service) cleanupAutoPrice(securityID types.ID, date types.Date) error {
 // spinOffPriced reports whether a spin-off dated date created the security.
 // SpinOff writes the price of that day over a price from a trade, with the
 // same source as a trade's price (writeSpinOffPrice).
-func (s *Service) spinOffPriced(securityID types.ID, date types.Date) (bool, error) {
-	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
+func (s *Service) spinOffPriced(ctx context.Context, securityID types.ID, date types.Date) (bool, error) {
+	actions, err := s.corporateActionRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return false, fmt.Errorf("failed to list the corporate actions of the security: %w", err)
 	}

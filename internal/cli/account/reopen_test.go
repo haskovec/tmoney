@@ -34,7 +34,7 @@ func TestAccountReopen_HappyPath(t *testing.T) {
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Old Savings", accountdom.TypeSavings, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
 	acct.Close(types.MustParseDate("2024-03-14"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -66,7 +66,7 @@ func TestAccountReopen_NotClosedRejected(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Active Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()

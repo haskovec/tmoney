@@ -17,7 +17,7 @@ import (
 func closeInvAccount(t *testing.T, repo *account.Repository, acct *account.Account) {
 	t.Helper()
 	acct.Close(types.NewDate(2000, time.February, 1))
-	if err := repo.Update(acct); err != nil {
+	if err := repo.Update(t.Context(), acct); err != nil {
 		t.Fatalf("failed to close test account: %v", err)
 	}
 }
@@ -40,19 +40,19 @@ func TestInvestmentService_CashOps_RejectedOnClosedAccount(t *testing.T) {
 
 	date := types.NewDate(2000, time.March, 1)
 	t.Run("Deposit", func(t *testing.T) {
-		_, err := svc.Deposit(acct.ID, date, types.MustNewMoney("100.00"), "")
+		_, err := svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("100.00"), "")
 		assertInvClosed(t, err)
 	})
 	t.Run("Withdrawal", func(t *testing.T) {
-		_, err := svc.Withdrawal(acct.ID, date, types.MustNewMoney("100.00"), "")
+		_, err := svc.Withdrawal(t.Context(), acct.ID, date, types.MustNewMoney("100.00"), "")
 		assertInvClosed(t, err)
 	})
 	t.Run("Interest", func(t *testing.T) {
-		_, err := svc.Interest(acct.ID, date, types.MustNewMoney("10.00"), "")
+		_, err := svc.Interest(t.Context(), acct.ID, date, types.MustNewMoney("10.00"), "")
 		assertInvClosed(t, err)
 	})
 	t.Run("Fee", func(t *testing.T) {
-		_, err := svc.Fee(acct.ID, date, types.MustNewMoney("5.00"), "")
+		_, err := svc.Fee(t.Context(), acct.ID, date, types.MustNewMoney("5.00"), "")
 		assertInvClosed(t, err)
 	})
 }
@@ -69,15 +69,15 @@ func TestInvestmentService_SecurityOps_RejectedOnClosedAccount(t *testing.T) {
 	qty := types.MustNewQuantity("1")
 
 	t.Run("Buy", func(t *testing.T) {
-		_, err := env.svc.Buy(acct.ID, sec.ID, date, qty, nil, &price, types.ZeroMoney, "")
+		_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, qty, nil, &price, types.ZeroMoney, "")
 		assertInvClosed(t, err)
 	})
 	t.Run("Sell", func(t *testing.T) {
-		_, err := env.svc.Sell(acct.ID, sec.ID, date, qty, nil, &price, types.ZeroMoney, "", nil)
+		_, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, qty, nil, &price, types.ZeroMoney, "", nil)
 		assertInvClosed(t, err)
 	})
 	t.Run("Dividend", func(t *testing.T) {
-		_, err := env.svc.Dividend(acct.ID, sec.ID, date, types.MustNewMoney("10.00"), "")
+		_, err := env.svc.Dividend(t.Context(), acct.ID, sec.ID, date, types.MustNewMoney("10.00"), "")
 		assertInvClosed(t, err)
 	})
 }
@@ -88,21 +88,21 @@ func TestInvestmentService_DeleteAndClearedToggle_RejectedOnClosedAccount(t *tes
 	acct := createInvAccount(t, accountRepo, "Brokerage")
 
 	// Fund it while open, then close.
-	txn, err := svc.Deposit(acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("100.00"), "")
+	txn, err := svc.Deposit(t.Context(), acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("100.00"), "")
 	if err != nil {
 		t.Fatalf("Deposit (open) error = %v", err)
 	}
 	closeInvAccount(t, accountRepo, acct)
 
 	t.Run("DeleteTransaction refused and row preserved", func(t *testing.T) {
-		assertInvClosed(t, svc.DeleteTransaction(txn.ID))
+		assertInvClosed(t, svc.DeleteTransaction(t.Context(), txn.ID))
 		// The early guard must run before any destructive reversal.
-		if _, gerr := svc.repo.GetByID(txn.ID); gerr != nil {
+		if _, gerr := svc.repo.GetByID(t.Context(), txn.ID); gerr != nil {
 			t.Errorf("transaction should still exist after a refused delete, got %v", gerr)
 		}
 	})
 	t.Run("SetClearedStatus refused", func(t *testing.T) {
-		assertInvClosed(t, svc.SetClearedStatus(txn.ID, true))
+		assertInvClosed(t, svc.SetClearedStatus(t.Context(), txn.ID, true))
 	})
 }
 
@@ -120,10 +120,10 @@ func TestInvestmentService_UpdateTransferShares_RejectsClosedOldDestination(t *t
 	date := types.NewDate(2020, time.March, 1)
 	price := types.MustNewMoney("50.00")
 
-	if _, err := env.svc.Buy(src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy error = %v", err)
 	}
-	res, err := env.svc.TransferShares(src.ID, dstB.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
+	res, err := env.svc.TransferShares(t.Context(), src.ID, dstB.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
 	if err != nil {
 		t.Fatalf("TransferShares error = %v", err)
 	}
@@ -133,11 +133,11 @@ func TestInvestmentService_UpdateTransferShares_RejectsClosedOldDestination(t *t
 
 	// Re-targeting the still-open source transfer to a new open account must be
 	// refused because the OLD destination leg lives on a closed account.
-	_, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, src.ID, dstC.ID, date, sec.ID, types.MustNewQuantity("5"), "", nil)
+	_, err = env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, src.ID, dstC.ID, date, sec.ID, types.MustNewQuantity("5"), "", nil)
 	assertInvClosed(t, err)
 
 	// The old destination's leg must NOT have been reversed/deleted.
-	dstTxns, lerr := env.svc.repo.ListByAccount(dstB.ID, TransactionFilter{})
+	dstTxns, lerr := env.svc.repo.ListByAccount(t.Context(), dstB.ID, TransactionFilter{})
 	if lerr != nil {
 		t.Fatalf("ListByAccount error = %v", lerr)
 	}
@@ -154,15 +154,15 @@ func TestInvestmentService_ReadsAllowedOnClosedAccount(t *testing.T) {
 	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
-	if _, err := env.svc.Deposit(acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("100.00"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("100.00"), ""); err != nil {
 		t.Fatalf("Deposit (open) error = %v", err)
 	}
 	closeInvAccount(t, env.accountRepo, acct)
 
-	if _, err := env.valSvc.GetAccountValuation(acct.ID, types.Today(), ValuationOptions{}); err != nil {
+	if _, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, types.Today(), ValuationOptions{}); err != nil {
 		t.Fatalf("GetAccountValuation on a closed account should succeed, got %v", err)
 	}
-	if _, err := env.svc.GetCashBalance(acct.ID); err != nil {
+	if _, err := env.svc.GetCashBalance(t.Context(), acct.ID); err != nil {
 		t.Fatalf("GetCashBalance on a closed account should succeed, got %v", err)
 	}
 }
@@ -184,18 +184,18 @@ func TestGetAccountValuation_ClosedAccountKeepsHoldings(t *testing.T) {
 			}
 			sec := createSec(t, env.secRepo, "VTI")
 			date := types.NewDate(2000, time.March, 1)
-			if _, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("600.00"), ""); err != nil {
+			if _, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("600.00"), ""); err != nil {
 				t.Fatal(err)
 			}
 			price := types.MustNewMoney("100.00")
-			if _, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, ""); err != nil {
+			if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, ""); err != nil {
 				t.Fatal(err)
 			}
 			// Closed with shares, as an account closed before the close rule
 			// refused that, or restored closed by undo, can be.
 			closeInvAccount(t, env.accountRepo, acct)
 
-			val, err := env.valSvc.GetAccountValuation(acct.ID, types.Today(), ValuationOptions{})
+			val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, types.Today(), ValuationOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"path"
@@ -18,7 +19,7 @@ const CurrentSchemaVersion = 49
 // Migrate runs all pending migrations on the database.
 // It reads the current schema_version and applies any migrations with a higher version.
 // It holds the writer lock (txMu), so do not call it inside WithTx.
-func (db *DB) Migrate() error {
+func (db *DB) Migrate(ctx context.Context) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
 
@@ -27,7 +28,7 @@ func (db *DB) Migrate() error {
 		return ErrFileReplaced
 	}
 
-	currentVersion, err := db.SchemaVersion()
+	currentVersion, err := db.SchemaVersion(ctx)
 	if err != nil {
 		return err
 	}
@@ -68,7 +69,7 @@ func (db *DB) Migrate() error {
 			continue
 		}
 
-		if err := db.runMigration(m); err != nil {
+		if err := db.runMigration(ctx, m); err != nil {
 			return fmt.Errorf("migration %03d failed: %w", m.Version, err)
 		}
 	}
@@ -148,21 +149,21 @@ func parseMigrationFilename(filename string) (int, string, error) {
 }
 
 // runMigration executes a single migration within a transaction.
-func (db *DB) runMigration(m Migration) error {
-	tx, err := db.live().Begin()
+func (db *DB) runMigration(ctx context.Context, m Migration) error {
+	tx, err := db.live().BeginTx(ctx, nil)
 	if err != nil {
 		return &DatabaseError{Op: "begin migration transaction", Err: err}
 	}
 	defer tx.Rollback()
 
 	// Execute migration SQL
-	_, err = tx.Exec(m.SQL)
+	_, err = tx.ExecContext(ctx, m.SQL)
 	if err != nil {
 		return &DatabaseError{Op: fmt.Sprintf("execute migration %s", m.Name), Err: err}
 	}
 
 	// Update schema version
-	_, err = tx.Exec(`UPDATE _metadata SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(m.Version))
+	_, err = tx.ExecContext(ctx, `UPDATE _metadata SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(m.Version))
 	if err != nil {
 		return &DatabaseError{Op: "update schema_version", Err: err}
 	}
@@ -175,8 +176,8 @@ func (db *DB) runMigration(m Migration) error {
 }
 
 // NeedsMigration checks if the database needs migration.
-func (db *DB) NeedsMigration() (bool, error) {
-	currentVersion, err := db.SchemaVersion()
+func (db *DB) NeedsMigration(ctx context.Context) (bool, error) {
+	currentVersion, err := db.SchemaVersion(ctx)
 	if err != nil {
 		return false, err
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -334,14 +335,14 @@ func (a *App) resolveResume(t resumeTarget) tea.Cmd {
 			msg.err = errors.New("no account service")
 			return msg
 		}
-		acct, err := svc.Account.GetByID(t.account)
+		acct, err := svc.Account.GetByID(context.TODO(), t.account)
 		if err != nil {
 			msg.err = err
 			return msg
 		}
 		msg.account = acct
 		if t.view == ViewReconciliation && svc.Reconciliation != nil {
-			session, err := svc.Reconciliation.GetActiveSession(acct.ID)
+			session, err := svc.Reconciliation.GetActiveSession(context.TODO(), acct.ID)
 			if err != nil {
 				msg.err = err
 				return msg

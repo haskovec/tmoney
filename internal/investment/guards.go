@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -21,8 +22,8 @@ import (
 // loadInvestmentAccount retrieves an account and verifies it is an investment
 // account. It does NOT check whether the account is closed: read and maintenance
 // paths use it directly and stay ungated.
-func loadInvestmentAccount(accountRepo *account.Repository, accountID types.ID) (*account.Account, error) {
-	acct, err := accountRepo.GetByID(accountID)
+func loadInvestmentAccount(ctx context.Context, accountRepo *account.Repository, accountID types.ID) (*account.Account, error) {
+	acct, err := accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get account: %w", err)
 	}
@@ -40,8 +41,8 @@ func loadInvestmentAccount(accountRepo *account.Repository, accountID types.ID) 
 // requireOpenInvestmentAccount verifies that the given account exists, is an
 // investment account, and is not closed. It is the write-path guard — only
 // mutation methods call it, which is why the closed check belongs here.
-func requireOpenInvestmentAccount(accountRepo *account.Repository, accountID types.ID) error {
-	acct, err := loadInvestmentAccount(accountRepo, accountID)
+func requireOpenInvestmentAccount(ctx context.Context, accountRepo *account.Repository, accountID types.ID) error {
+	acct, err := loadInvestmentAccount(ctx, accountRepo, accountID)
 	if err != nil {
 		return err
 	}
@@ -55,8 +56,8 @@ func requireOpenInvestmentAccount(accountRepo *account.Repository, accountID typ
 // Used by mutation paths that hold only an account ID (e.g. DeleteTransaction);
 // it deliberately does NOT funnel through loadInvestmentAccount, so read and
 // maintenance paths remain ungated.
-func requireOpenAccount(accountRepo *account.Repository, accountID types.ID) error {
-	acct, err := accountRepo.GetByID(accountID)
+func requireOpenAccount(ctx context.Context, accountRepo *account.Repository, accountID types.ID) error {
+	acct, err := accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return fmt.Errorf("failed to load account for closed check: %w", err)
 	}
@@ -68,8 +69,8 @@ func requireOpenAccount(accountRepo *account.Repository, accountID types.ID) err
 
 // validateInvestmentTransaction validates an investment transaction and returns
 // any validation errors.
-func validateInvestmentTransaction(accountRepo *account.Repository, txn *Transaction) error {
-	if err := validateRestoredInvestmentTransaction(accountRepo, txn); err != nil {
+func validateInvestmentTransaction(ctx context.Context, accountRepo *account.Repository, txn *Transaction) error {
+	if err := validateRestoredInvestmentTransaction(ctx, accountRepo, txn); err != nil {
 		return err
 	}
 	// Reject activity dated before the account opened (catches mistyped years
@@ -77,7 +78,7 @@ func validateInvestmentTransaction(accountRepo *account.Repository, txn *Transac
 	// action date and are written via the repository, not this path, so they
 	// are never seen here; the type guard is belt-and-suspenders.
 	if txn.Type != TransactionTypeExchange {
-		acct, err := accountRepo.GetByID(txn.AccountID)
+		acct, err := accountRepo.GetByID(ctx, txn.AccountID)
 		if err != nil {
 			return fmt.Errorf("failed to load account for date validation: %w", err)
 		}
@@ -96,7 +97,7 @@ func validateInvestmentTransaction(accountRepo *account.Repository, txn *Transac
 // undo that refuses stays on top of the undo stack and stops every undo under
 // it. accountRepo is not read; it gives the function the signature of
 // validateInvestmentTransaction.
-func validateRestoredInvestmentTransaction(_ *account.Repository, txn *Transaction) error {
+func validateRestoredInvestmentTransaction(_ context.Context, _ *account.Repository, txn *Transaction) error {
 	errors := txn.Validate()
 	if errors.HasErrors() {
 		return &types.ServiceValidationError{Errors: errors}
@@ -117,8 +118,8 @@ func validateRestoredInvestmentTransaction(_ *account.Repository, txn *Transacti
 //
 // caRepo is the repository the caller is bound to, so a guard inside a
 // transaction reads that transaction's view.
-func refuseLotSaleBeforeAction(caRepo *CorporateActionRepository, txnType TransactionType, securityID types.ID, date types.Date) error {
-	actions, err := caRepo.ListBySecurity(securityID)
+func refuseLotSaleBeforeAction(ctx context.Context, caRepo *CorporateActionRepository, txnType TransactionType, securityID types.ID, date types.Date) error {
+	actions, err := caRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}

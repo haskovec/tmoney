@@ -25,22 +25,22 @@ func createInvestmentSplitTestDB(t *testing.T, trackLots bool) string {
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
 	acct.TrackLots = trackLots
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create security: %v", err)
 	}
 
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
 	totalAmount := types.MustNewMoney("15000")
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, types.Today(), types.MustNewQuantity("100"), &totalAmount, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.Today(), types.MustNewQuantity("100"), &totalAmount, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy shares: %v", err)
 	}
 

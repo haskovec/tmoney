@@ -32,7 +32,7 @@ func makeTransferLineSplit(parentID, targetAcctID types.ID, amount types.Money) 
 // if none).
 func transferLineOf(t *testing.T, svc *Service, parentID types.ID) *Split {
 	t.Helper()
-	splits, err := svc.GetSplits(parentID)
+	splits, err := svc.GetSplits(t.Context(), parentID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -52,7 +52,7 @@ func transferLineOf(t *testing.T, svc *Service, parentID types.ID) *Split {
 // prove no orphaned counterparts survive.
 func accountTxnCount(t *testing.T, svc *Service, acctID types.ID) int {
 	t.Helper()
-	txns, err := svc.ListByAccount(acctID)
+	txns, err := svc.ListByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -78,14 +78,14 @@ func setupBankXfer(t *testing.T) bankXferFixture {
 	checking := createTestAccount(t, accountRepo, "Checking")
 	savings := createTestAccount(t, accountRepo, "Savings")
 	food := category.NewCategory("Food", category.TypeExpense)
-	if err := categoryRepo.Create(food); err != nil {
+	if err := categoryRepo.Create(t.Context(), food); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
 	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-100.00"))
 	catLine := NewSplit(parent.ID, food.ID, types.MustNewMoney("-60.00"))
 	xfer := makeTransferLineSplit(parent.ID, savings.ID, types.MustNewMoney("-40.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{catLine, xfer}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{catLine, xfer}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
@@ -93,7 +93,7 @@ func setupBankXfer(t *testing.T) bankXferFixture {
 	if line == nil || !line.TransferID.Valid {
 		t.Fatalf("expected a minted transfer_id on the transfer line")
 	}
-	cp, err := svc.findPairedByTransferID(line.TransferID.ID)
+	cp, err := svc.findPairedByTransferID(t.Context(), line.TransferID.ID)
 	if err != nil || cp == nil {
 		t.Fatalf("expected a bank counterpart, err=%v cp=%v", err, cp)
 	}
@@ -120,11 +120,11 @@ func TestReplaceSplits_BankTransferLine_TUIShapedRetained(t *testing.T) {
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-40.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits (regression: used to fail the pairing CHECK): %v", err)
 	}
 
-	splits, _ := f.svc.GetSplits(f.parentID)
+	splits, _ := f.svc.GetSplits(t.Context(), f.parentID)
 	if len(splits) != 2 {
 		t.Fatalf("want 2 splits after replace, got %d", len(splits))
 	}
@@ -132,7 +132,7 @@ func TestReplaceSplits_BankTransferLine_TUIShapedRetained(t *testing.T) {
 	if line == nil || line.TransferID.ID != f.transferID {
 		t.Errorf("transfer_id churned: got %v, want %s", line.TransferID, f.transferID)
 	}
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart lost after replace: err=%v cp=%v", err, cp)
 	}
@@ -154,11 +154,11 @@ func TestReplaceSplits_BankTransferLine_AmountEditCascades(t *testing.T) {
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-50.00")),
 		makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-50.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil || cp == nil {
 		t.Fatalf("counterpart lost: err=%v cp=%v", err, cp)
 	}
@@ -177,14 +177,14 @@ func TestReplaceSplits_BankTransferLine_DroppedDeletesCounterpart(t *testing.T) 
 	newSplits := []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
 	if got := transferLineOf(t, f.svc, f.parentID); got != nil {
 		t.Errorf("transfer line should be gone, got %+v", got)
 	}
-	cp, err := f.svc.findPairedByTransferID(f.transferID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil {
 		t.Fatalf("findPairedByTransferID: %v", err)
 	}
@@ -200,14 +200,14 @@ func TestReplaceSplits_BankTransferLine_AddedMintsCounterpart(t *testing.T) {
 	f := setupBankXfer(t)
 
 	// First drop the transfer line entirely.
-	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00")),
 	}); err != nil {
 		t.Fatalf("ReplaceSplits (drop): %v", err)
 	}
 
 	// Now add a fresh transfer line back.
-	if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-40.00")),
 	}); err != nil {
@@ -221,7 +221,7 @@ func TestReplaceSplits_BankTransferLine_AddedMintsCounterpart(t *testing.T) {
 	if line.TransferID.ID == f.transferID {
 		t.Errorf("re-added transfer line reused the deleted transfer_id")
 	}
-	cp, err := f.svc.findPairedByTransferID(line.TransferID.ID)
+	cp, err := f.svc.findPairedByTransferID(t.Context(), line.TransferID.ID)
 	if err != nil || cp == nil {
 		t.Fatalf("no counterpart minted for added transfer line: err=%v", err)
 	}
@@ -241,12 +241,12 @@ func TestReplaceSplits_BankTransferLine_TargetChangeMovesCounterpart(t *testing.
 		NewSplit(f.parentID, f.foodID, types.MustNewMoney("-60.00")),
 		makeTransferLineSplit(f.parentID, vacation.ID, types.MustNewMoney("-40.00")),
 	}
-	if err := f.svc.ReplaceSplits(f.parentID, newSplits); err != nil {
+	if err := f.svc.ReplaceSplits(t.Context(), f.parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
 	// Old counterpart (in Savings) gone.
-	oldCP, err := f.svc.findPairedByTransferID(f.transferID)
+	oldCP, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 	if err != nil {
 		t.Fatalf("findPairedByTransferID: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestReplaceSplits_BankTransferLine_TargetChangeMovesCounterpart(t *testing.
 	if line == nil || !line.TransferID.Valid {
 		t.Fatalf("moved transfer line missing transfer_id")
 	}
-	newCP, err := f.svc.findPairedByTransferID(line.TransferID.ID)
+	newCP, err := f.svc.findPairedByTransferID(t.Context(), line.TransferID.ID)
 	if err != nil || newCP == nil {
 		t.Fatalf("no counterpart in new target: err=%v", err)
 	}
@@ -283,14 +283,14 @@ func setupInvXfer(t *testing.T) (svc *Service, adapter *fakeInvCounterpart, pare
 	checking := createTestAccount(t, accountRepo, "Checking")
 	ira := createTestAccountOfType(t, accountRepo, "Rollover IRA", account.TypeInvestment)
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
 	parent := NewTransaction(checking.ID, types.Today(), types.MustNewMoney("800.00"))
 	salaryLine := NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00"))
 	xfer := makeTransferLineSplit(parent.ID, ira.ID, types.MustNewMoney("-200.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, xfer}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, xfer}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 	line := transferLineOf(t, svc, parent.ID)
@@ -314,7 +314,7 @@ func TestReplaceSplits_InvestmentTransferLine_RetainedAmountEdit(t *testing.T) {
 		NewSplit(parentID, salaryID, types.MustNewMoney("1100.00")),
 		makeTransferLineSplit(parentID, iraID, types.MustNewMoney("-300.00")),
 	}
-	if err := svc.ReplaceSplits(parentID, newSplits); err != nil {
+	if err := svc.ReplaceSplits(t.Context(), parentID, newSplits); err != nil {
 		t.Fatalf("ReplaceSplits: %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestReplaceSplits_InvestmentTransferLine_DroppedAndAdded(t *testing.T) {
 	svc, adapter, parentID, iraID, salaryID, _ := setupInvXfer(t)
 
 	// Drop the transfer line.
-	if err := svc.ReplaceSplits(parentID, []*Split{
+	if err := svc.ReplaceSplits(t.Context(), parentID, []*Split{
 		NewSplit(parentID, salaryID, types.MustNewMoney("800.00")),
 	}); err != nil {
 		t.Fatalf("ReplaceSplits (drop): %v", err)
@@ -344,7 +344,7 @@ func TestReplaceSplits_InvestmentTransferLine_DroppedAndAdded(t *testing.T) {
 	}
 
 	// Add it back.
-	if err := svc.ReplaceSplits(parentID, []*Split{
+	if err := svc.ReplaceSplits(t.Context(), parentID, []*Split{
 		NewSplit(parentID, salaryID, types.MustNewMoney("1000.00")),
 		makeTransferLineSplit(parentID, iraID, types.MustNewMoney("-200.00")),
 	}); err != nil {
@@ -363,19 +363,19 @@ func TestReplaceSplits_InvestmentTransferLine_DroppedAndAdded(t *testing.T) {
 func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 	reconcileCounterpart := func(t *testing.T, f bankXferFixture) {
 		t.Helper()
-		cp, err := f.svc.findPairedByTransferID(f.transferID)
+		cp, err := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 		if err != nil || cp == nil {
 			t.Fatalf("counterpart missing: %v", err)
 		}
 		cp.SetStatus(StatusReconciled)
-		if err := f.svc.txnRepo.Update(cp); err != nil {
+		if err := f.svc.txnRepo.Update(t.Context(), cp); err != nil {
 			t.Fatalf("reconcile counterpart: %v", err)
 		}
 	}
 
 	assertUnchanged := func(t *testing.T, f bankXferFixture) {
 		t.Helper()
-		splits, _ := f.svc.GetSplits(f.parentID)
+		splits, _ := f.svc.GetSplits(t.Context(), f.parentID)
 		if len(splits) != 2 {
 			t.Errorf("splits mutated despite block: got %d, want 2", len(splits))
 		}
@@ -383,7 +383,7 @@ func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 		if line == nil || !line.Amount.Equal(types.MustNewMoney("-40.00")) {
 			t.Errorf("transfer line mutated despite block: %+v", line)
 		}
-		cp, _ := f.svc.findPairedByTransferID(f.transferID)
+		cp, _ := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 		if cp == nil || !cp.Amount.Equal(types.MustNewMoney("40.00")) {
 			t.Errorf("counterpart mutated despite block: %+v", cp)
 		}
@@ -393,7 +393,7 @@ func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 		f := setupBankXfer(t)
 		reconcileCounterpart(t, f)
 
-		err := f.svc.ReplaceSplits(f.parentID, []*Split{
+		err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 			NewSplit(f.parentID, f.foodID, types.MustNewMoney("-50.00")),
 			makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-50.00")),
 		})
@@ -407,7 +407,7 @@ func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 		f := setupBankXfer(t)
 		reconcileCounterpart(t, f)
 
-		err := f.svc.ReplaceSplits(f.parentID, []*Split{
+		err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 			NewSplit(f.parentID, f.foodID, types.MustNewMoney("-100.00")),
 		})
 		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
@@ -424,16 +424,16 @@ func TestReplaceSplits_ReconciledBankCounterpartBlocks(t *testing.T) {
 		// identical — no counterpart mutation, so the reconciled counterpart
 		// must not block it.
 		drink := category.NewCategory("Drink", category.TypeExpense)
-		if err := f.categoryRepo.Create(drink); err != nil {
+		if err := f.categoryRepo.Create(t.Context(), drink); err != nil {
 			t.Fatalf("create category: %v", err)
 		}
-		if err := f.svc.ReplaceSplits(f.parentID, []*Split{
+		if err := f.svc.ReplaceSplits(t.Context(), f.parentID, []*Split{
 			NewSplit(f.parentID, drink.ID, types.MustNewMoney("-60.00")),
 			makeTransferLineSplit(f.parentID, f.savingsID, types.MustNewMoney("-40.00")),
 		}); err != nil {
 			t.Fatalf("ReplaceSplits should succeed (transfer line untouched): %v", err)
 		}
-		cp, _ := f.svc.findPairedByTransferID(f.transferID)
+		cp, _ := f.svc.findPairedByTransferID(t.Context(), f.transferID)
 		if cp == nil || cp.Status != StatusReconciled || !cp.Amount.Equal(types.MustNewMoney("40.00")) {
 			t.Errorf("counterpart should be untouched and still reconciled: %+v", cp)
 		}
@@ -445,7 +445,7 @@ func TestReplaceSplits_ReconciledInvestmentCounterpartBlocks(t *testing.T) {
 	row := adapter.findRowByTransferID(transferID)
 	row.reconciled = true
 
-	err := svc.ReplaceSplits(parentID, []*Split{
+	err := svc.ReplaceSplits(t.Context(), parentID, []*Split{
 		NewSplit(parentID, salaryID, types.MustNewMoney("1100.00")),
 		makeTransferLineSplit(parentID, iraID, types.MustNewMoney("-300.00")),
 	})

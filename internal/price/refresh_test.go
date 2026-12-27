@@ -68,7 +68,7 @@ func mustCreateSecurity(t *testing.T, repo *security.Repository, ticker, currenc
 	t.Helper()
 	sec := security.NewSecurity(ticker, ticker+" Inc.", security.TypeStock)
 	sec.Currency = currency
-	if err := repo.Create(sec); err != nil {
+	if err := repo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security %s: %v", ticker, err)
 	}
 	return sec
@@ -91,7 +91,7 @@ func TestService_RefreshPrices_UpdatesPriceForSecurity(t *testing.T) {
 	sec := mustCreateSecurity(t, secRepo, "AAPL", "USD")
 	fp.quotes["AAPL"] = quoteUSD("2026-04-22", "271.06")
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -113,7 +113,7 @@ func TestService_RefreshPrices_UpdatesPriceForSecurity(t *testing.T) {
 	}
 
 	// Verify the price was actually written.
-	stored, err := svc.GetCurrentPrice(sec.ID, types.MustParseDate("2026-04-22"))
+	stored, err := svc.GetCurrentPrice(t.Context(), sec.ID, types.MustParseDate("2026-04-22"))
 	if err != nil {
 		t.Fatalf("GetCurrentPrice error = %v", err)
 	}
@@ -129,12 +129,12 @@ func TestService_RefreshPrices_SkipsHiddenSecurity(t *testing.T) {
 	svc, fp, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "OLD", "USD")
 	sec.Hide()
-	if err := secRepo.Update(sec); err != nil {
+	if err := secRepo.Update(t.Context(), sec); err != nil {
 		t.Fatalf("hide security: %v", err)
 	}
 	fp.quotes["OLD"] = quoteUSD("2026-04-22", "1.00")
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -168,11 +168,11 @@ func TestService_RefreshPrices_SkipsNoTicker(t *testing.T) {
 		AssetClass:   security.AssetClassCash,
 		Currency:     "USD",
 	}
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create no-ticker security: %v", err)
 	}
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -193,7 +193,7 @@ func TestService_RefreshPrices_SkipsCurrencyMismatch(t *testing.T) {
 	// Provider returns USD but security is EUR.
 	fp.quotes["FOO"] = quoteUSD("2026-04-22", "100.00")
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -214,12 +214,12 @@ func TestService_RefreshPrices_UpToDateWhenSameDateExists(t *testing.T) {
 	sec := mustCreateSecurity(t, secRepo, "AAPL", "USD")
 	// Prior price already stored for the same date the provider will return.
 	existing := NewPrice(sec.ID, types.MustParseDate("2026-04-22"), types.MustNewMoney("271.06"), SourceAPI)
-	if err := svc.repo.Create(existing); err != nil {
+	if err := svc.repo.Create(t.Context(), existing); err != nil {
 		t.Fatalf("seed existing price: %v", err)
 	}
 	fp.quotes["AAPL"] = quoteUSD("2026-04-22", "271.06")
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -244,13 +244,13 @@ func TestService_RefreshPrices_KeepsThePriceOnTheQuoteDate(t *testing.T) {
 			onQuoteDate := NewPrice(sec.ID, types.MustParseDate("2026-04-21"), types.MustNewMoney("250.00"), src)
 			later := NewPrice(sec.ID, types.MustParseDate("2026-04-22"), types.MustNewMoney("255.00"), SourceTransaction)
 			for _, p := range []*Price{onQuoteDate, later} {
-				if err := svc.repo.Create(p); err != nil {
+				if err := svc.repo.Create(t.Context(), p); err != nil {
 					t.Fatalf("seed price on %s: %v", p.Date, err)
 				}
 			}
 			fp.quotes["AAPL"] = quoteUSD("2026-04-21", "271.06")
 
-			result, err := svc.RefreshPrices("fake", nil)
+			result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 			if err != nil {
 				t.Fatalf("RefreshPrices error = %v", err)
 			}
@@ -262,7 +262,7 @@ func TestService_RefreshPrices_KeepsThePriceOnTheQuoteDate(t *testing.T) {
 				t.Errorf("entry Price = %s, want the stored %s", entry.Price, onQuoteDate.Price)
 			}
 
-			stored, err := svc.GetBySecurityAndDate(sec.ID, onQuoteDate.Date)
+			stored, err := svc.GetBySecurityAndDate(t.Context(), sec.ID, onQuoteDate.Date)
 			if err != nil {
 				t.Fatalf("GetBySecurityAndDate: %v", err)
 			}
@@ -282,7 +282,7 @@ func TestService_RefreshPrices_PriceReadErrorFails(t *testing.T) {
 	fp.quotes["AAPL"] = quoteUSD("2026-04-22", "271.06")
 	svc.repo = svc.repo.WithTx(dbtest.Closed(t))
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -300,12 +300,12 @@ func TestService_RefreshPrices_AddsANewerPriceAfterAnOlderOne(t *testing.T) {
 	svc, fp, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "AAPL", "USD")
 	older := NewPrice(sec.ID, types.MustParseDate("2026-04-15"), types.MustNewMoney("260.00"), SourceManual)
-	if err := svc.repo.Create(older); err != nil {
+	if err := svc.repo.Create(t.Context(), older); err != nil {
 		t.Fatalf("seed older price: %v", err)
 	}
 	fp.quotes["AAPL"] = quoteUSD("2026-04-22", "271.06")
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -313,7 +313,7 @@ func TestService_RefreshPrices_AddsANewerPriceAfterAnOlderOne(t *testing.T) {
 		t.Errorf("Outcome = %q, want updated", result.Entries[0].Outcome)
 	}
 
-	stored, err := svc.GetCurrentPrice(sec.ID, types.MustParseDate("2026-04-22"))
+	stored, err := svc.GetCurrentPrice(t.Context(), sec.ID, types.MustParseDate("2026-04-22"))
 	if err != nil {
 		t.Fatalf("GetCurrentPrice: %v", err)
 	}
@@ -332,7 +332,7 @@ func TestService_RefreshPrices_ContinuesAfterPerTickerError(t *testing.T) {
 	fp.errors["BADTICK"] = &UnsupportedTickerError{Ticker: "BADTICK", Detail: "not found"}
 	fp.quotes["MSFT"] = quoteUSD("2026-04-22", "415.00")
 
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -367,7 +367,7 @@ func TestService_RefreshPrices_FiltersByExplicitTickers(t *testing.T) {
 	fp.quotes["MSFT"] = quoteUSD("2026-04-22", "415.00")
 	fp.quotes["GOOG"] = quoteUSD("2026-04-22", "180.00")
 
-	result, err := svc.RefreshPrices("fake", []string{"aapl", "MSFT"})
+	result, err := svc.RefreshPrices(t.Context(), "fake", []string{"aapl", "MSFT"})
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -391,12 +391,12 @@ func TestService_RefreshPrices_ExplicitTickerHonorsHiddenSkip(t *testing.T) {
 	svc, fp, secRepo := setupRefreshTest(t)
 	sec := mustCreateSecurity(t, secRepo, "OLD", "USD")
 	sec.Hide()
-	if err := secRepo.Update(sec); err != nil {
+	if err := secRepo.Update(t.Context(), sec); err != nil {
 		t.Fatalf("hide: %v", err)
 	}
 	fp.quotes["OLD"] = quoteUSD("2026-04-22", "1.00")
 
-	result, err := svc.RefreshPrices("fake", []string{"OLD"})
+	result, err := svc.RefreshPrices(t.Context(), "fake", []string{"OLD"})
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -410,7 +410,7 @@ func TestService_RefreshPrices_ExplicitTickerHonorsHiddenSkip(t *testing.T) {
 
 func TestService_RefreshPrices_ErrorsForUnknownProvider(t *testing.T) {
 	svc, _, _ := setupRefreshTest(t)
-	_, err := svc.RefreshPrices("nonexistent", nil)
+	_, err := svc.RefreshPrices(t.Context(), "nonexistent", nil)
 	if err == nil {
 		t.Fatal("RefreshPrices expected error for unknown provider")
 	}
@@ -418,7 +418,7 @@ func TestService_RefreshPrices_ErrorsForUnknownProvider(t *testing.T) {
 
 func TestService_RefreshPrices_NoSecurities(t *testing.T) {
 	svc, _, _ := setupRefreshTest(t)
-	result, err := svc.RefreshPrices("fake", nil)
+	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}
@@ -438,7 +438,7 @@ func TestService_RefreshPrices_DelaysBetweenFetches(t *testing.T) {
 	fp.quotes["B"] = quoteUSD("2026-04-22", "2.00")
 	fp.quotes["C"] = quoteUSD("2026-04-22", "3.00")
 
-	_, err := svc.RefreshPrices("fake", nil)
+	_, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
 		t.Fatalf("RefreshPrices error = %v", err)
 	}

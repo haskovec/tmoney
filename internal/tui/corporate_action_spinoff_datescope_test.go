@@ -22,19 +22,19 @@ func TestSubmitSpinOffDialog_RatioFromSharesHeldOnTheDate(t *testing.T) {
 		svc := app.NewServices(dbtest.New(t))
 		acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.MustNewMoney("100000.00"), types.NewDate(2020, time.January, 1))
 		acct.TrackLots = trackLots
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatalf("create account: %v", err)
 		}
 		parent := security.NewSecurity("PARN", "Parent Corp", security.TypeStock)
 		child := security.NewSecurity("KIDS", "Kids Corp", security.TypeStock)
 		for _, sec := range []*security.Security{parent, child} {
-			if err := svc.Security.Create(sec); err != nil {
+			if err := svc.Security.Create(t.Context(), sec); err != nil {
 				t.Fatalf("create security: %v", err)
 			}
 		}
 		buy := func(date types.Date, price string) {
 			p := types.MustNewMoney(price)
-			if _, err := svc.Investment.Buy(acct.ID, parent.ID, date, types.MustNewQuantity("10"), nil, &p, types.ZeroMoney, ""); err != nil {
+			if _, err := svc.Investment.Buy(t.Context(), acct.ID, parent.ID, date, types.MustNewQuantity("10"), nil, &p, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("buy: %v", err)
 			}
 		}
@@ -44,7 +44,7 @@ func TestSubmitSpinOffDialog_RatioFromSharesHeldOnTheDate(t *testing.T) {
 			// cannot have a later row; another account bought these.
 			other := account.NewAccount("Other", account.TypeInvestment, "USD", types.MustNewMoney("100000.00"), types.NewDate(2020, time.January, 1))
 			other.TrackLots = false
-			if err := svc.Account.Create(other); err != nil {
+			if err := svc.Account.Create(t.Context(), other); err != nil {
 				t.Fatalf("create account: %v", err)
 			}
 			acct = other

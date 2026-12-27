@@ -18,24 +18,24 @@ import (
 // wait while a transaction is open, and then succeed.
 func TestWritesOutsideWithTxWaitForTheWriter(t *testing.T) {
 	for name, write := range map[string]func(*DB) error{
-		"SetMetadata": func(db *DB) error { return db.SetMetadata("fictional_key", "present") },
-		"Reindex":     func(db *DB) error { _, err := db.Reindex(); return err },
-		"Migrate":     func(db *DB) error { return db.Migrate() },
+		"SetMetadata": func(db *DB) error { return db.SetMetadata(t.Context(), "fictional_key", "present") },
+		"Reindex":     func(db *DB) error { _, err := db.Reindex(t.Context()); return err },
+		"Migrate":     func(db *DB) error { return db.Migrate(t.Context()) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			database := newMigratedDB(t)
 			done := make(chan error, 1)
-			if err := database.WithTx(func(tx Queryer) error {
+			if err := database.WithTx(t.Context(), func(tx Queryer) error {
 				go func() { done <- write(database) }()
 				select {
 				case err := <-done:
 					return fmt.Errorf("%s ended (%v) while a transaction was open", name, err) //nolint:errorlint // err can be nil
 				case <-time.After(300 * time.Millisecond):
 				}
-				if err := database.Conn().Ping(); err != nil {
+				if err := database.Conn().PingContext(t.Context()); err != nil {
 					return fmt.Errorf("%s closed the pool (%w) while a transaction was open", name, err)
 				}
-				_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('in_tx', 'present')`)
+				_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('in_tx', 'present')`)
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -43,7 +43,7 @@ func TestWritesOutsideWithTxWaitForTheWriter(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Fatalf("%s after the transaction = %v", name, err)
 			}
-			if _, err := database.GetMetadata("in_tx"); err != nil {
+			if _, err := database.GetMetadata(t.Context(), "in_tx"); err != nil {
 				t.Errorf("the transaction lost its row: %v", err)
 			}
 		})
@@ -64,7 +64,7 @@ func TestReindexKeepsWritersOutUntilItReconnected(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { reopened = nil })
-	if _, err := database.Reindex(); err != nil {
+	if _, err := database.Reindex(t.Context()); err != nil {
 		t.Fatalf("Reindex() error = %v", err)
 	}
 	if opens != 1 {
@@ -79,13 +79,13 @@ func TestWritesRefuseAReplacedFile(t *testing.T) {
 	if err := database.ReplaceFile(func(p string) error { copyFileTo(t, saved, p); return nil }); err != nil {
 		t.Fatalf("ReplaceFile() error = %v", err)
 	}
-	if err := database.SetMetadata("late", "present"); !errors.Is(err, ErrFileReplaced) {
+	if err := database.SetMetadata(t.Context(), "late", "present"); !errors.Is(err, ErrFileReplaced) {
 		t.Errorf("SetMetadata() = %v, want ErrFileReplaced", err)
 	}
-	if _, err := database.Reindex(); !errors.Is(err, ErrFileReplaced) {
+	if _, err := database.Reindex(t.Context()); !errors.Is(err, ErrFileReplaced) {
 		t.Errorf("Reindex() = %v, want ErrFileReplaced", err)
 	}
-	if err := database.Migrate(); !errors.Is(err, ErrFileReplaced) {
+	if err := database.Migrate(t.Context()); !errors.Is(err, ErrFileReplaced) {
 		t.Errorf("Migrate() = %v, want ErrFileReplaced", err)
 	}
 }
@@ -100,7 +100,7 @@ func TestSetMetadataConcurrentProperty(t *testing.T) {
 		run++
 		key := fmt.Sprintf("fictional_%d", run)
 		if exists {
-			if err := database.SetMetadata(key, "first"); err != nil {
+			if err := database.SetMetadata(t.Context(), key, "first"); err != nil {
 				t.Errorf("SetMetadata(%q) = %v", key, err)
 				return false
 			}
@@ -114,7 +114,7 @@ func TestSetMetadataConcurrentProperty(t *testing.T) {
 			want[value] = true
 			wg.Go(func() {
 				<-start
-				errs[i] = database.SetMetadata(key, value)
+				errs[i] = database.SetMetadata(t.Context(), key, value)
 			})
 		}
 		close(start)
@@ -123,7 +123,7 @@ func TestSetMetadataConcurrentProperty(t *testing.T) {
 			t.Errorf("concurrent SetMetadata = %v", err)
 			return false
 		}
-		got, err := database.GetMetadata(key)
+		got, err := database.GetMetadata(t.Context(), key)
 		return err == nil && want[got]
 	}
 	if err := quick.Check(property, &quick.Config{MaxCount: 40}); err != nil {
@@ -135,7 +135,7 @@ func TestSetMetadataConcurrentProperty(t *testing.T) {
 // an index that cannot be made again is not lost, nor are the others.
 func TestRebuildThatFailsKeepsEveryIndex(t *testing.T) {
 	database := newMigratedDB(t)
-	before, err := listIndexes(database.Conn())
+	before, err := listIndexes(t.Context(), database.Conn())
 	if err != nil || len(before) < 2 {
 		t.Fatalf("listIndexes() = %d indexes, %v; want 2 or more", len(before), err)
 	}
@@ -143,12 +143,12 @@ func TestRebuildThatFailsKeepsEveryIndex(t *testing.T) {
 	last := &broken[len(broken)-1]
 	last.sql = "CREATE INDEX " + last.name + " ON fictional_table(id)"
 
-	err = database.WithTx(func(tx Queryer) error { return rebuildIndexes(tx, broken) })
+	err = database.WithTx(t.Context(), func(tx Queryer) error { return rebuildIndexes(t.Context(), tx, broken) })
 	var dbErr *DatabaseError
 	if !errors.As(err, &dbErr) || dbErr.Op != "create index "+last.name {
 		t.Fatalf("rebuildIndexes() = %v, want the failed CREATE INDEX", err)
 	}
-	after, err := listIndexes(database.Conn())
+	after, err := listIndexes(t.Context(), database.Conn())
 	if err != nil || !slices.Equal(after, before) {
 		t.Errorf("indexes after the failure = %v, %v; want %v", after, err, before)
 	}
@@ -165,7 +165,7 @@ func TestFinishOpenClosesTheHandleWhenTheReconnectFails(t *testing.T) {
 	if err := database.finishOpen(); !errors.Is(err, ErrGateBusy) {
 		t.Fatalf("finishOpen() = %v, want ErrGateBusy", err)
 	}
-	if err := pool.Ping(); err == nil {
+	if err := pool.PingContext(t.Context()); err == nil {
 		t.Error("the pool is still open after the failed reconnect")
 	}
 	if !database.ClosedForGood() {

@@ -39,7 +39,7 @@ func TestService_NameSeparator(t *testing.T) {
 	svc := NewService(repo, database)
 	count := func() int {
 		t.Helper()
-		all, err := svc.List()
+		all, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,42 +54,42 @@ func TestService_NameSeparator(t *testing.T) {
 	}
 
 	food := NewCategory("Food", TypeExpense)
-	if err := svc.Create(food); err != nil {
+	if err := svc.Create(t.Context(), food); err != nil {
 		t.Fatal(err)
 	}
 	before := count()
-	refused("create top-level", svc.Create(NewCategory("Food:Snacks", TypeExpense)), "Food:Snacks")
-	refused("create subcategory", svc.Create(NewSubcategory("Snacks:Chips", food.ID, TypeExpense)), "Snacks:Chips")
+	refused("create top-level", svc.Create(t.Context(), NewCategory("Food:Snacks", TypeExpense)), "Food:Snacks")
+	refused("create subcategory", svc.Create(t.Context(), NewSubcategory("Snacks:Chips", food.ID, TypeExpense)), "Snacks:Chips")
 	if got := count(); got != before {
 		t.Errorf("categories = %d after the refused creates, want %d", got, before)
 	}
 
 	renamed := *food
 	renamed.Name = "Food:Dining"
-	refused("rename", svc.Update(&renamed), "Food:Dining")
-	if got, err := svc.GetByID(food.ID); err != nil || got.Name != "Food" {
+	refused("rename", svc.Update(t.Context(), &renamed), "Food:Dining")
+	if got, err := svc.GetByID(t.Context(), food.ID); err != nil || got.Name != "Food" {
 		t.Errorf("after the refused rename: %v, %v; want the name Food", got, err)
 	}
 
 	// A name with a ':' from before the rule.
 	legacy := NewCategory("Travel:Air", TypeExpense)
-	if err := repo.Create(legacy); err != nil {
+	if err := repo.Create(t.Context(), legacy); err != nil {
 		t.Fatal(err)
 	}
 	kept := *legacy
 	kept.Type = TypeIncome
-	if err := svc.Update(&kept); err != nil {
+	if err := svc.Update(t.Context(), &kept); err != nil {
 		t.Fatalf("an edit that keeps the name %q: %v", legacy.Name, err)
 	}
 	clean := kept
 	clean.Name = "Air Travel"
-	if err := svc.Update(&clean); err != nil {
+	if err := svc.Update(t.Context(), &clean); err != nil {
 		t.Fatalf("a rename of %q to %q: %v", legacy.Name, clean.Name, err)
 	}
-	if got, err := svc.GetByID(legacy.ID); err != nil || got.Name != "Air Travel" || got.Type != TypeIncome {
+	if got, err := svc.GetByID(t.Context(), legacy.ID); err != nil || got.Name != "Air Travel" || got.Type != TypeIncome {
 		t.Errorf("after the edits: %+v, %v; want Air Travel, income", got, err)
 	}
-	if err := svc.Update(&Category{ID: legacy.ID, Name: "Air:Travel", Type: TypeIncome}); err == nil {
+	if err := svc.Update(t.Context(), &Category{ID: legacy.ID, Name: "Air:Travel", Type: TypeIncome}); err == nil {
 		t.Error("a rename back to a name with a ':' was not refused")
 	}
 }

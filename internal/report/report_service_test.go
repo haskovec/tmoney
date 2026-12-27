@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -38,7 +39,7 @@ func (r *transactionRepo) createTransaction(t *testing.T, accountID types.ID, da
 	id := types.NewID()
 	now := types.Now()
 	query := `INSERT INTO transactions (id, account_id, date, amount, status, created_at, updated_at) VALUES (?, CAST(? AS UUID), ?, ?, 'uncleared', ?, ?)`
-	_, err := r.db.Conn().Exec(query, id, accountID.String(), date.Time(), amount.String(), now.Time(), now.Time())
+	_, err := r.db.Conn().ExecContext(t.Context(), query, id, accountID.String(), date.Time(), amount.String(), now.Time(), now.Time())
 	if err != nil {
 		t.Fatalf("Failed to create transaction: %v", err)
 	}
@@ -49,7 +50,7 @@ func (r *transactionRepo) createTransactionWithCategory(t *testing.T, accountID 
 	id := types.NewID()
 	now := types.Now()
 	query := `INSERT INTO transactions (id, account_id, date, amount, category_id, status, created_at, updated_at) VALUES (?, CAST(? AS UUID), ?, ?, CAST(? AS UUID), 'uncleared', ?, ?)`
-	_, err := r.db.Conn().Exec(query, id, accountID.String(), date.Time(), amount.String(), categoryID.String(), now.Time(), now.Time())
+	_, err := r.db.Conn().ExecContext(t.Context(), query, id, accountID.String(), date.Time(), amount.String(), categoryID.String(), now.Time(), now.Time())
 	if err != nil {
 		t.Fatalf("Failed to create transaction: %v", err)
 	}
@@ -64,7 +65,7 @@ func (r *categoryRepo) createCategory(t *testing.T, name string, catType string)
 	id := types.NewID()
 	now := types.Now()
 	query := `INSERT INTO categories (id, name, type, system_category, created_at, updated_at) VALUES (?, ?, ?, false, ?, ?)`
-	_, err := r.db.Conn().Exec(query, id, name, catType, now.Time(), now.Time())
+	_, err := r.db.Conn().ExecContext(t.Context(), query, id, name, catType, now.Time(), now.Time())
 	if err != nil {
 		t.Fatalf("Failed to create category: %v", err)
 	}
@@ -76,7 +77,7 @@ func (r *categoryRepo) createSystemCategory(t *testing.T, name string, catType s
 	id := types.NewID()
 	now := types.Now()
 	query := `INSERT INTO categories (id, name, type, system_category, created_at, updated_at) VALUES (?, ?, ?, true, ?, ?)`
-	_, err := r.db.Conn().Exec(query, id, name, catType, now.Time(), now.Time())
+	_, err := r.db.Conn().ExecContext(t.Context(), query, id, name, catType, now.Time(), now.Time())
 	if err != nil {
 		t.Fatalf("Failed to create system category: %v", err)
 	}
@@ -96,7 +97,7 @@ func TestService_NetWorth_EmptyDatabase(t *testing.T) {
 	t.Run("returns zero net worth with no accounts", func(t *testing.T) {
 		svc, _, _ := createTestReportService(t)
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -126,18 +127,18 @@ func TestService_NetWorth_AssetAccounts(t *testing.T) {
 		// Create checking account with opening balance
 		checkingBalance, _ := types.NewMoney("1000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", checkingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking account: %v", err)
 		}
 
 		// Create savings account with opening balance
 		savingsBalance, _ := types.NewMoney("5000.00")
 		savings := account.NewAccount("Savings", account.TypeSavings, "USD", savingsBalance, types.Today())
-		if err := accountRepo.Create(savings); err != nil {
+		if err := accountRepo.Create(t.Context(), savings); err != nil {
 			t.Fatalf("Failed to create savings account: %v", err)
 		}
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -168,7 +169,7 @@ func TestService_NetWorth_AssetAccounts(t *testing.T) {
 		asset := account.NewAccount("House", account.TypeAsset, "USD", balance, types.Today())
 
 		for _, acct := range []*account.Account{checking, savings, investment, cash, asset} {
-			if err := accountRepo.Create(acct); err != nil {
+			if err := accountRepo.Create(t.Context(), acct); err != nil {
 				t.Fatalf("Failed to create account %s: %v", acct.Name, err)
 			}
 		}
@@ -177,7 +178,7 @@ func TestService_NetWorth_AssetAccounts(t *testing.T) {
 			results: map[types.ID]ValuationResult{investment.ID: {TotalValue: balance, CashBalance: balance}},
 		}))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -200,18 +201,18 @@ func TestService_NetWorth_LiabilityAccounts(t *testing.T) {
 		// Create credit card with balance (negative = owed)
 		ccBalance, _ := types.NewMoney("-500.00")
 		creditCard := account.NewAccount("Visa", account.TypeCreditCard, "USD", ccBalance, types.Today())
-		if err := accountRepo.Create(creditCard); err != nil {
+		if err := accountRepo.Create(t.Context(), creditCard); err != nil {
 			t.Fatalf("Failed to create credit card: %v", err)
 		}
 
 		// Create loan with balance (negative = owed)
 		loanBalance, _ := types.NewMoney("-10000.00")
 		loan := account.NewAccount("Car Loan", account.TypeLoan, "USD", loanBalance, types.Today())
-		if err := accountRepo.Create(loan); err != nil {
+		if err := accountRepo.Create(t.Context(), loan); err != nil {
 			t.Fatalf("Failed to create loan: %v", err)
 		}
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -239,18 +240,18 @@ func TestService_NetWorth_LiabilityAccounts(t *testing.T) {
 		// Loan owed (negative)
 		loanBalance, _ := types.NewMoney("-10000.00")
 		loan := account.NewAccount("Car Loan", account.TypeLoan, "USD", loanBalance, types.Today())
-		if err := accountRepo.Create(loan); err != nil {
+		if err := accountRepo.Create(t.Context(), loan); err != nil {
 			t.Fatalf("Failed to create loan: %v", err)
 		}
 
 		// Overpaid credit card carrying a credit (positive balance)
 		ccBalance, _ := types.NewMoney("50.00")
 		creditCard := account.NewAccount("Visa", account.TypeCreditCard, "USD", ccBalance, types.Today())
-		if err := accountRepo.Create(creditCard); err != nil {
+		if err := accountRepo.Create(t.Context(), creditCard); err != nil {
 			t.Fatalf("Failed to create credit card: %v", err)
 		}
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -275,24 +276,24 @@ func TestService_NetWorth_MixedAccounts(t *testing.T) {
 		// Assets
 		checkingBalance, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", checkingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
 		savingsBalance, _ := types.NewMoney("10000.00")
 		savings := account.NewAccount("Savings", account.TypeSavings, "USD", savingsBalance, types.Today())
-		if err := accountRepo.Create(savings); err != nil {
+		if err := accountRepo.Create(t.Context(), savings); err != nil {
 			t.Fatalf("Failed to create savings: %v", err)
 		}
 
 		// Liabilities (negative = owed)
 		ccBalance, _ := types.NewMoney("-2000.00")
 		creditCard := account.NewAccount("Visa", account.TypeCreditCard, "USD", ccBalance, types.Today())
-		if err := accountRepo.Create(creditCard); err != nil {
+		if err := accountRepo.Create(t.Context(), creditCard); err != nil {
 			t.Fatalf("Failed to create credit card: %v", err)
 		}
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -321,21 +322,21 @@ func TestService_NetWorth_MixedAccounts(t *testing.T) {
 
 		checkingBalance, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", checkingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
 		// Fresh credit card; purchases post as negative transactions.
 		ccBalance, _ := types.NewMoney("0")
 		creditCard := account.NewAccount("Visa", account.TypeCreditCard, "USD", ccBalance, types.Today())
-		if err := accountRepo.Create(creditCard); err != nil {
+		if err := accountRepo.Create(t.Context(), creditCard); err != nil {
 			t.Fatalf("Failed to create credit card: %v", err)
 		}
 
 		purchase, _ := types.NewMoney("-500.00")
 		txnRepo.createTransaction(t, creditCard.ID, types.Today(), purchase)
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -356,7 +357,7 @@ func TestService_NetWorth_WithTransactions(t *testing.T) {
 		// Create checking account with opening balance of 1000
 		openingBalance, _ := types.NewMoney("1000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", openingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
@@ -367,7 +368,7 @@ func TestService_NetWorth_WithTransactions(t *testing.T) {
 		withdrawal, _ := types.NewMoney("-200.00")
 		txnRepo.createTransaction(t, checking.ID, types.Today(), withdrawal)
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -387,7 +388,7 @@ func TestService_NetWorthAsOf(t *testing.T) {
 		// Create checking account with opening balance
 		openingBalance, _ := types.NewMoney("1000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", openingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
@@ -402,7 +403,7 @@ func TestService_NetWorthAsOf(t *testing.T) {
 		txnRepo.createTransaction(t, checking.ID, futureDate, futureTxnAmount)
 
 		// Net worth as of today should only include past transaction
-		report, err := svc.NetWorthAsOf(types.Today())
+		report, err := svc.NetWorthAsOf(t.Context(), types.Today())
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
 		}
@@ -421,7 +422,7 @@ func TestService_NetWorthAsOf(t *testing.T) {
 		// that date's net worth at all.
 		openingBalance, _ := types.NewMoney("1000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", openingBalance, types.Today().AddDays(-30))
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
@@ -432,7 +433,7 @@ func TestService_NetWorthAsOf(t *testing.T) {
 
 		// Net worth as of 10 days ago should not include the transaction
 		pastDate := types.Today().AddDays(-10)
-		report, err := svc.NetWorthAsOf(pastDate)
+		report, err := svc.NetWorthAsOf(t.Context(), pastDate)
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
 		}
@@ -452,7 +453,7 @@ func TestService_NetWorth_ClosedAccounts(t *testing.T) {
 		// Create active account
 		activeBalance, _ := types.NewMoney("5000.00")
 		active := account.NewAccount("Active Checking", account.TypeChecking, "USD", activeBalance, types.Today())
-		if err := accountRepo.Create(active); err != nil {
+		if err := accountRepo.Create(t.Context(), active); err != nil {
 			t.Fatalf("Failed to create active account: %v", err)
 		}
 
@@ -460,11 +461,11 @@ func TestService_NetWorth_ClosedAccounts(t *testing.T) {
 		closedBalance := types.ZeroMoney
 		closed := account.NewAccount("Closed Checking", account.TypeChecking, "USD", closedBalance, types.Today())
 		closed.Close(types.Today())
-		if err := accountRepo.Create(closed); err != nil {
+		if err := accountRepo.Create(t.Context(), closed); err != nil {
 			t.Fatalf("Failed to create closed account: %v", err)
 		}
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -480,7 +481,7 @@ func TestService_NetWorth_ClosedAccounts(t *testing.T) {
 		// Create active account
 		activeBalance, _ := types.NewMoney("5000.00")
 		active := account.NewAccount("Active Checking", account.TypeChecking, "USD", activeBalance, types.Today())
-		if err := accountRepo.Create(active); err != nil {
+		if err := accountRepo.Create(t.Context(), active); err != nil {
 			t.Fatalf("Failed to create active account: %v", err)
 		}
 
@@ -488,11 +489,11 @@ func TestService_NetWorth_ClosedAccounts(t *testing.T) {
 		closedBalance, _ := types.NewMoney("1000.00")
 		closed := account.NewAccount("Closed Checking", account.TypeChecking, "USD", closedBalance, types.Today())
 		closed.Close(types.Today())
-		if err := accountRepo.Create(closed); err != nil {
+		if err := accountRepo.Create(t.Context(), closed); err != nil {
 			t.Fatalf("Failed to create closed account: %v", err)
 		}
 
-		report, err := svc.NetWorthAsOfIncludingClosed(types.Today())
+		report, err := svc.NetWorthAsOfIncludingClosed(t.Context(), types.Today())
 		if err != nil {
 			t.Fatalf("NetWorthAsOfIncludingClosed() error = %v", err)
 		}
@@ -513,7 +514,7 @@ func TestService_NetWorth_ReportContainsAsOfDate(t *testing.T) {
 		svc, _, _ := createTestReportService(t)
 
 		asOf := types.NewDate(2024, time.June, 15)
-		report, err := svc.NetWorthAsOf(asOf)
+		report, err := svc.NetWorthAsOf(t.Context(), asOf)
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
 		}
@@ -530,11 +531,11 @@ func TestService_NetWorth_AccountBalanceDetails(t *testing.T) {
 
 		balance, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("My Checking", account.TypeChecking, "USD", balance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -566,7 +567,7 @@ type mockInvestmentValuer struct {
 	err           error
 }
 
-func (m *mockInvestmentValuer) GetAccountValuation(accountID types.ID, _ types.Date) (*ValuationResult, error) {
+func (m *mockInvestmentValuer) GetAccountValuation(_ context.Context, accountID types.ID, _ types.Date) (*ValuationResult, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -592,14 +593,14 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 		// Create a checking account with $5000
 		checkingBalance, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", checkingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
 		// Create an investment account with $1000 opening balance (cash)
 		investBalance, _ := types.NewMoney("1000.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
@@ -613,7 +614,7 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -643,13 +644,13 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 
 		investBalance, _ := types.NewMoney("1000.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(&mockInvestmentValuer{err: fmt.Errorf("valuation failed")}))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -674,13 +675,13 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 
 		investBalance, _ := types.NewMoney("1000.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
 		svc := NewService(accountRepo, database)
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -708,14 +709,14 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 		// Investment account
 		investBalance, _ := types.NewMoney("500.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
 		// Credit card liability (negative = owed)
 		ccBalance, _ := types.NewMoney("-3000.00")
 		cc := account.NewAccount("Visa", account.TypeCreditCard, "USD", ccBalance, types.Today())
-		if err := accountRepo.Create(cc); err != nil {
+		if err := accountRepo.Create(t.Context(), cc); err != nil {
 			t.Fatalf("Failed to create credit card: %v", err)
 		}
 
@@ -729,7 +730,7 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -758,7 +759,7 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 		// Opened before the as-of date, so it is in that date's report.
 		investBalance, _ := types.NewMoney("0.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.NewDate(2024, 1, 1))
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
@@ -772,7 +773,7 @@ func TestService_NetWorth_InvestmentAccountValuation(t *testing.T) {
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
 		asOf := types.NewDate(2024, time.June, 15)
-		_, err := svc.NetWorthAsOf(asOf)
+		_, err := svc.NetWorthAsOf(t.Context(), asOf)
 		if err != nil {
 			t.Fatalf("NetWorthAsOf() error = %v", err)
 		}
@@ -790,7 +791,7 @@ type dateCapturingValuer struct {
 	capturedDate *types.Date
 }
 
-func (v *dateCapturingValuer) GetAccountValuation(_ types.ID, asOf types.Date) (*ValuationResult, error) {
+func (v *dateCapturingValuer) GetAccountValuation(_ context.Context, _ types.ID, asOf types.Date) (*ValuationResult, error) {
 	*v.capturedDate = asOf
 	return &ValuationResult{TotalValue: v.value}, nil
 }
@@ -803,7 +804,7 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 		// Create an investment account
 		investBalance, _ := types.NewMoney("500.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
@@ -820,7 +821,7 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -849,7 +850,7 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 
 		investBalance, _ := types.NewMoney("500.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
@@ -866,7 +867,7 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -886,13 +887,13 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 
 		checkingBalance, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", checkingBalance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking: %v", err)
 		}
 
 		svc := NewService(accountRepo, database)
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -912,13 +913,13 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 
 		investBalance, _ := types.NewMoney("1000.00")
 		invest := account.NewAccount("Brokerage", account.TypeInvestment, "USD", investBalance, types.Today())
-		if err := accountRepo.Create(invest); err != nil {
+		if err := accountRepo.Create(t.Context(), invest); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(&mockInvestmentValuer{err: fmt.Errorf("valuation failed")}))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -944,14 +945,14 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 		// Investment account 1: has all prices
 		inv1Balance, _ := types.NewMoney("0.00")
 		inv1 := account.NewAccount("Brokerage A", account.TypeInvestment, "USD", inv1Balance, types.Today())
-		if err := accountRepo.Create(inv1); err != nil {
+		if err := accountRepo.Create(t.Context(), inv1); err != nil {
 			t.Fatalf("Failed to create investment account 1: %v", err)
 		}
 
 		// Investment account 2: has missing prices
 		inv2Balance, _ := types.NewMoney("0.00")
 		inv2 := account.NewAccount("Brokerage B", account.TypeInvestment, "USD", inv2Balance, types.Today())
-		if err := accountRepo.Create(inv2); err != nil {
+		if err := accountRepo.Create(t.Context(), inv2); err != nil {
 			t.Fatalf("Failed to create investment account 2: %v", err)
 		}
 
@@ -970,7 +971,7 @@ func TestService_NetWorth_MissingPriceFallback(t *testing.T) {
 
 		svc := NewService(accountRepo, database, WithInvestmentValuer(valuer))
 
-		report, err := svc.NetWorthReport()
+		report, err := svc.NetWorthReport(t.Context())
 		if err != nil {
 			t.Fatalf("NetWorthReport() error = %v", err)
 		}
@@ -1000,7 +1001,7 @@ func TestService_SpendingByCategoryMonth_EmptyDatabase(t *testing.T) {
 	t.Run("returns zero spending with no transactions", func(t *testing.T) {
 		svc, _, _ := createTestReportService(t)
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, false)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, false)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1025,7 +1026,7 @@ func TestService_SpendingByCategoryMonth_DirectTransactions(t *testing.T) {
 		// Create account
 		balance, _ := types.NewMoney("1000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", balance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
@@ -1037,7 +1038,7 @@ func TestService_SpendingByCategoryMonth_DirectTransactions(t *testing.T) {
 		amount, _ := types.NewMoney("-100.00")
 		txnRepo.createTransactionWithCategory(t, checking.ID, txnDate, amount, groceriesID)
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, false)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, false)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1074,7 +1075,7 @@ func TestService_SpendingByCategory_ExcludesValueAdjustment(t *testing.T) {
 	// Asset account — where value-adjustment (revaluation) rows live.
 	balance, _ := types.NewMoney("450000.00")
 	house := account.NewAccount("123 Main St", account.TypeAsset, "USD", balance, types.Today())
-	if err := accountRepo.Create(house); err != nil {
+	if err := accountRepo.Create(t.Context(), house); err != nil {
 		t.Fatalf("Failed to create asset account: %v", err)
 	}
 
@@ -1088,7 +1089,7 @@ func TestService_SpendingByCategory_ExcludesValueAdjustment(t *testing.T) {
 	reval, _ := types.NewMoney("-5000.00")
 	txnRepo.createTransactionWithCategory(t, house.ID, txnDate, reval, valueAdjID)
 
-	report, err := svc.SpendingByCategoryMonth(2024, 1, false)
+	report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, false)
 	if err != nil {
 		t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 	}
@@ -1115,7 +1116,7 @@ func TestService_SpendingByCategoryYear(t *testing.T) {
 		// Create account
 		balance, _ := types.NewMoney("10000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", balance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
@@ -1130,7 +1131,7 @@ func TestService_SpendingByCategoryYear(t *testing.T) {
 			txnRepo.createTransactionWithCategory(t, checking.ID, txnDate, amount, groceriesID)
 		}
 
-		report, err := svc.SpendingByCategoryYear(2024, false)
+		report, err := svc.SpendingByCategoryYear(t.Context(), 2024, false)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryYear() error = %v", err)
 		}
@@ -1159,12 +1160,12 @@ func (r *transactionRepo) createCategorizedTransfer(t *testing.T, fromAcct, toAc
 		(id, account_id, date, amount, category_id, transfer_id, transfer_account_id, status, created_at, updated_at)
 		VALUES (?, CAST(? AS UUID), ?, ?, CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), 'uncleared', ?, ?)`
 	// Outflow leg (negative) in fromAcct, pointing at toAcct.
-	if _, err := r.db.Conn().Exec(q, types.NewID().String(), fromAcct.String(), date.Time(), outflow.String(),
+	if _, err := r.db.Conn().ExecContext(t.Context(), q, types.NewID().String(), fromAcct.String(), date.Time(), outflow.String(),
 		categoryID.String(), transferID.String(), toAcct.String(), now.Time(), now.Time()); err != nil {
 		t.Fatalf("failed to create transfer outflow leg: %v", err)
 	}
 	// Inflow leg (positive) in toAcct, pointing back at fromAcct.
-	if _, err := r.db.Conn().Exec(q, types.NewID().String(), toAcct.String(), date.Time(), outflow.Neg().String(),
+	if _, err := r.db.Conn().ExecContext(t.Context(), q, types.NewID().String(), toAcct.String(), date.Time(), outflow.Neg().String(),
 		categoryID.String(), transferID.String(), fromAcct.String(), now.Time(), now.Time()); err != nil {
 		t.Fatalf("failed to create transfer inflow leg: %v", err)
 	}
@@ -1179,14 +1180,14 @@ func (r *transactionRepo) createCategorizedTransferSplit(t *testing.T, fromAcct,
 	t.Helper()
 	now := types.Now()
 	parentID := types.NewID()
-	if _, err := r.db.Conn().Exec(
+	if _, err := r.db.Conn().ExecContext(t.Context(),
 		`INSERT INTO transactions (id, account_id, date, amount, status, created_at, updated_at)
 		 VALUES (?, CAST(? AS UUID), ?, ?, 'uncleared', ?, ?)`,
 		parentID.String(), fromAcct.String(), date.Time(), amount.String(), now.Time(), now.Time(),
 	); err != nil {
 		t.Fatalf("failed to create split parent: %v", err)
 	}
-	if _, err := r.db.Conn().Exec(
+	if _, err := r.db.Conn().ExecContext(t.Context(),
 		`INSERT INTO transaction_splits
 		 (id, transaction_id, category_id, transfer_account_id, transfer_id, amount, created_at)
 		 VALUES (?, CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), ?, ?)`,
@@ -1238,11 +1239,11 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 
 		bal, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", bal, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("create checking: %v", err)
 		}
 		savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, types.Today())
-		if err := accountRepo.Create(savings); err != nil {
+		if err := accountRepo.Create(t.Context(), savings); err != nil {
 			t.Fatalf("create savings: %v", err)
 		}
 
@@ -1263,7 +1264,7 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 	t.Run("excludes categorized transfers by default", func(t *testing.T) {
 		svc, cardPayName := setup(t, "expense")
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, false)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, false)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1280,7 +1281,7 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 	t.Run("includes categorized transfers once when requested", func(t *testing.T) {
 		svc, cardPayName := setup(t, "expense")
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, true)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, true)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1303,7 +1304,7 @@ func TestService_SpendingByCategory_TransferGuards(t *testing.T) {
 	t.Run("income-typed transfer category never appears even when included", func(t *testing.T) {
 		svc, cardPayName := setup(t, "income")
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, true)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, true)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1336,11 +1337,11 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 
 		bal, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", bal, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("create checking: %v", err)
 		}
 		savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, types.Today())
-		if err := accountRepo.Create(savings); err != nil {
+		if err := accountRepo.Create(t.Context(), savings); err != nil {
 			t.Fatalf("create savings: %v", err)
 		}
 
@@ -1361,7 +1362,7 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 	t.Run("excludes categorized transfer split-lines by default", func(t *testing.T) {
 		svc, principalName := setup(t, "expense")
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, false)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, false)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1378,7 +1379,7 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 	t.Run("includes categorized transfer split-lines once when requested", func(t *testing.T) {
 		svc, principalName := setup(t, "expense")
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, true)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, true)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1400,7 +1401,7 @@ func TestService_SpendingByCategory_TransferGuards_SplitLine(t *testing.T) {
 	t.Run("income-typed transfer split category never appears even when included", func(t *testing.T) {
 		svc, principalName := setup(t, "income")
 
-		report, err := svc.SpendingByCategoryMonth(2024, 1, true)
+		report, err := svc.SpendingByCategoryMonth(t.Context(), 2024, 1, true)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryMonth() error = %v", err)
 		}
@@ -1426,7 +1427,7 @@ func TestService_SpendingByCategoryDateRange(t *testing.T) {
 		// Create account
 		balance, _ := types.NewMoney("5000.00")
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", balance, types.Today())
-		if err := accountRepo.Create(checking); err != nil {
+		if err := accountRepo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
@@ -1453,7 +1454,7 @@ func TestService_SpendingByCategoryDateRange(t *testing.T) {
 		startDate := types.NewDate(2024, time.February, 1)
 		endDate := types.NewDate(2024, time.March, 31)
 
-		report, err := svc.SpendingByCategoryDateRange(startDate, endDate, false)
+		report, err := svc.SpendingByCategoryDateRange(t.Context(), startDate, endDate, false)
 		if err != nil {
 			t.Fatalf("SpendingByCategoryDateRange() error = %v", err)
 		}

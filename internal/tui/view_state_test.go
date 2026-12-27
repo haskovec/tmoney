@@ -188,7 +188,7 @@ func TestReconciliation_EscLeavesASessionThatIsNotLoaded(t *testing.T) {
 		if cmd == nil {
 			t.Error("Esc did not load the register")
 		}
-		if s, err := f.app.services.Reconciliation.GetActiveSession(f.checking[0].ID); err != nil || s == nil {
+		if s, err := f.app.services.Reconciliation.GetActiveSession(t.Context(), f.checking[0].ID); err != nil || s == nil {
 			t.Errorf("the active session is %v (%v), want it kept", s, err)
 		}
 	}
@@ -213,20 +213,20 @@ func TestReconciliation_EscLeavesASessionThatIsNotLoaded(t *testing.T) {
 func TestTransferNames_OfAClosedAccount(t *testing.T) {
 	f := newRaceFixture(t)
 	a := f.app
-	if _, err := a.services.Transfer.Create(transfer.Spec{
+	if _, err := a.services.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: f.checking[0].ID, ToAccountID: f.checking[1].ID,
 		Date: types.MustParseDate("2024-03-01"), Amount: types.MustNewMoney("25"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// Only an account with a balance of 0 can close.
-	if _, err := a.services.Transfer.Create(transfer.Spec{
+	if _, err := a.services.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: f.checking[1].ID, ToAccountID: f.checking[0].ID,
 		Date: types.MustParseDate("2024-03-02"), Amount: types.MustNewMoney("25"),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.services.Account.Close(f.checking[1].ID, types.MustParseDate("2024-04-01")); err != nil {
+	if err := a.services.Account.Close(t.Context(), f.checking[1].ID, types.MustParseDate("2024-04-01")); err != nil {
 		t.Fatal(err)
 	}
 	const want = "Transfer: Juniper Fictional"
@@ -272,7 +272,7 @@ func importFixture(t *testing.T, csv string) (*App, map[string]*security.Securit
 	for _, s := range [][2]string{{"FICT", "EUR"}, {"DUAL", "EUR"}, {"DUAL", "USD"}} {
 		sec := security.NewSecurity(s[0], "Fictional "+s[0]+" "+s[1], security.TypeETF)
 		sec.Currency = s[1]
-		if err := a.services.Security.Create(sec); err != nil {
+		if err := a.services.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		secs[s[0]+" "+s[1]] = sec
@@ -313,7 +313,7 @@ func TestPriceImport_RefusesATickerItWouldHaveToGuess(t *testing.T) {
 		}
 	}
 	var stored int
-	if err := a.db.Conn().QueryRow("SELECT COUNT(*) FROM security_prices").Scan(&stored); err != nil || stored != 0 {
+	if err := a.db.Conn().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM security_prices").Scan(&stored); err != nil || stored != 0 {
 		t.Errorf("%d prices were stored (%v), want none", stored, err)
 	}
 }

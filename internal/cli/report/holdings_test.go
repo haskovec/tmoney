@@ -25,7 +25,7 @@ func holdingsFile(t *testing.T) string {
 	mkAcct := func(name string, typ account.Type, opening string) *account.Account {
 		t.Helper()
 		acct := account.NewAccount(name, typ, "USD", types.MustNewMoney(opening), types.NewDate(2024, 1, 1))
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatalf("setup: create %s: %v", name, err)
 		}
 		return acct
@@ -37,14 +37,14 @@ func holdingsFile(t *testing.T) string {
 	acme := security.NewSecurity("ACME", "Acme Total Market Index", security.TypeETF)
 	fund := security.NewSecurity("", "Cedar 2045 Target Fund", security.TypeMutualFund)
 	for _, sec := range []*security.Security{acme, fund} {
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(t.Context(), sec); err != nil {
 			t.Fatalf("setup: create %s: %v", sec.Name, err)
 		}
 	}
 	buy := func(acct *account.Account, sec *security.Security, shares, total string) {
 		t.Helper()
 		amount := types.MustNewMoney(total)
-		if _, err := svc.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, 1, 3),
+		if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, 1, 3),
 			types.MustNewQuantity(shares), &amount, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("setup: buy: %v", err)
 		}
@@ -52,7 +52,7 @@ func holdingsFile(t *testing.T) string {
 	buy(brokerage, acme, "30", "3000.00")
 	buy(hsa, acme, "10", "1000.00")
 	buy(brokerage, fund, "50", "1000.00")
-	if err := svc.Price.AddPrice(price.NewPrice(acme.ID, types.NewDate(2024, 2, 1),
+	if err := svc.Price.AddPrice(t.Context(), price.NewPrice(acme.ID, types.NewDate(2024, 2, 1),
 		types.MustNewMoney("120.00"), price.SourceManual)); err != nil {
 		t.Fatalf("setup: price: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestReportHoldings_NoInvestmentAccounts(t *testing.T) {
 // says that nothing is held, not that there are no accounts.
 func TestReportHoldings_AccountHoldsNothing(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "nothing.tdb")
-	if err := app.NewServices(database).Account.Create(account.NewAccount("Maple Invest Brokerage",
+	if err := app.NewServices(database).Account.Create(t.Context(), account.NewAccount("Maple Invest Brokerage",
 		account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestReportHoldings_Split(t *testing.T) {
 
 	t.Run("not held", func(t *testing.T) {
 		database, dbPath := dbtest.NewFile(t, "notheld.tdb")
-		if err := app.NewServices(database).Security.Create(
+		if err := app.NewServices(database).Security.Create(t.Context(),
 			security.NewSecurity("GLBX", "Globex International Index", security.TypeETF)); err != nil {
 			t.Fatal(err)
 		}

@@ -28,11 +28,11 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 	env := createScheduledTestEnv(t)
 
 	from := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := env.accountRepo.Create(from); err != nil {
+	if err := env.accountRepo.Create(t.Context(), from); err != nil {
 		t.Fatalf("create Rollover IRA: %v", err)
 	}
 	to := account.NewAccount("Roth IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := env.accountRepo.Create(to); err != nil {
+	if err := env.accountRepo.Create(t.Context(), to); err != nil {
 		t.Fatalf("create Roth IRA: %v", err)
 	}
 
@@ -41,12 +41,12 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 	st.SetTransfer(to.ID)
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := env.scheduledSvc.Create(st); err != nil {
+	if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
 	beforeNext := st.NextDate
 
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost(): %v", err)
 	}
@@ -64,7 +64,7 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 			name string
 			id   types.ID
 		}{{"Rollover IRA", from.ID}, {"Roth IRA", to.ID}} {
-			rows, rerr := invRepo.ListByAccount(acct.id, investment.TransactionFilter{})
+			rows, rerr := invRepo.ListByAccount(t.Context(), acct.id, investment.TransactionFilter{})
 			if rerr != nil {
 				t.Fatalf("ListByAccount(%s) %s: %v", acct.name, when, rerr)
 			}
@@ -76,7 +76,7 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 	assertRows("after auto-post", 1)
 
 	cmd := undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary)
-	if uerr := cmd.Undo(); uerr != nil {
+	if uerr := cmd.Undo(t.Context()); uerr != nil {
 		t.Fatalf("Undo(): %v", uerr)
 	}
 
@@ -85,7 +85,7 @@ func TestAutoPostCommand_UndoInvestmentToInvestmentTransfer(t *testing.T) {
 	assertRows("after undo", 0)
 
 	// And the schedule is back where it started.
-	after, gerr := env.scheduledSvc.GetByID(st.ID)
+	after, gerr := env.scheduledSvc.GetByID(t.Context(), st.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(): %v", gerr)
 	}
@@ -109,18 +109,18 @@ func TestPostScheduledTransferCommand_UndoInvestmentToInvestment(t *testing.T) {
 	env := createScheduledTestEnv(t)
 
 	from := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := env.accountRepo.Create(from); err != nil {
+	if err := env.accountRepo.Create(t.Context(), from); err != nil {
 		t.Fatalf("create Rollover IRA: %v", err)
 	}
 	to := account.NewAccount("Roth IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := env.accountRepo.Create(to); err != nil {
+	if err := env.accountRepo.Create(t.Context(), to); err != nil {
 		t.Fatalf("create Roth IRA: %v", err)
 	}
 
 	st := scheduled.NewTransactionWithAmount(from.ID, scheduled.FrequencyMonthly,
 		types.Today(), types.MustNewMoney("-500.00"))
 	st.SetTransfer(to.ID)
-	if err := env.scheduledSvc.Create(st); err != nil {
+	if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
 	beforeNext := st.NextDate
@@ -130,7 +130,7 @@ func TestPostScheduledTransferCommand_UndoInvestmentToInvestment(t *testing.T) {
 		t.Helper()
 		total := 0
 		for _, id := range []types.ID{from.ID, to.ID} {
-			rows, rerr := invRepo.ListByAccount(id, investment.TransactionFilter{})
+			rows, rerr := invRepo.ListByAccount(t.Context(), id, investment.TransactionFilter{})
 			if rerr != nil {
 				t.Fatalf("ListByAccount %s: %v", when, rerr)
 			}
@@ -143,14 +143,14 @@ func TestPostScheduledTransferCommand_UndoInvestmentToInvestment(t *testing.T) {
 		env.database, env.scheduledSvc, env.txnSvc, env.transferSvc, st.ID, types.Today(),
 		types.MustNewMoney("500.00"), "one-off memo", false, types.NullableID{},
 	)
-	if err := cmd.Execute(); err != nil {
+	if err := cmd.Execute(t.Context()); err != nil {
 		t.Fatalf("Execute(): %v", err)
 	}
 	if n := countRows("after post"); n != 2 {
 		t.Fatalf("%d investment rows after the post, want 2 (both legs)", n)
 	}
 
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo(): %v", err)
 	}
 
@@ -161,7 +161,7 @@ func TestPostScheduledTransferCommand_UndoInvestmentToInvestment(t *testing.T) {
 			"but deleted nothing, so the next post duplicates the transfer", n)
 	}
 
-	after, gerr := env.scheduledSvc.GetByID(st.ID)
+	after, gerr := env.scheduledSvc.GetByID(t.Context(), st.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(): %v", gerr)
 	}

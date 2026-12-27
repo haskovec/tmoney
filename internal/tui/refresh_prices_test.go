@@ -60,7 +60,7 @@ func setupRefreshTUITest(t *testing.T, tickers ...string) (*App, *fakeRefreshPro
 	var seeded []*security.Security
 	for _, tk := range tickers {
 		sec := security.NewSecurity(tk, tk+" Inc.", security.TypeStock)
-		if err := secRepo.Create(sec); err != nil {
+		if err := secRepo.Create(t.Context(), sec); err != nil {
 			t.Fatalf("create security %s: %v", tk, err)
 		}
 		seeded = append(seeded, sec)
@@ -111,7 +111,7 @@ func TestRefreshPricesCmd_DispatchesAndPersists(t *testing.T) {
 
 	// Verify both prices are now in the DB.
 	for _, sec := range secs {
-		stored, err := a.services.Price.GetCurrentPrice(sec.ID, types.Today())
+		stored, err := a.services.Price.GetCurrentPrice(t.Context(), sec.ID, types.Today())
 		if err != nil {
 			t.Errorf("GetCurrentPrice(%s): %v", sec.Ticker, err)
 			continue

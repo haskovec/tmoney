@@ -109,7 +109,7 @@ func runSpendingCase(t *testing.T, rng *rand.Rand, cov *spendingCoverage) {
 	for _, cur := range currencies {
 		for i := range 1 + rng.IntN(2) {
 			a := account.NewAccount(fmt.Sprintf("Cedar Bank %s %d", cur, i), account.TypeChecking, cur, types.ZeroMoney, types.NewDate(2000, time.January, 1))
-			if err := accountRepo.Create(a); err != nil {
+			if err := accountRepo.Create(t.Context(), a); err != nil {
 				t.Fatalf("create account: %v", err)
 			}
 			acct := spendingAccount{id: a.ID, currency: cur}
@@ -294,18 +294,18 @@ func runSpendingCase(t *testing.T, rng *rand.Rand, cov *spendingCoverage) {
 
 	for _, zone := range spendingZones {
 		time.Local = zone.local
-		if _, err := database.Conn().Exec("SET GLOBAL TimeZone = '" + zone.duck + "'"); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), "SET GLOBAL TimeZone = '"+zone.duck+"'"); err != nil {
 			t.Fatalf("set the DuckDB zone: %v", err)
 		}
 		var got *Spending
 		var err error
 		switch kind {
 		case 0:
-			got, err = svc.SpendingByCategoryMonth(start.Year(), int(start.Month()), includeTransfers)
+			got, err = svc.SpendingByCategoryMonth(t.Context(), start.Year(), int(start.Month()), includeTransfers)
 		case 1:
-			got, err = svc.SpendingByCategoryYear(start.Year(), includeTransfers)
+			got, err = svc.SpendingByCategoryYear(t.Context(), start.Year(), includeTransfers)
 		default:
-			got, err = svc.SpendingByCategoryDateRange(start, end, includeTransfers)
+			got, err = svc.SpendingByCategoryDateRange(t.Context(), start, end, includeTransfers)
 		}
 		if err != nil {
 			t.Fatalf("%s: report: %v", zone.name, err)
@@ -468,7 +468,7 @@ func createSpendingCategories(t *testing.T, database *db.DB) []*spendingCategory
 			parentID = parent.id.String()
 		}
 		now := types.Now().Time()
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO categories (id, name, parent_id, type, system_category, created_at, updated_at)
 			 VALUES (CAST(? AS UUID), ?, CAST(? AS UUID), ?, ?, ?, ?)`,
 			c.id.String(), name, parentID, catType, system, now, now); err != nil {
@@ -511,7 +511,7 @@ func insertSpendingRow(t *testing.T, database *db.DB, id, accountID types.ID, da
 		transferID, transferAccount = transfer.id.String(), transfer.account.String()
 	}
 	now := types.Now().Time()
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`INSERT INTO transactions (id, account_id, date, amount, category_id, status, transfer_id, transfer_account_id, created_at, updated_at)
 		 VALUES (CAST(? AS UUID), CAST(? AS UUID), ?, ?, CAST(? AS UUID), ?, CAST(? AS UUID), CAST(? AS UUID), ?, ?)`,
 		id.String(), accountID.String(), date, amount.String(), catID, status, transferID, transferAccount, now, now); err != nil {
@@ -530,7 +530,7 @@ func insertSpendingSplit(t *testing.T, database *db.DB, transactionID types.ID, 
 	if to != nil {
 		transferID, transferAccount = types.NewID().String(), to.String()
 	}
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`INSERT INTO transaction_splits (id, transaction_id, category_id, transfer_account_id, transfer_id, amount, created_at)
 		 VALUES (CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), CAST(? AS UUID), ?, ?)`,
 		types.NewID().String(), transactionID.String(), catID, transferAccount, transferID, amount.String(), types.Now().Time()); err != nil {

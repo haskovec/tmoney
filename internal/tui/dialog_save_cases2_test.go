@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,7 +45,7 @@ func fillIn(t *testing.T, d *dialog.Dialog, values map[string]string) {
 func hold(t *testing.T, f *raceFixture) *investment.Transaction {
 	t.Helper()
 	total := types.MustNewMoney("100.00")
-	txn, err := f.app.services.Investment.Buy(f.invest.ID, f.sec.ID, holdingDate, types.MustNewQuantity("10"),
+	txn, err := f.app.services.Investment.Buy(t.Context(), f.invest.ID, f.sec.ID, holdingDate, types.MustNewQuantity("10"),
 		&total, nil, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatal(err)
@@ -97,11 +98,11 @@ func openCashOperation(typ investment.TransactionType) func(t *testing.T, f *rac
 // is not there.
 func secondSecurity(t *testing.T, f *raceFixture) *security.Security {
 	t.Helper()
-	if sec, err := f.app.services.Security.GetByTicker("SPUN", "USD"); err == nil {
+	if sec, err := f.app.services.Security.GetByTicker(t.Context(), "SPUN", "USD"); err == nil {
 		return sec
 	}
 	sec := security.NewSecurity("SPUN", "Fictional Spun Fund", security.TypeETF)
-	if err := f.app.services.Security.Create(sec); err != nil {
+	if err := f.app.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	return sec
@@ -172,8 +173,8 @@ func openPriceDialog(edit bool) func(t *testing.T, f *raceFixture) {
 		t.Helper()
 		a := f.app
 		for _, date := range []types.Date{holdingDate, actionDate} {
-			if _, err := a.services.Price.GetBySecurityAndDate(f.sec.ID, date); err != nil {
-				if err := a.services.Price.AddPrice(price.NewPrice(f.sec.ID, date, types.MustNewMoney("10.00"), price.SourceManual)); err != nil {
+			if _, err := a.services.Price.GetBySecurityAndDate(t.Context(), f.sec.ID, date); err != nil {
+				if err := a.services.Price.AddPrice(t.Context(), price.NewPrice(f.sec.ID, date, types.MustNewMoney("10.00"), price.SourceManual)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -223,7 +224,7 @@ func setSQL(refused, good string) func(t *testing.T, a *App, bad bool) {
 		if bad {
 			query = refused
 		}
-		if _, err := a.db.Conn().Exec(query); err != nil {
+		if _, err := a.db.Conn().ExecContext(t.Context(), query); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -235,12 +236,12 @@ type refusingLinker struct {
 	refuse int
 }
 
-func (l *refusingLinker) LinkExisting(from, to types.ID) (types.ID, error) {
+func (l *refusingLinker) LinkExisting(ctx context.Context, from, to types.ID) (types.ID, error) {
 	if l.refuse > 0 {
 		l.refuse--
 		return types.NilID, errFictionalRefusal
 	}
-	return l.Linker.LinkExisting(from, to)
+	return l.Linker.LinkExisting(ctx, from, to)
 }
 
 // refuseLinks makes the next n links of a that Link Transfers asks for fail.
@@ -298,7 +299,7 @@ func savedDialogs2() []savedDialog {
 		{
 			name: "edit deposit", want: "cashOperation", view: ViewInvestmentRegister, text: cash,
 			open: func(t *testing.T, f *raceFixture) {
-				txn, err := f.app.services.Investment.Deposit(f.invest.ID, actionDate, types.MustNewMoney("5.00"), "")
+				txn, err := f.app.services.Investment.Deposit(t.Context(), f.invest.ID, actionDate, types.MustNewMoney("5.00"), "")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -311,7 +312,7 @@ func savedDialogs2() []savedDialog {
 				// A split dated before the sale of a lot is refused.
 				hold(t, f)
 				total := types.MustNewMoney("12.00")
-				if _, err := f.app.services.Investment.Sell(f.invest.ID, f.sec.ID, actionDate, types.MustNewQuantity("1"),
+				if _, err := f.app.services.Investment.Sell(t.Context(), f.invest.ID, f.sec.ID, actionDate, types.MustNewQuantity("1"),
 					&total, nil, types.ZeroMoney, "", nil); err != nil {
 					t.Fatal(err)
 				}

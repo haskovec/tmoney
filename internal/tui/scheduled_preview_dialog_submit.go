@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -75,7 +76,7 @@ func (a *App) submitSchedulePreviewTransfer(template *scheduled.Transaction, hea
 			cleared,
 			categoryID,
 		)
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to post scheduled transfer: %w", err)}
 		}
 		return scheduledPostedMsg{fileOf: file}
@@ -142,7 +143,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 			// date/seed desync: posting a date at which the loan is paid off (or
 			// otherwise fails to compute) is refused with a clear error instead
 			// of silently posting the old date's interest/principal.
-			ls, cerr := a.services.Scheduled.ComputeLoanSplits(template, date)
+			ls, cerr := a.services.Scheduled.ComputeLoanSplits(context.TODO(), template, date)
 			if cerr != nil {
 				header.SetErrorMsg("Cannot post this loan payment: " + cerr.Error())
 				return a, nil
@@ -247,7 +248,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 		} else {
 			cmd = withNewPayee(database, svc.Payee, payeeName, parent.SetPayee, post)
 		}
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to post scheduled transaction: %w", err)}
 		}
 
@@ -258,7 +259,7 @@ func (a *App) submitSchedulePreviewDialog() (tea.Model, tea.Cmd) {
 		// on the main loop, so it does the SetToast (never this closure).
 		paidOff := false
 		if loanShaped && svc.Scheduled != nil {
-			if st, gerr := svc.Scheduled.GetByID(templateID); gerr == nil && st != nil {
+			if st, gerr := svc.Scheduled.GetByID(context.TODO(), templateID); gerr == nil && st != nil {
 				paidOff = st.IsCompleted()
 			}
 		}

@@ -30,7 +30,7 @@ func TestResolveTransferCategory_ParentPath(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	bills := category.NewCategory("Bills", category.TypeExpense)
-	if err := svc.Category.Create(bills); err != nil {
+	if err := svc.Category.Create(t.Context(), bills); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
@@ -48,11 +48,11 @@ func TestResolveTransferCategory_SubcategoryPath(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	parent := category.NewCategory("Bills", category.TypeExpense)
-	if err := svc.Category.Create(parent); err != nil {
+	if err := svc.Category.Create(t.Context(), parent); err != nil {
 		t.Fatalf("create parent: %v", err)
 	}
 	child := category.NewSubcategory("Credit Card", parent.ID, category.TypeExpense)
-	if err := svc.Category.Create(child); err != nil {
+	if err := svc.Category.Create(t.Context(), child); err != nil {
 		t.Fatalf("create child: %v", err)
 	}
 
@@ -83,7 +83,7 @@ func TestResolveTransferCategory_UnknownSubcategory(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	parent := category.NewCategory("Bills", category.TypeExpense)
-	if err := svc.Category.Create(parent); err != nil {
+	if err := svc.Category.Create(t.Context(), parent); err != nil {
 		t.Fatalf("create parent: %v", err)
 	}
 
@@ -122,12 +122,12 @@ func TestResolveTransferCategory_SubcategoryName(t *testing.T) {
 	ids := map[string]category.Category{}
 	for _, parentName := range []string{"Bills", "Loans"} {
 		parent := category.NewCategory(parentName, category.TypeExpense)
-		if err := svc.Category.Create(parent); err != nil {
+		if err := svc.Category.Create(t.Context(), parent); err != nil {
 			t.Fatalf("create %s: %v", parentName, err)
 		}
 		for _, childName := range []string{"Card", parentName + " Fee"} {
 			child := category.NewSubcategory(childName, parent.ID, category.TypeExpense)
-			if err := svc.Category.Create(child); err != nil {
+			if err := svc.Category.Create(t.Context(), child); err != nil {
 				t.Fatalf("create %s:%s: %v", parentName, childName, err)
 			}
 			ids[parentName+":"+childName] = *child

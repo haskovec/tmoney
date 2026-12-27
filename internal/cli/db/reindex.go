@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -46,13 +47,13 @@ func runDBReindex(opts *dbReindexOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	database, err := tmoneydb.OpenWaiting(opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
+	database, err := tmoneydb.OpenWaiting(context.TODO(), opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
 	defer database.Close()
 
-	n, err := database.Reindex()
+	n, err := database.Reindex(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to reindex database: %w", err)
 	}

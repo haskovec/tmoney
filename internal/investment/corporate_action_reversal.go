@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -31,30 +32,30 @@ import (
 //
 // The read of the action, the guards, the reversal and the delete of the audit
 // row are one transaction.
-func (s *CorporateActionService) DeleteAction(actionID types.ID) error {
-	return s.runInTx(func(b *CorporateActionService) error { return b.deleteAction(actionID) })
+func (s *CorporateActionService) DeleteAction(ctx context.Context, actionID types.ID) error {
+	return s.runInTx(ctx, func(b *CorporateActionService) error { return b.deleteAction(ctx, actionID) })
 }
 
 // deleteAction is the body of DeleteAction, on the service bound to its
 // transaction.
-func (s *CorporateActionService) deleteAction(actionID types.ID) error {
-	ca, err := s.caRepo.GetByID(actionID)
+func (s *CorporateActionService) deleteAction(ctx context.Context, actionID types.ID) error {
+	ca, err := s.caRepo.GetByID(ctx, actionID)
 	if err != nil {
 		return err
 	}
 
 	switch ca.ActionType {
 	case ActionTypeSplit, ActionTypeReverseSplit:
-		if err := s.checkNoDownstreamEvents(ca); err != nil {
+		if err := s.checkNoDownstreamEvents(ctx, ca); err != nil {
 			return err
 		}
-		if err := s.refuseReversalBeforeAction(ca); err != nil {
+		if err := s.refuseReversalBeforeAction(ctx, ca); err != nil {
 			return err
 		}
-		return s.reverseSplit(ca)
+		return s.reverseSplit(ctx, ca)
 	case ActionTypeSpinOff:
 		// The guards of a spin-off live inside reverseSpinOff, before any write.
-		return s.reverseSpinOff(ca)
+		return s.reverseSpinOff(ctx, ca)
 	case ActionTypeMerger:
 		return &UnsupportedReversalError{ActionType: ca.ActionType}
 	}
@@ -63,7 +64,7 @@ func (s *CorporateActionService) deleteAction(actionID types.ID) error {
 
 // reverseSplit undoes a Split or ReverseSplit by applying the inverse of its
 // ratio, then deleting the audit row.
-func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
+func (s *CorporateActionService) reverseSplit(ctx context.Context, ca *CorporateAction) error {
 	params, err := ParseSplitParams(ca.Parameters)
 	if err != nil {
 		return fmt.Errorf("failed to parse split params: %w", err)
@@ -71,14 +72,14 @@ func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 
 	undo := params.inverse()
 
-	if err := s.adjustLots(ca.SecurityID, ca.ActionDate, undo); err != nil {
+	if err := s.adjustLots(ctx, ca.SecurityID, ca.ActionDate, undo); err != nil {
 		return fmt.Errorf("failed to reverse lots: %w", err)
 	}
-	if err := s.adjustPrices(ca.SecurityID, ca.ActionDate, undo); err != nil {
+	if err := s.adjustPrices(ctx, ca.SecurityID, ca.ActionDate, undo); err != nil {
 		return fmt.Errorf("failed to reverse prices: %w", err)
 	}
-	if err := s.splitPositions(ca.SecurityID, ca.ActionDate, undo, func() error {
-		if err := s.caRepo.Delete(ca.ID); err != nil {
+	if err := s.splitPositions(ctx, ca.SecurityID, ca.ActionDate, undo, func() error {
+		if err := s.caRepo.Delete(ctx, ca.ID); err != nil {
 			return fmt.Errorf("failed to delete corporate action: %w", err)
 		}
 		return nil
@@ -99,7 +100,7 @@ func (s *CorporateActionService) reverseSplit(ca *CorporateAction) error {
 // when a later merger or spin-off applied to the parent or the child
 // (refuseReversalBeforeAction): neither one writes a row of the security that it
 // applied to, so the rows alone do not show it.
-func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
+func (s *CorporateActionService) reverseSpinOff(ctx context.Context, ca *CorporateAction) error {
 	params, err := ParseSpinOffParams(ca.Parameters)
 	if err != nil {
 		return fmt.Errorf("failed to parse spin-off params: %w", err)
@@ -113,30 +114,30 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 
 	// Guard A: the parent must have no transactions on/after the spin date
 	// (the spin-off itself created none on the parent).
-	earliest, err := s.invRepo.EarliestSinceDate(parentID, spinDate)
+	earliest, err := s.invRepo.EarliestSinceDate(ctx, parentID, spinDate)
 	if err != nil {
 		return fmt.Errorf("failed to check parent downstream events: %w", err)
 	}
 	if earliest != nil {
-		return s.downstreamError(parentID, spinDate, earliest.Date, string(earliest.Type))
+		return s.downstreamError(ctx, parentID, spinDate, earliest.Date, string(earliest.Type))
 	}
 
 	// Guard B: the only child transactions may be the spin-off's own rows
 	// dated the spin date. A sale, later buy, or transfer of the child means
 	// the spun-off shares were used; refuse and name the blocker.
-	childTxns, err := s.invRepo.ListBySecurity(childID)
+	childTxns, err := s.invRepo.ListBySecurity(ctx, childID)
 	if err != nil {
 		return fmt.Errorf("failed to list child transactions: %w", err)
 	}
 	for _, t := range childTxns {
 		if !isSpinOffRow(t, spinDate) {
-			return s.downstreamError(childID, spinDate, t.Date, string(t.Type))
+			return s.downstreamError(ctx, childID, spinDate, t.Date, string(t.Type))
 		}
 	}
 
 	// Guard C: no later merger or spin-off applied to the parent or the child,
 	// and no other one gave shares of the child on the spin date.
-	if err := s.refuseReversalBeforeAction(ca); err != nil {
+	if err := s.refuseReversalBeforeAction(ctx, ca); err != nil {
 		return err
 	}
 
@@ -145,24 +146,24 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	parentAllocPct, _ := params.ratios()
 	touched := make(map[types.ID]bool)
 
-	parentLots, err := s.lotRepo.GetOpenLotsBySecurity(parentID)
+	parentLots, err := s.lotRepo.GetOpenLotsBySecurity(ctx, parentID)
 	if err != nil {
 		return err
 	}
 	for _, lot := range parentLots {
 		lot.CostPerShare = lot.CostPerShare.Quo(parentAllocPct)
-		if err := s.lotRepo.Update(lot); err != nil {
+		if err := s.lotRepo.Update(ctx, lot); err != nil {
 			return fmt.Errorf("failed to restore parent lot %s: %w", lot.ID, err)
 		}
 		touched[lot.AccountID] = true
 	}
-	parentPositions, err := s.positionRepo.GetPositionsBySecurity(parentID)
+	parentPositions, err := s.positionRepo.GetPositionsBySecurity(ctx, parentID)
 	if err != nil {
 		return err
 	}
 	for _, pos := range parentPositions {
 		pos.AverageCostPerShare = pos.AverageCostPerShare.Quo(parentAllocPct)
-		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+		if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 			return fmt.Errorf("failed to restore parent position: %w", err)
 		}
 		touched[pos.AccountID] = true
@@ -175,7 +176,7 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 			continue
 		}
 		touched[t.AccountID] = true
-		if err := s.invRepo.Delete(t.ID); err != nil {
+		if err := s.invRepo.Delete(ctx, t.ID); err != nil {
 			return fmt.Errorf("failed to delete cash-in-lieu sale %s: %w", t.ID, err)
 		}
 	}
@@ -186,23 +187,23 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 			continue
 		}
 		touched[t.AccountID] = true
-		if lot, lerr := s.lotRepo.GetBySourceTransaction(t.ID); lerr == nil && lot != nil {
-			if err := s.lotRepo.Delete(lot.ID); err != nil {
+		if lot, lerr := s.lotRepo.GetBySourceTransaction(ctx, t.ID); lerr == nil && lot != nil {
+			if err := s.lotRepo.Delete(ctx, lot.ID); err != nil {
 				return fmt.Errorf("failed to delete child lot %s: %w", lot.ID, err)
 			}
 		}
-		if err := s.invRepo.Delete(t.ID); err != nil {
+		if err := s.invRepo.Delete(ctx, t.ID); err != nil {
 			return fmt.Errorf("failed to delete child exchange transaction %s: %w", t.ID, err)
 		}
 	}
 
 	// Delete child positions (non-lot accounts).
-	childPositions, err := s.positionRepo.GetPositionsBySecurity(childID)
+	childPositions, err := s.positionRepo.GetPositionsBySecurity(ctx, childID)
 	if err != nil {
 		return err
 	}
 	for _, pos := range childPositions {
-		if err := s.positionRepo.Delete(pos.AccountID, childID); err != nil {
+		if err := s.positionRepo.Delete(ctx, pos.AccountID, childID); err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return fmt.Errorf("failed to delete child position: %w", err)
 			}
@@ -212,14 +213,14 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	// Delete cash-in-lieu deposits on the spin date in any touched account. A
 	// spin-off recorded before CRIT-09 paid the fraction as a deposit.
 	for acctID := range touched {
-		txns, err := s.invRepo.ListByAccount(acctID, TransactionFilter{})
+		txns, err := s.invRepo.ListByAccount(ctx, acctID, TransactionFilter{})
 		if err != nil {
 			return fmt.Errorf("failed to list account transactions: %w", err)
 		}
 		for _, t := range txns {
 			if t.Type == TransactionTypeDeposit && t.Date.Time().Equal(spinDate.Time()) &&
 				t.Memo.Valid && t.Memo.String == MemoSpinOffCashInLieu {
-				if err := s.invRepo.Delete(t.ID); err != nil {
+				if err := s.invRepo.Delete(ctx, t.ID); err != nil {
 					return fmt.Errorf("failed to delete cash-in-lieu transaction %s: %w", t.ID, err)
 				}
 			}
@@ -233,27 +234,27 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	// either. Guard B leaves no trade of the child that could have seeded it
 	// instead. A failed delete discards the whole transaction (DuckDB), so its
 	// error is returned.
-	existing, perr := s.priceRepo.GetBySecurityAndDate(childID, spinDate)
+	existing, perr := s.priceRepo.GetBySecurityAndDate(ctx, childID, spinDate)
 	_, notFound := errors.AsType[*dberrors.NotFoundError](perr)
 	switch {
 	case notFound:
 	case perr != nil:
 		return fmt.Errorf("failed to read the spin-off price: %w", perr)
 	case existing != nil && existing.Source == price.SourceTransaction:
-		if err := s.priceRepo.Delete(existing.ID); err != nil {
+		if err := s.priceRepo.Delete(ctx, existing.ID); err != nil {
 			return fmt.Errorf("failed to delete the spin-off price: %w", err)
 		}
 	}
 
 	// Delete the audit row.
-	if err := s.caRepo.Delete(ca.ID); err != nil {
+	if err := s.caRepo.Delete(ctx, ca.ID); err != nil {
 		return fmt.Errorf("failed to delete corporate action: %w", err)
 	}
 	accounts := make([]types.ID, 0, len(touched))
 	for id := range touched {
 		accounts = append(accounts, id)
 	}
-	return s.replayActionPositions(accounts, parentID, childID)
+	return s.replayActionPositions(ctx, accounts, parentID, childID)
 }
 
 // isSpinOffRow reports whether a transaction in the spun-off security is one
@@ -277,13 +278,13 @@ func isSpinOffRow(t *Transaction, spinDate types.Date) bool {
 // after the action date exists for the action's security (or, for
 // two-security actions like mergers and spin-offs, either security).
 // Returns nil otherwise.
-func (s *CorporateActionService) checkNoDownstreamEvents(ca *CorporateAction) error {
+func (s *CorporateActionService) checkNoDownstreamEvents(ctx context.Context, ca *CorporateAction) error {
 	secIDs := []types.ID{ca.SecurityID}
 	if ca.TargetSecurityID.Valid {
 		secIDs = append(secIDs, ca.TargetSecurityID.ID)
 	}
 	for _, secID := range secIDs {
-		earliest, err := s.invRepo.EarliestSinceDate(secID, ca.ActionDate)
+		earliest, err := s.invRepo.EarliestSinceDate(ctx, secID, ca.ActionDate)
 		if err != nil {
 			return fmt.Errorf("failed to check downstream events: %w", err)
 		}
@@ -291,7 +292,7 @@ func (s *CorporateActionService) checkNoDownstreamEvents(ca *CorporateAction) er
 			continue
 		}
 		ticker := ""
-		if sec, err := s.secRepo.GetByID(secID); err == nil && sec != nil {
+		if sec, err := s.secRepo.GetByID(ctx, secID); err == nil && sec != nil {
 			ticker = sec.Ticker
 		}
 		return &DownstreamEventsError{
@@ -305,9 +306,9 @@ func (s *CorporateActionService) checkNoDownstreamEvents(ca *CorporateAction) er
 }
 
 // downstreamError builds a *DownstreamEventsError naming a blocking transaction.
-func (s *CorporateActionService) downstreamError(secID types.ID, actionDate, blockerDate types.Date, blockerType string) *DownstreamEventsError {
+func (s *CorporateActionService) downstreamError(ctx context.Context, secID types.ID, actionDate, blockerDate types.Date, blockerType string) *DownstreamEventsError {
 	ticker := ""
-	if sec, err := s.secRepo.GetByID(secID); err == nil && sec != nil {
+	if sec, err := s.secRepo.GetByID(ctx, secID); err == nil && sec != nil {
 		ticker = sec.Ticker
 	}
 	return &DownstreamEventsError{

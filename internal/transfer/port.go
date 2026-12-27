@@ -1,6 +1,8 @@
 package transfer
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
@@ -20,7 +22,7 @@ import (
 // Returns the shared transfer_id and the row ID of the regular-ledger leg, which
 // is types.NilID for an inv↔inv transfer (both legs live in
 // investment_transactions).
-func (s *Service) CreateTransfer(
+func (s *Service) CreateTransfer(ctx context.Context,
 	q db.Queryer,
 	fromAccountID, toAccountID types.ID,
 	date types.Date,
@@ -28,7 +30,7 @@ func (s *Service) CreateTransfer(
 	memo string,
 	categoryID types.NullableID,
 ) (types.ID, types.ID, error) {
-	res, err := s.InTx(q).Create(Spec{
+	res, err := s.InTx(q).Create(ctx, Spec{
 		FromAccountID: fromAccountID,
 		ToAccountID:   toAccountID,
 		Date:          date,

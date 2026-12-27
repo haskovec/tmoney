@@ -343,14 +343,14 @@ func TestTransactionsMenu_NewPaycheckSchedule_Item(t *testing.T) {
 	// Seed an active account so the wizard's primary-deposit picker has
 	// at least one option to land on.
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 
 	// Seed the paycheck categories the wizard expects (the file-init
 	// path normally does this; for an isolated TUI test we call the
 	// service directly).
-	if err := categorySvc.EnsurePaycheckCategories(); err != nil {
+	if err := categorySvc.EnsurePaycheckCategories(t.Context()); err != nil {
 		t.Fatalf("EnsurePaycheckCategories: %v", err)
 	}
 

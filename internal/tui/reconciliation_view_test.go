@@ -1079,7 +1079,7 @@ func TestMenuReconcile_InvestmentAccountRefused(t *testing.T) {
 	brokerage := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, date)
 	checking := account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.ZeroMoney, date)
 	for _, acct := range []*account.Account{brokerage, checking} {
-		if err := a.services.Account.Create(acct); err != nil {
+		if err := a.services.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1115,10 +1115,10 @@ func TestMenuReconcile_ClosedInvestmentAccountNotToldToReopen(t *testing.T) {
 	a := NewApp(dbtest.New(t), nil)
 	a.width, a.height = 120, 40
 	brokerage := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := a.services.Account.Create(brokerage); err != nil {
+	if err := a.services.Account.Create(t.Context(), brokerage); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.services.Account.Close(brokerage.ID, types.Today()); err != nil {
+	if err := a.services.Account.Close(t.Context(), brokerage.ID, types.Today()); err != nil {
 		t.Fatal(err)
 	}
 	runCmd(t, a, a.loadSidebarData(), 1)

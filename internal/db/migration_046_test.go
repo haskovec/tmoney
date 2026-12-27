@@ -30,7 +30,7 @@ func rowsAtEightPlaces(t *testing.T, database *DB, table, column string) []strin
 // queryText runs q, which returns one text column, and returns its rows.
 func queryText(t *testing.T, database *DB, q string) []string {
 	t.Helper()
-	rows, err := database.Conn().Query(q)
+	rows, err := database.Conn().QueryContext(t.Context(), q)
 	if err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
@@ -80,7 +80,7 @@ func seed046(t *testing.T, database *DB, r *rand.Rand, n int) {
 	)
 	exec := func(q string) {
 		t.Helper()
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -173,7 +173,7 @@ func TestMigration046(t *testing.T) {
 
 			// The bug: a price of $0.00015 does not keep its digits.
 			var stored string
-			if err := database.Conn().QueryRow(`SELECT CAST(CAST(0.00015 AS DECIMAL(19, 4)) AS VARCHAR)`).Scan(&stored); err != nil {
+			if err := database.Conn().QueryRowContext(t.Context(), `SELECT CAST(CAST(0.00015 AS DECIMAL(19, 4)) AS VARCHAR)`).Scan(&stored); err != nil {
 				t.Fatal(err)
 			}
 			if stored != "0.0002" {
@@ -251,7 +251,7 @@ func TestMigration046(t *testing.T) {
 				for _, w := range widened046 {
 					var got string
 					q := fmt.Sprintf(`SELECT CAST(CAST('0.00015' AS %s) AS VARCHAR)`, columnType(t, database, w.table, w.column))
-					if err := database.Conn().QueryRow(q).Scan(&got); err != nil {
+					if err := database.Conn().QueryRowContext(t.Context(), q).Scan(&got); err != nil {
 						t.Fatal(err)
 					}
 					if got != "0.00015000" {
@@ -278,7 +278,7 @@ func TestMigration046(t *testing.T) {
 					`INSERT INTO investment_transaction_lots (id, transaction_id, lot_id, shares)
 					 VALUES ('66666666-6666-6666-6666-666666666661', '33333333-3333-3333-3333-333333333332', '55555555-5555-5555-5555-555555555551', 1)`,
 				} {
-					if _, err := database.Conn().Exec(q); err == nil {
+					if _, err := database.Conn().ExecContext(t.Context(), q); err == nil {
 						t.Errorf("accepted, want refused:\n%s", q)
 					}
 				}
@@ -291,7 +291,7 @@ func TestMigration046(t *testing.T) {
 func columnType(t *testing.T, database *DB, table, column string) string {
 	t.Helper()
 	var typ string
-	if err := database.Conn().QueryRow(
+	if err := database.Conn().QueryRowContext(t.Context(),
 		`SELECT data_type FROM duckdb_columns() WHERE table_name = ? AND column_name = ?`, table, column).Scan(&typ); err != nil {
 		t.Fatalf("type of %s.%s: %v", table, column, err)
 	}

@@ -200,7 +200,7 @@ func invEditFieldValues(d *dialog.Dialog, idx ...int) []string {
 // The Change to Transfer form of a deposit shows its amount with each place.
 func TestInvEditChangeToTransfer_ShowsEachStoredPlace(t *testing.T) {
 	a, _, _, _, _ := newReplaceEnv(t, func(svc *app.Services, _ *db.DB, acctID types.ID) *investment.Transaction {
-		dep, err := svc.Investment.Deposit(acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("250.1234"), "")
+		dep, err := svc.Investment.Deposit(t.Context(), acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("250.1234"), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,12 +219,12 @@ func TestInvEditBuy_SaveUnchangedKeepsEachPlace(t *testing.T) {
 	acct := newInvEditAccount(t, a, "Maple Brokerage", false)
 	sec := newInvEditSecurity(t, a, "PLCB")
 	p := types.MustNewMoney("185.1234")
-	buy, err := a.services.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, time.February, 1), types.MustNewQuantity("3"), nil, &p, types.MustNewMoney("4.995"), "")
+	buy, err := a.services.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, time.February, 1), types.MustNewQuantity("3"), nil, &p, types.MustNewMoney("4.995"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	openInvEditDialog(t, a, acct, buy, investment.TransactionTypeBuy)
-	saved, err := a.services.InvestmentValuation.GetTransaction(saveInvEditDialog(t, a, investment.TransactionTypeBuy))
+	saved, err := a.services.InvestmentValuation.GetTransaction(t.Context(), saveInvEditDialog(t, a, investment.TransactionTypeBuy))
 	if err != nil {
 		t.Fatal(err)
 	}

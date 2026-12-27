@@ -26,7 +26,7 @@ func TestEditSplit_KeepsATransferToAClosedAccount(t *testing.T) {
 	a := f.app
 	parent, closed := f.checking[0], f.checking[1]
 	food := category.NewCategory("Fictional Food", category.TypeExpense)
-	if err := a.services.Category.Create(food); err != nil {
+	if err := a.services.Category.Create(t.Context(), food); err != nil {
 		t.Fatal(err)
 	}
 	day := types.MustParseDate("2024-03-01")
@@ -34,14 +34,14 @@ func TestEditSplit_KeepsATransferToAClosedAccount(t *testing.T) {
 	line := &transaction.Split{BaseModel: types.NewBaseModel(), TransactionID: txn.ID, Amount: types.MustNewMoney("-40"),
 		TransferAccountID: types.NullableID{ID: closed.ID, Valid: true}}
 	splits := []*transaction.Split{transaction.NewSplit(txn.ID, food.ID, types.MustNewMoney("-60")), line}
-	if err := a.services.Transaction.CreateWithSplits(txn, splits); err != nil {
+	if err := a.services.Transaction.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatal(err)
 	}
 	// Only an account with a balance of 0 can close.
-	if _, err := a.services.Transfer.Create(transfer.Spec{FromAccountID: closed.ID, ToAccountID: parent.ID, Date: day, Amount: types.MustNewMoney("40")}); err != nil {
+	if _, err := a.services.Transfer.Create(t.Context(), transfer.Spec{FromAccountID: closed.ID, ToAccountID: parent.ID, Date: day, Amount: types.MustNewMoney("40")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.services.Account.Close(closed.ID, types.MustParseDate("2024-04-01")); err != nil {
+	if err := a.services.Account.Close(t.Context(), closed.ID, types.MustParseDate("2024-04-01")); err != nil {
 		t.Fatal(err)
 	}
 	a.sidebar.SetAccounts(f.checking[:])
@@ -67,11 +67,11 @@ func TestEditSplit_KeepsATransferToAClosedAccount(t *testing.T) {
 	}
 	runCmds(t, a, cmd, 2, true)
 
-	saved, err := a.services.Transaction.GetByID(txn.ID)
+	saved, err := a.services.Transaction.GetByID(t.Context(), txn.ID)
 	if err != nil || saved.Memo.String != "a fictional memo" {
 		t.Errorf("the memo is %q (%v), want the edit saved", saved.Memo.String, err)
 	}
-	got, err := a.services.Transaction.GetSplits(txn.ID)
+	got, err := a.services.Transaction.GetSplits(t.Context(), txn.ID)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%d lines (%v), want 2", len(got), err)
 	}
@@ -153,10 +153,10 @@ func TestSplitEditor_NoOtherLineTakesTheClosedAccount(t *testing.T) {
 func TestSplitEditor_OffersOnlyTheClosedAccountOfALine(t *testing.T) {
 	env := newClosedSchedEnv(t)
 	other := account.NewAccount("Other Closed Bank", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := env.accountSvc.Create(other); err != nil {
+	if err := env.accountSvc.Create(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.accountSvc.Close(other.ID, types.Today()); err != nil {
+	if err := env.accountSvc.Close(t.Context(), other.ID, types.Today()); err != nil {
 		t.Fatal(err)
 	}
 	env.splitSchedule(t)
@@ -177,7 +177,7 @@ func TestSplitEditor_OffersOnlyTheClosedAccountOfALine(t *testing.T) {
 func TestPreview_ShowsATransferLineToAClosedAccount(t *testing.T) {
 	env := newClosedSchedEnv(t)
 	st := env.splitSchedule(t)
-	accounts, err := env.accountSvc.List(false)
+	accounts, err := env.accountSvc.List(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

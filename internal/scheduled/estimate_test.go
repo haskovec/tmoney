@@ -166,7 +166,7 @@ func TestEstimate_Property(t *testing.T) {
 		t.Helper()
 		txn := transaction.NewTransactionWithPayee(acctID, date, amount, payeeID)
 		txn.Status = status
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("write row: %v", err)
 		}
 	}
@@ -179,7 +179,7 @@ func TestEstimate_Property(t *testing.T) {
 		py := payee.NewPayee(fmt.Sprintf("Utility %d", c))
 		otherPayee := payee.NewPayee(fmt.Sprintf("Grocer %d", c))
 		for _, p := range []*payee.Payee{py, otherPayee} {
-			if err := payeeRepo.Create(p); err != nil {
+			if err := payeeRepo.Create(t.Context(), p); err != nil {
 				t.Fatalf("create payee: %v", err)
 			}
 		}
@@ -209,7 +209,7 @@ func TestEstimate_Property(t *testing.T) {
 			st.SetAmountEstimateCount(count)
 			st.SetOccurrences(1)
 			st.SetAutoPost(auto)
-			if err := svc.Create(st); err != nil {
+			if err := svc.Create(t.Context(), st); err != nil {
 				t.Fatalf("create schedule: %v", err)
 			}
 			return st
@@ -219,10 +219,10 @@ func TestEstimate_Property(t *testing.T) {
 		// that it posts is the oldest row of the ledger.
 		autoSt := newSchedule(base.AddDays(-1-c), true)
 		want := expectedEstimate(rows, count)
-		if got, err := svc.EstimateAmount(autoSt.ID); err != nil || !sameEstimate(got, want) {
+		if got, err := svc.EstimateAmount(t.Context(), autoSt.ID); err != nil || !sameEstimate(got, want) {
 			t.Fatalf("case %d: EstimateAmount = %v, %v; want %v (rows %v, count %d)", c, got, err, want, rows, count)
 		}
-		summary, err := svc.AutoPost()
+		summary, err := svc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("case %d: AutoPost: %v", c, err)
 		}
@@ -244,7 +244,7 @@ func TestEstimate_Property(t *testing.T) {
 		// Then a manual post, which sees the auto-posted row too.
 		manualSt := newSchedule(base.AddDays(90), false)
 		want = expectedEstimate(rows, count)
-		posted, err := svc.Post(manualSt.ID, nil)
+		posted, err := svc.Post(t.Context(), manualSt.ID, nil)
 		if want == nil {
 			if _, ok := errors.AsType[*AmountRequiredError](err); !ok {
 				t.Fatalf("case %d: manual post with no estimate = %v, %v; want AmountRequiredError", c, posted, err)
@@ -285,7 +285,7 @@ func TestEstimateAmount_SkipsVoidRows(t *testing.T) {
 	svc, accountRepo, payeeRepo, _ := createTestScheduledTransactionService(t)
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 	py := payee.NewPayee("Electric Company")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	seedEstimateRows(t, svc, acct, py, []seedRow{
@@ -297,11 +297,11 @@ func TestEstimateAmount_SkipsVoidRows(t *testing.T) {
 	st := NewTransaction(acct.ID, FrequencyMonthly, types.NewDate(2024, time.April, 15))
 	st.SetPayee(py.ID)
 	st.SetAmountEstimateCount(3)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 
-	got, err := svc.EstimateAmount(st.ID)
+	got, err := svc.EstimateAmount(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("EstimateAmount() error = %v", err)
 	}
@@ -318,7 +318,7 @@ func TestEstimateAmount_OnlyVoidRows_NoEstimate(t *testing.T) {
 	svc, accountRepo, payeeRepo, _ := createTestScheduledTransactionService(t)
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 	py := payee.NewPayee("Gym")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	seedEstimateRows(t, svc, acct, py, []seedRow{
@@ -331,23 +331,23 @@ func TestEstimateAmount_OnlyVoidRows_NoEstimate(t *testing.T) {
 		st.SetPayee(py.ID)
 		st.SetAmountEstimateCount(2)
 		st.SetAutoPost(auto)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		return st
 	}
 
 	manual := newSched(false)
-	if got, err := svc.EstimateAmount(manual.ID); err != nil || got != nil {
+	if got, err := svc.EstimateAmount(t.Context(), manual.ID); err != nil || got != nil {
 		t.Fatalf("EstimateAmount() = %v, %v; want no estimate", got, err)
 	}
 	var amountErr *AmountRequiredError
-	if _, err := svc.Post(manual.ID, nil); !errors.As(err, &amountErr) {
+	if _, err := svc.Post(t.Context(), manual.ID, nil); !errors.As(err, &amountErr) {
 		t.Fatalf("Post() error = %v, want AmountRequiredError", err)
 	}
 
 	auto := newSched(true)
-	summary, err := svc.AutoPost()
+	summary, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost() error = %v", err)
 	}
@@ -367,7 +367,7 @@ func TestPostVariableAmount_RoundsToCents(t *testing.T) {
 			svc, accountRepo, payeeRepo, _ := createTestScheduledTransactionService(t)
 			acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 			py := payee.NewPayee("Water Utility")
-			if err := payeeRepo.Create(py); err != nil {
+			if err := payeeRepo.Create(t.Context(), py); err != nil {
 				t.Fatalf("create payee: %v", err)
 			}
 			seedEstimateRows(t, svc, acct, py, []seedRow{
@@ -381,13 +381,13 @@ func TestPostVariableAmount_RoundsToCents(t *testing.T) {
 			st.SetAmountEstimateCount(3)
 			st.SetOccurrences(1)
 			st.SetAutoPost(auto)
-			if err := svc.Create(st); err != nil {
+			if err := svc.Create(t.Context(), st); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 
 			var posted *transaction.Transaction
 			if auto {
-				summary, err := svc.AutoPost()
+				summary, err := svc.AutoPost(t.Context())
 				if err != nil {
 					t.Fatalf("AutoPost() error = %v", err)
 				}
@@ -398,7 +398,7 @@ func TestPostVariableAmount_RoundsToCents(t *testing.T) {
 				posted = r.Transactions[0]
 			} else {
 				var err error
-				if posted, err = svc.Post(st.ID, nil); err != nil {
+				if posted, err = svc.Post(t.Context(), st.ID, nil); err != nil {
 					t.Fatalf("Post() error = %v", err)
 				}
 			}
@@ -406,7 +406,7 @@ func TestPostVariableAmount_RoundsToCents(t *testing.T) {
 			if !posted.Amount.Equal(want) {
 				t.Errorf("posted %s, want %s", posted.Amount, want)
 			}
-			stored, err := transaction.NewRepository(svc.db).GetByID(posted.ID)
+			stored, err := transaction.NewRepository(svc.db).GetByID(t.Context(), posted.ID)
 			if err != nil {
 				t.Fatalf("read posted row: %v", err)
 			}
@@ -429,7 +429,7 @@ func seedEstimateRows(t *testing.T, svc *Service, acct *account.Account, py *pay
 	for _, r := range rows {
 		txn := transaction.NewTransactionWithPayee(acct.ID, types.MustParseDate(r.date), types.MustNewMoney(r.amount), py.ID)
 		txn.Status = r.status
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("seed %s %s: %v", r.date, r.amount, err)
 		}
 	}
@@ -444,13 +444,13 @@ func TestEstimate_ReadErrorIsNotNoEstimate(t *testing.T) {
 	svc, accountRepo, payeeRepo, _ := createTestScheduledTransactionService(t)
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 	py := payee.NewPayee("Internet Provider")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	st := NewTransaction(acct.ID, FrequencyMonthly, types.NewDate(2024, time.April, 15))
 	st.SetPayee(py.ID)
 	st.SetAmountEstimateCount(3)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 
@@ -460,10 +460,10 @@ func TestEstimate_ReadErrorIsNotNoEstimate(t *testing.T) {
 	broken.tx = dbtest.Closed(t)
 
 	var amountErr *AmountRequiredError
-	if _, err := broken.manualAmount(st, nil); err == nil || errors.As(err, &amountErr) {
+	if _, err := broken.manualAmount(t.Context(), st, nil); err == nil || errors.As(err, &amountErr) {
 		t.Errorf("manualAmount() error = %v, want the read error", err)
 	}
-	if amount, priced, err := broken.autoPostAmount(st); err == nil || priced || amount != nil {
+	if amount, priced, err := broken.autoPostAmount(t.Context(), st); err == nil || priced || amount != nil {
 		t.Errorf("autoPostAmount() = %v, %v, %v; want the read error", amount, priced, err)
 	}
 }

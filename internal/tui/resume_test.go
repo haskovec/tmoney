@@ -186,7 +186,7 @@ func resumeTestApp(t *testing.T) *App {
 func newResumeAccount(t *testing.T, a *App, name string, typ account.Type) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, typ, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	return acct
@@ -373,7 +373,7 @@ func TestResume_OpensTheScreen(t *testing.T) {
 func TestResume_ContinuesTheReconciliation(t *testing.T) {
 	a := resumeTestApp(t)
 	checking := newResumeAccount(t, a, "Checking", account.TypeChecking)
-	session, err := a.services.Reconciliation.StartReconciliation(checking.ID, types.Today(), types.ZeroMoney)
+	session, err := a.services.Reconciliation.StartReconciliation(t.Context(), checking.ID, types.Today(), types.ZeroMoney)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestResume_ViewShowsTheAutoPostedRows(t *testing.T) {
 	checking := newResumeAccount(t, a, "Checking", account.TypeChecking)
 	st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-12.34"))
 	st.AutoPost = true
-	if err := a.services.Scheduled.Create(st); err != nil {
+	if err := a.services.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatal(err)
 	}
 	a.setResume("register/" + checking.ID.String())
@@ -541,7 +541,7 @@ func TestResume_DroppedFirstLoadDropsTheResume(t *testing.T) {
 func TestResume_CancelledReconciliationLoadsTheRegister(t *testing.T) {
 	a := resumeTestApp(t)
 	checking := newResumeAccount(t, a, "Checking", account.TypeChecking)
-	if _, err := a.services.Reconciliation.StartReconciliation(checking.ID, types.Today(), types.ZeroMoney); err != nil {
+	if _, err := a.services.Reconciliation.StartReconciliation(t.Context(), checking.ID, types.Today(), types.ZeroMoney); err != nil {
 		t.Fatal(err)
 	}
 	resumeTo(t, a, "reconciliation/"+checking.ID.String())

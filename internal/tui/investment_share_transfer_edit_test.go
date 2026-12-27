@@ -38,19 +38,19 @@ func TestInvestmentRegister_Enter_ShareTransferLegs(t *testing.T) {
 	src := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, date)
 	dst := account.NewAccount("Contoso IRA", account.TypeInvestment, "USD", types.ZeroMoney, date)
 	for _, acct := range []*account.Account{src, dst} {
-		if err := a.services.Account.Create(acct); err != nil {
+		if err := a.services.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 	}
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := a.services.Security.Create(sec); err != nil {
+	if err := a.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	price := types.MustNewMoney("50.00")
-	if _, err := a.services.Investment.Buy(src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := a.services.Investment.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.services.Investment.TransferShares(src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
+	res, err := a.services.Investment.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

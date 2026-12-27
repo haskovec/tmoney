@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -47,16 +48,16 @@ type postedOccurrence struct {
 // estimates against the in-memory schedule that earlier occurrences of the same
 // catch-up have already advanced, and sees those occurrences' rows. Taking the
 // amount as a parameter is what makes that disagreement stop existing here.
-func (b *Service) postOccurrence(st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
+func (b *Service) postOccurrence(ctx context.Context, st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
 	// The three shapes are mutually exclusive: Transaction.Validate refuses a
 	// transfer schedule that also carries split lines.
 	switch {
 	case st.IsTransfer():
-		return b.postOccurrenceTransfer(st, date, amount)
+		return b.postOccurrenceTransfer(ctx, st, date, amount)
 	case len(st.Splits) > 0:
-		return b.postOccurrenceMultiLine(st, date)
+		return b.postOccurrenceMultiLine(ctx, st, date)
 	default:
-		return b.postOccurrenceSingle(st, date, amount)
+		return b.postOccurrenceSingle(ctx, st, date, amount)
 	}
 }
 
@@ -72,7 +73,7 @@ func (b *Service) postOccurrence(st *Transaction, date types.Date, amount *types
 // post through the preview (PostWithEdits) and for any row entered by hand.
 //
 // A refusal writes nothing: Create checks the row before it writes it.
-func (b *Service) postOccurrenceSingle(st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
+func (b *Service) postOccurrenceSingle(ctx context.Context, st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
 	txnAmount := st.Amount.Money
 	if amount != nil {
 		txnAmount = *amount
@@ -89,7 +90,7 @@ func (b *Service) postOccurrenceSingle(st *Transaction, date types.Date, amount 
 		txn.SetMemo(st.Memo.String)
 	}
 
-	if err := b.txnSvc.Create(txn); err != nil {
+	if err := b.txnSvc.Create(ctx, txn); err != nil {
 		return postedOccurrence{}, fmt.Errorf("failed to create transaction: %w", err)
 	}
 	return postedOccurrence{txn: txn}, nil
@@ -108,7 +109,7 @@ func (b *Service) postOccurrenceSingle(st *Transaction, date types.Date, amount 
 // before: transaction.CreateTransfer rejected the investment leg with
 // NotRegularAccountError, which auto-post could classify as neither a
 // closed-account nor a loan error and so aborted the entire batch.
-func (b *Service) postOccurrenceTransfer(st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
+func (b *Service) postOccurrenceTransfer(ctx context.Context, st *Transaction, date types.Date, amount *types.Money) (postedOccurrence, error) {
 	if b.transferPort == nil {
 		return postedOccurrence{}, fmt.Errorf("posting a transfer schedule requires the transfer service; scheduled.SetTransferPort was never called")
 	}
@@ -122,7 +123,7 @@ func (b *Service) postOccurrenceTransfer(st *Transaction, date types.Date, amoun
 		memo = st.Memo.String
 	}
 
-	transferID, regularLegID, err := b.transferPort.CreateTransfer(
+	transferID, regularLegID, err := b.transferPort.CreateTransfer(ctx,
 		b.q(), st.AccountID, st.TransferAccountID.ID, date, magnitude, memo, st.CategoryID,
 	)
 	if err != nil {
@@ -133,7 +134,7 @@ func (b *Service) postOccurrenceTransfer(st *Transaction, date types.Date, amoun
 	// An investment-to-investment occurrence has no regular-ledger leg to report;
 	// its transfer_id above is how undo reaches it.
 	if !regularLegID.IsNil() {
-		posted, gerr := b.txnRepo.GetByID(regularLegID)
+		posted, gerr := b.txnRepo.GetByID(ctx, regularLegID)
 		if gerr != nil {
 			return postedOccurrence{}, fmt.Errorf("failed to read the posted transfer leg: %w", gerr)
 		}
@@ -151,12 +152,12 @@ func (b *Service) postOccurrenceTransfer(st *Transaction, date types.Date, amoun
 // errors.Is: a loan-shaped schedule recomputes its interest and principal from
 // the loan's live balance here, and the typed errors that can produce are the
 // difference between a skip and a hard failure.
-func (b *Service) postOccurrenceMultiLine(st *Transaction, date types.Date) (postedOccurrence, error) {
-	built, err := b.buildMultiLineTransaction(st, date)
+func (b *Service) postOccurrenceMultiLine(ctx context.Context, st *Transaction, date types.Date) (postedOccurrence, error) {
+	built, err := b.buildMultiLineTransaction(ctx, st, date)
 	if err != nil {
 		return postedOccurrence{}, err
 	}
-	if err := b.txnSvc.CreateWithSplits(built.parent, built.splits); err != nil {
+	if err := b.txnSvc.CreateWithSplits(ctx, built.parent, built.splits); err != nil {
 		return postedOccurrence{}, fmt.Errorf("failed to create multi-line transaction: %w", err)
 	}
 	return postedOccurrence{txn: built.parent, splits: built.splits}, nil
@@ -175,11 +176,11 @@ type builtMultiLineTransaction struct {
 // (but never a scalar category — multi-line parents must have no category).
 // Transfer-line template entries become transfer-line splits with no
 // TransferID; the transaction service mints one per call when persisting.
-func (s *Service) buildMultiLineTransaction(st *Transaction, date types.Date) (*builtMultiLineTransaction, error) {
+func (s *Service) buildMultiLineTransaction(ctx context.Context, st *Transaction, date types.Date) (*builtMultiLineTransaction, error) {
 	// Loan-shaped schedules recompute their interest/principal split from the
 	// loan's live balance at posting time; the stored template is never trusted.
-	if s.isLoanShaped(st) {
-		return s.buildLoanTransaction(st, date)
+	if s.isLoanShaped(ctx, st) {
+		return s.buildLoanTransaction(ctx, st, date)
 	}
 
 	parent := transaction.NewTransaction(st.AccountID, date, st.Amount.Money)

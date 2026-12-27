@@ -21,7 +21,7 @@ func seedAccount(t *testing.T, acct *accountdom.Account) (dbPath string) {
 	t.Helper()
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup account %q: %v", acct.Name, err)
 	}
 	database.Close()
@@ -31,12 +31,12 @@ func seedAccount(t *testing.T, acct *accountdom.Account) (dbPath string) {
 // reloadAccount reopens the database and fetches the account by name.
 func reloadAccount(t *testing.T, dbPath, name string) *accountdom.Account {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen database: %v", err)
 	}
 	defer database.Close()
-	acct, err := accountdom.NewRepository(database).GetByName(name)
+	acct, err := accountdom.NewRepository(database).GetByName(t.Context(), name)
 	if err != nil {
 		t.Fatalf("reload account %q: %v", name, err)
 	}
@@ -95,12 +95,12 @@ func TestAccountEdit_RenamePersists(t *testing.T) {
 		t.Errorf("expected renamed account, got %q", acct.Name)
 	}
 	// Old name should be gone.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer database.Close()
-	if _, err := accountdom.NewRepository(database).GetByName("Checking"); err == nil {
+	if _, err := accountdom.NewRepository(database).GetByName(t.Context(), "Checking"); err == nil {
 		t.Errorf("expected old name to be gone")
 	}
 }
@@ -116,10 +116,10 @@ func TestAccountEdit_EmptyNewNameErrors(t *testing.T) {
 func TestAccountEdit_RenameToExistingErrors(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
-	if err := repo.Create(newChecking("Checking")); err != nil {
+	if err := repo.Create(t.Context(), newChecking("Checking")); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if err := repo.Create(newChecking("Savings")); err != nil {
+	if err := repo.Create(t.Context(), newChecking("Savings")); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	database.Close()
@@ -323,13 +323,13 @@ func seedInvestedHSA(t *testing.T, rows ...*investment.Transaction) (string, *ac
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := accountdom.NewAccount("Cedar Bank HSA", accountdom.TypeHSAInvestment, "USD",
 		types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
-	if err := accountdom.NewRepository(database).Create(acct); err != nil {
+	if err := accountdom.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup account: %v", err)
 	}
 	invRepo := investment.NewRepository(database)
 	for _, r := range rows {
 		r.AccountID = acct.ID
-		if err := invRepo.Create(r); err != nil {
+		if err := invRepo.Create(t.Context(), r); err != nil {
 			t.Fatalf("setup row: %v", err)
 		}
 	}
@@ -343,16 +343,16 @@ func cashRow(kind investment.TransactionType, amount string) *investment.Transac
 
 func countRows(t *testing.T, dbPath string, acctID types.ID) (reg, inv int) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer database.Close()
-	reg, err = transaction.NewRepository(database).CountByAccount(acctID)
+	reg, err = transaction.NewRepository(database).CountByAccount(t.Context(), acctID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := investment.NewRepository(database).ListByAccount(acctID, investment.TransactionFilter{})
+	rows, err := investment.NewRepository(database).ListByAccount(t.Context(), acctID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,16 +428,16 @@ func TestAccountEdit_LedgerMove_ConfirmMovesRowsAndAppliesEdits(t *testing.T) {
 	if !strings.Contains(out, "Backup written: "+manual[0].Path) {
 		t.Errorf("output does not name the backup %s:\n%s", manual[0].Path, out)
 	}
-	bk, err := db.Open(manual[0].Path)
+	bk, err := db.Open(t.Context(), manual[0].Path)
 	if err != nil {
 		t.Fatalf("open backup: %v", err)
 	}
 	defer bk.Close()
-	pre, err := accountdom.NewRepository(bk).GetByID(acct.ID)
+	pre, err := accountdom.NewRepository(bk).GetByID(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	preRows, err := investment.NewRepository(bk).ListByAccount(acct.ID, investment.TransactionFilter{})
+	preRows, err := investment.NewRepository(bk).ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,11 +479,11 @@ func TestAccountEdit_LedgerMove_BadFlagMovesNothing(t *testing.T) {
 // clash found inside the move's transaction rolls the move back.
 func TestAccountEdit_LedgerMove_DuplicateNameMovesNothing(t *testing.T) {
 	dbPath, acct := seedInvestedHSA(t, cashRow(investment.TransactionTypeDeposit, "250.00"))
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accountdom.NewRepository(database).Create(newChecking("Checking")); err != nil {
+	if err := accountdom.NewRepository(database).Create(t.Context(), newChecking("Checking")); err != nil {
 		t.Fatal(err)
 	}
 	database.Close()
@@ -523,11 +523,11 @@ func TestAccountEdit_LedgerMove_RefusesSecurityRows(t *testing.T) {
 func TestAccountEdit_LedgerMove_RefusesRegularWithRows(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := newChecking("Checking")
-	if err := accountdom.NewRepository(database).Create(acct); err != nil {
+	if err := accountdom.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-20.00"))
-	if err := transaction.NewRepository(database).Create(txn); err != nil {
+	if err := transaction.NewRepository(database).Create(t.Context(), txn); err != nil {
 		t.Fatal(err)
 	}
 	database.Close()

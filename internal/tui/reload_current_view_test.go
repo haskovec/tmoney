@@ -29,18 +29,18 @@ func newReconReloadEnv(t *testing.T) reconReloadEnv {
 
 	acct := account.NewAccount("Contoso Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("100.00"), types.MustParseDate("2024-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	rent := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-02-01"), types.MustNewMoney("-10.00"))
 	power := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-02-02"), types.MustNewMoney("-25.00"))
 	for _, txn := range []*transaction.Transaction{rent, power} {
-		if err := a.services.Transaction.Create(txn); err != nil {
+		if err := a.services.Transaction.Create(t.Context(), txn); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	session, err := a.services.Reconciliation.StartReconciliation(acct.ID, types.MustParseDate("2024-02-28"), types.MustNewMoney("65.00"))
+	session, err := a.services.Reconciliation.StartReconciliation(t.Context(), acct.ID, types.MustParseDate("2024-02-28"), types.MustNewMoney("65.00"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestReloadCurrentView_Reconciliation_KeepsSurvivingChecks(t *testing.T) {
 	e := newReconReloadEnv(t)
 	e.checkBoth()
 
-	if err := e.a.services.Transaction.Delete(e.rent.ID); err != nil {
+	if err := e.a.services.Transaction.Delete(t.Context(), e.rent.ID); err != nil {
 		t.Fatal(err)
 	}
 	runCmd(t, e.a, e.a.reloadCurrentView(), 2)
@@ -92,7 +92,7 @@ func TestReloadCurrentView_Reconciliation_UndoRefreshesCandidates(t *testing.T) 
 	e.checkBoth()
 
 	extra := transaction.NewTransaction(e.acct.ID, types.MustParseDate("2024-02-03"), types.MustNewMoney("-5.00"))
-	if err := e.a.undoManager.Execute(undo.NewCreateTransactionCommand(e.a.services.Transaction, extra)); err != nil {
+	if err := e.a.undoManager.Execute(t.Context(), undo.NewCreateTransactionCommand(e.a.services.Transaction, extra)); err != nil {
 		t.Fatal(err)
 	}
 	runCmd(t, e.a, e.a.reloadCurrentView(), 2)
@@ -154,7 +154,7 @@ func TestReloadCurrentView_Reconciliation_NoSessionStartsNothing(t *testing.T) {
 	a := NewApp(dbtest.New(t), nil)
 	acct := account.NewAccount("Contoso Checking", account.TypeChecking, "USD",
 		types.ZeroMoney, types.MustParseDate("2024-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	a.currentView = ViewReconciliation
@@ -164,7 +164,7 @@ func TestReloadCurrentView_Reconciliation_NoSessionStartsNothing(t *testing.T) {
 	if a.reconciliation.data != nil {
 		t.Error("reload filled the view with no session on screen")
 	}
-	if s, err := a.services.Reconciliation.GetActiveSession(acct.ID); err != nil || s != nil {
+	if s, err := a.services.Reconciliation.GetActiveSession(t.Context(), acct.ID); err != nil || s != nil {
 		t.Errorf("reload started a session: %v, %v", s, err)
 	}
 }
@@ -173,7 +173,7 @@ func TestReloadCurrentView_Reconciliation_NoSessionStartsNothing(t *testing.T) {
 func TestReloadCurrentView_CorporateActions_RefreshesHistory(t *testing.T) {
 	a := NewApp(dbtest.New(t), nil)
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := a.services.Security.Create(sec); err != nil {
+	if err := a.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	a.switchView(ViewCorporateActions)
@@ -182,7 +182,7 @@ func TestReloadCurrentView_CorporateActions_RefreshesHistory(t *testing.T) {
 		t.Fatal("setup: expected an empty history on screen")
 	}
 
-	if _, err := a.services.CorporateAction.Split(sec.ID, types.NewDate(2024, time.June, 1),
+	if _, err := a.services.CorporateAction.Split(t.Context(), sec.ID, types.NewDate(2024, time.June, 1),
 		investment.SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatal(err)
 	}

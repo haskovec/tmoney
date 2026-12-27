@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -56,12 +57,12 @@ func runSecurityHide(opts *securityHideOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	if err := svc.Security.Hide(sec.ID); err != nil {
+	if err := svc.Security.Hide(context.TODO(), sec.ID); err != nil {
 		return fmt.Errorf("failed to hide security: %w", err)
 	}
 

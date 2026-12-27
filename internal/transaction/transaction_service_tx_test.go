@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"testing"
@@ -22,20 +23,20 @@ type failingQueryer struct {
 	execN  int
 }
 
-func (f *failingQueryer) Exec(query string, args ...any) (sql.Result, error) {
+func (f *failingQueryer) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	f.execN++
 	if f.failOn != 0 && f.execN == f.failOn {
 		return nil, fmt.Errorf("injected fault on exec #%d", f.execN)
 	}
-	return f.inner.Exec(query, args...)
+	return f.inner.ExecContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) Query(query string, args ...any) (*sql.Rows, error) {
-	return f.inner.Query(query, args...)
+func (f *failingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return f.inner.QueryContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
-	return f.inner.QueryRow(query, args...)
+func (f *failingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return f.inner.QueryRowContext(ctx, query, args...)
 }
 
 // TestCreateWithSplits_FaultRollsBack forces the second split insert to fail
@@ -47,7 +48,7 @@ func TestCreateWithSplits_FaultRollsBack(t *testing.T) {
 	checking := createTestAccount(t, accountRepo, "Checking")
 
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -55,25 +56,25 @@ func TestCreateWithSplits_FaultRollsBack(t *testing.T) {
 	line1 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-60.00"))
 	line2 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-40.00"))
 
-	err := svc.db.WithTx(func(tx db.Queryer) error {
+	err := svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		// Exec order inside the flow: parent insert (#1), split #1 (#2),
 		// split #2 (#3). Fail the second split so the parent and first split
 		// must roll back too.
 		fw := &failingQueryer{inner: tx, failOn: 3}
-		return svc.InTx(fw).CreateWithSplits(parent, []*Split{line1, line2})
+		return svc.InTx(fw).CreateWithSplits(t.Context(), parent, []*Split{line1, line2})
 	})
 	if err == nil {
 		t.Fatal("expected injected fault error, got nil")
 	}
 
-	txns, err := svc.ListByAccount(checking.ID)
+	txns, err := svc.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
 	if len(txns) != 0 {
 		t.Errorf("expected no parent row after rollback, got %d", len(txns))
 	}
-	splits, err := svc.GetSplits(parent.ID)
+	splits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -93,14 +94,14 @@ func TestReplaceSplits_FaultRollsBack(t *testing.T) {
 	checking := createTestAccount(t, accountRepo, "Checking")
 
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
 	parent := NewTransaction(checking.ID, types.NewDate(2024, time.January, 1), types.MustNewMoney("-100.00"))
 	orig1 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-60.00"))
 	orig2 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-40.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{orig1, orig2}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{orig1, orig2}); err != nil {
 		t.Fatalf("CreateWithSplits() setup error = %v", err)
 	}
 
@@ -109,18 +110,18 @@ func TestReplaceSplits_FaultRollsBack(t *testing.T) {
 		NewSplit(parent.ID, cat.ID, types.MustNewMoney("-30.00")),
 	}
 
-	err := svc.db.WithTx(func(tx db.Queryer) error {
+	err := svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		// Exec order inside the execution phase: DeleteByTransaction (#1),
 		// then the first new split insert (#2). Fail #2 so the delete of the
 		// originals must roll back with it.
 		fw := &failingQueryer{inner: tx, failOn: 2}
-		return svc.InTx(fw).ReplaceSplits(parent.ID, newSplits)
+		return svc.InTx(fw).ReplaceSplits(t.Context(), parent.ID, newSplits)
 	})
 	if err == nil {
 		t.Fatal("expected injected fault error, got nil")
 	}
 
-	splits, err := svc.GetSplits(parent.ID)
+	splits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -151,7 +152,7 @@ func TestCreateWithSplits_HappyPath_RegularTransferLine(t *testing.T) {
 	savings := createTestAccount(t, accountRepo, "Savings")
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -165,15 +166,15 @@ func TestCreateWithSplits_HappyPath_RegularTransferLine(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: savings.ID, Valid: true},
 	}
 
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, transferLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, transferLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Parent and both splits landed.
-	if _, err := svc.GetByID(parent.ID); err != nil {
+	if _, err := svc.GetByID(t.Context(), parent.ID); err != nil {
 		t.Fatalf("GetByID(parent) error = %v", err)
 	}
-	splits, err := svc.GetSplits(parent.ID)
+	splits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -191,7 +192,7 @@ func TestCreateWithSplits_HappyPath_RegularTransferLine(t *testing.T) {
 	}
 
 	// The paired counterpart landed in Savings, linked by the same transfer_id.
-	savingsRows, err := svc.ListByAccount(savings.ID)
+	savingsRows, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) error = %v", err)
 	}
@@ -216,7 +217,7 @@ func TestRestoreVoidedTransactionWithSplits_HappyPath(t *testing.T) {
 	checking := createTestAccount(t, accountRepo, "Checking")
 
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -224,29 +225,29 @@ func TestRestoreVoidedTransactionWithSplits_HappyPath(t *testing.T) {
 	parent.SetMemo("original")
 	orig1 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-60.00"))
 	orig2 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-40.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{orig1, orig2}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{orig1, orig2}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Capture the pre-void state exactly as the undo command does.
-	before, err := svc.GetByID(parent.ID)
+	before, err := svc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
-	beforeSplits, err := svc.GetSplits(parent.ID)
+	beforeSplits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
 
-	if err := svc.VoidTransaction(parent.ID); err != nil {
+	if err := svc.VoidTransaction(t.Context(), parent.ID); err != nil {
 		t.Fatalf("VoidTransaction() error = %v", err)
 	}
 
-	if err := svc.RestoreVoidedTransactionWithSplits(parent.ID, before.Amount, before.Memo, before.Status, beforeSplits, nil); err != nil {
+	if err := svc.RestoreVoidedTransactionWithSplits(t.Context(), parent.ID, before.Amount, before.Memo, before.Status, beforeSplits, nil); err != nil {
 		t.Fatalf("RestoreVoidedTransactionWithSplits() error = %v", err)
 	}
 
-	restored, err := svc.GetByID(parent.ID)
+	restored, err := svc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID() after restore error = %v", err)
 	}
@@ -256,7 +257,7 @@ func TestRestoreVoidedTransactionWithSplits_HappyPath(t *testing.T) {
 	if !restored.Amount.Equal(types.MustNewMoney("-100.00")) {
 		t.Errorf("restored amount = %s, want -100.00", restored.Amount.String())
 	}
-	splits, err := svc.GetSplits(parent.ID)
+	splits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() after restore error = %v", err)
 	}
@@ -274,7 +275,7 @@ func TestUpdateWithSplits_FaultRollsBack(t *testing.T) {
 	checking := createTestAccount(t, accountRepo, "Checking")
 
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -282,11 +283,11 @@ func TestUpdateWithSplits_FaultRollsBack(t *testing.T) {
 	parent.SetMemo("original")
 	orig1 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-60.00"))
 	orig2 := NewSplit(parent.ID, cat.ID, types.MustNewMoney("-40.00"))
-	if err := svc.CreateWithSplits(parent, []*Split{orig1, orig2}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{orig1, orig2}); err != nil {
 		t.Fatalf("CreateWithSplits() setup error = %v", err)
 	}
 
-	after, err := svc.GetByID(parent.ID)
+	after, err := svc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
@@ -296,19 +297,19 @@ func TestUpdateWithSplits_FaultRollsBack(t *testing.T) {
 		NewSplit(parent.ID, cat.ID, types.MustNewMoney("-30.00")),
 	}
 
-	err = svc.db.WithTx(func(tx db.Queryer) error {
+	err = svc.db.WithTx(t.Context(), func(tx db.Queryer) error {
 		// Exec order: parent Update (#1), then ReplaceSplits'
 		// DeleteByTransaction (#2), then the first new split insert (#3). Fail #3
 		// so both the parent update and the split delete roll back.
 		fw := &failingQueryer{inner: tx, failOn: 3}
-		return svc.InTx(fw).UpdateWithSplits(after, newSplits)
+		return svc.InTx(fw).UpdateWithSplits(t.Context(), after, newSplits)
 	})
 	if err == nil {
 		t.Fatal("expected injected fault error, got nil")
 	}
 
 	// Parent update rolled back: memo is still the original.
-	got, err := svc.GetByID(parent.ID)
+	got, err := svc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID() after rollback error = %v", err)
 	}
@@ -317,7 +318,7 @@ func TestUpdateWithSplits_FaultRollsBack(t *testing.T) {
 	}
 
 	// Original splits intact.
-	splits, err := svc.GetSplits(parent.ID)
+	splits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}

@@ -3,6 +3,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,9 +16,9 @@ import (
 // execute itself and reverse its effect.
 type Command interface {
 	// Execute performs the operation.
-	Execute() error
+	Execute(ctx context.Context) error
 	// Undo reverses the operation.
-	Undo() error
+	Undo(ctx context.Context) error
 	// Description returns a human-readable description (e.g. "Create transaction").
 	Description() string
 }
@@ -28,7 +29,7 @@ type Command interface {
 type Step interface {
 	Joinable
 	// UndoIn is Undo in tx.
-	UndoIn(tx db.Queryer) error
+	UndoIn(ctx context.Context, tx db.Queryer) error
 }
 
 // CompoundCommand groups multiple commands into a single undo step. Execute,
@@ -52,19 +53,19 @@ func NewCompoundCommand(database *db.DB, description string, steps ...Step) *Com
 
 // Execute runs all steps in order, in one transaction. The error is that of
 // the step that failed.
-func (c *CompoundCommand) Execute() error {
-	return c.inTx(c.ExecuteIn)
+func (c *CompoundCommand) Execute(ctx context.Context) error {
+	return c.inTx(ctx, func(tx db.Queryer) error { return c.ExecuteIn(ctx, tx) })
 }
 
 // ExecuteIn runs each step's ExecuteIn in order, in tx. A step that fails
 // stops the run, and the caller's transaction then rolls back the steps that
 // ran.
-func (c *CompoundCommand) ExecuteIn(tx db.Queryer) error {
+func (c *CompoundCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
 	for i, step := range c.steps {
 		if wiring.IsNil(step) {
 			return fmt.Errorf("%s: step %d is nil", c.description, i+1)
 		}
-		if err := step.ExecuteIn(tx); err != nil {
+		if err := step.ExecuteIn(ctx, tx); err != nil {
 			return err
 		}
 	}
@@ -73,10 +74,10 @@ func (c *CompoundCommand) ExecuteIn(tx db.Queryer) error {
 
 // Undo reverses all steps, last first, in one transaction. The error is that
 // of the step that failed, and the command stays as it was on the stack.
-func (c *CompoundCommand) Undo() error {
-	return c.inTx(func(tx db.Queryer) error {
+func (c *CompoundCommand) Undo(ctx context.Context) error {
+	return c.inTx(ctx, func(tx db.Queryer) error {
 		for _, step := range slices.Backward(c.steps) {
-			if err := step.UndoIn(tx); err != nil {
+			if err := step.UndoIn(ctx, tx); err != nil {
 				return err
 			}
 		}
@@ -85,11 +86,11 @@ func (c *CompoundCommand) Undo() error {
 }
 
 // inTx runs fn in one new transaction.
-func (c *CompoundCommand) inTx(fn func(tx db.Queryer) error) error {
+func (c *CompoundCommand) inTx(ctx context.Context, fn func(tx db.Queryer) error) error {
 	if c.db == nil {
 		return errors.New("CompoundCommand: no database")
 	}
-	return c.db.WithTx(fn)
+	return c.db.WithTx(ctx, fn)
 }
 
 // Description returns the compound command's description.

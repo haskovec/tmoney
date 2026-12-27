@@ -18,11 +18,11 @@ func TestWriteWithPayee_RefusesNilInputs(t *testing.T) {
 	database := dbtest.New(t)
 	svc := app.NewServices(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.NewDate(2024, 2, 1), types.MustNewMoney("-5"))
-	write := func(b *scheduleddom.Service) error { return b.Create(st) }
+	write := func(b *scheduleddom.Service) error { return b.Create(t.Context(), st) }
 	noPayees, noSchedules := *svc, *svc
 	noPayees.Payee, noSchedules.Scheduled = nil, nil
 
@@ -46,7 +46,7 @@ func TestWriteWithPayee_RefusesNilInputs(t *testing.T) {
 				t.Fatalf("writeWithPayee() = %v, want an error with %q", err, tc.want)
 			}
 			var payees, schedules int
-			if err := database.Conn().QueryRow(`SELECT (SELECT count(*) FROM payees), (SELECT count(*) FROM scheduled_transactions)`).Scan(&payees, &schedules); err != nil {
+			if err := database.Conn().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM payees), (SELECT count(*) FROM scheduled_transactions)`).Scan(&payees, &schedules); err != nil {
 				t.Fatalf("count: %v", err)
 			}
 			if payees != 0 || schedules != 0 {

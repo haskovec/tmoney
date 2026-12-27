@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -54,7 +55,7 @@ func (a *App) refreshPricesCmd() tea.Cmd {
 	}
 	svc, file := a.services, a.fileOfOpen()
 	return asWrite(file, func() tea.Msg {
-		result, err := svc.Price.RefreshPrices(defaultRefreshProviderName, nil)
+		result, err := svc.Price.RefreshPrices(context.TODO(), defaultRefreshProviderName, nil)
 		return priceRefreshCompleteMsg{result: result, err: err, file: file}
 	})
 }

@@ -37,7 +37,7 @@ func createTestCheckingAccount(t *testing.T, repo *account.Repository, name stri
 	t.Helper()
 	balance := types.MustNewMoney(openingBalance)
 	acct := account.NewAccount(name, account.TypeChecking, "USD", balance, types.NewDate(2024, 1, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -52,7 +52,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		session, err := svc.StartReconciliation(
+		session, err := svc.StartReconciliation(t.Context(),
 			acct.ID,
 			types.NewDate(2024, 1, 31),
 			types.MustNewMoney("950.00"),
@@ -80,7 +80,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
 		// Start first session
-		session1, err := svc.StartReconciliation(
+		session1, err := svc.StartReconciliation(t.Context(),
 			acct.ID,
 			types.NewDate(2024, 1, 31),
 			types.MustNewMoney("950.00"),
@@ -90,7 +90,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		}
 
 		// Start second session (replaces first)
-		session2, err := svc.StartReconciliation(
+		session2, err := svc.StartReconciliation(t.Context(),
 			acct.ID,
 			types.NewDate(2024, 2, 28),
 			types.MustNewMoney("1100.00"),
@@ -105,7 +105,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		}
 
 		// Verify only one active session
-		active, err := svc.GetActiveSession(acct.ID)
+		active, err := svc.GetActiveSession(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetActiveSession() error = %v", err)
 		}
@@ -120,11 +120,11 @@ func TestService_StartReconciliation(t *testing.T) {
 
 		// Close the account
 		acct.Close(types.Today())
-		if err := accountRepo.Update(acct); err != nil {
+		if err := accountRepo.Update(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to close account: %v", err)
 		}
 
-		_, err := svc.StartReconciliation(
+		_, err := svc.StartReconciliation(t.Context(),
 			acct.ID,
 			types.NewDate(2024, 1, 31),
 			types.MustNewMoney("0.00"),
@@ -142,7 +142,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
 		futureDate := types.Today().AddDays(30)
-		_, err := svc.StartReconciliation(
+		_, err := svc.StartReconciliation(t.Context(),
 			acct.ID,
 			futureDate,
 			types.MustNewMoney("1000.00"),
@@ -158,7 +158,7 @@ func TestService_StartReconciliation(t *testing.T) {
 	t.Run("rejects non-existent account", func(t *testing.T) {
 		svc, _, _ := createTestReconciliationService(t)
 
-		_, err := svc.StartReconciliation(
+		_, err := svc.StartReconciliation(t.Context(),
 			types.NewID(),
 			types.NewDate(2024, 1, 31),
 			types.MustNewMoney("1000.00"),
@@ -180,25 +180,25 @@ func TestService_GetCandidateTransactions(t *testing.T) {
 
 		// Create transactions with various dates and statuses
 		txn1 := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-50.00"))
-		if err := txnSvc.Create(txn1); err != nil {
+		if err := txnSvc.Create(t.Context(), txn1); err != nil {
 			t.Fatalf("Create txn1: %v", err)
 		}
 
 		txn2 := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 20), types.MustNewMoney("-100.00"))
-		if err := txnSvc.Create(txn2); err != nil {
+		if err := txnSvc.Create(t.Context(), txn2); err != nil {
 			t.Fatalf("Create txn2: %v", err)
 		}
-		if err := txnSvc.ClearTransaction(txn2.ID); err != nil {
+		if err := txnSvc.ClearTransaction(t.Context(), txn2.ID); err != nil {
 			t.Fatalf("Clear txn2: %v", err)
 		}
 
 		// Transaction after statement date (should be excluded)
 		txn3 := transaction.NewTransaction(acct.ID, types.NewDate(2024, 2, 5), types.MustNewMoney("-75.00"))
-		if err := txnSvc.Create(txn3); err != nil {
+		if err := txnSvc.Create(t.Context(), txn3); err != nil {
 			t.Fatalf("Create txn3: %v", err)
 		}
 
-		candidates, err := svc.GetCandidateTransactions(acct.ID, types.NewDate(2024, 1, 31))
+		candidates, err := svc.GetCandidateTransactions(t.Context(), acct.ID, types.NewDate(2024, 1, 31))
 		if err != nil {
 			t.Fatalf("GetCandidateTransactions() error = %v", err)
 		}
@@ -212,7 +212,7 @@ func TestService_GetCandidateTransactions(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		candidates, err := svc.GetCandidateTransactions(acct.ID, types.NewDate(2024, 1, 31))
+		candidates, err := svc.GetCandidateTransactions(t.Context(), acct.ID, types.NewDate(2024, 1, 31))
 		if err != nil {
 			t.Fatalf("GetCandidateTransactions() error = %v", err)
 		}
@@ -232,7 +232,7 @@ func TestService_CalculateClearedTotal(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		total, err := svc.CalculateClearedTotal(acct.ID, nil)
+		total, err := svc.CalculateClearedTotal(t.Context(), acct.ID, nil)
 		if err != nil {
 			t.Fatalf("CalculateClearedTotal() error = %v", err)
 		}
@@ -247,15 +247,15 @@ func TestService_CalculateClearedTotal(t *testing.T) {
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
 		txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-150.00"))
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 		// A checked row needs a session (TestCalculateClearedTotal_CheckedRowsNeedASession).
-		if _, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("850.00")); err != nil {
+		if _, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("850.00")); err != nil {
 			t.Fatalf("StartReconciliation() error = %v", err)
 		}
 
-		total, err := svc.CalculateClearedTotal(acct.ID, []types.ID{txn.ID})
+		total, err := svc.CalculateClearedTotal(t.Context(), acct.ID, []types.ID{txn.ID})
 		if err != nil {
 			t.Fatalf("CalculateClearedTotal() error = %v", err)
 		}
@@ -278,24 +278,24 @@ func TestService_FinishReconciliation(t *testing.T) {
 
 		// Create a transaction: -200
 		txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-200.00"))
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		// Start reconciliation: statement balance = 800 (1000 - 200)
-		_, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("800.00"))
+		_, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("800.00"))
 		if err != nil {
 			t.Fatalf("StartReconciliation() error = %v", err)
 		}
 
 		// Finish with the transaction checked
-		err = svc.FinishReconciliation(acct.ID, []types.ID{txn.ID}, false)
+		err = svc.FinishReconciliation(t.Context(), acct.ID, []types.ID{txn.ID}, false)
 		if err != nil {
 			t.Fatalf("FinishReconciliation() error = %v", err)
 		}
 
 		// Verify transaction is now reconciled
-		updated, err := txnSvc.GetByID(txn.ID)
+		updated, err := txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -304,7 +304,7 @@ func TestService_FinishReconciliation(t *testing.T) {
 		}
 
 		// Verify session is completed
-		active, err := svc.GetActiveSession(acct.ID)
+		active, err := svc.GetActiveSession(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetActiveSession() error = %v", err)
 		}
@@ -318,18 +318,18 @@ func TestService_FinishReconciliation(t *testing.T) {
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
 		txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-200.00"))
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		// Start reconciliation: statement balance = 900 (but cleared total would be 800)
-		_, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
+		_, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("900.00"))
 		if err != nil {
 			t.Fatalf("StartReconciliation() error = %v", err)
 		}
 
 		// Finish should fail because 900 - 800 = 100 difference
-		err = svc.FinishReconciliation(acct.ID, []types.ID{txn.ID}, false)
+		err = svc.FinishReconciliation(t.Context(), acct.ID, []types.ID{txn.ID}, false)
 		if err == nil {
 			t.Fatal("FinishReconciliation() should fail with non-zero difference")
 		}
@@ -342,7 +342,7 @@ func TestService_FinishReconciliation(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		err := svc.FinishReconciliation(acct.ID, nil, false)
+		err := svc.FinishReconciliation(t.Context(), acct.ID, nil, false)
 		if err == nil {
 			t.Fatal("FinishReconciliation() should fail with no active session")
 		}
@@ -356,19 +356,19 @@ func TestService_FinishReconciliation(t *testing.T) {
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
 		txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-50.00"))
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
-		if err := txnSvc.VoidTransaction(txn.ID); err != nil {
+		if err := txnSvc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("Void: %v", err)
 		}
 
-		_, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("1000.00"))
+		_, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("1000.00"))
 		if err != nil {
 			t.Fatalf("StartReconciliation() error = %v", err)
 		}
 
-		err = svc.FinishReconciliation(acct.ID, []types.ID{txn.ID}, true)
+		err = svc.FinishReconciliation(t.Context(), acct.ID, []types.ID{txn.ID}, true)
 		if err == nil {
 			t.Fatal("FinishReconciliation() should reject void transactions")
 		}
@@ -397,10 +397,10 @@ func TestService_FinishReconciliation_SplitTransaction(t *testing.T) {
 
 	cat1 := category.NewCategory("Salary", category.TypeIncome)
 	cat2 := category.NewCategory("Bonus", category.TypeIncome)
-	if err := categoryRepo.Create(cat1); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
-	if err := categoryRepo.Create(cat2); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
@@ -410,20 +410,20 @@ func TestService_FinishReconciliation_SplitTransaction(t *testing.T) {
 		transaction.NewSplit(txn.ID, cat1.ID, types.MustNewMoney("100.00")),
 		transaction.NewSplit(txn.ID, cat2.ID, types.MustNewMoney("50.00")),
 	}
-	if err := txnSvc.CreateWithSplits(txn, splits); err != nil {
+	if err := txnSvc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Statement balance = 1000 + 150 = 1150, so the difference is zero.
-	if _, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("1150.00")); err != nil {
+	if _, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("1150.00")); err != nil {
 		t.Fatalf("StartReconciliation() error = %v", err)
 	}
 
-	if err := svc.FinishReconciliation(acct.ID, []types.ID{txn.ID}, false); err != nil {
+	if err := svc.FinishReconciliation(t.Context(), acct.ID, []types.ID{txn.ID}, false); err != nil {
 		t.Fatalf("FinishReconciliation() must not fail on a split transaction: %v", err)
 	}
 
-	updated, err := txnSvc.GetByID(txn.ID)
+	updated, err := txnSvc.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
@@ -431,7 +431,7 @@ func TestService_FinishReconciliation_SplitTransaction(t *testing.T) {
 		t.Error("split transaction should be reconciled after finish")
 	}
 
-	remaining, err := txnSvc.GetSplits(txn.ID)
+	remaining, err := txnSvc.GetSplits(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -439,7 +439,7 @@ func TestService_FinishReconciliation_SplitTransaction(t *testing.T) {
 		t.Errorf("splits after reconcile = %d, want 2", len(remaining))
 	}
 
-	active, err := svc.GetActiveSession(acct.ID)
+	active, err := svc.GetActiveSession(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("GetActiveSession() error = %v", err)
 	}
@@ -457,17 +457,17 @@ func TestService_CancelReconciliation(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		_, err := svc.StartReconciliation(acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("1000.00"))
+		_, err := svc.StartReconciliation(t.Context(), acct.ID, types.NewDate(2024, 1, 31), types.MustNewMoney("1000.00"))
 		if err != nil {
 			t.Fatalf("StartReconciliation() error = %v", err)
 		}
 
-		err = svc.CancelReconciliation(acct.ID)
+		err = svc.CancelReconciliation(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("CancelReconciliation() error = %v", err)
 		}
 
-		active, err := svc.GetActiveSession(acct.ID)
+		active, err := svc.GetActiveSession(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetActiveSession() error = %v", err)
 		}
@@ -480,7 +480,7 @@ func TestService_CancelReconciliation(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		err := svc.CancelReconciliation(acct.ID)
+		err := svc.CancelReconciliation(t.Context(), acct.ID)
 		if err == nil {
 			t.Fatal("CancelReconciliation() should fail with no active session")
 		}
@@ -499,7 +499,7 @@ func TestService_GetReconciliationStatus(t *testing.T) {
 		svc, _, accountRepo := createTestReconciliationService(t)
 		acct := createTestCheckingAccount(t, accountRepo, "Checking", "1000.00")
 
-		status, err := svc.GetReconciliationStatus(acct.ID)
+		status, err := svc.GetReconciliationStatus(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("GetReconciliationStatus() error = %v", err)
 		}
@@ -524,7 +524,7 @@ func TestService_RestoreTransactionStatuses(t *testing.T) {
 	t.Run("handles empty status map", func(t *testing.T) {
 		svc, _, _ := createTestReconciliationService(t)
 
-		err := svc.restoreTransactionStatuses(map[types.ID]transaction.Status{})
+		err := svc.restoreTransactionStatuses(t.Context(), map[types.ID]transaction.Status{})
 		if err != nil {
 			t.Fatalf("restoreTransactionStatuses() with empty map error = %v", err)
 		}

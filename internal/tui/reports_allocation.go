@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -505,7 +506,7 @@ func (s *reportsViewState) editDrillSecurity(d reportsDeps) tea.Cmd {
 		if securities == nil {
 			return nil
 		}
-		sec, err := securities.GetByID(id)
+		sec, err := securities.GetByID(context.TODO(), id)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load security: %w", err), fileOf: file}
 		}

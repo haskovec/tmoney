@@ -55,7 +55,7 @@ func countRows(t *testing.T, a *App) int {
 		"securities", "security_prices", "corporate_actions", "reconciliation_sessions",
 	} {
 		var n int
-		if err := a.db.Conn().QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
+		if err := a.db.Conn().QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		total += n

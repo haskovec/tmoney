@@ -77,20 +77,20 @@ func newLoanPreviewEnv(t *testing.T, owed, apr, pi string, nextDate types.Date) 
 	opened := types.NewDate(2020, time.January, 1)
 
 	funding := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, opened)
-	if err := accountRepo.Create(funding); err != nil {
+	if err := accountRepo.Create(t.Context(), funding); err != nil {
 		t.Fatalf("create funding: %v", err)
 	}
 	loanAcct := account.NewAccount("Mortgage", account.TypeLoan, "USD", types.MustNewMoney(owed).Neg(), opened)
 	loanAcct.SetInterestRate(types.MustNewMoney(apr))
-	if err := accountRepo.Create(loanAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), loanAcct); err != nil {
 		t.Fatalf("create loan: %v", err)
 	}
 	interestCat := category.NewCategory("Interest", category.TypeExpense)
-	if err := categoryRepo.Create(interestCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), interestCat); err != nil {
 		t.Fatalf("create interest category: %v", err)
 	}
 	servicer := payee.NewPayee("Servicer")
-	if err := payeeRepo.Create(servicer); err != nil {
+	if err := payeeRepo.Create(t.Context(), servicer); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func newLoanPreviewEnv(t *testing.T, owed, apr, pi string, nextDate types.Date) 
 		sp.ScheduledTransactionID = st.ID
 	}
 	st.Splits = splits
-	if err := schedSvc.Create(st); err != nil {
+	if err := schedSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("create loan schedule: %v", err)
 	}
 
@@ -182,7 +182,7 @@ func newLoanPreviewEnv(t *testing.T, owed, apr, pi string, nextDate types.Date) 
 func (env *loanPreviewEnv) addLoanTxn(t *testing.T, date types.Date, amount string) {
 	t.Helper()
 	txn := transaction.NewTransaction(env.loan.ID, date, types.MustNewMoney(amount))
-	if err := env.txnSvc.Create(txn); err != nil {
+	if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("add loan txn: %v", err)
 	}
 }
@@ -245,7 +245,7 @@ func TestSchedulePreview_LoanSeedsComputedSplits(t *testing.T) {
 	}
 
 	// Expected recompute at the (reduced) live balance.
-	want, err := env.schedSvc.ComputeLoanSplits(env.dueTxn, nextDate)
+	want, err := env.schedSvc.ComputeLoanSplits(t.Context(), env.dueTxn, nextDate)
 	if err != nil {
 		t.Fatalf("ComputeLoanSplits: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestSchedulePreview_LoanPayoffPostAndToast(t *testing.T) {
 	}
 
 	// Posted parent is the clamped total draft (interest 1.08 + principal 200).
-	txns, err := env.txnRepo.ListByAccount(env.funding.ID)
+	txns, err := env.txnRepo.ListByAccount(t.Context(), env.funding.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -427,7 +427,7 @@ func TestSchedulePreview_LoanPayoffPostAndToast(t *testing.T) {
 	}
 
 	// The schedule is completed after payoff (the loan balance reached 0).
-	st, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	st, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -470,7 +470,7 @@ func TestSchedulePreview_LoanPaidOffAtOpen(t *testing.T) {
 		t.Error("preview should not open for a paid-off loan")
 	}
 	// The schedule is completed so it stops recurring as a zombie.
-	st, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	st, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -519,14 +519,14 @@ func TestSchedulePreview_LoanSubmitRefusesPaidOffDate(t *testing.T) {
 
 	// Nothing may be posted, and the schedule must remain due (it is NOT paid
 	// off as of its real next date — only at the user's chosen future date).
-	txns, err := env.txnRepo.ListByAccount(env.funding.ID)
+	txns, err := env.txnRepo.ListByAccount(t.Context(), env.funding.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
 	if len(txns) != 0 {
 		t.Errorf("no funding transaction should be posted, got %d", len(txns))
 	}
-	st, err := env.schedRepo.GetByID(env.dueTxn.ID)
+	st, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -568,7 +568,7 @@ func TestSchedulePreview_LoanSubmitRecomputesAtPostingDate(t *testing.T) {
 		}
 	}
 
-	txns, err := env.txnRepo.ListByAccount(env.funding.ID)
+	txns, err := env.txnRepo.ListByAccount(t.Context(), env.funding.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
@@ -578,7 +578,7 @@ func TestSchedulePreview_LoanSubmitRecomputesAtPostingDate(t *testing.T) {
 	if !txns[0].Date.Equal(laterDate) {
 		t.Errorf("posted date = %s, want %s", txns[0].Date, laterDate)
 	}
-	splits, err := env.splitRepo.ListByTransaction(txns[0].ID)
+	splits, err := env.splitRepo.ListByTransaction(t.Context(), txns[0].ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction: %v", err)
 	}
@@ -643,7 +643,7 @@ func TestSchedulePreview_LoanReseedUpdatesAmount(t *testing.T) {
 
 	env.openPreview(t)
 	p := env.app.schedPreviewDialog
-	july, err := env.schedSvc.ComputeLoanSplits(env.dueTxn, nextDate)
+	july, err := env.schedSvc.ComputeLoanSplits(t.Context(), env.dueTxn, nextDate)
 	if err != nil {
 		t.Fatalf("ComputeLoanSplits: %v", err)
 	}
@@ -654,7 +654,7 @@ func TestSchedulePreview_LoanReseedUpdatesAmount(t *testing.T) {
 	p.HeaderDialog().Fields()[previewFieldDate].Value = "08/01/2024"
 	env.app.maybeReseedLoanPreview()
 
-	august, err := env.schedSvc.ComputeLoanSplits(env.dueTxn, types.NewDate(2024, time.August, 1))
+	august, err := env.schedSvc.ComputeLoanSplits(t.Context(), env.dueTxn, types.NewDate(2024, time.August, 1))
 	if err != nil {
 		t.Fatalf("ComputeLoanSplits: %v", err)
 	}

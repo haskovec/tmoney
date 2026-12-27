@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -93,7 +94,7 @@ func runSecurityAdd(opts *securityAddOptions, w, errW io.Writer) error {
 		sec.SetISIN(opts.isin)
 	}
 
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(context.TODO(), sec); err != nil {
 		return fmt.Errorf("failed to create security: %w", err)
 	}
 

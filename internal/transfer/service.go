@@ -1,6 +1,8 @@
 package transfer
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
 	"github.com/haskovec/tmoney/internal/db"
@@ -76,11 +78,11 @@ func (s *Service) q() db.Queryer {
 // runInTx begins a new transaction if the service is unbound, or joins the
 // already-bound one. A bound service must never reach db.WithTx — DuckDB has
 // no savepoints and db.WithTx holds a mutex, so nesting deadlocks.
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) runInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }

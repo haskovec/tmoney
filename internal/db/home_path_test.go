@@ -21,7 +21,7 @@ func TestHomePath(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	want := filepath.Join(home, "fictional-home.tdb")
 
-	database, err := Create("~/fictional-home.tdb")
+	database, err := Create(t.Context(), "~/fictional-home.tdb")
 	if err != nil {
 		t.Fatalf("Create(~/...) error = %v", err)
 	}
@@ -35,7 +35,7 @@ func TestHomePath(t *testing.T) {
 		t.Fatalf("no database at %s: %v", want, err)
 	}
 
-	database, err = Open("~/fictional-home.tdb")
+	database, err = Open(t.Context(), "~/fictional-home.tdb")
 	if err != nil {
 		t.Fatalf("Open(~/...) error = %v", err)
 	}
@@ -57,7 +57,7 @@ func TestTildeUserPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	database, err := Create("~fictional/new.tdb")
+	database, err := Create(t.Context(), "~fictional/new.tdb")
 	if err != nil {
 		t.Fatalf("Create(~fictional/new.tdb) error = %v", err)
 	}
@@ -174,8 +174,8 @@ func TestHomeUnknown_MakesNoTildeFolder(t *testing.T) {
 	t.Setenv("USERPROFILE", "")
 	t.Chdir(work)
 
-	_, createErr := Create("~/fictional.tdb")
-	_, openErr := Open("~/fictional.tdb")
+	_, createErr := Create(t.Context(), "~/fictional.tdb")
+	_, openErr := Open(t.Context(), "~/fictional.tdb")
 	_, gateErr := HoldGate("~/fictional.tdb", 0, nil)
 	for name, err := range map[string]error{"Create": createErr, "Open": openErr, "HoldGate": gateErr} {
 		if _, ok := errors.AsType[*HomeUnknownError](err); !ok {

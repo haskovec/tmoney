@@ -14,7 +14,7 @@ func TestDBReindex_RebuildsIndexes(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "finances.tdb")
 
-	database, err := dbpkg.Create(dbPath)
+	database, err := dbpkg.Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("setup: db.Create: %v", err)
 	}

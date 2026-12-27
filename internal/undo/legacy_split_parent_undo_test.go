@@ -58,11 +58,11 @@ func TestUndo_WritesBackLegacySplitParent(t *testing.T) {
 			return undo.NewVoidTransactionCommand(x.env.txnSvc, x.parent.ID)
 		}},
 		{"split edit that corrects it", func(t *testing.T, x splitDateFixture, fix func(*transaction.Transaction, []*transaction.Split)) undo.Command {
-			row, err := x.env.txnSvc.GetByID(x.parent.ID)
+			row, err := x.env.txnSvc.GetByID(t.Context(), x.parent.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
-			lines, err := x.env.txnSvc.GetSplits(x.parent.ID)
+			lines, err := x.env.txnSvc.GetSplits(t.Context(), x.parent.ID)
 			if err != nil {
 				t.Fatalf("GetSplits: %v", err)
 			}
@@ -78,7 +78,7 @@ func TestUndo_WritesBackLegacySplitParent(t *testing.T) {
 				before := ledgerTables(t, x.env.database)
 
 				mgr := undo.NewManager()
-				if err := mgr.Execute(c.cmd(t, x, st.fix)); err != nil {
+				if err := mgr.Execute(t.Context(), c.cmd(t, x, st.fix)); err != nil {
 					t.Fatalf("Execute(%s) error = %v", c.name, err)
 				}
 				after := ledgerTables(t, x.env.database)
@@ -86,11 +86,11 @@ func TestUndo_WritesBackLegacySplitParent(t *testing.T) {
 					t.Fatalf("the %s wrote nothing", c.name)
 				}
 
-				if _, err := mgr.Undo(); err != nil {
+				if _, err := mgr.Undo(t.Context()); err != nil {
 					t.Fatalf("Undo() of the %s error = %v", c.name, err)
 				}
 				assertLedgerTables(t, x.env.database, before, "undo of the "+c.name)
-				if _, err := mgr.Redo(); err != nil {
+				if _, err := mgr.Redo(t.Context()); err != nil {
 					t.Fatalf("Redo() of the %s error = %v", c.name, err)
 				}
 				assertLedgerTables(t, x.env.database, after, "redo of the "+c.name)
@@ -101,7 +101,7 @@ func TestUndo_WritesBackLegacySplitParent(t *testing.T) {
 
 func execSQL(t *testing.T, x splitDateFixture, query string, args ...any) {
 	t.Helper()
-	if _, err := x.env.database.Conn().Exec(query, args...); err != nil {
+	if _, err := x.env.database.Conn().ExecContext(t.Context(), query, args...); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 }

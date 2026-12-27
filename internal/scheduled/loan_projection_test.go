@@ -11,11 +11,11 @@ func TestFindLoanSchedule(t *testing.T) {
 	t.Run("returns the loan-shaped schedule targeting the loan account", func(t *testing.T) {
 		f := newLoanShapeFixture(t)
 		st := f.buildLoanSchedule(t)
-		if err := f.svc.Create(st); err != nil {
+		if err := f.svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("create loan schedule: %v", err)
 		}
 
-		got, err := f.svc.FindLoanSchedule(f.loan.ID)
+		got, err := f.svc.FindLoanSchedule(t.Context(), f.loan.ID)
 		if err != nil {
 			t.Fatalf("FindLoanSchedule: %v", err)
 		}
@@ -30,7 +30,7 @@ func TestFindLoanSchedule(t *testing.T) {
 	t.Run("returns nil when no schedule targets the loan account", func(t *testing.T) {
 		f := newLoanShapeFixture(t)
 		// No schedule created at all.
-		got, err := f.svc.FindLoanSchedule(f.loan.ID)
+		got, err := f.svc.FindLoanSchedule(t.Context(), f.loan.ID)
 		if err != nil {
 			t.Fatalf("FindLoanSchedule: %v", err)
 		}
@@ -54,11 +54,11 @@ func TestFindLoanSchedule(t *testing.T) {
 			NewTransferSplit(st.ID, f.loan.ID, principal),
 			NewCategorizedSplit(st.ID, f.interest.ID, other),
 		}
-		if err := f.svc.Create(st); err != nil {
+		if err := f.svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("create generic schedule: %v", err)
 		}
 
-		got, err := f.svc.FindLoanSchedule(f.loan.ID)
+		got, err := f.svc.FindLoanSchedule(t.Context(), f.loan.ID)
 		if err != nil {
 			t.Fatalf("FindLoanSchedule: %v", err)
 		}
@@ -71,7 +71,7 @@ func TestFindLoanSchedule(t *testing.T) {
 		f := newLoanShapeFixture(t)
 
 		loanShaped := f.buildLoanSchedule(t)
-		if err := f.svc.Create(loanShaped); err != nil {
+		if err := f.svc.Create(t.Context(), loanShaped); err != nil {
 			t.Fatalf("create loan schedule: %v", err)
 		}
 
@@ -83,11 +83,11 @@ func TestFindLoanSchedule(t *testing.T) {
 			NewTransferSplit(generic.ID, f.loan.ID, principal),
 			NewCategorizedSplit(generic.ID, f.interest.ID, other),
 		}
-		if err := f.svc.Create(generic); err != nil {
+		if err := f.svc.Create(t.Context(), generic); err != nil {
 			t.Fatalf("create generic schedule: %v", err)
 		}
 
-		got, err := f.svc.FindLoanSchedule(f.loan.ID)
+		got, err := f.svc.FindLoanSchedule(t.Context(), f.loan.ID)
 		if err != nil {
 			t.Fatalf("FindLoanSchedule: %v", err)
 		}

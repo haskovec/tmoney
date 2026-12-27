@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/loan"
@@ -70,13 +71,13 @@ func sectionsOf(st *Transaction) loanTemplateSections {
 //
 // Callers should confirm IsLoanShaped(st) first; ComputeLoanSplits still
 // defends against a missing principal transfer line.
-func (s *Service) ComputeLoanSplits(st *Transaction, occurrenceDate types.Date) (*LoanSplits, error) {
+func (s *Service) ComputeLoanSplits(ctx context.Context, st *Transaction, occurrenceDate types.Date) (*LoanSplits, error) {
 	sec := sectionsOf(st)
 	if sec.principal == nil || !sec.principal.TransferAccountID.Valid {
 		return nil, fmt.Errorf("loan schedule has no principal transfer line")
 	}
 
-	loanAcct, err := s.accountRepo.GetByID(sec.principal.TransferAccountID.ID)
+	loanAcct, err := s.accountRepo.GetByID(ctx, sec.principal.TransferAccountID.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load loan account: %w", err)
 	}
@@ -85,7 +86,7 @@ func (s *Service) ComputeLoanSplits(st *Transaction, occurrenceDate types.Date) 
 	}
 	apr := loanAcct.InterestRate.Money
 
-	signedBalance, err := s.accountRepo.BalanceAsOf(loanAcct.ID, occurrenceDate)
+	signedBalance, err := s.accountRepo.BalanceAsOf(ctx, loanAcct.ID, occurrenceDate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read loan balance: %w", err)
 	}
@@ -162,8 +163,8 @@ func (s *Service) ComputeLoanSplits(st *Transaction, occurrenceDate types.Date) 
 // when computed interest is $0.00. It is the loan branch of
 // buildMultiLineTransaction, so it flows through Post, PostWithDate, and
 // AutoPost alike.
-func (s *Service) buildLoanTransaction(st *Transaction, date types.Date) (*builtMultiLineTransaction, error) {
-	ls, err := s.ComputeLoanSplits(st, date)
+func (s *Service) buildLoanTransaction(ctx context.Context, st *Transaction, date types.Date) (*builtMultiLineTransaction, error) {
+	ls, err := s.ComputeLoanSplits(ctx, st, date)
 	if err != nil {
 		return nil, err
 	}
@@ -195,15 +196,15 @@ func loanAccountID(st *Transaction) (types.ID, bool) {
 // penny-tweaked edit). It is a no-op for non-loan schedules and for loans that
 // still owe. Callers invoke it after writing the transaction and advancing the
 // schedule, before persisting, so MarkCompleted's field changes are saved.
-func (s *Service) finalizeLoanPayoff(st *Transaction) error {
-	if !s.isLoanShaped(st) {
+func (s *Service) finalizeLoanPayoff(ctx context.Context, st *Transaction) error {
+	if !s.isLoanShaped(ctx, st) {
 		return nil
 	}
 	loanID, ok := loanAccountID(st)
 	if !ok {
 		return nil
 	}
-	balance, err := s.accountRepo.Balance(loanID)
+	balance, err := s.accountRepo.Balance(ctx, loanID)
 	if err != nil {
 		return fmt.Errorf("failed to read loan balance for payoff check: %w", err)
 	}

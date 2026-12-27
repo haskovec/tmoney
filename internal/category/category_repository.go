@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -40,11 +41,11 @@ func (r *Repository) WithTx(tx db.Queryer) *Repository {
 }
 
 // Create inserts a new category into the database.
-func (r *Repository) Create(category *Category) error {
+func (r *Repository) Create(ctx context.Context, category *Category) error {
 	// Check for duplicate name within the same parent
 	var exists bool
 	if category.ParentID.Valid {
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE name = ? AND parent_id = CAST(? AS UUID))`,
 			category.Name, category.ParentID.ID.String(),
 		).Scan(&exists)
@@ -52,7 +53,7 @@ func (r *Repository) Create(category *Category) error {
 			return fmt.Errorf("failed to check category name uniqueness: %w", err)
 		}
 	} else {
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE name = ? AND parent_id IS NULL)`,
 			category.Name,
 		).Scan(&exists)
@@ -66,7 +67,7 @@ func (r *Repository) Create(category *Category) error {
 
 	// If this is a subcategory, verify parent exists and has the same type
 	if category.ParentID.Valid {
-		parent, err := r.GetByID(category.ParentID.ID)
+		parent, err := r.GetByID(ctx, category.ParentID.ID)
 		if err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 				return fmt.Errorf("parent category not found: %s", category.ParentID.ID.String())
@@ -88,7 +89,7 @@ func (r *Repository) Create(category *Category) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		category.ID,
 		category.Name,
 		dbutil.NullID(category.ParentID),
@@ -105,7 +106,7 @@ func (r *Repository) Create(category *Category) error {
 }
 
 // GetByID retrieves a category by its ID.
-func (r *Repository) GetByID(id types.ID) (*Category, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Category, error) {
 	query := `
 		SELECT id, name, parent_id, type, system_category,
 			created_at, updated_at
@@ -114,7 +115,7 @@ func (r *Repository) GetByID(id types.ID) (*Category, error) {
 	`
 
 	category := &Category{}
-	err := r.q().QueryRow(query, id.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(
 		&category.ID,
 		&category.Name,
 		&category.ParentID,
@@ -135,7 +136,7 @@ func (r *Repository) GetByID(id types.ID) (*Category, error) {
 
 // GetByName retrieves a category by its name within a parent.
 // Pass nil for parentID to search for top-level categories.
-func (r *Repository) GetByName(name string, parentID *types.ID) (*Category, error) {
+func (r *Repository) GetByName(ctx context.Context, name string, parentID *types.ID) (*Category, error) {
 	var query string
 	var args []any
 
@@ -158,7 +159,7 @@ func (r *Repository) GetByName(name string, parentID *types.ID) (*Category, erro
 	}
 
 	category := &Category{}
-	err := r.q().QueryRow(query, args...).Scan(
+	err := r.q().QueryRowContext(ctx, query, args...).Scan(
 		&category.ID,
 		&category.Name,
 		&category.ParentID,
@@ -179,8 +180,8 @@ func (r *Repository) GetByName(name string, parentID *types.ID) (*Category, erro
 
 // GetWithParent retrieves a category and its parent (if any) by ID.
 // Returns the category and its parent. Parent will be nil if category is top-level.
-func (r *Repository) GetWithParent(id types.ID) (*Category, *Category, error) {
-	category, err := r.GetByID(id)
+func (r *Repository) GetWithParent(ctx context.Context, id types.ID) (*Category, *Category, error) {
+	category, err := r.GetByID(ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -189,7 +190,7 @@ func (r *Repository) GetWithParent(id types.ID) (*Category, *Category, error) {
 		return category, nil, nil
 	}
 
-	parent, err := r.GetByID(category.ParentID.ID)
+	parent, err := r.GetByID(ctx, category.ParentID.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get parent category: %w", err)
 	}
@@ -198,7 +199,7 @@ func (r *Repository) GetWithParent(id types.ID) (*Category, *Category, error) {
 }
 
 // List retrieves all categories ordered by name.
-func (r *Repository) List() ([]*Category, error) {
+func (r *Repository) List(ctx context.Context) ([]*Category, error) {
 	query := `
 		SELECT id, name, parent_id, type, system_category,
 			created_at, updated_at
@@ -206,11 +207,11 @@ func (r *Repository) List() ([]*Category, error) {
 		ORDER BY name
 	`
 
-	return r.queryCategories(query)
+	return r.queryCategories(ctx, query)
 }
 
 // ListTopLevel retrieves all top-level categories (those without a parent).
-func (r *Repository) ListTopLevel() ([]*Category, error) {
+func (r *Repository) ListTopLevel(ctx context.Context) ([]*Category, error) {
 	query := `
 		SELECT id, name, parent_id, type, system_category,
 			created_at, updated_at
@@ -219,11 +220,11 @@ func (r *Repository) ListTopLevel() ([]*Category, error) {
 		ORDER BY name
 	`
 
-	return r.queryCategories(query)
+	return r.queryCategories(ctx, query)
 }
 
 // ListChildren retrieves all child categories of a parent.
-func (r *Repository) ListChildren(parentID types.ID) ([]*Category, error) {
+func (r *Repository) ListChildren(ctx context.Context, parentID types.ID) ([]*Category, error) {
 	query := `
 		SELECT id, name, parent_id, type, system_category,
 			created_at, updated_at
@@ -232,15 +233,15 @@ func (r *Repository) ListChildren(parentID types.ID) ([]*Category, error) {
 		ORDER BY name
 	`
 
-	return r.queryCategoriesWithArgs(query, parentID.String())
+	return r.queryCategoriesWithArgs(ctx, query, parentID.String())
 }
 
 // Update updates an existing category in place.
-func (r *Repository) Update(category *Category) error {
+func (r *Repository) Update(ctx context.Context, category *Category) error {
 	// Check for duplicate name within the same parent (excluding current category)
 	var exists bool
 	if category.ParentID.Valid {
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE name = ? AND parent_id = CAST(? AS UUID) AND id != CAST(? AS UUID))`,
 			category.Name, category.ParentID.ID.String(), category.ID.String(),
 		).Scan(&exists)
@@ -248,7 +249,7 @@ func (r *Repository) Update(category *Category) error {
 			return fmt.Errorf("failed to check category name uniqueness: %w", err)
 		}
 	} else {
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE name = ? AND parent_id IS NULL AND id != CAST(? AS UUID))`,
 			category.Name, category.ID.String(),
 		).Scan(&exists)
@@ -261,7 +262,7 @@ func (r *Repository) Update(category *Category) error {
 	}
 
 	// Load existing category (also verifies existence)
-	existing, err := r.GetByID(category.ID)
+	existing, err := r.GetByID(ctx, category.ID)
 	if err != nil {
 		return err
 	}
@@ -271,7 +272,7 @@ func (r *Repository) Update(category *Category) error {
 		if category.ParentID.ID == category.ID {
 			return fmt.Errorf("category cannot be its own parent")
 		}
-		parent, err := r.GetByID(category.ParentID.ID)
+		parent, err := r.GetByID(ctx, category.ParentID.ID)
 		if err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 				return fmt.Errorf("parent category not found: %s", category.ParentID.ID.String())
@@ -290,7 +291,7 @@ func (r *Repository) Update(category *Category) error {
 	// this category already has subcategories.
 	if category.ParentID.Valid || category.Type != existing.Type {
 		var childCount int
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM categories WHERE parent_id = CAST(? AS UUID)`,
 			category.ID.String(),
 		).Scan(&childCount)
@@ -317,7 +318,7 @@ func (r *Repository) Update(category *Category) error {
 		WHERE id = CAST(? AS UUID)
 	`, dbutil.NullUUIDCast(category.ParentID))
 
-	result, err := r.q().Exec(updateQuery,
+	result, err := r.q().ExecContext(ctx, updateQuery,
 		category.Name,
 		dbutil.NullID(category.ParentID),
 		category.Type.String(),
@@ -344,10 +345,10 @@ func (r *Repository) Update(category *Category) error {
 // This will fail if the category has any subcategories, transactions,
 // transaction split lines, scheduled transactions, scheduled split lines,
 // or payees referencing it.
-func (r *Repository) Delete(id types.ID) error {
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
 	// Check for subcategories
 	var childCount int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM categories WHERE parent_id = CAST(? AS UUID)
 	`, id.String()).Scan(&childCount)
 	if err != nil {
@@ -364,7 +365,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 	// Check for transactions
 	var txnCount int
-	err = r.q().QueryRow(`
+	err = r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transactions WHERE category_id = CAST(? AS UUID)
 	`, id.String()).Scan(&txnCount)
 	if err != nil {
@@ -381,7 +382,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 	// Check for transaction split lines
 	var splitCount int
-	err = r.q().QueryRow(`
+	err = r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transaction_splits WHERE category_id = CAST(? AS UUID)
 	`, id.String()).Scan(&splitCount)
 	if err != nil {
@@ -398,7 +399,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 	// Check for scheduled transactions
 	var scheduledCount int
-	err = r.q().QueryRow(`
+	err = r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scheduled_transactions WHERE category_id = CAST(? AS UUID)
 	`, id.String()).Scan(&scheduledCount)
 	if err != nil {
@@ -415,7 +416,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 	// Check for scheduled split lines
 	var schedSplitCount int
-	err = r.q().QueryRow(`
+	err = r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scheduled_split_items WHERE category_id = CAST(? AS UUID)
 	`, id.String()).Scan(&schedSplitCount)
 	if err != nil {
@@ -432,7 +433,7 @@ func (r *Repository) Delete(id types.ID) error {
 
 	// Check for payees using this category as their default
 	var payeeCount int
-	err = r.q().QueryRow(`
+	err = r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM payees WHERE default_category_id = CAST(? AS UUID)
 	`, id.String()).Scan(&payeeCount)
 	if err != nil {
@@ -447,7 +448,7 @@ func (r *Repository) Delete(id types.ID) error {
 		}
 	}
 
-	result, err := r.q().Exec(`DELETE FROM categories WHERE id = CAST(? AS UUID)`, id.String())
+	result, err := r.q().ExecContext(ctx, `DELETE FROM categories WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete category: %w", err)
 	}
@@ -464,8 +465,8 @@ func (r *Repository) Delete(id types.ID) error {
 }
 
 // queryCategories executes a query and returns a slice of categories.
-func (r *Repository) queryCategories(query string) ([]*Category, error) {
-	rows, err := r.q().Query(query)
+func (r *Repository) queryCategories(ctx context.Context, query string) ([]*Category, error) {
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query categories: %w", err)
 	}
@@ -475,8 +476,8 @@ func (r *Repository) queryCategories(query string) ([]*Category, error) {
 }
 
 // queryCategoriesWithArgs executes a query with arguments and returns a slice of categories.
-func (r *Repository) queryCategoriesWithArgs(query string, args ...any) ([]*Category, error) {
-	rows, err := r.q().Query(query, args...)
+func (r *Repository) queryCategoriesWithArgs(ctx context.Context, query string, args ...any) ([]*Category, error) {
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query categories: %w", err)
 	}

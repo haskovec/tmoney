@@ -216,13 +216,13 @@ func TestCLI_TildeFileArguments(t *testing.T) {
 
 	database, dbPath := dbtest.NewFileIn(t, home, "fin.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.MustParseDate("2000-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
-	if err := transaction.NewRepository(database).Create(transaction.NewTransaction(acct.ID, types.MustParseDate("2024-02-01"), types.MustNewMoney("-50.00"))); err != nil {
+	if err := transaction.NewRepository(database).Create(t.Context(), transaction.NewTransaction(acct.ID, types.MustParseDate("2024-02-01"), types.MustNewMoney("-50.00"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := security.NewRepository(database).Create(security.NewSecurity("FICT", "Fictional Growth Fund", security.TypeMutualFund)); err != nil {
+	if err := security.NewRepository(database).Create(t.Context(), security.NewSecurity("FICT", "Fictional Growth Fund", security.TypeMutualFund)); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {

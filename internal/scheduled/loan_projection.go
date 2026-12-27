@@ -1,6 +1,10 @@
 package scheduled
 
-import "github.com/haskovec/tmoney/internal/types"
+import (
+	"context"
+
+	"github.com/haskovec/tmoney/internal/types"
+)
 
 // FindLoanSchedule returns the live loan-shaped schedule whose principal
 // transfer line targets loanAcctID, or (nil, nil) when the loan account has
@@ -18,13 +22,13 @@ import "github.com/haskovec/tmoney/internal/types"
 //
 // Used by the amortization view and the CLI loan list/show commands to attach a
 // loan account to its live payment schedule.
-func (s *Service) FindLoanSchedule(loanAcctID types.ID) (*Transaction, error) {
-	refs, err := s.ListReferencing(loanAcctID)
+func (s *Service) FindLoanSchedule(ctx context.Context, loanAcctID types.ID) (*Transaction, error) {
+	refs, err := s.ListReferencing(ctx, loanAcctID)
 	if err != nil {
 		return nil, err
 	}
 	for _, st := range refs {
-		if st.IsCompleted() || !s.isLoanShaped(st) {
+		if st.IsCompleted() || !s.isLoanShaped(ctx, st) {
 			continue
 		}
 		if id, ok := loanAccountID(st); ok && id == loanAcctID {

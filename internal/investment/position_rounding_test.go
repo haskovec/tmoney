@@ -16,7 +16,7 @@ import (
 
 func (f splitFixture) stored(t *testing.T, acct *account.Account) *Position {
 	t.Helper()
-	pos, err := f.env.positionRepo.GetByAccountAndSecurity(acct.ID, f.sec)
+	pos, err := f.env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, f.sec)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
@@ -35,18 +35,18 @@ func (f splitFixture) wantShares(t *testing.T, what string, acct *account.Accoun
 func (f splitFixture) wantReplay(t *testing.T, what string, acct *account.Account) {
 	t.Helper()
 	stored := f.stored(t, acct)
-	replayed, ok, err := f.env.invSvc.replayedPosition(acct, f.sec, nil)
+	replayed, ok, err := f.env.invSvc.replayedPosition(t.Context(), acct, f.sec, nil)
 	if err != nil || !ok {
 		t.Fatalf("%s: replayedPosition() ok = %v, error = %v", what, ok, err)
 	}
 	if !replayed.Shares.Equal(stored.Shares) {
 		t.Fatalf("%s: the replay gives %s shares, stored %s", what, replayed.Shares, stored.Shares)
 	}
-	held, err := sharesHeldOn(f.env.invRepo, f.env.caRepo, acct.ID, f.sec, types.Today())
+	held, err := sharesHeldOn(t.Context(), f.env.invRepo, f.env.caRepo, acct.ID, f.sec, types.Today())
 	if err != nil || !held.Equal(stored.Shares) {
 		t.Fatalf("%s: sharesHeldOn() = %s, %v; stored %s", what, held, err, stored.Shares)
 	}
-	if _, err := f.env.invSvc.HealAllAccounts(); err != nil {
+	if _, err := f.env.invSvc.HealAllAccounts(t.Context()); err != nil {
 		t.Fatalf("%s: HealAllAccounts() error = %v", what, err)
 	}
 	if healed := f.stored(t, acct); !healed.Shares.Equal(stored.Shares) || !healed.AverageCostPerShare.Equal(stored.AverageCostPerShare) {
@@ -60,7 +60,7 @@ func (f splitFixture) wantReplay(t *testing.T, what string, acct *account.Accoun
 // wantNoPosition checks that no position is stored, not one of 0 shares.
 func (f splitFixture) wantNoPosition(t *testing.T, what string, acct *account.Account) {
 	t.Helper()
-	list, err := f.env.positionRepo.ListByAccount(acct.ID, false)
+	list, err := f.env.positionRepo.ListByAccount(t.Context(), acct.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,14 +80,14 @@ func TestSplit_NonLot_AllSharesCanLeave(t *testing.T) {
 	for _, r := range [][2]int{{2, 3}, {1, 3}} {
 		for name, leave := range map[string]func(f splitFixture, a *account.Account, q types.Quantity) (types.ID, error){
 			"sell": func(f splitFixture, a *account.Account, q types.Quantity) (types.ID, error) {
-				txn, err := f.env.invSvc.Sell(a.ID, f.sec, on, q, nil, &p, types.ZeroMoney, "", nil)
+				txn, err := f.env.invSvc.Sell(t.Context(), a.ID, f.sec, on, q, nil, &p, types.ZeroMoney, "", nil)
 				if err != nil {
 					return types.ID{}, err
 				}
 				return txn.ID, nil
 			},
 			"fee liquidation": func(f splitFixture, a *account.Account, q types.Quantity) (types.ID, error) {
-				txn, err := f.env.invSvc.FeeLiquidation(a.ID, f.sec, on, q, nil, &p, types.ZeroMoney, "", nil)
+				txn, err := f.env.invSvc.FeeLiquidation(t.Context(), a.ID, f.sec, on, q, nil, &p, types.ZeroMoney, "", nil)
 				if err != nil {
 					return types.ID{}, err
 				}
@@ -95,7 +95,7 @@ func TestSplit_NonLot_AllSharesCanLeave(t *testing.T) {
 			},
 			"share transfer": func(f splitFixture, a *account.Account, q types.Quantity) (types.ID, error) {
 				to := f.account(t, "To", false)
-				res, err := f.env.invSvc.TransferShares(a.ID, to.ID, f.sec, on, q, "", nil)
+				res, err := f.env.invSvc.TransferShares(t.Context(), a.ID, to.ID, f.sec, on, q, "", nil)
 				if err != nil {
 					return types.ID{}, err
 				}
@@ -116,12 +116,12 @@ func TestSplit_NonLot_AllSharesCanLeave(t *testing.T) {
 				}
 				f.wantNoPosition(t, "after all shares left", a)
 				f.wantReplay(t, "after all shares left", a)
-				if err := f.env.invSvc.DeleteTransaction(id); err != nil {
+				if err := f.env.invSvc.DeleteTransaction(t.Context(), id); err != nil {
 					t.Fatalf("DeleteTransaction() error = %v", err)
 				}
 				f.wantShares(t, "after the delete", a, all.String())
 				f.wantReplay(t, "after the delete", a)
-				if err := f.env.caSvc.DeleteAction(ca.ID); err != nil {
+				if err := f.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 					t.Fatalf("DeleteAction() error = %v", err)
 				}
 				f.wantShares(t, "after the reversal of the split", a, "100")
@@ -139,7 +139,7 @@ func TestSplit_NonLot_MoreThanTheStoredShares_Refused(t *testing.T) {
 	f.buy(t, a, day(time.March, 1), "100", "60")
 	f.split(t, day(time.June, 3), 2, 3)
 	p := bm("90")
-	_, err := f.env.invSvc.Sell(a.ID, f.sec, day(time.July, 1), bq("66.66666668"), nil, &p, types.ZeroMoney, "", nil)
+	_, err := f.env.invSvc.Sell(t.Context(), a.ID, f.sec, day(time.July, 1), bq("66.66666668"), nil, &p, types.ZeroMoney, "", nil)
 	short, ok := errors.AsType[*InsufficientSharesError](err)
 	if !ok || !short.Available.Equal(bq("66.66666667")) {
 		t.Fatalf("Sell() error = %v, want an InsufficientSharesError with 66.66666667 available", err)
@@ -171,11 +171,11 @@ func TestSplit_NonLot_NothingComesBackAfterAFullSale(t *testing.T) {
 	})
 	for name, run := range map[string]func(f splitFixture, target types.ID) error{
 		"merger": func(f splitFixture, target types.ID) error {
-			_, err := f.env.caSvc.Merger(f.sec, target, day(time.June, 3), MergerParams{ExchangeRatio: paramDec("2")})
+			_, err := f.env.caSvc.Merger(t.Context(), f.sec, target, day(time.June, 3), MergerParams{ExchangeRatio: paramDec("2")})
 			return err
 		},
 		"spin-off": func(f splitFixture, target types.ID) error {
-			_, err := f.env.caSvc.SpinOff(f.sec, target, day(time.June, 3), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
+			_, err := f.env.caSvc.SpinOff(t.Context(), f.sec, target, day(time.June, 3), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
 			return err
 		},
 	} {
@@ -208,10 +208,10 @@ func TestAction_NonLot_AllSharesOfARoundedHoldingCanBeSold(t *testing.T) {
 			held := []splitFixture{target}
 			var err error
 			if name == "merger" {
-				_, err = f.env.caSvc.Merger(f.sec, target.sec, day(time.June, 3), MergerParams{ExchangeRatio: paramDec("0.3333")})
+				_, err = f.env.caSvc.Merger(t.Context(), f.sec, target.sec, day(time.June, 3), MergerParams{ExchangeRatio: paramDec("0.3333")})
 			} else {
 				held = append(held, f)
-				_, err = f.env.caSvc.SpinOff(f.sec, target.sec, day(time.June, 3), SpinOffParams{ShareRatio: 1.0 / 3, ParentAllocationPct: 80}, bm("10"))
+				_, err = f.env.caSvc.SpinOff(t.Context(), f.sec, target.sec, day(time.June, 3), SpinOffParams{ShareRatio: 1.0 / 3, ParentAllocationPct: 80}, bm("10"))
 			}
 			if err != nil {
 				t.Fatalf("%s error = %v", name, err)
@@ -232,7 +232,7 @@ func (f splitFixture) legacyRow(t *testing.T, a *account.Account, date types.Dat
 	q := bq(shares)
 	txn := NewTransactionWithSecurity(a.ID, date, TransactionTypeSell, bm("1").Mul(q.Decimal()), f.sec, q)
 	txn.SetPricePerShare(bm("1"))
-	if err := f.env.invRepo.Create(txn); err != nil {
+	if err := f.env.invRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create(sale of %s) error = %v", shares, err)
 	}
 	return txn
@@ -253,12 +253,12 @@ func TestReplay_RowsThatAnOlderVersionAccepted(t *testing.T) {
 		f.split(t, day(time.May, 1), 10, 1)
 		f.wantShares(t, "after the splits", a, "333.33333333")
 		row := f.legacyRow(t, a, day(time.June, 1), "333.33333333")
-		if _, err := f.env.invSvc.HealAllAccounts(); err != nil {
+		if _, err := f.env.invSvc.HealAllAccounts(t.Context()); err != nil {
 			t.Fatalf("HealAllAccounts() error = %v", err)
 		}
 		f.wantNoPosition(t, "after the heal", a)
 		f.wantReplay(t, "after the heal", a)
-		if err := f.env.invSvc.DeleteTransaction(row.ID); err != nil {
+		if err := f.env.invSvc.DeleteTransaction(t.Context(), row.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		f.wantShares(t, "after the delete", a, "333.33333333")
@@ -274,17 +274,17 @@ func TestReplay_RowsThatAnOlderVersionAccepted(t *testing.T) {
 		f.split(t, day(time.June, 1), 10, 1)
 		// The older replay stored 0.0000000333… here.
 		dust := NewPositionWithShares(a.ID, f.sec, bq("0.00000003"), bm("18"))
-		if err := f.env.positionRepo.CreateOrUpdate(&dust); err != nil {
+		if err := f.env.positionRepo.CreateOrUpdate(t.Context(), &dust); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.env.invSvc.HealAllAccounts(); err != nil {
+		if _, err := f.env.invSvc.HealAllAccounts(t.Context()); err != nil {
 			t.Fatalf("HealAllAccounts() error = %v", err)
 		}
 		f.wantNoPosition(t, "after the heal", a)
 
 		// tmoney does not let the user sell it now, but an old row can have.
 		p := bm("1")
-		if _, err := f.env.invSvc.Sell(a.ID, f.sec, day(time.July, 1), bq("0.00000003"), nil, &p, types.ZeroMoney, "", nil); err == nil {
+		if _, err := f.env.invSvc.Sell(t.Context(), a.ID, f.sec, day(time.July, 1), bq("0.00000003"), nil, &p, types.ZeroMoney, "", nil); err == nil {
 			t.Error("a sale of the dust was accepted")
 		}
 		f.legacyRow(t, a, day(time.July, 1), "0.00000003")
@@ -335,12 +335,12 @@ func TestSplit_NonLot_SellAll_Property(t *testing.T) {
 				all := f.stored(t, a)
 				p := bm("120")
 				var err error
-				if last, err = f.env.invSvc.Sell(a.ID, f.sec, d, all.Shares, nil, &p, types.ZeroMoney, "", nil); err != nil {
+				if last, err = f.env.invSvc.Sell(t.Context(), a.ID, f.sec, d, all.Shares, nil, &p, types.ZeroMoney, "", nil); err != nil {
 					t.Fatalf("round %d: Sell(all %s) error = %v", round, all.Shares, err)
 				}
 				f.wantNoPosition(t, "after the full sale", a)
 				f.wantReplay(t, "after the full sale", a)
-				if err := f.env.invSvc.DeleteTransaction(last.ID); err != nil {
+				if err := f.env.invSvc.DeleteTransaction(t.Context(), last.ID); err != nil {
 					t.Fatalf("round %d: DeleteTransaction() error = %v", round, err)
 				}
 				f.wantShares(t, "after the delete of the sale", a, all.Shares.String())

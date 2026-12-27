@@ -33,10 +33,10 @@ func (h *harness) seedCashOnlyHSA() cashOnlySeed {
 		}
 		return txn.ID
 	}
-	s.depositID = must(h.invSvc.Deposit(h.hsa.ID, testDate(), types.MustNewMoney("1000.00"), "opening deposit"))
-	s.withdrawalID = must(h.invSvc.Withdrawal(h.hsa.ID, testDate(), types.MustNewMoney("180.25"), "clinic visit"))
-	s.interestID = must(h.invSvc.Interest(h.hsa.ID, testDate(), types.MustNewMoney("0.12"), ""))
-	s.feeID = must(h.invSvc.Fee(h.hsa.ID, testDate(), types.MustNewMoney("2.00"), "monthly fee"))
+	s.depositID = must(h.invSvc.Deposit(h.t.Context(), h.hsa.ID, testDate(), types.MustNewMoney("1000.00"), "opening deposit"))
+	s.withdrawalID = must(h.invSvc.Withdrawal(h.t.Context(), h.hsa.ID, testDate(), types.MustNewMoney("180.25"), "clinic visit"))
+	s.interestID = must(h.invSvc.Interest(h.t.Context(), h.hsa.ID, testDate(), types.MustNewMoney("0.12"), ""))
+	s.feeID = must(h.invSvc.Fee(h.t.Context(), h.hsa.ID, testDate(), types.MustNewMoney("2.00"), "monthly fee"))
 	s.inTransferID, _, _ = h.seed(h.checking, h.hsa, "250.00", "payroll", types.NullableID{})
 	s.outTransferID, _, _ = h.seed(h.hsa, h.brokerage, "600.00", "sweep to invest", types.NullableID{})
 
@@ -49,10 +49,10 @@ func (h *harness) seedCashOnlyHSA() cashOnlySeed {
 		Amount:            types.MustNewMoney("-50.00"),
 		TransferAccountID: types.NullableID{ID: h.hsa.ID, Valid: true},
 	}
-	if err := h.txnSvc.CreateWithSplits(parent, []*transaction.Split{earnings, line}); err != nil {
+	if err := h.txnSvc.CreateWithSplits(h.t.Context(), parent, []*transaction.Split{earnings, line}); err != nil {
 		h.t.Fatalf("seed hsa: paycheck split: %v", err)
 	}
-	splits, err := h.txnSvc.GetSplits(parent.ID)
+	splits, err := h.txnSvc.GetSplits(h.t.Context(), parent.ID)
 	if err != nil {
 		h.t.Fatalf("seed hsa: GetSplits: %v", err)
 	}
@@ -69,7 +69,7 @@ func (h *harness) seedCashOnlyHSA() cashOnlySeed {
 
 func (h *harness) invCount(acctID types.ID) int {
 	h.t.Helper()
-	rows, err := h.invRepo.ListByAccount(acctID, investment.TransactionFilter{})
+	rows, err := h.invRepo.ListByAccount(h.t.Context(), acctID, investment.TransactionFilter{})
 	if err != nil {
 		h.t.Fatalf("list investment rows: %v", err)
 	}
@@ -78,7 +78,7 @@ func (h *harness) invCount(acctID types.ID) int {
 
 func (h *harness) regCount(acctID types.ID) int {
 	h.t.Helper()
-	n, err := h.txnRepo.CountByAccount(acctID)
+	n, err := h.txnRepo.CountByAccount(h.t.Context(), acctID)
 	if err != nil {
 		h.t.Fatalf("count register rows: %v", err)
 	}
@@ -89,7 +89,7 @@ func (h *harness) regCount(acctID types.ID) int {
 // edited account it hands to ChangeAccountType.
 func (h *harness) editedAs(acctID types.ID, to account.Type) *account.Account {
 	h.t.Helper()
-	a, err := h.accountRepo.GetByID(acctID)
+	a, err := h.accountRepo.GetByID(h.t.Context(), acctID)
 	if err != nil {
 		h.t.Fatalf("load account: %v", err)
 	}
@@ -99,7 +99,7 @@ func (h *harness) editedAs(acctID types.ID, to account.Type) *account.Account {
 
 func (h *harness) accountType(acctID types.ID) account.Type {
 	h.t.Helper()
-	a, err := h.accountRepo.GetByID(acctID)
+	a, err := h.accountRepo.GetByID(h.t.Context(), acctID)
 	if err != nil {
 		h.t.Fatalf("load account: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestPlanAccountTypeChange_SameLedgerIsEmpty(t *testing.T) {
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeInvestment)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeInvestment)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestPlanAccountTypeChange_SameLedgerIsEmpty(t *testing.T) {
 		t.Errorf("hsa_investment → investment should not cross ledgers: %+v", plan)
 	}
 
-	plan, err = h.svc.PlanAccountTypeChange(h.checking.ID, account.TypeSavings)
+	plan, err = h.svc.PlanAccountTypeChange(t.Context(), h.checking.ID, account.TypeSavings)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestPlanAccountTypeChange_CashOnlyCounts(t *testing.T) {
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -160,16 +160,16 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 	h := newHarness(t)
 	seed := h.seedCashOnlyHSA()
 	// Cash: +1000 −180.25 +0.12 −2 +250 −600 +50 = 517.87
-	before, err := h.accountRepo.BalanceAsOf(h.checking.ID, testDate())
+	before, err := h.accountRepo.BalanceAsOf(t.Context(), h.checking.ID, testDate())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	if err := h.svc.ChangeAccountType(plan, h.editedAs(h.hsa.ID, account.TypeHSA)); err != nil {
+	if err := h.svc.ChangeAccountType(t.Context(), plan, h.editedAs(h.hsa.ID, account.TypeHSA)); err != nil {
 		t.Fatalf("change: %v", err)
 	}
 
@@ -184,7 +184,7 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 	}
 
 	// Field mapping on the withdrawal: same id, signed amount, memo, uncleared.
-	w, err := h.txnRepo.GetByID(seed.withdrawalID)
+	w, err := h.txnRepo.GetByID(t.Context(), seed.withdrawalID)
 	if err != nil {
 		t.Fatalf("moved withdrawal not found by its original id: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 	}
 
 	// Balance follows the rows into the register.
-	bal, err := h.accountRepo.BalanceAsOf(h.hsa.ID, testDate())
+	bal, err := h.accountRepo.BalanceAsOf(t.Context(), h.hsa.ID, testDate())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 		t.Errorf("register balance = %s, want 517.87", bal)
 	}
 	// And the other side of every transfer is untouched.
-	after, err := h.accountRepo.BalanceAsOf(h.checking.ID, testDate())
+	after, err := h.accountRepo.BalanceAsOf(t.Context(), h.checking.ID, testDate())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,14 +213,14 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 	}
 
 	// The whole transfers now read with the new kinds and both legs intact.
-	in, err := h.svc.Get(seed.inTransferID)
+	in, err := h.svc.Get(t.Context(), seed.inTransferID)
 	if err != nil {
 		t.Fatalf("read inbound transfer: %v", err)
 	}
 	if in.Kind != KindRegToReg || in.To.AccountID != h.hsa.ID {
 		t.Errorf("checking → hsa reads as %s (to %s)", in.Kind, in.To.AccountID)
 	}
-	out, err := h.svc.Get(seed.outTransferID)
+	out, err := h.svc.Get(t.Context(), seed.outTransferID)
 	if err != nil {
 		t.Fatalf("read outbound transfer: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestChangeAccountType_MovesCashRowsAndKeepsLinks(t *testing.T) {
 
 	// The paycheck line's counterpart is now the register row the
 	// transaction service looks for by transfer id.
-	legs, err := h.txnRepo.ListByTransferID(seed.splitTransferID)
+	legs, err := h.txnRepo.ListByTransferID(t.Context(), seed.splitTransferID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,16 +247,16 @@ func TestChangeAccountType_RefusesSecurityRows(t *testing.T) {
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 	sec := security.NewSecurity("ACME", "Acme Index Fund", security.TypeETF)
-	if err := h.securityRepo.Create(sec); err != nil {
+	if err := h.securityRepo.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	total := types.MustNewMoney("250.00")
-	if _, err := h.invSvc.Buy(h.hsa.ID, sec.ID, testDate(), types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := h.invSvc.Buy(t.Context(), h.hsa.ID, sec.ID, testDate(), types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("buy: %v", err)
 	}
 	invBefore := h.invCount(h.hsa.ID)
 
-	_, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	_, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	var refused *LedgerMoveRefusedError
 	if !errors.As(err, &refused) {
 		t.Fatalf("plan error = %v, want LedgerMoveRefusedError", err)
@@ -268,7 +268,7 @@ func TestChangeAccountType_RefusesSecurityRows(t *testing.T) {
 	// A plan forged by hand is re-checked inside the transaction.
 	forged := &LedgerMovePlan{AccountID: h.hsa.ID, From: account.TypeHSAInvestment, To: account.TypeHSA,
 		FromLedger: LedgerInvestment, ToLedger: LedgerRegular, RowsByType: map[investment.TransactionType]int{}}
-	if err := h.svc.ChangeAccountType(forged, h.editedAs(h.hsa.ID, account.TypeHSA)); !errors.As(err, &refused) {
+	if err := h.svc.ChangeAccountType(t.Context(), forged, h.editedAs(h.hsa.ID, account.TypeHSA)); !errors.As(err, &refused) {
 		t.Fatalf("forged plan error = %v, want LedgerMoveRefusedError", err)
 	}
 	if h.invCount(h.hsa.ID) != invBefore || h.regCount(h.hsa.ID) != 0 || h.accountType(h.hsa.ID) != account.TypeHSAInvestment {
@@ -281,7 +281,7 @@ func TestChangeAccountType_RefusesRegularWithRows(t *testing.T) {
 	h := newHarness(t)
 	h.seedRegToReg("100.00", types.NullableID{})
 
-	_, err := h.svc.PlanAccountTypeChange(h.checking.ID, account.TypeInvestment)
+	_, err := h.svc.PlanAccountTypeChange(t.Context(), h.checking.ID, account.TypeInvestment)
 	if _, ok := errors.AsType[*LedgerMoveRefusedError](err); !ok {
 		t.Fatalf("plan error = %v, want LedgerMoveRefusedError", err)
 	}
@@ -291,14 +291,14 @@ func TestChangeAccountType_RefusesRegularWithRows(t *testing.T) {
 
 	// An empty regular account may cross into the investment ledger.
 	empty := h.newAccount("Empty", account.TypeChecking, "0.00", testDate())
-	plan, err := h.svc.PlanAccountTypeChange(empty.ID, account.TypeHSAInvestment)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), empty.ID, account.TypeHSAInvestment)
 	if err != nil {
 		t.Fatalf("plan empty: %v", err)
 	}
 	if !plan.CrossesLedger() || plan.MovesRows() {
 		t.Errorf("empty plan = %+v", plan)
 	}
-	if err := h.svc.ChangeAccountType(plan, h.editedAs(empty.ID, account.TypeHSAInvestment)); err != nil {
+	if err := h.svc.ChangeAccountType(t.Context(), plan, h.editedAs(empty.ID, account.TypeHSAInvestment)); err != nil {
 		t.Fatalf("change empty: %v", err)
 	}
 	if h.accountType(empty.ID) != account.TypeHSAInvestment {
@@ -311,15 +311,15 @@ func TestChangeAccountType_StalePlanIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
 
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.invSvc.Deposit(h.hsa.ID, testDate(), types.MustNewMoney("5.00"), "late"); err != nil {
+	if _, err := h.invSvc.Deposit(t.Context(), h.hsa.ID, testDate(), types.MustNewMoney("5.00"), "late"); err != nil {
 		t.Fatal(err)
 	}
 
-	err = h.svc.ChangeAccountType(plan, h.editedAs(h.hsa.ID, account.TypeHSA))
+	err = h.svc.ChangeAccountType(t.Context(), plan, h.editedAs(h.hsa.ID, account.TypeHSA))
 	if _, ok := errors.AsType[*StalePlanError](err); !ok {
 		t.Fatalf("error = %v, want StalePlanError", err)
 	}
@@ -336,9 +336,9 @@ func TestAccountServiceUpdate_GuardsLedgerChange(t *testing.T) {
 	h.seedCashOnlyHSA()
 	acctSvc := account.NewService(h.accountRepo, h.db)
 
-	a, _ := h.accountRepo.GetByID(h.hsa.ID)
+	a, _ := h.accountRepo.GetByID(t.Context(), h.hsa.ID)
 	a.Type = account.TypeHSA
-	err := acctSvc.Update(a)
+	err := acctSvc.Update(t.Context(), a)
 	var guard *account.LedgerChangeError
 	if !errors.As(err, &guard) {
 		t.Fatalf("Update error = %v, want LedgerChangeError", err)
@@ -349,7 +349,7 @@ func TestAccountServiceUpdate_GuardsLedgerChange(t *testing.T) {
 
 	// Same-ledger change passes.
 	a.Type = account.TypeInvestment
-	if err := acctSvc.Update(a); err != nil {
+	if err := acctSvc.Update(t.Context(), a); err != nil {
 		t.Errorf("same-ledger Update: %v", err)
 	}
 }
@@ -360,7 +360,7 @@ func TestChangeAccountType_FieldEditsCommitWithTheMove(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,10 +369,10 @@ func TestChangeAccountType_FieldEditsCommitWithTheMove(t *testing.T) {
 	edited.SetInstitution("Cedar Bank")
 	edited.TrackLots = true // cleared, because hsa is not an investment type
 
-	if err := h.svc.ChangeAccountType(plan, edited); err != nil {
+	if err := h.svc.ChangeAccountType(t.Context(), plan, edited); err != nil {
 		t.Fatalf("change: %v", err)
 	}
-	got, err := h.accountRepo.GetByID(h.hsa.ID)
+	got, err := h.accountRepo.GetByID(t.Context(), h.hsa.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,14 +393,14 @@ func TestChangeAccountType_BadEditMovesNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
 			h.seedCashOnlyHSA()
-			plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+			plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 			if err != nil {
 				t.Fatal(err)
 			}
 			edited := h.editedAs(h.hsa.ID, account.TypeHSA)
 			spoil(edited)
 
-			if err := h.svc.ChangeAccountType(plan, edited); err == nil {
+			if err := h.svc.ChangeAccountType(t.Context(), plan, edited); err == nil {
 				t.Fatal("expected an error")
 			}
 			if h.accountType(h.hsa.ID) != account.TypeHSAInvestment {
@@ -417,15 +417,15 @@ func TestChangeAccountType_RejectsMismatchedEdit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var bad *InvalidEditError
-	if err := h.svc.ChangeAccountType(plan, h.editedAs(h.hsa.ID, account.TypeChecking)); !errors.As(err, &bad) {
+	if err := h.svc.ChangeAccountType(t.Context(), plan, h.editedAs(h.hsa.ID, account.TypeChecking)); !errors.As(err, &bad) {
 		t.Errorf("wrong type: error = %v, want InvalidEditError", err)
 	}
-	if err := h.svc.ChangeAccountType(plan, h.editedAs(h.checking.ID, account.TypeHSA)); !errors.As(err, &bad) {
+	if err := h.svc.ChangeAccountType(t.Context(), plan, h.editedAs(h.checking.ID, account.TypeHSA)); !errors.As(err, &bad) {
 		t.Errorf("wrong account: error = %v, want InvalidEditError", err)
 	}
 	if h.invCount(h.hsa.ID) != 7 {
@@ -441,14 +441,14 @@ func TestChangeAccountType_RejectsNilInputs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]func() error{
-		"nil plan":           func() error { return h.svc.ChangeAccountType(nil, h.editedAs(h.hsa.ID, account.TypeHSA)) },
-		"nil edited account": func() error { return h.svc.ChangeAccountType(plan, nil) },
-		"both nil":           func() error { return h.svc.ChangeAccountType(nil, nil) },
+		"nil plan":           func() error { return h.svc.ChangeAccountType(t.Context(), nil, h.editedAs(h.hsa.ID, account.TypeHSA)) },
+		"nil edited account": func() error { return h.svc.ChangeAccountType(t.Context(), plan, nil) },
+		"both nil":           func() error { return h.svc.ChangeAccountType(t.Context(), nil, nil) },
 	}
 	for name, call := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -505,12 +505,12 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.seedCashOnlyHSA()
-			plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+			plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.closed {
-				hsa, err := h.accountRepo.GetByID(h.hsa.ID)
+				hsa, err := h.accountRepo.GetByID(t.Context(), h.hsa.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -520,10 +520,10 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 			edited := h.editedAs(h.hsa.ID, account.TypeHSA)
 			tc.spoil(edited)
 
-			if err := h.svc.ChangeAccountType(plan, edited); !tc.want(err) {
+			if err := h.svc.ChangeAccountType(t.Context(), plan, edited); !tc.want(err) {
 				t.Fatalf("error = %v (%T), want the error of the guarded field", err, err)
 			}
-			got, err := h.accountRepo.GetByID(h.hsa.ID)
+			got, err := h.accountRepo.GetByID(t.Context(), h.hsa.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -546,14 +546,14 @@ func TestChangeAccountType_RefusesEditOfGuardedFields(t *testing.T) {
 func TestChangeAccountType_SameLedgerKeepsTheLotTrackingRule(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	plan, err := h.svc.PlanAccountTypeChange(h.checking.ID, account.TypeSavings)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.checking.ID, account.TypeSavings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	edited := h.editedAs(h.checking.ID, account.TypeSavings)
 	edited.TrackLots = true
 
-	err = h.svc.ChangeAccountType(plan, edited)
+	err = h.svc.ChangeAccountType(t.Context(), plan, edited)
 	_, lots := errors.AsType[*account.TrackLotsEditError](err)
 	_, invalid := errors.AsType[*types.ServiceValidationError](err)
 	if !lots && !invalid {
@@ -573,11 +573,11 @@ func TestChangeAccountType_RefusedChangeLeavesTheCallersAccount(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.seedCashOnlyHSA()
-	plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.invSvc.Deposit(h.hsa.ID, testDate(), types.MustNewMoney("15.00"), "late deposit"); err != nil {
+	if _, err := h.invSvc.Deposit(t.Context(), h.hsa.ID, testDate(), types.MustNewMoney("15.00"), "late deposit"); err != nil {
 		t.Fatal(err)
 	}
 	edited := h.editedAs(h.hsa.ID, account.TypeHSA)
@@ -585,7 +585,7 @@ func TestChangeAccountType_RefusedChangeLeavesTheCallersAccount(t *testing.T) {
 	edited.SetNotes("moved to the register")
 	want := *edited
 
-	err = h.svc.ChangeAccountType(plan, edited)
+	err = h.svc.ChangeAccountType(t.Context(), plan, edited)
 	if _, stale := errors.AsType[*StalePlanError](err); !stale {
 		t.Fatalf("error = %v (%T), want StalePlanError", err, err)
 	}
@@ -607,13 +607,13 @@ func TestPlanAccountTypeChange_RefusesClosedAccount(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.seedCashOnlyHSA()
-			hsa, err := h.accountRepo.GetByID(h.hsa.ID)
+			hsa, err := h.accountRepo.GetByID(t.Context(), h.hsa.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			h.closeAccount(hsa)
 
-			_, err = h.svc.PlanAccountTypeChange(h.hsa.ID, to)
+			_, err = h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, to)
 			locked, ok := errors.AsType[*account.LockedWhileClosedError](err)
 			if !ok || locked.Field != "type" {
 				t.Fatalf("plan error = %v (%T), want LockedWhileClosedError for the type", err, err)
@@ -621,7 +621,7 @@ func TestPlanAccountTypeChange_RefusesClosedAccount(t *testing.T) {
 
 			edited := *hsa
 			edited.Type = to
-			err = account.NewService(h.accountRepo, h.db).Update(&edited)
+			err = account.NewService(h.accountRepo, h.db).Update(t.Context(), &edited)
 			if locked, ok := errors.AsType[*account.LockedWhileClosedError](err); !ok || locked.Field != "type" {
 				t.Fatalf("Update error = %v (%T), want LockedWhileClosedError for the type", err, err)
 			}
@@ -636,12 +636,12 @@ func TestPlanAccountTypeChange_RefusesClosedAccount(t *testing.T) {
 	t.Run("same type", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
-		hsa, err := h.accountRepo.GetByID(h.hsa.ID)
+		hsa, err := h.accountRepo.GetByID(t.Context(), h.hsa.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		h.closeAccount(hsa)
-		plan, err := h.svc.PlanAccountTypeChange(h.hsa.ID, account.TypeHSAInvestment)
+		plan, err := h.svc.PlanAccountTypeChange(t.Context(), h.hsa.ID, account.TypeHSAInvestment)
 		if err != nil {
 			t.Fatalf("plan to the same type: %v", err)
 		}
@@ -658,10 +658,10 @@ func TestChangeAccountType_KeepsNetWorthWithOpeningBalance(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	acct := h.newAccount("Cedar Bank HSA", account.TypeHSAInvestment, "1000.00", testDate())
-	if _, err := h.invSvc.Deposit(acct.ID, testDate(), types.MustNewMoney("250.00"), ""); err != nil {
+	if _, err := h.invSvc.Deposit(t.Context(), acct.ID, testDate(), types.MustNewMoney("250.00"), ""); err != nil {
 		t.Fatal(err)
 	}
-	before, err := h.invSvc.GetCashBalance(acct.ID)
+	before, err := h.invSvc.GetCashBalance(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +669,7 @@ func TestChangeAccountType_KeepsNetWorthWithOpeningBalance(t *testing.T) {
 		t.Fatalf("investment cash = %s, want 1250 (opening 1000 + deposit 250)", before)
 	}
 
-	plan, err := h.svc.PlanAccountTypeChange(acct.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), acct.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,10 +677,10 @@ func TestChangeAccountType_KeepsNetWorthWithOpeningBalance(t *testing.T) {
 		t.Errorf("plan net worth = %s before, %s after, %d future; want %s both, 0 future",
 			plan.NetWorthBefore, plan.NetWorthAfter, plan.FutureRows, before)
 	}
-	if err := h.svc.ChangeAccountType(plan, h.editedAs(acct.ID, account.TypeHSA)); err != nil {
+	if err := h.svc.ChangeAccountType(t.Context(), plan, h.editedAs(acct.ID, account.TypeHSA)); err != nil {
 		t.Fatal(err)
 	}
-	after, err := h.accountRepo.BalanceAsOf(acct.ID, types.Today())
+	after, err := h.accountRepo.BalanceAsOf(t.Context(), acct.ID, types.Today())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,11 +698,11 @@ func TestPlanAccountTypeChange_ReportsFutureRows(t *testing.T) {
 	acct := h.newAccount("Cedar Bank HSA", account.TypeHSAInvestment, "0.00", testDate())
 	future := types.Today().AddDays(10)
 	for _, d := range []types.Date{testDate(), future} {
-		if _, err := h.invSvc.Deposit(acct.ID, d, types.MustNewMoney("100.00"), ""); err != nil {
+		if _, err := h.invSvc.Deposit(t.Context(), acct.ID, d, types.MustNewMoney("100.00"), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	plan, err := h.svc.PlanAccountTypeChange(acct.ID, account.TypeHSA)
+	plan, err := h.svc.PlanAccountTypeChange(t.Context(), acct.ID, account.TypeHSA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ func TestAccountServiceUpdate_GuardsLeftoverHoldings(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	acct := h.newAccount("Maple Invest HSA", account.TypeHSAInvestment, "0.00", testDate())
-	if _, err := h.db.Conn().Exec(`
+	if _, err := h.db.Conn().ExecContext(t.Context(), `
 		INSERT INTO investment_positions (id, account_id, security_id, shares, average_cost_per_share)
 		VALUES (uuidv7(), CAST(? AS UUID), uuidv7(), 10, 25.00)`, acct.ID.String()); err != nil {
 		t.Fatal(err)
@@ -728,7 +728,7 @@ func TestAccountServiceUpdate_GuardsLeftoverHoldings(t *testing.T) {
 	a := h.editedAs(acct.ID, account.TypeHSA)
 	a.TrackLots = false
 	var guard *account.LedgerChangeError
-	if err := acctSvc.Update(a); !errors.As(err, &guard) {
+	if err := acctSvc.Update(t.Context(), a); !errors.As(err, &guard) {
 		t.Fatalf("Update error = %v, want LedgerChangeError", err)
 	}
 }

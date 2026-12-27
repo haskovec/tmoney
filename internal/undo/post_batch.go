@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -76,19 +77,19 @@ type postedOccurrence struct {
 
 // redo writes back the rows and schedules that the last undo removed. Before
 // an undo, the rows still exist, so it refuses.
-func (p *postBatch) redo() error {
+func (p *postBatch) redo(ctx context.Context) error {
 	if !p.undone {
 		return errors.New("cannot redo a post that is not undone")
 	}
-	if err := p.inTx(func(b postServices) error {
+	if err := p.inTx(ctx, func(b postServices) error {
 		for _, sched := range p.schedules {
 			for _, post := range sched.posts {
-				if err := b.recreateOccurrence(post); err != nil {
+				if err := b.recreateOccurrence(ctx, post); err != nil {
 					return err
 				}
 			}
 			if sched.after != nil {
-				if err := b.schedules.Revert(sched.after); err != nil {
+				if err := b.schedules.Revert(ctx, sched.after); err != nil {
 					return fmt.Errorf("failed to advance schedule again: %w", err)
 				}
 			}
@@ -104,17 +105,17 @@ func (p *postBatch) redo() error {
 // undo deletes every posted row and restores each schedule to its state
 // before the post. It keeps a copy of each deleted row and of each schedule as
 // the post left it, for redo.
-func (p *postBatch) undo() error {
+func (p *postBatch) undo(ctx context.Context) error {
 	if p.undone {
 		return errors.New("cannot undo a post that is already undone")
 	}
 	// The copies go into a new slice and replace p.schedules only after the
 	// commit, so an undo that rolls back leaves the batch as it was.
 	undone := make([]postedSchedule, len(p.schedules))
-	if err := p.inTx(func(b postServices) error {
+	if err := p.inTx(ctx, func(b postServices) error {
 		// Remove what was posted, in reverse order.
 		for i, sched := range slices.Backward(p.schedules) {
-			kept, err := b.undoSchedule(sched)
+			kept, err := b.undoSchedule(ctx, sched)
 			if err != nil {
 				return err
 			}
@@ -139,11 +140,11 @@ type postServices struct {
 }
 
 // inTx runs fn with the batch's services bound to one new transaction.
-func (p *postBatch) inTx(fn func(b postServices) error) error {
+func (p *postBatch) inTx(ctx context.Context, fn func(b postServices) error) error {
 	if p.db == nil || p.scheduledSvc == nil {
 		return errors.New("the undo of a post needs the database and the scheduled service")
 	}
-	return p.db.WithTx(func(tx db.Queryer) error {
+	return p.db.WithTx(ctx, func(tx db.Queryer) error {
 		b, err := p.bind(tx)
 		if err != nil {
 			return err
@@ -169,9 +170,9 @@ func (p *postBatch) bind(tx db.Queryer) (postServices, error) {
 
 // undoSchedule deletes the occurrences of one schedule, last first, and
 // rewinds the schedule. It returns sched with the copies that redo needs.
-func (b postServices) undoSchedule(sched postedSchedule) (postedSchedule, error) {
+func (b postServices) undoSchedule(ctx context.Context, sched postedSchedule) (postedSchedule, error) {
 	if sched.before != nil {
-		after, err := b.schedules.GetByID(sched.before.ID)
+		after, err := b.schedules.GetByID(ctx, sched.before.ID)
 		if err != nil {
 			return sched, fmt.Errorf("failed to read posted schedule: %w", err)
 		}
@@ -180,7 +181,7 @@ func (b postServices) undoSchedule(sched postedSchedule) (postedSchedule, error)
 
 	posts := make([]postedOccurrence, len(sched.posts))
 	for i, post := range slices.Backward(sched.posts) {
-		kept, err := b.deleteOccurrence(post)
+		kept, err := b.deleteOccurrence(ctx, post)
 		if err != nil {
 			return sched, err
 		}
@@ -189,7 +190,7 @@ func (b postServices) undoSchedule(sched postedSchedule) (postedSchedule, error)
 	sched.posts = posts
 
 	if sched.before != nil {
-		if err := b.schedules.Revert(sched.before); err != nil {
+		if err := b.schedules.Revert(ctx, sched.before); err != nil {
 			return sched, fmt.Errorf("failed to restore schedule: %w", err)
 		}
 	}
@@ -203,12 +204,12 @@ func (b postServices) undoSchedule(sched postedSchedule) (postedSchedule, error)
 // transaction.Service, whose Delete also removes its splits and the
 // counterparts of its transfer lines. Doing transfers leg-at-a-time here is
 // not a stylistic choice: transaction.Service.Delete refuses a transfer leg.
-func (b postServices) deleteOccurrence(post postedOccurrence) (postedOccurrence, error) {
+func (b postServices) deleteOccurrence(ctx context.Context, post postedOccurrence) (postedOccurrence, error) {
 	if !post.transferID.IsNil() {
 		if b.transfers == nil {
 			return post, errors.New("cannot undo a posted transfer: no transfer service")
 		}
-		res, err := b.transfers.Delete(post.transferID)
+		res, err := b.transfers.Delete(ctx, post.transferID)
 		if err != nil {
 			return post, fmt.Errorf("failed to delete posted transfer: %w", err)
 		}
@@ -219,19 +220,19 @@ func (b postServices) deleteOccurrence(post postedOccurrence) (postedOccurrence,
 	if b.txns == nil {
 		return post, errors.New("cannot undo a posted transaction: no transaction service")
 	}
-	txn, err := b.txns.GetByID(post.txnID)
+	txn, err := b.txns.GetByID(ctx, post.txnID)
 	if err != nil {
 		return post, fmt.Errorf("failed to read posted transaction: %w", err)
 	}
-	splits, err := b.txns.GetSplits(post.txnID)
+	splits, err := b.txns.GetSplits(ctx, post.txnID)
 	if err != nil {
 		return post, fmt.Errorf("failed to read posted splits: %w", err)
 	}
-	counterparts, err := b.txns.TransferLineCounterparts(splits)
+	counterparts, err := b.txns.TransferLineCounterparts(ctx, splits)
 	if err != nil {
 		return post, fmt.Errorf("failed to read posted counterparts: %w", err)
 	}
-	if err := b.txns.Delete(post.txnID); err != nil {
+	if err := b.txns.Delete(ctx, post.txnID); err != nil {
 		return post, fmt.Errorf("failed to delete posted transaction: %w", err)
 	}
 	post.txn, post.splits, post.counterparts = txn, splits, counterparts
@@ -240,12 +241,12 @@ func (b postServices) deleteOccurrence(post postedOccurrence) (postedOccurrence,
 
 // recreateOccurrence writes back one occurrence from the copy that
 // deleteOccurrence kept.
-func (b postServices) recreateOccurrence(post postedOccurrence) error {
+func (b postServices) recreateOccurrence(ctx context.Context, post postedOccurrence) error {
 	if !post.transferID.IsNil() {
 		if b.transfers == nil {
 			return errors.New("cannot redo a posted transfer: no transfer service")
 		}
-		if _, err := b.transfers.Recreate(post.transfer); err != nil {
+		if _, err := b.transfers.Recreate(ctx, post.transfer); err != nil {
 			return fmt.Errorf("failed to re-create posted transfer: %w", err)
 		}
 		return nil
@@ -259,7 +260,7 @@ func (b postServices) recreateOccurrence(post postedOccurrence) error {
 	// left uncategorized (its payee had no default category then) would come
 	// back changed. Create also checks the date against the opening date,
 	// which an undo must not (see transaction.validateRestored).
-	if err := b.txns.RecreateWithSplits(post.txn, post.splits, post.counterparts); err != nil {
+	if err := b.txns.RecreateWithSplits(ctx, post.txn, post.splits, post.counterparts); err != nil {
 		return fmt.Errorf("failed to re-create posted transaction: %w", err)
 	}
 	return nil

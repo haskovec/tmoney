@@ -63,7 +63,7 @@ func TestImportDialog_TildePath(t *testing.T) {
 	home, work := tempHome(t, "bank.csv", "Date,Amount,Payee\n2024-03-01,-5.00,Fourth Coffee\n")
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,7 +107,7 @@ func TestImportDialog_TildePath(t *testing.T) {
 func TestPriceImportDialog_TildePath(t *testing.T) {
 	_, work := tempHome(t, "prices.csv", "Date,Ticker,Price\n2024-03-01,FICT,20.00\n")
 	a := NewApp(dbtest.New(t), nil)
-	if err := a.services.Security.Create(security.NewSecurity("FICT", "Fictional Growth Fund", security.TypeMutualFund)); err != nil {
+	if err := a.services.Security.Create(t.Context(), security.NewSecurity("FICT", "Fictional Growth Fund", security.TypeMutualFund)); err != nil {
 		t.Fatal(err)
 	}
 
