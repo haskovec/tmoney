@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -144,6 +145,78 @@ func TestAViewLoadsAgainAfterItsLoadStopped(t *testing.T) {
 			runCmds(t, a, again, 3, false)
 			if !loaded(a) || a.err != nil {
 				t.Errorf("the view has no data after its second load; err = %v", a.err)
+			}
+		})
+	}
+}
+
+// The user opens a view, goes to the next view before the first has its data,
+// and comes back with Esc. The switch stopped the load, so the view loads
+// again on arrival, also a view of one account, which has no data to take the
+// account from.
+func TestAViewLoadsAgainOnEsc(t *testing.T) {
+	type arrival struct {
+		view   View
+		open   func(a *App, f *raceFixture) tea.Cmd
+		loaded func(a *App) bool
+	}
+	arrivals := []arrival{
+		{ViewDashboard, func(a *App, _ *raceFixture) tea.Cmd { return a.dashboard.load(a.dashboardDeps()) },
+			func(a *App) bool { return a.dashboard.data != nil }},
+		{ViewScheduled, func(a *App, _ *raceFixture) tea.Cmd { return a.loadScheduledViewData() },
+			func(a *App) bool { return a.scheduled.data != nil }},
+		{ViewReports, func(a *App, _ *raceFixture) tea.Cmd {
+			return a.reports.load(a.reportsDeps(), reportTypeSpending, 2025, 3, false)
+		}, func(a *App) bool { return a.reports.data != nil && a.reports.data.rtype == reportTypeSpending }},
+		{ViewSecurities, func(a *App, _ *raceFixture) tea.Cmd { return a.loadSecurityViewData() },
+			func(a *App) bool { return a.securities.data != nil }},
+		{ViewPrices, func(a *App, _ *raceFixture) tea.Cmd { return a.prices.load(a.priceDeps()) },
+			func(a *App) bool { return a.prices.data != nil }},
+		{ViewCorporateActions, func(a *App, _ *raceFixture) tea.Cmd { return a.corporateActions.load(a.corporateActionDeps()) },
+			func(a *App) bool { return a.corporateActions.data != nil }},
+		{ViewRegister, func(a *App, f *raceFixture) tea.Cmd {
+			a.sidebar.SelectAccount(f.checking[0].ID)
+			return a.loadRegisterData(f.checking[0].ID)
+		}, func(a *App) bool { return a.register.data != nil }},
+		{ViewPortfolio, func(a *App, f *raceFixture) tea.Cmd { return a.portfolio.load(a.portfolioDeps(), f.invest.ID) },
+			func(a *App) bool { return a.portfolio.data != nil }},
+		{ViewInvestmentRegister, func(a *App, f *raceFixture) tea.Cmd {
+			return a.investmentRegister.load(a.investmentRegisterDeps(), f.invest.ID)
+		}, func(a *App) bool { return a.investmentRegister.data != nil }},
+		{ViewAmortization, func(a *App, f *raceFixture) tea.Cmd {
+			return a.amortization.load(a.amortizationDeps(), f.checking[0].ID)
+		}, func(a *App) bool { return a.amortization.data != nil }},
+	}
+	// Esc in Reconciliation cancels the session; the session itself is what
+	// the view waits for, and leaveUnloadedReconciliation has that case.
+	if want := len(views()) - 1; len(arrivals) != want {
+		t.Errorf("%d views are here, want %d: add the new view", len(arrivals), want)
+	}
+	for _, tc := range arrivals {
+		t.Run(fmt.Sprint(tc.view), func(t *testing.T) {
+			f := newRaceFixture(t)
+			a := f.app
+			runCmds(t, a, a.loadSidebarData(), 2, false)
+			a.switchView(tc.view)
+			load := tc.open(a, f)
+			next := '4'
+			if tc.view == ViewSecurities {
+				next = '2'
+			}
+			pressRune(a, next)
+			for _, msg := range runBatch(load) {
+				a.Update(msg)
+			}
+			if tc.loaded(a) {
+				t.Fatal("the view has its data, and its load was stopped")
+			}
+			back := pressKey(a, tea.KeyPressMsg{Code: tea.KeyEscape})
+			if a.currentView != tc.view {
+				t.Fatalf("Esc opened %v", a.currentView)
+			}
+			runCmds(t, a, back, 3, false)
+			if !tc.loaded(a) {
+				t.Error("the view has no data after Esc")
 			}
 		})
 	}
