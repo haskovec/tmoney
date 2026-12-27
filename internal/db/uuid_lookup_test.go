@@ -142,20 +142,27 @@ func TestUUIDLookup_SeesOwnWrites_Property(t *testing.T) {
 var errRollback = fmt.Errorf("roll back")
 
 // TestUUIDLookup_Plan pins which lookups go through an index. A lookup by id
-// does. A lookup that matches more rows than indexScanMaxRows, as all rows of
-// an account can, scans the table: the index fetches rows one by one and was
-// four times slower. The predicate must compare the column itself: a cast of
+// does, and so does a lookup of the rows of an account with few rows. A lookup
+// that matches more rows than indexScanMaxRows scans the table: the index
+// fetches rows one by one and was four times slower. The predicate must compare the column itself: a cast of
 // the column hides it from the index.
 func TestUUIDLookup_Plan(t *testing.T) {
 	t.Parallel()
 	database := dbtest.New(t)
 	conn := database.Conn()
-	acct, id := types.NewID().String(), types.NewID().String()
+	acct, few, many, id := types.NewID().String(), types.NewID().String(), types.NewID().String(), types.NewID().String()
+	// 100 rows are fewer than indexScanMaxRows, 200 are more, and both are much
+	// fewer than DuckDB's default limit of 2048.
 	for _, stmt := range []string{
-		`INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date)
-			VALUES ('` + acct + `', 'Checking', 'checking', 'USD', 0, DATE '2000-01-01')`,
+		`INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES
+			('` + acct + `', 'Checking', 'checking', 'USD', 0, DATE '2000-01-01'),
+			('` + few + `', 'Few rows', 'checking', 'USD', 0, DATE '2000-01-01'),
+			('` + many + `', 'Many rows', 'checking', 'USD', 0, DATE '2000-01-01')`,
 		`INSERT INTO transactions (id, account_id, date, amount)
-			SELECT uuidv7(), '` + acct + `', DATE '2024-03-01', i FROM range(1000) r(i)`,
+			SELECT uuidv7(),
+				CASE WHEN i % 30 = 0 THEN '` + few + `' WHEN i % 30 IN (1, 2) THEN '` + many + `' ELSE '` + acct + `' END::UUID,
+				DATE '2024-03-01', i
+			FROM range(3000) r(i)`,
 		`INSERT INTO transactions (id, account_id, date, amount)
 			VALUES ('` + id + `', '` + acct + `', DATE '2024-03-01', 1)`,
 		`CHECKPOINT`,
@@ -170,14 +177,15 @@ func TestUUIDLookup_Plan(t *testing.T) {
 	}{
 		{`id = CAST(? AS UUID)`, id, true},
 		{`CAST(id AS VARCHAR) = ?`, id, false},
-		{`account_id = CAST(? AS UUID)`, acct, false},
+		{`account_id = CAST(? AS UUID)`, few, true},
+		{`account_id = CAST(? AS UUID)`, many, false},
 	} {
 		var key, plan string
 		if err := conn.QueryRow(`EXPLAIN ANALYZE SELECT amount FROM transactions WHERE `+c.where, c.arg).Scan(&key, &plan); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(plan, "Index Scan"); got != c.index {
-			t.Errorf("%s: index scan = %v, want %v\n%s", c.where, got, c.index, plan)
+			t.Errorf("%s for %s: index scan = %v, want %v\n%s", c.where, c.arg, got, c.index, plan)
 		}
 	}
 }

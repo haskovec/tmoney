@@ -1,6 +1,9 @@
 package price
 
 import (
+	"maps"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -701,4 +704,70 @@ func itoaPad(n int) string {
 		return "0" + string(rune('0'+n))
 	}
 	return string(rune('0'+n/10)) + string(rune('0'+n%10))
+}
+
+// Each id of the list gets its own prices, and an id with no price is not in
+// the map. A list with no ids is not an error.
+func TestRepository_PricesOfSecurities(t *testing.T) {
+	database := createTestDB(t)
+	secRepo := security.NewRepository(database)
+	repo := NewRepository(database)
+	var ids []types.ID
+	for _, ticker := range []string{"AAA", "BBB", "CCC"} {
+		sec := security.NewSecurity(ticker, ticker, security.TypeStock)
+		if err := secRepo.Create(sec); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, sec.ID)
+	}
+	day := func(d int) types.Date { return types.NewDate(2024, time.March, d) }
+	for i, id := range ids[:2] { // CCC has no price
+		for d := 1; d <= 3; d++ {
+			if err := repo.Create(NewPrice(id, day(d), types.MustNewMoney(strconv.Itoa(100*(i+1)+d)), SourceManual)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	for _, c := range []struct {
+		name      string
+		ids       []types.ID
+		current   map[types.ID]string
+		histories map[types.ID][]string
+	}{
+		{"no ids", nil, map[types.ID]string{}, map[types.ID][]string{}},
+		{
+			"three ids", ids,
+			map[types.ID]string{ids[0]: "102", ids[1]: "202"},
+			map[types.ID][]string{ids[0]: {"101", "102"}, ids[1]: {"201", "202"}},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			prices, err := repo.GetCurrentPrices(c.ids, day(2))
+			if err != nil {
+				t.Fatal(err)
+			}
+			current := map[types.ID]string{}
+			for id, p := range prices {
+				current[id] = p.Price.String()
+			}
+			if !maps.Equal(current, c.current) {
+				t.Errorf("GetCurrentPrices() = %v, want %v", current, c.current)
+			}
+
+			lists, err := repo.GetPriceHistories(c.ids, day(2))
+			if err != nil {
+				t.Fatal(err)
+			}
+			histories := map[types.ID][]string{}
+			for id, ps := range lists {
+				for _, p := range ps {
+					histories[id] = append(histories[id], p.Price.String())
+				}
+			}
+			if !maps.EqualFunc(histories, c.histories, slices.Equal) {
+				t.Errorf("GetPriceHistories() = %v, want %v", histories, c.histories)
+			}
+		})
+	}
 }
