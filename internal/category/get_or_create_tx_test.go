@@ -54,3 +54,31 @@ func TestGetOrCreate_ReadsAndWritesInOneTransaction(t *testing.T) {
 		})
 	}
 }
+
+// TestEnsurePaycheckCategories_AllOrNothing: when the last pair cannot be
+// created, no category of the pairs before it stays. The user's own top-level
+// "Insurance" is an income category, so its expense child is refused.
+func TestEnsurePaycheckCategories_AllOrNothing(t *testing.T) {
+	t.Parallel()
+	database := dbtest.New(t)
+	svc := NewService(NewRepository(database), database)
+	last := PaycheckCategories[len(PaycheckCategories)-1]
+	own := NewCategory(last.Parent, TypeIncome)
+	if last.Type == own.Type {
+		t.Fatalf("the last pair %+v is not an expense, so it does not fail", last)
+	}
+	if err := svc.Create(own); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.EnsurePaycheckCategories(); err == nil {
+		t.Fatal("EnsurePaycheckCategories() = nil, want the refusal of the last pair")
+	}
+	all, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].ID != own.ID {
+		t.Errorf("%d categories after the failure, want only the user's own", len(all))
+	}
+}
