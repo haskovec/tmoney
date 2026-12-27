@@ -16,7 +16,11 @@ import (
 // is an App method in the feature's own file.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	at := a.place()
+	loads := a.loads.newest()
 	m, cmd := a.update(msg)
+	if a.currentView != at.view {
+		a.loads.leaveView(loads)
+	}
 	a.cancelStaleOpening(at)
 	a.forgetClosedSave()
 	// Any message can change what the screen needs of the pie image.

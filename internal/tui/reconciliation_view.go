@@ -574,7 +574,7 @@ func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 			widget.NotificationInfo,
 		)
 	}
-	return a.loadRegisterIfNotShown()
+	return a.loadSelectedRegister()
 }
 
 // handleReconciliationKeys handles key presses in the reconciliation view.
@@ -734,25 +734,24 @@ func (a *App) afterReconciliationFinished() tea.Cmd {
 }
 
 // afterReconciliationCancelled drops the session and returns to the register.
-// A cancelled session wrote nothing, so the register that the session started
-// from stays as it is. But a session can start where no register of the
-// account is loaded: from the Accounts menu on another view, or from a program
-// resume. The register then loads the selected account.
+// A session can start where no register of the account is loaded: from the
+// Accounts menu on another view, or from a program resume.
 func (a *App) afterReconciliationCancelled() tea.Cmd {
 	a.reconciliation.data = nil
 	a.reconciliation.table = nil
 	a.switchView(ViewRegister)
 	a.statusbar.AddNotification("Reconciliation cancelled", widget.NotificationInfo)
-	return a.loadRegisterIfNotShown()
+	return a.loadSelectedRegister()
 }
 
-// loadRegisterIfNotShown loads the register of the selected account, unless
-// that register is loaded already.
-func (a *App) loadRegisterIfNotShown() tea.Cmd {
+// loadSelectedRegister loads the register of the selected account. When that
+// register is loaded already, its rows stay on screen until the load lands. It
+// loads again also then: the switch to the reconciliation can have stopped the
+// reload after a save, and the rows are then those from before the save.
+func (a *App) loadSelectedRegister() tea.Cmd {
 	id := a.sidebar.SelectedAccountID()
-	if d := a.register.data; d != nil && d.account != nil && d.account.ID == id {
-		return nil
+	if d := a.register.data; d == nil || d.account == nil || d.account.ID != id {
+		a.register.clearForLoad()
 	}
-	a.register.clearForLoad()
 	return a.loadRegisterData(id)
 }

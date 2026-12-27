@@ -3,9 +3,11 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/tui/widget"
 )
@@ -47,6 +49,11 @@ func (a *App) startPriceRefresh() tea.Cmd {
 // refreshPricesCmd returns a tea.Cmd that calls
 // services.Price.RefreshPrices for all visible securities using the default
 // provider. The result is delivered as a priceRefreshCompleteMsg.
+//
+// It writes, but its requests can take minutes, so it is also a load of the
+// file: a File > Open or New, a restore and the quit cancel it, and it keeps
+// the prices that it stored. A switch of the view does not: the refresh serves
+// each view, and its summary shows in the status bar.
 func (a *App) refreshPricesCmd() tea.Cmd {
 	if a.services.Price == nil {
 		return func() tea.Msg {
@@ -54,7 +61,9 @@ func (a *App) refreshPricesCmd() tea.Cmd {
 		}
 	}
 	svc, file := a.services, a.fileOfOpen()
-	return asWrite(file, func(ctx context.Context) tea.Msg {
+	ctx, end := file.loads.start(false)
+	return asWrite(file, func(context.Context) tea.Msg {
+		defer end()
 		result, err := svc.Price.RefreshPrices(ctx, defaultRefreshProviderName, nil)
 		return priceRefreshCompleteMsg{result: result, err: err, file: file}
 	})
@@ -95,4 +104,18 @@ func summarizeRefreshResult(result *price.RefreshResult) string {
 		summary += ")"
 	}
 	return summary
+}
+
+// refreshStoppedText says why a refresh of file stopped before its end, and
+// what it left on file: the user left the file, or a restore replaced it.
+func refreshStoppedText(file *db.DB, result *price.RefreshResult) string {
+	name := filepath.Base(file.Path())
+	if file.Replaced() {
+		return fmt.Sprintf("The price refresh stopped: a restore replaced %s", name)
+	}
+	stored := 0
+	if result != nil {
+		stored = result.CountByOutcome()[price.OutcomeUpdated]
+	}
+	return fmt.Sprintf("The price refresh of %s stopped. Prices stored before that and kept: %d", name, stored)
 }

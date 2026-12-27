@@ -5,8 +5,14 @@ linters:
     # errors.Is and errors.AsType, not ==, a type assertion or %v: a wrapped
     # error must still match.
     - errorlint
+    # A query or an HTTP request without a context cannot be cancelled.
+    - noctx
   exclusions:
     rules:
+      # The tests end the processes that they start themselves.
+      - linters: [noctx]
+        text: 'os/exec\.Command must not be called'
+
       # defer X.Close() / defer X.Rollback() are canonical Go idioms.
       - linters: [errcheck]
         source: '^\s*defer\s+.+\.(Close|Rollback)\(\)$'

@@ -25,7 +25,11 @@ import (
 //
 // A dropped success shows no confirmation. That is on purpose: the write is
 // done, in its own file, and only the view of that file shows it.
-type fileOf struct{ db *db.DB }
+type fileOf struct {
+	db *db.DB
+	// loads makes the context of a load (asLoad).
+	loads *loadScope
+}
 
 // loadedFrom returns the handle that the load read, or nil when the message
 // is not tagged.
@@ -35,7 +39,7 @@ func (f fileOf) loadedFrom() *db.DB { return f.db }
 type fromFile interface{ loadedFrom() *db.DB }
 
 // fileOfOpen returns the tag of the file that is open now.
-func (a *App) fileOfOpen() fileOf { return fileOf{db: a.db} }
+func (a *App) fileOfOpen() fileOf { return fileOf{db: a.db, loads: &a.loads} }
 
 // fromAnotherFile reports whether msg is the result of a load on a file that
 // is no longer the open one.

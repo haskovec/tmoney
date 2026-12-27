@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -333,6 +334,10 @@ func (a *App) applyPriceRefreshResult(msg priceRefreshCompleteMsg) tea.Cmd {
 	a.statusbar.RemoveNotification(a.refreshNotifID)
 	a.refreshNotifID = 0
 	a.refreshingPrices = false
+	if errors.Is(msg.err, context.Canceled) && msg.file.db != nil {
+		a.statusbar.AddNotification(refreshStoppedText(msg.file.db, msg.result), widget.NotificationInfo)
+		return nil
+	}
 	if msg.err != nil {
 		a.err = a.writeFailure(errMsg{err: msg.err, wrote: msg.file})
 		return nil
