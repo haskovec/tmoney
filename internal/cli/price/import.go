@@ -40,7 +40,7 @@ func newPriceImportCmd() *cobra.Command {
 				return err
 			}
 			opts.csvPath = csvPath
-			return runPriceImport(opts, cmd.OutOrStdout())
+			return runPriceImport(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.overwrite, "overwrite", false, "Overwrite existing prices on matching dates")
@@ -48,7 +48,7 @@ func newPriceImportCmd() *cobra.Command {
 }
 
 // runPriceImport imports prices from a CSV file.
-func runPriceImport(opts *priceImportOptions, w io.Writer) error {
+func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 		return nil
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func runPriceImport(opts *priceImportOptions, w io.Writer) error {
 	}
 
 	if result.Imported > 0 {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	return nil
 }

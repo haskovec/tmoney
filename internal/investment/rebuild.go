@@ -496,7 +496,7 @@ func shortOfShares(t *Transaction, held types.Quantity) *LedgerShortOfSharesErro
 func (s *Service) persistRebuiltPosition(accountID, securityID types.ID, pos *Position) error {
 	if pos.Shares.IsZero() {
 		if err := s.positionRepo.Delete(accountID, securityID); err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); !ok {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return err
 			}
 		}
@@ -531,7 +531,7 @@ func (s *Service) deleteOrphanPositions(accountID types.ID, hasTxns map[types.ID
 			continue
 		}
 		if err := s.positionRepo.Delete(accountID, p.SecurityID); err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); !ok {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return err
 			}
 		}

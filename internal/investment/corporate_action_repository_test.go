@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -217,7 +218,7 @@ func TestCorporateActionRepository_GetByID(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Fatalf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})

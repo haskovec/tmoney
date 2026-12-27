@@ -37,6 +37,7 @@ tmoney/
 │   ├── applog/          # Append-only app log (~/.config/tmoney/log.txt)
 │   ├── tui/             # Bubbletea TUI application
 │   ├── config/          # User configuration (~/.config/tmoney/)
+│   ├── xdg/             # The config and cache folders (XDG Base Directory Specification)
 │   ├── backup/          # Database backup and restore
 │   ├── imexport/        # Import/export (CSV, OFX, QIF)
 │   └── undo/            # Undo/redo operation manager

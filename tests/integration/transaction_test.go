@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -194,7 +195,7 @@ func TestTransactionNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error for non-existent transaction")
 	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 	}
 
@@ -203,7 +204,7 @@ func TestTransactionNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error for deleting non-existent transaction")
 	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 	}
 }
@@ -225,7 +226,7 @@ func TestTransactionRequiresValidAccount(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error when creating transaction with non-existent account")
 	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 	}
 }
@@ -360,7 +361,7 @@ func TestAccountWithTransactionCannotBeDeleted(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error when deleting account with transactions")
 	}
-	if _, ok := err.(*dberrors.HasDependentsError); !ok {
+	if _, ok := errors.AsType[*dberrors.HasDependentsError](err); !ok {
 		t.Errorf("Expected HasDependentsError, got %T: %v", err, err)
 	}
 }

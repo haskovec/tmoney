@@ -2,6 +2,7 @@ package imexport
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -85,7 +86,7 @@ func ParseCSV(r io.Reader) (*ParseResult, error) {
 	// Read header row
 	headers, err := reader.Read()
 	if err != nil {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("empty CSV file: no header row")
 		}
 		return nil, fmt.Errorf("reading CSV header: %w", err)
@@ -110,7 +111,7 @@ func ParseCSV(r io.Reader) (*ParseResult, error) {
 	for {
 		lineNum++
 		row, err := reader.Read()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

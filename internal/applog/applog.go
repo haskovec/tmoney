@@ -16,13 +16,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/haskovec/tmoney/internal/xdg"
 )
 
-// LogPath returns the absolute path of the tmoney log file. It mirrors
-// the XDG resolution used by config.Path so both files live in the same
-// directory.
+// LogPath returns the absolute path of the tmoney log file. It is in the
+// folder of config.json (xdg.ConfigDir).
 func LogPath() (string, error) {
-	dir, err := configDir()
+	dir, err := xdg.ConfigDir()
 	if err != nil {
 		return "", err
 	}
@@ -89,18 +90,4 @@ func writeLine(f io.WriteCloser, line string) error {
 		err = cerr
 	}
 	return err
-}
-
-// configDir resolves the tmoney config directory the same way
-// config.Dir does. Duplicated here to avoid an import cycle: the log
-// package is meant to be importable from anywhere, including config.
-func configDir() (string, error) {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "tmoney"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".config", "tmoney"), nil
 }

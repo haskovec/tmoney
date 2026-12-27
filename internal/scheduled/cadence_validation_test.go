@@ -56,7 +56,7 @@ func TestValidate_SemiMonthly_Property(t *testing.T) {
 
 				var wantDates, gotDates []string
 				for m := range 14 {
-					last := lastDayOf(2024, time.January+time.Month(m))
+					last := types.LastDayOf(2024, time.January+time.Month(m))
 					pair := []int{inMonth(first, last), inMonth(second, last)}
 					slices.Sort(pair)
 					for _, d := range slices.Compact(pair) {

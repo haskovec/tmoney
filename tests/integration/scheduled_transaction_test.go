@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -328,7 +329,7 @@ func TestScheduledTransactionPost(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error when posting completed schedule")
 		}
-		if _, ok := err.(*scheduled.CompletedError); !ok {
+		if _, ok := errors.AsType[*scheduled.CompletedError](err); !ok {
 			t.Errorf("Expected ScheduledTransactionCompletedError, got %T: %v", err, err)
 		}
 	})
@@ -444,7 +445,7 @@ func TestScheduledTransactionSkip(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error when skipping completed schedule")
 		}
-		if _, ok := err.(*scheduled.CompletedError); !ok {
+		if _, ok := errors.AsType[*scheduled.CompletedError](err); !ok {
 			t.Errorf("Expected ScheduledTransactionCompletedError, got %T: %v", err, err)
 		}
 	})

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"testing"
@@ -139,7 +140,7 @@ func TestSplit_NonLot_MoreThanTheStoredShares_Refused(t *testing.T) {
 	f.split(t, day(time.June, 3), 2, 3)
 	p := bm("90")
 	_, err := f.env.invSvc.Sell(a.ID, f.sec, day(time.July, 1), bq("66.66666668"), nil, &p, types.ZeroMoney, "", nil)
-	short, ok := err.(*InsufficientSharesError)
+	short, ok := errors.AsType[*InsufficientSharesError](err)
 	if !ok || !short.Available.Equal(bq("66.66666667")) {
 		t.Fatalf("Sell() error = %v, want an InsufficientSharesError with 66.66666667 available", err)
 	}

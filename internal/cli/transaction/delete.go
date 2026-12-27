@@ -35,7 +35,7 @@ func newTransactionDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.txnID = args[0]
-			return runTransactionDelete(opts, cmd.OutOrStdout())
+			return runTransactionDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -43,7 +43,7 @@ func newTransactionDeleteCmd() *cobra.Command {
 
 // runTransactionDelete deletes a transaction by ID via
 // transaction.Service.Delete — the same path the TUI delete action uses.
-func runTransactionDelete(opts *transactionDeleteOptions, w io.Writer) error {
+func runTransactionDelete(opts *transactionDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func runTransactionDelete(opts *transactionDeleteOptions, w io.Writer) error {
 		return fmt.Errorf("invalid transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -74,6 +74,6 @@ func runTransactionDelete(opts *transactionDeleteOptions, w io.Writer) error {
 
 	printTransactionSummary(w, svc, "Transaction deleted successfully!", txn)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

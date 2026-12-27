@@ -60,7 +60,7 @@ func newTransactionEditCmd() *cobra.Command {
 			opts.categoryChanged = cmd.Flags().Changed("category")
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.statusChanged = cmd.Flags().Changed("status")
-			return runTransactionEdit(opts, cmd.OutOrStdout())
+			return runTransactionEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of the transaction to edit (required)")
@@ -78,7 +78,7 @@ func newTransactionEditCmd() *cobra.Command {
 // through transaction.Service.Update (the same path the TUI edit dialog
 // uses); a status change goes through the narrow status-only service
 // methods so DuckDB does not rewrite the row.
-func runTransactionEdit(opts *transactionEditOptions, w io.Writer) error {
+func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func runTransactionEdit(opts *transactionEditOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func runTransactionEdit(opts *transactionEditOptions, w io.Writer) error {
 
 	printTransactionSummary(w, svc, "Transaction updated successfully!", txn)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

@@ -43,7 +43,7 @@ func newInvestmentTransferCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentTransfer(opts, cmd.OutOrStdout())
+			return runInvestmentTransfer(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.fromAccount, "from", "", "Source investment account name (required)")
@@ -62,7 +62,7 @@ func newInvestmentTransferCmd() *cobra.Command {
 
 // runInvestmentTransfer executes `tmoney investment transfer`: move
 // shares of a security from one investment account to another.
-func runInvestmentTransfer(opts *investmentTransferOptions, w io.Writer) error {
+func runInvestmentTransfer(opts *investmentTransferOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -122,6 +122,6 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Date:     %s\n", date.String())
 	fmt.Fprintf(w, "  Shares:   %s\n", shares.String())
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

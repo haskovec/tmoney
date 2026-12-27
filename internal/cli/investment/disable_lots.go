@@ -41,7 +41,7 @@ func newInvestmentDisableLotsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentDisableLots(opts, cmd.OutOrStdout())
+			return runInvestmentDisableLots(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Lot-tracked investment/HSA account to disable (required unless --all)")
@@ -51,7 +51,7 @@ func newInvestmentDisableLotsCmd() *cobra.Command {
 }
 
 // runInvestmentDisableLots executes `tmoney investment disable-lots`.
-func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w io.Writer) error {
+func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w io.Writer) e
 		return fmt.Errorf("--account and --all are mutually exclusive")
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w io.Writer) e
 	}
 
 	if anyApplied {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	if failed {
 		return fmt.Errorf("one or more accounts could not be disabled (see above)")

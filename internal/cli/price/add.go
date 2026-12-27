@@ -42,7 +42,7 @@ func newPriceAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceAdd(opts, cmd.OutOrStdout())
+			return runPriceAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (or use --isin / --name)")
@@ -56,7 +56,7 @@ func newPriceAddCmd() *cobra.Command {
 }
 
 // runPriceAdd adds a price for a security.
-func runPriceAdd(opts *priceAddOptions, w io.Writer) error {
+func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
 	if opts.fetch && opts.value != "" {
 		return fmt.Errorf("pass either --price or --fetch, not both")
 	}
@@ -83,7 +83,7 @@ func runPriceAdd(opts *priceAddOptions, w io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -131,6 +131,6 @@ func runPriceAdd(opts *priceAddOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Price added for %s on %s: %s (source %s)\n", cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String(), cmdutil.FormatPerShare(priceAmount, sec.Currency), source)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

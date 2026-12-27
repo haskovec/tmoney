@@ -29,7 +29,7 @@ func TestWritesOutsideWithTxWaitForTheWriter(t *testing.T) {
 				go func() { done <- write(database) }()
 				select {
 				case err := <-done:
-					return fmt.Errorf("%s ended (%v) while a transaction was open", name, err)
+					return fmt.Errorf("%s ended (%v) while a transaction was open", name, err) //nolint:errorlint // err can be nil
 				case <-time.After(300 * time.Millisecond):
 				}
 				if err := database.Conn().Ping(); err != nil {

@@ -33,7 +33,7 @@ func newReconcileStartCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReconcileStart(opts, cmd.OutOrStdout())
+			return runReconcileStart(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name to reconcile (required)")
@@ -46,7 +46,7 @@ func newReconcileStartCmd() *cobra.Command {
 }
 
 // runReconcileStart starts a reconciliation session for an account.
-func runReconcileStart(opts *reconcileStartOptions, w io.Writer) error {
+func runReconcileStart(opts *reconcileStartOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func runReconcileStart(opts *reconcileStartOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --statement-balance: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -88,6 +88,6 @@ func runReconcileStart(opts *reconcileStartOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Statement balance: %s\n", cmdutil.FormatMoney(stmtBalance, account.Currency))
 	fmt.Fprintf(w, "  Unreconciled transactions: %d\n", len(candidates))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

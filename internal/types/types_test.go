@@ -677,3 +677,25 @@ func TestNullableTypes(t *testing.T) {
 		}
 	})
 }
+
+// DateInMonth is the day of the month, clamped to the month, for each month of
+// a leap and a common year and for a month number past December.
+func TestDateInMonth(t *testing.T) {
+	lengths := []int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	for i, last := range lengths { // from January 2024
+		month := time.January + time.Month(i)
+		if got := LastDayOf(2024, month); got != last {
+			t.Errorf("LastDayOf(2024, %d) = %d, want %d", month, got, last)
+		}
+		for day := -2; day <= 33; day++ {
+			want := min(max(day, 1), last)
+			if day == -1 {
+				want = last
+			}
+			got := DateInMonth(2024, month, day)
+			if got.Year() != 2024+i/12 || got.Month() != time.January+time.Month(i%12) || got.Day() != want {
+				t.Errorf("DateInMonth(2024, %d, %d) = %s, want day %d", month, day, got, want)
+			}
+		}
+	}
+}

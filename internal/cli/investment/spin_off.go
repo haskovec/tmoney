@@ -44,7 +44,7 @@ func newInvestmentSpinOffCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSpinOff(opts, cmd.OutOrStdout())
+			return runInvestmentSpinOff(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "Parent security ticker or ID (required)")
@@ -63,7 +63,7 @@ func newInvestmentSpinOffCmd() *cobra.Command {
 
 // runInvestmentSpinOff executes `tmoney investment spin-off`: apply a
 // corporate spin-off.
-func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
+func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 		ParentAllocationPct: parentAlloc,
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -134,6 +134,6 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Spin-off Price: %s\n", cmdutil.FormatPerShare(spinPrice, "USD"))
 	fmt.Fprintf(w, "  Action ID: %s\n", action.ID.String())
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

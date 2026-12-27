@@ -203,7 +203,7 @@ func (s *CorporateActionService) reverseSpinOff(ca *CorporateAction) error {
 	}
 	for _, pos := range childPositions {
 		if err := s.positionRepo.Delete(pos.AccountID, childID); err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); !ok {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return fmt.Errorf("failed to delete child position: %w", err)
 			}
 		}

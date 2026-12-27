@@ -1,6 +1,7 @@
 package price
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -94,7 +95,7 @@ func TestRepository_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for duplicate security_id+date")
 		}
-		if _, ok := err.(*dberrors.DuplicateError); !ok {
+		if _, ok := errors.AsType[*dberrors.DuplicateError](err); !ok {
 			t.Errorf("Expected DuplicateError, got %T: %v", err, err)
 		}
 	})
@@ -228,7 +229,7 @@ func TestRepository_GetBySecurityAndDate(t *testing.T) {
 		if err == nil {
 			t.Error("GetBySecurityAndDate() expected error for no match")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -285,7 +286,7 @@ func TestRepository_GetCurrentPrice(t *testing.T) {
 		if err == nil {
 			t.Error("GetCurrentPrice() expected error when no price before date")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -392,7 +393,7 @@ func TestRepository_Delete(t *testing.T) {
 
 		// Verify it's gone
 		_, err = priceRepo.GetBySecurityAndDate(sec.ID, types.NewDate(2024, time.January, 15))
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError after delete, got %T: %v", err, err)
 		}
 	})
@@ -405,7 +406,7 @@ func TestRepository_Delete(t *testing.T) {
 		if err == nil {
 			t.Error("Delete() expected error for non-existent ID")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})

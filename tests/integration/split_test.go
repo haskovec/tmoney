@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -120,7 +121,7 @@ func TestSplitCreateWithSplits(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error when transaction has both category and splits")
 		}
-		if _, ok := err.(*transaction.HasSplitsError); !ok {
+		if _, ok := errors.AsType[*transaction.HasSplitsError](err); !ok {
 			t.Errorf("Expected TransactionHasSplitsError, got %T: %v", err, err)
 		}
 	})

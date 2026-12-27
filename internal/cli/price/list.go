@@ -38,7 +38,7 @@ func newPriceListCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runPriceList(opts, cmd.OutOrStdout())
+			return runPriceList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.fromDate, "from", "", "Earliest date YYYY-MM-DD (inclusive)")
@@ -48,12 +48,12 @@ func newPriceListCmd() *cobra.Command {
 }
 
 // runPriceList lists prices for a security ticker.
-func runPriceList(opts *priceListOptions, w io.Writer) error {
+func runPriceList(opts *priceListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

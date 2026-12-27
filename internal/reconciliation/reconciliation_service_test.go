@@ -1,6 +1,7 @@
 package reconciliation
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -131,7 +132,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		if err == nil {
 			t.Fatal("StartReconciliation() should return error for closed account")
 		}
-		if _, ok := err.(*account.AccountClosedError); !ok {
+		if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 			t.Errorf("Expected AccountClosedError, got %T: %v", err, err)
 		}
 	})
@@ -149,7 +150,7 @@ func TestService_StartReconciliation(t *testing.T) {
 		if err == nil {
 			t.Fatal("StartReconciliation() should return error for future date")
 		}
-		if _, ok := err.(*StatementDateFutureError); !ok {
+		if _, ok := errors.AsType[*StatementDateFutureError](err); !ok {
 			t.Errorf("Expected StatementDateFutureError, got %T: %v", err, err)
 		}
 	})
@@ -332,7 +333,7 @@ func TestService_FinishReconciliation(t *testing.T) {
 		if err == nil {
 			t.Fatal("FinishReconciliation() should fail with non-zero difference")
 		}
-		if _, ok := err.(*DifferenceError); !ok {
+		if _, ok := errors.AsType[*DifferenceError](err); !ok {
 			t.Errorf("Expected DifferenceError, got %T: %v", err, err)
 		}
 	})
@@ -345,7 +346,7 @@ func TestService_FinishReconciliation(t *testing.T) {
 		if err == nil {
 			t.Fatal("FinishReconciliation() should fail with no active session")
 		}
-		if _, ok := err.(*NoActiveError); !ok {
+		if _, ok := errors.AsType[*NoActiveError](err); !ok {
 			t.Errorf("Expected NoActiveError, got %T: %v", err, err)
 		}
 	})
@@ -371,7 +372,7 @@ func TestService_FinishReconciliation(t *testing.T) {
 		if err == nil {
 			t.Fatal("FinishReconciliation() should reject void transactions")
 		}
-		if _, ok := err.(*transaction.IsVoidError); !ok {
+		if _, ok := errors.AsType[*transaction.IsVoidError](err); !ok {
 			t.Errorf("Expected IsVoidError, got %T: %v", err, err)
 		}
 	})
@@ -483,7 +484,7 @@ func TestService_CancelReconciliation(t *testing.T) {
 		if err == nil {
 			t.Fatal("CancelReconciliation() should fail with no active session")
 		}
-		if _, ok := err.(*NoActiveError); !ok {
+		if _, ok := errors.AsType[*NoActiveError](err); !ok {
 			t.Errorf("Expected NoActiveError, got %T: %v", err, err)
 		}
 	})

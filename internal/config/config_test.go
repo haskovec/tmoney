@@ -217,53 +217,6 @@ func TestResolveDefaultFile_Empty(t *testing.T) {
 	}
 }
 
-func TestDir(t *testing.T) {
-	dir, err := Dir()
-	if err != nil {
-		t.Fatalf("Dir() error: %v", err)
-	}
-	if dir == "" {
-		t.Error("Dir() returned empty string")
-	}
-	if filepath.Base(dir) != "tmoney" {
-		t.Errorf("Dir() = %q, want directory named 'tmoney'", dir)
-	}
-}
-
-func TestDir_XDGConfigHome(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", tmp)
-
-	dir, err := Dir()
-	if err != nil {
-		t.Fatalf("Dir() error: %v", err)
-	}
-
-	want := filepath.Join(tmp, "tmoney")
-	if dir != want {
-		t.Errorf("Dir() = %q, want %q (should respect $XDG_CONFIG_HOME)", dir, want)
-	}
-}
-
-func TestDir_FallbackDotConfig(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", "")
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("UserHomeDir() error: %v", err)
-	}
-
-	dir, err := Dir()
-	if err != nil {
-		t.Fatalf("Dir() error: %v", err)
-	}
-
-	want := filepath.Join(home, ".config", "tmoney")
-	if dir != want {
-		t.Errorf("Dir() = %q, want %q (should fall back to $HOME/.config/tmoney)", dir, want)
-	}
-}
-
 func TestPath(t *testing.T) {
 	p, err := Path()
 	if err != nil {

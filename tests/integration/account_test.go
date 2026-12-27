@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"os"
 	"testing"
 
@@ -316,7 +317,7 @@ func TestAccountNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error for non-existent account")
 	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 	}
 
@@ -325,7 +326,7 @@ func TestAccountNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error for non-existent account")
 	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 	}
 
@@ -334,7 +335,7 @@ func TestAccountNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error for deleting non-existent account")
 	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 	}
 }

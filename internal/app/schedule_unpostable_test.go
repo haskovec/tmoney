@@ -109,7 +109,7 @@ func runUnpostableSave(t *testing.T, shape string, ownType account.Type, amount 
 		err = e.svc.Scheduled.Revert(st)
 	}
 
-	switch wantErr.(type) {
+	switch wantErr.(type) { //nolint:errorlint // wantErr is made above, not wrapped
 	case nil:
 		if err != nil {
 			t.Fatalf("%s error = %v, want nil", writer, err)

@@ -498,7 +498,7 @@ func calculateNextDate(current types.Date, freq Frequency, interval int, dayOfMo
 		return types.Date(currentTime.AddDate(0, 0, interval*14))
 
 	case FrequencySemiMonthly:
-		return addSemiMonthly(currentTime, dayOfMonth, secondaryDayOfMonth)
+		return addSemiMonthly(current, dayOfMonth, secondaryDayOfMonth)
 
 	case FrequencyMonthly:
 		return nextOnMonthGrid(current, start, interval, dayOfMonth)
@@ -521,7 +521,7 @@ func calculateNextDate(current types.Date, freq Frequency, interval int, dayOfMo
 func nextOnMonthGrid(current, start types.Date, periodMonths int, dayOfMonth types.NullableInt) types.Date {
 	if start.IsZero() {
 		// No anchor: step from current, keeping its day.
-		return addMonthsWithDayHandling(current.Time(), periodMonths, dayOfMonth)
+		return addMonths(current, periodMonths, dayOfMonth)
 	}
 	day := dayOfMonth
 	if !day.Valid {
@@ -535,9 +535,8 @@ func nextOnMonthGrid(current, start types.Date, periodMonths int, dayOfMonth typ
 	if elapsed > 0 {
 		n = elapsed / periodMonths
 	}
-	startOfMonth := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC)
 	for {
-		candidate := addMonthsWithDayHandling(startOfMonth, n*periodMonths, day)
+		candidate := addMonths(start, n*periodMonths, day)
 		if candidate.After(current) {
 			return candidate
 		}
@@ -549,147 +548,39 @@ func nextOnMonthGrid(current, start types.Date, periodMonths int, dayOfMonth typ
 // dayOfMonth and secondaryDayOfMonth are the two pay days (1-31, or -1
 // for "last day of month"). If only one is set, falls back to monthly.
 //
-// Algorithm: of the two pay days, find the next chronological one after
-// the current date. If the current date is on or after both this month's
-// pay days, roll to the earlier day of next month.
-func addSemiMonthly(current time.Time, dayOfMonth, secondaryDayOfMonth types.NullableInt) types.Date {
+// The result is the first of the two pay days, in this month or in the next,
+// that is after current.
+func addSemiMonthly(current types.Date, dayOfMonth, secondaryDayOfMonth types.NullableInt) types.Date {
 	if !dayOfMonth.Valid {
 		// Defensive: schedule was marked semi-monthly but no day stored.
 		// Advance by half a month as a sane fallback.
-		return types.Date(current.AddDate(0, 0, 15))
+		return current.AddDays(15)
 	}
-	d1 := int(dayOfMonth.Int64)
 	if !secondaryDayOfMonth.Valid {
 		// Treat as monthly.
-		return addMonthsWithDayHandling(current, 1, dayOfMonth)
+		return addMonths(current, 1, dayOfMonth)
 	}
-	d2 := int(secondaryDayOfMonth.Int64)
-
-	// Resolve each pay day to an actual day-of-month for `current`'s month
-	// and next month. -1 means "last day of month".
-	year := current.Year()
-	month := current.Month()
-	lastDayThis := lastDayOf(year, month)
-	nextMonth := month + 1
-	nextYear := year
-	if nextMonth > 12 {
-		nextMonth -= 12
-		nextYear++
-	}
-	lastDayNext := lastDayOf(nextYear, nextMonth)
-
-	resolveDay := func(d int, lastDay int) int {
-		if d == -1 || d > lastDay {
-			return lastDay
-		}
-		if d < 1 {
-			return 1
-		}
-		return d
-	}
-
-	thisD1 := resolveDay(d1, lastDayThis)
-	thisD2 := resolveDay(d2, lastDayThis)
-	nextD1 := resolveDay(d1, lastDayNext)
-	nextD2 := resolveDay(d2, lastDayNext)
-
-	// Build candidate dates in this month and next month, then pick the
-	// soonest candidate strictly after `current`.
-	type candidate struct {
-		y int
-		m time.Month
-		d int
-	}
-	cands := []candidate{
-		{year, month, thisD1},
-		{year, month, thisD2},
-		{nextYear, nextMonth, nextD1},
-		{nextYear, nextMonth, nextD2},
-	}
-	currentY, currentM, currentD := current.Date()
-	var best *candidate
-	for i := range cands {
-		c := cands[i]
-		if c.y < currentY {
-			continue
-		}
-		if c.y == currentY && c.m < currentM {
-			continue
-		}
-		if c.y == currentY && c.m == currentM && c.d <= currentD {
-			continue
-		}
-		if best == nil || c.y < best.y ||
-			(c.y == best.y && c.m < best.m) ||
-			(c.y == best.y && c.m == best.m && c.d < best.d) {
-			best = &c
+	// Both days of the next month are after current, so there is always one.
+	var next types.Date
+	for month := range 2 {
+		for _, day := range []types.NullableInt{dayOfMonth, secondaryDayOfMonth} {
+			if d := addMonths(current, month, day); d.After(current) && (next.IsZero() || d.Before(next)) {
+				next = d
+			}
 		}
 	}
-	if best == nil {
-		// Defensive: shouldn't happen, but advance by 15 days.
-		return types.Date(current.AddDate(0, 0, 15))
-	}
-	return types.NewDate(best.y, best.m, best.d)
+	return next
 }
 
-// lastDayOf returns the last day number of the given month/year.
-func lastDayOf(year int, month time.Month) int {
-	// Day 0 of next month = last day of this month.
-	t := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC)
-	return t.Day()
-}
-
-// addMonthsWithDayHandling adds months while handling day-of-month edge cases.
-func addMonthsWithDayHandling(t time.Time, months int, dayOfMonth types.NullableInt) types.Date {
-	// Calculate target year and month
-	targetYear := t.Year()
-	targetMonth := int(t.Month()) + months
-
-	// Normalize month overflow
-	for targetMonth > 12 {
-		targetMonth -= 12
-		targetYear++
+// addMonths returns the date months after the month of t, on dayOfMonth (1-31,
+// or -1 for the last day) or, when unset, on the day of t, clamped to the
+// month (types.DateInMonth). types.Date.AddMonths would spill Jan 31 to March.
+func addMonths(t types.Date, months int, dayOfMonth types.NullableInt) types.Date {
+	day := t.Day()
+	if dayOfMonth.Valid {
+		day = int(dayOfMonth.Int64)
 	}
-
-	if !dayOfMonth.Valid {
-		// Keep t's day, clamped to the target month (AddDate would spill it).
-		return adjustDayOfMonth(time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC), t.Day())
-	}
-
-	day := int(dayOfMonth.Int64)
-
-	// Handle -1 (last day of month)
-	if day == -1 {
-		return lastDayOfMonth(time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC))
-	}
-
-	// Handle specific day with month-end adjustment
-	return adjustDayOfMonth(time.Date(targetYear, time.Month(targetMonth), 1, 0, 0, 0, 0, time.UTC), day)
-}
-
-// lastDayOfMonth returns the last day of the month for the given time.
-func lastDayOfMonth(t time.Time) types.Date {
-	// Go to first day of next month, then subtract one day
-	firstOfNextMonth := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	lastDay := firstOfNextMonth.AddDate(0, 0, -1)
-	return types.Date(lastDay)
-}
-
-// adjustDayOfMonth adjusts the day to fit within the month.
-// If day > days in month, uses last day of month.
-func adjustDayOfMonth(t time.Time, day int) types.Date {
-	year := t.Year()
-	month := t.Month()
-
-	// Find last day of target month
-	lastDayTime := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC)
-	lastDay := lastDayTime.Day()
-
-	if day > lastDay {
-		day = lastDay
-	}
-
-	return types.Date(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
+	return types.DateInMonth(t.Year(), t.Month()+time.Month(months), day)
 }
 
 // Validate validates the scheduled transaction and returns any validation errors:

@@ -68,7 +68,7 @@ func (r *Repository) Create(category *Category) error {
 	if category.ParentID.Valid {
 		parent, err := r.GetByID(category.ParentID.ID)
 		if err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); ok {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 				return fmt.Errorf("parent category not found: %s", category.ParentID.ID.String())
 			}
 			return fmt.Errorf("failed to verify parent category: %w", err)
@@ -123,7 +123,7 @@ func (r *Repository) GetByID(id types.ID) (*Category, error) {
 		&category.CreatedAt,
 		&category.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
 	}
 	if err != nil {
@@ -167,7 +167,7 @@ func (r *Repository) GetByName(name string, parentID *types.ID) (*Category, erro
 		&category.CreatedAt,
 		&category.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "category", ID: name}
 	}
 	if err != nil {

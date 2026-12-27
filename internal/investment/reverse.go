@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -81,7 +82,7 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 		}
 		lot, err := s.lotRepo.GetBySourceTransaction(txn.ID)
 		if err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); ok {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 				// No lot to reverse (already gone) — nothing to do.
 				return nil
 			}
@@ -130,7 +131,7 @@ func (s *Service) removeAddedShares(txn *Transaction, addedCost types.Money) err
 	newShares := pos.Shares.Sub(txn.Shares.Quantity)
 	if newShares.IsZero() {
 		if err := s.positionRepo.Delete(txn.AccountID, txn.SecurityID.ID); err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); !ok {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return fmt.Errorf("reverse %s: %w", txn.Type, err)
 			}
 		}

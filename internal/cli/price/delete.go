@@ -38,7 +38,7 @@ func newPriceDeleteCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceDelete(opts, cmd.OutOrStdout())
+			return runPriceDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (or use --isin / --name)")
@@ -49,7 +49,7 @@ func newPriceDeleteCmd() *cobra.Command {
 }
 
 // runPriceDelete deletes the price for a security on an exact date.
-func runPriceDelete(opts *priceDeleteOptions, w io.Writer) error {
+func runPriceDelete(opts *priceDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func runPriceDelete(opts *priceDeleteOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --date: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -86,6 +86,6 @@ func runPriceDelete(opts *priceDeleteOptions, w io.Writer) error {
 		cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String(),
 		cmdutil.FormatPerShare(p.Price, sec.Currency), p.Source)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

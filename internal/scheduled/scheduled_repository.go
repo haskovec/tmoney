@@ -2,6 +2,7 @@ package scheduled
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -182,7 +183,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 		&st.CreatedAt,
 		&st.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "scheduled_transaction", ID: id.String()}
 	}
 	if err != nil {

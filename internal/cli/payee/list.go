@@ -32,7 +32,7 @@ func newPayeeListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPayeeList(opts, cmd.OutOrStdout())
+			return runPayeeList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.showIDs, "show-ids", false, "Prefix each row with the payee's full UUID")
@@ -40,11 +40,11 @@ func newPayeeListCmd() *cobra.Command {
 }
 
 // runPayeeList prints the payees.
-func runPayeeList(opts *payeeListOptions, w io.Writer) error {
+func runPayeeList(opts *payeeListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

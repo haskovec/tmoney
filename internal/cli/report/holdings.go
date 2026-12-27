@@ -44,7 +44,7 @@ func newReportHoldingsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportHoldings(opts, cmd.OutOrStdout())
+			return runReportHoldings(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Show how one security splits across the accounts (or use --isin / --name)")
@@ -54,12 +54,12 @@ func newReportHoldingsCmd() *cobra.Command {
 
 // runReportHoldings generates and displays the holdings report, or the split
 // of one security when a selector is given.
-func runReportHoldings(opts *reportHoldingsOptions, w io.Writer) error {
+func runReportHoldings(opts *reportHoldingsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

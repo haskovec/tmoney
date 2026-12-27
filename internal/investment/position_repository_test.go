@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -410,7 +411,7 @@ func TestPositionRepository_Delete(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
-		_, ok := err.(*dberrors.NotFoundError)
+		_, ok := errors.AsType[*dberrors.NotFoundError](err)
 		if !ok {
 			t.Fatalf("Expected NotFoundError, got %T: %v", err, err)
 		}

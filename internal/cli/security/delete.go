@@ -38,7 +38,7 @@ func newSecurityDeleteCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runSecurityDelete(opts, cmd.OutOrStdout())
+			return runSecurityDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -46,12 +46,12 @@ func newSecurityDeleteCmd() *cobra.Command {
 }
 
 // runSecurityDelete deletes a security.
-func runSecurityDelete(opts *securityDeleteOptions, w io.Writer) error {
+func runSecurityDelete(opts *securityDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -78,6 +78,6 @@ func runSecurityDelete(opts *securityDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Security %s deleted successfully.\n", securityLabel(sec))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

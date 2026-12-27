@@ -41,7 +41,7 @@ func newAccountAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAccountAdd(opts, cmd.OutOrStdout())
+			return runAccountAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Account name (required)")
@@ -61,7 +61,7 @@ func newAccountAddCmd() *cobra.Command {
 }
 
 // runAccountAdd creates a new account.
-func runAccountAdd(opts *accountAddOptions, w io.Writer) error {
+func runAccountAdd(opts *accountAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func runAccountAdd(opts *accountAddOptions, w io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -187,6 +187,6 @@ func runAccountAdd(opts *accountAddOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Lot Tracking:    %s\n", state)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

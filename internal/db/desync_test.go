@@ -808,7 +808,7 @@ func TestHealAfterFatalKeepsHandleOnOrdinaryError(t *testing.T) {
 	database := desyncedIndexFixture(t)
 
 	before := database.Conn()
-	if got := database.healAfterFatal(errSentinelOrdinary); got != errSentinelOrdinary {
+	if got := database.healAfterFatal(errSentinelOrdinary); got != errSentinelOrdinary { //nolint:errorlint // the cause itself, not wrapped
 		t.Errorf("healAfterFatal() returned %v, want the cause unchanged", got)
 	}
 	if database.Conn() != before {

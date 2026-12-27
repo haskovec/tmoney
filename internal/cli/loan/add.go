@@ -58,8 +58,8 @@ func newLoanAddCmd() *cobra.Command {
 			"Omit it and pass --principal and --term-months to have the payment " +
 			"computed from the amortization formula (it is printed for comparison " +
 			"against your statement). --escrow lines and --interest-category use " +
-			"Parent or Parent:Subcategory paths and are created if they don't exist " +
-			"(there is no `category add` CLI); the interest category defaults to " +
+			"Parent or Parent:Subcategory paths, which are created if they don't exist, " +
+			"or the ID of a category; the interest category defaults to " +
 			"Loan:Interest when --rate is above 0. The principal transfer line is " +
 			"labeled Loan:Principal by default (--principal-category to override, " +
 			"--principal-category=\"\" to leave it unlabeled).",
@@ -74,7 +74,7 @@ func newLoanAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runLoanAdd(cmd, opts, cmd.OutOrStdout())
+			return runLoanAdd(cmd, opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Loan account name (required)")
@@ -107,7 +107,7 @@ func newLoanAddCmd() *cobra.Command {
 // It reuses the same shared record assembly as the TUI loan wizard
 // (scheduled.BuildLoanSchedule) so a loan created from the CLI is identical to
 // one created in the TUI.
-func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
+func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -233,7 +233,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 		return sErr
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -369,20 +369,29 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 	}
 
 	printLoanCreated(w, loanAcct, assetAcct, schedule, payment, computedPayment)
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 
 // getOrCreateCategoryPath resolves a category by "Parent" or
-// "Parent:Subcategory" path, creating any missing level (expense-classified)
-// since there is no `category add` CLI command. This mirrors the TUI loan
-// wizard's inline category creation and the Loan:Interest get-or-create default,
-// so escrow and custom interest categories are usable from a pure-CLI workflow.
+// "Parent:Subcategory" path, creating any missing level (expense-classified),
+// as the TUI loan wizard does. It is not cmdutil.ResolveCategory, which creates
+// nothing and also takes a subcategory name with no parent: here such a name is
+// a top-level category to create. An ID is the same in both: it names a
+// category on file.
 // The first ':' separates parent from subcategory (categories are a two-level
 // hierarchy). Real lookup errors are surfaced rather than masked by a create.
 // cats is bound to the transaction of the loan's write, so a loan that is
 // refused leaves no new category.
 func getOrCreateCategoryPath(cats *categorydom.Service, path string) (types.ID, error) {
+	if _, err := types.ParseID(strings.TrimSpace(path)); err == nil {
+		cat, err := cmdutil.ResolveCategory(cats, path)
+		if err != nil {
+			return types.NilID, err
+		}
+		return cat.ID, nil
+	}
+
 	parent, child, hasChild := strings.Cut(path, ":")
 	parent = strings.TrimSpace(parent)
 	if parent == "" {

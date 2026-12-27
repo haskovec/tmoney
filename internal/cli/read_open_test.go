@@ -6,8 +6,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -127,24 +127,13 @@ func changedTables(before, after map[string][]string) []string {
 	return changed
 }
 
-// runCommand runs a command and returns what it wrote to stdout, and to
-// stderr through the command or through os.Stderr (the notices of the open).
+// runCommand runs a command and returns what it wrote to stdout and to stderr,
+// with the notices of the open.
 func runCommand(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	r, w, perr := os.Pipe()
-	if perr != nil {
-		t.Fatal(perr)
-	}
-	orig := os.Stderr
-	os.Stderr = w
-	func() {
-		defer func() { os.Stderr = orig }()
-		err = ExecuteWith(args, &out, &errOut)
-	}()
-	_ = w.Close()
-	notices, _ := io.ReadAll(r)
-	return out.String(), errOut.String() + string(notices), err
+	err = ExecuteWith(args, &out, &errOut)
+	return out.String(), errOut.String(), err
 }
 
 func TestReadCommands_DoNotChangeTheFile(t *testing.T) {
@@ -539,5 +528,40 @@ func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
 	}
 	if opens["OpenForRead"] == 0 || opens["OpenForWrite"] == 0 {
 		t.Errorf("the guard found no commands: %v", opens)
+	}
+}
+
+// Only Execute names the streams of the process: a command writes to the
+// writers of its cobra command, so ExecuteWith gets all that it prints. The
+// check for the terminal's stdout in cmdutil/output.go writes nothing.
+func TestGuard_CommandsWriteToTheirWriters(t *testing.T) {
+	allowed := map[string]int{"root.go": 2, filepath.Join("cmdutil", "output.go"): 1}
+	found := map[string]int{}
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				switch pkg, _ := sel.X.(*ast.Ident); {
+				case pkg == nil:
+				case pkg.Name == "os" && (sel.Sel.Name == "Stdout" || sel.Sel.Name == "Stderr"),
+					pkg.Name == "fmt" && strings.HasPrefix(sel.Sel.Name, "Print"):
+					found[path]++
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(found, allowed) {
+		t.Errorf("uses of os.Stdout, os.Stderr and fmt.Print* by file: %v, want %v", found, allowed)
 	}
 }

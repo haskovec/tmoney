@@ -38,7 +38,7 @@ func newTransferAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runTransferAdd(opts, cmd.OutOrStdout())
+			return runTransferAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.fromAccount, "from", "", "Source account name (required)")
@@ -56,7 +56,7 @@ func newTransferAddCmd() *cobra.Command {
 // runTransferAdd creates a transfer between two accounts. Every (from, to)
 // combination goes through the one transfer service, which derives each leg's
 // sign from its side and each leg's table from its own account type.
-func runTransferAdd(opts *transferAddOptions, w io.Writer) error {
+func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func runTransferAdd(opts *transferAddOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -141,6 +141,6 @@ func runTransferAdd(opts *transferAddOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Category:              %s\n", strings.TrimSpace(opts.category))
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

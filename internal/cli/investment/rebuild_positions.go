@@ -42,7 +42,7 @@ func newInvestmentRebuildPositionsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentRebuildPositions(opts, cmd.OutOrStdout())
+			return runInvestmentRebuildPositions(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit rebuild to a single investment account (default: all)")
@@ -50,12 +50,12 @@ func newInvestmentRebuildPositionsCmd() *cobra.Command {
 }
 
 // runInvestmentRebuildPositions runs the rebuild against one or every investment account.
-func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w io.Writer) error {
+func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w io
 			return fmt.Errorf("rebuild failed: %w", err)
 		}
 		printRebuildResult(w, res)
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 		return nil
 	}
 
@@ -95,7 +95,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w io
 		fmt.Fprintln(w, "No investment accounts found.")
 		return nil
 	}
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

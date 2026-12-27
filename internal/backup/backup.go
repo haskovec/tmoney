@@ -356,7 +356,7 @@ func refuseIfOpenElsewhere(file string, foldErr error) error {
 	}
 	held, err := heldElsewhere(file)
 	if err != nil {
-		return fmt.Errorf("cannot check whether another program has the database open (%v), and the database cannot be opened for writing: %w", err, foldErr)
+		return fmt.Errorf("cannot check whether another program has the database open (%w), and the database cannot be opened for writing: %w", err, foldErr)
 	}
 	if held {
 		return fmt.Errorf(open, foldErr)

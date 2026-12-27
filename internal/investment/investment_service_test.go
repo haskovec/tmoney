@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -177,7 +178,7 @@ func TestService_Deposit(t *testing.T) {
 		if err == nil {
 			t.Fatal("Deposit() expected error for non-investment account")
 		}
-		if _, ok := err.(*account.NotInvestmentError); !ok {
+		if _, ok := errors.AsType[*account.NotInvestmentError](err); !ok {
 			t.Errorf("Expected NotInvestmentError, got %T: %v", err, err)
 		}
 	})
@@ -332,7 +333,7 @@ func TestService_Withdrawal(t *testing.T) {
 		if err == nil {
 			t.Fatal("Withdrawal() expected error for non-investment account")
 		}
-		if _, ok := err.(*account.NotInvestmentError); !ok {
+		if _, ok := errors.AsType[*account.NotInvestmentError](err); !ok {
 			t.Errorf("Expected NotInvestmentError, got %T: %v", err, err)
 		}
 	})
@@ -415,7 +416,7 @@ func TestService_Interest(t *testing.T) {
 		if err == nil {
 			t.Fatal("Interest() expected error for non-investment account")
 		}
-		if _, ok := err.(*account.NotInvestmentError); !ok {
+		if _, ok := errors.AsType[*account.NotInvestmentError](err); !ok {
 			t.Errorf("Expected NotInvestmentError, got %T: %v", err, err)
 		}
 	})
@@ -565,7 +566,7 @@ func TestService_Fee(t *testing.T) {
 		if err == nil {
 			t.Fatal("Fee() expected error for non-investment account")
 		}
-		if _, ok := err.(*account.NotInvestmentError); !ok {
+		if _, ok := errors.AsType[*account.NotInvestmentError](err); !ok {
 			t.Errorf("Expected NotInvestmentError, got %T: %v", err, err)
 		}
 	})
@@ -822,7 +823,7 @@ func TestService_Buy_NonLotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Buy() expected error for non-investment account")
 		}
-		if _, ok := err.(*account.NotInvestmentError); !ok {
+		if _, ok := errors.AsType[*account.NotInvestmentError](err); !ok {
 			t.Errorf("Expected NotInvestmentError, got %T: %v", err, err)
 		}
 	})
@@ -1168,7 +1169,7 @@ func TestService_Sell_NonLotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Sell() expected error for insufficient shares")
 		}
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("Expected InsufficientSharesError, got %T: %v", err, err)
 		}
 	})
@@ -1293,7 +1294,7 @@ func TestService_Sell_NonLotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Sell() expected error for non-investment account")
 		}
-		if _, ok := err.(*account.NotInvestmentError); !ok {
+		if _, ok := errors.AsType[*account.NotInvestmentError](err); !ok {
 			t.Errorf("Expected NotInvestmentError, got %T: %v", err, err)
 		}
 	})
@@ -1572,7 +1573,7 @@ func TestService_Sell_LotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Sell() expected error for mismatched lot allocation")
 		}
-		if _, ok := err.(*LotAllocationMismatchError); !ok {
+		if _, ok := errors.AsType[*LotAllocationMismatchError](err); !ok {
 			t.Errorf("Expected LotAllocationMismatchError, got %T: %v", err, err)
 		}
 	})
@@ -1632,7 +1633,7 @@ func TestService_Sell_LotValidation(t *testing.T) {
 		if err == nil {
 			t.Fatal("Sell() expected error for non-existent lot")
 		}
-		if _, ok := err.(*LotNotFoundError); !ok {
+		if _, ok := errors.AsType[*LotNotFoundError](err); !ok {
 			t.Errorf("Expected LotNotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -1658,7 +1659,7 @@ func TestService_Sell_LotValidation(t *testing.T) {
 		if err == nil {
 			t.Fatal("Sell() expected error for lot insufficient shares")
 		}
-		if _, ok := err.(*LotInsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*LotInsufficientSharesError](err); !ok {
 			t.Errorf("Expected LotInsufficientSharesError, got %T: %v", err, err)
 		}
 	})
@@ -1687,7 +1688,7 @@ func TestService_Sell_LotValidation(t *testing.T) {
 		if err == nil {
 			t.Fatal("Sell() expected error for lot in wrong account")
 		}
-		if _, ok := err.(*LotWrongAccountError); !ok {
+		if _, ok := errors.AsType[*LotWrongAccountError](err); !ok {
 			t.Errorf("Expected LotWrongAccountError, got %T: %v", err, err)
 		}
 	})
@@ -2631,7 +2632,7 @@ func TestService_FeeLiquidation_NonLotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for insufficient shares, got nil")
 		}
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("Expected InsufficientSharesError, got %T: %v", err, err)
 		}
 	})
@@ -2911,7 +2912,7 @@ func TestService_FeeLiquidation_LotTracking(t *testing.T) {
 
 		feeTotal := types.MustNewMoney("110.00")
 		_, err := env.svc.FeeLiquidation(acct.ID, sec.ID, date, types.MustNewQuantity("20"), &feeTotal, nil, types.ZeroMoney, "", nil)
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("expected *InsufficientSharesError for over-allocation, got %T: %v", err, err)
 		}
 	})
@@ -2939,7 +2940,7 @@ func TestService_FeeLiquidation_LotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for allocation mismatch, got nil")
 		}
-		if _, ok := err.(*LotAllocationMismatchError); !ok {
+		if _, ok := errors.AsType[*LotAllocationMismatchError](err); !ok {
 			t.Errorf("Expected LotAllocationMismatchError, got %T: %v", err, err)
 		}
 	})
@@ -3483,7 +3484,7 @@ func TestService_TransferShares_NonLot(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for insufficient shares")
 		}
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("Expected InsufficientSharesError, got %T: %v", err, err)
 		}
 	})
@@ -3580,7 +3581,7 @@ func TestService_TransferShares_NonLot(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for no position")
 		}
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("Expected InsufficientSharesError, got %T: %v", err, err)
 		}
 	})
@@ -3835,7 +3836,7 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for allocation mismatch")
 		}
-		if _, ok := err.(*LotAllocationMismatchError); !ok {
+		if _, ok := errors.AsType[*LotAllocationMismatchError](err); !ok {
 			t.Errorf("Expected LotAllocationMismatchError, got %T: %v", err, err)
 		}
 	})
@@ -3864,7 +3865,7 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 
 		if _, err := env.svc.TransferShares(srcAcct.ID, dstAcct.ID, sec.ID, date, types.MustNewQuantity("11"), "", nil); err == nil {
 			t.Fatal("transfer of 11 shares took from a lot bought after its date")
-		} else if _, ok := err.(*InsufficientSharesError); !ok {
+		} else if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("error = %T %v, want *InsufficientSharesError", err, err)
 		}
 		if _, err := env.svc.TransferShares(srcAcct.ID, dstAcct.ID, sec.ID, date, types.MustNewQuantity("5"), "", nil); err != nil {
@@ -3901,7 +3902,7 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for non-existent lot")
 		}
-		if _, ok := err.(*LotNotFoundError); !ok {
+		if _, ok := errors.AsType[*LotNotFoundError](err); !ok {
 			t.Errorf("Expected LotNotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -3925,7 +3926,7 @@ func TestService_TransferShares_LotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for insufficient lot shares")
 		}
-		if _, ok := err.(*LotInsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*LotInsufficientSharesError](err); !ok {
 			t.Errorf("Expected LotInsufficientSharesError, got %T: %v", err, err)
 		}
 	})

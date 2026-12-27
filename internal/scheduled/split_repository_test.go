@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -231,7 +232,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("GetByID after delete: expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -243,7 +244,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -256,7 +257,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -269,7 +270,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -282,7 +283,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -320,7 +321,7 @@ func TestScheduledSplitItemRepo_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error for categorized transfer with non-existent category, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError (category), got %T: %v", err, err)
 		}
 	})

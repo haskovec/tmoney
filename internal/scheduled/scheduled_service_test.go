@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -84,7 +85,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for invalid frequency")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -468,7 +469,7 @@ func TestService_Post(t *testing.T) {
 		if err == nil {
 			t.Error("Post() expected error for completed schedule")
 		}
-		if _, ok := err.(*CompletedError); !ok {
+		if _, ok := errors.AsType[*CompletedError](err); !ok {
 			t.Errorf("Expected CompletedError, got %T: %v", err, err)
 		}
 	})
@@ -487,7 +488,7 @@ func TestService_Post(t *testing.T) {
 		if err == nil {
 			t.Error("Post() expected error for variable amount without estimate")
 		}
-		if _, ok := err.(*AmountRequiredError); !ok {
+		if _, ok := errors.AsType[*AmountRequiredError](err); !ok {
 			t.Errorf("Expected AmountRequiredError, got %T: %v", err, err)
 		}
 	})
@@ -563,7 +564,7 @@ func TestService_Skip(t *testing.T) {
 		if err == nil {
 			t.Error("Skip() expected error for completed schedule")
 		}
-		if _, ok := err.(*CompletedError); !ok {
+		if _, ok := errors.AsType[*CompletedError](err); !ok {
 			t.Errorf("Expected CompletedError, got %T: %v", err, err)
 		}
 	})
@@ -1209,7 +1210,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected validation error for imbalanced split, got nil")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("expected ServiceValidationError, got %T: %v", err, err)
 		}
 
@@ -1243,7 +1244,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error for self-transfer line, got nil")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("expected ServiceValidationError, got %T: %v", err, err)
 		}
 	})
@@ -1529,7 +1530,7 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected mixed-shape validation error, got nil")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("expected ServiceValidationError, got %T: %v", err, err)
 		}
 
@@ -1568,7 +1569,7 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected mixed-shape validation error on update, got nil")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("expected ServiceValidationError, got %T: %v", err, err)
 		}
 	})

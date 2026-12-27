@@ -29,7 +29,7 @@ func newAccountListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAccountList(opts, cmd.OutOrStdout())
+			return runAccountList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.includeClosed, "include-closed", false, "Include closed accounts in the listing")
@@ -37,12 +37,12 @@ func newAccountListCmd() *cobra.Command {
 }
 
 // runAccountList lists accounts from the database.
-func runAccountList(opts *accountListOptions, w io.Writer) error {
+func runAccountList(opts *accountListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

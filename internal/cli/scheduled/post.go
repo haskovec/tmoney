@@ -43,7 +43,7 @@ func newScheduledPostCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runScheduledPost(opts, cmd.OutOrStdout())
+			return runScheduledPost(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.amount, "amount", "", "Override the posted amount (e.g. -150.00)")
@@ -52,7 +52,7 @@ func newScheduledPostCmd() *cobra.Command {
 }
 
 // runScheduledPost posts a scheduled transaction (creates a real transaction).
-func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
+func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID)
+	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID, errW)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func runScheduledPost(opts *scheduledPostOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Previous:    %s\n", oldNextDate.String())
 	printScheduleNext(w, stUpdated, readErr)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

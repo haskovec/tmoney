@@ -1,6 +1,7 @@
 package security
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -38,14 +39,14 @@ func TestGetByISIN(t *testing.T) {
 
 	t.Run("empty ISIN never matches", func(t *testing.T) {
 		_, err := svc.GetByISIN("")
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError for empty ISIN, got %v", err)
 		}
 	})
 
 	t.Run("unknown ISIN returns not found", func(t *testing.T) {
 		_, err := svc.GetByISIN("US4592001014")
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %v", err)
 		}
 	})

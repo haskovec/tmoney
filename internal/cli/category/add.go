@@ -36,7 +36,7 @@ func newCategoryAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryAdd(opts, cmd.OutOrStdout())
+			return runCategoryAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Category name (required)")
@@ -47,7 +47,7 @@ func newCategoryAddCmd() *cobra.Command {
 }
 
 // runCategoryAdd creates a category or subcategory.
-func runCategoryAdd(opts *categoryAddOptions, w io.Writer) error {
+func runCategoryAdd(opts *categoryAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func runCategoryAdd(opts *categoryAddOptions, w io.Writer) error {
 		return fmt.Errorf("--name must not be empty")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -110,6 +110,6 @@ func runCategoryAdd(opts *categoryAddOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Parent: %s\n", parent.Name)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

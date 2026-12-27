@@ -45,7 +45,7 @@ func newInvestmentBuyCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentBuy(opts, cmd.OutOrStdout())
+			return runInvestmentBuy(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -67,7 +67,7 @@ func newInvestmentBuyCmd() *cobra.Command {
 
 // runInvestmentBuy executes `tmoney investment buy`: buy shares of a
 // security in an investment account.
-func runInvestmentBuy(opts *investmentBuyOptions, w io.Writer) error {
+func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func runInvestmentBuy(opts *investmentBuyOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -168,6 +168,6 @@ func runInvestmentBuy(opts *investmentBuyOptions, w io.Writer) error {
 		}
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

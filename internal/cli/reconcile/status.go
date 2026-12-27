@@ -29,7 +29,7 @@ func newReconcileStatusCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReconcileStatus(opts, cmd.OutOrStdout())
+			return runReconcileStatus(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name to show status for (required)")
@@ -38,12 +38,12 @@ func newReconcileStatusCmd() *cobra.Command {
 }
 
 // runReconcileStatus shows the reconciliation status for an account.
-func runReconcileStatus(opts *reconcileStatusOptions, w io.Writer) error {
+func runReconcileStatus(opts *reconcileStatusOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

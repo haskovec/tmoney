@@ -31,7 +31,7 @@ func newTransferDeleteCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runTransferDelete(opts, cmd.OutOrStdout())
+			return runTransferDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of either leg of the transfer (required)")
@@ -42,7 +42,7 @@ func newTransferDeleteCmd() *cobra.Command {
 // runTransferDelete removes both legs of a transfer. The (from, to) account
 // types pick which service method performs the cascade (see resolveTransferPair
 // and transaction.ChooseTransferDispatch).
-func runTransferDelete(opts *transferDeleteOptions, w io.Writer) error {
+func runTransferDelete(opts *transferDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func runTransferDelete(opts *transferDeleteOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --txn-id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -82,6 +82,6 @@ func runTransferDelete(opts *transferDeleteOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Date:          %s\n", res.date.String())
 	fmt.Fprintf(w, "  Amount:        %s\n", cmdutil.FormatMoney(res.amount, res.fromAccount.Currency))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

@@ -37,7 +37,7 @@ func newSecurityUnhideCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runSecurityUnhide(opts, cmd.OutOrStdout())
+			return runSecurityUnhide(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -45,12 +45,12 @@ func newSecurityUnhideCmd() *cobra.Command {
 }
 
 // runSecurityUnhide unhides a security.
-func runSecurityUnhide(opts *securityUnhideOptions, w io.Writer) error {
+func runSecurityUnhide(opts *securityUnhideOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -67,6 +67,6 @@ func runSecurityUnhide(opts *securityUnhideOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Security %s unhidden successfully.\n", securityLabel(sec))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

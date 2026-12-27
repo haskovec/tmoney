@@ -1,6 +1,10 @@
 version: "2"
 
 linters:
+  enable:
+    # errors.Is and errors.AsType, not ==, a type assertion or %v: a wrapped
+    # error must still match.
+    - errorlint
   exclusions:
     rules:
       # defer X.Close() / defer X.Rollback() are canonical Go idioms.

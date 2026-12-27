@@ -43,7 +43,7 @@ func newInvestmentReinvestCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentReinvest(opts, cmd.OutOrStdout())
+			return runInvestmentReinvest(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -61,7 +61,7 @@ func newInvestmentReinvestCmd() *cobra.Command {
 
 // runInvestmentReinvest executes `tmoney investment reinvest`: reinvest a
 // dividend into additional shares of a security.
-func runInvestmentReinvest(opts *investmentReinvestOptions, w io.Writer) error {
+func runInvestmentReinvest(opts *investmentReinvestOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func runInvestmentReinvest(opts *investmentReinvestOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -136,6 +136,6 @@ func runInvestmentReinvest(opts *investmentReinvestOptions, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(txn.TotalAmount, acct.Currency))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

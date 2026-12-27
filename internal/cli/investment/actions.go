@@ -45,7 +45,7 @@ func newInvestmentActionsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentActions(opts, cmd.OutOrStdout())
+			return runInvestmentActions(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Filter to one security by ticker (or use --isin / --name)")
@@ -56,7 +56,7 @@ func newInvestmentActionsCmd() *cobra.Command {
 }
 
 // runInvestmentActions lists recorded corporate actions.
-func runInvestmentActions(opts *investmentActionsOptions, w io.Writer) error {
+func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func runInvestmentActions(opts *investmentActionsOptions, w io.Writer) error {
 		typeFilter = &at
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

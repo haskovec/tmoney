@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -108,7 +109,7 @@ func (r *Repository) GetByID(id types.ID) (*Payee, error) {
 		&payee.CreatedAt,
 		&payee.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "payee", ID: id.String()}
 	}
 	if err != nil {
@@ -155,7 +156,7 @@ func (r *Repository) GetByName(name string) (*Payee, error) {
 		&payee.CreatedAt,
 		&payee.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "payee", ID: name}
 	}
 	if err != nil {
@@ -210,7 +211,7 @@ func (r *Repository) defaultCategoryKind(id types.ID) (name string, system bool,
 		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	).Scan(&name, &system)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
 	}
 	if err != nil {

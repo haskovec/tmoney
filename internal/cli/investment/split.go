@@ -43,7 +43,7 @@ func newInvestmentSplitCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSplit(opts, cmd.OutOrStdout())
+			return runInvestmentSplit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Security ticker (or use --isin / --name)")
@@ -56,7 +56,7 @@ func newInvestmentSplitCmd() *cobra.Command {
 
 // runInvestmentSplit executes `tmoney investment split`: apply a stock
 // split or reverse split to a security.
-func runInvestmentSplit(opts *investmentSplitOptions, w io.Writer) error {
+func runInvestmentSplit(opts *investmentSplitOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func runInvestmentSplit(opts *investmentSplitOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -101,6 +101,6 @@ func runInvestmentSplit(opts *investmentSplitOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Ratio:    %s\n", params.RatioString())
 	fmt.Fprintf(w, "  Action ID: %s\n", action.ID.String())
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

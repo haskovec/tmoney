@@ -37,7 +37,7 @@ func newLoanShowCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runLoanShow(opts, cmd.OutOrStdout())
+			return runLoanShow(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().IntVar(&opts.limit, "limit", 12, "Number of projection rows to show (ignored with --all)")
@@ -46,12 +46,12 @@ func newLoanShowCmd() *cobra.Command {
 }
 
 // runLoanShow shows a single loan's details and amortization projection.
-func runLoanShow(opts *loanShowOptions, w io.Writer) error {
+func runLoanShow(opts *loanShowOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

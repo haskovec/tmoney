@@ -2,6 +2,7 @@ package investment
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -81,7 +82,7 @@ func (r *CorporateActionRepository) Create(ca *CorporateAction) error {
 func (r *CorporateActionRepository) GetByID(id types.ID) (*CorporateAction, error) {
 	query := `SELECT ` + corporateActionColumns + ` FROM corporate_actions WHERE id = CAST(? AS UUID)`
 	ca, err := scanCorporateAction(r.q().QueryRow(query, id.String()))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "corporate_action", ID: id.String()}
 	}
 	if err != nil {

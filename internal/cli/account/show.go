@@ -30,19 +30,19 @@ func newAccountShowCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountShow(opts, cmd.OutOrStdout())
+			return runAccountShow(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAccountShow shows detailed information for a specific account.
-func runAccountShow(opts *accountShowOptions, w io.Writer) error {
+func runAccountShow(opts *accountShowOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

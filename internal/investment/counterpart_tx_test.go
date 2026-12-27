@@ -77,7 +77,7 @@ func TestCounterpart_JoinsTheCallersTransaction(t *testing.T) {
 		}
 		return errRollbackOnPurpose
 	})
-	if err != errRollbackOnPurpose {
+	if !errors.Is(err, errRollbackOnPurpose) {
 		t.Fatalf("WithTx() error = %v, want the deliberate rollback", err)
 	}
 
@@ -147,7 +147,7 @@ func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
 			return uerr
 		}
 		return errRollbackOnPurpose
-	}); err != errRollbackOnPurpose {
+	}); !errors.Is(err, errRollbackOnPurpose) {
 		t.Fatalf("WithTx() error = %v, want the deliberate rollback", err)
 	}
 	row, gerr := invRepo.GetByID(rowID)
@@ -164,7 +164,7 @@ func TestCounterpart_UpdateAndDeleteJoinTheCallersTransaction(t *testing.T) {
 			return derr
 		}
 		return errRollbackOnPurpose
-	}); err != errRollbackOnPurpose {
+	}); !errors.Is(err, errRollbackOnPurpose) {
 		t.Fatalf("WithTx() error = %v, want the deliberate rollback", err)
 	}
 	if _, gerr := invRepo.GetByID(rowID); gerr != nil {

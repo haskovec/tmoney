@@ -38,7 +38,7 @@ func newPayeeEditCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.defaultCategoryChanged = cmd.Flags().Changed("default-category")
-			return runPayeeEdit(opts, cmd.OutOrStdout())
+			return runPayeeEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name or ID of the payee to edit (required)")
@@ -48,7 +48,7 @@ func newPayeeEditCmd() *cobra.Command {
 }
 
 // runPayeeEdit applies the supplied flags to a payee.
-func runPayeeEdit(opts *payeeEditOptions, w io.Writer) error {
+func runPayeeEdit(opts *payeeEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func runPayeeEdit(opts *payeeEditOptions, w io.Writer) error {
 		return errors.New("at least one editable flag is required (--default-category)")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -86,6 +86,6 @@ func runPayeeEdit(opts *payeeEditOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Name: %s\n", p.Name)
 	fmt.Fprintf(w, "  Default category: %s\n", defaults(categoryID))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

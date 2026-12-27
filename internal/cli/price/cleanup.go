@@ -58,7 +58,7 @@ func newPriceCleanupCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceCleanup(opts, cmd.OutOrStdout())
+			return runPriceCleanup(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Limit to one security by ticker (or use --isin / --name; default: all securities)")
@@ -71,12 +71,12 @@ func newPriceCleanupCmd() *cobra.Command {
 
 // runPriceCleanup gathers the income-only transaction prices and either prints
 // the plan (dry-run) or applies it (--confirm), deleting or refetching each.
-func runPriceCleanup(opts *priceCleanupOptions, w io.Writer) error {
+func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,7 @@ func runPriceCleanup(opts *priceCleanupOptions, w io.Writer) error {
 		return nil
 	}
 
-	return applyCleanup(w, database, svc, opts, candidates)
+	return applyCleanup(w, errW, database, svc, opts, candidates)
 }
 
 // printCleanupPlan writes the dry-run table describing what --confirm would do.
@@ -171,7 +171,7 @@ type cleanupResult struct {
 // applyCleanup executes the cleanup for every candidate and prints the outcome.
 // It fetches each quote first, and then writes every row in one transaction, so
 // a cleanup that fails changes nothing and prints no outcome.
-func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCleanupOptions, candidates []cleanupCandidate) error {
+func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *priceCleanupOptions, candidates []cleanupCandidate) error {
 	results := make([]cleanupResult, 0, len(candidates))
 	var deleted, refetched, kept int
 	if opts.refetch {
@@ -232,7 +232,7 @@ func applyCleanup(w io.Writer, database *db.DB, svc *app.Services, opts *priceCl
 
 	fmt.Fprintf(w, "\n%d deleted, %d refetched, %d kept\n", deleted, refetched, kept)
 	if deleted+refetched > 0 {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	return nil
 }

@@ -528,10 +528,10 @@ func slowCopy(src, dst string, parts int, pause time.Duration) error {
 	part := info.Size()/int64(parts) + 1
 	for {
 		n, err := io.CopyN(out, in, part)
-		if err != nil && err != io.EOF {
+		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		if n == 0 || err == io.EOF {
+		if n == 0 || errors.Is(err, io.EOF) {
 			break
 		}
 		time.Sleep(pause)

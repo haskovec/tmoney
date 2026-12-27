@@ -2,6 +2,7 @@ package investment
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -76,7 +77,7 @@ func (r *LotRepository) Create(lot *Lot) error {
 func (r *LotRepository) GetByID(id types.ID) (*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots WHERE id = CAST(? AS UUID)`
 	l, err := scanLot(r.q().QueryRow(query, id.String()))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "lot", ID: id.String()}
 	}
 	if err != nil {
@@ -259,7 +260,7 @@ func (r *LotRepository) UpdatePurchaseDate(id types.ID, date types.Date) error {
 func (r *LotRepository) GetBySourceTransaction(txnID types.ID) (*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots WHERE source_transaction_id = CAST(? AS UUID)`
 	l, err := scanLot(r.q().QueryRow(query, txnID.String()))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "lot", ID: txnID.String()}
 	}
 	if err != nil {

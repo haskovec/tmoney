@@ -86,7 +86,7 @@ func TestTransactionService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for zero amount")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -376,7 +376,7 @@ func TestTransactionService_CreateWithSplits(t *testing.T) {
 		if err == nil {
 			t.Error("CreateWithSplits() expected error when transaction has category and splits")
 		}
-		if _, ok := err.(*HasSplitsError); !ok {
+		if _, ok := errors.AsType[*HasSplitsError](err); !ok {
 			t.Errorf("Expected TransactionHasSplitsError, got %T: %v", err, err)
 		}
 	})
@@ -602,7 +602,7 @@ func TestTransactionService_SelfTransfer_Rejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("CreateWithSplits() expected error for self-transfer, got nil")
 	}
-	if _, ok := err.(*types.ServiceValidationError); !ok {
+	if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 		t.Errorf("Expected ServiceValidationError, got %T: %v", err, err)
 	}
 
@@ -1028,7 +1028,7 @@ func TestTransactionService_Update_VoidGuard(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for void transaction")
 		}
-		if _, ok := err.(*IsVoidError); !ok {
+		if _, ok := errors.AsType[*IsVoidError](err); !ok {
 			t.Errorf("Expected TransactionIsVoidError, got %T: %v", err, err)
 		}
 	})
@@ -1056,7 +1056,7 @@ func TestTransactionService_Update_VoidGuard(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for reconciled transaction")
 		}
-		if _, ok := err.(*IsReconciledError); !ok {
+		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 			t.Errorf("Expected TransactionIsReconciledError, got %T: %v", err, err)
 		}
 	})
@@ -1081,7 +1081,7 @@ func TestTransactionService_Update_VoidGuard(t *testing.T) {
 		locked, _ := svc.GetByID(txn.ID)
 		newAmount, _ := types.NewMoney("-100.00")
 		locked.Amount = newAmount
-		if _, ok := svc.Update(locked).(*IsReconciledError); !ok {
+		if _, ok := errors.AsType[*IsReconciledError](svc.Update(locked)); !ok {
 			t.Fatal("Update() should be refused while the transaction is reconciled")
 		}
 
@@ -1123,7 +1123,7 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 		if err == nil {
 			t.Error("ClearTransaction() expected error for reconciled transaction")
 		}
-		if _, ok := err.(*IsReconciledError); !ok {
+		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 			t.Errorf("Expected TransactionIsReconciledError, got %T: %v", err, err)
 		}
 	})
@@ -1145,7 +1145,7 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 		if err == nil {
 			t.Error("MarkTransactionUncleared() expected error for reconciled transaction")
 		}
-		if _, ok := err.(*IsReconciledError); !ok {
+		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 			t.Errorf("Expected TransactionIsReconciledError, got %T: %v", err, err)
 		}
 	})
@@ -1167,7 +1167,7 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 		if err == nil {
 			t.Error("ClearTransaction() expected error for void transaction")
 		}
-		if _, ok := err.(*IsVoidError); !ok {
+		if _, ok := errors.AsType[*IsVoidError](err); !ok {
 			t.Errorf("Expected TransactionIsVoidError, got %T: %v", err, err)
 		}
 	})
@@ -1189,7 +1189,7 @@ func TestTransactionService_StatusOperations_ReconciledGuard(t *testing.T) {
 		if err == nil {
 			t.Error("MarkTransactionUncleared() expected error for void transaction")
 		}
-		if _, ok := err.(*IsVoidError); !ok {
+		if _, ok := errors.AsType[*IsVoidError](err); !ok {
 			t.Errorf("Expected TransactionIsVoidError, got %T: %v", err, err)
 		}
 	})
@@ -1229,7 +1229,7 @@ func TestTransactionService_SplitOperations_ReconciledGuard(t *testing.T) {
 		if err == nil {
 			t.Error("ReplaceSplits() expected error for reconciled transaction")
 		}
-		if _, ok := err.(*IsReconciledError); !ok {
+		if _, ok := errors.AsType[*IsReconciledError](err); !ok {
 			t.Errorf("Expected TransactionIsReconciledError, got %T: %v", err, err)
 		}
 	})

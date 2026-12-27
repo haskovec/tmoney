@@ -353,7 +353,7 @@ func postSingleThrough(e *currencyEnv, door string, st *scheduled.Transaction, d
 func autoPostResult(e *currencyEnv, id types.ID) (scheduled.AutoPostResult, error) {
 	summary, err := e.svc.Scheduled.AutoPost()
 	if err != nil {
-		return scheduled.AutoPostResult{}, fmt.Errorf("AutoPost error = %v, want nil: a schedule that cannot post is a skip", err)
+		return scheduled.AutoPostResult{}, fmt.Errorf("AutoPost error = %w, want nil: a schedule that cannot post is a skip", err)
 	}
 	for _, r := range summary.Results {
 		if r.ScheduledTransactionID == id {

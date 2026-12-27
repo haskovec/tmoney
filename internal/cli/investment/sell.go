@@ -47,7 +47,7 @@ func newInvestmentSellCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSell(opts, cmd.OutOrStdout())
+			return runInvestmentSell(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -67,7 +67,7 @@ func newInvestmentSellCmd() *cobra.Command {
 
 // runInvestmentSell executes `tmoney investment sell`: sell shares of a
 // security in an investment account.
-func runInvestmentSell(opts *investmentSellOptions, w io.Writer) error {
+func runInvestmentSell(opts *investmentSellOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func runInvestmentSell(opts *investmentSellOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -158,6 +158,6 @@ func runInvestmentSell(opts *investmentSellOptions, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(txn.TotalAmount, acct.Currency))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

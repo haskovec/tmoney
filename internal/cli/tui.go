@@ -16,16 +16,16 @@ import (
 
 // runTUI launches the interactive TUI mode for the given database file.
 // Empty file means "use the last-opened file from config or the default
-// location".
-func runTUI(file string) error {
-	return launchTUI(file, "")
+// location". errW gets the line that says it waits for the file.
+func runTUI(file string, errW io.Writer) error {
+	return launchTUI(file, "", errW)
 }
 
 // runTUIResume launches the TUI for a program resume (OSC 7577): the
 // terminal runs the command that the TUI reported before the terminal closed,
 // with resume as the --resume value (see tui/resume.go).
-func runTUIResume(file, resume string) error {
-	return launchTUI(file, resume)
+func runTUIResume(file, resume string, errW io.Writer) error {
+	return launchTUI(file, resume, errW)
 }
 
 // resumeLockWait is how long a resume waits for the file while another
@@ -40,7 +40,7 @@ var lockRetryInterval = 200 * time.Millisecond
 
 // launchTUI opens file and runs the TUI on it; resume is the --resume value,
 // or "" for a normal start.
-func launchTUI(file, resume string) error {
+func launchTUI(file, resume string, errW io.Writer) error {
 	cfg, err := config.Load()
 	if err != nil {
 		cfg = &config.Config{}
@@ -92,7 +92,7 @@ func launchTUI(file, resume string) error {
 		if resume != "" {
 			wait = resumeLockWait
 		}
-		database, err = openWaitingForLock(file, wait, os.Stderr)
+		database, err = openWaitingForLock(file, wait, errW)
 		if err != nil {
 			return fmt.Errorf("failed to open database: %w", err)
 		}

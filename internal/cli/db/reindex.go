@@ -31,7 +31,7 @@ func newDBReindexCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runDBReindex(opts, cmd.OutOrStdout())
+			return runDBReindex(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -41,12 +41,12 @@ func newDBReindexCmd() *cobra.Command {
 //
 // Its open waits for the gate of the file, and says so, as the open of every
 // other command does (see cmdutil.OpenForWrite).
-func runDBReindex(opts *dbReindexOptions, w io.Writer) error {
+func runDBReindex(opts *dbReindexOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, err := tmoneydb.OpenWaiting(opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file))
+	database, err := tmoneydb.OpenWaiting(opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}

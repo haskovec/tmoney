@@ -1,6 +1,7 @@
 package account
 
 import (
+	"errors"
 	"testing"
 	"testing/quick"
 
@@ -114,7 +115,7 @@ func TestInterestRate_EveryValidRateRoundTrips(t *testing.T) {
 	refusesAbove100 := func(n uint16) bool {
 		rate := rateFromUnits(maxRateUnits + 1 + int64(n))
 		acct.SetInterestRate(rate)
-		_, ok := svc.Update(acct).(*types.ServiceValidationError)
+		_, ok := errors.AsType[*types.ServiceValidationError](svc.Update(acct))
 		if !ok {
 			t.Logf("rate %s was not refused by validation", rate)
 		}

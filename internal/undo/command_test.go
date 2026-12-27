@@ -121,7 +121,7 @@ func TestCompoundCommand_AllOrNothing_Property(t *testing.T) {
 			failure := fmt.Errorf("iteration %d: fictional fault", iter)
 			fault := call.fault(model[failAt])
 			*fault, log = failure, nil
-			if err := call.run(); err != failure {
+			if err := call.run(); err != failure { //nolint:errorlint // the failure itself, not wrapped
 				t.Fatalf("iteration %d: %s() = %v, want the failure %v itself", iter, call.name, err, failure)
 			}
 			if got := stepKeys(t, database); !slices.Equal(got, call.before) {

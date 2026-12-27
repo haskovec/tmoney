@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -201,7 +202,7 @@ func (s *Service) Resolve(legRowID types.ID) (*Transfer, error) {
 	).Scan(&transferID)
 
 	switch {
-	case err == sql.ErrNoRows:
+	case errors.Is(err, sql.ErrNoRows):
 		// The row is either absent or present-but-not-a-transfer. Distinguish,
 		// so callers get an actionable error instead of a bare "not found".
 		exists, existsErr := s.rowExists(legRowID)

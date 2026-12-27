@@ -55,7 +55,7 @@ func newImportCmd() *cobra.Command {
 				return err
 			}
 			opts.importFile = importFile
-			return runImport(opts, cmd.OutOrStdout())
+			return runImport(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Target account to import into (required)")
@@ -69,7 +69,7 @@ func newImportCmd() *cobra.Command {
 }
 
 // runImport handles `tmoney import <file>`.
-func runImport(opts *importOptions, w io.Writer) error {
+func runImport(opts *importOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func runImport(opts *importOptions, w io.Writer) error {
 	defer file.Close()
 
 	// Open database and services
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func runImport(opts *importOptions, w io.Writer) error {
 	// row did not change the file: an auto-backup would only push an older
 	// backup out of the retention.
 	if result.Created > 0 || result.Updated > 0 {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	if execErr != nil {
 		return fmt.Errorf("import incomplete: %w", execErr)

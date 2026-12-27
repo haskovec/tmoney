@@ -34,7 +34,7 @@ func newCategoryRenameCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryRename(opts, cmd.OutOrStdout())
+			return runCategoryRename(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.id, "id", "", "Category UUID (mutually exclusive with --name)")
@@ -45,7 +45,7 @@ func newCategoryRenameCmd() *cobra.Command {
 
 // runCategoryRename renames a category via the domain service (which refuses
 // system categories).
-func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
+func runCategoryRename(opts *categoryRenameOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
 		return fmt.Errorf("--to (new name) is required")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -87,6 +87,6 @@ func runCategoryRename(opts *categoryRenameOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Renamed category %q to %q\n", oldName, cat.Name)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

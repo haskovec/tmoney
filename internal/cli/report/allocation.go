@@ -43,7 +43,7 @@ func newReportAllocationCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportAllocation(opts, cmd.OutOrStdout())
+			return runReportAllocation(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.assetClass, "asset-class", "", "Show the holdings in one asset class (e.g. large_cap_stock)")
@@ -52,7 +52,7 @@ func newReportAllocationCmd() *cobra.Command {
 
 // runReportAllocation generates and displays the allocation report, or the
 // holdings of one class when --asset-class is given.
-func runReportAllocation(opts *reportAllocationOptions, w io.Writer) error {
+func runReportAllocation(opts *reportAllocationOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func runReportAllocation(opts *reportAllocationOptions, w io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

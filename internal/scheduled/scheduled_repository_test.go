@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -122,7 +123,7 @@ func TestRepository_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for non-existent account")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -147,7 +148,7 @@ func TestRepository_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for non-existent payee")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -172,7 +173,7 @@ func TestRepository_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for non-existent category")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -218,7 +219,7 @@ func TestRepository_GetByID(t *testing.T) {
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent scheduled transaction")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -395,7 +396,7 @@ func TestRepository_Update(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for non-existent scheduled transaction")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -439,7 +440,7 @@ func TestRepository_Delete(t *testing.T) {
 		if err == nil {
 			t.Error("Delete() expected error for non-existent scheduled transaction")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})

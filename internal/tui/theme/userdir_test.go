@@ -84,8 +84,7 @@ func TestDiscoverUserThemes_IgnoresNonTOML(t *testing.T) {
 }
 
 // TestUserThemesDir_XDGConfigHome verifies the XDG path takes
-// precedence over $HOME — matches config.Dir() semantics so the two
-// stay in lockstep when users move their config root.
+// precedence over $HOME.
 func TestUserThemesDir_XDGConfigHome(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)

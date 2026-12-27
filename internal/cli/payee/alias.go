@@ -61,7 +61,7 @@ func newAliasAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAliasAdd(opts, cmd.OutOrStdout())
+			return runAliasAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.payee, "payee", "", "Payee name or ID (required)")
@@ -73,7 +73,7 @@ func newAliasAddCmd() *cobra.Command {
 }
 
 // runAliasAdd adds an alias.
-func runAliasAdd(opts *aliasAddOptions, w io.Writer) error {
+func runAliasAdd(opts *aliasAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func runAliasAdd(opts *aliasAddOptions, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func runAliasAdd(opts *aliasAddOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Pattern: %s\n", quotePattern(alias))
 	fmt.Fprintf(w, "  Match: %s\n", alias.MatchType.DisplayName())
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 
@@ -126,14 +126,14 @@ func newAliasDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runAliasDelete(opts, cmd.OutOrStdout())
+			return runAliasDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAliasDelete deletes an alias.
-func runAliasDelete(opts *aliasDeleteOptions, w io.Writer) error {
+func runAliasDelete(opts *aliasDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func runAliasDelete(opts *aliasDeleteOptions, w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("invalid alias ID %q: %w", opts.id, err)
 	}
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func runAliasDelete(opts *aliasDeleteOptions, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "Deleted alias %s (%s)\n", quotePattern(alias), alias.MatchType.DisplayName())
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

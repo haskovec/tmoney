@@ -1,6 +1,7 @@
 package security
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -119,7 +120,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for empty name")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -134,7 +135,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for invalid security type")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -252,7 +253,7 @@ func TestService_Update(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for invalid ISIN")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -323,7 +324,7 @@ func TestService_Hide(t *testing.T) {
 		if err == nil {
 			t.Error("Hide() expected error for already hidden security")
 		}
-		if _, ok := err.(*AlreadyHiddenError); !ok {
+		if _, ok := errors.AsType[*AlreadyHiddenError](err); !ok {
 			t.Errorf("Expected AlreadyHiddenError, got %T", err)
 		}
 	})
@@ -358,7 +359,7 @@ func TestService_Hide(t *testing.T) {
 		if err == nil {
 			t.Fatal("Hide() expected error when security has open lots")
 		}
-		if _, ok := err.(*HasOpenPositionsError); !ok {
+		if _, ok := errors.AsType[*HasOpenPositionsError](err); !ok {
 			t.Errorf("Expected HasOpenPositionsError, got %T: %v", err, err)
 		}
 	})
@@ -380,7 +381,7 @@ func TestService_Hide(t *testing.T) {
 		if err == nil {
 			t.Fatal("Hide() expected error when security has open positions")
 		}
-		if _, ok := err.(*HasOpenPositionsError); !ok {
+		if _, ok := errors.AsType[*HasOpenPositionsError](err); !ok {
 			t.Errorf("Expected HasOpenPositionsError, got %T: %v", err, err)
 		}
 	})
@@ -428,7 +429,7 @@ func TestService_Hide(t *testing.T) {
 		if err == nil {
 			t.Fatal("Hide() expected error when lot checker fails")
 		}
-		if _, ok := err.(*HasOpenPositionsError); ok {
+		if _, ok := errors.AsType[*HasOpenPositionsError](err); ok {
 			t.Error("Should be a wrapped error, not HasOpenPositionsError")
 		}
 	})
@@ -450,7 +451,7 @@ func TestService_Hide(t *testing.T) {
 		if err == nil {
 			t.Fatal("Hide() expected error when position checker fails")
 		}
-		if _, ok := err.(*HasOpenPositionsError); ok {
+		if _, ok := errors.AsType[*HasOpenPositionsError](err); ok {
 			t.Error("Should be a wrapped error, not HasOpenPositionsError")
 		}
 	})
@@ -497,7 +498,7 @@ func TestService_Unhide(t *testing.T) {
 		if err == nil {
 			t.Error("Unhide() expected error for visible security")
 		}
-		if _, ok := err.(*NotHiddenError); !ok {
+		if _, ok := errors.AsType[*NotHiddenError](err); !ok {
 			t.Errorf("Expected NotHiddenError, got %T", err)
 		}
 	})
@@ -562,7 +563,7 @@ func TestService_Delete(t *testing.T) {
 		if err == nil {
 			t.Error("Delete() expected error for security with prices")
 		}
-		if _, ok := err.(*HasDependentsError); !ok {
+		if _, ok := errors.AsType[*HasDependentsError](err); !ok {
 			t.Errorf("Expected HasDependentsError, got %T: %v", err, err)
 		}
 	})
@@ -591,7 +592,7 @@ func TestService_Delete(t *testing.T) {
 			t.Fatal("Delete() expected error")
 		}
 
-		depErr, ok := err.(*HasDependentsError)
+		depErr, ok := errors.AsType[*HasDependentsError](err)
 		if !ok {
 			t.Fatalf("Expected HasDependentsError, got %T", err)
 		}

@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -226,11 +227,9 @@ func TestNeedsMigration(t *testing.T) {
 			t.Error("NeedsMigration() expected error for newer schema")
 		}
 
-		var vErr *VersionMismatchError
-		if _, ok := err.(*VersionMismatchError); !ok {
+		if vErr, ok := errors.AsType[*VersionMismatchError](err); !ok {
 			t.Errorf("NeedsMigration() error type = %T, want *VersionMismatchError", err)
 		} else {
-			vErr = err.(*VersionMismatchError)
 			if vErr.FileVersion != 999 || vErr.AppVersion != CurrentSchemaVersion {
 				t.Errorf("VersionMismatchError = {%d, %d}, want {999, %d}",
 					vErr.FileVersion, vErr.AppVersion, CurrentSchemaVersion)
@@ -263,7 +262,7 @@ func TestMigrateVersionMismatch(t *testing.T) {
 			t.Error("Migrate() expected error for newer schema")
 		}
 
-		if _, ok := err.(*VersionMismatchError); !ok {
+		if _, ok := errors.AsType[*VersionMismatchError](err); !ok {
 			t.Errorf("Migrate() error type = %T, want *VersionMismatchError", err)
 		}
 
