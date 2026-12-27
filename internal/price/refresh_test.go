@@ -549,3 +549,15 @@ func TestFakeProvider_ImplementsInterface(t *testing.T) {
 	// also exercise fmt path so unused import warnings don't appear.
 	_ = fmt.Sprintf("%T", &fakeProvider{})
 }
+
+// The driver can report a cancel as an error of its own ("Interrupted!"), so a
+// refresh that stops while it reads the securities must still give a cancel.
+func TestService_RefreshPrices_ACancelBeforeTheFirstRequest(t *testing.T) {
+	svc, _, _ := setupRefreshTest(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := svc.RefreshPrices(ctx, "fake", nil)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "price refresh stopped") {
+		t.Errorf("err = %v, want that the refresh stopped", err)
+	}
+}
