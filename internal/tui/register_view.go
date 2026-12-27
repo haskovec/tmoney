@@ -38,6 +38,9 @@ type registerViewState struct {
 	loads loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *registerViewState) reset() { *s = registerViewState{} }
+
 // selectedTransaction returns the transaction on the cursor row, or nil.
 func (s *registerViewState) selectedTransaction() *transaction.Transaction {
 	if s.table == nil {
@@ -198,18 +201,18 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 }
 
 // handleRegisterKeys handles key presses in the register view.
-func (a *App) handleRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleRegisterKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	// While a search is typed, every key edits it (handleKeyPress routes the
 	// keys here first, so the global keys do not take them).
 	if a.register.searching {
 		a.handleRegisterSearchKey(msg)
-		return a, nil
+		return true, nil
 	}
 	// Esc clears a kept search before anything else: with the sidebar
 	// focused it would otherwise go to the sidebar, which ignores it.
 	if key.Matches(msg, a.keys.Escape) && a.register.searchActive() {
 		a.clearRegisterSearch()
-		return a, nil
+		return true, nil
 	}
 
 	// Handle Tab to switch focus between sidebar and table
@@ -225,7 +228,7 @@ func (a *App) handleRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				a.register.table.SetFocused(false)
 			}
 		}
-		return a, nil
+		return true, nil
 	}
 
 	// If sidebar has focus, delegate to sidebar handling
@@ -235,7 +238,7 @@ func (a *App) handleRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// widget.Table-focused key handling
 	if a.register.table == nil || a.register.data == nil {
-		return a, nil
+		return false, nil
 	}
 
 	switch {
@@ -256,40 +259,42 @@ func (a *App) handleRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, a.keys.Search):
 		// A search only reads, so it works on a closed account too.
 		a.startRegisterSearch()
-		return a, nil
+		return true, nil
 	case msg.String() == "a":
 		// Amortization drill-in — loan accounts only (read-only, so it works
 		// on a closed loan too). A no-op on non-loan accounts.
 		if a.register.data.account != nil && a.register.data.account.Type == account.TypeLoan {
 			a.switchView(ViewAmortization)
-			return a, a.amortization.load(a.amortizationDeps(), a.register.data.account.ID)
+			return true, a.amortization.load(a.amortizationDeps(), a.register.data.account.ID)
 		}
-		return a, nil
+		return true, nil
 	case a.register.data.account != nil && a.register.data.account.IsClosed() &&
 		(msg.String() == "c" || msg.String() == "v" || msg.String() == "t" || msg.String() == "r" ||
 			key.Matches(msg, a.keys.Delete) || key.Matches(msg, a.keys.New) || key.Matches(msg, a.keys.Enter)):
 		// A closed account is frozen: navigation still works, but every
 		// mutating action is a no-op with an explanatory toast.
 		a.statusbar.AddNotification(closedAccountChangesNotice, widget.NotificationAlert)
-		return a, nil
+		return true, nil
 	case msg.String() == "c":
-		return a.toggleTransactionStatus()
+		return true, a.toggleTransactionStatus()
 	case msg.String() == "v":
-		return a.showVoidConfirmation()
+		return true, a.showVoidConfirmation()
 	case key.Matches(msg, a.keys.Delete):
-		return a.showDeleteConfirmation()
+		return true, a.showDeleteConfirmation()
 	case msg.String() == "r":
 		a.showStartReconciliationDialog()
-		return a, nil
+		return true, nil
 	case key.Matches(msg, a.keys.New):
-		return a, a.loadTransactionDialogData()
+		return true, a.loadTransactionDialogData()
 	case msg.String() == "t":
-		return a, a.transfer.open(a.transferDeps())
+		return true, a.transfer.open(a.transferDeps())
 	case key.Matches(msg, a.keys.Enter):
-		return a.openEditTransactionFlow()
+		return true, a.openEditTransactionFlow()
+	default:
+		return false, nil
 	}
 
-	return a, nil
+	return true, nil
 }
 
 // openEditTransactionFlow dispatches Enter on a register row to the
@@ -299,53 +304,53 @@ func (a *App) handleRegisterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // rows kick off loadEditTransactionDialogData. Transfer rows route to the
 // transfer-edit flow (Phase 2). Split rows route to the split-edit flow
 // (Phase 3).
-func (a *App) openEditTransactionFlow() (tea.Model, tea.Cmd) {
+func (a *App) openEditTransactionFlow() tea.Cmd {
 	if a.register.table == nil || a.register.data == nil {
-		return a, nil
+		return nil
 	}
 
 	txn := a.register.selectedTransaction()
 	if txn == nil {
-		return a, nil
+		return nil
 	}
 
 	if txn.IsVoid() {
 		a.statusbar.AddNotification("Cannot edit void transaction", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 	if txn.IsReconciled() {
 		a.statusbar.AddNotification("Cannot edit reconciled transaction (un-reconcile first)", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	if txn.IsTransfer() {
-		return a, a.transfer.openForEdit(a.transferDeps(), txn.ID)
+		return a.transfer.openForEdit(a.transferDeps(), txn.ID)
 	}
 
-	return a, a.loadEditTransactionDialogData(txn.ID)
+	return a.loadEditTransactionDialogData(txn.ID)
 }
 
 // toggleTransactionStatus toggles the cleared/uncleared status of the selected transaction.
-func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
+func (a *App) toggleTransactionStatus() tea.Cmd {
 	if a.register.table == nil || a.register.data == nil || a.services.Transaction == nil {
-		return a, nil
+		return nil
 	}
 
 	txn := a.register.selectedTransaction()
 	if txn == nil {
-		return a, nil
+		return nil
 	}
 
 	// Cannot toggle void transactions
 	if txn.IsVoid() {
 		a.statusbar.AddNotification("Cannot change status of void transaction", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	// Cannot toggle reconciled transactions
 	if txn.IsReconciled() {
 		a.statusbar.AddNotification("Cannot change status of reconciled transaction (un-reconcile first)", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	accountID := a.sidebar.SelectedAccountID()
@@ -362,7 +367,7 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -403,31 +408,31 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 }
 
 // showVoidConfirmation shows a confirmation dialog before voiding the selected transaction.
-func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
+func (a *App) showVoidConfirmation() tea.Cmd {
 	if a.register.table == nil || a.register.data == nil || a.services.Transaction == nil {
-		return a, nil
+		return nil
 	}
 
 	txn := a.register.selectedTransaction()
 	if txn == nil {
-		return a, nil
+		return nil
 	}
 
 	// Cannot void already-void transactions
 	if txn.IsVoid() {
 		a.statusbar.AddNotification("Transaction is already void", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	// Cannot void reconciled transactions
 	if txn.IsReconciled() {
 		a.statusbar.AddNotification("Cannot void reconciled transaction (un-reconcile first)", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	if p, ok := a.register.data.splitLineParent(txn); ok {
 		a.statusbar.AddNotification(splitLineRefusal("void", p), widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	// Build confirmation message
@@ -468,39 +473,39 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
 	}))
 
-	return a, nil
+	return nil
 }
 
 // showDeleteConfirmation shows a confirmation dialog before hard-deleting the
 // selected transaction. Delete is distinct from void: it removes the row(s)
 // entirely rather than zeroing them out. Runs through the undo manager so
 // Ctrl+Z restores the deletion.
-func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
+func (a *App) showDeleteConfirmation() tea.Cmd {
 	if a.register.table == nil || a.register.data == nil || a.services.Transaction == nil {
-		return a, nil
+		return nil
 	}
 
 	txn := a.register.selectedTransaction()
 	if txn == nil {
-		return a, nil
+		return nil
 	}
 
 	// Cannot delete void transactions (Service.Delete rejects with IsVoidError).
 	// Surface a status-bar notification before opening the dialog the user can't complete.
 	if txn.IsVoid() {
 		a.statusbar.AddNotification("Cannot delete void transaction", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	// Cannot delete reconciled transactions (Service.Delete rejects with IsReconciledError).
 	if txn.IsReconciled() {
 		a.statusbar.AddNotification("Cannot delete reconciled transaction (un-reconcile first)", widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	if p, ok := a.register.data.splitLineParent(txn); ok {
 		a.statusbar.AddNotification(splitLineRefusal("delete", p), widget.NotificationAlert)
-		return a, nil
+		return nil
 	}
 
 	msg := "Delete this transaction? This cannot be undone except via Ctrl+Z."
@@ -532,7 +537,7 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
 	}))
 
-	return a, nil
+	return nil
 }
 
 // registerColumns returns the regular register's column set at its usual

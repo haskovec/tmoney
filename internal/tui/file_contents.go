@@ -14,7 +14,7 @@ const (
 	restoreClosedADialog = "A restore replaced the data. The open dialog closed, and nothing changed."
 )
 
-// forgetFileContents drops everything the App holds that names rows of the
+// resetForNewDatabase drops everything the App holds that names rows of the
 // open file: the dialogs that act on them, the resume in flight, the sidebar
 // selection, the pending IDs, the load numbers, and the state of each view.
 // It runs when those rows are gone: switchDatabase calls it when another file
@@ -28,11 +28,12 @@ const (
 // so each showed the rows before until its next load landed, and Enter in the
 // Reconciliation view finished the session of the rows before (HIGH-39).
 //
-// Each view state gets a new value whole, not field by field, so a field that
-// a view adds later cannot stay behind. A view state or a row ID that App
-// adds later must be here too: a guard test fails until it is
-// (TestGuard_AFileChangeForgetsEveryViewStateAndRowID).
-func (a *App) forgetFileContents(note string) {
+// Each view gives its own state a new value whole, not field by field, so a
+// field that a view adds later cannot stay behind (viewEntry.reset,
+// TestGuard_EveryViewStateIsReset). A row ID or a load number that App adds
+// later must be here too: a guard test fails until it is
+// (TestGuard_AFileChangeForgetsEveryRowID).
+func (a *App) resetForNewDatabase(note string) {
 	a.loads.leaveFile()
 	a.closeDialogsOfTheFile(note)
 
@@ -55,30 +56,14 @@ func (a *App) forgetFileContents(note string) {
 	a.investmentNewTxnSecurityID = types.NilID
 
 	// Each view as it is before its first load.
-	a.dashboard = dashboardViewState{}
-	a.register = registerViewState{}
-	a.amortization = amortizationViewState{}
-	a.scheduled = scheduledViewState{}
-	a.reports = a.reports.forgotten()
-	a.reconciliation = reconciliationViewState{}
-	a.securities = securityViewState{}
-	a.prices = priceViewState{}
-	a.investmentRegister = investmentRegisterViewState{}
-	a.portfolio = portfolioViewState{}
-	a.corporateActions = corporateActionViewState{}
-}
-
-// forgotten is the reports state with nothing of the rows of the file. The e
-// press that waits for its security keeps its number, one up, so that its
-// late reply opens no dialog: from zero, the next e press could take the
-// number of that reply.
-func (s reportsViewState) forgotten() reportsViewState {
-	return reportsViewState{allocation: allocationViewState{editRequest: s.allocation.editRequest + 1}}
+	for _, e := range views() {
+		e.reset(a)
+	}
 }
 
 // reloadOnDashboard shows the Dashboard and returns the loads of the open
 // file that fill it, the sidebar and the count of due schedules, in one batch
-// with more. It follows forgetFileContents.
+// with more. It follows resetForNewDatabase.
 func (a *App) reloadOnDashboard(more ...tea.Cmd) tea.Cmd {
 	a.switchView(ViewDashboard)
 	a.updateStatusBar()
@@ -93,7 +78,7 @@ func (a *App) reloadOnDashboard(more ...tea.Cmd) tea.Cmd {
 // gone, and says so with note when one was open. A File > Open and a restore
 // run as a command, so the user can open a dialog while they run; its Save
 // would then act on the rows that are there now with the IDs and data of the
-// rows before, or read view data that forgetFileContents clears. Help and
+// rows before, or read view data that resetForNewDatabase clears. Help and
 // About show nothing of a file and stay open (see modalEntry.close).
 func (a *App) closeDialogsOfTheFile(note string) {
 	open := false

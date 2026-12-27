@@ -849,7 +849,7 @@ func TestARegisterWriteShowsAfterALoadMadeDuringIt(t *testing.T) {
 		shows func(row *transaction.Transaction) bool
 	}{
 		"toggle cleared": {
-			func(a *App) tea.Cmd { _, cmd := a.toggleTransactionStatus(); return cmd },
+			func(a *App) tea.Cmd { cmd := a.toggleTransactionStatus(); return cmd },
 			func(row *transaction.Transaction) bool { return row != nil && row.Status == transaction.StatusCleared },
 		},
 		"void": {
@@ -924,7 +924,7 @@ func TestARegisterWriteOfTheAccountLeftReloadsNothing(t *testing.T) {
 	deliver(a, openFromSidebar(t, a, x))
 	a.sidebar.SetFocused(false)
 	a.register.table.SetFocused(true)
-	_, write := a.toggleTransactionStatus()
+	write := a.toggleTransactionStatus()
 	if write == nil {
 		t.Fatal("the toggle did not start")
 	}

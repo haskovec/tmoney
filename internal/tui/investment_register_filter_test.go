@@ -573,8 +573,8 @@ func TestInvestmentFilter_StatusLineFitKeepsCount(t *testing.T) {
 }
 
 // TestInvestmentFilter_EscThroughTheKeyRoutingClearsTheLockedFilter: the
-// global Esc gives the key to the register while a locked filter is on it
-// (the view's claimsEsc), with the table or the sidebar focused, so Esc
+// global Esc gives the key to the register while a locked filter is on it,
+// with the table or the sidebar focused, so Esc
 // clears the filter and the register stays on screen.
 func TestInvestmentFilter_EscThroughTheKeyRoutingClearsTheLockedFilter(t *testing.T) {
 	for _, sidebarFocused := range []bool{false, true} {

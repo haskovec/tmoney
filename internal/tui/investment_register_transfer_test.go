@@ -166,8 +166,8 @@ func TestInvestmentRegister_DeleteKey_CashTransfer(t *testing.T) {
 
 			// Press the delete key ("d" — see app_keymap.go); it opens a
 			// confirmation.
-			model, _ := env.app.handleInvestmentRegisterKeys(tea.KeyPressMsg{Code: 'd', Text: "d"})
-			a := model.(*App)
+			a := env.app
+			a.handleInvestmentRegisterKeys(tea.KeyPressMsg{Code: 'd', Text: "d"})
 			if a.confirm.action == nil {
 				t.Fatal("delete key did not open a confirmation dialog")
 			}
@@ -205,7 +205,7 @@ func TestInvestmentRegister_DeleteKey_CashTransfer(t *testing.T) {
 func TestInvestmentRegister_ClearKey_CashTransfer(t *testing.T) {
 	env := newInvRegTransferEnv(t, account.TypeChecking)
 
-	_, cmd := env.app.toggleInvestmentTransactionStatus()
+	cmd := env.app.toggleInvestmentTransactionStatus()
 	if cmd == nil {
 		t.Fatal("clear toggle produced no command")
 	}

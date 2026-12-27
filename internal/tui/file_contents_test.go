@@ -376,32 +376,133 @@ func TestReconciliationAfterARestoreShowsNoSessionOfTheOldRows(t *testing.T) {
 	}
 }
 
-// TestGuard_AFileChangeForgetsEveryViewStateAndRowID: forgetFileContents gives
-// each view state on App, each row ID on App, and each load number on App
-// (sidebarLoads) a new value. Reflection finds those fields and go/ast reads
-// the assignments of the helper, so a view state, an ID or a load number that
-// is added to App later fails here until the helper forgets it too.
-func TestGuard_AFileChangeForgetsEveryViewStateAndRowID(t *testing.T) {
+// TestGuard_AFileChangeForgetsEveryRowID: resetForNewDatabase gives each row
+// ID and each load number on App (sidebarLoads) a new value. Reflection finds
+// those fields and go/ast reads the assignments of the func, so an ID or a
+// load number that is added to App later fails here until it is forgotten too.
+func TestGuard_AFileChangeForgetsEveryRowID(t *testing.T) {
 	var mustForget []string
 	idType, seqType := reflect.TypeFor[types.ID](), reflect.TypeFor[loadSeq]()
-	appType := reflect.TypeFor[App]()
-	for f := range appType.Fields() {
-		if f.Type == idType || f.Type == seqType ||
-			(f.Type.Kind() == reflect.Struct && strings.HasSuffix(f.Type.Name(), "ViewState")) {
+	for f := range reflect.TypeFor[App]().Fields() {
+		if f.Type == idType || f.Type == seqType {
 			mustForget = append(mustForget, f.Name)
 		}
 	}
-	if len(mustForget) < 14 {
-		t.Fatalf("found only %d view states and row IDs on App (%v); the reflection rule no longer matches them",
+	if len(mustForget) < 4 {
+		t.Fatalf("found only %d row IDs and load numbers on App (%v); the reflection rule no longer matches them",
 			len(mustForget), mustForget)
 	}
 
-	assigned := assignedAppFields(t, "file_contents.go", "forgetFileContents")
+	assigned := assignedAppFields(t, "file_contents.go", "resetForNewDatabase")
 	for _, name := range mustForget {
 		if !assigned[name] {
-			t.Errorf("forgetFileContents does not give App.%s a new value, so a file switch and a restore "+
+			t.Errorf("resetForNewDatabase does not give App.%s a new value, so a file switch and a restore "+
 				"leave state of the rows before in it", name)
 		}
+	}
+}
+
+// TestGuard_EveryViewStateIsReset: the reset of each view gives the state of
+// that view, and no other, the value that a new App has. Reflection fills
+// every field of each view state on App first, so a field that a view adds
+// later, or a view state that no view resets, fails here.
+func TestGuard_EveryViewStateIsReset(t *testing.T) {
+	var states []string
+	for f := range reflect.TypeFor[App]().Fields() {
+		if f.Type.Kind() == reflect.Struct && strings.HasSuffix(f.Type.Name(), "ViewState") {
+			states = append(states, f.Name)
+		}
+	}
+	if len(states) != len(views()) {
+		t.Errorf("App has %d view states (%v) and %d views; want one state for each view",
+			len(states), states, len(views()))
+	}
+
+	resetBy := map[string]string{}
+	for _, e := range views() {
+		if e.reset == nil || e.onLeave == nil {
+			t.Errorf("the %s view has no reset or no onLeave in allViews (views.go)", e.name)
+			continue
+		}
+		a := newModalTestApp()
+		before := map[string]any{}
+		for _, name := range states {
+			v := appField(a, name)
+			fillValue(t, name, v)
+			before[name] = v.Interface()
+		}
+
+		e.reset(a)
+
+		// The number of the e press that waits stays, one up (reports).
+		if e.id == ViewReports {
+			if got := a.reports.allocation.editRequest; got != 2 {
+				t.Errorf("editRequest after the reset = %d; want 2, one more than before", got)
+			}
+			a.reports.allocation.editRequest = 0
+		}
+		for _, name := range states {
+			v := appField(a, name)
+			if reflect.DeepEqual(v.Interface(), before[name]) {
+				continue
+			}
+			if by, ok := resetBy[name]; ok {
+				t.Errorf("the %s and %s views both reset App.%s", by, e.name, name)
+			}
+			resetBy[name] = e.name
+			if !v.IsZero() {
+				t.Errorf("the reset of the %s view leaves old state in App.%s: %+v", e.name, name, v.Interface())
+			}
+		}
+	}
+	for _, name := range states {
+		if _, ok := resetBy[name]; !ok {
+			t.Errorf("no view resets App.%s; its view needs a reset in allViews (views.go)", name)
+		}
+	}
+}
+
+// appField is the settable field name of a, also when it is not exported.
+func appField(a *App, name string) reflect.Value {
+	return settable(reflect.ValueOf(a).Elem().FieldByName(name))
+}
+
+// settable gives access to a field that is not exported.
+func settable(v reflect.Value) reflect.Value {
+	return reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
+}
+
+// fillValue sets v, and each field of a struct, to a value that is not zero.
+// What a pointer, a map or a slice holds stays empty. It stops the test at a
+// kind that it does not know: a reset that leaves such a field would go
+// unseen.
+func fillValue(t *testing.T, name string, v reflect.Value) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			fillValue(t, name+"."+v.Type().Field(i).Name, settable(v.Field(i)))
+		}
+	case reflect.Array:
+		for i := range v.Len() {
+			fillValue(t, name, v.Index(i))
+		}
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+	case reflect.String:
+		v.SetString("fictional")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int:
+		v.SetInt(1)
+	case reflect.Uint8, reflect.Uint64:
+		v.SetUint(1)
+	default:
+		t.Fatalf("fillValue does not know %s (%v); teach it that kind", name, v.Type())
 	}
 }
 

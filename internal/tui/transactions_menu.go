@@ -61,12 +61,12 @@ func (a *App) menuEditTransaction() (tea.Model, tea.Cmd) {
 		if a.cashRegisterClosed() {
 			return a.notice(closedAccountChangesNotice)
 		}
-		return a.openEditTransactionFlow()
+		return a, a.openEditTransactionFlow()
 	case ViewInvestmentRegister:
 		if a.investmentRegisterClosed() {
 			return a.notice(closedAccountChangesNotice)
 		}
-		return a.editInvestmentTransaction()
+		return a, a.editInvestmentTransaction()
 	}
 	return a.notice(needRegisterNotice)
 }
@@ -78,12 +78,12 @@ func (a *App) menuDeleteTransaction() (tea.Model, tea.Cmd) {
 		if a.cashRegisterClosed() {
 			return a.notice(closedAccountChangesNotice)
 		}
-		return a.showDeleteConfirmation()
+		return a, a.showDeleteConfirmation()
 	case ViewInvestmentRegister:
 		if a.investmentRegisterClosed() {
 			return a.notice(closedAccountChangesNotice)
 		}
-		return a.confirmDeleteInvestmentTransaction()
+		return a, a.confirmDeleteInvestmentTransaction()
 	}
 	return a.notice(needRegisterNotice)
 }

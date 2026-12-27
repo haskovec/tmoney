@@ -1128,11 +1128,10 @@ func TestSecurityView_PNavigatesToPrices(t *testing.T) {
 
 	// Press 'p' to navigate to prices view
 	pKey := tea.KeyPressMsg{Code: 'p', Text: "p"}
-	model, cmd := app.handleSecurityViewKeys(pKey)
-	updatedApp := model.(*App)
+	_, cmd := app.handleSecurityViewKeys(pKey)
 
-	if updatedApp.currentView != ViewPrices {
-		t.Errorf("currentView = %v, want ViewPrices after pressing 'p'", updatedApp.currentView)
+	if app.currentView != ViewPrices {
+		t.Errorf("currentView = %v, want ViewPrices after pressing 'p'", app.currentView)
 	}
 	if cmd == nil {
 		t.Error("should return a command to load price data")

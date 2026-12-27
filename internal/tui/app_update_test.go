@@ -117,6 +117,7 @@ func TestApp_Update_EscapeKey(t *testing.T) {
 		keys:         defaultKeyMap(),
 		menubar:      widget.NewMenuBar(),
 		statusbar:    widget.NewStatusBar(),
+		sidebar:      sidebar.New(),
 	}
 
 	msg := tea.KeyPressMsg{Code: tea.KeyEsc}

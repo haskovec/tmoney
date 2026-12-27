@@ -31,6 +31,9 @@ type scheduledViewState struct {
 	loads, dueCounts loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *scheduledViewState) reset() { *s = scheduledViewState{} }
+
 // scheduledViewData holds the loaded data for the scheduled transactions view.
 type scheduledViewData struct {
 	dueTxns       []*scheduled.Transaction
@@ -208,7 +211,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 }
 
 // handleScheduledKeys handles key presses in the scheduled transactions view.
-func (a *App) handleScheduledKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleScheduledKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	// Handle Tab to switch focus between sidebar and table
 	if key.Matches(msg, a.keys.Tab) || key.Matches(msg, a.keys.ShiftTab) {
 		if a.sidebar.IsFocused() {
@@ -222,7 +225,7 @@ func (a *App) handleScheduledKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				a.scheduled.table.SetFocused(false)
 			}
 		}
-		return a, nil
+		return true, nil
 	}
 
 	// If sidebar has focus, delegate to sidebar handling
@@ -232,7 +235,7 @@ func (a *App) handleScheduledKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// widget.Table-focused key handling
 	if a.scheduled.table == nil || a.scheduled.data == nil {
-		return a, nil
+		return false, nil
 	}
 
 	switch {
@@ -255,38 +258,40 @@ func (a *App) handleScheduledKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// directly. The save handler (which creates the real
 		// transaction and advances the schedule) lands in MS-020 via
 		// the preview dialog's Submit action.
-		return a, a.loadSchedulePreviewData()
+		return true, a.loadSchedulePreviewData()
 	case msg.String() == "s":
-		return a.skipSelectedScheduled()
+		return true, a.skipSelectedScheduled()
 	case key.Matches(msg, a.keys.Delete):
-		return a.deleteSelectedScheduled()
+		return true, a.deleteSelectedScheduled()
 	case key.Matches(msg, a.keys.New):
-		return a, a.loadNewScheduledDialogData()
+		return true, a.loadNewScheduledDialogData()
 	case msg.String() == "t":
-		return a, a.loadNewScheduledTransferDialogData()
+		return true, a.loadNewScheduledTransferDialogData()
 	case key.Matches(msg, a.keys.Edit):
-		return a, a.loadEditScheduledDialogData()
+		return true, a.loadEditScheduledDialogData()
+	default:
+		return false, nil
 	}
 
-	return a, nil
+	return true, nil
 }
 
 // skipSelectedScheduled skips the currently selected scheduled transaction.
-func (a *App) skipSelectedScheduled() (tea.Model, tea.Cmd) {
+func (a *App) skipSelectedScheduled() tea.Cmd {
 	if a.scheduled.data == nil || a.scheduled.table == nil || a.services.Scheduled == nil {
-		return a, nil
+		return nil
 	}
 
 	cursor := a.scheduled.table.Cursor()
 	if cursor < 0 || cursor >= len(a.scheduled.data.allTxns) {
-		return a, nil
+		return nil
 	}
 
 	st := a.scheduled.data.allTxns[cursor]
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -299,21 +304,21 @@ func (a *App) skipSelectedScheduled() (tea.Model, tea.Cmd) {
 }
 
 // deleteSelectedScheduled deletes the currently selected scheduled transaction.
-func (a *App) deleteSelectedScheduled() (tea.Model, tea.Cmd) {
+func (a *App) deleteSelectedScheduled() tea.Cmd {
 	if a.scheduled.data == nil || a.scheduled.table == nil || a.services.Scheduled == nil {
-		return a, nil
+		return nil
 	}
 
 	cursor := a.scheduled.table.Cursor()
 	if cursor < 0 || cursor >= len(a.scheduled.data.allTxns) {
-		return a, nil
+		return nil
 	}
 
 	st := a.scheduled.data.allTxns[cursor]
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}

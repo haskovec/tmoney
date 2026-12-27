@@ -20,11 +20,18 @@ import (
 // amortizationViewState is everything the Amortization view owns. Its zero
 // value is the view before its first load.
 type amortizationViewState struct {
+	// accountID is the account of the last load, for a reload. data does not
+	// have it when a view switch stopped the first load.
+	accountID types.ID
+
 	data  *amortizationViewData
 	table *widget.Table
 	// loads orders the loads of the view (see loadOf).
 	loads loadSeq
 }
+
+// reset gives the view the state that it has before its first load.
+func (s *amortizationViewState) reset() { *s = amortizationViewState{} }
 
 // amortizationViewData holds the live amortization projection for a loan
 // account's drill-in view (register → 'a'). Everything is derived from the
@@ -99,6 +106,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
 		s.data, s.table = nil, nil
 	}
+	s.accountID = accountID
 	file, load := d.file(), s.loads.tag()
 	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		accounts := d.accounts()
@@ -367,9 +375,9 @@ func (s *amortizationViewState) render(styles widget.Styles, width, height int) 
 // handleKey handles navigation in the amortization view. height is the screen
 // height, for the page size. Esc is claimed by the global handler (returns to
 // the register and reloads it), so it is intentionally not handled here.
-func (s *amortizationViewState) handleKey(msg tea.KeyPressMsg, keys keyMap, height int) {
+func (s *amortizationViewState) handleKey(msg tea.KeyPressMsg, keys keyMap, height int) (handled bool) {
 	if s.table == nil {
-		return
+		return false
 	}
 	switch {
 	case key.Matches(msg, keys.Up):
@@ -384,7 +392,10 @@ func (s *amortizationViewState) handleKey(msg tea.KeyPressMsg, keys keyMap, heig
 		s.table.PageUp(max(height-10, 1))
 	case msg.String() == "pgdown":
 		s.table.PageDown(max(height-10, 1))
+	default:
+		return false
 	}
+	return true
 }
 
 // amortizationShortcuts returns the shortcut section for the amortization help

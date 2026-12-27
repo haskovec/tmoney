@@ -32,6 +32,9 @@ type securityViewState struct {
 	loads loadSeq
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *securityViewState) reset() { *s = securityViewState{} }
+
 // securityViewData holds the loaded data for the security management view.
 type securityViewData struct {
 	securities  []*security.Security
@@ -278,20 +281,20 @@ func (a *App) renderSecurityView() string {
 }
 
 // handleSecurityViewKeys handles key presses in the securities view.
-func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	if a.securities.data == nil {
-		return a, nil
+		return false, nil
 	}
 
 	// Handle search mode
 	if a.securities.data.searching {
-		return a.handleSecuritySearchKey(msg)
+		a.handleSecuritySearchKey(msg)
+		return true, nil
 	}
-	// Esc clears a kept search and stays, as in the register (the view's
-	// claimsEsc sends Esc here only then).
-	if key.Matches(msg, a.keys.Escape) {
+	// Esc clears a kept search and stays, as in the register.
+	if key.Matches(msg, a.keys.Escape) && a.securities.data.searchQuery != "" {
 		a.clearSecuritySearch()
-		return a, nil
+		return true, nil
 	}
 
 	switch {
@@ -334,18 +337,18 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		d := buildAddSecurityDialog()
 		d.SetVisible(true)
 		a.security = securitySurface{dlg: d, mode: securityDialogModeAdd}
-		return a, nil
+		return true, nil
 	case key.Matches(msg, a.keys.Enter):
 		// Open edit dialog for selected security
 		if sec := a.selectedSecurity(); sec != nil {
 			a.openEditSecurity(sec)
 		}
-		return a, nil
+		return true, nil
 	case msg.String() == "h":
 		// Toggle hidden status of selected security
 		sec := a.selectedSecurity()
 		if sec != nil {
-			return a, a.toggleSecurityHidden(sec)
+			return true, a.toggleSecurityHidden(sec)
 		}
 	case key.Matches(msg, a.keys.Delete):
 		// Delete selected security (with confirmation)
@@ -379,7 +382,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			secID := sec.ID
 			a.stockSplit.preSelectedID = &secID
 		}
-		return a, a.loadStockSplitDialogData()
+		return true, a.loadStockSplitDialogData()
 	case msg.String() == "m":
 		// Open merger dialog for selected security
 		sec := a.selectedSecurity()
@@ -387,7 +390,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			secID := sec.ID
 			a.merger.preSelectedID = &secID
 		}
-		return a, a.loadMergerDialogData()
+		return true, a.loadMergerDialogData()
 	case msg.String() == "o":
 		// Open spin-off dialog for selected security
 		sec := a.selectedSecurity()
@@ -395,17 +398,17 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			secID := sec.ID
 			a.spinOff.preSelectedID = &secID
 		}
-		return a, a.loadSpinOffDialogData()
+		return true, a.loadSpinOffDialogData()
 	case msg.String() == "p":
 		// Navigate to prices view for selected security
 		sec := a.selectedSecurity()
 		if sec != nil {
 			a.switchView(ViewPrices)
-			return a, a.prices.loadForSecurity(a.priceDeps(), sec)
+			return true, a.prices.loadForSecurity(a.priceDeps(), sec)
 		}
 	case msg.String() == "u":
 		// Refresh prices for all visible securities from the default provider.
-		return a, a.startPriceRefresh()
+		return true, a.startPriceRefresh()
 	case msg.String() == "a":
 		// Open the global corporate-action register, pre-filtered to the
 		// highlighted ticker (so it acts as a per-security drill-in).
@@ -415,14 +418,16 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.corporateActions.filter = ""
 		}
 		a.switchView(ViewCorporateActions)
-		return a, a.corporateActions.load(a.corporateActionDeps())
+		return true, a.corporateActions.load(a.corporateActionDeps())
+	default:
+		return false, nil
 	}
 
-	return a, nil
+	return true, nil
 }
 
 // handleSecuritySearchKey handles key presses while in search mode.
-func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) {
 	switch {
 	case key.Matches(msg, a.keys.Escape):
 		a.clearSecuritySearch()
@@ -438,7 +443,6 @@ func (a *App) handleSecuritySearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		a.securities.data.searchQuery += msg.Text
 		a.buildSecurityTable()
 	}
-	return a, nil
 }
 
 // clearSecuritySearch ends the search and drops its query, so every security

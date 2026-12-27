@@ -854,7 +854,7 @@ func TestApp_ToggleTransactionStatus_VoidBlocked(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, cmd := app.toggleTransactionStatus()
+	cmd := app.toggleTransactionStatus()
 
 	// Should return nil cmd (no service call made)
 	if cmd != nil {
@@ -901,7 +901,7 @@ func TestApp_ToggleTransactionStatus_ReconciledBlocked(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, cmd := app.toggleTransactionStatus()
+	cmd := app.toggleTransactionStatus()
 
 	if cmd != nil {
 		t.Error("toggleTransactionStatus() should return nil cmd for reconciled transaction")
@@ -946,7 +946,7 @@ func TestApp_ShowVoidConfirmation_AlreadyVoid(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, cmd := app.showVoidConfirmation()
+	cmd := app.showVoidConfirmation()
 
 	if cmd != nil {
 		t.Error("showVoidConfirmation() should return nil cmd for already-void transaction")
@@ -997,7 +997,7 @@ func TestApp_ShowVoidConfirmation_ReconciledBlocked(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, cmd := app.showVoidConfirmation()
+	cmd := app.showVoidConfirmation()
 
 	if cmd != nil {
 		t.Error("showVoidConfirmation() should return nil cmd for reconciled transaction")
@@ -1042,7 +1042,7 @@ func TestApp_ShowVoidConfirmation_ShowsDialog(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, _ = app.showVoidConfirmation()
+	app.showVoidConfirmation()
 
 	if app.confirm.dlg == nil {
 		t.Fatal("confirmDialog should be set after showVoidConfirmation()")
@@ -1092,7 +1092,7 @@ func TestApp_ShowVoidConfirmation_TransferMessage(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, _ = app.showVoidConfirmation()
+	app.showVoidConfirmation()
 
 	if app.confirm.dlg == nil {
 		t.Fatal("confirmDialog should be set")
@@ -1230,14 +1230,14 @@ func TestApp_ShowVoidConfirmation_NilGuards(t *testing.T) {
 		keys:        defaultKeyMap(),
 		statusbar:   widget.NewStatusBar(),
 	}
-	_, cmd := app.showVoidConfirmation()
+	cmd := app.showVoidConfirmation()
 	if cmd != nil {
 		t.Error("showVoidConfirmation() should return nil when table is nil")
 	}
 
 	// Nil register
 	app.register.table = widget.NewTable([]widget.Column{{Header: "A", Width: 10}})
-	_, cmd = app.showVoidConfirmation()
+	cmd = app.showVoidConfirmation()
 	if cmd != nil {
 		t.Error("showVoidConfirmation() should return nil when register is nil")
 	}
@@ -1273,7 +1273,7 @@ func TestApp_ShowDeleteConfirmation_AlreadyVoid(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, cmd := app.showDeleteConfirmation()
+	cmd := app.showDeleteConfirmation()
 
 	if cmd != nil {
 		t.Error("showDeleteConfirmation() should return nil cmd for void transaction")
@@ -1321,7 +1321,7 @@ func TestApp_ShowDeleteConfirmation_ReconciledBlocked(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, cmd := app.showDeleteConfirmation()
+	cmd := app.showDeleteConfirmation()
 
 	if cmd != nil {
 		t.Error("showDeleteConfirmation() should return nil cmd for reconciled transaction")
@@ -1369,7 +1369,7 @@ func TestApp_ShowDeleteConfirmation_ShowsDialog(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, _ = app.showDeleteConfirmation()
+	app.showDeleteConfirmation()
 
 	if app.confirm.dlg == nil {
 		t.Fatal("confirmDialog should be set after showDeleteConfirmation()")
@@ -1419,7 +1419,7 @@ func TestApp_ShowDeleteConfirmation_TransferMessage(t *testing.T) {
 	}
 
 	app.buildRegisterTable()
-	_, _ = app.showDeleteConfirmation()
+	app.showDeleteConfirmation()
 
 	if app.confirm.dlg == nil {
 		t.Fatal("confirmDialog should be set")
@@ -1489,13 +1489,13 @@ func TestApp_ShowDeleteConfirmation_NilGuards(t *testing.T) {
 		keys:        defaultKeyMap(),
 		statusbar:   widget.NewStatusBar(),
 	}
-	_, cmd := app.showDeleteConfirmation()
+	cmd := app.showDeleteConfirmation()
 	if cmd != nil {
 		t.Error("showDeleteConfirmation() should return nil when table is nil")
 	}
 
 	app.register.table = widget.NewTable([]widget.Column{{Header: "A", Width: 10}})
-	_, cmd = app.showDeleteConfirmation()
+	cmd = app.showDeleteConfirmation()
 	if cmd != nil {
 		t.Error("showDeleteConfirmation() should return nil when register is nil")
 	}

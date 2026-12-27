@@ -396,7 +396,7 @@ func sameFile(a, b string) bool {
 }
 
 // switchDatabase lets the old database go (leaveFile), sets the new one, reinitializes
-// services, forgets what the App held of the old file (forgetFileContents),
+// services, forgets what the App held of the old file (resetForNewDatabase),
 // and returns commands to reload everything.
 func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	// The file we leave closes for good and gets its backup in a command, so
@@ -414,7 +414,7 @@ func (a *App) switchDatabase(newDB *db.DB) (tea.Model, tea.Cmd) {
 	// Each open dialog, the selection, the pending IDs and the state of each
 	// view name rows of the file we leave: a confirm action, a Restore pick
 	// or a Save acts on the file it was opened for.
-	a.forgetFileContents(switchClosedADialog)
+	a.resetForNewDatabase(switchClosedADialog)
 
 	// Set new database and reinitialize ALL services. A restore of the file
 	// we leave no longer holds the input; when it is the open after a

@@ -15,12 +15,12 @@ import (
 
 // handlePriceViewKeys dispatches key presses to the list- or detail-mode
 // handler.
-func (a *App) handlePriceViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handlePriceViewKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	if a.prices.data == nil {
-		return a, nil
+		return false, nil
 	}
 	if a.prices.data.searching {
-		return a, a.prices.handleSearchKey(a.priceDeps(), msg, a.keys)
+		return true, a.prices.handleSearchKey(a.priceDeps(), msg, a.keys)
 	}
 	if a.prices.data.mode == pricesViewDetail {
 		return a.handlePriceDetailKeys(msg)
@@ -29,7 +29,7 @@ func (a *App) handlePriceViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // handlePriceListKeys handles keys on the prices landing page.
-func (a *App) handlePriceListKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handlePriceListKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	tbl := a.prices.listTable
 	cursorMoved := false
 	switch {
@@ -67,18 +67,20 @@ func (a *App) handlePriceListKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.prices.data.searching = true
 		a.prices.data.searchQuery = ""
 	case key.Matches(msg, a.keys.Enter):
-		return a, a.prices.drillIntoSelectedListRow(a.priceDeps())
+		return true, a.prices.drillIntoSelectedListRow(a.priceDeps())
 	case msg.String() == "u":
-		return a, a.startPriceRefresh()
+		return true, a.startPriceRefresh()
+	default:
+		return false, nil
 	}
 	if cursorMoved {
-		return a, a.prices.scheduleChartFetch(a.prices.listCursorSecurityID())
+		return true, a.prices.scheduleChartFetch(a.prices.listCursorSecurityID())
 	}
-	return a, nil
+	return true, nil
 }
 
 // handlePriceDetailKeys handles keys on a single security's price history.
-func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	switch {
 	case key.Matches(msg, a.keys.Up):
 		if a.prices.table != nil {
@@ -110,7 +112,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.prices.data.mode = pricesViewList
 		a.prices.data.selectedSecurity = nil
 		a.prices.data.prices = nil
-		return a, a.prices.load(a.priceDeps())
+		return true, a.prices.load(a.priceDeps())
 	case key.Matches(msg, a.keys.Search):
 		a.prices.data.searching = true
 		a.prices.data.searchQuery = ""
@@ -118,13 +120,13 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if sec := a.prices.data.selectedSecurity; sec != nil {
 			a.price = newPriceSurface(buildAddPriceDialog(sec), priceDialogModeAdd, sec, types.NilID)
 		}
-		return a, nil
+		return true, nil
 	case key.Matches(msg, a.keys.Enter):
 		p := a.prices.selectedPrice()
 		if sec := a.prices.data.selectedSecurity; p != nil && sec != nil {
 			a.price = newPriceSurface(buildEditPriceDialog(sec, p), priceDialogModeEdit, sec, p.ID)
 		}
-		return a, nil
+		return true, nil
 	case key.Matches(msg, a.keys.Delete):
 		p := a.prices.selectedPrice()
 		if p != nil {
@@ -149,11 +151,13 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case msg.String() == "i":
 		a.priceImportDialog = buildImportPriceDialog()
 		a.priceImportDialog.SetVisible(true)
-		return a, nil
+		return true, nil
 	case msg.String() == "u":
-		return a, a.startPriceRefresh()
+		return true, a.startPriceRefresh()
+	default:
+		return false, nil
 	}
-	return a, nil
+	return true, nil
 }
 
 // drillIntoSelectedListRow loads detail mode for the security at the

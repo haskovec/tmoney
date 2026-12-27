@@ -43,6 +43,9 @@ type priceViewState struct {
 	asked *priceRequest
 }
 
+// reset gives the view the state that it has before its first load.
+func (s *priceViewState) reset() { *s = priceViewState{} }
+
 // priceRequest is what a load of the Prices view asks for: the list, or the
 // history of sec.
 type priceRequest struct {
