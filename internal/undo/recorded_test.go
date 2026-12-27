@@ -62,8 +62,10 @@ func (f *marketFixture) price(t *testing.T, secID types.ID, day, amount string) 
 // Undo of each gives the whole file as it was before the action, each value of
 // each row, and redo as it was after.
 func TestRecordedCommand_Property(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(5) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 5))
 			f := newMarketFixture(t)
 			dumps := [][]string{dbtest.Dump(t, f.db)}

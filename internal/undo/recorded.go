@@ -59,7 +59,7 @@ func (c *RecordedCommand) Execute(ctx context.Context) error {
 	}
 	recorded := []recording{}
 	err := c.action(db.AroundTx(ctx, func(ctx context.Context, tx db.Queryer, work func() error) error {
-		rec, err := recordChanges(ctx, tx, work)
+		rec, err := recordChanges(ctx, c.db.Conn(), tx, work)
 		if err == nil && len(rec.changes) > 0 {
 			recorded = append(recorded, rec)
 		}

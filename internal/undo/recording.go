@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -55,84 +57,135 @@ func (r recording) reversed() recording {
 }
 
 // recordChanges runs work, which writes in tx, and returns each row of
-// recordedTables that it changed. The copies of the tables are temporary, and
-// DuckDB makes them faster than this code can read the prices of a file.
-func recordChanges(ctx context.Context, tx db.Queryer, work func() error) (recording, error) {
-	rec := recording{columns: map[string][]column{}}
-	for _, t := range recordedTables {
-		cols, err := columnsOf(ctx, tx, t.name)
-		if err != nil {
-			return rec, err
-		}
-		rec.columns[t.name] = cols
-		if _, err := tx.ExecContext(ctx, `CREATE OR REPLACE TEMP TABLE undo_before_`+t.name+` AS SELECT * FROM `+t.name); err != nil {
-			return rec, fmt.Errorf("failed to copy %s for undo: %w", t.name, err)
-		}
-	}
+// recordedTables that it changed. committed reads what is committed: WithTx
+// runs one transaction at a time, so that is the state before the work.
+func recordChanges(ctx context.Context, committed, tx db.Queryer, work func() error) (recording, error) {
+	rec := recording{}
 	if err := work(); err != nil {
 		return rec, err
 	}
+	var err error
+	if rec.columns, err = readColumns(ctx, tx); err != nil {
+		return rec, err
+	}
+	was, err := readHashes(ctx, committed)
+	if err != nil {
+		return rec, err
+	}
+	is, err := readHashes(ctx, tx)
+	if err != nil {
+		return rec, err
+	}
 	for _, t := range recordedTables {
-		changes, err := rec.changesOf(ctx, tx, t)
+		changes, err := rec.changesOf(ctx, committed, tx, t, differentBuckets(was, is, t.name))
 		if err != nil {
 			return rec, fmt.Errorf("failed to record the changes of %s for undo: %w", t.name, err)
 		}
 		rec.changes = append(rec.changes, changes...)
-		if _, err := tx.ExecContext(ctx, `DROP TABLE undo_before_`+t.name); err != nil {
-			return rec, fmt.Errorf("failed to drop the copy of %s: %w", t.name, err)
-		}
 	}
 	return rec, nil
 }
 
-func columnsOf(ctx context.Context, tx db.Queryer, table string) ([]column, error) {
+// readColumns returns the columns of each of recordedTables.
+func readColumns(ctx context.Context, tx db.Queryer) (map[string][]column, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT column_name, data_type FROM duckdb_columns()
-		WHERE table_name = ? AND database_name = current_database()
-		ORDER BY column_index`, table)
+		SELECT table_name, column_name, data_type FROM duckdb_columns()
+		WHERE database_name = current_database() ORDER BY table_name, column_index`)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the columns of %s: %w", table, err)
+		return nil, fmt.Errorf("failed to read the columns for undo: %w", err)
 	}
 	defer rows.Close()
-	var out []column
+	all := map[string][]column{}
 	for rows.Next() {
+		var table string
 		var c column
-		if err := rows.Scan(&c.name, &c.dataType); err != nil {
+		if err := rows.Scan(&table, &c.name, &c.dataType); err != nil {
 			return nil, err
 		}
-		out = append(out, c)
+		all[table] = append(all[table], c)
 	}
-	if len(out) == 0 && rows.Err() == nil {
-		return nil, fmt.Errorf("the table %s has no columns", table)
+	for _, t := range recordedTables {
+		if len(all[t.name]) == 0 && rows.Err() == nil {
+			return nil, fmt.Errorf("the table %s has no columns", t.name)
+		}
+	}
+	return all, rows.Err()
+}
+
+// bucketOf puts the rows of a table in 1024 groups by their ID, so that a
+// change in a large table reads only some of its rows.
+const bucketOf = `hash(id) % 1024`
+
+type bucketKey struct {
+	table  string
+	bucket uint64
+}
+
+// readHashes returns one hash of all the rows of each bucket.
+func readHashes(ctx context.Context, q db.Queryer) (map[bucketKey]uint64, error) {
+	var parts []string
+	for _, t := range recordedTables {
+		parts = append(parts, `SELECT '`+t.name+`', `+bucketOf+` AS b, bit_xor(hash(r)) FROM `+t.name+` r GROUP BY b`)
+	}
+	rows, err := q.QueryContext(ctx, strings.Join(parts, ` UNION ALL `))
+	if err != nil {
+		return nil, fmt.Errorf("failed to compare the tables for undo: %w", err)
+	}
+	defer rows.Close()
+	out := map[bucketKey]uint64{}
+	for rows.Next() {
+		var key bucketKey
+		var hash uint64
+		if err := rows.Scan(&key.table, &key.bucket, &hash); err != nil {
+			return nil, err
+		}
+		out[key] = hash
 	}
 	return out, rows.Err()
 }
 
-// changesOf compares t with its copy from before the work.
-func (r recording) changesOf(ctx context.Context, tx db.Queryer, t recordedTable) ([]rowChange, error) {
-	var out []rowChange
-	at := map[string]int{} // the index in out, by row ID
-	for _, side := range []struct {
-		from, except string
-		set          func(ch *rowChange, v row)
-	}{
-		{"undo_before_" + t.name, t.name, func(ch *rowChange, v row) { ch.before = v }},
-		{t.name, "undo_before_" + t.name, func(ch *rowChange, v row) { ch.after = v }},
-	} {
-		found, err := r.query(ctx, tx, t, `(SELECT * FROM `+side.from+` EXCEPT SELECT * FROM `+side.except+`) ORDER BY id`)
-		if err != nil {
-			return nil, err
-		}
-		for _, v := range found {
-			id := v[r.index(t, "id")].String
-			i, ok := at[id]
-			if !ok {
-				i = len(out)
-				at[id] = i
-				out = append(out, rowChange{table: t, id: id})
+// differentBuckets returns the buckets of table that are not equal in a and b,
+// as an IN list.
+func differentBuckets(a, b map[bucketKey]uint64, table string) string {
+	different := map[string]bool{}
+	for _, side := range []struct{ from, to map[bucketKey]uint64 }{{a, b}, {b, a}} {
+		for key, hash := range side.from {
+			if other, ok := side.to[key]; key.table == table && (!ok || other != hash) {
+				different[strconv.FormatUint(key.bucket, 10)] = true
 			}
-			side.set(&out[i], v)
 		}
+	}
+	return strings.Join(slices.Sorted(maps.Keys(different)), ", ")
+}
+
+// changesOf compares the rows of some buckets of t before and after the work.
+func (r recording) changesOf(ctx context.Context, committed, tx db.Queryer, t recordedTable, buckets string) ([]rowChange, error) {
+	if buckets == "" {
+		return nil, nil
+	}
+	from := t.name + ` WHERE ` + bucketOf + ` IN (` + buckets + `) ORDER BY id`
+	was, err := r.query(ctx, committed, t, from)
+	if err != nil {
+		return nil, err
+	}
+	is, err := r.query(ctx, tx, t, from)
+	if err != nil {
+		return nil, err
+	}
+	var out []rowChange
+	before := map[string]row{}
+	for _, v := range was {
+		before[r.value(t, v, "id")] = v
+	}
+	for _, v := range is {
+		id := r.value(t, v, "id")
+		if old := before[id]; !slices.Equal(old, v) {
+			out = append(out, rowChange{table: t, id: id, before: old, after: v})
+		}
+		delete(before, id)
+	}
+	for _, id := range slices.Sorted(maps.Keys(before)) {
+		out = append(out, rowChange{table: t, id: id, before: before[id]})
 	}
 	return out, nil
 }
