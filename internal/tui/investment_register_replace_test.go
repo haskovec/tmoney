@@ -43,6 +43,7 @@ func newReplaceEnv(t *testing.T, row func(svc *app.Services, database *db.DB, br
 		statusbar:   widget.NewStatusBar(),
 		sidebar:     sidebar.New(),
 		services:    *svc,
+		db:          database,
 		undoManager: undo.NewManager(),
 		investmentRegister: investmentRegisterViewState{data: &investmentRegisterData{
 			account:      brokerage,

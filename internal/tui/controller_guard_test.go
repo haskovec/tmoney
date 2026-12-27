@@ -61,6 +61,7 @@ var controllerSurfaces = []controllerSurface{
 				func() any { return d.categories() },
 				func() any { return d.transfers() },
 				func() any { return d.undo() },
+				func() any { return d.database() },
 				func() any { return d.file() },
 				func() any { return d.opening().seq },
 			}

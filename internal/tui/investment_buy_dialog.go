@@ -369,39 +369,40 @@ func (a *App) submitBuyDialog() (tea.Model, tea.Cmd) {
 	editTxnID := a.investmentEditTxnID
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable(saveDescription("buy", editTxnID))
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 
 		var saved *investment.Transaction
-		var err error
-		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateBuy(ctx,
-				editTxnID,
-				accountID,
-				securityID,
-				date,
-				shares,
-				totalAmount,
-				pricePerShare,
-				commission,
-				memo,
-			)
-		} else {
-			saved, err = svc.Investment.Buy(ctx,
-				accountID,
-				securityID,
-				date,
-				shares,
-				totalAmount,
-				pricePerShare,
-				commission,
-				memo,
-			)
-		}
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			if editTxnID != types.NilID {
+				saved, err = svc.InvestmentEdit.UpdateBuy(ctx,
+					editTxnID,
+					accountID,
+					securityID,
+					date,
+					shares,
+					totalAmount,
+					pricePerShare,
+					commission,
+					memo,
+				)
+			} else {
+				saved, err = svc.Investment.Buy(ctx,
+					accountID,
+					securityID,
+					date,
+					shares,
+					totalAmount,
+					pricePerShare,
+					commission,
+					memo,
+				)
+			}
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save buy transaction: %w", err)}
 		}
 

@@ -305,20 +305,21 @@ func (a *App) submitDividendDialog() (tea.Model, tea.Cmd) {
 	editTxnID := a.investmentEditTxnID
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable(saveDescription("dividend", editTxnID))
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 
 		var saved *investment.Transaction
-		var err error
-		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateDividend(ctx, editTxnID, accountID, securityID, date, *amount, memo)
-		} else {
-			saved, err = svc.Investment.Dividend(ctx, accountID, securityID, date, *amount, memo)
-		}
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			if editTxnID != types.NilID {
+				saved, err = svc.InvestmentEdit.UpdateDividend(ctx, editTxnID, accountID, securityID, date, *amount, memo)
+			} else {
+				saved, err = svc.Investment.Dividend(ctx, accountID, securityID, date, *amount, memo)
+			}
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save dividend transaction: %w", err)}
 		}
 
@@ -408,37 +409,38 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 	editTxnID := a.investmentEditTxnID
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable(saveDescription("reinvested dividend", editTxnID))
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 
 		var saved *investment.Transaction
-		var err error
-		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateReinvestDividend(ctx,
-				editTxnID,
-				accountID,
-				securityID,
-				date,
-				shares,
-				totalAmount,
-				pricePerShare,
-				memo,
-			)
-		} else {
-			saved, err = svc.Investment.ReinvestDividend(ctx,
-				accountID,
-				securityID,
-				date,
-				shares,
-				totalAmount,
-				pricePerShare,
-				memo,
-			)
-		}
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			if editTxnID != types.NilID {
+				saved, err = svc.InvestmentEdit.UpdateReinvestDividend(ctx,
+					editTxnID,
+					accountID,
+					securityID,
+					date,
+					shares,
+					totalAmount,
+					pricePerShare,
+					memo,
+				)
+			} else {
+				saved, err = svc.Investment.ReinvestDividend(ctx,
+					accountID,
+					securityID,
+					date,
+					shares,
+					totalAmount,
+					pricePerShare,
+					memo,
+				)
+			}
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save reinvest dividend transaction: %w", err)}
 		}
 

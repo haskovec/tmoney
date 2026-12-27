@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -366,7 +367,7 @@ func (a *App) confirmDeleteInvestmentTransaction() tea.Cmd {
 		}
 		undoManager := a.undoManager
 		svc := a.services
-		file := a.fileOfOpen()
+		file, save := a.fileOfOpen(), a.undoable("Delete "+strings.ToLower(txn.Type.DisplayName()))
 		a.showConfirmDialog(
 			"Delete Transaction",
 			prompt,
@@ -377,8 +378,7 @@ func (a *App) confirmDeleteInvestmentTransaction() tea.Cmd {
 				// A cash-transfer row is one LEG of a pair whose counterpart may
 				// live in the other ledger, so the transfer owner deletes it —
 				// investment.Service.DeleteTransaction refuses it outright, and
-				// deleting the leg alone would orphan the counterpart. Routing it
-				// through undo also makes it Ctrl+Z-able, which it never was.
+				// deleting the leg alone would orphan the counterpart.
 				//
 				// Share transfers stay on DeleteTransaction: both their legs are
 				// investment rows owned by this package, and their cascade also
@@ -393,7 +393,7 @@ func (a *App) confirmDeleteInvestmentTransaction() tea.Cmd {
 					}
 					return investmentTransactionDeletedMsg{fileOf: file}
 				}
-				if err := svc.Investment.DeleteTransaction(ctx, txnID); err != nil {
+				if err := save(ctx, func(ctx context.Context) error { return svc.Investment.DeleteTransaction(ctx, txnID) }); err != nil {
 					return errMsg{err: err}
 				}
 				return investmentTransactionDeletedMsg{fileOf: file}
@@ -439,7 +439,7 @@ func (a *App) toggleInvestmentTransactionStatus() tea.Cmd {
 
 	svc := a.services
 	undoManager := a.undoManager
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Change transaction status")
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
@@ -456,9 +456,8 @@ func (a *App) toggleInvestmentTransactionStatus() tea.Cmd {
 		}
 
 		// A cash-transfer leg's status belongs to the transfer owner, exactly as in
-		// the regular register. Two reasons this is not just symmetry:
-		// SetClearedStatus is a second write path onto a transfer leg, and it is not
-		// undoable.
+		// the regular register: SetClearedStatus would be a second write path onto a
+		// transfer leg.
 		//
 		// Only this leg moves — clearing your side of a transfer says your
 		// institution posted it, independent of the other account.
@@ -478,7 +477,7 @@ func (a *App) toggleInvestmentTransactionStatus() tea.Cmd {
 		}
 
 		// Route through the service so the closed-account freeze gate applies.
-		if err := svc.Investment.SetClearedStatus(ctx, txnID, cleared); err != nil {
+		if err := save(ctx, func(ctx context.Context) error { return svc.Investment.SetClearedStatus(ctx, txnID, cleared) }); err != nil {
 			return errMsg{err: err}
 		}
 		return investmentTransactionClearedMsg{fileOf: file}

@@ -24,7 +24,10 @@ import (
 //
 // Undo and Redo change nothing, and return a ChangedSinceError, when the rows
 // are not as the action left them, or when a later row needs one that would
-// go.
+// go. After a trade, all the ledger rows of its security must be as they were:
+// a later sale took from the lots, or from the average cost, that the trade
+// made. Only a price that a trade stored can be different: the later price
+// then stays (see sidePrice).
 type RecordedCommand struct {
 	db          *db.DB
 	description string
@@ -114,31 +117,46 @@ func (c *RecordedCommand) write(ctx context.Context, tx db.Queryer, rec recordin
 	refuse := func(reason string) error {
 		return &ChangedSinceError{Verb: verb, Description: c.description, Reason: reason}
 	}
+	if err := rec.checkAccountsOpen(ctx, tx); err != nil {
+		return err
+	}
+	if same, err := rec.ledgerIsBefore(ctx, tx); err != nil {
+		return err
+	} else if !same {
+		return refuse("a transaction, a lot or a corporate action of the security was changed later")
+	}
+	var changes []rowChange
 	for _, ch := range rec.changes {
 		now, err := rec.read(ctx, tx, ch.table, ch.id)
 		if err != nil {
 			return err
 		}
-		if !rec.same(ch.table, now, ch.before) {
+		switch {
+		case rec.same(ch.table, now, ch.before):
+			changes = append(changes, ch)
+		case !rec.sidePrice(ch):
 			return refuse(fmt.Sprintf("the %s was changed later", ch.table.what))
 		}
 	}
 	// The deletes run first, because a row that comes back can have the
 	// unique key of one that goes.
-	for _, ch := range rec.changes {
+	for _, ch := range changes {
 		if ch.after == nil {
 			if err := rec.remove(ctx, tx, ch); err != nil {
 				return err
 			}
 		}
 	}
-	for _, ch := range rec.changes {
+	for _, ch := range changes {
 		if ch.after == nil {
 			continue
 		}
 		reason, err := rec.blocked(ctx, tx, ch)
 		if err != nil {
 			return err
+		}
+		if reason != "" && rec.sidePrice(ch) {
+			continue
 		}
 		if reason != "" {
 			return refuse(reason)

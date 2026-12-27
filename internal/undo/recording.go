@@ -24,12 +24,23 @@ type recordedTable struct {
 var recordedTables = []recordedTable{
 	{"securities", "security"},
 	{"security_prices", "price"},
+	{"investment_transactions", "investment transaction"},
+	{"investment_lots", "lot"},
+	{"investment_transaction_lots", "share of a lot"},
+	{"investment_positions", "position"},
+	{"corporate_actions", "corporate action"},
+	{"transactions", "transaction"},
 }
 
 // recording is what one transaction changed in recordedTables.
 type recording struct {
 	columns map[string][]column // of each table
 	changes []rowChange
+	// before and after are the ledger (see ledger.go) around the changes.
+	before, after ledger
+	// closed has the accounts of the rows that were closed at the action. A
+	// corporate action changes the lots of a closed account too.
+	closed map[string]bool
 }
 
 type column struct{ name, dataType string }
@@ -49,7 +60,9 @@ type rowChange struct {
 
 // reversed is the recording of the opposite change.
 func (r recording) reversed() recording {
-	out := recording{columns: r.columns, changes: slices.Clone(r.changes)}
+	out := r
+	out.before, out.after = r.after, r.before
+	out.changes = slices.Clone(r.changes)
 	for i, ch := range out.changes {
 		out.changes[i].before, out.changes[i].after = ch.after, ch.before
 	}
@@ -86,6 +99,9 @@ func recordChanges(ctx context.Context, committed, tx db.Queryer, work func() er
 			return rec, fmt.Errorf("failed to record the changes of %s for undo: %w", t.name, err)
 		}
 		rec.changes = append(rec.changes, changes...)
+	}
+	if err := rec.recordLedger(ctx, committed, tx); err != nil {
+		return rec, fmt.Errorf("failed to record the ledger for undo: %w", err)
 	}
 	return rec, nil
 }
@@ -255,9 +271,14 @@ func (r recording) index(t recordedTable, name string) int {
 	return slices.IndexFunc(r.columns[t.name], func(c column) bool { return c.name == name })
 }
 
-// value returns a column of a row of t.
+// value returns a column of a row of t, or "" when the row, the column or its
+// value is not there.
 func (r recording) value(t recordedTable, v row, name string) string {
-	return v[r.index(t, name)].String
+	i := r.index(t, name)
+	if v == nil || i < 0 {
+		return ""
+	}
+	return v[i].String
 }
 
 func (r recording) remove(ctx context.Context, tx db.Queryer, ch rowChange) error {
@@ -297,14 +318,23 @@ func (r recording) put(ctx context.Context, tx db.Queryer, ch rowChange) error {
 
 // blocked returns why ch.after cannot go on file now, or "".
 func (r recording) blocked(ctx context.Context, tx db.Queryer, ch rowChange) (string, error) {
+	for _, name := range []string{"security_id", "target_security_id"} {
+		id := r.value(ch.table, ch.after, name)
+		if id == "" {
+			continue
+		}
+		there, err := exists(ctx, tx, `SELECT 1 FROM securities WHERE id = CAST(? AS UUID)`, id)
+		if err != nil {
+			return "", err
+		}
+		if !there {
+			return "the security of the " + ch.table.what + " was deleted later", nil
+		}
+	}
 	if ch.table.name != "security_prices" {
 		return "", nil
 	}
-	securityID := r.value(ch.table, ch.after, "security_id")
-	if there, err := exists(ctx, tx, `SELECT 1 FROM securities WHERE id = CAST(? AS UUID)`, securityID); err != nil || !there {
-		return "the security of the price was deleted later", err
-	}
-	date := r.value(ch.table, ch.after, "date")
+	securityID, date := r.value(ch.table, ch.after, "security_id"), r.value(ch.table, ch.after, "date")
 	taken, err := exists(ctx, tx, `
 		SELECT 1 FROM security_prices
 		WHERE security_id = CAST(? AS UUID) AND date = CAST(? AS DATE) AND id <> CAST(? AS UUID)`, securityID, date, ch.id)
