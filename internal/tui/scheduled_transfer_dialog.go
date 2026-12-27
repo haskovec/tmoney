@@ -228,27 +228,27 @@ func indexOfID(ids []types.ID, id types.ID) int {
 func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &scheduledDialogData{
 			mode:       scheduledDialogModeNew,
 			isTransfer: true,
 		}
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(context.TODO(), true)
+			accounts, err := svc.Account.List(ctx, true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.accounts = accounts
 		}
 		if svc.Category != nil {
-			categories, err := svc.Category.List(context.TODO())
+			categories, err := svc.Category.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.categories = categories
 		}
 		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // submitScheduledTransferDialog parses the transfer dialog, validates, and
@@ -412,7 +412,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 	undoManager := a.undoManager
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
@@ -444,7 +444,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			st.SetPostLeadDays(leadDays)
 
 			cmd := undo.NewEditScheduledTransactionCommand(svc.Scheduled, st)
-			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+			if err := undoManager.Execute(ctx, cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transfer: %w", err)}
 			}
 			return scheduledDialogSavedMsg{fileOf: file}
@@ -468,7 +468,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		st.SetPostLeadDays(leadDays)
 
 		cmd := undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st)
-		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+		if err := undoManager.Execute(ctx, cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transfer: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}

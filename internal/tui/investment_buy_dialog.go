@@ -176,13 +176,13 @@ func buildBuyDialog(securityOptions []string, editTxn *investment.Transaction, s
 func (a *App) loadBuyDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &buyDialogData{}
 
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(context.TODO(), security.Filter{})
+			securities, err := svc.Security.List(ctx, security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -190,7 +190,7 @@ func (a *App) loadBuyDialogData() tea.Cmd {
 		}
 
 		return buyDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // buySurface is the Buy dialog's state: the form, the loaded securities, and
@@ -370,7 +370,7 @@ func (a *App) submitBuyDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -378,7 +378,7 @@ func (a *App) submitBuyDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateBuy(context.TODO(),
+			saved, err = svc.InvestmentEdit.UpdateBuy(ctx,
 				editTxnID,
 				accountID,
 				securityID,
@@ -390,7 +390,7 @@ func (a *App) submitBuyDialog() (tea.Model, tea.Cmd) {
 				memo,
 			)
 		} else {
-			saved, err = svc.Investment.Buy(context.TODO(),
+			saved, err = svc.Investment.Buy(ctx,
 				accountID,
 				securityID,
 				date,

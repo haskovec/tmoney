@@ -69,7 +69,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asFileLoad(file, func(ctx context.Context) tea.Msg {
 		data := &mergerConfirmData{
 			exchangeRatio: exchangeRatio,
 			cashPerShare:  cashPerShare,
@@ -78,24 +78,24 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 
 		// Resolve source and target tickers
 		if svc.Security != nil {
-			if src, err := svc.Security.GetByID(context.TODO(), sourceID); err == nil {
+			if src, err := svc.Security.GetByID(ctx, sourceID); err == nil {
 				data.sourceTicker = src.Ticker
 			}
-			if tgt, err := svc.Security.GetByID(context.TODO(), targetID); err == nil {
+			if tgt, err := svc.Security.GetByID(ctx, targetID); err == nil {
 				data.targetTicker = tgt.Ticker
 			}
 		}
 
 		// The holdings the merger will change, by the merger's own rules.
 		if svc.CorporateAction != nil {
-			holdings, err := svc.CorporateAction.MergerHoldings(context.TODO(), sourceID)
+			holdings, err := svc.CorporateAction.MergerHoldings(ctx, sourceID)
 			if err != nil {
 				return dialogStepFailedMsg{err: err}
 			}
 			for _, h := range holdings {
 				data.accounts = append(data.accounts, mergerAffectedAccount{
 					accountID:   h.AccountID,
-					accountName: resolveAccountName(svc.Account, h.AccountID),
+					accountName: resolveAccountName(ctx, svc.Account, h.AccountID),
 					trackLots:   h.TrackLots,
 					lots:        h.Lots,
 					position:    h.Position,
@@ -104,13 +104,13 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 		}
 
 		return mergerConfirmDataMsg{data: data, fileOf: file}
-	}
+	})
 }
 
 // resolveAccountName looks up an account name by ID, returning a fallback if not found.
-func resolveAccountName(accounts *account.Service, accountID types.ID) string {
+func resolveAccountName(ctx context.Context, accounts *account.Service, accountID types.ID) string {
 	if accounts != nil {
-		if acct, err := accounts.GetByID(context.TODO(), accountID); err == nil {
+		if acct, err := accounts.GetByID(ctx, accountID); err == nil {
 			return acct.Name
 		}
 	}
@@ -264,12 +264,12 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
 
-		_, err := svc.CorporateAction.Merger(context.TODO(), sourceID, targetID, mergerDate, mergerParams)
+		_, err := svc.CorporateAction.Merger(ctx, sourceID, targetID, mergerDate, mergerParams)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute merger: %w", err)}
 		}

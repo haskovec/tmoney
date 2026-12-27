@@ -157,13 +157,13 @@ func buildReinvestDividendDialog(securityOptions []string, editTxn *investment.T
 func (a *App) loadDividendDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &dividendDialogData{}
 
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(context.TODO(), security.Filter{})
+			securities, err := svc.Security.List(ctx, security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -171,7 +171,7 @@ func (a *App) loadDividendDialogData() tea.Cmd {
 		}
 
 		return dividendDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // dividendSurface is the Dividend and Reinvest Dividend dialog together with the form state that
@@ -306,7 +306,7 @@ func (a *App) submitDividendDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -314,9 +314,9 @@ func (a *App) submitDividendDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateDividend(context.TODO(), editTxnID, accountID, securityID, date, *amount, memo)
+			saved, err = svc.InvestmentEdit.UpdateDividend(ctx, editTxnID, accountID, securityID, date, *amount, memo)
 		} else {
-			saved, err = svc.Investment.Dividend(context.TODO(), accountID, securityID, date, *amount, memo)
+			saved, err = svc.Investment.Dividend(ctx, accountID, securityID, date, *amount, memo)
 		}
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to save dividend transaction: %w", err)}
@@ -409,7 +409,7 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -417,7 +417,7 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateReinvestDividend(context.TODO(),
+			saved, err = svc.InvestmentEdit.UpdateReinvestDividend(ctx,
 				editTxnID,
 				accountID,
 				securityID,
@@ -428,7 +428,7 @@ func (a *App) submitReinvestDividendDialog() (tea.Model, tea.Cmd) {
 				memo,
 			)
 		} else {
-			saved, err = svc.Investment.ReinvestDividend(context.TODO(),
+			saved, err = svc.Investment.ReinvestDividend(ctx,
 				accountID,
 				securityID,
 				date,

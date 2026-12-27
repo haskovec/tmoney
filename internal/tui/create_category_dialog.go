@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -316,12 +315,12 @@ func (a *App) persistCategory(req createCategoryRequest) (*category.Category, er
 	if req.ParentName != "" {
 		if req.NewParent {
 			parent := category.NewCategory(req.ParentName, catType)
-			if err := a.services.Category.Create(context.TODO(), parent); err != nil {
+			if err := a.services.Category.Create(uncancelled(), parent); err != nil {
 				return nil, fmt.Errorf("create parent: %w", err)
 			}
 			parentID = parent.ID
 		} else {
-			existing, err := a.services.Category.GetByName(context.TODO(), req.ParentName, nil)
+			existing, err := a.services.Category.GetByName(uncancelled(), req.ParentName, nil)
 			if err != nil {
 				return nil, fmt.Errorf("lookup parent: %w", err)
 			}
@@ -336,7 +335,7 @@ func (a *App) persistCategory(req createCategoryRequest) (*category.Category, er
 	} else {
 		newCat = category.NewSubcategory(req.Name, parentID, catType)
 	}
-	if err := a.services.Category.Create(context.TODO(), newCat); err != nil {
+	if err := a.services.Category.Create(uncancelled(), newCat); err != nil {
 		return nil, fmt.Errorf("create category: %w", err)
 	}
 	return newCat, nil
@@ -353,7 +352,7 @@ func (a *App) applyCreatedCategory(req createCategoryRequest) error {
 		return err
 	}
 
-	cats, err := a.services.Category.List(context.TODO())
+	cats, err := a.services.Category.List(uncancelled())
 	if err != nil {
 		return fmt.Errorf("reload categories: %w", err)
 	}
@@ -476,7 +475,7 @@ func (a *App) createCatParentsFor(src createCategorySource) []string {
 		}
 	}
 	if a.services.Category != nil {
-		if cats, err := a.services.Category.List(context.TODO()); err == nil {
+		if cats, err := a.services.Category.List(uncancelled()); err == nil {
 			return topLevelParentNames(cats)
 		}
 	}

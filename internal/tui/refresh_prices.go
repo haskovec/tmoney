@@ -54,8 +54,8 @@ func (a *App) refreshPricesCmd() tea.Cmd {
 		}
 	}
 	svc, file := a.services, a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
-		result, err := svc.Price.RefreshPrices(context.TODO(), defaultRefreshProviderName, nil)
+	return asWrite(file, func(ctx context.Context) tea.Msg {
+		result, err := svc.Price.RefreshPrices(ctx, defaultRefreshProviderName, nil)
 		return priceRefreshCompleteMsg{result: result, err: err, file: file}
 	})
 }

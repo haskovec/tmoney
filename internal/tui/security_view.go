@@ -102,12 +102,12 @@ type securityHiddenMsg struct {
 func (a *App) loadSecurityViewData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.securities.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available"), fileOf: file}
 		}
 
-		securities, err := svc.Security.List(context.TODO(), security.Filter{})
+		securities, err := svc.Security.List(ctx, security.Filter{})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
@@ -117,7 +117,7 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 		data := &securityViewData{securities: securities}
 
 		return securityViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // applySecurityViewData installs freshly loaded securities. The hidden filter
@@ -361,11 +361,11 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.showConfirmDialog(
 				"Delete Security",
 				fmt.Sprintf("Delete %s?", label),
-				asWrite(file, func() tea.Msg {
+				asWrite(file, func(ctx context.Context) tea.Msg {
 					if svc.Security == nil {
 						return errMsg{err: fmt.Errorf("security service not available")}
 					}
-					if err := svc.Security.Delete(context.TODO(), secID); err != nil {
+					if err := svc.Security.Delete(ctx, secID); err != nil {
 						return errMsg{err: err}
 					}
 					return securityDeletedMsg{fileOf: file}
@@ -458,15 +458,15 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 	secID := sec.ID
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
 		var err error
 		if hidden {
-			err = svc.Security.Unhide(context.TODO(), secID)
+			err = svc.Security.Unhide(ctx, secID)
 		} else {
-			err = svc.Security.Hide(context.TODO(), secID)
+			err = svc.Security.Hide(ctx, secID)
 		}
 		if err != nil {
 			return errMsg{err: err}
@@ -667,7 +667,7 @@ func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 func (a *App) createSecurity(ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
@@ -678,7 +678,7 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 		sec.SetExchange(exchange)
 		sec.SetISIN(isin)
 
-		if err := svc.Security.Create(context.TODO(), sec); err != nil {
+		if err := svc.Security.Create(ctx, sec); err != nil {
 			return errMsg{err: err}
 		}
 		return securityAddedMsg{id: sec.ID, fileOf: file}
@@ -689,12 +689,12 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
 
-		sec, err := svc.Security.GetByID(context.TODO(), id)
+		sec, err := svc.Security.GetByID(ctx, id)
 		if err != nil {
 			return errMsg{err: err}
 		}
@@ -707,7 +707,7 @@ func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType sec
 		sec.SetExchange(exchange)
 		sec.SetISIN(isin)
 
-		if err := svc.Security.Update(context.TODO(), sec); err != nil {
+		if err := svc.Security.Update(ctx, sec); err != nil {
 			return errMsg{err: err}
 		}
 		return securityUpdatedMsg{fileOf: file}

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 
@@ -110,7 +109,7 @@ func (a *App) loadInvestmentEditTxn() (*investment.Transaction, bool) {
 	if a.investmentEditTxnID == types.NilID || a.services.InvestmentValuation == nil {
 		return nil, true
 	}
-	txn, err := a.services.InvestmentValuation.GetTransaction(context.TODO(), a.investmentEditTxnID)
+	txn, err := a.services.InvestmentValuation.GetTransaction(uncancelled(), a.investmentEditTxnID)
 	if err != nil {
 		a.err = fmt.Errorf("failed to load transaction for editing: %w", err)
 		a.investmentEditTxnID = types.NilID

@@ -129,15 +129,15 @@ func (s *payeeSurface) unlistedCategory(id types.ID) string {
 func (a *App) loadPayeeDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		if svc.Payee == nil || svc.Category == nil {
 			return errMsg{err: fmt.Errorf("payee service not available"), fileOf: file}
 		}
-		payees, err := svc.Payee.List(context.TODO())
+		payees, err := svc.Payee.List(ctx)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load payees: %w", err), fileOf: file}
 		}
-		categories, err := svc.Category.List(context.TODO())
+		categories, err := svc.Category.List(ctx)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load categories: %w", err), fileOf: file}
 		}
@@ -146,7 +146,7 @@ func (a *App) loadPayeeDialogData() tea.Cmd {
 			fileOf: file,
 			loadOf: load,
 		}
-	})
+	}))
 }
 
 // closePayeeDialog clears the payee dialog state.
@@ -197,11 +197,11 @@ func (a *App) submitPayeeDialog() (tea.Model, tea.Cmd) {
 
 	svc, undoManager, file := a.services, a.undoManager, a.fileOfOpen()
 	id, name := p.ID, p.Name
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Payee == nil || undoManager == nil {
 			return errMsg{err: fmt.Errorf("payee service not available")}
 		}
-		if err := undoManager.Execute(context.TODO(), undo.NewSetPayeeDefaultCategoryCommand(svc.Payee, id, categoryID)); err != nil {
+		if err := undoManager.Execute(ctx, undo.NewSetPayeeDefaultCategoryCommand(svc.Payee, id, categoryID)); err != nil {
 			return errMsg{err: fmt.Errorf("failed to update payee: %w", err)}
 		}
 		return payeeDialogSavedMsg{name: name, fileOf: file}

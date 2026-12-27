@@ -171,7 +171,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 
 	pending := s.pendingTxn
 	file := deps.file()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		// The payee is found or created in the transaction of the write
 		// (withNewPayee), so a save that is refused leaves no new payee.
 		txnSvc, undoMgr, database, payees := deps.transactions(), deps.undo(), deps.database(), deps.payees()
@@ -194,7 +194,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 			if txnSvc != nil && undoMgr != nil {
 				setPayee := func(id types.ID) { updated.PayeeID = types.NullableID{ID: id, Valid: true} }
 				cmd := withNewPayee(database, payees, pending.payeeName, setPayee, undo.NewEditTransactionWithSplitsCommand(txnSvc, &updated, splits))
-				if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
+				if err := undoMgr.Execute(ctx, cmd); err != nil {
 					return errMsg{err: fmt.Errorf("failed to save split transaction: %w", err)}
 				}
 			}
@@ -215,7 +215,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 		// Save with splits via undo manager
 		if txnSvc != nil && undoMgr != nil {
 			cmd := withNewPayee(database, payees, pending.payeeName, txn.SetPayee, undo.NewCreateTransactionWithSplitsCommand(txnSvc, txn, splits))
-			if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
+			if err := undoMgr.Execute(ctx, cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to save split transaction: %w", err)}
 			}
 		}

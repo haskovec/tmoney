@@ -75,12 +75,12 @@ func buildMergerDialog(securityOptions []string, securityIDs []types.ID, preSele
 func (a *App) loadMergerDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &mergerDialogData{}
 
 		if svc.Security != nil {
 			excludeHidden := true
-			securities, err := svc.Security.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
+			securities, err := svc.Security.List(ctx, security.Filter{ExcludeHidden: &excludeHidden})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -88,7 +88,7 @@ func (a *App) loadMergerDialogData() tea.Cmd {
 		}
 
 		return mergerDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // mergerSurface is the Merger dialog together with the form state that

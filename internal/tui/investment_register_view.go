@@ -128,7 +128,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 		s.data, s.table = nil, nil
 	}
 	file, load := d.file(), s.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &investmentRegisterData{
 			securityNames:     make(map[types.ID]string),
 			securityFullNames: make(map[types.ID]string),
@@ -136,7 +136,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load account
 		if accounts := d.accounts(); accounts != nil {
-			acct, err := accounts.GetByID(context.TODO(), accountID)
+			acct, err := accounts.GetByID(ctx, accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -145,13 +145,13 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load the transactions and the valuation through the read model
 		if valuations := d.valuations(); valuations != nil {
-			txns, err := valuations.ListTransactions(context.TODO(), accountID, investment.TransactionFilter{})
+			txns, err := valuations.ListTransactions(ctx, accountID, investment.TransactionFilter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.transactions = txns
 
-			val, err := valuations.GetAccountValuation(context.TODO(), accountID, types.Today(), valuationOptionsFor(d.config()))
+			val, err := valuations.GetAccountValuation(ctx, accountID, types.Today(), valuationOptionsFor(d.config()))
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -160,7 +160,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load cash balance via service
 		if investments := d.investments(); investments != nil {
-			cash, err := investments.GetCashBalance(context.TODO(), accountID)
+			cash, err := investments.GetCashBalance(ctx, accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -169,7 +169,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load the split-line counterparts, which delete refuses
 		if transactions := d.transactions(); transactions != nil {
-			parents, err := transactions.SplitLineParents(context.TODO(), accountID)
+			parents, err := transactions.SplitLineParents(ctx, accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -178,7 +178,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load security names for display
 		if secSvc := d.securities(); secSvc != nil {
-			securities, err := secSvc.List(context.TODO(), security.Filter{})
+			securities, err := secSvc.List(ctx, security.Filter{})
 			if err == nil {
 				for _, sec := range securities {
 					data.securityNames[sec.ID] = securityLabel(sec)
@@ -188,7 +188,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 		}
 
 		return investmentRegisterLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // selectedTransaction returns the currently selected investment transaction based on table cursor.
@@ -360,7 +360,7 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 		a.showConfirmDialog(
 			"Delete Transaction",
 			prompt,
-			asWrite(file, func() tea.Msg {
+			asWrite(file, func(ctx context.Context) tea.Msg {
 				if svc.Investment == nil {
 					return errMsg{err: fmt.Errorf("investment service not available")}
 				}
@@ -378,12 +378,12 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 						return errMsg{err: fmt.Errorf("transfer service not available")}
 					}
 					cmd := undo.NewDeleteTransferCommand(svc.Transfer, transferID)
-					if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+					if err := undoManager.Execute(ctx, cmd); err != nil {
 						return errMsg{err: err}
 					}
 					return investmentTransactionDeletedMsg{fileOf: file}
 				}
-				if err := svc.Investment.DeleteTransaction(context.TODO(), txnID); err != nil {
+				if err := svc.Investment.DeleteTransaction(ctx, txnID); err != nil {
 					return errMsg{err: err}
 				}
 				return investmentTransactionDeletedMsg{fileOf: file}
@@ -430,7 +430,7 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -461,14 +461,14 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 				status = transaction.StatusUncleared
 			}
 			cmd := undo.NewSetTransferLegStatusCommand(svc.Transfer, txnID, status)
-			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+			if err := undoManager.Execute(ctx, cmd); err != nil {
 				return errMsg{err: err}
 			}
 			return investmentTransactionClearedMsg{fileOf: file}
 		}
 
 		// Route through the service so the closed-account freeze gate applies.
-		if err := svc.Investment.SetClearedStatus(context.TODO(), txnID, cleared); err != nil {
+		if err := svc.Investment.SetClearedStatus(ctx, txnID, cleared); err != nil {
 			return errMsg{err: err}
 		}
 		return investmentTransactionClearedMsg{fileOf: file}
@@ -534,7 +534,7 @@ func (s *investmentRegisterViewState) shareTransferEditRefusal(d investmentRegis
 	other := "its other account"
 	var otherAcct *account.Account
 	if accounts := d.accounts(); txn.TransferAccountID.Valid && accounts != nil {
-		if acct, err := accounts.GetByID(context.TODO(), txn.TransferAccountID.ID); err == nil {
+		if acct, err := accounts.GetByID(uncancelled(), txn.TransferAccountID.ID); err == nil {
 			other, otherAcct = acct.Name, acct
 		}
 	}

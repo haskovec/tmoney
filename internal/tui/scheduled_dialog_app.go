@@ -22,11 +22,11 @@ import (
 func (a *App) loadNewScheduledDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &scheduledDialogData{mode: scheduledDialogModeNew}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(context.TODO(), true)
+			accounts, err := svc.Account.List(ctx, true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -34,14 +34,14 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List(context.TODO())
+			payees, err := svc.Payee.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.payees = payees
 		}
 		if svc.Category != nil {
-			categories, err := svc.Category.List(context.TODO())
+			categories, err := svc.Category.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -49,7 +49,7 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // loadEditScheduledDialogData returns a command that loads data for editing a scheduled transaction.
@@ -66,7 +66,7 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 	st := a.scheduled.data.allTxns[cursor]
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &scheduledDialogData{
 			mode:       scheduledDialogModeEdit,
 			scheduled:  st,
@@ -74,13 +74,13 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(context.TODO(), false)
+			accounts, err := svc.Account.List(ctx, false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			accounts, data.closedAccounts = partitionClosed(accounts)
 			accounts, err = withScheduleAccounts(accounts, st, func(id types.ID) (*account.Account, error) {
-				return svc.Account.GetByID(context.TODO(), id)
+				return svc.Account.GetByID(ctx, id)
 			})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
@@ -89,14 +89,14 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List(context.TODO())
+			payees, err := svc.Payee.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.payees = payees
 		}
 		if svc.Category != nil {
-			categories, err := svc.Category.List(context.TODO())
+			categories, err := svc.Category.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -104,7 +104,7 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		return scheduledDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // withScheduleAccounts returns the open accounts plus each account that the
@@ -389,10 +389,10 @@ func (a *App) scheduleWantsLoanEdit(st *scheduled.Transaction) bool {
 	if a.services.Scheduled == nil || st == nil {
 		return false
 	}
-	if a.services.Scheduled.IsLoanShaped(context.TODO(), st) {
+	if a.services.Scheduled.IsLoanShaped(uncancelled(), st) {
 		return true
 	}
-	return a.services.Scheduled.IsLoanAdoptable(context.TODO(), st) && !looksLikePaycheck(st)
+	return a.services.Scheduled.IsLoanAdoptable(uncancelled(), st) && !looksLikePaycheck(st)
 }
 
 // maybeAddEditAsLoanButton replaces the Edit Series dialog's buttons with an

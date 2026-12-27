@@ -277,16 +277,16 @@ func (a *App) startImport() tea.Cmd {
 		defaultID = a.sidebar.SelectedAccountID()
 	}
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
-		accounts, err := svc.Account.List(context.TODO(), true)
+		accounts, err := svc.Account.List(ctx, true)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to list accounts: %w", err), fileOf: file}
 		}
 		return importDialogOpenMsg{accounts: accounts, defaultAccountID: defaultID, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // importDialogOpenMsg carries the loaded account list back to the Update
@@ -480,7 +480,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 	database := a.db
 	svc := a.services
 	file, load := a.fileOfOpen(), a.importer.previews.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asFileLoad(file, func(ctx context.Context) tea.Msg {
 		format := state.format
 		if format == "" {
 			detected, err := imexport.DetectFormat(state.filePath)
@@ -515,7 +515,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 			parseResult = imexport.FilterByAccount(parseResult, state.sourceAccount)
 		}
 
-		result, err := importSvc.PreviewRecords(context.TODO(), parseResult, state.accountID, imexport.ImportOptions{
+		result, err := importSvc.PreviewRecords(ctx, parseResult, state.accountID, imexport.ImportOptions{
 			Format:            format,
 			DuplicateHandling: state.duplicateHandling,
 		})
@@ -523,7 +523,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 			return errMsg{err: fmt.Errorf("import preview failed: %w", err), fileOf: file}
 		}
 		return importPreviewedMsg{state: &state, result: result, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // submitImportConfirm executes the import after the user has reviewed the
@@ -560,14 +560,14 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 	preview, accountID := *state.preview, state.accountID
 	preview.Rows = slices.Clone(preview.Rows)
 	preview.Errors = slices.Clone(preview.Errors)
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		importSvc, err := newImportService(database, svc)
 		if err != nil {
 			return errMsg{err: err}
 		}
 		// A row that fails does not stop the next rows, so failed rows still
 		// report the rows that went in, and the views reload to show them.
-		err = importSvc.Execute(context.TODO(), &preview, accountID)
+		err = importSvc.Execute(ctx, &preview, accountID)
 		if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](err); err != nil && !rowsFailed {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}

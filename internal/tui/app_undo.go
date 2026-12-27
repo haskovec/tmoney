@@ -27,8 +27,8 @@ func (a *App) performUndo() tea.Cmd {
 		return nil
 	}
 	undoManager, file := a.undoManager, a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
-		desc, err := undoManager.Undo(context.TODO())
+	return asWrite(file, func(ctx context.Context) tea.Msg {
+		desc, err := undoManager.Undo(ctx)
 		return undoResult("Undo", desc, err, file)
 	})
 }
@@ -39,8 +39,8 @@ func (a *App) performRedo() tea.Cmd {
 		return nil
 	}
 	undoManager, file := a.undoManager, a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
-		desc, err := undoManager.Redo(context.TODO())
+	return asWrite(file, func(ctx context.Context) tea.Msg {
+		desc, err := undoManager.Redo(ctx)
 		return undoResult("Redo", desc, err, file)
 	})
 }

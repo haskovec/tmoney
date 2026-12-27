@@ -81,18 +81,18 @@ func (a *App) corporateActionDeps() corporateActionDeps {
 // untouched so callers may pre-populate it before dispatching the load.
 func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 	file, load := d.file(), s.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		corporateActions, securities := d.corporateActions(), d.securities()
 		if corporateActions == nil || securities == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
 		}
 
-		actions, err := corporateActions.ListAll(context.TODO())
+		actions, err := corporateActions.ListAll(ctx)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load corporate actions: %w", err), fileOf: file}
 		}
 
-		allSecurities, err := securities.List(context.TODO(), security.Filter{})
+		allSecurities, err := securities.List(ctx, security.Filter{})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
@@ -106,7 +106,7 @@ func (s *corporateActionViewState) load(d corporateActionDeps) tea.Cmd {
 			fileOf: file,
 			loadOf: load,
 		}
-	})
+	}))
 }
 
 // filtered returns the subset of loaded actions whose
@@ -450,11 +450,11 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 	a.showConfirmDialog(
 		"Reverse Corporate Action",
 		msg,
-		asWrite(file, func() tea.Msg {
+		asWrite(file, func(ctx context.Context) tea.Msg {
 			if svc.CorporateAction == nil {
 				return errMsg{err: fmt.Errorf("corporate action service not available")}
 			}
-			if err := svc.CorporateAction.DeleteAction(context.TODO(), actionID); err != nil {
+			if err := svc.CorporateAction.DeleteAction(ctx, actionID); err != nil {
 				var dse *investment.DownstreamEventsError
 				var ure *investment.UnsupportedReversalError
 				switch {

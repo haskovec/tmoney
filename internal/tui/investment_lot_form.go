@@ -33,18 +33,18 @@ import (
 // for a new row (editTxnID is NilID), for an account that does not track
 // lots, and for a row that names no security. An error is one that the save
 // of the edit gives too, so the form does not open.
-func readEditLots(svc app.Services, acct *account.Account, editTxnID types.ID) (lots investment.EditLots, read types.ID, err error) {
+func readEditLots(ctx context.Context, svc app.Services, acct *account.Account, editTxnID types.ID) (lots investment.EditLots, read types.ID, err error) {
 	if acct == nil || !acct.TrackLots || editTxnID.IsNil() || svc.InvestmentValuation == nil || svc.InvestmentEdit == nil {
 		return investment.EditLots{}, types.NilID, nil
 	}
-	editTxn, err := svc.InvestmentValuation.GetTransaction(context.TODO(), editTxnID)
+	editTxn, err := svc.InvestmentValuation.GetTransaction(ctx, editTxnID)
 	if err != nil {
 		return investment.EditLots{}, types.NilID, fmt.Errorf("failed to load transaction for editing: %w", err)
 	}
 	if !editTxn.SecurityID.Valid {
 		return investment.EditLots{}, types.NilID, nil
 	}
-	if lots, err = svc.InvestmentEdit.LotsForEdit(context.TODO(), editTxnID, acct.ID, editTxn.SecurityID.ID); err != nil {
+	if lots, err = svc.InvestmentEdit.LotsForEdit(ctx, editTxnID, acct.ID, editTxn.SecurityID.ID); err != nil {
 		return investment.EditLots{}, types.NilID, err
 	}
 	return lots, editTxn.SecurityID.ID, nil
@@ -127,7 +127,7 @@ func (a *App) readLotAllocation(in lotFormInput, valid bool) ([]investment.SellL
 			}
 		}
 	} else {
-		open, err := a.services.InvestmentValuation.ListOpenLotsOn(context.TODO(), reg.account.ID, in.securityID, in.date)
+		open, err := a.services.InvestmentValuation.ListOpenLotsOn(uncancelled(), reg.account.ID, in.securityID, in.date)
 		if err != nil {
 			in.sharesField.Error = "Could not load lots for allocation"
 			return nil, false

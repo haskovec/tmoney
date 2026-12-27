@@ -147,14 +147,14 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 	}
 	editTxnID := a.investmentEditTxnID
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &transferSharesDialogData{}
 
 		// Load securities
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(context.TODO(), security.Filter{})
+			securities, err := svc.Security.List(ctx, security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -163,7 +163,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 
 		// Load investment accounts (excluding current)
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(context.TODO(), true)
+			accounts, err := svc.Account.List(ctx, true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -178,12 +178,12 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 
 		var err error
 		var edit investment.EditLots
-		if edit, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
+		if edit, data.lotsRead, err = readEditLots(ctx, svc, acct, editTxnID); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
 		return transferSharesDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // transferSharesSurface is the Transfer Shares dialog together with the form state that
@@ -342,7 +342,7 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -350,7 +350,7 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 		var result *investment.ShareTransferResult
 		var txnErr error
 		if editTxnID != types.NilID {
-			result, txnErr = svc.InvestmentEdit.UpdateTransferShares(context.TODO(),
+			result, txnErr = svc.InvestmentEdit.UpdateTransferShares(ctx,
 				editTxnID,
 				sourceAccountID,
 				destAccountID,
@@ -361,7 +361,7 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 				lotAllocations,
 			)
 		} else {
-			result, txnErr = svc.Investment.TransferShares(context.TODO(),
+			result, txnErr = svc.Investment.TransferShares(ctx,
 				sourceAccountID,
 				destAccountID,
 				securityID,

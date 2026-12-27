@@ -23,19 +23,19 @@ type sidebarLoadedMsg struct {
 func (a *App) loadSidebarData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.sidebarLoads.tag()
-	return func() tea.Msg {
+	return asFileLoad(file, func(ctx context.Context) tea.Msg {
 		if svc.Account == nil {
 			return nil
 		}
 		// Load all accounts (including closed) so the sidebar can show a
 		// dimmed "Closed Accounts" section at the bottom. Pickers elsewhere
 		// still use List(true) to exclude closed accounts.
-		accounts, err := svc.Account.List(context.TODO(), false)
+		accounts, err := svc.Account.List(ctx, false)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return sidebarLoadedMsg{accounts: accounts, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // handleSidebarKeys handles keyboard navigation for the sidebar.
