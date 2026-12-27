@@ -151,7 +151,7 @@ func (a *App) refreshStockSplitDialogMessage() {
 	var affected []investment.AccountShares
 	if a.services.Investment != nil && secIdx >= 0 && secIdx < len(a.stockSplit.securityIDs) {
 		if d, err := parseDateInput(dateStr); err == nil {
-			if asOf, err := a.services.Investment.SharesBySecurityAsOf(context.TODO(), a.stockSplit.securityIDs[secIdx], d); err == nil {
+			if asOf, err := a.services.Investment.SharesBySecurityAsOf(uncancelled(), a.stockSplit.securityIDs[secIdx], d); err == nil {
 				affected = asOf
 			}
 		}
@@ -171,14 +171,14 @@ func (a *App) refreshStockSplitDialogMessage() {
 func (a *App) loadStockSplitDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &stockSplitDialogData{
 			sharesMap: make(map[types.ID][]investment.AccountShares),
 		}
 
 		if svc.Security != nil {
 			excludeHidden := true
-			securities, err := svc.Security.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
+			securities, err := svc.Security.List(ctx, security.Filter{ExcludeHidden: &excludeHidden})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -187,7 +187,7 @@ func (a *App) loadStockSplitDialogData() tea.Cmd {
 
 		if svc.Investment != nil {
 			for _, sec := range data.securities {
-				shares, err := svc.Investment.SharesBySecurity(context.TODO(), sec.ID)
+				shares, err := svc.Investment.SharesBySecurity(ctx, sec.ID)
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -198,7 +198,7 @@ func (a *App) loadStockSplitDialogData() tea.Cmd {
 		}
 
 		return stockSplitDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // stockSplitSurface is the Stock Split dialog together with the form state that
@@ -307,12 +307,12 @@ func (a *App) submitStockSplitDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
 
-		_, err := svc.CorporateAction.Split(context.TODO(), securityID, splitDate, *splitParams)
+		_, err := svc.CorporateAction.Split(ctx, securityID, splitDate, *splitParams)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute stock split: %w", err)}
 		}

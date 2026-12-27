@@ -118,10 +118,10 @@ type paycheckWizardDataMsg struct {
 // not App's.
 func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		var accounts []*account.Account
 		if svc := deps.accounts(); svc != nil {
-			acs, err := svc.List(context.TODO(), true)
+			acs, err := svc.List(ctx, true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -130,7 +130,7 @@ func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 
 		var categories []*category.Category
 		if svc := deps.categories(); svc != nil {
-			cs, err := svc.List(context.TODO())
+			cs, err := svc.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -145,7 +145,7 @@ func (s *paycheckSurface) open(deps paycheckDeps) tea.Cmd {
 			fileOf:          file,
 			loadOf:          load,
 		}
-	})
+	}))
 }
 
 // applyData builds a fresh wizard over the loaded accounts and categories.
@@ -255,7 +255,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 	existing := w.editSchedule.Clone()
 
 	file := deps.file()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		undoMgr, schedSvc := deps.undo(), deps.scheduled()
 		if undoMgr == nil || schedSvc == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
@@ -312,7 +312,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		if existing != nil {
 			applyWizard(existing)
 			cmd := withNewPayee(database, payees, employer, existing.SetPayee, undo.NewEditScheduledTransactionCommand(schedSvc, existing))
-			if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
+			if err := undoMgr.Execute(ctx, cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
 			return scheduledDialogSavedMsg{fileOf: file}
@@ -321,7 +321,7 @@ func (s *paycheckSurface) submit(deps paycheckDeps) tea.Cmd {
 		st := scheduled.NewTransaction(accountID, freqOpt.frequency, nextDate)
 		applyWizard(st)
 		cmd := withNewPayee(database, payees, employer, st.SetPayee, undo.NewCreateScheduledTransactionCommand(schedSvc, st))
-		if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
+		if err := undoMgr.Execute(ctx, cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}

@@ -200,7 +200,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 	principalDefault, principalPickedID := resolveLoanPrincipalSelection(st, fields[loanFieldPrincipalCategory])
 
 	file := deps.file()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		accountSvc, categorySvc, payeeSvc, schedSvc, undoMgr :=
 			deps.accounts(), deps.categories(), deps.payees(), deps.scheduled(), deps.undo()
 		if accountSvc == nil || schedSvc == nil || undoMgr == nil {
@@ -223,7 +223,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 				payeeID = py.ID
 			}
 
-			interestCatID, principalCatID, cErr := loanDefaultCategories(categorySvc, tx,
+			interestCatID, principalCatID, cErr := loanDefaultCategories(ctx, categorySvc, tx,
 				interestPickedID, aprPositive && interestDefault, principalPickedID, principalDefault)
 			if cErr != nil {
 				return nil, cErr
@@ -264,7 +264,7 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 			steps = append(steps, undo.NewCreateScheduledTransactionCommand(schedSvc, schedule))
 			return undo.NewCompoundCommand(deps.database(), "Create loan", steps...), nil
 		})
-		if err := undoMgr.Execute(context.TODO(), create); err != nil {
+		if err := undoMgr.Execute(ctx, create); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create loan: %w", err)}
 		}
 		return loanWizardSavedMsg{fileOf: file}
@@ -374,7 +374,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 	loanAcct := &acct
 
 	file := deps.file()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		accountSvc, categorySvc, schedSvc, undoMgr :=
 			deps.accounts(), deps.categories(), deps.scheduled(), deps.undo()
 		if accountSvc == nil || schedSvc == nil || undoMgr == nil {
@@ -386,7 +386,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 		// rewrite (undo.PrepareCommand), so a refused edit leaves no new
 		// category.
 		edit := undo.NewPrepareCommand(deps.database(), func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
-			interestCatID, principalCatID, cErr := loanDefaultCategories(categorySvc, tx,
+			interestCatID, principalCatID, cErr := loanDefaultCategories(ctx, categorySvc, tx,
 				interestPickedID, aprPositive && interestDefault, principalPickedID, principalDefault)
 			if cErr != nil {
 				return nil, cErr
@@ -423,7 +423,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 				undo.NewEditScheduledTransactionCommand(schedSvc, schedule),
 			), nil
 		})
-		if err := undoMgr.Execute(context.TODO(), edit); err != nil {
+		if err := undoMgr.Execute(ctx, edit); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save loan edit: %w", err)}
 		}
 		return loanWizardSavedMsg{edited: true, fileOf: file}
@@ -481,19 +481,19 @@ func (a *App) afterLoanWizardSave(edited bool) tea.Cmd {
 // or usePrincipal) is found, or created when it is not on file, through
 // categorySvc bound to tx, the transaction of the loan's write, so a refused
 // write leaves no new category.
-func loanDefaultCategories(categorySvc *category.Service, tx db.Queryer, interestID types.ID, useInterest bool, principalID types.ID, usePrincipal bool) (types.ID, types.ID, error) {
+func loanDefaultCategories(ctx context.Context, categorySvc *category.Service, tx db.Queryer, interestID types.ID, useInterest bool, principalID types.ID, usePrincipal bool) (types.ID, types.ID, error) {
 	if (useInterest || usePrincipal) && categorySvc == nil {
 		return types.NilID, types.NilID, fmt.Errorf("category service not available")
 	}
 	if useInterest {
-		cat, err := categorySvc.InTx(tx).GetOrCreateLoanInterestCategory(context.TODO())
+		cat, err := categorySvc.InTx(tx).GetOrCreateLoanInterestCategory(ctx)
 		if err != nil {
 			return types.NilID, types.NilID, fmt.Errorf("failed to resolve interest category: %w", err)
 		}
 		interestID = cat.ID
 	}
 	if usePrincipal {
-		cat, err := categorySvc.InTx(tx).GetOrCreateLoanPrincipalCategory(context.TODO())
+		cat, err := categorySvc.InTx(tx).GetOrCreateLoanPrincipalCategory(ctx)
 		if err != nil {
 			return types.NilID, types.NilID, fmt.Errorf("failed to resolve principal category: %w", err)
 		}

@@ -351,19 +351,20 @@ func notesWith(a *App, text string) []string {
 // works again and the "Updating prices…" note goes. A failure of the refresh
 // still shows, as the failure of a write does.
 func TestAPriceRefreshOfTheOldFileShowsNoSummary(t *testing.T) {
-	for name, closed := range map[string]bool{"A is still open": false, "A is closed": true} {
+	for name, closed := range map[string]bool{"it succeeded": false, "it failed": true} {
 		t.Run(name, func(t *testing.T) {
 			first, _ := dbtest.NewFile(t, "fictional-a.tdb")
 			a := NewApp(first, &config.Config{})
 			closeAll(t, a)
 			cmd := a.startPriceRefresh()
-			switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-			if closed { // for good: the refresh fails
-				letGo(t, a)
+			if closed { // the refresh fails
+				_ = first.CloseForGood()
 			}
+			msg := cmd() // it ends before the switch, which would cancel it
+			switchTo(t, a, closedFile(t, "fictional-b.tdb"))
 			a.currentView = ViewSecurities
 
-			reloads := deliver(a, cmd)
+			reloads := deliver(a, func() tea.Msg { return msg })
 			if a.refreshingPrices {
 				t.Error("the refresh of A ended, but the u key stays blocked")
 			}
@@ -635,7 +636,7 @@ func TestAClearedTotalOfAnotherSessionChangesNothing(t *testing.T) {
 	f := newRaceFixture(t)
 	a := f.app
 	a.Update(a.loadReconciliationData(f.session, f.checking[0])())
-	total := a.recalculateClearedTotal()
+	msg := a.recalculateClearedTotal()().(reconciliationClearedTotalMsg)
 	other, err := a.services.Reconciliation.StartReconciliation(t.Context(), f.checking[1].ID, types.Today(), types.ZeroMoney)
 	if err != nil {
 		t.Fatal(err)
@@ -644,7 +645,6 @@ func TestAClearedTotalOfAnotherSessionChangesNothing(t *testing.T) {
 	a.Update(a.loadReconciliationData(other, f.checking[1])())
 	before := a.reconciliation.data.clearedTotal
 
-	msg := total().(reconciliationClearedTotalMsg)
 	msg.clearedTotal = types.NewMoneyFromInt(7)
 	a.Update(msg)
 	if got := a.reconciliation.data.clearedTotal; !got.Equal(before) {

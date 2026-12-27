@@ -33,6 +33,7 @@ const (
 // adds later must be here too: a guard test fails until it is
 // (TestGuard_AFileChangeForgetsEveryViewStateAndRowID).
 func (a *App) forgetFileContents(note string) {
+	a.loads.leaveFile()
 	a.closeDialogsOfTheFile(note)
 
 	// A resume, the selection and the pending IDs name rows that are gone. A

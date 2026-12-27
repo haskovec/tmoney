@@ -93,7 +93,7 @@ func (a *App) dashboardDeps() dashboardDeps {
 // load returns a command that loads all data needed for the dashboard view.
 func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 	file, load := d.file(), s.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &dashboardData{
 			payeeNames:        make(map[types.ID]string),
 			accountCurrencies: make(map[types.ID]string),
@@ -101,7 +101,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load net worth report
 		if reports := d.reports(); reports != nil {
-			report, err := reports.NetWorthReport(context.TODO())
+			report, err := reports.NetWorthReport(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -110,13 +110,13 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load due scheduled transactions
 		if schedules := d.schedules(); schedules != nil {
-			due, err := schedules.ListDue(context.TODO(), types.Today())
+			due, err := schedules.ListDue(ctx, types.Today())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.dueTxns = due
 
-			upcoming, err := schedules.ListUpcoming(context.TODO(), 30)
+			upcoming, err := schedules.ListUpcoming(ctx, 30)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -136,7 +136,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load payee names for scheduled transactions
 		if payeeSvc := d.payees(); payeeSvc != nil {
-			payees, err := payeeSvc.List(context.TODO())
+			payees, err := payeeSvc.List(ctx)
 			if err == nil {
 				for _, p := range payees {
 					data.payeeNames[p.ID] = p.Name
@@ -147,7 +147,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 		// Load account currencies, closed accounts included: a closed
 		// account keeps its schedules until they are redirected.
 		if accountSvc := d.accounts(); accountSvc != nil {
-			accounts, err := accountSvc.List(context.TODO(), false)
+			accounts, err := accountSvc.List(ctx, false)
 			if err == nil {
 				for _, acc := range accounts {
 					data.accountCurrencies[acc.ID] = acc.Currency
@@ -164,7 +164,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 				if !account.Type(acct.Type).IsInvestmentType() {
 					continue
 				}
-				val, err := valuations.GetAccountValuation(context.TODO(), acct.AccountID, types.Today(), valuationOptionsFor(d.config()))
+				val, err := valuations.GetAccountValuation(ctx, acct.AccountID, types.Today(), valuationOptionsFor(d.config()))
 				if err == nil {
 					data.investmentHoldings[acct.AccountID] = val
 				}
@@ -179,7 +179,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 					}
 				}
 				for secID := range securityIDs {
-					sec, err := secSvc.GetByID(context.TODO(), secID)
+					sec, err := secSvc.GetByID(ctx, secID)
 					if err == nil {
 						data.securityTickers[secID] = sec.Ticker
 					}
@@ -188,7 +188,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 		}
 
 		return dashboardLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // handleDashboardKeys handles key presses in the dashboard view. Left/Right

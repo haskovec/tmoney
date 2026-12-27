@@ -88,7 +88,7 @@ var createManualBackup = backup.CreateManualBackup
 // db.DB.WithFileClosed), so services, undo and the current view stay valid.
 func (a *App) createManualBackupCmd() tea.Cmd {
 	database := a.db
-	return asWrite(a.fileOfOpen(), func() tea.Msg {
+	return asWrite(a.fileOfOpen(), func(_ context.Context) tea.Msg {
 		var backupPath string
 		err := database.WithFileClosed(func(path string) error {
 			var err error
@@ -278,7 +278,7 @@ func (a *App) reopenRestored(safetyBackupPath string) tea.Cmd {
 		if !ok {
 			return fileOpFailedMsg{path: path, err: failed(busyError(path)), reopen: true}
 		}
-		database, err := db.Open(context.TODO(), path)
+		database, err := db.Open(uncancelled(), path)
 		if err != nil {
 			giveBack()
 			return fileOpFailedMsg{path: path, err: failed(err), reopen: true}

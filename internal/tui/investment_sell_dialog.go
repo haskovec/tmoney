@@ -145,13 +145,13 @@ func (a *App) loadSellDialogData() tea.Cmd {
 	}
 	editTxnID := a.investmentEditTxnID
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &sellDialogData{}
 
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(context.TODO(), security.Filter{})
+			securities, err := svc.Security.List(ctx, security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -160,12 +160,12 @@ func (a *App) loadSellDialogData() tea.Cmd {
 
 		var err error
 		var edit investment.EditLots
-		if edit, data.lotsRead, err = readEditLots(svc, acct, editTxnID); err != nil {
+		if edit, data.lotsRead, err = readEditLots(ctx, svc, acct, editTxnID); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		data.lots, data.openedOn, data.taken = edit.Lots, edit.OpenedOn, edit.Taken
 		return sellDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // sellSurface is the Sell dialog together with the form state that
@@ -340,7 +340,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -348,7 +348,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateSell(context.TODO(),
+			saved, err = svc.InvestmentEdit.UpdateSell(ctx,
 				editTxnID,
 				accountID,
 				securityID,
@@ -361,7 +361,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 				lotAllocations,
 			)
 		} else {
-			saved, err = svc.Investment.Sell(context.TODO(),
+			saved, err = svc.Investment.Sell(ctx,
 				accountID,
 				securityID,
 				date,

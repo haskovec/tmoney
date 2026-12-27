@@ -184,18 +184,18 @@ func (a *App) submitStartReconciliation() (tea.Model, tea.Cmd) {
 func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, statementBalance types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Reconciliation == nil {
 			return errMsg{err: fmt.Errorf("reconciliation service not available"), fileOf: file}
 		}
 
-		session, err := svc.Reconciliation.StartReconciliation(context.TODO(), accountID, statementDate, statementBalance)
+		session, err := svc.Reconciliation.StartReconciliation(ctx, accountID, statementDate, statementBalance)
 		if err != nil {
 			// A write failed: show it also after a switch (no tag).
 			return errMsg{err: fmt.Errorf("failed to start reconciliation: %w", err)}
 		}
 
-		acct, err := svc.Account.GetByID(context.TODO(), accountID)
+		acct, err := svc.Account.GetByID(ctx, accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to get account: %w", err), fileOf: file}
 		}
@@ -219,8 +219,8 @@ func (a *App) openReconciliation(session *reconciliation.Session, acct *account.
 func (a *App) loadReconciliationData(session *reconciliation.Session, account *account.Account) tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.reconciliation.loads.tag()
-	return load.failing(func() tea.Msg {
-		candidates, err := svc.Reconciliation.GetCandidateTransactions(context.TODO(),
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
+		candidates, err := svc.Reconciliation.GetCandidateTransactions(ctx,
 			session.AccountID, session.StatementDate,
 		)
 		if err != nil {
@@ -230,7 +230,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		// Load payee names
 		payeeNames := make(map[types.ID]string)
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List(context.TODO())
+			payees, err := svc.Payee.List(ctx)
 			if err == nil {
 				for _, p := range payees {
 					payeeNames[p.ID] = p.Name
@@ -241,7 +241,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		// Load category names
 		categoryNames := make(map[types.ID]string)
 		if svc.Category != nil {
-			categories, err := svc.Category.List(context.TODO())
+			categories, err := svc.Category.List(ctx)
 			if err == nil {
 				for _, c := range categories {
 					categoryNames[c.ID] = c.Name
@@ -253,7 +253,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		// transfer keeps its other account when that closes.
 		accountNames := make(map[types.ID]string)
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(context.TODO(), false)
+			accounts, err := svc.Account.List(ctx, false)
 			if err == nil {
 				for _, acct := range accounts {
 					accountNames[acct.ID] = acct.Name
@@ -262,7 +262,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		}
 
 		// Calculate initial cleared total (no checked transactions)
-		clearedTotal, err := svc.Reconciliation.CalculateClearedTotal(context.TODO(), session.AccountID, nil)
+		clearedTotal, err := svc.Reconciliation.CalculateClearedTotal(ctx, session.AccountID, nil)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to calculate cleared total: %w", err), fileOf: file}
 		}
@@ -279,7 +279,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		}
 
 		return reconciliationLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // reloadReconciliationData reloads the session on screen. Its message is
@@ -331,13 +331,13 @@ func (a *App) recalculateClearedTotal() tea.Cmd {
 
 	svc := a.services
 	file, load := a.fileOfOpen(), a.reconciliation.totals.tag()
-	return func() tea.Msg {
-		total, err := svc.Reconciliation.CalculateClearedTotal(context.TODO(), accountID, checkedIDs)
+	return asLoad(file, func(ctx context.Context) tea.Msg {
+		total, err := svc.Reconciliation.CalculateClearedTotal(ctx, accountID, checkedIDs)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to recalculate cleared total: %w", err), fileOf: file}
 		}
 		return reconciliationClearedTotalMsg{sessionID: sessionID, clearedTotal: total, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // getCheckedTransactionIDs returns a slice of checked transaction IDs.
@@ -565,16 +565,25 @@ func (a *App) canRetryReconciliation() bool {
 // the user has not seen it, and that write could fail as the load did.
 func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 	acct := a.reconciliation.opening.account
-	// A load in flight is dropped (see loadOf).
-	a.reconciliation = reconciliationViewState{}
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	if acct != nil {
 		a.statusbar.AddNotification(
 			fmt.Sprintf("Reconciliation of %s is not cancelled. Start it again to work in it.", acct.Name),
 			widget.NotificationInfo,
 		)
 	}
-	return a.loadRegisterIfNotShown()
+	return a.loadSelectedRegister()
+}
+
+// leaveReconciliation opens the register and forgets the session, so that Esc
+// does not come back to a session that is over. A load in flight is dropped
+// (see loadOf).
+func (a *App) leaveReconciliation() {
+	a.reconciliation = reconciliationViewState{}
+	a.switchView(ViewRegister)
+	if a.previousView == ViewReconciliation {
+		a.previousView = ViewDashboard
+	}
 }
 
 // handleReconciliationKeys handles key presses in the reconciliation view.
@@ -688,9 +697,9 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, asWrite(file, func(ctx context.Context) tea.Msg {
 		cmd := undo.NewFinishReconciliationCommand(svc.Reconciliation, accountID, txnIDs)
-		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+		if err := undoManager.Execute(ctx, cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
 		}
 		return reconciliationFinishedMsg{fileOf: file}
@@ -707,8 +716,8 @@ func (a *App) cancelReconciliation() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
-		err := svc.Reconciliation.CancelReconciliation(context.TODO(), accountID)
+	return a, asWrite(file, func(ctx context.Context) tea.Msg {
+		err := svc.Reconciliation.CancelReconciliation(ctx, accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to cancel reconciliation: %w", err)}
 		}
@@ -723,9 +732,7 @@ func (a *App) afterReconciliationFinished() tea.Cmd {
 	if a.reconciliation.data != nil {
 		acctName = a.reconciliation.data.account.Name
 	}
-	a.reconciliation.data = nil
-	a.reconciliation.table = nil
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	a.statusbar.AddNotification(fmt.Sprintf("Reconciliation completed for %s", acctName), widget.NotificationInfo)
 	return tea.Batch(
 		a.loadRegisterData(a.sidebar.SelectedAccountID()),
@@ -734,25 +741,22 @@ func (a *App) afterReconciliationFinished() tea.Cmd {
 }
 
 // afterReconciliationCancelled drops the session and returns to the register.
-// A cancelled session wrote nothing, so the register that the session started
-// from stays as it is. But a session can start where no register of the
-// account is loaded: from the Accounts menu on another view, or from a program
-// resume. The register then loads the selected account.
+// A session can start where no register of the account is loaded: from the
+// Accounts menu on another view, or from a program resume.
 func (a *App) afterReconciliationCancelled() tea.Cmd {
-	a.reconciliation.data = nil
-	a.reconciliation.table = nil
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	a.statusbar.AddNotification("Reconciliation cancelled", widget.NotificationInfo)
-	return a.loadRegisterIfNotShown()
+	return a.loadSelectedRegister()
 }
 
-// loadRegisterIfNotShown loads the register of the selected account, unless
-// that register is loaded already.
-func (a *App) loadRegisterIfNotShown() tea.Cmd {
+// loadSelectedRegister loads the register of the selected account. When that
+// register is loaded already, its rows stay on screen until the load lands. It
+// loads again also then: the switch to the reconciliation can have stopped the
+// reload after a save, and the rows are then those from before the save.
+func (a *App) loadSelectedRegister() tea.Cmd {
 	id := a.sidebar.SelectedAccountID()
-	if d := a.register.data; d != nil && d.account != nil && d.account.ID == id {
-		return nil
+	if d := a.register.data; d == nil || d.account == nil || d.account.ID != id {
+		a.register.clearForLoad()
 	}
-	a.register.clearForLoad()
 	return a.loadRegisterData(id)
 }

@@ -80,7 +80,7 @@ func (a *App) submitImportPriceDialog() (tea.Model, tea.Cmd) {
 func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Price == nil || svc.Security == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
@@ -110,7 +110,7 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 		seen := make(map[types.ID]bool)
 		var refused []string
 		for _, rec := range result.Records {
-			sec, reason, err := imexport.PriceSecurity(context.TODO(), svc.Security, rec)
+			sec, reason, err := imexport.PriceSecurity(ctx, svc.Security, rec)
 			if err != nil {
 				return errMsg{err: fmt.Errorf("line %d: failed to look up ticker %q: %w", rec.SourceLine, rec.Ticker, err)}
 			}
@@ -139,7 +139,7 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 			return errMsg{err: fmt.Errorf("no price was imported:\n%s", strings.Join(refused, "\n"))}
 		}
 
-		importResult, err := svc.Price.BulkImport(context.TODO(), prices, overwrite)
+		importResult, err := svc.Price.BulkImport(ctx, prices, overwrite)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("import failed: %w", err)}
 		}

@@ -108,19 +108,19 @@ func buildFeeLiquidationDialog(securityOptions []string, editTxn *investment.Tra
 func (a *App) loadFeeLiquidationDialogData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &feeLiquidationDialogData{}
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(context.TODO(), security.Filter{})
+			securities, err := svc.Security.List(ctx, security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.securities = securities
 		}
 		return feeLiquidationDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // feeLiquidationSurface is the Fee via Liquidation dialog together with the form state that
@@ -264,19 +264,19 @@ func (a *App) submitFeeLiquidationDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateFeeLiquidation(context.TODO(),
+			saved, err = svc.InvestmentEdit.UpdateFeeLiquidation(ctx,
 				editTxnID, accountID, securityID, date, shares,
 				totalAmount, pricePerShare, commission, memo, nil,
 			)
 		} else {
-			saved, err = svc.Investment.FeeLiquidation(context.TODO(),
+			saved, err = svc.Investment.FeeLiquidation(ctx,
 				accountID, securityID, date, shares,
 				totalAmount, pricePerShare, commission, memo, nil,
 			)

@@ -113,14 +113,14 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		s.lots = 0 // no load is numbered 0 (see loadOf)
 	}
 	file, load := d.file(), s.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &portfolioViewData{
 			securityNames: make(map[types.ID]string),
 		}
 
 		// Load account
 		if accounts := d.accounts(); accounts != nil {
-			acct, err := accounts.GetByID(context.TODO(), accountID)
+			acct, err := accounts.GetByID(ctx, accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -130,7 +130,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		// Load account valuation
 		if valuations := d.valuations(); valuations != nil {
 			asOf := types.Today()
-			val, err := valuations.GetAccountValuation(context.TODO(), accountID, asOf, valuationOptionsFor(d.config()))
+			val, err := valuations.GetAccountValuation(ctx, accountID, asOf, valuationOptionsFor(d.config()))
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -139,7 +139,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 
 		// Load security names for display
 		if secSvc := d.securities(); secSvc != nil {
-			securities, err := secSvc.List(context.TODO(), security.Filter{})
+			securities, err := secSvc.List(ctx, security.Filter{})
 			if err == nil {
 				for _, sec := range securities {
 					data.securityNames[sec.ID] = securityLabel(sec)
@@ -148,7 +148,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		}
 
 		return portfolioLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // openLots opens the lot detail of one holding: the view shows the holding's
@@ -168,20 +168,20 @@ func (s *portfolioViewState) openLots(d portfolioDeps, accountID, securityID typ
 // loadLotDetail returns a command that loads lot detail for a specific security.
 func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityID types.ID) tea.Cmd {
 	file, load := d.file(), s.lots.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		valuations := d.valuations()
 		if valuations == nil {
 			return errMsg{err: fmt.Errorf("valuation service not available"), fileOf: file}
 		}
 
 		asOf := types.Today()
-		lots, err := valuations.GetLotDetail(context.TODO(), accountID, securityID, asOf)
+		lots, err := valuations.GetLotDetail(ctx, accountID, securityID, asOf)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 
 		return portfolioLotDetailMsg{lots: lots, securityID: securityID, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // holdings returns the holdings of the portfolio on screen, or nil when no

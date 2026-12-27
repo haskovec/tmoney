@@ -86,8 +86,8 @@ func (a *App) autoPostOnFileOpen() tea.Cmd {
 	}
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
-		summary, err := svc.Scheduled.AutoPost(context.TODO())
+	return asWrite(file, func(ctx context.Context) tea.Msg {
+		summary, err := svc.Scheduled.AutoPost(ctx)
 		completed := autoPostCompletedMsg{summary: summary, fileOf: file}
 		if err == nil {
 			return completed
@@ -107,23 +107,23 @@ func (a *App) autoPostOnFileOpen() tea.Cmd {
 func (a *App) loadScheduledDueCount() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.scheduled.dueCounts.tag()
-	return func() tea.Msg {
+	return asFileLoad(file, func(ctx context.Context) tea.Msg {
 		if svc.Scheduled == nil {
 			return nil
 		}
-		due, err := svc.Scheduled.ListDue(context.TODO(), types.Today())
+		due, err := svc.Scheduled.ListDue(ctx, types.Today())
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return scheduledDueCountMsg{count: len(due), fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // loadScheduledViewData returns a command that loads all data needed for the scheduled transactions view.
 func (a *App) loadScheduledViewData() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.scheduled.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &scheduledViewData{
 			payeeNames:        make(map[types.ID]string),
 			accountNames:      make(map[types.ID]string),
@@ -133,7 +133,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 
 		// Load due scheduled transactions
 		if svc.Scheduled != nil {
-			due, err := svc.Scheduled.ListDue(context.TODO(), types.Today())
+			due, err := svc.Scheduled.ListDue(ctx, types.Today())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -145,7 +145,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 			// is. A bounded "upcoming" window hid monthly+ schedules from
 			// view right after posting, since the next occurrence was past
 			// the cutoff.
-			all, err := svc.Scheduled.List(context.TODO())
+			all, err := svc.Scheduled.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -173,7 +173,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 
 		// Load payee names
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List(context.TODO())
+			payees, err := svc.Payee.List(ctx)
 			if err == nil {
 				for _, p := range payees {
 					data.payeeNames[p.ID] = p.Name
@@ -184,7 +184,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 		// Load account names, closed accounts included: a closed account
 		// keeps its schedules until they are redirected.
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(context.TODO(), false)
+			accounts, err := svc.Account.List(ctx, false)
 			if err == nil {
 				for _, acc := range accounts {
 					data.accountNames[acc.ID] = acc.Name
@@ -195,7 +195,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 
 		// Load category names
 		if svc.Category != nil {
-			categories, err := svc.Category.List(context.TODO())
+			categories, err := svc.Category.List(ctx)
 			if err == nil {
 				for _, c := range categories {
 					data.categoryNames[c.ID] = c.Name
@@ -204,7 +204,7 @@ func (a *App) loadScheduledViewData() tea.Cmd {
 		}
 
 		return scheduledViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // handleScheduledKeys handles key presses in the scheduled transactions view.
@@ -286,12 +286,12 @@ func (a *App) skipSelectedScheduled() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, asWrite(file, func(ctx context.Context) tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
 		cmd := undo.NewSkipScheduledTransactionCommand(svc.Scheduled, st.ID)
-		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+		if err := undoManager.Execute(ctx, cmd); err != nil {
 			return errMsg{err: err}
 		}
 		return scheduledSkippedMsg{fileOf: file}
@@ -313,12 +313,12 @@ func (a *App) deleteSelectedScheduled() (tea.Model, tea.Cmd) {
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
-	return a, asWrite(file, func() tea.Msg {
+	return a, asWrite(file, func(ctx context.Context) tea.Msg {
 		if undoManager == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
 		}
 		cmd := undo.NewDeleteScheduledTransactionCommand(svc.Scheduled, st.ID)
-		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
+		if err := undoManager.Execute(ctx, cmd); err != nil {
 			return errMsg{err: err}
 		}
 		return scheduledDeletedMsg{fileOf: file}

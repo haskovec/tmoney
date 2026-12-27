@@ -115,7 +115,7 @@ func TestSwitchLetsTheFileGoWithABackup(t *testing.T) {
 func TestReleaseWaitsForAWriteThatHasNotReachedTheDatabase(t *testing.T) {
 	a, first := twoFiles(t)
 	started, proceed := make(chan struct{}), make(chan struct{})
-	write := asWrite(fileOf{db: first}, func() tea.Msg {
+	write := asWrite(fileOf{db: first}, func(_ context.Context) tea.Msg {
 		close(started)
 		<-proceed
 		return tea.BatchMsg{func() tea.Msg { return first.SetMetadata(t.Context(), "fictional_state", "late") }}

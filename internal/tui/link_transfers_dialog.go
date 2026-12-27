@@ -38,16 +38,16 @@ type linkTransfersCompletedMsg struct {
 func (a *App) startLinkTransfers() tea.Cmd {
 	svc := a.services.TransferLink
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available"), fileOf: file}
 		}
-		res, err := svc.FindUnlinked(context.TODO(), transferlink.DefaultMaxDateDiffDays)
+		res, err := svc.FindUnlinked(ctx, transferlink.DefaultMaxDateDiffDays)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err), fileOf: file}
 		}
 		return linkTransfersPreviewedMsg{result: res, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // runLinkTransfersExecute applies the linkage to the database. Re-runs
@@ -58,15 +58,15 @@ func (a *App) startLinkTransfers() tea.Cmd {
 func (a *App) runLinkTransfersExecute() tea.Cmd {
 	svc := a.services.TransferLink
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
 		}
-		res, err := svc.FindUnlinked(context.TODO(), transferlink.DefaultMaxDateDiffDays)
+		res, err := svc.FindUnlinked(ctx, transferlink.DefaultMaxDateDiffDays)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("scan failed: %w", err)}
 		}
-		linked, errs := svc.Link(context.TODO(), res.Clean)
+		linked, errs := svc.Link(ctx, res.Clean)
 		completed := linkTransfersCompletedMsg{
 			linked:    linked,
 			ambiguous: len(res.Ambiguous),

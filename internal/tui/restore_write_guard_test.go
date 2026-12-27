@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -143,7 +144,7 @@ func wantReplacedText(t *testing.T, a *App) {
 func TestAWriteThatARestoreStoppedSaysSo(t *testing.T) {
 	a, _ := restoreGuardApp(t)
 	database := a.db
-	write := asWrite(a.fileOfOpen(), func() tea.Msg {
+	write := asWrite(a.fileOfOpen(), func(_ context.Context) tea.Msg {
 		err := database.WithTx(t.Context(), func(tx db.Queryer) error {
 			_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('fictional_late', 'present')`)
 			return err

@@ -106,7 +106,7 @@ func (a *App) reportsDeps() reportsDeps {
 func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, includeTransfers bool) tea.Cmd {
 	s.asked = &reportRequest{rtype: rt, year: year, month: month, includeTransfers: includeTransfers}
 	file, load := d.file(), s.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &reportsViewData{
 			rtype:            rt,
 			year:             year,
@@ -117,7 +117,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 		switch rt {
 		case reportTypeNetWorth:
 			if reports := d.reports(); reports != nil {
-				report, err := reports.NetWorthReport(context.TODO())
+				report, err := reports.NetWorthReport(ctx)
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -128,9 +128,9 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 				var report *report.Spending
 				var err error
 				if month > 0 {
-					report, err = reports.SpendingByCategoryMonth(context.TODO(), year, month, includeTransfers)
+					report, err = reports.SpendingByCategoryMonth(ctx, year, month, includeTransfers)
 				} else {
-					report, err = reports.SpendingByCategoryYear(context.TODO(), year, includeTransfers)
+					report, err = reports.SpendingByCategoryYear(ctx, year, includeTransfers)
 				}
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
@@ -139,7 +139,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 			}
 		case reportTypeHoldings:
 			if reports := d.reports(); reports != nil {
-				report, err := reports.Holdings(context.TODO())
+				report, err := reports.Holdings(ctx)
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -147,7 +147,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 			}
 		case reportTypeAllocation:
 			if reports := d.reports(); reports != nil {
-				report, err := reports.Allocation(context.TODO())
+				report, err := reports.Allocation(ctx)
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -156,7 +156,7 @@ func (s *reportsViewState) load(d reportsDeps, rt reportType, year, month int, i
 		}
 
 		return reportsViewDataLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // handleKey handles key presses in the reports view.

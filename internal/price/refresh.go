@@ -91,6 +91,9 @@ func (s *Service) RefreshPrices(ctx context.Context, providerName string, ticker
 	}
 
 	securities, err := s.secRepo.List(ctx, security.Filter{})
+	if cerr := ctx.Err(); err != nil && cerr != nil { // the driver can give a cancel as another error
+		return nil, refreshStopped(cerr)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list securities: %w", err)
 	}

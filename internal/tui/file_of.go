@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -24,7 +25,11 @@ import (
 //
 // A dropped success shows no confirmation. That is on purpose: the write is
 // done, in its own file, and only the view of that file shows it.
-type fileOf struct{ db *db.DB }
+type fileOf struct {
+	db *db.DB
+	// loads makes the context of a load (asLoad).
+	loads *loadScope
+}
 
 // loadedFrom returns the handle that the load read, or nil when the message
 // is not tagged.
@@ -34,7 +39,7 @@ func (f fileOf) loadedFrom() *db.DB { return f.db }
 type fromFile interface{ loadedFrom() *db.DB }
 
 // fileOfOpen returns the tag of the file that is open now.
-func (a *App) fileOfOpen() fileOf { return fileOf{db: a.db} }
+func (a *App) fileOfOpen() fileOf { return fileOf{db: a.db, loads: &a.loads} }
 
 // fromAnotherFile reports whether msg is the result of a load on a file that
 // is no longer the open one.
@@ -52,15 +57,18 @@ func (a *App) fromAnotherFile(msg tea.Msg) bool {
 // message. Make the call in Update, when the command is made, as for the tag
 // of a load.
 //
+// Nothing cancels the context that cmd gets: a write that started runs to its
+// end (see uncancelled).
+//
 // While cmd runs, runningWrites counts it, so that a File > New or Open of
 // another file closes the file of the write only after it ends (letGoOfFile).
 //
 // TestGuard_EveryWriteFailureKnowsItsFile requires each errMsg with no file
 // to come from a command that asWrite wraps.
-func asWrite(file fileOf, cmd func() tea.Msg) func() tea.Msg {
+func asWrite(file fileOf, cmd func(ctx context.Context) tea.Msg) func() tea.Msg {
 	return func() tea.Msg {
 		defer runningWrites.begin(file.db)()
-		return wroteTo(file, cmd())
+		return wroteTo(file, cmd(uncancelled()))
 	}
 }
 
@@ -77,7 +85,7 @@ func wroteTo(file fileOf, msg tea.Msg) tea.Msg {
 		out := make(tea.BatchMsg, len(m))
 		for i, cmd := range m {
 			if cmd != nil {
-				out[i] = asWrite(file, cmd)
+				out[i] = asWrite(file, func(context.Context) tea.Msg { return cmd() })
 			}
 		}
 		return out

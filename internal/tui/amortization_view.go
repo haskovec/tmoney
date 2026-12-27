@@ -100,12 +100,12 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 		s.data, s.table = nil, nil
 	}
 	file, load := d.file(), s.loads.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		accounts := d.accounts()
 		if accounts == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
-		acct, err := accounts.GetByID(context.TODO(), accountID)
+		acct, err := accounts.GetByID(ctx, accountID)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -120,7 +120,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 		// found by transfer target.
 		var sched *scheduled.Transaction
 		if schedules := d.scheduled(); schedules != nil {
-			sched, err = schedules.FindLoanSchedule(context.TODO(), accountID)
+			sched, err = schedules.FindLoanSchedule(ctx, accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -128,7 +128,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 
 		if sched == nil {
 			// No schedule: show the current balance owed and APR only.
-			bal, gerr := accounts.GetBalance(context.TODO(), accountID)
+			bal, gerr := accounts.GetBalance(ctx, accountID)
 			if gerr != nil {
 				return errMsg{err: gerr, fileOf: file}
 			}
@@ -143,7 +143,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 
 		// owed is the loan balance as of the next payment date — the same as-of
 		// balance the next post will compute against.
-		signedBal, berr := accounts.BalanceAsOf(context.TODO(), accountID, sched.NextDate)
+		signedBal, berr := accounts.BalanceAsOf(ctx, accountID, sched.NextDate)
 		if berr != nil {
 			return errMsg{err: berr, fileOf: file}
 		}
@@ -159,7 +159,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 			}
 		}
 		return amortizationLoadedMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // buildTable (re)builds the projection table. It is cleared when there is no

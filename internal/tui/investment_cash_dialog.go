@@ -162,7 +162,7 @@ func (a *App) submitCashOperationDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
@@ -172,26 +172,26 @@ func (a *App) submitCashOperationDialog() (tea.Model, tea.Cmd) {
 		if editTxnID != types.NilID {
 			switch txnType {
 			case investment.TransactionTypeDeposit:
-				saved, txnErr = svc.InvestmentEdit.UpdateDeposit(context.TODO(), editTxnID, accountID, date, amountVal, memo)
+				saved, txnErr = svc.InvestmentEdit.UpdateDeposit(ctx, editTxnID, accountID, date, amountVal, memo)
 			case investment.TransactionTypeWithdrawal:
-				saved, txnErr = svc.InvestmentEdit.UpdateWithdrawal(context.TODO(), editTxnID, accountID, date, amountVal, memo)
+				saved, txnErr = svc.InvestmentEdit.UpdateWithdrawal(ctx, editTxnID, accountID, date, amountVal, memo)
 			case investment.TransactionTypeFee:
-				saved, txnErr = svc.InvestmentEdit.UpdateFee(context.TODO(), editTxnID, accountID, date, amountVal, memo)
+				saved, txnErr = svc.InvestmentEdit.UpdateFee(ctx, editTxnID, accountID, date, amountVal, memo)
 			case investment.TransactionTypeInterest:
-				saved, txnErr = svc.InvestmentEdit.UpdateInterest(context.TODO(), editTxnID, accountID, date, amountVal, memo)
+				saved, txnErr = svc.InvestmentEdit.UpdateInterest(ctx, editTxnID, accountID, date, amountVal, memo)
 			default:
 				return errMsg{err: fmt.Errorf("unsupported cash operation type: %s", txnType)}
 			}
 		} else {
 			switch txnType {
 			case investment.TransactionTypeDeposit:
-				saved, txnErr = svc.Investment.Deposit(context.TODO(), accountID, date, amountVal, memo)
+				saved, txnErr = svc.Investment.Deposit(ctx, accountID, date, amountVal, memo)
 			case investment.TransactionTypeWithdrawal:
-				saved, txnErr = svc.Investment.Withdrawal(context.TODO(), accountID, date, amountVal, memo)
+				saved, txnErr = svc.Investment.Withdrawal(ctx, accountID, date, amountVal, memo)
 			case investment.TransactionTypeFee:
-				saved, txnErr = svc.Investment.Fee(context.TODO(), accountID, date, amountVal, memo)
+				saved, txnErr = svc.Investment.Fee(ctx, accountID, date, amountVal, memo)
 			case investment.TransactionTypeInterest:
-				saved, txnErr = svc.Investment.Interest(context.TODO(), accountID, date, amountVal, memo)
+				saved, txnErr = svc.Investment.Interest(ctx, accountID, date, amountVal, memo)
 			default:
 				return errMsg{err: fmt.Errorf("unsupported cash operation type: %s", txnType)}
 			}

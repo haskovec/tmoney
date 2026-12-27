@@ -91,13 +91,13 @@ type loanWizardSavedMsg struct {
 // not App's.
 func (s *loanSurface) open(deps loanDeps) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return load.failing(func() tea.Msg {
-		accounts, categories, err := loadLoanAccountsAndCategories(deps)
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
+		accounts, categories, err := loadLoanAccountsAndCategories(ctx, deps)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return loanWizardDataMsg{accounts: accounts, categories: categories, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // openForEdit returns the command that loads the accounts and categories and
@@ -106,8 +106,8 @@ func (s *loanSurface) open(deps loanDeps) tea.Cmd {
 // edit mode.
 func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return load.failing(func() tea.Msg {
-		accounts, categories, err := loadLoanAccountsAndCategories(deps)
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
+		accounts, categories, err := loadLoanAccountsAndCategories(ctx, deps)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -118,7 +118,7 @@ func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.
 				if !sp.TransferAccountID.Valid {
 					continue
 				}
-				bal, err := svc.BalanceAsOf(context.TODO(), sp.TransferAccountID.ID, st.NextDate)
+				bal, err := svc.BalanceAsOf(ctx, sp.TransferAccountID.ID, st.NextDate)
 				if err == nil {
 					owed = bal.Neg()
 				}
@@ -126,16 +126,16 @@ func (s *loanSurface) openForEdit(deps loanDeps, st *scheduled.Transaction) tea.
 			}
 		}
 		return loanWizardDataMsg{accounts: accounts, categories: categories, editSchedule: st, editOwed: owed, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // loadLoanAccountsAndCategories fetches what both open paths need identically.
 // It runs on the command's own goroutine, so it reaches every service through
 // deps rather than holding one.
-func loadLoanAccountsAndCategories(deps loanDeps) ([]*account.Account, []*category.Category, error) {
+func loadLoanAccountsAndCategories(ctx context.Context, deps loanDeps) ([]*account.Account, []*category.Category, error) {
 	var accounts []*account.Account
 	if svc := deps.accounts(); svc != nil {
-		acs, err := svc.List(context.TODO(), true)
+		acs, err := svc.List(ctx, true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -143,7 +143,7 @@ func loadLoanAccountsAndCategories(deps loanDeps) ([]*account.Account, []*catego
 	}
 	var categories []*category.Category
 	if svc := deps.categories(); svc != nil {
-		cs, err := svc.List(context.TODO())
+		cs, err := svc.List(ctx)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -88,12 +88,12 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	load := a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &spinOffDialogData{}
 
 		if svc.Security != nil {
 			excludeHidden := true
-			securities, err := svc.Security.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
+			securities, err := svc.Security.List(ctx, security.Filter{ExcludeHidden: &excludeHidden})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -101,7 +101,7 @@ func (a *App) loadSpinOffDialogData() tea.Cmd {
 		}
 
 		return spinOffDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // spinOffSurface is the Spin-Off dialog together with the form state that
@@ -240,20 +240,20 @@ func (a *App) startSpinOffPriceLookup() (tea.Model, tea.Cmd) {
 func (a *App) spinOffPriceLookupCmd(load loadOf, asked spinOffLookupInput) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asLoad(file, func(ctx context.Context) tea.Msg {
 		msg := spinOffPriceLookupMsg{asked: asked, fileOf: file, loadOf: load}
-		quote, ticker, err := fetchSpinOffQuote(svc, asked)
+		quote, ticker, err := fetchSpinOffQuote(ctx, svc, asked)
 		if err != nil {
 			msg.err = err
 			return msg
 		}
 		msg.ticker, msg.price, msg.date, msg.currency = ticker, quote.Price, quote.Date, quote.Currency
 		return msg
-	}
+	})
 }
 
 // fetchSpinOffQuote fetches the close for asked, with the ticker it is of.
-func fetchSpinOffQuote(svc app.Services, asked spinOffLookupInput) (*price.Quote, string, error) {
+func fetchSpinOffQuote(ctx context.Context, svc app.Services, asked spinOffLookupInput) (*price.Quote, string, error) {
 	date, err := parseDateInput(asked.date)
 	if err != nil {
 		return nil, "", fmt.Errorf("enter a valid date first (MM/DD/YYYY)")
@@ -261,7 +261,7 @@ func fetchSpinOffQuote(svc app.Services, asked spinOffLookupInput) (*price.Quote
 	if svc.Security == nil || svc.Price == nil {
 		return nil, "", fmt.Errorf("price/security service not available")
 	}
-	sec, err := svc.Security.GetByID(context.TODO(), asked.securityID)
+	sec, err := svc.Security.GetByID(ctx, asked.securityID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -269,7 +269,7 @@ func fetchSpinOffQuote(svc app.Services, asked spinOffLookupInput) (*price.Quote
 	if err != nil {
 		return nil, "", err
 	}
-	quote, err := provider.FetchQuoteOn(context.TODO(), sec.Ticker, date)
+	quote, err := provider.FetchQuoteOn(ctx, sec.Ticker, date)
 	return quote, sec.Ticker, err
 }
 
@@ -423,7 +423,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 
 	svc := a.services
 	file := a.fileOfOpen()
-	return a, a.saveOpenDialog(asWrite(file, func() tea.Msg {
+	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil || svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("investment services not available")}
 		}
@@ -431,7 +431,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 		// Derive the engine's share ratio from the parent shares held on the
 		// spin-off date: the shares that the spin-off applies to (HIGH-17).
 		// Shares bought after the date get no shares of the new security.
-		held, terr := svc.Investment.SharesBySecurityAsOf(context.TODO(), parentSecurityID, spinOffDate)
+		held, terr := svc.Investment.SharesBySecurityAsOf(ctx, parentSecurityID, spinOffDate)
 		if terr != nil {
 			return errMsg{err: fmt.Errorf("failed to read parent holding: %w", terr)}
 		}
@@ -448,7 +448,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 			ShareRatio:          resultingShares / totalF,
 			ParentAllocationPct: parentAllocPct,
 		}
-		_, err := svc.CorporateAction.SpinOff(context.TODO(), parentSecurityID, spinOffSecurityID, spinOffDate, params, priceMoney)
+		_, err := svc.CorporateAction.SpinOff(ctx, parentSecurityID, spinOffSecurityID, spinOffDate, params, priceMoney)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute spin-off: %w", err)}
 		}

@@ -159,7 +159,7 @@ func (a *App) startPriceLookup() (tea.Model, tea.Cmd) {
 func (a *App) lookupPriceCmd(load loadOf, ticker, dateStr string) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return func() tea.Msg {
+	return asLoad(file, func(ctx context.Context) tea.Msg {
 		date, err := types.ParseDate(dateStr)
 		if err != nil {
 			return priceLookupResultMsg{asked: dateStr, err: fmt.Errorf("enter a valid date first (YYYY-MM-DD)"), fileOf: file, loadOf: load}
@@ -171,12 +171,12 @@ func (a *App) lookupPriceCmd(load loadOf, ticker, dateStr string) tea.Cmd {
 		if err != nil {
 			return priceLookupResultMsg{asked: dateStr, err: err, fileOf: file, loadOf: load}
 		}
-		quote, err := provider.FetchQuoteOn(context.TODO(), ticker, date)
+		quote, err := provider.FetchQuoteOn(ctx, ticker, date)
 		if err != nil {
 			return priceLookupResultMsg{asked: dateStr, err: err, fileOf: file, loadOf: load}
 		}
 		return priceLookupResultMsg{asked: dateStr, price: quote.Price, date: quote.Date, currency: quote.Currency, fileOf: file, loadOf: load}
-	}
+	})
 }
 
 // handlePriceLookupResult fills the Price (and resolved Date) fields from a
@@ -261,13 +261,13 @@ func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Price == nil {
 			return errMsg{err: fmt.Errorf("price service not available")}
 		}
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
-		if err := svc.Price.AddPrice(context.TODO(), p); err != nil {
+		if err := svc.Price.AddPrice(ctx, p); err != nil {
 			return errMsg{err: err}
 		}
 		return priceAddedMsg{securityID: securityID, fileOf: file}
@@ -279,14 +279,14 @@ func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Mon
 func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Price == nil {
 			return errMsg{err: fmt.Errorf("price service not available")}
 		}
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
 		p.ID = id
-		if err := svc.Price.EditPrice(context.TODO(), p); err != nil {
+		if err := svc.Price.EditPrice(ctx, p); err != nil {
 			return errMsg{err: err}
 		}
 		return priceUpdatedMsg{securityID: securityID, fileOf: file}

@@ -326,7 +326,7 @@ func (a *App) resolveResume(t resumeTarget) tea.Cmd {
 	svc := a.services
 	file := a.fileOfOpen()
 	e, _ := viewFor(t.view)
-	return func() tea.Msg {
+	return asLoad(file, func(ctx context.Context) tea.Msg {
 		msg := resumeResolvedMsg{target: t, fileOf: file}
 		if e.resume.subject != resumeAccount {
 			return msg
@@ -335,14 +335,14 @@ func (a *App) resolveResume(t resumeTarget) tea.Cmd {
 			msg.err = errors.New("no account service")
 			return msg
 		}
-		acct, err := svc.Account.GetByID(context.TODO(), t.account)
+		acct, err := svc.Account.GetByID(ctx, t.account)
 		if err != nil {
 			msg.err = err
 			return msg
 		}
 		msg.account = acct
 		if t.view == ViewReconciliation && svc.Reconciliation != nil {
-			session, err := svc.Reconciliation.GetActiveSession(context.TODO(), acct.ID)
+			session, err := svc.Reconciliation.GetActiveSession(ctx, acct.ID)
 			if err != nil {
 				msg.err = err
 				return msg
@@ -350,7 +350,7 @@ func (a *App) resolveResume(t resumeTarget) tea.Cmd {
 			msg.session = session
 		}
 		return msg
-	}
+	})
 }
 
 // applyResume opens the screen of a resolved resume. It does nothing when the

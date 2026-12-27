@@ -2,7 +2,6 @@
 package tui
 
 import (
-	"context"
 	"os"
 	"os/signal"
 	"syscall"
@@ -103,6 +102,10 @@ type App struct {
 	// opens, fails, or the user leaves the Dashboard (see resumeValue).
 	resumeInFlight *resumeTarget
 	err            error
+
+	// loads are the loads that run now; a switch of the view or the file, and
+	// the quit, cancel them (see asLoad).
+	loads loadScope
 
 	// widget.Styles
 	styles widget.Styles
@@ -337,7 +340,7 @@ type App struct {
 func newTUIServices(database *db.DB) (*app.Services, error) {
 	svc := app.NewServices(database)
 	svc.Price.ProviderRegistry().Register(price.NewYahooProvider())
-	return svc, svc.Prepare(context.TODO())
+	return svc, svc.Prepare(uncancelled())
 }
 
 // NewApp creates a new TUI application with the given database and optional config.
@@ -655,6 +658,9 @@ func Run(database *db.DB, cfg *config.Config, resume string) error {
 // backup of the open one, and of each file that the App left and that has none
 // yet.
 func (a *App) shutdown() {
+	// The close below waits for the loads and a price refresh: stop them.
+	a.loads.leaveFile()
+
 	// The files that the App left close for good, with their backup. A backup
 	// or restore that still runs on one gets the same time as the quit backup to end, so the
 	// exit does not cut it off. They are on other files than a.db, so the

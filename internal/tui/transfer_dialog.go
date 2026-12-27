@@ -442,13 +442,13 @@ func (s *transferSurface) categoryFieldIndex() int {
 // operation, not App's.
 func (s *transferSurface) open(deps transferDeps) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &transferDialogData{}
-		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
+		if err := loadTransferAccountsAndCategories(ctx, deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // openToReplace returns the command that opens a new-transfer dialog to
@@ -457,13 +457,13 @@ func (s *transferSurface) open(deps transferDeps) tea.Cmd {
 // transfer in one step.
 func (s *transferSurface) openToReplace(deps transferDeps, row *investment.Transaction) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &transferDialogData{replaces: row}
-		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
+		if err := loadTransferAccountsAndCategories(ctx, deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // openForEdit returns the command that loads the dialog's accounts and
@@ -487,9 +487,9 @@ func (s *transferSurface) openToReplace(deps transferDeps, row *investment.Trans
 // GetTransferPair and failed. transfer.Resolve reads account rows directly.
 func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.Cmd {
 	file, load := deps.file(), deps.opening()
-	return load.failing(func() tea.Msg {
+	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &transferDialogData{mode: transferDialogModeEdit}
-		if err := loadTransferAccountsAndCategories(deps, data); err != nil {
+		if err := loadTransferAccountsAndCategories(ctx, deps, data); err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
 
@@ -498,7 +498,7 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 			return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
 		}
 
-		t, err := svc.Resolve(context.TODO(), legRowID)
+		t, err := svc.Resolve(ctx, legRowID)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -529,22 +529,22 @@ func (s *transferSurface) openForEdit(deps transferDeps, legRowID types.ID) tea.
 		data.existing = t
 		data.editLegID = legRowID
 		return transferDialogDataMsg{data: data, fileOf: file, loadOf: load}
-	})
+	}))
 }
 
 // loadTransferAccountsAndCategories fills the account and category halves of
 // data, which both open paths need identically. It runs on the command's own
 // goroutine, so it reaches every service through deps rather than holding one.
-func loadTransferAccountsAndCategories(deps transferDeps, data *transferDialogData) error {
+func loadTransferAccountsAndCategories(ctx context.Context, deps transferDeps, data *transferDialogData) error {
 	if svc := deps.accounts(); svc != nil {
-		accounts, err := svc.List(context.TODO(), true)
+		accounts, err := svc.List(ctx, true)
 		if err != nil {
 			return err
 		}
 		data.accounts = accounts
 	}
 	if svc := deps.categories(); svc != nil {
-		categories, err := svc.List(context.TODO())
+		categories, err := svc.List(ctx)
 		if err != nil {
 			return err
 		}
@@ -692,7 +692,7 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 	// gone: the domain returns *transfer.CategoryNotSupportedError, and the
 	// error surface below maps it back onto the Category field.
 	file := deps.file()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		undoMgr := deps.undo()
 		if undoMgr == nil {
 			return errMsg{err: fmt.Errorf("undo manager not available")}
@@ -715,12 +715,12 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 			// Not undoable, like every other investment-row edit: undoing a
 			// create deletes the transfer and would not bring the row back.
 			var err error
-			if res, err = svc.ReplaceWithTransfer(context.TODO(), replaces.ID, spec); err != nil {
+			if res, err = svc.ReplaceWithTransfer(ctx, replaces.ID, spec); err != nil {
 				return errMsg{err: fmt.Errorf("failed to change the row to a transfer: %w", err)}
 			}
 		} else {
 			cmd := undo.NewCreateTransferCommand(svc, spec)
-			if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
+			if err := undoMgr.Execute(ctx, cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create transfer: %w", err)}
 			}
 			res = cmd.Result()
@@ -847,7 +847,7 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 	}
 
 	file := deps.file()
-	return asWrite(file, func() tea.Msg {
+	return asWrite(file, func(ctx context.Context) tea.Msg {
 		svc := deps.transfers()
 		undoMgr := deps.undo()
 		if svc == nil || undoMgr == nil {
@@ -855,7 +855,7 @@ func (s *transferSurface) submitEdit(deps transferDeps, currentAcct types.ID) te
 		}
 
 		cmd := undo.NewEditTransferCommand(svc, transferID, edit)
-		if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
+		if err := undoMgr.Execute(ctx, cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to update transfer: %w", err)}
 		}
 

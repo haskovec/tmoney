@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -40,53 +39,48 @@ func TestUpdateDropsALoadOfAnotherFile(t *testing.T) {
 }
 
 // TestALoadOfTheOldFileShowsNothing: a load of A is made, and File > Open
-// switches to B before it runs. It read B's services when it ran: the
-// dashboard of B got data that the load of A made, and the register load of
-// an account of A failed in B ("not found") and showed that error. Now the
-// load reads A, as it was made for, and Update drops its result, or its error
-// when the handle of A is closed by then.
+// switches to B before it runs, or before its message arrives. It read B's
+// services when it ran: the dashboard of B got data that the load of A made,
+// and the register load of an account of A failed in B ("not found") and
+// showed that error. Now the switch cancels the load, and Update drops the
+// result of a load that ended before the switch.
 func TestALoadOfTheOldFileShowsNothing(t *testing.T) {
-	for _, switches := range []int{1, 2} {
-		for name, load := range map[string]func(a *App, acct *account.Account) tea.Cmd{
-			"dashboard": func(a *App, _ *account.Account) tea.Cmd { return a.dashboard.load(a.dashboardDeps()) },
-			"register":  func(a *App, acct *account.Account) tea.Cmd { return a.loadRegisterData(acct.ID) },
-		} {
-			t.Run(fmt.Sprintf("%s after %d switches", name, switches), func(t *testing.T) {
-				first, _ := dbtest.NewFile(t, "fictional-a.tdb")
-				acct := account.NewAccount("Cedar Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-				if err := account.NewRepository(first).Create(t.Context(), acct); err != nil {
-					t.Fatal(err)
-				}
-				a := NewApp(first, &config.Config{})
-				closeAll(t, a)
-				cmd := load(a, acct)
-				switchTo(t, a, closedFile(t, "fictional-b.tdb"))
-				if switches == 2 {
-					switchTo(t, a, closedFile(t, "fictional-c.tdb"))
-				}
+	for name, load := range map[string]func(a *App, acct *account.Account) tea.Cmd{
+		"dashboard": func(a *App, _ *account.Account) tea.Cmd { return a.dashboard.load(a.dashboardDeps()) },
+		"register":  func(a *App, acct *account.Account) tea.Cmd { return a.loadRegisterData(acct.ID) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, _ := dbtest.NewFile(t, "fictional-a.tdb")
+			acct := account.NewAccount("Cedar Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
+			if err := account.NewRepository(first).Create(t.Context(), acct); err != nil {
+				t.Fatal(err)
+			}
+			a := NewApp(first, &config.Config{})
+			closeAll(t, a)
+			late, msg := load(a, acct), load(a, acct)()
+			readA := false
+			switch m := msg.(type) {
+			case registerLoadedMsg:
+				readA = m.data.account.ID == acct.ID
+			case dashboardLoadedMsg:
+				_, readA = m.data.accountCurrencies[acct.ID]
+			}
+			if !readA {
+				t.Fatalf("the load did not read A: %#v", msg)
+			}
+			switchTo(t, a, closedFile(t, "fictional-b.tdb"))
 
-				msg := cmd()
-				readA := false
-				switch m := msg.(type) {
-				case registerLoadedMsg:
-					readA = m.data.account.ID == acct.ID
-				case dashboardLoadedMsg:
-					_, readA = m.data.accountCurrencies[acct.ID]
-				case errMsg:
-					readA = switches == 2 && strings.Contains(m.err.Error(), "database is closed")
-				}
-				if !readA {
-					t.Errorf("the %s load of A did not read A: %#v", name, msg)
-				}
-				a.Update(msg)
-				if a.err != nil {
-					t.Errorf("the %s load of A showed an error in another file: %v", name, a.err)
-				}
-				if a.dashboard.data != nil || a.register.data != nil {
-					t.Errorf("the %s load of A filled a view of another file", name)
-				}
-			})
-		}
+			if got := late(); got != nil {
+				t.Errorf("a load of A that ran after the switch gave %#v", got)
+			}
+			a.Update(msg)
+			if a.err != nil {
+				t.Errorf("the load of A showed an error in another file: %v", a.err)
+			}
+			if a.dashboard.data != nil || a.register.data != nil {
+				t.Error("the load of A filled a view of another file")
+			}
+		})
 	}
 }
 

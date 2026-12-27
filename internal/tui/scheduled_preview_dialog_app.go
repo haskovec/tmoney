@@ -45,13 +45,13 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 	svc := a.services
 	file, load := a.fileOfOpen(), a.opening.tag()
-	return load.failing(func() tea.Msg {
+	return load.failing(asFileLoad(file, func(ctx context.Context) tea.Msg {
 		// All accounts, closed included, so the names and the currency of a
 		// closed account's schedule show; buildSplitTransferAccountOptions
 		// offers only the active ones as transfer targets.
 		var accounts []*account.Account
 		if svc.Account != nil {
-			acs, err := svc.Account.List(context.TODO(), false)
+			acs, err := svc.Account.List(ctx, false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -60,7 +60,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 		var payees []*payee.Payee
 		if svc.Payee != nil {
-			ps, err := svc.Payee.List(context.TODO())
+			ps, err := svc.Payee.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -69,7 +69,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 
 		var categories []*category.Category
 		if svc.Category != nil {
-			cs, err := svc.Category.List(context.TODO())
+			cs, err := svc.Category.List(ctx)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -91,8 +91,8 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 		// cannot be previewed with correct numbers, so the loader blocks the
 		// open with a reason rather than seeding stale template values.
 		var loanSplits *scheduled.LoanSplits
-		if svc.Scheduled != nil && svc.Scheduled.IsLoanShaped(context.TODO(), template) {
-			ls, err := svc.Scheduled.ComputeLoanSplits(context.TODO(), template, template.NextDate)
+		if svc.Scheduled != nil && svc.Scheduled.IsLoanShaped(ctx, template) {
+			ls, err := svc.Scheduled.ComputeLoanSplits(ctx, template, template.NextDate)
 			switch {
 			case err == nil:
 				loanSplits = ls
@@ -106,7 +106,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 				// a closed funding account tripping the pre-check) means the
 				// schedule was NOT completed, so surface that instead of a
 				// misleading "paid off" toast.
-				if _, perr := svc.Scheduled.Post(context.TODO(), template.ID, nil); perr != nil &&
+				if _, perr := svc.Scheduled.Post(context.WithoutCancel(ctx), template.ID, nil); perr != nil &&
 					!errors.Is(perr, scheduled.ErrLoanPaidOff) {
 					// The post failed: show it also after a switch, as
 					// the failure of a write (see asWrite).
@@ -129,7 +129,7 @@ func (a *App) loadSchedulePreviewData() tea.Cmd {
 			fileOf:          file,
 			loadOf:          load,
 		}
-	})
+	}))
 }
 
 // closeSchedulePreviewDialog clears preview dialog state.
@@ -475,7 +475,7 @@ func (a *App) maybeReseedLoanPreview() {
 	if err != nil || newDate.Equal(p.loanSeedDate) {
 		return
 	}
-	ls, err := a.services.Scheduled.ComputeLoanSplits(context.TODO(), p.template, newDate)
+	ls, err := a.services.Scheduled.ComputeLoanSplits(uncancelled(), p.template, newDate)
 	if err != nil {
 		return
 	}
