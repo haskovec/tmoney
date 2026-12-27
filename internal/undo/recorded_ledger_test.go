@@ -567,3 +567,30 @@ func (f *ledgerFixture) undoAndRedoAll(t *testing.T) {
 		}
 	}
 }
+
+// TestRecordedCommand_ReverseOldSpinOff: a spin-off that an old version wrote
+// paid the fraction of a share as a deposit, which has no security. The reversal
+// deletes that deposit too, and its undo and redo go through.
+func TestRecordedCommand_ReverseOldSpinOff(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	day := types.MustParseDate("2024-02-01")
+	f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "25"))
+	action, err := f.svc.CorporateAction.SpinOff(t.Context(), f.secs[0].ID, f.secs[1].ID, day,
+		investment.SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cash, err := f.svc.Investment.Deposit(t.Context(), f.accts[0].ID, day, types.MustNewMoney("2"), investment.MemoSpinOffCashInLieu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.m.Clear()
+	f.mustRun(t, ledgerAction{"reverse", func(ctx context.Context) error {
+		return f.svc.CorporateAction.DeleteAction(ctx, action.ID)
+	}})
+	if _, err := f.svc.InvestmentValuation.GetTransaction(t.Context(), cash.ID); err == nil {
+		t.Fatal("the reversal kept the deposit of the spin-off")
+	}
+	f.undoAndRedoAll(t)
+}
