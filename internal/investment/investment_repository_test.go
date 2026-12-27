@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -103,7 +104,7 @@ func TestRepository_GetByID(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Fatalf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -186,7 +187,7 @@ func TestRepository_Delete(t *testing.T) {
 		}
 
 		_, err = repo.GetByID(txn.ID)
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Fatalf("Expected NotFoundError after delete, got %T: %v", err, err)
 		}
 	})
@@ -196,7 +197,7 @@ func TestRepository_Delete(t *testing.T) {
 		repo := NewRepository(database)
 
 		err := repo.Delete(types.NewID())
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Fatalf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})

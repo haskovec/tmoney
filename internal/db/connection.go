@@ -926,7 +926,7 @@ func (db *DB) validateTMoneyFile() error {
 		SELECT table_name FROM information_schema.tables
 		WHERE table_name = '_metadata'
 	`).Scan(&tableName)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &InvalidFileError{Path: db.path, Reason: "missing _metadata table"}
 	}
 	if err != nil {
@@ -938,7 +938,7 @@ func (db *DB) validateTMoneyFile() error {
 	err = db.live().QueryRow(`
 		SELECT value FROM _metadata WHERE key = 'app_identifier'
 	`).Scan(&identifier)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &InvalidFileError{Path: db.path, Reason: "missing app_identifier"}
 	}
 	if err != nil {
@@ -994,7 +994,7 @@ func (db *DB) initializeMetadata() error {
 func (db *DB) GetMetadata(key string) (string, error) {
 	var value string
 	err := db.live().QueryRow(`SELECT value FROM _metadata WHERE key = ?`, key).Scan(&value)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", &MetadataNotFoundError{Key: key}
 	}
 	if err != nil {

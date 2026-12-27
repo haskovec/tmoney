@@ -192,7 +192,7 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 	}
 
 	// Check if error is not "not found" - that's a real error
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		return nil, fmt.Errorf("failed to find payee by name: %w", err)
 	}
 

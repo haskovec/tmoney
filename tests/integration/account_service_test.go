@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -65,7 +66,7 @@ func TestAccountServiceCreate(t *testing.T) {
 		if err == nil {
 			t.Error("Expected validation error for empty name")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T: %v", err, err)
 		}
 	})
@@ -94,7 +95,7 @@ func TestAccountServiceCreate(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error for duplicate account name")
 		}
-		if _, ok := err.(*dberrors.DuplicateError); !ok {
+		if _, ok := errors.AsType[*dberrors.DuplicateError](err); !ok {
 			t.Errorf("Expected DuplicateError, got %T: %v", err, err)
 		}
 	})
@@ -151,7 +152,7 @@ func TestAccountServiceUpdate(t *testing.T) {
 		if err == nil {
 			t.Error("Expected validation error for empty name")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T: %v", err, err)
 		}
 	})
@@ -271,7 +272,7 @@ func TestAccountServiceClose(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error when closing account with balance")
 		}
-		if _, ok := err.(*account.HasBalanceError); !ok {
+		if _, ok := errors.AsType[*account.HasBalanceError](err); !ok {
 			t.Errorf("Expected AccountHasBalanceError, got %T: %v", err, err)
 		}
 
@@ -305,7 +306,7 @@ func TestAccountServiceClose(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error when closing already closed account")
 		}
-		if _, ok := err.(*account.AlreadyClosedError); !ok {
+		if _, ok := errors.AsType[*account.AlreadyClosedError](err); !ok {
 			t.Errorf("Expected AccountAlreadyClosedError, got %T: %v", err, err)
 		}
 	})
@@ -360,7 +361,7 @@ func TestAccountServiceReopen(t *testing.T) {
 		if err == nil {
 			t.Error("Expected error when reopening active account")
 		}
-		if _, ok := err.(*account.NotClosedError); !ok {
+		if _, ok := errors.AsType[*account.NotClosedError](err); !ok {
 			t.Errorf("Expected AccountNotClosedError, got %T: %v", err, err)
 		}
 	})

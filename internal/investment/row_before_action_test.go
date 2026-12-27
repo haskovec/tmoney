@@ -48,7 +48,7 @@ func sellRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 			lots, err = e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, sec, true)
 		}
 		if err != nil || len(lots) == 0 {
-			return fmt.Errorf("no lot to sell from: %v", err)
+			return fmt.Errorf("no lot to sell from: %w", err)
 		}
 		allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("1")}}
 	}
@@ -75,7 +75,7 @@ func transferOutRow(e mergerEnv, sec types.ID, acct int, date types.Date) error 
 			lots, err = e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, sec, true)
 		}
 		if err != nil || len(lots) == 0 {
-			return fmt.Errorf("no lot to send from: %v", err)
+			return fmt.Errorf("no lot to send from: %w", err)
 		}
 		allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("1")}}
 	}

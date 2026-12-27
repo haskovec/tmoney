@@ -2,6 +2,7 @@ package price
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -88,7 +89,7 @@ func (r *Repository) CreateOrUpdate(price *Price) error {
 		price.SecurityID.String(), price.Date.Time(),
 	).Scan(&existingID)
 
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return r.Create(price)
 	}
 	if err != nil {
@@ -129,7 +130,7 @@ func (r *Repository) GetBySecurityAndDate(securityID types.ID, date types.Date) 
 		&p.Source,
 		&p.CreatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security_price", ID: securityID.String() + "@" + date.String()}
 	}
 	if err != nil {
@@ -154,7 +155,7 @@ func (r *Repository) GetByID(id types.ID) (*Price, error) {
 		&p.Source,
 		&p.CreatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security_price", ID: id.String()}
 	}
 	if err != nil {
@@ -203,7 +204,7 @@ func (r *Repository) GetCurrentPrice(securityID types.ID, asOf types.Date) (*Pri
 		&p.Source,
 		&p.CreatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security_price", ID: securityID.String()}
 	}
 	if err != nil {
@@ -396,7 +397,7 @@ func (r *Repository) BulkCreate(prices []*Price, overwrite bool) (*BulkImportRes
 		} else {
 			err := r.Create(p)
 			if err != nil {
-				if _, ok := err.(*dberrors.DuplicateError); ok {
+				if _, ok := errors.AsType[*dberrors.DuplicateError](err); ok {
 					result.Skipped++
 					continue
 				}

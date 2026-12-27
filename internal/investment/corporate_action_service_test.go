@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -2237,12 +2238,12 @@ func errorsAs(err error, target any) bool {
 	for err != nil {
 		switch tgt := target.(type) {
 		case **DownstreamEventsError:
-			if dse, ok := err.(*DownstreamEventsError); ok {
+			if dse, ok := errors.AsType[*DownstreamEventsError](err); ok {
 				*tgt = dse
 				return true
 			}
 		case **UnsupportedReversalError:
-			if ure, ok := err.(*UnsupportedReversalError); ok {
+			if ure, ok := errors.AsType[*UnsupportedReversalError](err); ok {
 				*tgt = ure
 				return true
 			}

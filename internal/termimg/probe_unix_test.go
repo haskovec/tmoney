@@ -69,7 +69,7 @@ func TestReadReplies(t *testing.T) {
 			t.Errorf("it took %v, want %v", d, probeReadWait)
 		}
 	})
-	if _, err := readReplies(func([]byte) (int, error) { return -1, unix.EIO }, time.Second); err != unix.EIO {
+	if _, err := readReplies(func([]byte) (int, error) { return -1, unix.EIO }, time.Second); !errors.Is(err, unix.EIO) {
 		t.Errorf("a failed read: err = %v, want EIO", err)
 	}
 }

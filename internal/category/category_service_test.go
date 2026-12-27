@@ -1,6 +1,7 @@
 package category
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -142,7 +143,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for invalid category")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -218,7 +219,7 @@ func TestService_Update(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for system category")
 		}
-		if _, ok := err.(*IsSystemError); !ok {
+		if _, ok := errors.AsType[*IsSystemError](err); !ok {
 			t.Errorf("Expected IsSystemError, got %T: %v", err, err)
 		}
 	})
@@ -256,7 +257,7 @@ func TestService_Delete(t *testing.T) {
 		if err == nil {
 			t.Error("Delete() expected error for system category")
 		}
-		if _, ok := err.(*IsSystemError); !ok {
+		if _, ok := errors.AsType[*IsSystemError](err); !ok {
 			t.Errorf("Expected IsSystemError, got %T: %v", err, err)
 		}
 	})
@@ -410,7 +411,7 @@ func TestService_MergeCategories(t *testing.T) {
 		if err == nil {
 			t.Error("MergeCategories() expected error when merging into self")
 		}
-		if _, ok := err.(*MergeSameError); !ok {
+		if _, ok := errors.AsType[*MergeSameError](err); !ok {
 			t.Errorf("Expected MergeSameError, got %T: %v", err, err)
 		}
 	})
@@ -433,7 +434,7 @@ func TestService_MergeCategories(t *testing.T) {
 		if err == nil {
 			t.Error("MergeCategories() expected error for type mismatch")
 		}
-		if _, ok := err.(*MergeTypeMismatchError); !ok {
+		if _, ok := errors.AsType[*MergeTypeMismatchError](err); !ok {
 			t.Errorf("Expected MergeTypeMismatchError, got %T: %v", err, err)
 		}
 	})
@@ -455,7 +456,7 @@ func TestService_MergeCategories(t *testing.T) {
 		if err == nil {
 			t.Error("MergeCategories() expected error for system category as source")
 		}
-		if _, ok := err.(*IsSystemError); !ok {
+		if _, ok := errors.AsType[*IsSystemError](err); !ok {
 			t.Errorf("Expected IsSystemError, got %T: %v", err, err)
 		}
 
@@ -469,7 +470,7 @@ func TestService_MergeCategories(t *testing.T) {
 		if err == nil {
 			t.Error("MergeCategories() expected error for system category as target")
 		}
-		if _, ok := err.(*IsSystemError); !ok {
+		if _, ok := errors.AsType[*IsSystemError](err); !ok {
 			t.Errorf("Expected IsSystemError, got %T: %v", err, err)
 		}
 	})

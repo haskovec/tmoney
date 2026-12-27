@@ -1,6 +1,7 @@
 package security
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -95,7 +96,7 @@ func TestRepository_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for duplicate ticker+currency")
 		}
-		if _, ok := err.(*dberrors.DuplicateError); !ok {
+		if _, ok := errors.AsType[*dberrors.DuplicateError](err); !ok {
 			t.Errorf("Expected DuplicateError, got %T: %v", err, err)
 		}
 	})
@@ -146,7 +147,7 @@ func TestRepository_GetByID(t *testing.T) {
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent ID")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -366,7 +367,7 @@ func TestRepository_Update(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for non-existent ID")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -389,7 +390,7 @@ func TestRepository_Update(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for duplicate ticker+currency")
 		}
-		if _, ok := err.(*dberrors.DuplicateError); !ok {
+		if _, ok := errors.AsType[*dberrors.DuplicateError](err); !ok {
 			t.Errorf("Expected DuplicateError, got %T: %v", err, err)
 		}
 	})
@@ -411,7 +412,7 @@ func TestRepository_Delete(t *testing.T) {
 		}
 
 		_, err = repo.GetByID(sec.ID)
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError after delete, got %T: %v", err, err)
 		}
 	})
@@ -438,7 +439,7 @@ func TestRepository_Delete(t *testing.T) {
 		if err == nil {
 			t.Error("Delete() expected error when security has prices")
 		}
-		if _, ok := err.(*dberrors.HasDependentsError); !ok {
+		if _, ok := errors.AsType[*dberrors.HasDependentsError](err); !ok {
 			t.Errorf("Expected HasDependentsError, got %T: %v", err, err)
 		}
 	})
@@ -451,7 +452,7 @@ func TestRepository_Delete(t *testing.T) {
 		if err == nil {
 			t.Error("Delete() expected error for non-existent ID")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})

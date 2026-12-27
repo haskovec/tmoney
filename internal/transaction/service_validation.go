@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -129,7 +130,7 @@ func (s *Service) applyPayeeDefaultCategory(transaction *Transaction) error {
 	p, err := s.payeeRepo.GetByID(transaction.PayeeID.ID)
 	if err != nil {
 		// Payee not found is not an error here - just skip
-		if _, ok := err.(*dberrors.NotFoundError); ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return nil
 		}
 		return fmt.Errorf("failed to get payee: %w", err)

@@ -1,6 +1,7 @@
 package reconciliation
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -82,7 +83,7 @@ func TestRepository_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for non-existent account")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -121,7 +122,7 @@ func TestRepository_GetByID(t *testing.T) {
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent session")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})

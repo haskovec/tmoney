@@ -2,6 +2,7 @@ package reconciliation
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -97,7 +98,7 @@ func (r *Repository) GetByID(id types.ID) (*Session, error) {
 		&session.CreatedAt,
 		&session.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "reconciliation session", ID: id.String()}
 	}
 	if err != nil {
@@ -135,7 +136,7 @@ func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) 
 		&session.CreatedAt,
 		&session.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -168,7 +169,7 @@ func (r *Repository) GetLastCompletedByAccountID(accountID types.ID) (*Session, 
 		&session.CreatedAt,
 		&session.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

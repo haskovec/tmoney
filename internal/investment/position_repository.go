@@ -2,6 +2,7 @@ package investment
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -91,7 +92,7 @@ func (r *PositionRepository) CreateOrUpdate(position *Position) error {
 func (r *PositionRepository) GetByAccountAndSecurity(accountID, securityID types.ID) (*Position, error) {
 	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)`
 	p, err := scanPosition(r.q().QueryRow(query, accountID.String(), securityID.String()))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		zeroPos := NewPosition(accountID, securityID)
 		return &zeroPos, nil
 	}

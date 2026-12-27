@@ -77,7 +77,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for empty name")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -92,7 +92,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for invalid currency")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -107,7 +107,7 @@ func TestService_Create(t *testing.T) {
 		if err == nil {
 			t.Error("Create() expected error for invalid account type")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -219,7 +219,7 @@ func TestService_Update(t *testing.T) {
 		if err == nil {
 			t.Error("Update() expected error for empty name")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -569,7 +569,7 @@ func TestService_Close(t *testing.T) {
 		if err == nil {
 			t.Fatal("Close() expected error for close date before opening date")
 		}
-		if _, ok := err.(*InvalidCloseDateError); !ok {
+		if _, ok := errors.AsType[*InvalidCloseDateError](err); !ok {
 			t.Errorf("Expected InvalidCloseDateError, got %T: %v", err, err)
 		}
 	})
@@ -588,7 +588,7 @@ func TestService_Close(t *testing.T) {
 		if err == nil {
 			t.Fatal("Close() expected error for future close date")
 		}
-		if _, ok := err.(*InvalidCloseDateError); !ok {
+		if _, ok := errors.AsType[*InvalidCloseDateError](err); !ok {
 			t.Errorf("Expected InvalidCloseDateError, got %T: %v", err, err)
 		}
 	})
@@ -607,7 +607,7 @@ func TestService_Close(t *testing.T) {
 		if err == nil {
 			t.Error("Close() expected error for account with balance")
 		}
-		if _, ok := err.(*HasBalanceError); !ok {
+		if _, ok := errors.AsType[*HasBalanceError](err); !ok {
 			t.Errorf("Expected HasBalanceError, got %T: %v", err, err)
 		}
 
@@ -638,7 +638,7 @@ func TestService_Close(t *testing.T) {
 		if err == nil {
 			t.Error("Close() expected error for already closed account")
 		}
-		if _, ok := err.(*AlreadyClosedError); !ok {
+		if _, ok := errors.AsType[*AlreadyClosedError](err); !ok {
 			t.Errorf("Expected AlreadyClosedError, got %T: %v", err, err)
 		}
 	})
@@ -699,7 +699,7 @@ func TestService_Reopen(t *testing.T) {
 		if err == nil {
 			t.Error("Reopen() expected error for active account")
 		}
-		if _, ok := err.(*NotClosedError); !ok {
+		if _, ok := errors.AsType[*NotClosedError](err); !ok {
 			t.Errorf("Expected NotClosedError, got %T: %v", err, err)
 		}
 	})
@@ -739,7 +739,7 @@ func TestService_validateAccount(t *testing.T) {
 		if err == nil {
 			t.Error("validateAccount() expected error for empty name")
 		}
-		svcErr, ok := err.(*types.ServiceValidationError)
+		svcErr, ok := errors.AsType[*types.ServiceValidationError](err)
 		if !ok {
 			t.Fatalf("Expected ServiceValidationError, got %T", err)
 		}

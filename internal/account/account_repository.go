@@ -119,7 +119,7 @@ func (r *Repository) GetByID(id types.ID) (*Account, error) {
 		&account.CreatedAt,
 		&account.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
 	}
 	if err != nil {
@@ -161,7 +161,7 @@ func (r *Repository) GetByName(name string) (*Account, error) {
 		&account.CreatedAt,
 		&account.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "account", ID: name}
 	}
 	if err != nil {
@@ -248,7 +248,7 @@ func (r *Repository) BalanceAsOf(id types.ID, asOf types.Date) (types.Money, err
 	`
 	var balance types.Money
 	err := r.q().QueryRow(query, asOf.Time(), id.String()).Scan(&balance)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return types.ZeroMoney, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
 	}
 	if err != nil {
@@ -274,7 +274,7 @@ func (r *Repository) Balance(id types.ID) (types.Money, error) {
 	`
 	var balance types.Money
 	err := r.q().QueryRow(query, id.String()).Scan(&balance)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return types.ZeroMoney, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
 	}
 	if err != nil {

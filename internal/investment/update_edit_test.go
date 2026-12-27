@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -148,7 +149,7 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("UpdateSell() expected error for shares exceeding holdings")
 		}
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("Expected InsufficientSharesError, got %T: %v", err, err)
 		}
 	})
@@ -384,7 +385,7 @@ func TestUpdateFeeLiquidation_NonLotTracking(t *testing.T) {
 		if err == nil {
 			t.Fatal("UpdateFeeLiquidation() expected error for shares exceeding holdings")
 		}
-		if _, ok := err.(*InsufficientSharesError); !ok {
+		if _, ok := errors.AsType[*InsufficientSharesError](err); !ok {
 			t.Errorf("Expected *InsufficientSharesError, got %T: %v", err, err)
 		}
 	})

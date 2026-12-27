@@ -1,6 +1,7 @@
 package category
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestRepository_Delete_SplitLinesGuard(t *testing.T) {
 	if err == nil {
 		t.Fatal("Delete() expected error for category with split lines")
 	}
-	dep, ok := err.(*dberrors.HasDependentsError)
+	dep, ok := errors.AsType[*dberrors.HasDependentsError](err)
 	if !ok {
 		t.Fatalf("expected HasDependentsError, got %T: %v", err, err)
 	}
@@ -81,7 +82,7 @@ func TestRepository_Delete_ScheduledGuard(t *testing.T) {
 	if err == nil {
 		t.Fatal("Delete() expected error for category with scheduled transactions")
 	}
-	dep, ok := err.(*dberrors.HasDependentsError)
+	dep, ok := errors.AsType[*dberrors.HasDependentsError](err)
 	if !ok {
 		t.Fatalf("expected HasDependentsError, got %T: %v", err, err)
 	}

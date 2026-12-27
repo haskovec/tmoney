@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -157,7 +158,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 		&transaction.CreatedAt,
 		&transaction.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "transaction", ID: id.String()}
 	}
 	if err != nil {

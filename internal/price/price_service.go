@@ -59,7 +59,7 @@ func (s *Service) AddPrice(price *Price) error {
 		return s.repo.WithTx(tx).Create(price)
 	})
 	if err != nil {
-		if dupErr, ok := err.(*dberrors.DuplicateError); ok {
+		if dupErr, ok := errors.AsType[*dberrors.DuplicateError](err); ok {
 			return &AlreadyExistsError{
 				SecurityID: price.SecurityID.String(),
 				Date:       price.Date.String(),

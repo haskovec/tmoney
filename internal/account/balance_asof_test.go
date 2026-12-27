@@ -1,6 +1,7 @@
 package account
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -90,7 +91,7 @@ func TestRepository_BalanceAsOf(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 		_, err := repo.BalanceAsOf(types.NewID(), types.NewDate(2026, 1, 1))
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})
@@ -122,7 +123,7 @@ func TestRepository_Balance(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 		_, err := repo.Balance(types.NewID())
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("expected NotFoundError, got %T: %v", err, err)
 		}
 	})

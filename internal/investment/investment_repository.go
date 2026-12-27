@@ -2,6 +2,7 @@ package investment
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -120,7 +121,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 	`
 
 	t, err := scanTransaction(r.q().QueryRow(query, id.String()))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "investment_transaction", ID: id.String()}
 	}
 	if err != nil {
@@ -230,7 +231,7 @@ func (r *Repository) EarliestSinceDate(securityID types.ID, since types.Date) (*
 	`
 	row := r.q().QueryRow(query, securityID.String(), since.Time())
 	t, err := scanTransaction(row)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

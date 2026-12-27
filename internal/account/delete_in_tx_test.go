@@ -34,7 +34,7 @@ func TestService_Delete_JoinsTheCallersTransaction(t *testing.T) {
 			}
 			return want
 		})
-		if err != want {
+		if !errors.Is(err, want) {
 			t.Fatalf("delete in a transaction = %v, want %v", err, want)
 		}
 		_, err = svc.GetByID(a.ID)

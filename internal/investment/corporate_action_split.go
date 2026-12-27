@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -449,7 +450,7 @@ func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error
 func (s *CorporateActionService) CatchUpSplitsForTransaction(txnID types.ID) (int, error) {
 	lot, err := s.lotRepo.GetBySourceTransaction(txnID)
 	if err != nil {
-		if _, ok := err.(*dberrors.NotFoundError); ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return 0, nil // non-lot account, or no lot — nothing to catch up
 		}
 		return 0, err

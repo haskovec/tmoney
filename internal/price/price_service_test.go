@@ -1,6 +1,7 @@
 package price
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -67,7 +68,7 @@ func TestService_AddPrice(t *testing.T) {
 		if err == nil {
 			t.Error("AddPrice() expected error for future date")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -86,7 +87,7 @@ func TestService_AddPrice(t *testing.T) {
 		if err == nil {
 			t.Error("AddPrice() expected error for zero price")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T", err)
 		}
 	})
@@ -110,7 +111,7 @@ func TestService_AddPrice(t *testing.T) {
 		if err == nil {
 			t.Error("AddPrice() expected error for duplicate")
 		}
-		if _, ok := err.(*AlreadyExistsError); !ok {
+		if _, ok := errors.AsType[*AlreadyExistsError](err); !ok {
 			t.Errorf("Expected AlreadyExistsError, got %T: %v", err, err)
 		}
 	})
@@ -150,7 +151,7 @@ func TestService_AddPrice(t *testing.T) {
 		if err == nil {
 			t.Error("AddPrice() expected error for hidden security")
 		}
-		if _, ok := err.(*HiddenSecurityError); !ok {
+		if _, ok := errors.AsType[*HiddenSecurityError](err); !ok {
 			t.Errorf("Expected HiddenSecurityError, got %T: %v", err, err)
 		}
 	})
@@ -615,7 +616,7 @@ func TestService_BulkImport(t *testing.T) {
 		if err == nil {
 			t.Error("BulkImport() expected error for hidden security")
 		}
-		if _, ok := err.(*HiddenSecurityError); !ok {
+		if _, ok := errors.AsType[*HiddenSecurityError](err); !ok {
 			t.Errorf("Expected HiddenSecurityError, got %T: %v", err, err)
 		}
 	})
@@ -637,7 +638,7 @@ func TestService_BulkImport(t *testing.T) {
 		if err == nil {
 			t.Error("BulkImport() expected error for invalid price")
 		}
-		if _, ok := err.(*types.ServiceValidationError); !ok {
+		if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 			t.Errorf("Expected ServiceValidationError, got %T: %v", err, err)
 		}
 	})

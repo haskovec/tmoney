@@ -3,6 +3,7 @@
 package termimg
 
 import (
+	"errors"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -54,11 +55,11 @@ func readReplies(read func([]byte) (int, error), timeout time.Duration) (Reply, 
 	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
 		start := time.Now()
 		n, err := read(buf)
-		if err != nil && err != unix.EINTR && err != unix.EAGAIN {
+		if err != nil && !errors.Is(err, unix.EINTR) && !errors.Is(err, unix.EAGAIN) {
 			return Reply{}, err
 		}
 		if n <= 0 {
-			if err != unix.EINTR { // a signal ended the read: read again now
+			if !errors.Is(err, unix.EINTR) { // a signal ended the read: read again now
 				time.Sleep(min(probeReadWait-time.Since(start), time.Until(deadline)))
 			}
 			continue

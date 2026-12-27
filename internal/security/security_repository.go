@@ -2,6 +2,7 @@ package security
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -167,7 +168,7 @@ func (r *Repository) GetByID(id types.ID) (*Security, error) {
 	query := `SELECT ` + securityColumns + ` FROM securities WHERE id = CAST(? AS UUID)`
 
 	sec, err := scanSecurity(r.q().QueryRow(query, id.String()).Scan)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security", ID: id.String()}
 	}
 	if err != nil {
@@ -204,7 +205,7 @@ func (r *Repository) GetByISIN(isin string) (*Security, error) {
 	query := `SELECT ` + securityColumns + ` FROM securities WHERE COALESCE(isin, '') != '' AND UPPER(isin) = ?`
 
 	sec, err := scanSecurity(r.q().QueryRow(query, norm).Scan)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "security", ID: isin}
 	}
 	if err != nil {

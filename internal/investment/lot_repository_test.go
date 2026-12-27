@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -201,7 +202,7 @@ func TestLotRepository_GetByID(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
-		nfErr, ok := err.(*dberrors.NotFoundError)
+		nfErr, ok := errors.AsType[*dberrors.NotFoundError](err)
 		if !ok {
 			t.Fatalf("Expected NotFoundError, got %T: %v", err, err)
 		}
@@ -527,7 +528,7 @@ func TestLotRepository_Update(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Fatalf("Expected NotFoundError, got %T: %v", err, err)
 		}
 	})
