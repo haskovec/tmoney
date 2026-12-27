@@ -341,6 +341,16 @@ func TestRecordedCommand_LaterLedgerRow(t *testing.T) {
 		{"a sale of the lot", 0, false, func(f *ledgerFixture) ledgerAction { return f.sell(f.accts[0], "2024-02-01", "3", "30") }},
 		{"a sale at the average", 2, false, func(f *ledgerFixture) ledgerAction { return f.sell(f.accts[2], "2024-02-01", "3", "30") }},
 		{"a buy in another account", 0, false, func(f *ledgerFixture) ledgerAction { return f.buy(f.accts[1], "2024-02-01", "3", "30") }},
+		{"a merger into the security", 0, false, func(f *ledgerFixture) ledgerAction {
+			return ledgerAction{"Merger", func(ctx context.Context) error {
+				ratio, err := investment.ParseParamDecimal("2")
+				if err != nil {
+					return err
+				}
+				_, err = f.svc.CorporateAction.Merger(ctx, f.secs[1].ID, f.secs[0].ID, types.MustParseDate("2024-02-01"), investment.MergerParams{ExchangeRatio: ratio})
+				return err
+			}}
+		}},
 		{"a buy before the redo", 2, true, func(f *ledgerFixture) ledgerAction { return f.buy(f.accts[2], "2024-01-15", "3", "30") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -486,5 +496,28 @@ func TestRecordedCommand_RedoKeepsAPriceOfItsDate(t *testing.T) {
 	}
 	if got, err := f.svc.Price.GetBySecurityAndDate(t.Context(), f.secs[0].ID, day); err != nil || !got.Price.Equal(refreshed.Price) {
 		t.Errorf("the price is %v, %v; want the later one", got, err)
+	}
+}
+
+// TestRecordedCommand_AccountClosedBefore: tmoney closes no account that holds
+// shares, but an old file can have one. A split changes its lots, so the undo
+// of the split does the same.
+func TestRecordedCommand_AccountClosedBefore(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "25"))
+	if _, err := f.db.Conn().ExecContext(t.Context(), `UPDATE accounts SET active = false, closed_date = DATE '2024-01-25' WHERE id = CAST(? AS UUID)`,
+		f.accts[0].ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	before := dbtest.Dump(t, f.db)
+	f.mustRun(t, ledgerAction{"Split", func(ctx context.Context) error {
+		_, err := f.svc.CorporateAction.Split(ctx, f.secs[0].ID, types.MustParseDate("2024-02-01"), investment.SplitParams{Numerator: 2, Denominator: 1})
+		return err
+	}})
+	if _, err := f.m.Undo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if diff := dbtest.DiffDumps(before, dbtest.Dump(t, f.db)); diff != "" {
+		t.Errorf("the undo did not give the file back:%s", diff)
 	}
 }

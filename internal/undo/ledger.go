@@ -143,10 +143,11 @@ func (r recording) ledgerIsBefore(ctx context.Context, tx db.Queryer) (bool, err
 }
 
 // sidePrice reports whether ch is the price that a trade or a spin-off stored
-// with its own rows. A price of a later write, such as a refresh, is
-// newer than the one of the trade, so undo and redo keep it and go on.
+// with its own rows. A price of a later write, such as a refresh, is newer than
+// the one of the trade, so undo and redo keep it and go on. The prices of a
+// split do not come so far: they are in its ledger, which refuses the change.
 func (r recording) sidePrice(ch rowChange) bool {
-	return ch.table.name == "security_prices" && r.splitDate() == "" && len(r.ledgerSecurities()) > 0
+	return ch.table.name == "security_prices" && len(r.ledgerSecurities()) > 0
 }
 
 // checkAccountsOpen refuses a change of the rows of an account that was closed
