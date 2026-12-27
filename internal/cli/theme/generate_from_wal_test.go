@@ -128,6 +128,30 @@ func TestThemeGenerateFromWal_CustomOutputPath(t *testing.T) {
 	if !strings.Contains(string(data), `name = "wal"`) {
 		t.Errorf("custom-output file missing wal content; got:\n%s", data)
 	}
+
+	// The user's own folder and file are not private: they get the
+	// permissions of any new folder and file, less the umask.
+	folder := filepath.Join(t.TempDir(), "folder")
+	file := filepath.Join(folder, "file")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for path, like := range map[string]string{filepath.Dir(target): folder, target: file} {
+		got, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.Stat(like)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Mode() != want.Mode() {
+			t.Errorf("%s has mode %v, want %v", path, got.Mode(), want.Mode())
+		}
+	}
 }
 
 func TestThemeGenerateFromWal_MissingPywalCacheReturnsError(t *testing.T) {
