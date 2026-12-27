@@ -246,11 +246,14 @@ func init() {
 			shortcuts:  reconciliationShortcuts,
 			table:      func(a *App) *widget.Table { return a.reconciliation.table },
 			reload: func(a *App) []tea.Cmd {
-				// No session on screen yet means its first load is still in flight,
-				// or it failed and waits for the user (r or Esc). Never start a
-				// session from here.
 				if r := a.reconciliation.data; r != nil && r.session != nil && r.account != nil {
 					return []tea.Cmd{a.reloadReconciliationData(r)}
+				}
+				// The rows of the session that opens are not on screen yet, and
+				// a switch to another view stopped their load: load them again.
+				// Never start a session from here.
+				if o := a.reconciliation.opening; o.session != nil && o.account != nil {
+					return []tea.Cmd{a.loadReconciliationData(o.session, o.account)}
 				}
 				return nil
 			},
