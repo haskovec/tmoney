@@ -19,11 +19,13 @@ Undo/redo covers these operations of the TUI:
 | Transfers | Create, edit, delete, void (both sides as one operation) |
 | Securities | Create, edit, delete, hide, unhide |
 | Prices | Add, edit, delete, import from CSV (as a batch) |
+| Investment rows | Create, edit and delete a buy, sell, dividend, reinvested dividend, fee liquidation, cash operation or share transfer; clear and unclear a row; change a deposit or withdrawal to a transfer |
 
 These are **not** in undo:
 
 - The price refresh from the network. It stores what the provider gave, and an undo of it gives nothing that a delete or a new refresh does not.
 - The import of transactions (File → Import).
+- Corporate actions.
 
 ## Undo Stack
 
@@ -214,13 +216,19 @@ Each command stores enough state to reverse the operation:
 
 ### Recorded Commands
 
-Securities and prices use one command, `undo.RecordedCommand`, in place of one command type for each action. Its first Execute runs the action of the service and records each row that the action added, changed or deleted, in the same transaction (`db.AroundTx`). Undo writes back the rows as they were before, with the same IDs and all their values. Redo writes the rows as they were after.
+Securities, prices and investment rows use one command, `undo.RecordedCommand`, in place of one command type for each action. Its first Execute runs the action of the service and records each row that the action added, changed or deleted, in the same transaction (`db.AroundTx`). Undo writes back the rows as they were before, with the same IDs and all their values. Redo writes the rows as they were after.
 
 Undo and redo are refused, and change nothing, when the result is not there any more or a later row needs it:
 
 - a row of the action was changed later, for example a price that a refresh wrote again;
 - the undo of a create would delete a security that has prices or other rows now;
-- the undo of a delete would give back a price on a date that has another price now.
+- the undo of a delete would give back a price on a date that has another price now;
+- a row of the investment ledger of the same security was added, changed or deleted later, in any account. The lots, the average cost and the realized gains of a row depend on the rows around it, so the ledger of the security must be the same as just after the action;
+- an account of the action was closed later. The undo of the close opens it again.
+
+A trade also stores the price of its date. When a later write, such as a refresh, changed that price, undo and redo of the trade keep the later price and go on.
+
+A write can first repair old rows in a transaction of its own (`healInOwnTx`). Undo of the write also takes back this repair, so the file is as it was before the action.
 
 The message names the reason, and the command stays on the stack. An action that changed no row, such as an import that skipped each price, does not go on the stack.
 

@@ -13,7 +13,8 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// undoCase is one action of the TUI, as the command that writes it.
+// undoCase is one action of the TUI, as the command that writes it. An empty
+// description takes the one of the undo stack.
 type undoCase struct {
 	description string
 	write       func(t *testing.T) tea.Cmd
@@ -36,7 +37,7 @@ func checkUndo(t *testing.T, a *App, cases []undoCase) {
 		if dbtest.DiffDumps(before, after) == "" {
 			t.Fatalf("%s wrote nothing", tc.description)
 		}
-		if got := a.undoManager.UndoDescription(); got != tc.description || a.undoManager.UndoLen() != depth+1 {
+		if got := a.undoManager.UndoDescription(); (tc.description != "" && got != tc.description) || a.undoManager.UndoLen() != depth+1 {
 			t.Fatalf("the undo stack has %q (%d new); want %q", got, a.undoManager.UndoLen()-depth, tc.description)
 		}
 		for _, step := range []struct {
@@ -55,7 +56,7 @@ func checkUndo(t *testing.T, a *App, cases []undoCase) {
 }
 
 func isFailure(msg tea.Msg) bool {
-	_, failed := msg.(errMsg)
+	_, failed := savedReply(msg).(errMsg)
 	return failed
 }
 
@@ -127,6 +128,77 @@ func TestUndo_SecuritiesAndPrices(t *testing.T) {
 				}
 			}
 			return pressDelete(t)
+		}},
+	})
+}
+
+// savesNotInUndo is each dialog of savedDialogs2 whose save does not go on the
+// undo stack, and why.
+var savesNotInUndo = map[string]string{
+	"import":               "the import of transactions has no undo",
+	"link transfers":       "the link of rows that are on file has no undo",
+	"start reconciliation": "Esc in the session cancels it",
+	"stock split":          "a corporate action",
+	"spin-off":             "a corporate action",
+	"merger":               "a corporate action",
+}
+
+// TestUndo_DialogSaves: the save of each dialog of the investment side goes on
+// the undo stack as one step.
+func TestUndo_DialogSaves(t *testing.T) {
+	for _, d := range savedDialogs2() {
+		t.Run(d.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			f := newOpeningFixture(t, d.view)
+			a := f.app
+			d.open(t, f)
+			if d.name == "edit price" {
+				fillIn(t, a.price.dlg, map[string]string{"Price": "13.00"})
+			}
+			save := pressSave(t, a, d)
+			if savesNotInUndo[d.name] == "" {
+				checkUndo(t, a, []undoCase{{"", func(*testing.T) tea.Cmd { return save }}})
+				return
+			}
+			goodReply(t, save)
+			if got := a.undoManager.UndoLen(); got != 0 {
+				t.Errorf("the save put %d steps on the undo stack, want none", got)
+			}
+		})
+	}
+}
+
+// TestUndo_InvestmentRegister: the writes of the investment register that have
+// no dialog of their own.
+func TestUndo_InvestmentRegister(t *testing.T) {
+	f := newOpeningFixture(t, ViewInvestmentRegister)
+	a := f.app
+	held := hold(t, f)
+	deposit, err := a.services.Investment.Deposit(t.Context(), f.invest.ID, actionDate, types.MustNewMoney("5.00"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selectRow := func(t *testing.T, id types.ID) {
+		t.Helper()
+		a.investmentRegister.pendingSelectID = id
+		runCmd(t, a, a.reloadInvestmentRegisterCmd(), 1)
+		if txn := a.investmentRegister.selectedTransaction(); txn == nil || txn.ID != id {
+			t.Fatal("the row is not selected")
+		}
+	}
+	checkUndo(t, a, []undoCase{
+		{"Change transaction status", func(t *testing.T) tea.Cmd {
+			selectRow(t, held.ID)
+			return a.toggleInvestmentTransactionStatus()
+		}},
+		{"Delete buy", func(t *testing.T) tea.Cmd {
+			selectRow(t, held.ID)
+			a.confirmDeleteInvestmentTransaction()
+			return a.confirm.action
+		}},
+		{"Change to a transfer", func(t *testing.T) tea.Cmd {
+			a.Update(reply(t, a.transfer.openToReplace(a.transferDeps(), deposit)))
+			return a.transfer.submit(a.transferDeps(), f.invest.ID)
 		}},
 	})
 }

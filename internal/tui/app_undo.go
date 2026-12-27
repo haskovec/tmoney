@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/tui/widget"
+	"github.com/haskovec/tmoney/internal/types"
 	"github.com/haskovec/tmoney/internal/undo"
 )
 
@@ -45,6 +46,15 @@ func (a *App) undoable(description string) func(ctx context.Context, write func(
 		}
 		return undoManager.Execute(ctx, undo.NewRecordedCommand(database, description, write))
 	}
+}
+
+// saveDescription names the save of a dialog that creates a row, or that edits
+// the row editID.
+func saveDescription(what string, editID types.ID) string {
+	if editID.IsNil() {
+		return "Create " + what
+	}
+	return "Edit " + what
 }
 
 // performRedo returns a tea.Cmd that redoes the last undone operation.

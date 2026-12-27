@@ -341,38 +341,39 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 	editTxnID := a.investmentEditTxnID
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable(saveDescription("share transfer", editTxnID))
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 
 		var result *investment.ShareTransferResult
-		var txnErr error
-		if editTxnID != types.NilID {
-			result, txnErr = svc.InvestmentEdit.UpdateTransferShares(ctx,
-				editTxnID,
-				sourceAccountID,
-				destAccountID,
-				date,
-				securityID,
-				shares,
-				memo,
-				lotAllocations,
-			)
-		} else {
-			result, txnErr = svc.Investment.TransferShares(ctx,
-				sourceAccountID,
-				destAccountID,
-				securityID,
-				date,
-				shares,
-				memo,
-				lotAllocations,
-			)
-		}
-		if txnErr != nil {
-			return errMsg{err: fmt.Errorf("failed to transfer shares: %w", txnErr)}
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			if editTxnID != types.NilID {
+				result, err = svc.InvestmentEdit.UpdateTransferShares(ctx,
+					editTxnID,
+					sourceAccountID,
+					destAccountID,
+					date,
+					securityID,
+					shares,
+					memo,
+					lotAllocations,
+				)
+			} else {
+				result, err = svc.Investment.TransferShares(ctx,
+					sourceAccountID,
+					destAccountID,
+					securityID,
+					date,
+					shares,
+					memo,
+					lotAllocations,
+				)
+			}
+			return err
+		}); err != nil {
+			return errMsg{err: fmt.Errorf("failed to transfer shares: %w", err)}
 		}
 
 		savedID := types.NilID

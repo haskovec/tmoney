@@ -278,6 +278,8 @@ type transferDeps struct {
 	categories func() *category.Service
 	transfers  func() *transfer.Service
 	undo       func() *undo.Manager
+	// replace runs the write that turns a row into a transfer (see undoable).
+	replace func(ctx context.Context, write func(ctx context.Context) error) error
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
 	// opening tags the load that opens the dialog (see App.opening). Unlike the
@@ -297,6 +299,7 @@ func (a *App) transferDeps() transferDeps {
 		categories: func() *category.Service { return svc.Category },
 		transfers:  func() *transfer.Service { return svc.Transfer },
 		undo:       func() *undo.Manager { return undoManager },
+		replace:    a.undoable("Change to a transfer"),
 		file:       func() fileOf { return file },
 		opening:    a.opening.tag,
 	}
@@ -712,10 +715,10 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 		}
 		var res *transfer.Result
 		if replaces != nil {
-			// Not undoable, like every other investment-row edit: undoing a
-			// create deletes the transfer and would not bring the row back.
-			var err error
-			if res, err = svc.ReplaceWithTransfer(ctx, replaces.ID, spec); err != nil {
+			if err := deps.replace(ctx, func(ctx context.Context) (err error) {
+				res, err = svc.ReplaceWithTransfer(ctx, replaces.ID, spec)
+				return err
+			}); err != nil {
 				return errMsg{err: fmt.Errorf("failed to change the row to a transfer: %w", err)}
 			}
 		} else {

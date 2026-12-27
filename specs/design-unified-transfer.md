@@ -980,7 +980,8 @@ and share edit verbs can each be handed the other's row. Only `Movement`
 classification closes it.
 
 **Consequence, stated plainly:** the "one owner" rule has one documented
-exception, and share transfers remain non-undoable in the TUI.
+exception. (Since ARCH-05, the undo of a share transfer in the TUI is a
+recorded command, see [undo-redo.md](undo-redo.md).)
 
 ---
 

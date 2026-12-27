@@ -161,44 +161,44 @@ func (a *App) submitCashOperationDialog() (tea.Model, tea.Cmd) {
 	amountVal := *amount
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable(saveDescription(strings.ToLower(txnType.DisplayName()), editTxnID))
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 
 		var saved *investment.Transaction
-		var txnErr error
-		if editTxnID != types.NilID {
-			switch txnType {
-			case investment.TransactionTypeDeposit:
-				saved, txnErr = svc.InvestmentEdit.UpdateDeposit(ctx, editTxnID, accountID, date, amountVal, memo)
-			case investment.TransactionTypeWithdrawal:
-				saved, txnErr = svc.InvestmentEdit.UpdateWithdrawal(ctx, editTxnID, accountID, date, amountVal, memo)
-			case investment.TransactionTypeFee:
-				saved, txnErr = svc.InvestmentEdit.UpdateFee(ctx, editTxnID, accountID, date, amountVal, memo)
-			case investment.TransactionTypeInterest:
-				saved, txnErr = svc.InvestmentEdit.UpdateInterest(ctx, editTxnID, accountID, date, amountVal, memo)
-			default:
-				return errMsg{err: fmt.Errorf("unsupported cash operation type: %s", txnType)}
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			if editTxnID != types.NilID {
+				switch txnType {
+				case investment.TransactionTypeDeposit:
+					saved, err = svc.InvestmentEdit.UpdateDeposit(ctx, editTxnID, accountID, date, amountVal, memo)
+				case investment.TransactionTypeWithdrawal:
+					saved, err = svc.InvestmentEdit.UpdateWithdrawal(ctx, editTxnID, accountID, date, amountVal, memo)
+				case investment.TransactionTypeFee:
+					saved, err = svc.InvestmentEdit.UpdateFee(ctx, editTxnID, accountID, date, amountVal, memo)
+				case investment.TransactionTypeInterest:
+					saved, err = svc.InvestmentEdit.UpdateInterest(ctx, editTxnID, accountID, date, amountVal, memo)
+				default:
+					return fmt.Errorf("unsupported cash operation type: %s", txnType)
+				}
+			} else {
+				switch txnType {
+				case investment.TransactionTypeDeposit:
+					saved, err = svc.Investment.Deposit(ctx, accountID, date, amountVal, memo)
+				case investment.TransactionTypeWithdrawal:
+					saved, err = svc.Investment.Withdrawal(ctx, accountID, date, amountVal, memo)
+				case investment.TransactionTypeFee:
+					saved, err = svc.Investment.Fee(ctx, accountID, date, amountVal, memo)
+				case investment.TransactionTypeInterest:
+					saved, err = svc.Investment.Interest(ctx, accountID, date, amountVal, memo)
+				default:
+					return fmt.Errorf("unsupported cash operation type: %s", txnType)
+				}
 			}
-		} else {
-			switch txnType {
-			case investment.TransactionTypeDeposit:
-				saved, txnErr = svc.Investment.Deposit(ctx, accountID, date, amountVal, memo)
-			case investment.TransactionTypeWithdrawal:
-				saved, txnErr = svc.Investment.Withdrawal(ctx, accountID, date, amountVal, memo)
-			case investment.TransactionTypeFee:
-				saved, txnErr = svc.Investment.Fee(ctx, accountID, date, amountVal, memo)
-			case investment.TransactionTypeInterest:
-				saved, txnErr = svc.Investment.Interest(ctx, accountID, date, amountVal, memo)
-			default:
-				return errMsg{err: fmt.Errorf("unsupported cash operation type: %s", txnType)}
-			}
-		}
-
-		if txnErr != nil {
-			return errMsg{err: fmt.Errorf("failed to save %s transaction: %w", txnType.DisplayName(), txnErr)}
+			return err
+		}); err != nil {
+			return errMsg{err: fmt.Errorf("failed to save %s transaction: %w", txnType.DisplayName(), err)}
 		}
 
 		return cashOperationDialogSavedMsg{savedDate: date, savedID: saved.ID, note: cashOperationSavedNote(txnType), fileOf: file}

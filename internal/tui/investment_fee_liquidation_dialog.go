@@ -263,25 +263,26 @@ func (a *App) submitFeeLiquidationDialog() (tea.Model, tea.Cmd) {
 	editTxnID := a.investmentEditTxnID
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable(saveDescription("fee liquidation", editTxnID))
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil {
 			return errMsg{err: fmt.Errorf("investment service not available")}
 		}
 		var saved *investment.Transaction
-		var err error
-		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateFeeLiquidation(ctx,
-				editTxnID, accountID, securityID, date, shares,
-				totalAmount, pricePerShare, commission, memo, nil,
-			)
-		} else {
-			saved, err = svc.Investment.FeeLiquidation(ctx,
-				accountID, securityID, date, shares,
-				totalAmount, pricePerShare, commission, memo, nil,
-			)
-		}
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			if editTxnID != types.NilID {
+				saved, err = svc.InvestmentEdit.UpdateFeeLiquidation(ctx,
+					editTxnID, accountID, securityID, date, shares,
+					totalAmount, pricePerShare, commission, memo, nil,
+				)
+			} else {
+				saved, err = svc.Investment.FeeLiquidation(ctx,
+					accountID, securityID, date, shares,
+					totalAmount, pricePerShare, commission, memo, nil,
+				)
+			}
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to save fee liquidation transaction: %w", err)}
 		}
 		return feeLiquidationDialogSavedMsg{savedDate: date, savedID: saved.ID, fileOf: file}
