@@ -40,7 +40,7 @@ func newSecurityAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runSecurityAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runSecurityAdd(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (optional)")
@@ -56,7 +56,7 @@ func newSecurityAddCmd() *cobra.Command {
 }
 
 // runSecurityAdd creates a new security.
-func runSecurityAdd(opts *securityAddOptions, w, errW io.Writer) error {
+func runSecurityAdd(ctx context.Context, opts *securityAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func runSecurityAdd(opts *securityAddOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid --type: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func runSecurityAdd(opts *securityAddOptions, w, errW io.Writer) error {
 		sec.SetISIN(opts.isin)
 	}
 
-	if err := svc.Security.Create(context.TODO(), sec); err != nil {
+	if err := svc.Security.Create(ctx, sec); err != nil {
 		return fmt.Errorf("failed to create security: %w", err)
 	}
 

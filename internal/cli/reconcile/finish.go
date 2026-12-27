@@ -37,7 +37,7 @@ func newReconcileFinishCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReconcileFinish(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runReconcileFinish(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name to finish reconciliation for (required)")
@@ -47,23 +47,23 @@ func newReconcileFinishCmd() *cobra.Command {
 }
 
 // runReconcileFinish completes the reconciliation for an account.
-func runReconcileFinish(opts *reconcileFinishOptions, w, errW io.Writer) error {
+func runReconcileFinish(ctx context.Context, opts *reconcileFinishOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	account, err := svc.Account.GetByName(context.TODO(), opts.account)
+	account, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	session, reconciled, err := svc.Reconciliation.FinishCleared(context.TODO(), account.ID, opts.force)
+	session, reconciled, err := svc.Reconciliation.FinishCleared(ctx, account.ID, opts.force)
 	if err != nil {
 		if _, ok := errors.AsType[*reconciliation.NoActiveError](err); ok {
 			return fmt.Errorf("no active reconciliation session for %s", account.Name)

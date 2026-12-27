@@ -43,7 +43,7 @@ func newReconcileMarkCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.ids = args
-			return runReconcileMark(opts, cmd.OutOrStdout(), cmd.ErrOrStderr(), true)
+			return runReconcileMark(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr(), true)
 		},
 	}
 	return cmd
@@ -67,7 +67,7 @@ func newReconcileUnmarkCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.ids = args
-			return runReconcileMark(opts, cmd.OutOrStdout(), cmd.ErrOrStderr(), false)
+			return runReconcileMark(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr(), false)
 		},
 	}
 	return cmd
@@ -76,7 +76,7 @@ func newReconcileUnmarkCmd() *cobra.Command {
 // runReconcileMark sets the rows cleared (mark) or uncleared (unmark). The
 // account is the account of the first row; the service refuses a row of
 // another account.
-func runReconcileMark(opts *reconcileMarkOptions, w, errW io.Writer, mark bool) error {
+func runReconcileMark(ctx context.Context, opts *reconcileMarkOptions, w, errW io.Writer, mark bool) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -90,22 +90,22 @@ func runReconcileMark(opts *reconcileMarkOptions, w, errW io.Writer, mark bool) 
 		txnIDs = append(txnIDs, id)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	firstTxn, err := svc.Transaction.GetByID(context.TODO(), txnIDs[0])
+	firstTxn, err := svc.Transaction.GetByID(ctx, txnIDs[0])
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.ids[0])
 	}
-	account, err := svc.Account.GetByID(context.TODO(), firstTxn.AccountID)
+	account, err := svc.Account.GetByID(ctx, firstTxn.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the transaction's account: %w", err)
 	}
 
-	res, err := markRows(svc, account.ID, txnIDs, mark)
+	res, err := markRows(ctx, svc, account.ID, txnIDs, mark)
 	if err != nil {
 		if _, ok := errors.AsType[*reconciliation.NoActiveError](err); ok {
 			return fmt.Errorf("no active reconciliation session for %s; use `tmoney reconcile start` first", account.Name)
@@ -137,9 +137,9 @@ func typedID(args []string, ids []types.ID, id string) string {
 	return id
 }
 
-func markRows(svc *app.Services, accountID types.ID, ids []types.ID, mark bool) (*reconciliation.MarkResult, error) {
+func markRows(ctx context.Context, svc *app.Services, accountID types.ID, ids []types.ID, mark bool) (*reconciliation.MarkResult, error) {
 	if mark {
-		return svc.Reconciliation.MarkCleared(context.TODO(), accountID, ids)
+		return svc.Reconciliation.MarkCleared(ctx, accountID, ids)
 	}
-	return svc.Reconciliation.UnmarkCleared(context.TODO(), accountID, ids)
+	return svc.Reconciliation.UnmarkCleared(ctx, accountID, ids)
 }

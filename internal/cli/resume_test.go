@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -19,7 +20,7 @@ func stubResumeLauncher(t *testing.T) *[][2]string {
 	t.Helper()
 	calls := [][2]string{}
 	orig := resumeLauncher
-	resumeLauncher = func(file, resume string, _ io.Writer) error {
+	resumeLauncher = func(_ context.Context, file, resume string, _ io.Writer) error {
 		calls = append(calls, [2]string{file, resume})
 		return nil
 	}
@@ -70,7 +71,7 @@ func TestRunTUIResume_MissingFileIsAnError(t *testing.T) {
 	isolateConfig(t)
 	file := filepath.Join(t.TempDir(), "moved.tdb")
 
-	err := runTUIResume(file, "dashboard", io.Discard)
+	err := runTUIResume(t.Context(), file, "dashboard", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "cannot resume") || !strings.Contains(err.Error(), file) {
 		t.Fatalf("runTUIResume on a missing file: err = %v, want \"cannot resume: <file> does not exist\"", err)
 	}
@@ -92,7 +93,7 @@ func stubOpenWaiting(t *testing.T, locked int, lockErr error, gateWait bool) *in
 	t.Helper()
 	calls := 0
 	origOpen, origLocked, origInterval := openDatabase, lockedElsewhere, lockRetryInterval
-	openDatabase = func(_ string, waiting func()) (*db.DB, error) {
+	openDatabase = func(_ context.Context, _ string, waiting func()) (*db.DB, error) {
 		calls++
 		if gateWait {
 			waiting()
@@ -114,7 +115,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 	t.Run("a normal start tries once", func(t *testing.T) {
 		calls := stubOpen(t, 5, errTestLocked)
 		var out bytes.Buffer
-		if _, err := openWaitingForLock("f.tdb", 0, &out); !errors.Is(err, errTestLocked) {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 0, &out); !errors.Is(err, errTestLocked) {
 			t.Errorf("err = %v, want the lock error", err)
 		}
 		if *calls != 1 || out.Len() != 0 {
@@ -124,7 +125,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 	t.Run("a resume waits for the other tmoney", func(t *testing.T) {
 		calls := stubOpen(t, 3, errTestLocked)
 		var out bytes.Buffer
-		if _, err := openWaitingForLock("f.tdb", 5*time.Second, &out); err != nil {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 5*time.Second, &out); err != nil {
 			t.Errorf("err = %v, want the open after the lock went", err)
 		}
 		if *calls != 4 {
@@ -138,7 +139,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 		stubOpen(t, 1<<30, errTestLocked)
 		var out bytes.Buffer
 		start := time.Now()
-		if _, err := openWaitingForLock("f.tdb", 50*time.Millisecond, &out); !errors.Is(err, errTestLocked) {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 50*time.Millisecond, &out); !errors.Is(err, errTestLocked) {
 			t.Errorf("err = %v, want the lock error", err)
 		}
 		if took := time.Since(start); took > 2*time.Second {
@@ -148,7 +149,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 	t.Run("a wait for the gate and for the lock says it once", func(t *testing.T) {
 		calls := stubOpenWaiting(t, 1, errTestLocked, true)
 		var out bytes.Buffer
-		if _, err := openWaitingForLock("f.tdb", 5*time.Second, &out); err != nil {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 5*time.Second, &out); err != nil {
 			t.Errorf("err = %v, want the open after the lock went", err)
 		}
 		if *calls != 2 {
@@ -161,7 +162,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 	t.Run("a normal start says that it waits for the gate", func(t *testing.T) {
 		stubOpenWaiting(t, 0, nil, true)
 		var out bytes.Buffer
-		if _, err := openWaitingForLock("f.tdb", 0, &out); err != nil {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 0, &out); err != nil {
 			t.Errorf("err = %v, want the open", err)
 		}
 		if out.String() != "Waiting for another tmoney to close f.tdb...\n" {
@@ -172,7 +173,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 		busy := &filegate.BusyError{File: "f.tdb"}
 		calls := stubOpen(t, 5, busy)
 		lockedElsewhere = func(string, error) bool { return true } // the other tmoney also has the file open
-		if _, err := openWaitingForLock("f.tdb", 5*time.Second, &bytes.Buffer{}); !errors.Is(err, db.ErrGateBusy) {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 5*time.Second, &bytes.Buffer{}); !errors.Is(err, db.ErrGateBusy) {
 			t.Errorf("err = %v, want the busy gate", err)
 		}
 		if *calls != 1 {
@@ -182,7 +183,7 @@ func TestOpenWaitingForLock(t *testing.T) {
 	t.Run("another error does not wait", func(t *testing.T) {
 		other := errors.New("not a TMoney file")
 		calls := stubOpen(t, 5, other)
-		if _, err := openWaitingForLock("f.tdb", 5*time.Second, &bytes.Buffer{}); !errors.Is(err, other) {
+		if _, err := openWaitingForLock(t.Context(), "f.tdb", 5*time.Second, &bytes.Buffer{}); !errors.Is(err, other) {
 			t.Errorf("err = %v, want %v", err, other)
 		}
 		if *calls != 1 {
@@ -196,11 +197,11 @@ func TestOpenWaitingForLock(t *testing.T) {
 func TestLaunchersGetTheStderrOfTheCommand(t *testing.T) {
 	origTUI, origResume := tuiLauncher, resumeLauncher
 	t.Cleanup(func() { tuiLauncher, resumeLauncher = origTUI, origResume })
-	tuiLauncher = func(_ string, errW io.Writer) error {
+	tuiLauncher = func(_ context.Context, _ string, errW io.Writer) error {
 		_, err := io.WriteString(errW, "start")
 		return err
 	}
-	resumeLauncher = func(_, _ string, errW io.Writer) error {
+	resumeLauncher = func(_ context.Context, _, _ string, errW io.Writer) error {
 		_, err := io.WriteString(errW, "resume")
 		return err
 	}
@@ -218,13 +219,13 @@ func TestLaunchersGetTheStderrOfTheCommand(t *testing.T) {
 // The start of the TUI says on its errW that it waits for its file.
 func TestRunTUI_SaysThatItWaitsOnItsWriter(t *testing.T) {
 	stubOpen(t, 0, nil)
-	openDatabase = func(_ string, waiting func()) (*db.DB, error) {
+	openDatabase = func(_ context.Context, _ string, waiting func()) (*db.DB, error) {
 		waiting()
 		return nil, db.ErrGateBusy
 	}
 	file := closedDBFile(t)
 	var stderr bytes.Buffer
-	if err := runTUI(file, &stderr); !errors.Is(err, db.ErrGateBusy) {
+	if err := runTUI(t.Context(), file, &stderr); !errors.Is(err, db.ErrGateBusy) {
 		t.Fatalf("runTUI: error = %v, want ErrGateBusy", err)
 	}
 	if want := "Waiting for another tmoney to close " + file + "...\n"; stderr.String() != want {

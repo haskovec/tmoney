@@ -2,6 +2,7 @@ package price
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -28,10 +29,10 @@ type stubProvider struct {
 	daysBefore int
 }
 
-func (p stubProvider) FetchQuote(string) (*pricedom.Quote, error) {
+func (p stubProvider) FetchQuote(context.Context, string) (*pricedom.Quote, error) {
 	return &pricedom.Quote{Price: p.price, Currency: "USD"}, nil
 }
-func (p stubProvider) FetchQuoteOn(_ string, d types.Date) (*pricedom.Quote, error) {
+func (p stubProvider) FetchQuoteOn(_ context.Context, _ string, d types.Date) (*pricedom.Quote, error) {
 	return &pricedom.Quote{Date: d.AddDays(-p.daysBefore), Price: p.price, Currency: "USD"}, nil
 }
 func (p stubProvider) Name() string { return "yahoo" }
@@ -247,7 +248,7 @@ func TestApplyCleanup_FailedWriteChangesNothing(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			opts := &priceCleanupOptions{confirm: true, refetch: refetch}
-			if err := applyCleanup(out, io.Discard, database, svc, opts, []cleanupCandidate{good, bad}); err == nil {
+			if err := applyCleanup(t.Context(), out, io.Discard, database, svc, opts, []cleanupCandidate{good, bad}); err == nil {
 				t.Fatal("applyCleanup gave no error for a row that is not stored")
 			}
 			if out.Len() != 0 {
@@ -300,7 +301,7 @@ func TestPriceCleanup_RefetchKeepsWhatItCannotReplace(t *testing.T) {
 			}
 			out := &bytes.Buffer{}
 			opts := &priceCleanupOptions{confirm: true, refetch: true}
-			if err := applyCleanup(out, io.Discard, database, svc, opts, []cleanupCandidate{c}); err != nil {
+			if err := applyCleanup(t.Context(), out, io.Discard, database, svc, opts, []cleanupCandidate{c}); err != nil {
 				t.Fatalf("applyCleanup: %v", err)
 			}
 			if !strings.Contains(out.String(), tc.reason) || !strings.Contains(out.String(), "0 refetched, 1 kept") {
@@ -344,7 +345,7 @@ func TestPriceCleanup_RefetchOfAnEarlierSession(t *testing.T) {
 			path := database.Path()
 			out := &bytes.Buffer{}
 			opts := &priceCleanupOptions{confirm: true, refetch: true}
-			if err := applyCleanup(out, io.Discard, database, svc, opts, []cleanupCandidate{c}); err != nil {
+			if err := applyCleanup(t.Context(), out, io.Discard, database, svc, opts, []cleanupCandidate{c}); err != nil {
 				t.Fatalf("applyCleanup: %v", err)
 			}
 			wantPrice, wantSource, wantOut := "60", pricedom.SourceTransaction, "0 refetched, 1 kept"

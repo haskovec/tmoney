@@ -30,25 +30,25 @@ func newLoanListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runLoanList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runLoanList(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runLoanList lists loan accounts with their live amortization summary.
-func runLoanList(opts *loanListOptions, w, errW io.Writer) error {
+func runLoanList(ctx context.Context, opts *loanListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	accounts, err := svc.Account.List(context.TODO(), false)
+	accounts, err := svc.Account.List(ctx, false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}
@@ -58,7 +58,7 @@ func runLoanList(opts *loanListOptions, w, errW io.Writer) error {
 		if acct.Type != accountdom.TypeLoan {
 			continue
 		}
-		info, err := resolveLoanInfo(svc, acct)
+		info, err := resolveLoanInfo(ctx, svc, acct)
 		if err != nil {
 			return fmt.Errorf("failed to resolve loan %q: %w", acct.Name, err)
 		}

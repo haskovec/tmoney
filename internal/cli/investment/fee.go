@@ -34,7 +34,7 @@ func newInvestmentFeeCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentFee(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentFee(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -48,7 +48,7 @@ func newInvestmentFeeCmd() *cobra.Command {
 
 // runInvestmentFee executes `tmoney investment fee`: record a fee in an
 // investment account.
-func runInvestmentFee(opts *investmentFeeOptions, w, errW io.Writer) error {
+func runInvestmentFee(ctx context.Context, opts *investmentFeeOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -68,18 +68,18 @@ func runInvestmentFee(opts *investmentFeeOptions, w, errW io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	_, err = svc.Investment.Fee(context.TODO(), acct.ID, date, amount, opts.memo)
+	_, err = svc.Investment.Fee(ctx, acct.ID, date, amount, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create fee transaction: %w", err)
 	}

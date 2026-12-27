@@ -234,7 +234,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 		return sErr
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(cmd.Context(), opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 		interestCatID := types.NilID
 		if apr.IsPositive() {
 			if opts.interestCategory != "" {
-				id, err := getOrCreateCategoryPath(cats, opts.interestCategory)
+				id, err := getOrCreateCategoryPath(ctx, cats, opts.interestCategory)
 				if err != nil {
 					return nil, fmt.Errorf("--interest-category: %w", err)
 				}
@@ -313,7 +313,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 		principalCatID := types.NilID
 		if cmd.Flags().Changed("principal-category") {
 			if strings.TrimSpace(opts.principalCategory) != "" {
-				id, err := getOrCreateCategoryPath(cats, opts.principalCategory)
+				id, err := getOrCreateCategoryPath(ctx, cats, opts.principalCategory)
 				if err != nil {
 					return nil, fmt.Errorf("--principal-category: %w", err)
 				}
@@ -327,7 +327,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 			principalCatID = cat.ID
 		}
 
-		escrow, err := resolveEscrowLines(cats, escrowSpecs)
+		escrow, err := resolveEscrowLines(ctx, cats, escrowSpecs)
 		if err != nil {
 			return nil, err
 		}
@@ -384,9 +384,9 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 // hierarchy). Real lookup errors are surfaced rather than masked by a create.
 // cats is bound to the transaction of the loan's write, so a loan that is
 // refused leaves no new category.
-func getOrCreateCategoryPath(cats *categorydom.Service, path string) (types.ID, error) {
+func getOrCreateCategoryPath(ctx context.Context, cats *categorydom.Service, path string) (types.ID, error) {
 	if _, err := types.ParseID(strings.TrimSpace(path)); err == nil {
-		cat, err := cmdutil.ResolveCategory(cats, path)
+		cat, err := cmdutil.ResolveCategory(ctx, cats, path)
 		if err != nil {
 			return types.NilID, err
 		}
@@ -403,21 +403,21 @@ func getOrCreateCategoryPath(cats *categorydom.Service, path string) (types.ID, 
 		return types.NilID, fmt.Errorf("invalid category path %q (missing subcategory name)", path)
 	}
 
-	topID, err := getOrCreateCategory(cats, parent, nil)
+	topID, err := getOrCreateCategory(ctx, cats, parent, nil)
 	if err != nil {
 		return types.NilID, err
 	}
 	if !hasChild {
 		return topID, nil
 	}
-	return getOrCreateCategory(cats, child, &topID)
+	return getOrCreateCategory(ctx, cats, child, &topID)
 }
 
 // getOrCreateCategory returns the ID of the category named name under parentID
 // (nil for a top-level category), creating it (expense-classified) if no such
 // category exists. A lookup failure other than not-found is surfaced.
-func getOrCreateCategory(cats *categorydom.Service, name string, parentID *types.ID) (types.ID, error) {
-	cat, err := cats.GetByName(context.TODO(), name, parentID)
+func getOrCreateCategory(ctx context.Context, cats *categorydom.Service, name string, parentID *types.ID) (types.ID, error) {
+	cat, err := cats.GetByName(ctx, name, parentID)
 	if err == nil {
 		return cat.ID, nil
 	}
@@ -431,7 +431,7 @@ func getOrCreateCategory(cats *categorydom.Service, name string, parentID *types
 	} else {
 		newCat = categorydom.NewSubcategory(name, *parentID, categorydom.TypeExpense)
 	}
-	if cErr := cats.Create(context.TODO(), newCat); cErr != nil {
+	if cErr := cats.Create(ctx, newCat); cErr != nil {
 		return types.NilID, fmt.Errorf("failed to create category %q: %w", name, cErr)
 	}
 	return newCat.ID, nil
@@ -473,10 +473,10 @@ func parseEscrowSpecs(specs []string) ([]escrowSpec, error) {
 
 // resolveEscrowLines gives each escrow spec its category, which it creates
 // when it is not on file, through cats (bound to the loan's transaction).
-func resolveEscrowLines(cats *categorydom.Service, specs []escrowSpec) ([]scheduleddom.LoanEscrowLine, error) {
+func resolveEscrowLines(ctx context.Context, cats *categorydom.Service, specs []escrowSpec) ([]scheduleddom.LoanEscrowLine, error) {
 	var lines []scheduleddom.LoanEscrowLine
 	for _, spec := range specs {
-		catID, err := getOrCreateCategoryPath(cats, spec.catPath)
+		catID, err := getOrCreateCategoryPath(ctx, cats, spec.catPath)
 		if err != nil {
 			return nil, fmt.Errorf("--escrow %q: %w", spec.raw, err)
 		}

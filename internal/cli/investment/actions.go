@@ -46,7 +46,7 @@ func newInvestmentActionsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentActions(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentActions(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Filter to one security by ticker (or use --isin / --name)")
@@ -57,7 +57,7 @@ func newInvestmentActionsCmd() *cobra.Command {
 }
 
 // runInvestmentActions lists recorded corporate actions.
-func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) error {
+func runInvestmentActions(ctx context.Context, opts *investmentActionsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) err
 		typeFilter = &at
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -79,16 +79,16 @@ func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) err
 
 	var actions []*investmentdom.CorporateAction
 	if opts.ticker != "" || opts.isin != "" || opts.name != "" {
-		sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+		sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 		if err != nil {
 			return err
 		}
-		actions, err = svc.CorporateAction.ListBySecurity(context.TODO(), sec.ID)
+		actions, err = svc.CorporateAction.ListBySecurity(ctx, sec.ID)
 		if err != nil {
 			return fmt.Errorf("failed to list corporate actions: %w", err)
 		}
 	} else {
-		actions, err = svc.CorporateAction.ListAll(context.TODO())
+		actions, err = svc.CorporateAction.ListAll(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to list corporate actions: %w", err)
 		}
@@ -104,7 +104,7 @@ func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) err
 		actions = filtered
 	}
 
-	securities, err := svc.Security.List(context.TODO(), security.Filter{})
+	securities, err := svc.Security.List(ctx, security.Filter{})
 	if err != nil {
 		return fmt.Errorf("failed to list securities: %w", err)
 	}

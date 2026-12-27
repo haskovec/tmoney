@@ -45,7 +45,7 @@ func newReportHoldingsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportHoldings(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runReportHoldings(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Show how one security splits across the accounts (or use --isin / --name)")
@@ -55,31 +55,31 @@ func newReportHoldingsCmd() *cobra.Command {
 
 // runReportHoldings generates and displays the holdings report, or the split
 // of one security when a selector is given.
-func runReportHoldings(opts *reportHoldingsOptions, w, errW io.Writer) error {
+func runReportHoldings(ctx context.Context, opts *reportHoldingsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
-	return reportHoldings(w, svc, opts)
+	return reportHoldings(ctx, w, svc, opts)
 }
 
 // reportHoldings is runReportHoldings on open services.
-func reportHoldings(w io.Writer, svc *app.Services, opts *reportHoldingsOptions) error {
+func reportHoldings(ctx context.Context, w io.Writer, svc *app.Services, opts *reportHoldingsOptions) error {
 	// Resolve the selector first: a bad selector fails before every account
 	// is valued.
 	var sec *security.Security
 	if opts.selected() {
 		var err error
-		if sec, err = svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name); err != nil {
+		if sec, err = svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name); err != nil {
 			return err
 		}
 	}
-	rpt, err := svc.Report.Holdings(context.TODO())
+	rpt, err := svc.Report.Holdings(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to generate holdings report: %w", err)
 	}

@@ -43,7 +43,7 @@ func newPriceAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceAdd(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (or use --isin / --name)")
@@ -57,7 +57,7 @@ func newPriceAddCmd() *cobra.Command {
 }
 
 // runPriceAdd adds a price for a security.
-func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
+func runPriceAdd(ctx context.Context, opts *priceAddOptions, w, errW io.Writer) error {
 	if opts.fetch && opts.value != "" {
 		return fmt.Errorf("pass either --price or --fetch, not both")
 	}
@@ -84,13 +84,13 @@ func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
 		if err != nil {
 			return err
 		}
-		quote, err := provider.FetchQuoteOn(sec.Ticker, priceDate)
+		quote, err := provider.FetchQuoteOn(ctx, sec.Ticker, priceDate)
 		if err != nil {
 			return fmt.Errorf("fetch failed for %s: %w", sec.Ticker, err)
 		}
@@ -126,7 +126,7 @@ func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
 	}
 
 	p := pricedom.NewPrice(sec.ID, priceDate, priceAmount, source)
-	if err := svc.Price.AddPrice(context.TODO(), p); err != nil {
+	if err := svc.Price.AddPrice(ctx, p); err != nil {
 		return fmt.Errorf("failed to add price: %w", err)
 	}
 

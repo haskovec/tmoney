@@ -38,7 +38,7 @@ func newTransactionListCmd() *cobra.Command {
 			if opts.limit < 0 {
 				return fmt.Errorf("--limit must be a non-negative number")
 			}
-			return runTransactionList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransactionList(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name (required)")
@@ -52,18 +52,18 @@ func newTransactionListCmd() *cobra.Command {
 }
 
 // runTransactionList lists transactions for an account.
-func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
+func runTransactionList(ctx context.Context, opts *transactionListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
@@ -95,9 +95,9 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 		if opts.toDate == "" {
 			endDate = types.Today()
 		}
-		transactions, err = svc.Transaction.ListByAccountAndDateRange(context.TODO(), acct.ID, startDate, endDate)
+		transactions, err = svc.Transaction.ListByAccountAndDateRange(ctx, acct.ID, startDate, endDate)
 	} else {
-		transactions, err = svc.Transaction.ListByAccount(context.TODO(), acct.ID)
+		transactions, err = svc.Transaction.ListByAccount(ctx, acct.ID)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to list transactions: %w", err)
@@ -124,7 +124,7 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 	payeeNames := make(map[types.ID]string)
 	categoryNames := make(map[types.ID]string)
 
-	payees, err := svc.Payee.List(context.TODO())
+	payees, err := svc.Payee.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -132,7 +132,7 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, err := svc.Category.List(context.TODO())
+	categories, err := svc.Category.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -140,7 +140,7 @@ func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 		categoryNames[c.ID] = c.Name
 	}
 
-	splitCounts, err := buildSplitCounts(svc, transactions)
+	splitCounts, err := buildSplitCounts(ctx, svc, transactions)
 	if err != nil {
 		return err
 	}

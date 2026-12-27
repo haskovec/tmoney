@@ -171,7 +171,7 @@ func (a *App) lookupPriceCmd(load loadOf, ticker, dateStr string) tea.Cmd {
 		if err != nil {
 			return priceLookupResultMsg{asked: dateStr, err: err, fileOf: file, loadOf: load}
 		}
-		quote, err := provider.FetchQuoteOn(ticker, date)
+		quote, err := provider.FetchQuoteOn(context.TODO(), ticker, date)
 		if err != nil {
 			return priceLookupResultMsg{asked: dateStr, err: err, fileOf: file, loadOf: load}
 		}

@@ -49,7 +49,7 @@ func newSecurityEditCmd() *cobra.Command {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.lookup = args[0]
 			opts.isinSet = cmd.Flags().Changed("isin")
-			return runSecurityEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runSecurityEdit(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.newTicker, "ticker", "", "New ticker symbol (rename)")
@@ -63,18 +63,18 @@ func newSecurityEditCmd() *cobra.Command {
 }
 
 // runSecurityEdit edits an existing security.
-func runSecurityEdit(opts *securityEditOptions, w, errW io.Writer) error {
+func runSecurityEdit(ctx context.Context, opts *securityEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.lookup)
+	sec, err := svc.Security.GetByTickerOrID(ctx, opts.lookup)
 	if err != nil {
 		return cmdutil.LookupError(err, "security %q", opts.lookup)
 	}
@@ -109,7 +109,7 @@ func runSecurityEdit(opts *securityEditOptions, w, errW io.Writer) error {
 		sec.SetExchange(opts.exchange)
 	}
 
-	if err := svc.Security.Update(context.TODO(), sec); err != nil {
+	if err := svc.Security.Update(ctx, sec); err != nil {
 		return fmt.Errorf("failed to update security: %w", err)
 	}
 

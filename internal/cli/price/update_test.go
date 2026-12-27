@@ -2,10 +2,13 @@ package price
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +28,11 @@ import (
 // tests use it instead of cli.ExecuteWith, which would form an import cycle
 // (price -> cli -> price). It mirrors how the real root dispatches `price`.
 func execPrice(args []string, stdout, stderr io.Writer) error {
+	return execPriceIn(context.Background(), args, stdout, stderr)
+}
+
+// execPriceIn is execPrice in ctx.
+func execPriceIn(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	root := &cobra.Command{
 		Use:           "tmoney",
 		SilenceUsage:  true,
@@ -35,7 +43,7 @@ func execPrice(args []string, stdout, stderr io.Writer) error {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	return root.Execute()
+	return root.ExecuteContext(ctx)
 }
 
 // =============================================================================
@@ -291,5 +299,36 @@ func TestPriceUpdate_UpToDateSecondRun(t *testing.T) {
 	// Only the first run wrote a price, so only it made an auto-backup.
 	if backups, err := backup.ListBackups(dbPath); err != nil || len(backups) != 1 {
 		t.Errorf("the two runs made %d backups (error %v), want 1", len(backups), err)
+	}
+}
+
+// Ctrl-C in the second request: the command keeps the first price, prints its
+// outcome and says that it is kept, and makes the auto-backup.
+func TestPriceUpdate_ACancelKeepsTheStoredPrices(t *testing.T) {
+	dbPath := setupUpdatePricesDB(t, "AAA", "BBB", "CCC")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "AAA") {
+			_, _ = w.Write([]byte(yahooFixture(t, "AAA", "2026-04-22", 12.5)))
+			return
+		}
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	loc, _ := time.LoadLocation("America/New_York")
+	defer withYahooAt(t, srv.URL, time.Date(2026, 4, 22, 17, 0, 0, 0, loc))()
+
+	var stdout, stderr bytes.Buffer
+	err := execPriceIn(ctx, []string{"price", "update", "--file", dbPath}, &stdout, &stderr)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "are kept") {
+		t.Errorf("error = %v, want a cancel that says that the prices are kept", err)
+	}
+	if out := stdout.String(); !strings.Contains(out, "1 updated, 0 up-to-date, 0 skipped, 0 failed") {
+		t.Errorf("output = %s, want the one price that was stored", out)
+	}
+	if backups, _ := filepath.Glob(filepath.Join(filepath.Dir(dbPath), "*"+backup.AutoBackupInfix+"*")); len(backups) != 1 {
+		t.Errorf("%d auto-backups, want one; stderr: %s", len(backups), stderr.String())
 	}
 }

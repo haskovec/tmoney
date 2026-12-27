@@ -38,7 +38,7 @@ func newSecurityHideCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runSecurityHide(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runSecurityHide(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -46,23 +46,23 @@ func newSecurityHideCmd() *cobra.Command {
 }
 
 // runSecurityHide hides a security.
-func runSecurityHide(opts *securityHideOptions, w, errW io.Writer) error {
+func runSecurityHide(ctx context.Context, opts *securityHideOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	if err := svc.Security.Hide(context.TODO(), sec.ID); err != nil {
+	if err := svc.Security.Hide(ctx, sec.ID); err != nil {
 		return fmt.Errorf("failed to hide security: %w", err)
 	}
 

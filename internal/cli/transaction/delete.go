@@ -36,7 +36,7 @@ func newTransactionDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.txnID = args[0]
-			return runTransactionDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransactionDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -44,7 +44,7 @@ func newTransactionDeleteCmd() *cobra.Command {
 
 // runTransactionDelete deletes a transaction by ID via
 // transaction.Service.Delete — the same path the TUI delete action uses.
-func runTransactionDelete(opts *transactionDeleteOptions, w, errW io.Writer) error {
+func runTransactionDelete(ctx context.Context, opts *transactionDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -54,26 +54,27 @@ func runTransactionDelete(opts *transactionDeleteOptions, w, errW io.Writer) err
 		return fmt.Errorf("invalid transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
+	txn, err := svc.Transaction.GetByID(ctx, txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
-	if err := guardTransactionEditable(svc, txn, "deleted"); err != nil {
+	if err := guardTransactionEditable(ctx, svc, txn, "deleted"); err != nil {
 		return err
 	}
 
-	if err := svc.Transaction.Delete(context.TODO(), txnID); err != nil {
+	if err := svc.Transaction.Delete(ctx, txnID); err != nil {
 		return fmt.Errorf("failed to delete transaction: %w", err)
 	}
 
-	printTransactionSummary(w, svc, "Transaction deleted successfully!", txn)
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
+	printTransactionSummary(ctx, w, svc, "Transaction deleted successfully!", txn)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil

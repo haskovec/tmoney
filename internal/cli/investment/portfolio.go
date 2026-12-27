@@ -43,7 +43,7 @@ func newInvestmentPortfolioCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentPortfolio(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentPortfolio(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -56,7 +56,7 @@ func newInvestmentPortfolioCmd() *cobra.Command {
 
 // runInvestmentPortfolio executes `tmoney investment portfolio`: show the
 // investment portfolio for an account.
-func runInvestmentPortfolio(opts *investmentPortfolioOptions, w, errW io.Writer) error {
+func runInvestmentPortfolio(ctx context.Context, opts *investmentPortfolioOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -72,32 +72,32 @@ func runInvestmentPortfolio(opts *investmentPortfolioOptions, w, errW io.Writer)
 		asOf = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	valuation, err := svc.InvestmentValuation.GetAccountValuation(context.TODO(), acct.ID, asOf, investmentdom.ValuationOptions{IncludeClosed: opts.includeClosed})
+	valuation, err := svc.InvestmentValuation.GetAccountValuation(ctx, acct.ID, asOf, investmentdom.ValuationOptions{IncludeClosed: opts.includeClosed})
 	if err != nil {
 		return fmt.Errorf("failed to get portfolio valuation: %w", err)
 	}
 
 	securityMap := make(map[types.ID]*security.Security)
 	for _, h := range valuation.Holdings {
-		sec, secErr := svc.Security.GetByID(context.TODO(), h.SecurityID)
+		sec, secErr := svc.Security.GetByID(ctx, h.SecurityID)
 		if secErr == nil {
 			securityMap[h.SecurityID] = sec
 		}
 	}
 
 	if opts.showLots && acct.TrackLots {
-		printPortfolioWithLots(w, acct, valuation, securityMap, svc, asOf)
+		printPortfolioWithLots(ctx, w, acct, valuation, securityMap, svc, asOf)
 	} else {
 		printPortfolioSummary(w, acct, valuation, securityMap)
 	}

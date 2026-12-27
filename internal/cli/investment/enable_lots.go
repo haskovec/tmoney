@@ -45,7 +45,7 @@ func newInvestmentEnableLotsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentEnableLots(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentEnableLots(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment/HSA account to enable (required unless --all)")
@@ -56,7 +56,7 @@ func newInvestmentEnableLotsCmd() *cobra.Command {
 }
 
 // runInvestmentEnableLots executes `tmoney investment enable-lots`.
-func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Writer) error {
+func runInvestmentEnableLots(ctx context.Context, opts *investmentEnableLotsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 		return fmt.Errorf("--account and --all are mutually exclusive")
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
+	database, svc, err := cmdutil.OpenForConfirm(ctx, opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -81,13 +81,13 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 
 	var targets []*account.Account
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		targets = []*account.Account{acct}
 	} else {
-		accts, err := svc.Account.List(context.TODO(), false)
+		accts, err := svc.Account.List(ctx, false)
 		if err != nil {
 			return fmt.Errorf("failed to list accounts: %w", err)
 		}
@@ -104,11 +104,12 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 
 	anyApplied := false
 	failed := false
-	for _, acct := range targets {
-		res, err := svc.Investment.EnableLots(context.TODO(), acct.ID, method, opts.confirm)
+	var stopped error
+	for i, acct := range targets {
+		res, err := svc.Investment.EnableLots(ctx, acct.ID, method, opts.confirm)
 		if err != nil {
 			if blocked, ok := errors.AsType[*investmentdom.BackfillBlockedError](err); ok {
-				printEnableLotsBlocked(w, svc, blocked)
+				printEnableLotsBlocked(ctx, w, svc, blocked)
 				if opts.account != "" {
 					return err
 				}
@@ -118,11 +119,15 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 			if opts.account != "" {
 				return err
 			}
+			if ctx.Err() != nil { // the accounts before this one are saved
+				stopped = fmt.Errorf("stopped after %d of %d accounts: %w", i, len(targets), ctx.Err())
+				break
+			}
 			fmt.Fprintf(w, "%s: error: %v\n", acct.Name, err)
 			failed = true
 			continue
 		}
-		printEnableLotsResult(w, svc, res)
+		printEnableLotsResult(context.WithoutCancel(ctx), w, svc, res)
 		if res.Applied {
 			anyApplied = true
 		}
@@ -131,6 +136,9 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 	if anyApplied {
 		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
+	if stopped != nil {
+		return stopped
+	}
 	if failed {
 		return fmt.Errorf("one or more accounts could not be enabled (see above)")
 	}
@@ -138,8 +146,8 @@ func runInvestmentEnableLots(opts *investmentEnableLotsOptions, w, errW io.Write
 }
 
 // tickerFor resolves a security id to its ticker, falling back to the id.
-func tickerFor(svc *app.Services, secID types.ID) string {
-	sec, err := svc.Security.GetByID(context.TODO(), secID)
+func tickerFor(ctx context.Context, svc *app.Services, secID types.ID) string {
+	sec, err := svc.Security.GetByID(ctx, secID)
 	if err != nil || sec == nil {
 		return secID.String()
 	}
@@ -147,7 +155,7 @@ func tickerFor(svc *app.Services, secID types.ID) string {
 }
 
 // printEnableLotsResult writes the plan/applied summary for one account.
-func printEnableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.EnableLotsResult) {
+func printEnableLotsResult(ctx context.Context, w io.Writer, svc *app.Services, res *investmentdom.EnableLotsResult) {
 	plan := res.Plan
 	perSec := plan.LotsPerSecurity()
 
@@ -157,7 +165,7 @@ func printEnableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.En
 	}
 	rows := make([]row, 0, len(perSec))
 	for secID, n := range perSec {
-		rows = append(rows, row{ticker: tickerFor(svc, secID), count: n})
+		rows = append(rows, row{ticker: tickerFor(ctx, svc, secID), count: n})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ticker < rows[j].ticker })
 
@@ -173,7 +181,7 @@ func printEnableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.En
 	}
 	for _, sf := range plan.Shortfalls {
 		fmt.Fprintf(w, "  ! shortfall: %s on %s — requested %s, covered %s (uncovered sale)\n",
-			tickerFor(svc, sf.SecurityID), sf.Date.String(), sf.Requested.String(), sf.Covered.String())
+			tickerFor(ctx, svc, sf.SecurityID), sf.Date.String(), sf.Requested.String(), sf.Covered.String())
 	}
 	if !res.Applied {
 		fmt.Fprintln(w, "  Re-run with --confirm to apply (run `db backup` first).")
@@ -181,10 +189,10 @@ func printEnableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.En
 }
 
 // printEnableLotsBlocked reports the corporate-action holdings blocking an account.
-func printEnableLotsBlocked(w io.Writer, svc *app.Services, blocked *investmentdom.BackfillBlockedError) {
+func printEnableLotsBlocked(ctx context.Context, w io.Writer, svc *app.Services, blocked *investmentdom.BackfillBlockedError) {
 	fmt.Fprintf(w, "%s: cannot enable lots — these holdings have corporate actions:\n", blocked.AccountName)
 	for _, b := range blocked.Blockers {
-		fmt.Fprintf(w, "  %-8s %d action(s)\n", tickerFor(svc, b.SecurityID), b.Actions)
+		fmt.Fprintf(w, "  %-8s %d action(s)\n", tickerFor(ctx, svc, b.SecurityID), b.Actions)
 	}
 	fmt.Fprintln(w, "  Lots cannot be reconstructed across a split/merger/spin-off; this account stays on average cost.")
 }

@@ -42,7 +42,7 @@ func newAccountAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAccountAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAccountAdd(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Account name (required)")
@@ -62,7 +62,7 @@ func newAccountAddCmd() *cobra.Command {
 }
 
 // runAccountAdd creates a new account.
-func runAccountAdd(opts *accountAddOptions, w, errW io.Writer) error {
+func runAccountAdd(ctx context.Context, opts *accountAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -101,14 +101,14 @@ func runAccountAdd(opts *accountAddOptions, w, errW io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
 	// Check if account name already exists
-	if _, err := svc.Account.GetByName(context.TODO(), opts.name); err == nil {
+	if _, err := svc.Account.GetByName(ctx, opts.name); err == nil {
 		return fmt.Errorf("account %q already exists", opts.name)
 	}
 
@@ -154,7 +154,7 @@ func runAccountAdd(opts *accountAddOptions, w, errW io.Writer) error {
 	acct.TrackLots = acctType.IsInvestmentType() && opts.trackLots
 
 	// Save account
-	if err := svc.Account.Create(context.TODO(), acct); err != nil {
+	if err := svc.Account.Create(ctx, acct); err != nil {
 		return fmt.Errorf("failed to create account: %w", err)
 	}
 

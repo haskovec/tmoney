@@ -192,13 +192,13 @@ type probeProvider struct {
 	run func()
 }
 
-func (p *probeProvider) FetchQuote(ticker string) (*price.Quote, error) {
+func (p *probeProvider) FetchQuote(ctx context.Context, ticker string) (*price.Quote, error) {
 	p.run()
-	return p.fakeRefreshProvider.FetchQuote(ticker)
+	return p.fakeRefreshProvider.FetchQuote(ctx, ticker)
 }
 
-func (p *probeProvider) FetchQuoteOn(ticker string, _ types.Date) (*price.Quote, error) {
-	return p.FetchQuote(ticker)
+func (p *probeProvider) FetchQuoteOn(ctx context.Context, ticker string, _ types.Date) (*price.Quote, error) {
+	return p.FetchQuote(ctx, ticker)
 }
 
 // probeCommand is an undo command that calls run each time it runs.

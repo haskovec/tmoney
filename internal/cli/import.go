@@ -56,7 +56,7 @@ func newImportCmd() *cobra.Command {
 				return err
 			}
 			opts.importFile = importFile
-			return runImport(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runImport(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Target account to import into (required)")
@@ -70,7 +70,7 @@ func newImportCmd() *cobra.Command {
 }
 
 // runImport handles `tmoney import <file>`.
-func runImport(opts *importOptions, w, errW io.Writer) error {
+func runImport(ctx context.Context, opts *importOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -107,14 +107,14 @@ func runImport(opts *importOptions, w, errW io.Writer) error {
 	defer file.Close()
 
 	// Open database and services
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
+	database, svc, err := cmdutil.OpenForConfirm(ctx, opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
 	// Resolve the target account
-	account, err := svc.Account.GetByName(context.TODO(), opts.account)
+	account, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
@@ -166,7 +166,7 @@ func runImport(opts *importOptions, w, errW io.Writer) error {
 		Format:            format,
 		DuplicateHandling: dupHandling,
 	}
-	result, err := importSvc.PreviewRecords(context.TODO(), parseResult, account.ID, importOpts)
+	result, err := importSvc.PreviewRecords(ctx, parseResult, account.ID, importOpts)
 	if err != nil {
 		return fmt.Errorf("import preview failed: %w", err)
 	}
@@ -179,19 +179,22 @@ func runImport(opts *importOptions, w, errW io.Writer) error {
 
 	// Execute the import. A row that fails does not stop the next rows, so
 	// when rows fail the summary still prints what was written, and the
-	// command then fails with the number of rows that were not imported.
-	execErr := importSvc.Execute(context.TODO(), result, account.ID)
-	if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](execErr); execErr != nil && !rowsFailed {
+	// command then fails with the number of rows that were not imported. An
+	// import that stops (a cancel) keeps the rows before the stop, and so
+	// prints the summary too.
+	execErr := importSvc.Execute(ctx, result, account.ID)
+	saved := result.Created > 0 || result.Updated > 0
+	if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](execErr); execErr != nil && !rowsFailed && !saved {
 		return fmt.Errorf("import execution failed: %w", execErr)
 	}
 
 	// Print execution summary
-	printImportResult(w, opts.importFile, opts.account, result)
+	printImportResult(w, opts.importFile, opts.account, result, execErr == nil)
 
 	// A failed row writes nothing, so an import that created and updated no
 	// row did not change the file: an auto-backup would only push an older
 	// backup out of the retention.
-	if result.Created > 0 || result.Updated > 0 {
+	if saved {
 		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	if execErr != nil {
@@ -245,9 +248,9 @@ func printImportPreview(w io.Writer, importFile, accountName string, result *ime
 
 // printImportResult prints the import execution summary. Its header says
 // IMPORT INCOMPLETE when a row failed, as the command then exits with an error.
-func printImportResult(w io.Writer, importFile, accountName string, result *imexport.ImportResult) {
+func printImportResult(w io.Writer, importFile, accountName string, result *imexport.ImportResult, complete bool) {
 	header := "IMPORT COMPLETE"
-	if result.Failed > 0 {
+	if !complete {
 		header = "IMPORT INCOMPLETE"
 	}
 	fmt.Fprintf(w, "%s: %s → %s\n", header, filepath.Base(importFile), accountName)

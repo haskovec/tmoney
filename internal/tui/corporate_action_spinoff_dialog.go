@@ -269,7 +269,7 @@ func fetchSpinOffQuote(svc app.Services, asked spinOffLookupInput) (*price.Quote
 	if err != nil {
 		return nil, "", err
 	}
-	quote, err := provider.FetchQuoteOn(sec.Ticker, date)
+	quote, err := provider.FetchQuoteOn(context.TODO(), sec.Ticker, date)
 	return quote, sec.Ticker, err
 }
 

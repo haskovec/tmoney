@@ -107,7 +107,7 @@ func printPortfolioSummary(w io.Writer, acct *account.Account, valuation *invest
 }
 
 // printPortfolioWithLots prints the portfolio with lot detail for each holding.
-func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *investmentdom.AccountValuation, securityMap map[types.ID]*security.Security, svc *app.Services, asOf types.Date) {
+func printPortfolioWithLots(ctx context.Context, w io.Writer, acct *account.Account, valuation *investmentdom.AccountValuation, securityMap map[types.ID]*security.Security, svc *app.Services, asOf types.Date) {
 	cmdutil.PrintHeading(w, fmt.Sprintf("PORTFOLIO: %s (with lots)", acct.Name))
 	fmt.Fprintln(w)
 
@@ -133,7 +133,7 @@ func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *inves
 			)
 
 			// Get lot details
-			lots, err := svc.InvestmentValuation.GetLotDetail(context.TODO(), acct.ID, h.SecurityID, asOf)
+			lots, err := svc.InvestmentValuation.GetLotDetail(ctx, acct.ID, h.SecurityID, asOf)
 			if err != nil {
 				fmt.Fprintf(w, "  (could not retrieve lot details: %v)\n", err)
 			} else if len(lots) == 0 {

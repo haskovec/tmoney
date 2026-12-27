@@ -41,7 +41,7 @@ func TestWriteWithPayee_RefusesNilInputs(t *testing.T) {
 		{"transaction service", "nil transaction service", database, &noTxns, row, write},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := writeWithPayee(tc.database, tc.svc, "Tailspin Toys", tc.txn, tc.write)
+			_, _, err := writeWithPayee(t.Context(), tc.database, tc.svc, "Tailspin Toys", tc.txn, tc.write)
 			if err == nil || !strings.Contains(err.Error(), "writeWithPayee: "+tc.want) {
 				t.Fatalf("writeWithPayee() = %v, want an error with %q", err, tc.want)
 			}

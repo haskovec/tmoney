@@ -38,7 +38,7 @@ func newCategoryListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runCategoryList(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.categoryTyp, "type", "", "Filter by type: income or expense")
@@ -47,7 +47,7 @@ func newCategoryListCmd() *cobra.Command {
 }
 
 // runCategoryList prints the category tree.
-func runCategoryList(opts *categoryListOptions, w, errW io.Writer) error {
+func runCategoryList(ctx context.Context, opts *categoryListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -61,13 +61,13 @@ func runCategoryList(opts *categoryListOptions, w, errW io.Writer) error {
 		filterType = t
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	topLevel, err := svc.Category.ListTopLevel(context.TODO())
+	topLevel, err := svc.Category.ListTopLevel(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -92,7 +92,7 @@ func runCategoryList(opts *categoryListOptions, w, errW io.Writer) error {
 		printCategoryRow(tw, parent, "", opts.showIDs)
 		rows++
 
-		children, err := svc.Category.ListChildren(context.TODO(), parent.ID)
+		children, err := svc.Category.ListChildren(ctx, parent.ID)
 		if err != nil {
 			return fmt.Errorf("failed to list subcategories of %q: %w", parent.Name, err)
 		}

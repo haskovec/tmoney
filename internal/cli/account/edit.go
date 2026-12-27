@@ -89,7 +89,7 @@ func newAccountEditCmd() *cobra.Command {
 			opts.creditLimitChanged = cmd.Flags().Changed("credit-limit")
 			opts.interestRateChanged = cmd.Flags().Changed("interest-rate")
 			opts.confirm, _ = cmd.Flags().GetBool("confirm")
-			return runAccountEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAccountEdit(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the account to edit (required)")
@@ -109,7 +109,7 @@ func newAccountEditCmd() *cobra.Command {
 }
 
 // runAccountEdit applies the supplied delta flags to an existing account.
-func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
+func runAccountEdit(ctx context.Context, opts *accountEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -120,18 +120,18 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 			"--credit-limit, --interest-rate)")
 	}
 
-	database, svc, err := cmdutil.OpenForDecision(opts.file, errW)
+	database, svc, err := cmdutil.OpenForDecision(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = database.Close() }()
 
-	acct, _, plan, err := planAccountEdit(svc, opts)
+	acct, _, plan, err := planAccountEdit(ctx, svc, opts)
 	if err != nil {
 		return err
 	}
 	if plan.MovesRows() && !opts.confirm {
-		cmdutil.NoticeAutoPostDue(svc, errW)
+		cmdutil.NoticeAutoPostDue(ctx, svc, errW)
 		printLedgerMovePreview(w, plan, acct.Currency)
 		return nil
 	}
@@ -139,8 +139,8 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 	// The auto-post can write rows of this account, so plan again on what is
 	// on file after it. When it writes the first rows of an account that
 	// changes ledgers, the change needs --confirm only now.
-	cmdutil.AutoPost(database, svc, errW)
-	acct, edited, plan, err := planAccountEdit(svc, opts)
+	cmdutil.AutoPost(ctx, database, svc, errW)
+	acct, edited, plan, err := planAccountEdit(ctx, svc, opts)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(w, "Backup written: %s\n", backupPath)
-		if err := svc.Transfer.ChangeAccountType(context.TODO(), plan, edited); err != nil {
+		if err := svc.Transfer.ChangeAccountType(ctx, plan, edited); err != nil {
 			return updateError(err, edited)
 		}
 		fmt.Fprintf(w, "Moved %d row(s) to the register.\n", plan.Total)
@@ -167,7 +167,7 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	if err := svc.Account.Update(context.TODO(), edited); err != nil {
+	if err := svc.Account.Update(ctx, edited); err != nil {
 		return updateError(err, edited)
 	}
 	printAccountUpdated(w, edited)
@@ -182,8 +182,8 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 // A type change that crosses ledgers and moves rows is applied only with
 // --confirm. The move and every other field edit commit in one transaction
 // (transfer.Service.ChangeAccountType).
-func planAccountEdit(svc *app.Services, opts *accountEditOptions) (acct, edited *accountdom.Account, _ *transfer.LedgerMovePlan, err error) {
-	acct, err = svc.Account.GetByName(context.TODO(), opts.name)
+func planAccountEdit(ctx context.Context, svc *app.Services, opts *accountEditOptions) (acct, edited *accountdom.Account, _ *transfer.LedgerMovePlan, err error) {
+	acct, err = svc.Account.GetByName(ctx, opts.name)
 	if err != nil {
 		return nil, nil, nil, cmdutil.LookupError(err, "account %q", opts.name)
 	}
@@ -192,7 +192,7 @@ func planAccountEdit(svc *app.Services, opts *accountEditOptions) (acct, edited 
 		return nil, nil, nil, err
 	}
 	if work.Type != acct.Type {
-		if plan, err = svc.Transfer.PlanAccountTypeChange(context.TODO(), acct.ID, work.Type); err != nil {
+		if plan, err = svc.Transfer.PlanAccountTypeChange(ctx, acct.ID, work.Type); err != nil {
 			return nil, nil, nil, err
 		}
 	}

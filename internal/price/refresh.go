@@ -80,8 +80,10 @@ func (s *Service) SetRefreshSleep(d time.Duration) {
 // is non-empty, only matching securities are refreshed (case-insensitive).
 //
 // Per-security failures are recorded in the result and do not abort the
-// run. The only fatal errors are unknown providers and database listing
-// failures.
+// run. The fatal errors are unknown providers, database listing failures and
+// a cancel of ctx. A cancel stops the run, also in a request or in the delay
+// between two of them. The prices stored before it stay, and the result has
+// the outcomes up to it.
 func (s *Service) RefreshPrices(ctx context.Context, providerName string, tickers []string) (*RefreshResult, error) {
 	provider, err := s.registry.Get(providerName)
 	if err != nil {
@@ -117,78 +119,92 @@ func (s *Service) RefreshPrices(ctx context.Context, providerName string, ticker
 		}
 
 		// Polite delay between provider requests.
-		if fetchCount > 0 && s.refreshSleep > 0 {
-			time.Sleep(s.refreshSleep)
+		delay := s.refreshSleep
+		if fetchCount == 0 {
+			delay = 0
 		}
 		fetchCount++
-
-		quote, err := provider.FetchQuote(sec.Ticker)
-		if err != nil {
-			result.Entries = append(result.Entries, RefreshEntry{
-				Ticker:  sec.Ticker,
-				Outcome: OutcomeFailed,
-				Error:   err,
-			})
-			continue
-		}
-		if quote.Currency != "" && !strings.EqualFold(quote.Currency, sec.Currency) {
-			result.Entries = append(result.Entries, RefreshEntry{
-				Ticker:  sec.Ticker,
-				Outcome: OutcomeSkippedCurrency,
-				Note:    fmt.Sprintf("provider %s vs security %s", quote.Currency, sec.Currency),
-			})
-			continue
+		if err := pause(ctx, delay); err != nil {
+			return result, refreshStopped(err)
 		}
 
-		// Skip if a price is already on file for the quote's date. Read that
-		// date itself: the newest price on file can be dated after the quote
-		// (a trade today, while the quote is yesterday's close), and the
-		// write below goes to the quote's date.
-		if existing, err := s.repo.GetBySecurityAndDate(ctx, sec.ID, quote.Date); err == nil {
-			result.Entries = append(result.Entries, RefreshEntry{
-				Ticker:  sec.Ticker,
-				Outcome: OutcomeUpToDate,
-				Date:    quote.Date,
-				Price:   existing.Price,
-			})
-			continue
-		} else if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
-			result.Entries = append(result.Entries, RefreshEntry{
-				Ticker:  sec.Ticker,
-				Outcome: OutcomeFailed,
-				Error:   fmt.Errorf("check existing price: %w", err),
-			})
-			continue
+		entry := s.refreshOne(ctx, provider, sec)
+		if err := ctx.Err(); err != nil && entry.Outcome == OutcomeFailed {
+			return result, refreshStopped(err)
 		}
-
-		priceRecord := NewPrice(sec.ID, quote.Date, quote.Price, SourceAPI)
-		if errs := priceRecord.Validate(); errs.HasErrors() {
-			result.Entries = append(result.Entries, RefreshEntry{
-				Ticker:  sec.Ticker,
-				Outcome: OutcomeFailed,
-				Error:   fmt.Errorf("invalid quote: %s", errs.Error()),
-			})
-			continue
-		}
-		// Create, not CreateOrUpdate: a price that another writer stores on
-		// this date after the check above is refused as a duplicate, and is
-		// never written over.
-		if err := s.repo.Create(ctx, priceRecord); err != nil {
-			result.Entries = append(result.Entries, RefreshEntry{
-				Ticker:  sec.Ticker,
-				Outcome: OutcomeFailed,
-				Error:   fmt.Errorf("save price: %w", err),
-			})
-			continue
-		}
-		result.Entries = append(result.Entries, RefreshEntry{
-			Ticker:  sec.Ticker,
-			Outcome: OutcomeUpdated,
-			Date:    quote.Date,
-			Price:   quote.Price,
-		})
+		result.Entries = append(result.Entries, entry)
 	}
 	return result, nil
+}
+
+// refreshStopped is the error of a refresh that the cancel err stopped.
+func refreshStopped(err error) error {
+	return fmt.Errorf("price refresh stopped; the prices stored before that are kept: %w", err)
+}
+
+// pause waits for d, or returns the error of ctx when ctx is cancelled first.
+func pause(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// refreshOne fetches the price of sec and stores it, as RefreshPrices says.
+func (s *Service) refreshOne(ctx context.Context, provider Provider, sec *security.Security) RefreshEntry {
+	failed := func(err error) RefreshEntry {
+		return RefreshEntry{Ticker: sec.Ticker, Outcome: OutcomeFailed, Error: err}
+	}
+	quote, err := provider.FetchQuote(ctx, sec.Ticker)
+	if err != nil {
+		return failed(err)
+	}
+	if quote.Currency != "" && !strings.EqualFold(quote.Currency, sec.Currency) {
+		return RefreshEntry{
+			Ticker:  sec.Ticker,
+			Outcome: OutcomeSkippedCurrency,
+			Note:    fmt.Sprintf("provider %s vs security %s", quote.Currency, sec.Currency),
+		}
+	}
+
+	// Skip if a price is already on file for the quote's date. Read that
+	// date itself: the newest price on file can be dated after the quote
+	// (a trade today, while the quote is yesterday's close), and the
+	// write below goes to the quote's date.
+	existing, err := s.repo.GetBySecurityAndDate(ctx, sec.ID, quote.Date)
+	if err == nil {
+		return RefreshEntry{
+			Ticker:  sec.Ticker,
+			Outcome: OutcomeUpToDate,
+			Date:    quote.Date,
+			Price:   existing.Price,
+		}
+	}
+	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+		return failed(fmt.Errorf("check existing price: %w", err))
+	}
+
+	priceRecord := NewPrice(sec.ID, quote.Date, quote.Price, SourceAPI)
+	if errs := priceRecord.Validate(); errs.HasErrors() {
+		return failed(fmt.Errorf("invalid quote: %s", errs.Error()))
+	}
+	// Create, not CreateOrUpdate: a price that another writer stores on
+	// this date after the check above is refused as a duplicate, and is
+	// never written over.
+	if err := s.repo.Create(ctx, priceRecord); err != nil {
+		return failed(fmt.Errorf("save price: %w", err))
+	}
+	return RefreshEntry{
+		Ticker:  sec.Ticker,
+		Outcome: OutcomeUpdated,
+		Date:    quote.Date,
+		Price:   quote.Price,
+	}
 }
 
 // normalizeTickerFilter returns a case-insensitive set of tickers, or nil

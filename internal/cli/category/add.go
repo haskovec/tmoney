@@ -37,7 +37,7 @@ func newCategoryAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runCategoryAdd(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Category name (required)")
@@ -48,7 +48,7 @@ func newCategoryAddCmd() *cobra.Command {
 }
 
 // runCategoryAdd creates a category or subcategory.
-func runCategoryAdd(opts *categoryAddOptions, w, errW io.Writer) error {
+func runCategoryAdd(ctx context.Context, opts *categoryAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func runCategoryAdd(opts *categoryAddOptions, w, errW io.Writer) error {
 		return fmt.Errorf("--name must not be empty")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func runCategoryAdd(opts *categoryAddOptions, w, errW io.Writer) error {
 	var parent *categorydom.Category
 
 	if opts.parent != "" {
-		parent, err = cmdutil.ResolveCategory(svc.Category, opts.parent)
+		parent, err = cmdutil.ResolveCategory(ctx, svc.Category, opts.parent)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func runCategoryAdd(opts *categoryAddOptions, w, errW io.Writer) error {
 		cat = categorydom.NewCategory(opts.name, catType)
 	}
 
-	if err := svc.Category.Create(context.TODO(), cat); err != nil {
+	if err := svc.Category.Create(ctx, cat); err != nil {
 		return fmt.Errorf("failed to create category: %w", err)
 	}
 

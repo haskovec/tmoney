@@ -35,7 +35,7 @@ func newInvestmentWithdrawCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentWithdraw(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentWithdraw(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -49,7 +49,7 @@ func newInvestmentWithdrawCmd() *cobra.Command {
 
 // runInvestmentWithdraw executes `tmoney investment withdraw`: withdraw
 // cash from an investment account.
-func runInvestmentWithdraw(opts *investmentWithdrawOptions, w, errW io.Writer) error {
+func runInvestmentWithdraw(ctx context.Context, opts *investmentWithdrawOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -69,18 +69,18 @@ func runInvestmentWithdraw(opts *investmentWithdrawOptions, w, errW io.Writer) e
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	_, err = svc.Investment.Withdrawal(context.TODO(), acct.ID, date, amount, opts.memo)
+	_, err = svc.Investment.Withdrawal(ctx, acct.ID, date, amount, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create withdrawal transaction: %w", err)
 	}

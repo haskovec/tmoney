@@ -39,7 +39,7 @@ func newSecurityDeleteCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runSecurityDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runSecurityDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -47,23 +47,23 @@ func newSecurityDeleteCmd() *cobra.Command {
 }
 
 // runSecurityDelete deletes a security.
-func runSecurityDelete(opts *securityDeleteOptions, w, errW io.Writer) error {
+func runSecurityDelete(ctx context.Context, opts *securityDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	if err := svc.Security.Delete(context.TODO(), sec.ID); err != nil {
+	if err := svc.Security.Delete(ctx, sec.ID); err != nil {
 		if depErr, ok := errors.AsType[*securitydom.HasDependentsError](err); ok {
 			hint := sec.Ticker
 			if hint == "" && sec.ISIN != "" {

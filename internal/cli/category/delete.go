@@ -39,7 +39,7 @@ func newCategoryDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.ref = args[0]
-			return runCategoryDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runCategoryDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -48,24 +48,24 @@ func newCategoryDeleteCmd() *cobra.Command {
 // runCategoryDelete deletes a category via the domain service, surfacing its
 // guard errors. A dependents refusal (transactions/splits/scheduled) is
 // annotated with a hint to use `category merge`.
-func runCategoryDelete(opts *categoryDeleteOptions, w, errW io.Writer) error {
+func runCategoryDelete(ctx context.Context, opts *categoryDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	cat, err := cmdutil.ResolveCategory(svc.Category, opts.ref)
+	cat, err := cmdutil.ResolveCategory(ctx, svc.Category, opts.ref)
 	if err != nil {
 		return err
 	}
 
 	name := cat.Name
-	if err := svc.Category.Delete(context.TODO(), cat.ID); err != nil {
+	if err := svc.Category.Delete(ctx, cat.ID); err != nil {
 		var dep *dberrors.HasDependentsError
 		if errors.As(err, &dep) && dep.Dependents != "subcategories" {
 			return fmt.Errorf("%w; merge it into another category first with `category merge --from %q --to <target>`", err, name)

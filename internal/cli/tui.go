@@ -18,15 +18,15 @@ import (
 // runTUI launches the interactive TUI mode for the given database file.
 // Empty file means "use the last-opened file from config or the default
 // location". errW gets the line that says it waits for the file.
-func runTUI(file string, errW io.Writer) error {
-	return launchTUI(file, "", errW)
+func runTUI(ctx context.Context, file string, errW io.Writer) error {
+	return launchTUI(ctx, file, "", errW)
 }
 
 // runTUIResume launches the TUI for a program resume (OSC 7577): the
 // terminal runs the command that the TUI reported before the terminal closed,
 // with resume as the --resume value (see tui/resume.go).
-func runTUIResume(file, resume string, errW io.Writer) error {
-	return launchTUI(file, resume, errW)
+func runTUIResume(ctx context.Context, file, resume string, errW io.Writer) error {
+	return launchTUI(ctx, file, resume, errW)
 }
 
 // resumeLockWait is how long a resume waits for the file while another
@@ -41,7 +41,7 @@ var lockRetryInterval = 200 * time.Millisecond
 
 // launchTUI opens file and runs the TUI on it; resume is the --resume value,
 // or "" for a normal start.
-func launchTUI(file, resume string, errW io.Writer) error {
+func launchTUI(ctx context.Context, file, resume string, errW io.Writer) error {
 	cfg, err := config.Load()
 	if err != nil {
 		cfg = &config.Config{}
@@ -84,7 +84,7 @@ func launchTUI(file, resume string, errW io.Writer) error {
 			return fmt.Errorf("failed to create directory: %w", err)
 		}
 
-		database, err = db.Create(context.TODO(), file)
+		database, err = db.Create(ctx, file)
 		if err != nil {
 			return fmt.Errorf("failed to create database: %w", err)
 		}
@@ -93,7 +93,7 @@ func launchTUI(file, resume string, errW io.Writer) error {
 		if resume != "" {
 			wait = resumeLockWait
 		}
-		database, err = openWaitingForLock(file, wait, errW)
+		database, err = openWaitingForLock(ctx, file, wait, errW)
 		if err != nil {
 			return fmt.Errorf("failed to open database: %w", err)
 		}
@@ -117,8 +117,8 @@ var runProgram = tui.Run
 // db.GateWait for the gate of the file, and calls waiting once when that wait
 // starts.
 var (
-	openDatabase = func(file string, waiting func()) (*db.DB, error) {
-		return db.OpenWaiting(context.TODO(), file, db.GateWait, waiting)
+	openDatabase = func(ctx context.Context, file string, waiting func()) (*db.DB, error) {
+		return db.OpenWaiting(ctx, file, db.GateWait, waiting)
 	}
 	lockedElsewhere = func(path string, err error) bool {
 		if db.IsLockedElsewhere(err) {
@@ -142,7 +142,7 @@ var (
 // says the same line, and only once for both waits. When the gate stays busy
 // to its deadline, the error is final: the other tmoney did not finish in
 // time, and a try again would wait as long.
-func openWaitingForLock(file string, wait time.Duration, w io.Writer) (*db.DB, error) {
+func openWaitingForLock(ctx context.Context, file string, wait time.Duration, w io.Writer) (*db.DB, error) {
 	deadline := time.Now().Add(wait)
 	told := false
 	tell := func() {
@@ -152,11 +152,15 @@ func openWaitingForLock(file string, wait time.Duration, w io.Writer) (*db.DB, e
 		}
 	}
 	for {
-		database, err := openDatabase(file, tell)
+		database, err := openDatabase(ctx, file, tell)
 		if err == nil || wait <= 0 || !time.Now().Before(deadline) || errors.Is(err, db.ErrGateBusy) || !lockedElsewhere(file, err) {
 			return database, err
 		}
 		tell()
-		time.Sleep(lockRetryInterval)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(lockRetryInterval):
+		}
 	}
 }

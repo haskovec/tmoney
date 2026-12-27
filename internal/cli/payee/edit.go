@@ -39,7 +39,7 @@ func newPayeeEditCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.defaultCategoryChanged = cmd.Flags().Changed("default-category")
-			return runPayeeEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPayeeEdit(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name or ID of the payee to edit (required)")
@@ -49,7 +49,7 @@ func newPayeeEditCmd() *cobra.Command {
 }
 
 // runPayeeEdit applies the supplied flags to a payee.
-func runPayeeEdit(opts *payeeEditOptions, w, errW io.Writer) error {
+func runPayeeEdit(ctx context.Context, opts *payeeEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -57,29 +57,29 @@ func runPayeeEdit(opts *payeeEditOptions, w, errW io.Writer) error {
 		return errors.New("at least one editable flag is required (--default-category)")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	p, err := resolvePayee(svc.Payee, opts.name)
+	p, err := resolvePayee(ctx, svc.Payee, opts.name)
 	if err != nil {
 		return err
 	}
 	var categoryID types.NullableID
 	if strings.TrimSpace(opts.defaultCategory) != "" {
-		cat, err := cmdutil.ResolveCategory(svc.Category, opts.defaultCategory)
+		cat, err := cmdutil.ResolveCategory(ctx, svc.Category, opts.defaultCategory)
 		if err != nil {
 			return err
 		}
 		categoryID = types.NullableID{ID: cat.ID, Valid: true}
 	}
-	defaults, err := defaultCategoryText(svc.Category)
+	defaults, err := defaultCategoryText(ctx, svc.Category)
 	if err != nil {
 		return err
 	}
-	if _, err := svc.Payee.SetDefaultCategory(context.TODO(), p.ID, categoryID); err != nil {
+	if _, err := svc.Payee.SetDefaultCategory(ctx, p.ID, categoryID); err != nil {
 		return fmt.Errorf("failed to update payee: %w", err)
 	}
 

@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"testing"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -17,7 +18,7 @@ func TestManualProvider_ImplementsInterface(t *testing.T) {
 func TestManualProvider_FetchQuote(t *testing.T) {
 	t.Run("returns error requiring manual entry", func(t *testing.T) {
 		p := &ManualProvider{}
-		quote, err := p.FetchQuote("AAPL")
+		quote, err := p.FetchQuote(t.Context(), "AAPL")
 		if err == nil {
 			t.Fatal("FetchQuote() expected error for manual provider")
 		}
@@ -110,11 +111,11 @@ type mockProvider struct {
 	err   error
 }
 
-func (m *mockProvider) FetchQuote(_ string) (*Quote, error) {
+func (m *mockProvider) FetchQuote(_ context.Context, _ string) (*Quote, error) {
 	return m.quote, m.err
 }
 
-func (m *mockProvider) FetchQuoteOn(_ string, _ types.Date) (*Quote, error) {
+func (m *mockProvider) FetchQuoteOn(_ context.Context, _ string, _ types.Date) (*Quote, error) {
 	return m.quote, m.err
 }
 

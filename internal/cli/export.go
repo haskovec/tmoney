@@ -50,7 +50,7 @@ func newExportCmd() *cobra.Command {
 				return err
 			}
 			opts.exportFile = exportFile
-			return runExport(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runExport(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit export to a single account")
@@ -61,7 +61,7 @@ func newExportCmd() *cobra.Command {
 }
 
 // runExport exports transactions to a file in CSV or QIF format.
-func runExport(opts *exportOptions, w, errW io.Writer) error {
+func runExport(ctx context.Context, opts *exportOptions, w, errW io.Writer) error {
 	if opts.file == "" {
 		return fmt.Errorf("export requires --file to specify a database")
 	}
@@ -93,7 +93,7 @@ func runExport(opts *exportOptions, w, errW io.Writer) error {
 	}
 
 	// Open database and services
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func runExport(opts *exportOptions, w, errW io.Writer) error {
 
 	// Resolve account filter
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -143,7 +143,7 @@ func runExport(opts *exportOptions, w, errW io.Writer) error {
 	var result *imexport.ExportResult
 	err = writeExportFile(opts.exportFile, func(out io.Writer) error {
 		var err error
-		result, err = exportSvc.Export(context.TODO(), out, exportOpts)
+		result, err = exportSvc.Export(ctx, out, exportOpts)
 		return err
 	})
 	if err != nil {

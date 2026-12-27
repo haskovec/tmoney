@@ -38,7 +38,7 @@ func newScheduledListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runScheduledList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runScheduledList(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Filter by account name")
@@ -48,12 +48,12 @@ func newScheduledListCmd() *cobra.Command {
 }
 
 // runScheduledList lists scheduled transactions.
-func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
+func runScheduledList(ctx context.Context, opts *scheduledListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -61,16 +61,16 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 
 	var scheduledTxns []*scheduleddom.Transaction
 	if opts.due {
-		scheduledTxns, err = svc.Scheduled.ListDue(context.TODO(), types.Today())
+		scheduledTxns, err = svc.Scheduled.ListDue(ctx, types.Today())
 	} else {
-		scheduledTxns, err = svc.Scheduled.List(context.TODO())
+		scheduledTxns, err = svc.Scheduled.List(ctx)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to list scheduled transactions: %w", err)
 	}
 
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -89,7 +89,7 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 	accountNames := make(map[types.ID]string)
 	accountCurrencies := make(map[types.ID]string)
 
-	payees, err := svc.Payee.List(context.TODO())
+	payees, err := svc.Payee.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -97,7 +97,7 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, err := svc.Category.List(context.TODO())
+	categories, err := svc.Category.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -105,7 +105,7 @@ func runScheduledList(opts *scheduledListOptions, w, errW io.Writer) error {
 		categoryNames[c.ID] = c.Name
 	}
 
-	accounts, err := svc.Account.List(context.TODO(), false)
+	accounts, err := svc.Account.List(ctx, false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}

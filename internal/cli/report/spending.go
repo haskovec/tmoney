@@ -43,7 +43,7 @@ func newReportSpendingCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportSpending(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runReportSpending(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.month, "month", "", "Period as YYYY-MM (e.g. 2024-03)")
@@ -60,7 +60,7 @@ func newReportSpendingCmd() *cobra.Command {
 }
 
 // runReportSpending generates and displays the spending-by-category report.
-func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
+func runReportSpending(ctx context.Context, opts *reportSpendingOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
 		return fmt.Errorf("report spending requires --month YYYY-MM, --year YYYY, or --from/--to date range")
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -81,12 +81,12 @@ func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("invalid --month format: %w", err)
 		}
-		rpt, err = svc.Report.SpendingByCategoryMonth(context.TODO(), year, month, opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryMonth(ctx, year, month, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}
 	case opts.year != 0:
-		rpt, err = svc.Report.SpendingByCategoryYear(context.TODO(), opts.year, opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryYear(ctx, opts.year, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}
@@ -106,7 +106,7 @@ func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
 			endDate = types.Today()
 		}
 
-		rpt, err = svc.Report.SpendingByCategoryDateRange(context.TODO(), startDate, endDate, opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryDateRange(ctx, startDate, endDate, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}

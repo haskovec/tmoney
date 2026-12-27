@@ -30,15 +30,15 @@ func newDBCreateCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.path = args[0]
-			return runDBCreate(opts, cmd.OutOrStdout())
+			return runDBCreate(cmd.Context(), opts, cmd.OutOrStdout())
 		},
 	}
 	return cmd
 }
 
 // runDBCreate creates a new database file at opts.path.
-func runDBCreate(opts *dbCreateOptions, w io.Writer) error {
-	database, err := dbpkg.Create(context.TODO(), opts.path)
+func runDBCreate(ctx context.Context, opts *dbCreateOptions, w io.Writer) error {
+	database, err := dbpkg.Create(ctx, opts.path)
 	if err != nil {
 		return fmt.Errorf("failed to create database: %w", err)
 	}

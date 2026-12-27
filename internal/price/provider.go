@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -22,14 +23,14 @@ type Provider interface {
 	// Implementations must never return an in-progress (intraday) price;
 	// they should fall back to the previous closed session if the current
 	// one has not yet closed.
-	FetchQuote(ticker string) (*Quote, error)
+	FetchQuote(ctx context.Context, ticker string) (*Quote, error)
 
 	// FetchQuoteOn returns the closing quote for ticker on or before the given
 	// date, resolving a weekend/holiday date to the prior trading day. As with
 	// FetchQuote, it must never return an in-progress (intraday) price: for a
 	// date whose session is not closed, it gives the previous closed session.
 	// Quote.Date is the date of the session that the price is from.
-	FetchQuoteOn(ticker string, date types.Date) (*Quote, error)
+	FetchQuoteOn(ctx context.Context, ticker string, date types.Date) (*Quote, error)
 
 	// Name returns the provider's identifier (e.g., "yahoo", "manual").
 	Name() string
@@ -40,12 +41,12 @@ type Provider interface {
 type ManualProvider struct{}
 
 // FetchQuote returns an error indicating manual entry is required.
-func (m *ManualProvider) FetchQuote(_ string) (*Quote, error) {
+func (m *ManualProvider) FetchQuote(_ context.Context, _ string) (*Quote, error) {
 	return nil, fmt.Errorf("manual entry required")
 }
 
 // FetchQuoteOn returns an error indicating manual entry is required.
-func (m *ManualProvider) FetchQuoteOn(_ string, _ types.Date) (*Quote, error) {
+func (m *ManualProvider) FetchQuoteOn(_ context.Context, _ string, _ types.Date) (*Quote, error) {
 	return nil, fmt.Errorf("manual entry required")
 }
 

@@ -61,7 +61,7 @@ func newTransactionEditCmd() *cobra.Command {
 			opts.categoryChanged = cmd.Flags().Changed("category")
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.statusChanged = cmd.Flags().Changed("status")
-			return runTransactionEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransactionEdit(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of the transaction to edit (required)")
@@ -79,7 +79,7 @@ func newTransactionEditCmd() *cobra.Command {
 // through transaction.Service.Update (the same path the TUI edit dialog
 // uses); a status change goes through the narrow status-only service
 // methods so DuckDB does not rewrite the row.
-func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
+func runTransactionEdit(ctx context.Context, opts *transactionEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -98,25 +98,25 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
+	txn, err := svc.Transaction.GetByID(ctx, txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
-	if err := guardTransactionEditable(svc, txn, "edited"); err != nil {
+	if err := guardTransactionEditable(ctx, svc, txn, "edited"); err != nil {
 		return err
 	}
 
 	fieldEdit := opts.amountChanged || opts.dateChanged || opts.payeeChanged ||
 		opts.categoryChanged || opts.memoChanged
 	if fieldEdit {
-		if err := applyFieldEdits(svc, txn, opts); err != nil {
+		if err := applyFieldEdits(ctx, svc, txn, opts); err != nil {
 			return err
 		}
 	}
@@ -128,9 +128,9 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 	if opts.payeeChanged {
 		newPayee = opts.payee
 	}
-	if _, _, err := writeWithPayee(database, svc, newPayee, txn, func(b *transactiondom.Service) error {
+	if _, _, err := writeWithPayee(ctx, database, svc, newPayee, txn, func(b *transactiondom.Service) error {
 		if fieldEdit {
-			if err := b.Update(context.TODO(), txn); err != nil {
+			if err := b.Update(ctx, txn); err != nil {
 				return fmt.Errorf("failed to update transaction: %w", err)
 			}
 		}
@@ -138,9 +138,9 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 			var err error
 			switch newStatus {
 			case transactiondom.StatusCleared:
-				err = b.ClearTransaction(context.TODO(), txnID)
+				err = b.ClearTransaction(ctx, txnID)
 			case transactiondom.StatusUncleared:
-				err = b.MarkTransactionUncleared(context.TODO(), txnID)
+				err = b.MarkTransactionUncleared(ctx, txnID)
 			}
 			if err != nil {
 				return fmt.Errorf("failed to update transaction status: %w", err)
@@ -154,7 +154,8 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 		txn.Status = newStatus
 	}
 
-	printTransactionSummary(w, svc, "Transaction updated successfully!", txn)
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
+	printTransactionSummary(ctx, w, svc, "Transaction updated successfully!", txn)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
@@ -185,14 +186,14 @@ func parseEditStatus(opts *transactionEditOptions) (transactiondom.Status, error
 // touch: transfer legs (owned by `transfer edit`/`transfer delete`),
 // split parents (split-line editing is TUI-only), and void or reconciled
 // rows. verb is "edited" or "deleted" for the message.
-func guardTransactionEditable(svc *app.Services, txn *transactiondom.Transaction, verb string) error {
+func guardTransactionEditable(ctx context.Context, svc *app.Services, txn *transactiondom.Transaction, verb string) error {
 	if txn.IsTransfer() {
 		if verb == "deleted" {
 			return fmt.Errorf("transaction is part of a transfer; use `tmoney transfer delete`")
 		}
 		return fmt.Errorf("transaction is part of a transfer; use `tmoney transfer edit`")
 	}
-	splits, err := svc.Transaction.GetSplits(context.TODO(), txn.ID)
+	splits, err := svc.Transaction.GetSplits(ctx, txn.ID)
 	if err != nil {
 		return fmt.Errorf("failed to check for splits: %w", err)
 	}
@@ -210,7 +211,7 @@ func guardTransactionEditable(svc *app.Services, txn *transactiondom.Transaction
 
 // applyFieldEdits mutates txn in place with the supplied delta flags, all but
 // a payee name, which writeWithPayee sets. Categories must exist.
-func applyFieldEdits(svc *app.Services, txn *transactiondom.Transaction, opts *transactionEditOptions) error {
+func applyFieldEdits(ctx context.Context, svc *app.Services, txn *transactiondom.Transaction, opts *transactionEditOptions) error {
 	if opts.amountChanged {
 		amount, err := types.NewMoney(opts.amount)
 		if err != nil {
@@ -236,7 +237,7 @@ func applyFieldEdits(svc *app.Services, txn *transactiondom.Transaction, opts *t
 		if opts.category == "" {
 			txn.ClearCategory()
 		} else {
-			cat, err := cmdutil.ResolveCategory(svc.Category, opts.category)
+			cat, err := cmdutil.ResolveCategory(ctx, svc.Category, opts.category)
 			if err != nil {
 				return err
 			}
@@ -251,10 +252,10 @@ func applyFieldEdits(svc *app.Services, txn *transactiondom.Transaction, opts *t
 
 // printTransactionSummary prints a confirmation block for the given
 // transaction, resolving account/payee/category names for display.
-func printTransactionSummary(w io.Writer, svc *app.Services, header string, txn *transactiondom.Transaction) {
+func printTransactionSummary(ctx context.Context, w io.Writer, svc *app.Services, header string, txn *transactiondom.Transaction) {
 	accountName := "Unknown"
 	currency := "USD"
-	if acct, err := svc.Account.GetByID(context.TODO(), txn.AccountID); err == nil {
+	if acct, err := svc.Account.GetByID(ctx, txn.AccountID); err == nil {
 		accountName = acct.Name
 		currency = acct.Currency
 	}
@@ -264,12 +265,12 @@ func printTransactionSummary(w io.Writer, svc *app.Services, header string, txn 
 	fmt.Fprintf(w, "  Date:     %s\n", txn.Date.String())
 	fmt.Fprintf(w, "  Amount:   %s\n", cmdutil.FormatMoney(txn.Amount, currency))
 	if txn.PayeeID.Valid {
-		if py, err := svc.Payee.GetByID(context.TODO(), txn.PayeeID.ID); err == nil {
+		if py, err := svc.Payee.GetByID(ctx, txn.PayeeID.ID); err == nil {
 			fmt.Fprintf(w, "  Payee:    %s\n", py.Name)
 		}
 	}
 	if txn.CategoryID.Valid {
-		if cat, err := svc.Category.GetByID(context.TODO(), txn.CategoryID.ID); err == nil {
+		if cat, err := svc.Category.GetByID(ctx, txn.CategoryID.ID); err == nil {
 			fmt.Fprintf(w, "  Category: %s\n", cat.Name)
 		}
 	}

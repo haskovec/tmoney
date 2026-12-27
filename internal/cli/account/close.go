@@ -38,7 +38,7 @@ func newAccountCloseCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountClose(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAccountClose(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.date, "date", "", "Close date YYYY-MM-DD (default today)")
@@ -46,7 +46,7 @@ func newAccountCloseCmd() *cobra.Command {
 }
 
 // runAccountClose closes an account, validating zero balance and the close date.
-func runAccountClose(opts *accountCloseOptions, w, errW io.Writer) error {
+func runAccountClose(ctx context.Context, opts *accountCloseOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -60,18 +60,18 @@ func runAccountClose(opts *accountCloseOptions, w, errW io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
+	acct, err := svc.Account.GetByName(ctx, opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
-	if err := svc.Account.Close(context.TODO(), acct.ID, closeDate); err != nil {
+	if err := svc.Account.Close(ctx, acct.ID, closeDate); err != nil {
 		// Surface the account name (the service errors carry the UUID).
 		var balErr *accountdom.HasBalanceError
 		var dateErr *accountdom.InvalidCloseDateError
@@ -108,7 +108,8 @@ func runAccountClose(opts *accountCloseOptions, w, errW io.Writer) error {
 
 	// Soft warning (print and proceed): schedules still pointed at this account
 	// will be skipped on auto-post and refused on manual post.
-	if refs, rerr := svc.Scheduled.ListReferencing(context.TODO(), acct.ID); rerr == nil && len(refs) > 0 {
+	ctx = context.WithoutCancel(ctx) // the change is saved: finish the command
+	if refs, rerr := svc.Scheduled.ListReferencing(ctx, acct.ID); rerr == nil && len(refs) > 0 {
 		fmt.Fprintf(w, "\nWarning: %d scheduled transaction(s) reference this account; "+
 			"they will be skipped on auto-post and refused on manual post until "+
 			"redirected or deleted.\n", len(refs))

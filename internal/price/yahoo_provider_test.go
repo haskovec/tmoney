@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -72,7 +73,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 			WithClock(func() time.Time { return now }),
 		)
 
-		quote, err := p.FetchQuote("AAPL")
+		quote, err := p.FetchQuote(t.Context(), "AAPL")
 		if err != nil {
 			t.Fatalf("FetchQuote() error = %v", err)
 		}
@@ -119,7 +120,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 			WithClock(func() time.Time { return now }),
 		)
 
-		quote, err := p.FetchQuote("AAPL")
+		quote, err := p.FetchQuote(t.Context(), "AAPL")
 		if err != nil {
 			t.Fatalf("FetchQuote() error = %v", err)
 		}
@@ -172,7 +173,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 			WithClock(func() time.Time { return now }),
 		)
 
-		quote, err := p.FetchQuote("AAPL")
+		quote, err := p.FetchQuote(t.Context(), "AAPL")
 		if err != nil {
 			t.Fatalf("FetchQuote() error = %v", err)
 		}
@@ -214,7 +215,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 			WithClock(func() time.Time { return now }),
 		)
 
-		quote, err := p.FetchQuote("AAPL")
+		quote, err := p.FetchQuote(t.Context(), "AAPL")
 		if err != nil {
 			t.Fatalf("FetchQuote() error = %v", err)
 		}
@@ -232,7 +233,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		defer srv.Close()
 
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, err := p.FetchQuote("NOPE")
+		_, err := p.FetchQuote(t.Context(), "NOPE")
 		if err == nil {
 			t.Fatal("FetchQuote() expected error")
 		}
@@ -247,7 +248,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		defer srv.Close()
 
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, err := p.FetchQuote("EMPTY")
+		_, err := p.FetchQuote(t.Context(), "EMPTY")
 		if _, ok := errors.AsType[*UnsupportedTickerError](err); !ok {
 			t.Errorf("error %v, want UnsupportedTickerError", err)
 		}
@@ -258,7 +259,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		defer srv.Close()
 
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, err := p.FetchQuote("AAPL")
+		_, err := p.FetchQuote(t.Context(), "AAPL")
 		if err == nil {
 			t.Fatal("FetchQuote() expected error")
 		}
@@ -272,7 +273,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		defer srv.Close()
 
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, err := p.FetchQuote("AAPL")
+		_, err := p.FetchQuote(t.Context(), "AAPL")
 		if err == nil {
 			t.Fatal("FetchQuote() expected error for malformed JSON")
 		}
@@ -309,7 +310,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 			WithClock(func() time.Time { return now }),
 		)
 
-		_, err := p.FetchQuote("NEW")
+		_, err := p.FetchQuote(t.Context(), "NEW")
 		if err == nil {
 			t.Fatal("FetchQuote() expected error when no closed bar available")
 		}
@@ -326,7 +327,7 @@ func TestYahooProvider_FetchQuote(t *testing.T) {
 		defer srv.Close()
 
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, _ = p.FetchQuote("AAPL")
+		_, _ = p.FetchQuote(t.Context(), "AAPL")
 
 		if capturedPath != "/v8/finance/chart/AAPL" {
 			t.Errorf("path = %q, want /v8/finance/chart/AAPL", capturedPath)
@@ -363,7 +364,7 @@ func TestYahooProvider_FetchQuoteOn(t *testing.T) {
 		srv := newYahooTestServer(t, http.StatusOK, body)
 		defer srv.Close()
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		q, err := p.FetchQuoteOn("AAPL", types.NewDate(2026, time.April, 21))
+		q, err := p.FetchQuoteOn(t.Context(), "AAPL", types.NewDate(2026, time.April, 21))
 		if err != nil {
 			t.Fatalf("FetchQuoteOn: %v", err)
 		}
@@ -380,7 +381,7 @@ func TestYahooProvider_FetchQuoteOn(t *testing.T) {
 		defer srv.Close()
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
 		// Saturday 2026-04-18 → Friday 2026-04-17 (267.45).
-		q, err := p.FetchQuoteOn("AAPL", types.NewDate(2026, time.April, 18))
+		q, err := p.FetchQuoteOn(t.Context(), "AAPL", types.NewDate(2026, time.April, 18))
 		if err != nil {
 			t.Fatalf("FetchQuoteOn: %v", err)
 		}
@@ -401,7 +402,7 @@ func TestYahooProvider_FetchQuoteOn(t *testing.T) {
 		}))
 		defer srv.Close()
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, _ = p.FetchQuoteOn("AAPL", types.NewDate(2024, time.July, 31))
+		_, _ = p.FetchQuoteOn(t.Context(), "AAPL", types.NewDate(2024, time.July, 31))
 		if !contains(capturedQuery, "interval=1d") || !contains(capturedQuery, "period1=") || !contains(capturedQuery, "period2=") {
 			t.Errorf("query = %q, want interval=1d, period1, period2", capturedQuery)
 		}
@@ -414,7 +415,7 @@ func TestYahooProvider_FetchQuoteOn(t *testing.T) {
 		srv := newYahooTestServer(t, http.StatusOK, body)
 		defer srv.Close()
 		p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-		_, err := p.FetchQuoteOn("AAPL", types.NewDate(2026, time.April, 10))
+		_, err := p.FetchQuoteOn(t.Context(), "AAPL", types.NewDate(2026, time.April, 10))
 		if err == nil {
 			t.Fatal("expected error when no trading day is on or before the target")
 		}
@@ -431,7 +432,7 @@ func TestYahooProvider_FetchQuote_TickerEscaping(t *testing.T) {
 	defer srv.Close()
 
 	p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
-	_, _ = p.FetchQuote("BRK.B")
+	_, _ = p.FetchQuote(t.Context(), "BRK.B")
 
 	if capturedPath != "/v8/finance/chart/BRK.B" {
 		t.Errorf("path = %q, want /v8/finance/chart/BRK.B", capturedPath)
@@ -458,4 +459,24 @@ func contains(haystack, needle string) bool {
 		}
 	}
 	return false
+}
+
+// A cancel ends a request that the server does not answer.
+func TestYahooProvider_ACancelEndsTheRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	asked := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	go func() {
+		<-asked
+		cancel()
+	}()
+	p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL))
+	if _, err := p.FetchQuote(ctx, "ACME"); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want the cancel", err)
+	}
 }

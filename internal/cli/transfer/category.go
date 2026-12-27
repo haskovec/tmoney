@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"strings"
 
 	"github.com/haskovec/tmoney/internal/app"
@@ -20,11 +21,11 @@ import (
 // transaction.ValidateTransferCategory. An empty (or all-whitespace) path
 // returns a cleared NullableID, meaning "no category" (the `transfer edit
 // --category ""` clear).
-func resolveTransferCategory(svc *app.Services, path string) (types.NullableID, error) {
+func resolveTransferCategory(ctx context.Context, svc *app.Services, path string) (types.NullableID, error) {
 	if strings.TrimSpace(path) == "" {
 		return types.NullableID{}, nil
 	}
-	cat, err := cmdutil.ResolveCategory(svc.Category, path)
+	cat, err := cmdutil.ResolveCategory(ctx, svc.Category, path)
 	if err != nil {
 		return types.NullableID{}, err
 	}

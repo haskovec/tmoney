@@ -39,7 +39,7 @@ func newTransferAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runTransferAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransferAdd(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.fromAccount, "from", "", "Source account name (required)")
@@ -57,7 +57,7 @@ func newTransferAddCmd() *cobra.Command {
 // runTransferAdd creates a transfer between two accounts. Every (from, to)
 // combination goes through the one transfer service, which derives each leg's
 // sign from its side and each leg's table from its own account type.
-func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
+func runTransferAdd(ctx context.Context, opts *transferAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -80,17 +80,17 @@ func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	fromAcct, err := svc.Account.GetByName(context.TODO(), opts.fromAccount)
+	fromAcct, err := svc.Account.GetByName(ctx, opts.fromAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "source account %q", opts.fromAccount)
 	}
-	toAcct, err := svc.Account.GetByName(context.TODO(), opts.toAccount)
+	toAcct, err := svc.Account.GetByName(ctx, opts.toAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "destination account %q", opts.toAccount)
 	}
@@ -106,7 +106,7 @@ func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
 		return fmt.Errorf("--category is not supported for investment-to-investment transfers")
 	}
 
-	categoryID, err := resolveTransferCategory(svc, opts.category)
+	categoryID, err := resolveTransferCategory(ctx, svc, opts.category)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func runTransferAdd(opts *transferAddOptions, w, errW io.Writer) error {
 	// switch that used to be here -- four service methods, three result shapes,
 	// and an argument flip for DepositFromAccount's reversed parameter order --
 	// is gone.
-	result, err := svc.Transfer.Create(context.TODO(), xfer.Spec{
+	result, err := svc.Transfer.Create(ctx, xfer.Spec{
 		FromAccountID: fromAcct.ID,
 		ToAccountID:   toAcct.ID,
 		Date:          date,

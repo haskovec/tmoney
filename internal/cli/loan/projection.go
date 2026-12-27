@@ -40,20 +40,20 @@ type loanInfo struct {
 // next payment date (the same as-of balance the next post computes against), and
 // runs internal/loan.Project. A missing schedule, a missing APR, and negative
 // amortization all resolve to a graceful partial state rather than an error.
-func resolveLoanInfo(svc *app.Services, acct *accountdom.Account) (*loanInfo, error) {
+func resolveLoanInfo(ctx context.Context, svc *app.Services, acct *accountdom.Account) (*loanInfo, error) {
 	info := &loanInfo{account: acct}
 	if acct.InterestRate.Valid {
 		info.aprValid = true
 		info.apr = acct.InterestRate.Money
 	}
 
-	sched, err := svc.Scheduled.FindLoanSchedule(context.TODO(), acct.ID)
+	sched, err := svc.Scheduled.FindLoanSchedule(ctx, acct.ID)
 	if err != nil {
 		return nil, err
 	}
 
 	if sched == nil {
-		bal, gerr := svc.Account.GetBalance(context.TODO(), acct.ID)
+		bal, gerr := svc.Account.GetBalance(ctx, acct.ID)
 		if gerr != nil {
 			return nil, gerr
 		}
@@ -67,7 +67,7 @@ func resolveLoanInfo(svc *app.Services, acct *accountdom.Account) (*loanInfo, er
 	info.piPayment = piPayment
 	info.escrowTotal = escrowTotal
 
-	signedBal, berr := svc.Account.BalanceAsOf(context.TODO(), acct.ID, sched.NextDate)
+	signedBal, berr := svc.Account.BalanceAsOf(ctx, acct.ID, sched.NextDate)
 	if berr != nil {
 		return nil, berr
 	}

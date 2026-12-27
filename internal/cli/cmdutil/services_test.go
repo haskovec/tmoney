@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -23,12 +24,12 @@ import (
 func TestOpen_WarnsOnRepairFailureAndContinues(t *testing.T) {
 	for _, form := range []struct {
 		name string
-		open func(string, io.Writer) (*db.DB, *app.Services, error)
+		open func(context.Context, string, io.Writer) (*db.DB, *app.Services, error)
 	}{{"read", OpenForRead}, {"write", OpenForWrite}} {
 		t.Run(form.name, func(t *testing.T) {
 			path := clitest.DamagedHealFile(t)
 			var stderr bytes.Buffer
-			database, svc, err := form.open(path, &stderr)
+			database, svc, err := form.open(t.Context(), path, &stderr)
 			if err != nil {
 				t.Fatalf("open: error = %v, want the repair failure shown, not returned", err)
 			}
@@ -84,7 +85,7 @@ func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 	}
 
 	var errOut bytes.Buffer
-	opened, _, err := OpenForWrite(path, &errOut)
+	opened, _, err := OpenForWrite(t.Context(), path, &errOut)
 	if err != nil {
 		t.Fatalf("OpenForWrite() error = %v", err)
 	}
@@ -130,7 +131,7 @@ func oneDueFile(t *testing.T) string {
 func TestNoticeAutoPostDue_OneAndFailure(t *testing.T) {
 	path := oneDueFile(t)
 	var stderr bytes.Buffer
-	database, svc, err := OpenForRead(path, &stderr)
+	database, svc, err := OpenForRead(t.Context(), path, &stderr)
 	if err != nil {
 		t.Fatalf("OpenForRead() error = %v", err)
 	}
@@ -140,7 +141,7 @@ func TestNoticeAutoPostDue_OneAndFailure(t *testing.T) {
 	}
 
 	stderr.Reset()
-	NoticeAutoPostDue(svc, &stderr) // the database is closed
+	NoticeAutoPostDue(t.Context(), svc, &stderr) // the database is closed
 	if want := "warning: check for schedules due to auto-post failed: "; !strings.HasPrefix(stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
@@ -157,7 +158,7 @@ func TestBackupAutoPosted_OnceAndOnlyWarns(t *testing.T) {
 	})
 
 	var stderr bytes.Buffer
-	opened, _, err := OpenForWrite(path, &stderr)
+	opened, _, err := OpenForWrite(t.Context(), path, &stderr)
 	if err != nil {
 		t.Fatalf("OpenForWrite() error = %v", err)
 	}
