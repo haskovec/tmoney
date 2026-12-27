@@ -25,6 +25,12 @@ import (
 //
 // Non-transfer transactions are simply forwarded to repo.Delete.
 func (s *Service) DeleteTransaction(id types.ID) error {
+	return s.runInTx(func(b *Service) error { return b.deleteTransaction(id) })
+}
+
+// deleteTransaction is the body of DeleteTransaction, on the service bound to
+// its transaction.
+func (s *Service) deleteTransaction(id types.ID) error {
 	txn, err := s.repo.GetByID(id)
 	if err != nil {
 		return fmt.Errorf("failed to load transaction for delete: %w", err)
@@ -77,13 +83,11 @@ func (s *Service) DeleteTransaction(id types.ID) error {
 	// rebuilds it, reversed in steps). Cash-only types reverse to a
 	// no-op. The reversal, the counterpart cascade, the row delete and the
 	// replay commit atomically.
-	return s.runInTx(func(b *Service) error {
-		pairs, err := b.deletePairs(txn)
-		if err != nil {
-			return err
-		}
-		return b.keepSentBases(pairs, func() error { return b.deleteInTx(id, txn) })
-	})
+	pairs, err := s.deletePairs(txn)
+	if err != nil {
+		return err
+	}
+	return s.keepSentBases(pairs, func() error { return s.deleteInTx(id, txn) })
 }
 
 // deletePairs returns the (account, security) pairs whose share rows a delete
@@ -109,8 +113,8 @@ func (s *Service) deletePairs(txn *Transaction) ([][2]types.ID, error) {
 	return pairs, nil
 }
 
-// deleteInTx is the body of DeleteTransaction on the service bound to its
-// transaction.
+// deleteInTx reverses and deletes txn and the other leg of its share transfer,
+// inside keepSentBases.
 func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 	if err := s.reverseTxnEffects(txn); err != nil {
 		return fmt.Errorf("failed to reverse transaction effects before delete: %w", err)

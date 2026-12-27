@@ -833,7 +833,9 @@ Editing dispatches on the stored transaction type to the same
 `Update*` service methods the TUI edit dialogs use: share-bearing
 types (buy, sell, reinvest, fee-liquidation) reverse the old
 position/lot effect, delete the record, and re-create it with the
-merged values; cash types (dividend, deposit, withdrawal, fee,
+merged values. In an account that tracks lots, a buy or reinvest keeps
+its lot, and the later rows that took shares from the lot keep them at
+the new cost; cash types (dividend, deposit, withdrawal, fee,
 interest) are a simple delete + re-create. The re-created row gets a
 **new UUID** (printed on success). A cleared status is carried over
 by default; pass `--status cleared|pending` — the scriptable register

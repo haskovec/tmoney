@@ -55,9 +55,6 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 	if !spinOffPrice.IsPositive() {
 		return nil, fmt.Errorf("spin-off price must be positive")
 	}
-	if err := s.checkActionSecurities(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID); err != nil {
-		return nil, err
-	}
 
 	// Create audit record
 	paramsJSON, err := params.ToJSON()
@@ -73,6 +70,9 @@ func (s *CorporateActionService) SpinOff(parentSecurityID, spinOffSecurityID typ
 	// and the audit row — commits atomically. Every refusal comes before the
 	// first write.
 	if err := s.runInTx(func(b *CorporateActionService) error {
+		if err := b.checkActionSecurities(ActionTypeSpinOff, parentSecurityID, spinOffSecurityID); err != nil {
+			return err
+		}
 		positions, err := b.refuseSpinOffDate(parentSecurityID, spinOffSecurityID, spinOffDate, params)
 		if err != nil {
 			return err
@@ -385,15 +385,8 @@ func (s *CorporateActionService) spinOffAccountLots(accountID types.ID, lots []*
 		if take.Cmp(remaining) > 0 {
 			take = remaining
 		}
-		if err := lot.Reduce(take); err != nil {
-			return fmt.Errorf("failed to sell the cash-in-lieu fraction from lot %s: %w", lot.ID, err)
-		}
-		if err := s.lotRepo.Update(lot); err != nil {
-			return fmt.Errorf("failed to update spin-off lot %s: %w", lot.ID, err)
-		}
-		tl := NewTransactionLot(sale.ID, lot.ID, take, lot.CostPerShare)
-		if err := s.transactionLotRepo.Create(&tl); err != nil {
-			return fmt.Errorf("failed to record the cash-in-lieu lot sale: %w", err)
+		if err := consumeLot(s.lotRepo, s.transactionLotRepo, sale.ID, lot, take); err != nil {
+			return fmt.Errorf("failed to sell the cash-in-lieu fraction: %w", err)
 		}
 		remaining = remaining.Sub(take)
 	}

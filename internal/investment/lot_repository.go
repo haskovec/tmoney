@@ -232,6 +232,26 @@ func (r *LotRepository) UpdateCostPerShare(id types.ID, cost types.Money) error 
 	return nil
 }
 
+// UpdatePurchaseDate updates only the purchase_date of a lot: an edit moved
+// the row that bought its shares.
+func (r *LotRepository) UpdatePurchaseDate(id types.ID, date types.Date) error {
+	res, err := r.q().Exec(
+		`UPDATE investment_lots SET purchase_date = ?, updated_at = ? WHERE id = CAST(? AS UUID)`,
+		date.Time(), types.Now().Time(), id.String(),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update lot purchase date: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if n == 0 {
+		return &dberrors.NotFoundError{Entity: "lot", ID: id.String()}
+	}
+	return nil
+}
+
 // GetBySourceTransaction retrieves the lot (if any) created by the given source transaction.
 // Returns NotFoundError when no lot references the transaction. Use it only for
 // a transaction that creates one lot; a share transfer's destination leg can

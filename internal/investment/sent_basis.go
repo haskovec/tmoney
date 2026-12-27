@@ -143,18 +143,17 @@ func (s *Service) keepSentBases(pairs [][2]types.ID, change func() error) error 
 	if s.tx == nil {
 		return fmt.Errorf("keepSentBases: the service is not bound to a transaction")
 	}
-	if s.keepingSentBases {
+	if s.sentBases != nil {
 		return change()
 	}
-	s.keepingSentBases = true
-	defer func() { s.keepingSentBases = false }()
-
 	run := &sentBasisRun{
 		s:       s,
 		carried: make(map[types.ID]types.Money),
 		seen:    make(map[types.ID]bool),
 		moves:   make(map[types.ID]int),
 	}
+	s.sentBases = run
+	defer func() { s.sentBases = nil }()
 	for _, p := range pairs {
 		// A ledger that is short of shares does not stop the change here: the
 		// change can be what repairs it, as a delete of the sell that took too
@@ -331,15 +330,15 @@ func (r *sentBasisRun) moveLeg(l sentLeg) error {
 	}
 	delta := l.cps.Sub(r.carried[l.txn.ID])
 	r.carried[l.txn.ID] = l.cps
-	return r.moveTransfer(l.txn, dst, dstAcct, l.basis(), delta, nil, types.ZeroQuantity, refuse)
+	return r.moveTransfer(l.txn, dst, dstAcct, l.basis(), lotMove{cost: delta}, nil, types.ZeroQuantity, refuse)
 }
 
 // moveTransfer writes basis on both legs of a share transfer and moves the
-// receiving account with it. Each share it received moves by delta. For a
+// receiving account with it. Each share it received moves by mv. For a
 // transfer from an account that tracks lots, lotOf is the lot whose shares
 // move and lotShares the shares it sent of that lot; for one from an account
 // that does not, lotOf is nil.
-func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Account, basis, delta types.Money, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) error {
+func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Account, basis types.Money, mv lotMove, lotOf *Lot, lotShares types.Quantity, refuse func(string) error) error {
 	if dstAcct.IsClosed() {
 		return refuse("that account is closed")
 	}
@@ -372,7 +371,7 @@ func (r *sentBasisRun) moveTransfer(src, dst *Transaction, dstAcct *account.Acco
 	if err := r.writeLegs(src, dst, basis); err != nil {
 		return err
 	}
-	return r.moveLot(lot, delta, dstAcct, refuse)
+	return r.moveLot(lot, mv, dstAcct, refuse)
 }
 
 // openedLot returns the lot that the receiving leg dst opened with the shares
@@ -416,10 +415,20 @@ func (r *sentBasisRun) writeLegs(src, dst *Transaction, basis types.Money) error
 	return nil
 }
 
-// moveLot moves the cost per share of a lot, and of each junction that took
-// shares from it, by delta. A share transfer that sent shares of the lot on
-// carries their cost, so it moves too.
-func (r *sentBasisRun) moveLot(lot *Lot, delta types.Money, acct *account.Account, refuse func(string) error) error {
+// lotMove is a change of what a lot keeps from the purchase of its shares. The
+// shares keep both when a share transfer sends them on to a lot of another
+// account.
+type lotMove struct {
+	cost types.Money // added to the cost per share
+	// date is the new purchase date, and nil when it stays. Only an edit of the
+	// row that opened a lot moves it (replayOntoLot).
+	date *types.Date
+}
+
+// moveLot moves a lot by mv, and the cost of each junction that took shares
+// from it. A share transfer that sent shares of the lot on carries their cost
+// and purchase date, so it moves too.
+func (r *sentBasisRun) moveLot(lot *Lot, mv lotMove, acct *account.Account, refuse func(string) error) error {
 	s := r.s
 	// A split, a spin-off or a merger on or after the day the lot opened
 	// changed its shares or its cost, or the cost on its junctions, by rules
@@ -428,17 +437,28 @@ func (r *sentBasisRun) moveLot(lot *Lot, delta types.Money, acct *account.Accoun
 	if err != nil {
 		return err
 	}
+	since := lot.PurchaseDate
+	if mv.date != nil && mv.date.Before(since) {
+		since = *mv.date
+	}
 	for _, ca := range actions {
-		if !ca.ActionDate.Time().Before(lot.PurchaseDate.Time()) {
+		if onOrAfter(ca, since) {
 			return refuse(fmt.Sprintf("a %s of the security on %s changed the lot that the shares opened in %q", ca.ActionType, ca.ActionDate, acct.Name))
 		}
 	}
-	cost := lot.CostPerShare.Add(delta)
-	if !cost.IsPositive() {
-		return refuse(fmt.Sprintf("the lot the shares opened in %q would cost $0 or less a share", acct.Name))
+	cost := lot.CostPerShare.Add(mv.cost)
+	if cost.IsNegative() {
+		// A cost of $0 is valid: shares received at no cost. A share transfer
+		// that would carry a basis of $0 is refused in moveTransfer.
+		return refuse(fmt.Sprintf("the lot the shares opened in %q would cost less than $0 a share", acct.Name))
 	}
 	if err := s.lotRepo.UpdateCostPerShare(lot.ID, cost); err != nil {
 		return err
+	}
+	if mv.date != nil {
+		if err := s.lotRepo.UpdatePurchaseDate(lot.ID, *mv.date); err != nil {
+			return err
+		}
 	}
 
 	junctions, err := s.transactionLotRepo.ListByLot(lot.ID)
@@ -447,7 +467,7 @@ func (r *sentBasisRun) moveLot(lot *Lot, delta types.Money, acct *account.Accoun
 	}
 	for _, j := range junctions {
 		if j.CostPerShare.Valid {
-			if err := s.transactionLotRepo.UpdateCostPerShare(j.ID, j.CostPerShare.Money.Add(delta)); err != nil {
+			if err := s.transactionLotRepo.UpdateCostPerShare(j.ID, j.CostPerShare.Money.Add(mv.cost)); err != nil {
 				return err
 			}
 		}
@@ -458,7 +478,7 @@ func (r *sentBasisRun) moveLot(lot *Lot, delta types.Money, acct *account.Accoun
 		if !taken.IsShareTransferSource() {
 			continue // a sale keeps no basis of its own: its gain reads the junction
 		}
-		if err := r.moveOnward(taken, j, lot, delta); err != nil {
+		if err := r.moveOnward(taken, j, lot, mv); err != nil {
 			return err
 		}
 	}
@@ -467,7 +487,7 @@ func (r *sentBasisRun) moveLot(lot *Lot, delta types.Money, acct *account.Accoun
 
 // moveOnward moves a share transfer that sent j.Shares of lot on from an
 // account that tracks lots. lot has the cost it had before the move.
-func (r *sentBasisRun) moveOnward(src *Transaction, j *TransactionLot, lot *Lot, delta types.Money) error {
+func (r *sentBasisRun) moveOnward(src *Transaction, j *TransactionLot, lot *Lot, mv lotMove) error {
 	s := r.s
 	dst, err := s.shareTransferCounterpart(src)
 	if err != nil {
@@ -480,9 +500,9 @@ func (r *sentBasisRun) moveOnward(src *Transaction, j *TransactionLot, lot *Lot,
 	refuse := func(reason string) error {
 		return &SentBasisMoveError{Date: src.Date, Shares: j.Shares, AccountName: dstAcct.Name, Reason: reason}
 	}
-	// The difference of the two rounded costs, not delta × shares: the lot can
+	// The difference of the two rounded costs, not mv.cost × shares: the lot can
 	// move more than once, and a rounding each time would add up.
-	moved := transferBasis(lot.CostPerShare.Add(delta), j.Shares).Sub(transferBasis(lot.CostPerShare, j.Shares))
+	moved := transferBasis(lot.CostPerShare.Add(mv.cost), j.Shares).Sub(transferBasis(lot.CostPerShare, j.Shares))
 	basis := src.TotalAmount.Neg().Add(moved)
-	return r.moveTransfer(src, dst, dstAcct, basis, delta, lot, j.Shares, refuse)
+	return r.moveTransfer(src, dst, dstAcct, basis, mv, lot, j.Shares, refuse)
 }

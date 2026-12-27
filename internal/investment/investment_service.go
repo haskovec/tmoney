@@ -29,10 +29,11 @@ type Service struct {
 	db                  *db.DB
 	tx                  db.Queryer // nil outside a transaction
 
-	// keepingSentBases is true on a bound service while keepSentBases runs a
-	// change, so that a change it calls does not snapshot the bases again
-	// half way through.
-	keepingSentBases bool
+	// sentBases is the pass of keepSentBases that runs on a bound service, and
+	// nil when none does. A change that it runs does not snapshot the bases
+	// again half way through, and an edit moves a lot through it
+	// (replayOntoLot).
+	sentBases *sentBasisRun
 }
 
 // NewService creates a new Service. Every argument is required, and NewService
@@ -77,7 +78,7 @@ func NewService(
 func (s *Service) InTx(tx db.Queryer) *Service {
 	c := *s
 	c.tx = tx
-	c.keepingSentBases = false
+	c.sentBases = nil
 	c.repo = s.repo.WithTx(tx)
 	c.accountRepo = s.accountRepo.WithTx(tx)
 	c.positionRepo = s.positionRepo.WithTx(tx)
@@ -99,6 +100,24 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 	return s.db.WithTx(func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
+}
+
+// inOwnTx is runInTx for a write that gives a result. A write that heals first
+// (healInOwnTx) calls itself through it once the heal is committed: it then
+// reads everything that decides what it writes in the transaction of the
+// write. The checks that it made before the heal only keep a refused write
+// from committing the heal.
+func inOwnTx[T any](s *Service, write func(b *Service) (T, error)) (T, error) {
+	var out T
+	if err := s.runInTx(func(b *Service) error {
+		var err error
+		out, err = write(b)
+		return err
+	}); err != nil {
+		var none T
+		return none, err
+	}
+	return out, nil
 }
 
 // healInOwnTx runs syncPositionAndLots for (accountID, securityID) in its own

@@ -53,6 +53,11 @@ func (s *Service) reinvestDividend(
 	if err := s.healInOwnTx(accountID, securityID); err != nil {
 		return nil, err
 	}
+	if s.tx == nil {
+		return inOwnTx(s, func(b *Service) (*Transaction, error) {
+			return b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, placedAt)
+		})
+	}
 
 	// Smart compute missing fields (no commission for reinvest)
 	computed, err := SmartCompute(BuySide, shares, totalAmount, pricePerShare, types.ZeroMoney)
@@ -77,22 +82,20 @@ func (s *Service) reinvestDividend(
 
 	// Persist the row and the lot/position atomically, and move the basis of a
 	// later share transfer with the average (keepSentBases).
-	if err := s.runInTx(func(b *Service) error {
-		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
-			if err := b.repo.Create(txn); err != nil {
-				return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
-			}
+	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+		if err := s.repo.Create(txn); err != nil {
+			return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
+		}
 
-			// Update position or create lot based on account tracking mode
-			if acct.TrackLots {
-				lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
-				if err := b.lotRepo.Create(&lot); err != nil {
-					return fmt.Errorf("failed to create lot: %w", err)
-				}
-				return nil
+		// Update position or create lot based on account tracking mode
+		if acct.TrackLots {
+			lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
+			if err := s.lotRepo.Create(&lot); err != nil {
+				return fmt.Errorf("failed to create lot: %w", err)
 			}
-			return b.addToPosition(acct, txn, computed.PricePerShare)
-		})
+			return nil
+		}
+		return s.addToPosition(acct, txn, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -149,6 +152,11 @@ func (s *Service) feeLiquidation(
 	if err := s.healInOwnTx(accountID, securityID); err != nil {
 		return nil, err
 	}
+	if s.tx == nil {
+		return inOwnTx(s, func(b *Service) (*Transaction, error) {
+			return b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
+		})
+	}
 
 	// Smart compute missing fields
 	computed, err := SmartCompute(SellSide, shares, totalAmount, pricePerShare, commission)
@@ -183,13 +191,11 @@ func (s *Service) feeLiquidation(
 
 	// Persist the row and the lot/position changes atomically, and move the
 	// basis of a later share transfer with the average (keepSentBases).
-	if err := s.runInTx(func(b *Service) error {
-		return b.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
-			if acct.TrackLots {
-				return b.feeLiquidationWithLots(txn, accountID, securityID, shares, lotAllocations)
-			}
-			return b.removeFromPosition(acct, txn)
-		})
+	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+		if acct.TrackLots {
+			return s.removeFromLots(txn, lotAllocations)
+		}
+		return s.removeFromPosition(acct, txn)
 	}); err != nil {
 		return nil, err
 	}
@@ -198,35 +204,4 @@ func (s *Service) feeLiquidation(
 	// per-share value is total_amount÷rounded-shares, unreliable for tiny fees.
 	// The security is priced from buys/sells instead.
 	return txn, nil
-}
-
-// feeLiquidationWithLots handles fee liquidation for lot-tracking accounts.
-func (s *Service) feeLiquidationWithLots(txn *Transaction, accountID, securityID types.ID, shares types.Quantity, lotAllocations []SellLotAllocation) error {
-	lots, err := s.allocatedLots(txn.Type, accountID, securityID, txn.Date, shares, lotAllocations)
-	if err != nil {
-		return err
-	}
-
-	// All validations passed — persist the transaction
-	if err := s.repo.Create(txn); err != nil {
-		return fmt.Errorf("failed to create fee liquidation transaction: %w", err)
-	}
-
-	// Reduce lots and create junction records
-	for i, alloc := range lotAllocations {
-		lot := lots[i]
-		if err := lot.Reduce(alloc.Shares); err != nil {
-			return fmt.Errorf("failed to reduce lot: %w", err)
-		}
-		if err := s.lotRepo.Update(lot); err != nil {
-			return fmt.Errorf("failed to update lot: %w", err)
-		}
-
-		tl := NewTransactionLot(txn.ID, lot.ID, alloc.Shares, lot.CostPerShare)
-		if err := s.transactionLotRepo.Create(&tl); err != nil {
-			return fmt.Errorf("failed to create transaction lot: %w", err)
-		}
-	}
-
-	return nil
 }
