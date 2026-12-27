@@ -454,11 +454,13 @@ func TestService_RefreshPrices_DelaysBetweenFetches(t *testing.T) {
 
 // cancelProvider cancels the refresh in its request number at, and waits in
 // that request until the cancel, as an HTTP request does. With at -1 it
-// cancels just after its first request.
+// cancels in the delay after its first request: when stored says that the price
+// of that request is on file.
 type cancelProvider struct {
 	*fakeProvider
 	cancel context.CancelFunc
 	at     int
+	stored func() bool
 }
 
 func (p *cancelProvider) FetchQuote(ctx context.Context, ticker string) (*Quote, error) {
@@ -468,7 +470,13 @@ func (p *cancelProvider) FetchQuote(ctx context.Context, ticker string) (*Quote,
 		return nil, ctx.Err()
 	}
 	if p.at == -1 {
-		time.AfterFunc(20*time.Millisecond, p.cancel)
+		go func() {
+			for ctx.Err() == nil && !p.stored() {
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(20 * time.Millisecond) // until the delay starts
+			p.cancel()
+		}()
 	}
 	return p.fakeProvider.FetchQuote(ctx, ticker)
 }
@@ -493,7 +501,10 @@ func TestService_RefreshPrices_ACancelStopsItAndKeepsThePrices(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			svc.ProviderRegistry().Register(&cancelProvider{fakeProvider: fp, cancel: cancel, at: tc.at})
+			svc.ProviderRegistry().Register(&cancelProvider{fakeProvider: fp, cancel: cancel, at: tc.at, stored: func() bool {
+				prices, err := svc.repo.GetLatestPrices(ctx)
+				return err == nil && len(prices) > 0
+			}})
 
 			start := time.Now()
 			result, err := svc.RefreshPrices(ctx, "fake", nil)
