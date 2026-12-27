@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/ctxtest"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/investment"
@@ -481,6 +483,57 @@ func TestSchedulePreview_LoanPaidOffAtOpen(t *testing.T) {
 	if env.app.statusbar.Toast() == nil {
 		t.Error("paid-off open should set a status-bar toast")
 	}
+}
+
+// A cancel at each point of the load that completes the schedule of a paid-off
+// loan: the schedule is completed in full, or the load stopped before it began
+// to. The completion itself never fails because of the cancel.
+func TestSchedulePreview_ACancelNeverStopsTheCompletionOfAPaidOffLoan(t *testing.T) {
+	saved := newLoadContext
+	t.Cleanup(func() { newLoadContext = saved })
+	newEnv := func() *loanPreviewEnv {
+		env := newLoanPreviewEnv(t, "250000.00", "6.5", "1580.17", types.NewDate(2024, time.July, 1))
+		env.addLoanTxn(t, types.NewDate(2024, time.June, 15), "250000.00")
+		env.app.db = dbtest.New(t) // the failure of a write names its file
+		return env
+	}
+	env, stopped, completed := newEnv(), 0, 0
+	for n := 1; ; n++ {
+		if n > 500 {
+			t.Fatal("the load never ran to its end")
+		}
+		newLoadContext = func(context.Context) (context.Context, context.CancelFunc) {
+			return ctxtest.CancelAtAnyCheck(t, n), func() {}
+		}
+		msg := env.app.loadSchedulePreviewData()()
+		if e, ok := msg.(errMsg); ok {
+			t.Fatalf("cancel at check %d: the load failed: %v", n, e.err)
+		}
+		st, err := env.schedRepo.GetByID(t.Context(), env.dueTxn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		txns, err := env.txnRepo.ListByAccount(t.Context(), env.funding.ID)
+		if err != nil || len(txns) != 0 {
+			t.Fatalf("cancel at check %d: %d payments posted (%v), want none", n, len(txns), err)
+		}
+		if msg != nil {
+			if blocked, ok := msg.(schedulePreviewLoanBlockedMsg); !ok || !blocked.paidOff || !st.IsCompleted() {
+				t.Errorf("with no cancel the load gave %#v, completed = %v", msg, st.IsCompleted())
+			}
+			break
+		}
+		if !st.IsCompleted() {
+			stopped++
+			continue
+		}
+		completed++
+		env = newEnv()
+	}
+	if stopped == 0 || completed == 0 {
+		t.Errorf("%d cancels stopped the load before the completion and %d came later, want both", stopped, completed)
+	}
+	t.Logf("%d cancels before the completion, %d later", stopped, completed)
 }
 
 // TestSchedulePreview_LoanSubmitRefusesPaidOffDate covers the reseed-refusal

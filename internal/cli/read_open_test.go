@@ -531,6 +531,27 @@ func TestGuard_CommandsOpenForWhatTheyDo(t *testing.T) {
 	}
 }
 
+// A command that auto-posts and is then refused gets its backup at its end. A
+// failure of that backup is a warning on the stderr of the command, and the
+// error stays that of the command.
+func TestWriteCommands_WarnOfAFailedBackupAtTheEnd(t *testing.T) {
+	posted, _ := autoPostFile(t)
+	// The name of a backup is longer than this name, and is too long for a file.
+	path := filepath.Join(filepath.Dir(posted), strings.Repeat("f", 231)+".tdb")
+	if err := os.Rename(posted, path); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, err := runCommand(t, "account", "delete", "No Such Account", "--confirm", "--file", path)
+
+	if err == nil || !strings.Contains(err.Error(), "No Such Account") {
+		t.Errorf("error = %v, want that of the unknown account", err)
+	}
+	if !strings.HasPrefix(stderr, postNotice+"warning: auto-backup failed: ") {
+		t.Errorf("stderr = %q, want the post notice and a warning that the backup failed", stderr)
+	}
+}
+
 // Only Execute names the streams of the process: a command writes to the
 // writers of its cobra command, so ExecuteWith gets all that it prints. The
 // check for the terminal's stdout in cmdutil/output.go writes nothing.
