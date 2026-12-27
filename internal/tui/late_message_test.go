@@ -118,6 +118,9 @@ func TestALateAccountDeleteKeepsTheScreen(t *testing.T) {
 			if a.currentView != tc.want {
 				t.Errorf("after the delete, the view is %v; want %v", a.currentView, tc.want)
 			}
+			if a.sidebar.SelectedAccountID() == gone.ID {
+				t.Error("the deleted account is still selected")
+			}
 		})
 	}
 }
