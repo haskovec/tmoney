@@ -233,6 +233,8 @@ A split changes each price up to its date. A price in that range that is written
 
 A write can first repair old rows in a transaction of its own (`healInOwnTx`). Undo of the write also takes back this repair, so the file is as it was before the action.
 
+When an action saves one transaction and then fails, the user sees its error, and the part that was saved goes on the stack with the name "… (the part that was saved)". So the next undo does not take back the action before it.
+
 The message names the reason, and the command stays on the stack. An action that changed no row, such as an import that skipped each price, does not go on the stack.
 
 ### Error Handling
