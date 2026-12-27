@@ -48,24 +48,16 @@ func (r recording) ledgerSecurities() []string {
 	return slices.Sorted(maps.Keys(ids))
 }
 
-// recordLedger keeps the ledger as it is after the changes, and works out how
-// it was before them.
-func (r *recording) recordLedger(ctx context.Context, tx db.Queryer) error {
-	after, err := r.readLedger(ctx, tx)
-	if err != nil {
+// recordLedger keeps the ledger as it is after the changes, in tx, and as it
+// was before them, in committed. A changed row can be in only one of the two: a
+// deposit that becomes a buy has no security before the change.
+func (r *recording) recordLedger(ctx context.Context, committed, tx db.Queryer) error {
+	var err error
+	if r.before, err = r.readLedger(ctx, committed); err != nil {
 		return err
 	}
-	r.after, r.before = after, maps.Clone(after)
-	securities := r.ledgerSecurities()
-	for _, ch := range r.changes {
-		if _, ok := ledgerTables[ch.table.name]; !ok || len(securities) == 0 {
-			continue
-		}
-		key := ledgerKey{ch.table.name, ch.id}
-		delete(r.before, key)
-		if ch.before != nil {
-			r.before[key] = ch.before
-		}
+	if r.after, err = r.readLedger(ctx, tx); err != nil {
+		return err
 	}
 	r.closed, err = r.closedAccounts(ctx, tx)
 	return err
