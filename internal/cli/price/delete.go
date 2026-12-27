@@ -39,7 +39,7 @@ func newPriceDeleteCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (or use --isin / --name)")
@@ -50,7 +50,7 @@ func newPriceDeleteCmd() *cobra.Command {
 }
 
 // runPriceDelete deletes the price for a security on an exact date.
-func runPriceDelete(opts *priceDeleteOptions, w, errW io.Writer) error {
+func runPriceDelete(ctx context.Context, opts *priceDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -60,18 +60,18 @@ func runPriceDelete(opts *priceDeleteOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid --date: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	p, err := svc.Price.GetBySecurityAndDate(context.TODO(), sec.ID, priceDate)
+	p, err := svc.Price.GetBySecurityAndDate(ctx, sec.ID, priceDate)
 	if err != nil {
 		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return fmt.Errorf("no price recorded for %s on %s", cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String())
@@ -79,7 +79,7 @@ func runPriceDelete(opts *priceDeleteOptions, w, errW io.Writer) error {
 		return fmt.Errorf("failed to look up price: %w", err)
 	}
 
-	if err := svc.Price.DeletePrice(context.TODO(), p.ID); err != nil {
+	if err := svc.Price.DeletePrice(ctx, p.ID); err != nil {
 		return fmt.Errorf("failed to delete price: %w", err)
 	}
 

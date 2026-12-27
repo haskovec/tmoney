@@ -74,7 +74,7 @@ func newScheduledEditCmd() *cobra.Command {
 			opts.accountChanged = cmd.Flags().Changed("account")
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.autoPostChanged = cmd.Flags().Changed("auto-post")
-			return runScheduledEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runScheduledEdit(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.id, "id", "", "UUID of the scheduled transaction to edit (required)")
@@ -95,7 +95,7 @@ func newScheduledEditCmd() *cobra.Command {
 
 // runScheduledEdit executes `tmoney scheduled edit`: all field edits route
 // through scheduled.Service.Update (the same path the TUI edit dialog uses).
-func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
+func runScheduledEdit(ctx context.Context, opts *scheduledEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -110,13 +110,13 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid --id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, id, errW)
+	database, svc, err := cmdutil.OpenForScheduleWrite(ctx, opts.file, id, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(context.TODO(), id)
+	st, err := svc.Scheduled.GetByID(ctx, id)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
@@ -125,7 +125,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 		return fmt.Errorf("scheduled transaction is a multi-line (split/paycheck) template; multi-line templates are edited in the TUI")
 	}
 
-	if err := applyScheduledEdits(svc, st, opts); err != nil {
+	if err := applyScheduledEdits(ctx, svc, st, opts); err != nil {
 		return err
 	}
 
@@ -135,8 +135,8 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 	if opts.payeeChanged {
 		newPayee = opts.payee
 	}
-	if _, err := writeWithPayee(database, svc, newPayee, st, func(b *scheduleddom.Service) error {
-		if err := b.Update(context.TODO(), st); err != nil {
+	if _, err := writeWithPayee(ctx, database, svc, newPayee, st, func(b *scheduleddom.Service) error {
+		if err := b.Update(ctx, st); err != nil {
 			return fmt.Errorf("failed to update scheduled transaction: %w", err)
 		}
 		return nil
@@ -144,7 +144,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	printScheduledSummary(w, svc, "Scheduled transaction updated successfully!", st)
+	printScheduledSummary(ctx, w, svc, "Scheduled transaction updated successfully!", st)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
@@ -154,7 +154,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 // but a payee name, which writeWithPayee sets. Categories must exist. A
 // transfer schedule refuses a payee (it has no payee) and stores its amount
 // as the signed effect on the source account (negative), matching the TUI.
-func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *scheduledEditOptions) error {
+func applyScheduledEdits(ctx context.Context, svc *app.Services, st *scheduleddom.Transaction, opts *scheduledEditOptions) error {
 	if opts.amountChanged {
 		if opts.amount == "" {
 			st.ClearAmount()
@@ -188,7 +188,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 		if opts.category == "" {
 			st.ClearCategory()
 		} else {
-			cat, err := cmdutil.ResolveCategory(svc.Category, opts.category)
+			cat, err := cmdutil.ResolveCategory(ctx, svc.Category, opts.category)
 			if err != nil {
 				return err
 			}
@@ -198,7 +198,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 				if err := transaction.ValidateTransferCategory(cat); err != nil {
 					return err
 				}
-				if err := refuseUnsupportedTransferCategory(svc, st); err != nil {
+				if err := refuseUnsupportedTransferCategory(ctx, svc, st); err != nil {
 					return err
 				}
 			}
@@ -244,7 +244,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 	}
 
 	if opts.accountChanged {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -277,10 +277,10 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 // printScheduledSummary prints a confirmation block for the given scheduled
 // transaction, resolving account/payee/category/transfer-destination names for
 // display. Shared by the edit and delete commands.
-func printScheduledSummary(w io.Writer, svc *app.Services, header string, st *scheduleddom.Transaction) {
+func printScheduledSummary(ctx context.Context, w io.Writer, svc *app.Services, header string, st *scheduleddom.Transaction) {
 	accountName := "Unknown"
 	currency := "USD"
-	if acct, err := svc.Account.GetByID(context.TODO(), st.AccountID); err == nil {
+	if acct, err := svc.Account.GetByID(ctx, st.AccountID); err == nil {
 		accountName = acct.Name
 		currency = acct.Currency
 	}
@@ -296,17 +296,17 @@ func printScheduledSummary(w io.Writer, svc *app.Services, header string, st *sc
 	}
 	if st.IsTransfer() {
 		destName := "Unknown"
-		if dest, err := svc.Account.GetByID(context.TODO(), st.TransferAccountID.ID); err == nil {
+		if dest, err := svc.Account.GetByID(ctx, st.TransferAccountID.ID); err == nil {
 			destName = dest.Name
 		}
 		fmt.Fprintf(w, "  Transfer to: %s\n", destName)
 	} else if st.HasPayee() {
-		if py, err := svc.Payee.GetByID(context.TODO(), st.PayeeID.ID); err == nil {
+		if py, err := svc.Payee.GetByID(ctx, st.PayeeID.ID); err == nil {
 			fmt.Fprintf(w, "  Payee:     %s\n", py.Name)
 		}
 	}
 	if st.HasCategory() {
-		if cat, err := svc.Category.GetByID(context.TODO(), st.CategoryID.ID); err == nil {
+		if cat, err := svc.Category.GetByID(ctx, st.CategoryID.ID); err == nil {
 			fmt.Fprintf(w, "  Category:  %s\n", cat.Name)
 		}
 	}

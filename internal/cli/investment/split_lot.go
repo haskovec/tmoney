@@ -40,7 +40,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSplitLot(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentSplitLot(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to split (required) "+lotIDHint)
@@ -51,7 +51,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 }
 
 // runInvestmentSplitLot executes `tmoney investment split-lot`.
-func runInvestmentSplitLot(opts *investmentSplitLotOptions, w, errW io.Writer) error {
+func runInvestmentSplitLot(ctx context.Context, opts *investmentSplitLotOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -66,13 +66,13 @@ func runInvestmentSplitLot(opts *investmentSplitLotOptions, w, errW io.Writer) e
 		return fmt.Errorf("invalid --ratio: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	lot, err := svc.CorporateAction.SplitLot(context.TODO(), lotID, *params)
+	lot, err := svc.CorporateAction.SplitLot(ctx, lotID, *params)
 	if err != nil {
 		return fmt.Errorf("failed to split lot: %w", err)
 	}

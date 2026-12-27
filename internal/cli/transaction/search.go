@@ -40,7 +40,7 @@ func newTransactionSearchCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.term = args[0]
-			return runTransactionSearch(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransactionSearch(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit to transactions on this account")
@@ -55,12 +55,12 @@ func newTransactionSearchCmd() *cobra.Command {
 
 // runTransactionSearch searches for transactions matching the search
 // term and filters.
-func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) error {
+func runTransactionSearch(ctx context.Context, opts *transactionSearchOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 	}
 
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -122,14 +122,14 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 
 	payeeCriteria := criteria
 	payeeCriteria.Memo = ""
-	payeeResults, err := svc.Transaction.Search(context.TODO(), payeeCriteria)
+	payeeResults, err := svc.Transaction.Search(ctx, payeeCriteria)
 	if err != nil {
 		return fmt.Errorf("failed to search transactions: %w", err)
 	}
 
 	memoCriteria := criteria
 	memoCriteria.PayeeName = ""
-	memoResults, err := svc.Transaction.Search(context.TODO(), memoCriteria)
+	memoResults, err := svc.Transaction.Search(ctx, memoCriteria)
 	if err != nil {
 		return fmt.Errorf("failed to search transactions: %w", err)
 	}
@@ -157,7 +157,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 	accountNames := make(map[types.ID]string)
 	accountCurrencies := make(map[types.ID]string)
 
-	payees, err := svc.Payee.List(context.TODO())
+	payees, err := svc.Payee.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}
@@ -165,7 +165,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 		payeeNames[p.ID] = p.Name
 	}
 
-	categories, err := svc.Category.List(context.TODO())
+	categories, err := svc.Category.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -173,7 +173,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 		categoryNames[c.ID] = c.Name
 	}
 
-	accounts, err := svc.Account.List(context.TODO(), false)
+	accounts, err := svc.Account.List(ctx, false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}
@@ -182,7 +182,7 @@ func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) err
 		accountCurrencies[a.ID] = a.Currency
 	}
 
-	splitCounts, err := buildSplitCounts(svc, transactions)
+	splitCounts, err := buildSplitCounts(ctx, svc, transactions)
 	if err != nil {
 		return err
 	}

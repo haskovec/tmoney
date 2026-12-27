@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ type fakeRefreshProvider struct {
 	errors map[string]error
 }
 
-func (f *fakeRefreshProvider) FetchQuote(ticker string) (*price.Quote, error) {
+func (f *fakeRefreshProvider) FetchQuote(_ context.Context, ticker string) (*price.Quote, error) {
 	if err, ok := f.errors[ticker]; ok {
 		return nil, err
 	}
@@ -31,8 +32,8 @@ func (f *fakeRefreshProvider) FetchQuote(ticker string) (*price.Quote, error) {
 	return nil, &price.UnsupportedTickerError{Ticker: ticker}
 }
 
-func (f *fakeRefreshProvider) FetchQuoteOn(ticker string, _ types.Date) (*price.Quote, error) {
-	return f.FetchQuote(ticker)
+func (f *fakeRefreshProvider) FetchQuoteOn(ctx context.Context, ticker string, _ types.Date) (*price.Quote, error) {
+	return f.FetchQuote(ctx, ticker)
 }
 
 func (f *fakeRefreshProvider) Name() string { return defaultRefreshProviderName }

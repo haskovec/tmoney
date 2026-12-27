@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,7 +25,7 @@ type fakeProvider struct {
 	callTimes []time.Time
 }
 
-func (f *fakeProvider) FetchQuote(ticker string) (*Quote, error) {
+func (f *fakeProvider) FetchQuote(_ context.Context, ticker string) (*Quote, error) {
 	f.calls = append(f.calls, ticker)
 	f.callTimes = append(f.callTimes, time.Now())
 	if err, ok := f.errors[ticker]; ok {
@@ -36,8 +37,8 @@ func (f *fakeProvider) FetchQuote(ticker string) (*Quote, error) {
 	return nil, &UnsupportedTickerError{Ticker: ticker}
 }
 
-func (f *fakeProvider) FetchQuoteOn(ticker string, _ types.Date) (*Quote, error) {
-	return f.FetchQuote(ticker)
+func (f *fakeProvider) FetchQuoteOn(ctx context.Context, ticker string, _ types.Date) (*Quote, error) {
+	return f.FetchQuote(ctx, ticker)
 }
 
 func (f *fakeProvider) Name() string { return f.name }

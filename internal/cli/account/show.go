@@ -31,34 +31,34 @@ func newAccountShowCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountShow(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAccountShow(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAccountShow shows detailed information for a specific account.
-func runAccountShow(opts *accountShowOptions, w, errW io.Writer) error {
+func runAccountShow(ctx context.Context, opts *accountShowOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
+	acct, err := svc.Account.GetByName(ctx, opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
-	bal, err := svc.Account.GetBalance(context.TODO(), acct.ID)
+	bal, err := svc.Account.GetBalance(ctx, acct.ID)
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}
-	figs, err := svc.Report.AccountFigures(context.TODO(), []*accountdom.Account{acct})
+	figs, err := svc.Report.AccountFigures(ctx, []*accountdom.Account{acct})
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}

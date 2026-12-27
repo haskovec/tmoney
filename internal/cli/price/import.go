@@ -41,7 +41,7 @@ func newPriceImportCmd() *cobra.Command {
 				return err
 			}
 			opts.csvPath = csvPath
-			return runPriceImport(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceImport(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.overwrite, "overwrite", false, "Overwrite existing prices on matching dates")
@@ -49,7 +49,7 @@ func newPriceImportCmd() *cobra.Command {
 }
 
 // runPriceImport imports prices from a CSV file.
-func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
+func runPriceImport(ctx context.Context, opts *priceImportOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
 	tickerErrors := 0
 	hiddenSkipped := 0
 	for _, rec := range parseResult.Records {
-		sec, reason, err := imexport.PriceSecurity(context.TODO(), svc.Security, rec)
+		sec, reason, err := imexport.PriceSecurity(ctx, svc.Security, rec)
 		if err != nil {
 			return fmt.Errorf("line %d: failed to look up ticker %q: %w", rec.SourceLine, rec.Ticker, err)
 		}
@@ -110,7 +110,7 @@ func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	result, err := svc.Price.BulkImport(context.TODO(), prices, opts.overwrite)
+	result, err := svc.Price.BulkImport(ctx, prices, opts.overwrite)
 	if err != nil {
 		return fmt.Errorf("failed to import prices: %w", err)
 	}

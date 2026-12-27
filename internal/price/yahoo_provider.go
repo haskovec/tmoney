@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -71,11 +72,11 @@ func (p *YahooProvider) Name() string {
 }
 
 // FetchQuote returns the most recent closed-session quote for ticker.
-func (p *YahooProvider) FetchQuote(ticker string) (*Quote, error) {
+func (p *YahooProvider) FetchQuote(ctx context.Context, ticker string) (*Quote, error) {
 	q := url.Values{}
 	q.Set("interval", "1d")
 	q.Set("range", "5d")
-	result, err := p.fetchChart(ticker, q)
+	result, err := p.fetchChart(ctx, ticker, q)
 	if err != nil {
 		return nil, err
 	}
@@ -94,13 +95,13 @@ func (p *YahooProvider) FetchQuote(ticker string) (*Quote, error) {
 // recent bar of a closed session whose exchange-local date is on or before the
 // requested date. For today's date while the session is open, that is the
 // previous session.
-func (p *YahooProvider) FetchQuoteOn(ticker string, date types.Date) (*Quote, error) {
+func (p *YahooProvider) FetchQuoteOn(ctx context.Context, ticker string, date types.Date) (*Quote, error) {
 	target := date.Time()
 	q := url.Values{}
 	q.Set("interval", "1d")
 	q.Set("period1", strconv.FormatInt(target.AddDate(0, 0, -10).Unix(), 10))
 	q.Set("period2", strconv.FormatInt(target.AddDate(0, 0, 2).Unix(), 10))
-	result, err := p.fetchChart(ticker, q)
+	result, err := p.fetchChart(ctx, ticker, q)
 	if err != nil {
 		return nil, err
 	}
@@ -114,9 +115,9 @@ func (p *YahooProvider) FetchQuoteOn(ticker string, date types.Date) (*Quote, er
 
 // fetchChart performs the chart request with the supplied query params and
 // returns the first result, mapping Yahoo's 404/error shapes to typed errors.
-func (p *YahooProvider) fetchChart(ticker string, q url.Values) (*yahooResult, error) {
+func (p *YahooProvider) fetchChart(ctx context.Context, ticker string, q url.Values) (*yahooResult, error) {
 	endpoint := fmt.Sprintf("%s/v8/finance/chart/%s", p.baseURL, url.PathEscape(ticker))
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("yahoo: build request: %w", err)
 	}

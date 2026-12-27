@@ -16,10 +16,10 @@ import (
 // buildSplitCounts returns, for each transaction that is a split parent,
 // the number of split lines it has. Non-split transactions are absent from
 // the map. One query per transaction is fine for a CLI listing.
-func buildSplitCounts(svc *app.Services, transactions []*transactiondom.Transaction) (map[types.ID]int, error) {
+func buildSplitCounts(ctx context.Context, svc *app.Services, transactions []*transactiondom.Transaction) (map[types.ID]int, error) {
 	counts := make(map[types.ID]int)
 	for _, txn := range transactions {
-		splits, err := svc.Transaction.GetSplits(context.TODO(), txn.ID)
+		splits, err := svc.Transaction.GetSplits(ctx, txn.ID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the splits of transaction %s: %w", txn.ID, err)
 		}

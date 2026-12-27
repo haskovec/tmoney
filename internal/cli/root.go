@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -57,7 +58,7 @@ var resumeLauncher = runTUIResume
 // (TestGuard_LauncherSwapsAreNotParallel).
 func SwapTUILauncher(fn func(string) error) (restore func()) {
 	orig := tuiLauncher
-	tuiLauncher = func(file string, _ io.Writer) error { return fn(file) }
+	tuiLauncher = func(_ context.Context, file string, _ io.Writer) error { return fn(file) }
 	return func() {
 		tuiLauncher = orig
 	}
@@ -141,9 +142,9 @@ func newRootCmd() *cobra.Command {
 				file = args[0]
 			}
 			if resumeFlag != "" {
-				return resumeLauncher(file, resumeFlag, cmd.ErrOrStderr())
+				return resumeLauncher(cmd.Context(), file, resumeFlag, cmd.ErrOrStderr())
 			}
-			return tuiLauncher(file, cmd.ErrOrStderr())
+			return tuiLauncher(cmd.Context(), file, cmd.ErrOrStderr())
 		},
 	}
 	cmd.PersistentFlags().StringVarP(&fileFlag, "file", "f", "", "Database file path")

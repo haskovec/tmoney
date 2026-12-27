@@ -42,7 +42,7 @@ func newInvestmentDisableLotsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentDisableLots(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentDisableLots(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Lot-tracked investment/HSA account to disable (required unless --all)")
@@ -52,7 +52,7 @@ func newInvestmentDisableLotsCmd() *cobra.Command {
 }
 
 // runInvestmentDisableLots executes `tmoney investment disable-lots`.
-func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Writer) error {
+func runInvestmentDisableLots(ctx context.Context, opts *investmentDisableLotsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 		return fmt.Errorf("--account and --all are mutually exclusive")
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
+	database, svc, err := cmdutil.OpenForConfirm(ctx, opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -72,13 +72,13 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 
 	var targets []*account.Account
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		targets = []*account.Account{acct}
 	} else {
-		accts, err := svc.Account.List(context.TODO(), false)
+		accts, err := svc.Account.List(ctx, false)
 		if err != nil {
 			return fmt.Errorf("failed to list accounts: %w", err)
 		}
@@ -96,10 +96,10 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 	anyApplied := false
 	failed := false
 	for _, acct := range targets {
-		res, err := svc.Investment.DisableLots(context.TODO(), acct.ID, opts.confirm)
+		res, err := svc.Investment.DisableLots(ctx, acct.ID, opts.confirm)
 		if err != nil {
 			if blocked, ok := errors.AsType[*investmentdom.DisableLotsBlockedError](err); ok {
-				printDisableLotsBlocked(w, svc, blocked)
+				printDisableLotsBlocked(ctx, w, svc, blocked)
 				if opts.account != "" {
 					return err
 				}
@@ -113,7 +113,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 			failed = true
 			continue
 		}
-		printDisableLotsResult(w, svc, res)
+		printDisableLotsResult(ctx, w, svc, res)
 		if res.Applied {
 			anyApplied = true
 		}
@@ -130,7 +130,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 
 // printDisableLotsResult writes the plan/applied summary for one account, plus a
 // warn-and-proceed note for any corporate-action holdings.
-func printDisableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.DisableLotsResult) {
+func printDisableLotsResult(ctx context.Context, w io.Writer, svc *app.Services, res *investmentdom.DisableLotsResult) {
 	if res.Applied {
 		fmt.Fprintf(w, "%s: lot tracking disabled — removed %d lot(s) across %d security(ies), %d junction(s); %d position(s) recomputed to average cost\n",
 			res.AccountName, res.LotsDeleted, res.Securities, res.JunctionsDeleted, res.PositionsRecomputed)
@@ -141,7 +141,7 @@ func printDisableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.D
 	if res.HasCorporateActions() {
 		fmt.Fprintf(w, "  note: %d held security(ies) have stock splits; these replay cleanly into average cost:\n", len(res.Blockers))
 		for _, b := range res.Blockers {
-			fmt.Fprintf(w, "    %-8s %d action(s)\n", tickerFor(svc, b.SecurityID), b.Actions)
+			fmt.Fprintf(w, "    %-8s %d action(s)\n", tickerFor(ctx, svc, b.SecurityID), b.Actions)
 		}
 	}
 	if !res.Applied {
@@ -151,10 +151,10 @@ func printDisableLotsResult(w io.Writer, svc *app.Services, res *investmentdom.D
 
 // printDisableLotsBlocked reports the merger/spin-off holdings that block a
 // disable-lots (their average cost can't be rebuilt from the ledger).
-func printDisableLotsBlocked(w io.Writer, svc *app.Services, blocked *investmentdom.DisableLotsBlockedError) {
+func printDisableLotsBlocked(ctx context.Context, w io.Writer, svc *app.Services, blocked *investmentdom.DisableLotsBlockedError) {
 	fmt.Fprintf(w, "%s: cannot disable lots — these holdings have a merger or spin-off:\n", blocked.AccountName)
 	for _, b := range blocked.Blockers {
-		fmt.Fprintf(w, "  %-8s %d action(s)\n", tickerFor(svc, b.SecurityID), b.Actions)
+		fmt.Fprintf(w, "  %-8s %d action(s)\n", tickerFor(ctx, svc, b.SecurityID), b.Actions)
 	}
 	fmt.Fprintln(w, "  Their average cost can't be rebuilt from the ledger, so the account stays lot-tracked.")
 }

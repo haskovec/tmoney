@@ -34,7 +34,7 @@ func newCategoryMergeCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryMerge(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runCategoryMerge(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.from, "from", "", "Source category id, name, or Parent:Child path (required)")
@@ -46,27 +46,27 @@ func newCategoryMergeCmd() *cobra.Command {
 
 // runCategoryMerge merges the source category into the target via the domain
 // service.
-func runCategoryMerge(opts *categoryMergeOptions, w, errW io.Writer) error {
+func runCategoryMerge(ctx context.Context, opts *categoryMergeOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	source, err := cmdutil.ResolveCategory(svc.Category, opts.from)
+	source, err := cmdutil.ResolveCategory(ctx, svc.Category, opts.from)
 	if err != nil {
 		return fmt.Errorf("--from: %w", err)
 	}
-	target, err := cmdutil.ResolveCategory(svc.Category, opts.to)
+	target, err := cmdutil.ResolveCategory(ctx, svc.Category, opts.to)
 	if err != nil {
 		return fmt.Errorf("--to: %w", err)
 	}
 
-	if err := svc.Category.MergeCategories(context.TODO(), source.ID, target.ID); err != nil {
+	if err := svc.Category.MergeCategories(ctx, source.ID, target.ID); err != nil {
 		return fmt.Errorf("failed to merge categories: %w", err)
 	}
 

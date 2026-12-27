@@ -59,7 +59,7 @@ func newTransferEditCmd() *cobra.Command {
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.statusChanged = cmd.Flags().Changed("status")
 			opts.categoryChanged = cmd.Flags().Changed("category")
-			return runTransferEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransferEdit(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of either leg of the transfer (required)")
@@ -74,7 +74,7 @@ func newTransferEditCmd() *cobra.Command {
 
 // runTransferEdit updates a transfer's editable fields. The (from, to) account
 // types pick which service method applies the update.
-func runTransferEdit(opts *transferEditOptions, w, errW io.Writer) error {
+func runTransferEdit(ctx context.Context, opts *transferEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -88,13 +88,13 @@ func runTransferEdit(opts *transferEditOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid --txn-id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	res, err := resolveTransferPair(svc, legID)
+	res, err := resolveTransferPair(ctx, svc, legID)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func runTransferEdit(opts *transferEditOptions, w, errW io.Writer) error {
 	// categories.
 	categoryID := res.categoryID
 	if opts.categoryChanged {
-		categoryID, err = resolveTransferCategory(svc, opts.category)
+		categoryID, err = resolveTransferCategory(ctx, svc, opts.category)
 		if err != nil {
 			return err
 		}
@@ -173,7 +173,7 @@ func runTransferEdit(opts *transferEditOptions, w, errW io.Writer) error {
 			edit.ToStatus = status
 		}
 	}
-	if _, err := svc.Transfer.Update(context.TODO(), res.transferID, edit); err != nil {
+	if _, err := svc.Transfer.Update(ctx, res.transferID, edit); err != nil {
 		return fmt.Errorf("failed to update transfer: %w", err)
 	}
 

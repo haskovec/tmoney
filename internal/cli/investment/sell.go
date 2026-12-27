@@ -48,7 +48,7 @@ func newInvestmentSellCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSell(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentSell(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -68,7 +68,7 @@ func newInvestmentSellCmd() *cobra.Command {
 
 // runInvestmentSell executes `tmoney investment sell`: sell shares of a
 // security in an investment account.
-func runInvestmentSell(opts *investmentSellOptions, w, errW io.Writer) error {
+func runInvestmentSell(ctx context.Context, opts *investmentSellOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -117,18 +117,18 @@ func runInvestmentSell(opts *investmentSellOptions, w, errW io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func runInvestmentSell(opts *investmentSellOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	txn, err := svc.Investment.Sell(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
+	txn, err := svc.Investment.Sell(ctx, acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
 	if err != nil {
 		return fmt.Errorf("failed to create sell transaction: %w", err)
 	}

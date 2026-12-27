@@ -73,8 +73,8 @@ func (e *errTransferLineSplit) Error() string {
 // *errTransferLineSplit: transfer.Resolve deliberately SUCCEEDS on a split line
 // so callers can explain the refusal, and translating that into the CLI's
 // existing error keeps the user-facing message identical.
-func resolveTransferPair(svc *app.Services, legID types.ID) (*resolvedTransfer, error) {
-	t, err := svc.Transfer.Resolve(context.TODO(), legID)
+func resolveTransferPair(ctx context.Context, svc *app.Services, legID types.ID) (*resolvedTransfer, error) {
+	t, err := svc.Transfer.Resolve(ctx, legID)
 	if err != nil {
 		return nil, err
 	}

@@ -30,19 +30,19 @@ func newTransactionVoidCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.txnID = args[0]
-			return runTransactionVoid(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransactionVoid(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runTransactionVoid voids a transaction by ID.
-func runTransactionVoid(opts *transactionVoidOptions, w, errW io.Writer) error {
+func runTransactionVoid(ctx context.Context, opts *transactionVoidOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -53,12 +53,12 @@ func runTransactionVoid(opts *transactionVoidOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid transaction ID: %w", err)
 	}
 
-	txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
+	txn, err := svc.Transaction.GetByID(ctx, txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
-	acct, err := svc.Account.GetByID(context.TODO(), txn.AccountID)
+	acct, err := svc.Account.GetByID(ctx, txn.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the transaction's account: %w", err)
 	}
@@ -74,14 +74,14 @@ func runTransactionVoid(opts *transactionVoidOptions, w, errW io.Writer) error {
 	// *transfer.VoidNotSupportedError by name (the investment ledger has no void
 	// status) rather than a generic failure.
 	if txn.IsTransfer() {
-		resolved, rerr := svc.Transfer.Resolve(context.TODO(), txnID)
+		resolved, rerr := svc.Transfer.Resolve(ctx, txnID)
 		if rerr != nil {
 			return fmt.Errorf("failed to resolve transfer: %w", rerr)
 		}
-		if _, verr := svc.Transfer.Void(context.TODO(), resolved.TransferID); verr != nil {
+		if _, verr := svc.Transfer.Void(ctx, resolved.TransferID); verr != nil {
 			return fmt.Errorf("failed to void transfer: %w", verr)
 		}
-	} else if err := svc.Transaction.VoidTransaction(context.TODO(), txnID); err != nil {
+	} else if err := svc.Transaction.VoidTransaction(ctx, txnID); err != nil {
 		return fmt.Errorf("failed to void transaction: %w", err)
 	}
 

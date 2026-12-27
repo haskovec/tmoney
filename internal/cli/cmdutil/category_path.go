@@ -65,21 +65,21 @@ func (e *AmbiguousCategoryError) Error() string {
 // names their paths: for example two subcategories named Groceries under Food
 // and under Shopping. The import reads a category by the same path rule, but
 // takes no subcategory name with no parent.
-func ResolveCategory(svc *category.Service, ref string) (*category.Category, error) {
+func ResolveCategory(ctx context.Context, svc *category.Service, ref string) (*category.Category, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return nil, fmt.Errorf("category reference must not be empty")
 	}
 
 	if id, err := types.ParseID(ref); err == nil {
-		cat, err := svc.GetByID(context.TODO(), id)
+		cat, err := svc.GetByID(ctx, id)
 		if err != nil {
 			return nil, LookupError(err, "category %q", ref)
 		}
 		return cat, nil
 	}
 
-	all, err := svc.List(context.TODO())
+	all, err := svc.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up category %q: %w", ref, err)
 	}

@@ -43,7 +43,7 @@ func newInvestmentRebuildPositionsCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentRebuildPositions(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentRebuildPositions(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit rebuild to a single investment account (default: all)")
@@ -51,23 +51,23 @@ func newInvestmentRebuildPositionsCmd() *cobra.Command {
 }
 
 // runInvestmentRebuildPositions runs the rebuild against one or every investment account.
-func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, errW io.Writer) error {
+func runInvestmentRebuildPositions(ctx context.Context, opts *investmentRebuildPositionsOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+		acct, err := svc.Account.GetByName(ctx, opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
-		res, err := svc.Investment.RebuildPositions(context.TODO(), acct.ID)
+		res, err := svc.Investment.RebuildPositions(ctx, acct.ID)
 		if err != nil {
 			return fmt.Errorf("rebuild failed: %w", err)
 		}
@@ -76,7 +76,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, e
 		return nil
 	}
 
-	accounts, err := svc.Account.List(context.TODO(), false)
+	accounts, err := svc.Account.List(ctx, false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}
@@ -85,7 +85,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, e
 		if !acct.Type.IsInvestmentType() {
 			continue
 		}
-		res, err := svc.Investment.RebuildPositions(context.TODO(), acct.ID)
+		res, err := svc.Investment.RebuildPositions(ctx, acct.ID)
 		if err != nil {
 			return fmt.Errorf("rebuild for %q failed: %w", acct.Name, err)
 		}

@@ -15,7 +15,7 @@ func TestResolveTransferCategory_Empty(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	for _, in := range []string{"", "   "} {
-		got, err := resolveTransferCategory(svc, in)
+		got, err := resolveTransferCategory(t.Context(), svc, in)
 		if err != nil {
 			t.Fatalf("resolveTransferCategory(%q): %v", in, err)
 		}
@@ -34,7 +34,7 @@ func TestResolveTransferCategory_ParentPath(t *testing.T) {
 		t.Fatalf("create category: %v", err)
 	}
 
-	got, err := resolveTransferCategory(svc, "Bills")
+	got, err := resolveTransferCategory(t.Context(), svc, "Bills")
 	if err != nil {
 		t.Fatalf("resolveTransferCategory: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestResolveTransferCategory_SubcategoryPath(t *testing.T) {
 		t.Fatalf("create child: %v", err)
 	}
 
-	got, err := resolveTransferCategory(svc, "Bills:Credit Card")
+	got, err := resolveTransferCategory(t.Context(), svc, "Bills:Credit Card")
 	if err != nil {
 		t.Fatalf("resolveTransferCategory: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestResolveTransferCategory_Unknown(t *testing.T) {
 	dbPath, _, _ := clitest.SetupTransferAccounts(t)
 	svc := clitest.OpenSvc(t, dbPath)
 
-	_, err := resolveTransferCategory(svc, "Nonexistent")
+	_, err := resolveTransferCategory(t.Context(), svc, "Nonexistent")
 	if err == nil {
 		t.Fatal("resolveTransferCategory(Nonexistent) = nil error, want not-found")
 	}
@@ -87,7 +87,7 @@ func TestResolveTransferCategory_UnknownSubcategory(t *testing.T) {
 		t.Fatalf("create parent: %v", err)
 	}
 
-	_, err := resolveTransferCategory(svc, "Bills:Nope")
+	_, err := resolveTransferCategory(t.Context(), svc, "Bills:Nope")
 	if err == nil {
 		t.Fatal("resolveTransferCategory(Bills:Nope) = nil error, want not-found")
 	}
@@ -101,7 +101,7 @@ func TestResolveTransferCategory_SystemCategoryRejected(t *testing.T) {
 	// OpenSvc runs Prepare, which seeds the system "Value Adjustment" category.
 	svc := clitest.OpenSvc(t, dbPath)
 
-	_, err := resolveTransferCategory(svc, category.ValueAdjustmentCategoryName)
+	_, err := resolveTransferCategory(t.Context(), svc, category.ValueAdjustmentCategoryName)
 	if err == nil {
 		t.Fatal("resolveTransferCategory(Value Adjustment) = nil error, want system-category rejection")
 	}
@@ -134,7 +134,7 @@ func TestResolveTransferCategory_SubcategoryName(t *testing.T) {
 		}
 	}
 
-	got, err := resolveTransferCategory(svc, "Bills Fee")
+	got, err := resolveTransferCategory(t.Context(), svc, "Bills Fee")
 	if err != nil {
 		t.Fatalf("resolveTransferCategory(Bills Fee): %v", err)
 	}
@@ -142,7 +142,7 @@ func TestResolveTransferCategory_SubcategoryName(t *testing.T) {
 		t.Errorf("resolveTransferCategory(Bills Fee) = %+v, want %s", got, want)
 	}
 
-	_, err = resolveTransferCategory(svc, "Card")
+	_, err = resolveTransferCategory(t.Context(), svc, "Card")
 	if err == nil {
 		t.Fatal("resolveTransferCategory(Card): got no error, want an ambiguous category")
 	}

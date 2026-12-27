@@ -38,7 +38,7 @@ func newPriceCurrentCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runPriceCurrent(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceCurrent(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -46,24 +46,24 @@ func newPriceCurrentCmd() *cobra.Command {
 }
 
 // runPriceCurrent shows the most recent price for a security.
-func runPriceCurrent(opts *priceCurrentOptions, w, errW io.Writer) error {
+func runPriceCurrent(ctx context.Context, opts *priceCurrentOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
 	asOf := types.Today()
-	p, err := svc.Price.GetCurrentPrice(context.TODO(), sec.ID, asOf)
+	p, err := svc.Price.GetCurrentPrice(ctx, sec.ID, asOf)
 	if err != nil {
 		if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
 			return fmt.Errorf("no price found for %s", cmdutil.SecurityRef(sec.Ticker, sec.Name))

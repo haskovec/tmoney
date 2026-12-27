@@ -37,7 +37,7 @@ func newSecurityShowCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runSecurityShow(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runSecurityShow(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -45,18 +45,18 @@ func newSecurityShowCmd() *cobra.Command {
 }
 
 // runSecurityShow shows detailed information for a specific security.
-func runSecurityShow(opts *securityShowOptions, w, errW io.Writer) error {
+func runSecurityShow(ctx context.Context, opts *securityShowOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}

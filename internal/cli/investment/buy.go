@@ -46,7 +46,7 @@ func newInvestmentBuyCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentBuy(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentBuy(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -68,7 +68,7 @@ func newInvestmentBuyCmd() *cobra.Command {
 
 // runInvestmentBuy executes `tmoney investment buy`: buy shares of a
 // security in an investment account.
-func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
+func runInvestmentBuy(ctx context.Context, opts *investmentBuyOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -117,18 +117,18 @@ func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	txn, err := svc.Investment.Buy(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo)
+	txn, err := svc.Investment.Buy(ctx, acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create buy transaction: %w", err)
 	}
@@ -155,7 +155,7 @@ func runInvestmentBuy(opts *investmentBuyOptions, w, errW io.Writer) error {
 	fmt.Fprintf(w, "  Total:    %s\n", cmdutil.FormatMoney(txn.TotalAmount.Neg(), acct.Currency))
 
 	if opts.catchUpSplits {
-		applied, err := svc.CorporateAction.CatchUpSplitsForTransaction(context.TODO(), txn.ID)
+		applied, err := svc.CorporateAction.CatchUpSplitsForTransaction(ctx, txn.ID)
 		if err != nil {
 			return fmt.Errorf("buy saved, but catching up splits failed: %w", err)
 		}

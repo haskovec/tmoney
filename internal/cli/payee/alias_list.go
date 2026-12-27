@@ -33,7 +33,7 @@ func newAliasListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAliasList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAliasList(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.payee, "payee", "", "Show only the aliases of this payee (name or ID)")
@@ -41,11 +41,11 @@ func newAliasListCmd() *cobra.Command {
 }
 
 // runAliasList prints the aliases.
-func runAliasList(opts *aliasListOptions, w, errW io.Writer) error {
+func runAliasList(ctx context.Context, opts *aliasListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -53,15 +53,15 @@ func runAliasList(opts *aliasListOptions, w, errW io.Writer) error {
 
 	var only *payeedom.Payee
 	if opts.payee != "" {
-		if only, err = resolvePayee(svc.Payee, opts.payee); err != nil {
+		if only, err = resolvePayee(ctx, svc.Payee, opts.payee); err != nil {
 			return err
 		}
 	}
-	aliases, err := svc.Payee.ListAliases(context.TODO())
+	aliases, err := svc.Payee.ListAliases(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list aliases: %w", err)
 	}
-	payees, err := svc.Payee.List(context.TODO())
+	payees, err := svc.Payee.List(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}

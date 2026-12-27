@@ -39,7 +39,7 @@ func newPriceListCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runPriceList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceList(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.fromDate, "from", "", "Earliest date YYYY-MM-DD (inclusive)")
@@ -49,18 +49,18 @@ func newPriceListCmd() *cobra.Command {
 }
 
 // runPriceList lists prices for a security ticker.
-func runPriceList(opts *priceListOptions, w, errW io.Writer) error {
+func runPriceList(ctx context.Context, opts *priceListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func runPriceList(opts *priceListOptions, w, errW io.Writer) error {
 		to = &d
 	}
 
-	prices, err := svc.Price.GetPriceHistory(context.TODO(), sec.ID, from, to)
+	prices, err := svc.Price.GetPriceHistory(ctx, sec.ID, from, to)
 	if err != nil {
 		return fmt.Errorf("failed to get prices: %w", err)
 	}

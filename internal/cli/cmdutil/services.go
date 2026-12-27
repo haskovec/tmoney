@@ -28,45 +28,45 @@ import (
 
 // OpenForRead opens the file for a command that only reads. It does not
 // auto-post, and says so when schedules are due (NoticeAutoPostDue).
-func OpenForRead(file string, errW io.Writer) (*db.DB, *app.Services, error) {
-	database, svc, err := openPrepared(file, errW)
+func OpenForRead(ctx context.Context, file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(ctx, file, errW)
 	if err != nil {
 		return nil, nil, err
 	}
-	NoticeAutoPostDue(svc, errW)
+	NoticeAutoPostDue(ctx, svc, errW)
 	return database, svc, nil
 }
 
 // OpenForWrite opens the file for a command that writes data. It auto-posts
 // the due schedules (AutoPost).
-func OpenForWrite(file string, errW io.Writer) (*db.DB, *app.Services, error) {
-	database, svc, err := openPrepared(file, errW)
+func OpenForWrite(ctx context.Context, file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(ctx, file, errW)
 	if err != nil {
 		return nil, nil, err
 	}
-	AutoPost(database, svc, errW)
+	AutoPost(ctx, database, svc, errW)
 	return database, svc, nil
 }
 
 // OpenForConfirm opens the file for a command that writes only with --confirm
 // and else shows a preview.
-func OpenForConfirm(file string, confirm bool, errW io.Writer) (*db.DB, *app.Services, error) {
+func OpenForConfirm(ctx context.Context, file string, confirm bool, errW io.Writer) (*db.DB, *app.Services, error) {
 	if confirm {
-		return OpenForWrite(file, errW)
+		return OpenForWrite(ctx, file, errW)
 	}
-	return OpenForRead(file, errW)
+	return OpenForRead(ctx, file, errW)
 }
 
 // OpenForScheduleWrite is OpenForWrite for a command that posts, skips, edits
 // or deletes the schedule with the given ID. The auto-post leaves out that
 // schedule, so the command acts on the occurrence that is due now (see
 // scheduled.Service.AutoPostExcept).
-func OpenForScheduleWrite(file string, id types.ID, errW io.Writer) (*db.DB, *app.Services, error) {
-	database, svc, err := openPrepared(file, errW)
+func OpenForScheduleWrite(ctx context.Context, file string, id types.ID, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(ctx, file, errW)
 	if err != nil {
 		return nil, nil, err
 	}
-	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(context.TODO(), id) }, errW)
+	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(ctx, id) }, errW)
 	return database, svc, nil
 }
 
@@ -74,15 +74,15 @@ func OpenForScheduleWrite(file string, id types.ID, errW io.Writer) (*db.DB, *ap
 // whether it writes. It does not auto-post. When the command decides, it calls
 // NoticeAutoPostDue if it only shows a preview, or AutoPost before its write.
 // The auto-post can add rows, so the command reads again after it.
-func OpenForDecision(file string, errW io.Writer) (*db.DB, *app.Services, error) {
-	return openPrepared(file, errW)
+func OpenForDecision(ctx context.Context, file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	return openPrepared(ctx, file, errW)
 }
 
 // NoticeAutoPostDue says in one line on errW how many schedules are due to
 // auto-post: the figures of a command that only reads do not count them yet. A
 // failure to count them is a warning, and the command still runs.
-func NoticeAutoPostDue(svc *app.Services, errW io.Writer) {
-	count, err := svc.Scheduled.CountAutoPostDue(context.TODO())
+func NoticeAutoPostDue(ctx context.Context, svc *app.Services, errW io.Writer) {
+	count, err := svc.Scheduled.CountAutoPostDue(ctx)
 	switch {
 	case count == 1:
 		fmt.Fprintln(errW, "1 schedule is due to auto-post")
@@ -98,9 +98,9 @@ func NoticeAutoPostDue(svc *app.Services, errW io.Writer) {
 // on errW how many transactions it posted. An auto-post in which some
 // schedules fail prints both the summary of the others and a warning, and the
 // command still runs.
-func AutoPost(database *db.DB, svc *app.Services, errW io.Writer) {
+func AutoPost(ctx context.Context, database *db.DB, svc *app.Services, errW io.Writer) {
 	autoPost(database, func() (*scheduled.AutoPostSummary, error) {
-		return svc.Scheduled.AutoPost(context.TODO())
+		return svc.Scheduled.AutoPost(ctx)
 	}, errW)
 }
 
@@ -127,8 +127,8 @@ func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error), 
 // While another tmoney closes the file, or makes or restores a backup of it,
 // the open waits up to db.GateWait for it (see db.OpenWaiting), and says so
 // once on errW. A tmoney that has the file open fails the open at once.
-func openPrepared(file string, errW io.Writer) (*db.DB, *app.Services, error) {
-	database, err := db.OpenWaiting(context.TODO(), file, db.GateWait, WaitNotice(file, errW))
+func openPrepared(ctx context.Context, file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, err := db.OpenWaiting(ctx, file, db.GateWait, WaitNotice(file, errW))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -146,7 +146,7 @@ func openPrepared(file string, errW io.Writer) (*db.DB, *app.Services, error) {
 	// would also lock the user out of the commands that fix it
 	// (`investment rebuild-positions`, backup, export), and writes do not
 	// depend on these repairs. Printing it means no command hides it.
-	if err := svc.Prepare(context.TODO()); err != nil {
+	if err := svc.Prepare(ctx); err != nil {
 		fmt.Fprintf(errW, "warning: startup repair failed: %v\n", err)
 	}
 

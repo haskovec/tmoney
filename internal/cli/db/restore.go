@@ -38,7 +38,7 @@ func newDBRestoreCmd() *cobra.Command {
 				return err
 			}
 			opts.backupPath = backupPath
-			return runDBRestore(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runDBRestore(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -49,12 +49,12 @@ func newDBRestoreCmd() *cobra.Command {
 // It holds the gate of the file during the restore (see tmoneydb.HoldGate),
 // so no other tmoney opens the file then. Restore itself refuses a file that
 // another program has open.
-func runDBRestore(opts *dbRestoreOptions, w, errW io.Writer) error {
+func runDBRestore(ctx context.Context, opts *dbRestoreOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	release, err := tmoneydb.HoldGate(context.TODO(), opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
+	release, err := tmoneydb.HoldGate(ctx, opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
 	if err != nil {
 		return fmt.Errorf("failed to restore: %w", err)
 	}

@@ -44,7 +44,7 @@ func newInvestmentTransferCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentTransfer(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentTransfer(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.fromAccount, "from", "", "Source investment account name (required)")
@@ -63,7 +63,7 @@ func newInvestmentTransferCmd() *cobra.Command {
 
 // runInvestmentTransfer executes `tmoney investment transfer`: move
 // shares of a security from one investment account to another.
-func runInvestmentTransfer(opts *investmentTransferOptions, w, errW io.Writer) error {
+func runInvestmentTransfer(ctx context.Context, opts *investmentTransferOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -83,23 +83,23 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w, errW io.Writer) e
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	fromAcct, err := svc.Account.GetByName(context.TODO(), opts.fromAccount)
+	fromAcct, err := svc.Account.GetByName(ctx, opts.fromAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "source account %q", opts.fromAccount)
 	}
 
-	toAcct, err := svc.Account.GetByName(context.TODO(), opts.toAccount)
+	toAcct, err := svc.Account.GetByName(ctx, opts.toAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "destination account %q", opts.toAccount)
 	}
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w, errW io.Writer) e
 		return err
 	}
 
-	if _, err := svc.Investment.TransferShares(context.TODO(), fromAcct.ID, toAcct.ID, sec.ID, date, shares, opts.memo, lotAllocations); err != nil {
+	if _, err := svc.Investment.TransferShares(ctx, fromAcct.ID, toAcct.ID, sec.ID, date, shares, opts.memo, lotAllocations); err != nil {
 		return fmt.Errorf("failed to transfer shares: %w", err)
 	}
 

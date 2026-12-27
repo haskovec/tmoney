@@ -30,30 +30,30 @@ func newAccountReopenCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountReopen(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAccountReopen(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAccountReopen reopens a closed account.
-func runAccountReopen(opts *accountReopenOptions, w, errW io.Writer) error {
+func runAccountReopen(ctx context.Context, opts *accountReopenOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
+	acct, err := svc.Account.GetByName(ctx, opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
-	if err := svc.Account.Reopen(context.TODO(), acct.ID); err != nil {
+	if err := svc.Account.Reopen(ctx, acct.ID); err != nil {
 		if _, ok := errors.AsType[*accountdom.NotClosedError](err); ok {
 			return fmt.Errorf("account %q is not closed", acct.Name)
 		}

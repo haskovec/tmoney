@@ -36,7 +36,7 @@ func newScheduledDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runScheduledDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runScheduledDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -44,7 +44,7 @@ func newScheduledDeleteCmd() *cobra.Command {
 
 // runScheduledDelete deletes a scheduled transaction template by ID via
 // scheduled.Service.Delete — the same path the TUI delete action uses.
-func runScheduledDelete(opts *scheduledDeleteOptions, w, errW io.Writer) error {
+func runScheduledDelete(ctx context.Context, opts *scheduledDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -54,22 +54,22 @@ func runScheduledDelete(opts *scheduledDeleteOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, id, errW)
+	database, svc, err := cmdutil.OpenForScheduleWrite(ctx, opts.file, id, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(context.TODO(), id)
+	st, err := svc.Scheduled.GetByID(ctx, id)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
-	if err := svc.Scheduled.Delete(context.TODO(), id); err != nil {
+	if err := svc.Scheduled.Delete(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete scheduled transaction: %w", err)
 	}
 
-	printScheduledSummary(w, svc, "Scheduled transaction deleted successfully!", st)
+	printScheduledSummary(ctx, w, svc, "Scheduled transaction deleted successfully!", st)
 
 	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil

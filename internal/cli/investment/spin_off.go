@@ -45,7 +45,7 @@ func newInvestmentSpinOffCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSpinOff(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentSpinOff(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "Parent security ticker or ID (required)")
@@ -64,7 +64,7 @@ func newInvestmentSpinOffCmd() *cobra.Command {
 
 // runInvestmentSpinOff executes `tmoney investment spin-off`: apply a
 // corporate spin-off.
-func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) error {
+func runInvestmentSpinOff(ctx context.Context, opts *investmentSpinOffOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -99,13 +99,13 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) err
 		ParentAllocationPct: parentAlloc,
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	parentSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.parent)
+	parentSec, err := svc.Security.GetByTickerOrID(ctx, opts.parent)
 	if err != nil {
 		return cmdutil.LookupError(err, "parent security %q", opts.parent)
 	}
@@ -113,7 +113,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) err
 		return fmt.Errorf("parent security %q is hidden; unhide it first to apply corporate actions", opts.parent)
 	}
 
-	childSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.child)
+	childSec, err := svc.Security.GetByTickerOrID(ctx, opts.child)
 	if err != nil {
 		return cmdutil.LookupError(err, "spin-off security %q", opts.child)
 	}
@@ -121,7 +121,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) err
 		return fmt.Errorf("spin-off security %q is hidden; unhide it first to apply corporate actions", opts.child)
 	}
 
-	action, err := svc.CorporateAction.SpinOff(context.TODO(), parentSec.ID, childSec.ID, date, params, spinPrice)
+	action, err := svc.CorporateAction.SpinOff(ctx, parentSec.ID, childSec.ID, date, params, spinPrice)
 	if err != nil {
 		return fmt.Errorf("failed to apply spin-off: %w", err)
 	}

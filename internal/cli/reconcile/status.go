@@ -30,7 +30,7 @@ func newReconcileStatusCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReconcileStatus(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runReconcileStatus(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name to show status for (required)")
@@ -39,23 +39,23 @@ func newReconcileStatusCmd() *cobra.Command {
 }
 
 // runReconcileStatus shows the reconciliation status for an account.
-func runReconcileStatus(opts *reconcileStatusOptions, w, errW io.Writer) error {
+func runReconcileStatus(ctx context.Context, opts *reconcileStatusOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	account, err := svc.Account.GetByName(context.TODO(), opts.account)
+	account, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	status, err := svc.Reconciliation.GetReconciliationStatus(context.TODO(), account.ID)
+	status, err := svc.Reconciliation.GetReconciliationStatus(ctx, account.ID)
 	if err != nil {
 		return fmt.Errorf("failed to get reconciliation status: %w", err)
 	}

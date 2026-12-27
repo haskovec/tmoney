@@ -44,7 +44,7 @@ func newScheduledPostCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runScheduledPost(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runScheduledPost(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.amount, "amount", "", "Override the posted amount (e.g. -150.00)")
@@ -53,7 +53,7 @@ func newScheduledPostCmd() *cobra.Command {
 }
 
 // runScheduledPost posts a scheduled transaction (creates a real transaction).
-func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
+func runScheduledPost(ctx context.Context, opts *scheduledPostOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -63,13 +63,13 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID, errW)
+	database, svc, err := cmdutil.OpenForScheduleWrite(ctx, opts.file, stID, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(context.TODO(), stID)
+	st, err := svc.Scheduled.GetByID(ctx, stID)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
@@ -94,13 +94,13 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 		date = &d
 	}
 
-	acct, err := svc.Account.GetByID(context.TODO(), st.AccountID)
+	acct, err := svc.Account.GetByID(ctx, st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the schedule's account: %w", err)
 	}
 	payeeName := "-"
 	if st.HasPayee() {
-		py, err := svc.Payee.GetByID(context.TODO(), st.PayeeID.ID)
+		py, err := svc.Payee.GetByID(ctx, st.PayeeID.ID)
 		if err != nil {
 			return fmt.Errorf("failed to read the schedule's payee: %w", err)
 		}
@@ -108,7 +108,7 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 	}
 	var dest *account.Account
 	if st.IsTransfer() {
-		dest, err = svc.Account.GetByID(context.TODO(), st.TransferAccountID.ID)
+		dest, err = svc.Account.GetByID(ctx, st.TransferAccountID.ID)
 		if err != nil {
 			return fmt.Errorf("failed to read the transfer destination account: %w", err)
 		}
@@ -116,9 +116,9 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 
 	var txn *transaction.Transaction
 	if date != nil {
-		txn, err = svc.Scheduled.PostWithDate(context.TODO(), stID, *date, amount)
+		txn, err = svc.Scheduled.PostWithDate(ctx, stID, *date, amount)
 	} else {
-		txn, err = svc.Scheduled.Post(context.TODO(), stID, amount)
+		txn, err = svc.Scheduled.Post(ctx, stID, amount)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to post scheduled transaction: %w", err)
@@ -126,7 +126,7 @@ func runScheduledPost(opts *scheduledPostOptions, w, errW io.Writer) error {
 
 	// Read back the schedule for its next date. The post is already saved, so
 	// a failed read is shown in the summary and does not fail the command.
-	stUpdated, readErr := svc.Scheduled.GetByID(context.TODO(), stID)
+	stUpdated, readErr := svc.Scheduled.GetByID(ctx, stID)
 
 	// A posted occurrence does not always produce a regular-ledger row. An
 	// investment-to-investment transfer writes BOTH its legs to

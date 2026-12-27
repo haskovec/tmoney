@@ -14,7 +14,7 @@ func TestResolveTransferPair_NotFound(t *testing.T) {
 	dbPath, _, _ := clitest.SetupTransferAccounts(t)
 	svc := clitest.OpenSvc(t, dbPath)
 
-	_, err := resolveTransferPair(svc, types.NewID())
+	_, err := resolveTransferPair(t.Context(), svc, types.NewID())
 	if err == nil {
 		t.Fatal("expected error for unknown leg id")
 	}
@@ -33,7 +33,7 @@ func TestResolveTransferPair_NonTransfer(t *testing.T) {
 		t.Fatalf("create plain txn: %v", err)
 	}
 
-	_, err := resolveTransferPair(svc, txn.ID)
+	_, err := resolveTransferPair(t.Context(), svc, txn.ID)
 	if err == nil {
 		t.Fatal("expected error for non-transfer transaction")
 	}
@@ -58,7 +58,7 @@ func TestResolveTransferPair_RefusesTransferLineSplit(t *testing.T) {
 	// The investment-side counterpart row carries the split's transfer_id.
 	invLeg := clitest.FindInvestmentLegForTest(t, svc, brokerage.ID)
 
-	_, err := resolveTransferPair(svc, invLeg)
+	_, err := resolveTransferPair(t.Context(), svc, invLeg)
 	if err == nil {
 		t.Fatal("expected refusal for transfer-line split")
 	}

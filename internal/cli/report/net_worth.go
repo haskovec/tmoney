@@ -37,7 +37,7 @@ func newReportNetWorthCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportNetWorth(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runReportNetWorth(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.asOf, "as-of", "", "Valuation date (YYYY-MM-DD); defaults to today")
@@ -46,12 +46,12 @@ func newReportNetWorthCmd() *cobra.Command {
 }
 
 // runReportNetWorth generates and displays the net-worth report.
-func runReportNetWorth(opts *reportNetWorthOptions, w, errW io.Writer) error {
+func runReportNetWorth(ctx context.Context, opts *reportNetWorthOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -67,9 +67,9 @@ func runReportNetWorth(opts *reportNetWorthOptions, w, errW io.Writer) error {
 
 	var rpt *reportdom.NetWorth
 	if opts.includeClosed {
-		rpt, err = svc.Report.NetWorthAsOfIncludingClosed(context.TODO(), asOf)
+		rpt, err = svc.Report.NetWorthAsOfIncludingClosed(ctx, asOf)
 	} else {
-		rpt, err = svc.Report.NetWorthAsOf(context.TODO(), asOf)
+		rpt, err = svc.Report.NetWorthAsOf(ctx, asOf)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to generate net worth report: %w", err)

@@ -34,7 +34,7 @@ func newReconcileStartCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReconcileStart(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runReconcileStart(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name to reconcile (required)")
@@ -47,7 +47,7 @@ func newReconcileStartCmd() *cobra.Command {
 }
 
 // runReconcileStart starts a reconciliation session for an account.
-func runReconcileStart(opts *reconcileStartOptions, w, errW io.Writer) error {
+func runReconcileStart(ctx context.Context, opts *reconcileStartOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -62,23 +62,23 @@ func runReconcileStart(opts *reconcileStartOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid --statement-balance: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	account, err := svc.Account.GetByName(context.TODO(), opts.account)
+	account, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	session, err := svc.Reconciliation.StartReconciliation(context.TODO(), account.ID, stmtDate, stmtBalance)
+	session, err := svc.Reconciliation.StartReconciliation(ctx, account.ID, stmtDate, stmtBalance)
 	if err != nil {
 		return fmt.Errorf("failed to start reconciliation: %w", err)
 	}
 
-	candidates, err := svc.Reconciliation.GetCandidateTransactions(context.TODO(), account.ID, stmtDate)
+	candidates, err := svc.Reconciliation.GetCandidateTransactions(ctx, account.ID, stmtDate)
 	if err != nil {
 		return fmt.Errorf("failed to get candidate transactions: %w", err)
 	}

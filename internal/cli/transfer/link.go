@@ -39,7 +39,7 @@ func newTransferLinkCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runTransferLink(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransferLink(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.confirm, "confirm", false, "Execute the linking (default is dry-run preview)")
@@ -50,7 +50,7 @@ func newTransferLinkCmd() *cobra.Command {
 
 // runTransferLink performs a dry-run preview of candidate transfer pairs
 // and, when opts.confirm is set, links the clean pairs.
-func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
+func runTransferLink(ctx context.Context, opts *transferLinkOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
 		return fmt.Errorf("--max-days must be a non-negative integer, got %d", opts.maxDays)
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
+	database, svc, err := cmdutil.OpenForConfirm(ctx, opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
 		maxDays = transferlink.DefaultMaxDateDiffDays
 	}
 
-	result, err := svc.TransferLink.FindUnlinked(context.TODO(), maxDays)
+	result, err := svc.TransferLink.FindUnlinked(ctx, maxDays)
 	if err != nil {
 		return fmt.Errorf("scan for transfer candidates failed: %w", err)
 	}
@@ -79,7 +79,7 @@ func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	linked, errs := svc.TransferLink.Link(context.TODO(), result.Clean)
+	linked, errs := svc.TransferLink.Link(ctx, result.Clean)
 	fmt.Fprintf(w, "LINK TRANSFERS COMPLETE\n")
 	fmt.Fprintf(w, "%s\n", strings.Repeat("=", 40))
 	fmt.Fprintf(w, "Linked:    %d pairs\n", linked)

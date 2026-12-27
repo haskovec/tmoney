@@ -34,14 +34,14 @@ func newScheduledSkipCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runScheduledSkip(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runScheduledSkip(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runScheduledSkip skips a scheduled transaction (advances to next date without posting).
-func runScheduledSkip(opts *scheduledSkipOptions, w, errW io.Writer) error {
+func runScheduledSkip(ctx context.Context, opts *scheduledSkipOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -51,39 +51,39 @@ func runScheduledSkip(opts *scheduledSkipOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID, errW)
+	database, svc, err := cmdutil.OpenForScheduleWrite(ctx, opts.file, stID, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(context.TODO(), stID)
+	st, err := svc.Scheduled.GetByID(ctx, stID)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
 
 	oldNextDate := st.NextDate
 
-	acct, err := svc.Account.GetByID(context.TODO(), st.AccountID)
+	acct, err := svc.Account.GetByID(ctx, st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the schedule's account: %w", err)
 	}
 	payeeName := "-"
 	if st.HasPayee() {
-		py, err := svc.Payee.GetByID(context.TODO(), st.PayeeID.ID)
+		py, err := svc.Payee.GetByID(ctx, st.PayeeID.ID)
 		if err != nil {
 			return fmt.Errorf("failed to read the schedule's payee: %w", err)
 		}
 		payeeName = py.Name
 	}
 
-	if err := svc.Scheduled.Skip(context.TODO(), stID); err != nil {
+	if err := svc.Scheduled.Skip(ctx, stID); err != nil {
 		return fmt.Errorf("failed to skip scheduled transaction: %w", err)
 	}
 
 	// Read back the schedule for its next date. The skip is already saved, so
 	// a failed read is shown in the summary and does not fail the command.
-	stUpdated, readErr := svc.Scheduled.GetByID(context.TODO(), stID)
+	stUpdated, readErr := svc.Scheduled.GetByID(ctx, stID)
 
 	fmt.Fprintln(w, "Scheduled transaction skipped!")
 	fmt.Fprintf(w, "  Account:     %s\n", acct.Name)

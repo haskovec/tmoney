@@ -42,7 +42,7 @@ func newInvestmentMergeCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentMerge(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentMerge(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.source, "source", "", "Source security ticker or ID (required)")
@@ -58,7 +58,7 @@ func newInvestmentMergeCmd() *cobra.Command {
 
 // runInvestmentMerge executes `tmoney investment merge`: apply a merger or
 // acquisition between two securities.
-func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
+func runInvestmentMerge(ctx context.Context, opts *investmentMergeOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -91,13 +91,13 @@ func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
 		CashPerShare:  cashPerShare,
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	sourceSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.source)
+	sourceSec, err := svc.Security.GetByTickerOrID(ctx, opts.source)
 	if err != nil {
 		return cmdutil.LookupError(err, "source security %q", opts.source)
 	}
@@ -105,7 +105,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
 		return fmt.Errorf("source security %q is hidden; unhide it first to apply corporate actions", opts.source)
 	}
 
-	targetSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.target)
+	targetSec, err := svc.Security.GetByTickerOrID(ctx, opts.target)
 	if err != nil {
 		return cmdutil.LookupError(err, "target security %q", opts.target)
 	}
@@ -113,7 +113,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
 		return fmt.Errorf("target security %q is hidden; unhide it first to apply corporate actions", opts.target)
 	}
 
-	action, err := svc.CorporateAction.Merger(context.TODO(), sourceSec.ID, targetSec.ID, date, params)
+	action, err := svc.CorporateAction.Merger(ctx, sourceSec.ID, targetSec.ID, date, params)
 	if err != nil {
 		return fmt.Errorf("failed to apply merger: %w", err)
 	}

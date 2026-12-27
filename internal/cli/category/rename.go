@@ -35,7 +35,7 @@ func newCategoryRenameCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryRename(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runCategoryRename(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.id, "id", "", "Category UUID (mutually exclusive with --name)")
@@ -46,7 +46,7 @@ func newCategoryRenameCmd() *cobra.Command {
 
 // runCategoryRename renames a category via the domain service (which refuses
 // system categories).
-func runCategoryRename(opts *categoryRenameOptions, w, errW io.Writer) error {
+func runCategoryRename(ctx context.Context, opts *categoryRenameOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func runCategoryRename(opts *categoryRenameOptions, w, errW io.Writer) error {
 		return fmt.Errorf("--to (new name) is required")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -75,14 +75,14 @@ func runCategoryRename(opts *categoryRenameOptions, w, errW io.Writer) error {
 		ref = opts.name
 	}
 
-	cat, err := cmdutil.ResolveCategory(svc.Category, ref)
+	cat, err := cmdutil.ResolveCategory(ctx, svc.Category, ref)
 	if err != nil {
 		return err
 	}
 
 	oldName := cat.Name
 	cat.Name = strings.TrimSpace(opts.to)
-	if err := svc.Category.Update(context.TODO(), cat); err != nil {
+	if err := svc.Category.Update(ctx, cat); err != nil {
 		return fmt.Errorf("failed to rename category: %w", err)
 	}
 

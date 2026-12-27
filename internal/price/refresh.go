@@ -122,7 +122,7 @@ func (s *Service) RefreshPrices(ctx context.Context, providerName string, ticker
 		}
 		fetchCount++
 
-		quote, err := provider.FetchQuote(sec.Ticker)
+		quote, err := provider.FetchQuote(ctx, sec.Ticker)
 		if err != nil {
 			result.Entries = append(result.Entries, RefreshEntry{
 				Ticker:  sec.Ticker,

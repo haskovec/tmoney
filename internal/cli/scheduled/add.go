@@ -113,7 +113,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 		return fmt.Errorf("--second-day requires --frequency semimonthly")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(cmd.Context(), opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 
 	var categoryName string
 	if opts.category != "" {
-		cat, err := cmdutil.ResolveCategory(svc.Category, opts.category)
+		cat, err := cmdutil.ResolveCategory(cmd.Context(), svc.Category, opts.category)
 		if err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 			if err := transaction.ValidateTransferCategory(cat); err != nil {
 				return err
 			}
-			if err := refuseUnsupportedTransferCategory(svc, st); err != nil {
+			if err := refuseUnsupportedTransferCategory(cmd.Context(), svc, st); err != nil {
 				return err
 			}
 		}
@@ -209,7 +209,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 	// The payee is found or created in the transaction of the write, after
 	// each check of the command, so a command that is refused leaves no new
 	// payee.
-	payeeName, err := writeWithPayee(database, svc, opts.payee, st, func(b *scheduleddom.Service) error {
+	payeeName, err := writeWithPayee(cmd.Context(), database, svc, opts.payee, st, func(b *scheduleddom.Service) error {
 		if err := b.Create(cmd.Context(), st); err != nil {
 			return fmt.Errorf("failed to create scheduled transaction: %w", err)
 		}

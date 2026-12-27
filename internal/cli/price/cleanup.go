@@ -59,7 +59,7 @@ func newPriceCleanupCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceCleanup(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceCleanup(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Limit to one security by ticker (or use --isin / --name; default: all securities)")
@@ -72,12 +72,12 @@ func newPriceCleanupCmd() *cobra.Command {
 
 // runPriceCleanup gathers the income-only transaction prices and either prints
 // the plan (dry-run) or applies it (--confirm), deleting or refetching each.
-func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
+func runPriceCleanup(ctx context.Context, opts *priceCleanupOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
+	database, svc, err := cmdutil.OpenForConfirm(ctx, opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -86,13 +86,13 @@ func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
 	// Resolve the security set: one (when a selector is given) or all.
 	var secs []*security.Security
 	if opts.ticker != "" || opts.isin != "" || opts.name != "" {
-		sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+		sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 		if err != nil {
 			return err
 		}
 		secs = []*security.Security{sec}
 	} else {
-		secs, err = svc.Security.List(context.TODO(), security.Filter{}) // include hidden — bad prices corrupt their valuation too
+		secs, err = svc.Security.List(ctx, security.Filter{}) // include hidden — bad prices corrupt their valuation too
 		if err != nil {
 			return fmt.Errorf("failed to list securities: %w", err)
 		}
@@ -100,7 +100,7 @@ func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
 
 	var candidates []cleanupCandidate
 	for _, sec := range secs {
-		items, err := svc.Investment.ListIncomeOnlyTransactionPrices(context.TODO(), sec.ID)
+		items, err := svc.Investment.ListIncomeOnlyTransactionPrices(ctx, sec.ID)
 		if err != nil {
 			return err
 		}
@@ -119,7 +119,7 @@ func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	return applyCleanup(w, errW, database, svc, opts, candidates)
+	return applyCleanup(ctx, w, errW, database, svc, opts, candidates)
 }
 
 // printCleanupPlan writes the dry-run table describing what --confirm would do.
@@ -172,7 +172,7 @@ type cleanupResult struct {
 // applyCleanup executes the cleanup for every candidate and prints the outcome.
 // It fetches each quote first, and then writes every row in one transaction, so
 // a cleanup that fails changes nothing and prints no outcome.
-func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *priceCleanupOptions, candidates []cleanupCandidate) error {
+func applyCleanup(ctx context.Context, w, errW io.Writer, database *db.DB, svc *app.Services, opts *priceCleanupOptions, candidates []cleanupCandidate) error {
 	results := make([]cleanupResult, 0, len(candidates))
 	var deleted, refetched, kept int
 	if opts.refetch {
@@ -187,7 +187,7 @@ func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *p
 		}
 		var replacements []*pricedom.Price
 		for _, c := range candidates {
-			r := refetchOne(provider, c)
+			r := refetchOne(ctx, provider, c)
 			if r.replacement != nil {
 				replacements = append(replacements, r.replacement)
 			}
@@ -198,7 +198,7 @@ func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *p
 		// row and avoids DuckDB's "Failed to delete all rows from index" error,
 		// which can strike an individual row on a DELETE.
 		if len(replacements) > 0 {
-			if _, err := svc.Price.BulkImport(context.TODO(), replacements, true); err != nil {
+			if _, err := svc.Price.BulkImport(ctx, replacements, true); err != nil {
 				return fmt.Errorf("replace prices (nothing was changed): %w", err)
 			}
 		}
@@ -215,7 +215,7 @@ func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *p
 			results = append(results, cleanupResult{action: "deleted", detail: detail})
 		}
 		if len(ids) > 0 {
-			if err := svc.Price.DeletePrices(context.TODO(), ids); err != nil {
+			if err := svc.Price.DeletePrices(ctx, ids); err != nil {
 				return fmt.Errorf("delete prices (nothing was changed): %w", err)
 			}
 		}
@@ -249,12 +249,12 @@ func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *p
 // holiday), and that close is its price. Before that, a session of the date can
 // still close, and the earlier close with the source api would keep `price
 // update` from storing it. The row is kept then, and a later run replaces it.
-func refetchOne(provider pricedom.Provider, c cleanupCandidate) cleanupResult {
+func refetchOne(ctx context.Context, provider pricedom.Provider, c cleanupCandidate) cleanupResult {
 	keep := func(detail string) cleanupResult { return cleanupResult{action: "kept", detail: detail} }
 	if reason := refetchRefusal(c); reason != "" {
 		return keep(reason)
 	}
-	quote, err := provider.FetchQuoteOn(c.sec.Ticker, c.item.Price.Date)
+	quote, err := provider.FetchQuoteOn(ctx, c.sec.Ticker, c.item.Price.Date)
 	if err != nil {
 		return keep("fetch failed: " + err.Error())
 	}

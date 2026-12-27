@@ -32,7 +32,7 @@ func newTransferDeleteCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runTransferDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runTransferDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of either leg of the transfer (required)")
@@ -43,7 +43,7 @@ func newTransferDeleteCmd() *cobra.Command {
 // runTransferDelete removes both legs of a transfer. The (from, to) account
 // types pick which service method performs the cascade (see resolveTransferPair
 // and transaction.ChooseTransferDispatch).
-func runTransferDelete(opts *transferDeleteOptions, w, errW io.Writer) error {
+func runTransferDelete(ctx context.Context, opts *transferDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -53,13 +53,13 @@ func runTransferDelete(opts *transferDeleteOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid --txn-id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	res, err := resolveTransferPair(svc, legID)
+	res, err := resolveTransferPair(ctx, svc, legID)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func runTransferDelete(opts *transferDeleteOptions, w, errW io.Writer) error {
 	// transaction.DeleteTransfer and every inv-involving kind to
 	// investment.DeleteTransaction, relying on that method's transfer_cash
 	// cascade to reach the counterpart.
-	if _, err := svc.Transfer.Delete(context.TODO(), res.transferID); err != nil {
+	if _, err := svc.Transfer.Delete(ctx, res.transferID); err != nil {
 		return fmt.Errorf("failed to delete transfer: %w", err)
 	}
 

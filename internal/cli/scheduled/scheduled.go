@@ -44,15 +44,15 @@ func NewCmd() *cobra.Command {
 // cli/transfer/add.go, so there is one implementation of "which pairs can hold a
 // category". Such a schedule is not merely mislabelled: it can never post, and
 // in an auto-post batch its refusal used to abort every other schedule too.
-func refuseUnsupportedTransferCategory(svc *app.Services, st *scheduleddom.Transaction) error {
+func refuseUnsupportedTransferCategory(ctx context.Context, svc *app.Services, st *scheduleddom.Transaction) error {
 	if !st.IsTransfer() {
 		return nil
 	}
-	from, err := svc.Account.GetByID(context.TODO(), st.AccountID)
+	from, err := svc.Account.GetByID(ctx, st.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to load the source account: %w", err)
 	}
-	to, err := svc.Account.GetByID(context.TODO(), st.TransferAccountID.ID)
+	to, err := svc.Account.GetByID(ctx, st.TransferAccountID.ID)
 	if err != nil {
 		return fmt.Errorf("failed to load the transfer destination account: %w", err)
 	}
@@ -67,7 +67,7 @@ func refuseUnsupportedTransferCategory(svc *app.Services, st *scheduleddom.Trans
 // creates it, in the same transaction, and gives it to st; an empty name gives
 // no payee. So a write that is refused leaves no new payee. It returns the
 // payee's name.
-func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, st *scheduleddom.Transaction, write func(b *scheduleddom.Service) error) (string, error) {
+func writeWithPayee(ctx context.Context, database *db.DB, svc *app.Services, payeeName string, st *scheduleddom.Transaction, write func(b *scheduleddom.Service) error) (string, error) {
 	// A nil input is refused with an error, not a panic.
 	if err := wiring.Check("writeWithPayee", map[string]any{"database": database, "services": svc, "schedule": st, "write": write}); err != nil {
 		return "", err
@@ -76,9 +76,9 @@ func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, st *sc
 		return "", err
 	}
 	var name string
-	err := database.WithTx(context.TODO(), func(tx db.Queryer) error {
+	err := database.WithTx(ctx, func(tx db.Queryer) error {
 		if payeeName != "" {
-			py, _, err := svc.Payee.InTx(tx).GetOrCreate(context.TODO(), payeeName)
+			py, _, err := svc.Payee.InTx(tx).GetOrCreate(ctx, payeeName)
 			if err != nil {
 				return fmt.Errorf("failed to resolve payee: %w", err)
 			}

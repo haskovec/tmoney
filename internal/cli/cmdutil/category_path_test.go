@@ -160,7 +160,7 @@ func TestResolveCategory_Property(t *testing.T) {
 
 			for _, ref := range refs {
 				want := modelResolve(all, ref)
-				got, err := cmdutil.ResolveCategory(svc, ref)
+				got, err := cmdutil.ResolveCategory(t.Context(), svc, ref)
 				switch {
 				case want.ambiguous != nil:
 					seen["ambiguous by "+want.rule]++
@@ -199,7 +199,7 @@ func TestResolveCategory_Property(t *testing.T) {
 						seen["top-level by "+want.rule]++
 					}
 					// The ID of a category always names it.
-					byID, err := cmdutil.ResolveCategory(svc, got.ID.String())
+					byID, err := cmdutil.ResolveCategory(t.Context(), svc, got.ID.String())
 					if err != nil || byID.ID != got.ID {
 						t.Errorf("ResolveCategory(%s) = %v, %v; want the same category", got.ID, byID, err)
 					}
@@ -260,7 +260,7 @@ func TestResolveCategory_Examples(t *testing.T) {
 		{"Travel:Air", colon.ID},
 		{foodGroceries.ID.String(), foodGroceries.ID},
 	} {
-		got, err := cmdutil.ResolveCategory(svc, tc.ref)
+		got, err := cmdutil.ResolveCategory(t.Context(), svc, tc.ref)
 		if err != nil {
 			t.Errorf("ResolveCategory(%q): %v", tc.ref, err)
 			continue
@@ -270,7 +270,7 @@ func TestResolveCategory_Examples(t *testing.T) {
 		}
 	}
 
-	_, err := cmdutil.ResolveCategory(svc, "Groceries")
+	_, err := cmdutil.ResolveCategory(t.Context(), svc, "Groceries")
 	want := `category "Groceries" is ambiguous: it names "Food:Groceries", "Shopping:Groceries"; ` +
 		"give the full Parent:Subcategory path, or the category's ID (see `tmoney category list --show-ids`)"
 	if err == nil || err.Error() != want {
@@ -278,13 +278,13 @@ func TestResolveCategory_Examples(t *testing.T) {
 	}
 
 	for _, ref := range []string{"", "   "} {
-		if _, err := cmdutil.ResolveCategory(svc, ref); err == nil || err.Error() != "category reference must not be empty" {
+		if _, err := cmdutil.ResolveCategory(t.Context(), svc, ref); err == nil || err.Error() != "category reference must not be empty" {
 			t.Errorf("ResolveCategory(%q) error = %v, want the empty reference error", ref, err)
 		}
 	}
 
 	missing := types.NewID()
-	if _, err := cmdutil.ResolveCategory(svc, missing.String()); err == nil ||
+	if _, err := cmdutil.ResolveCategory(t.Context(), svc, missing.String()); err == nil ||
 		err.Error() != fmt.Sprintf("category %q not found", missing.String()) {
 		t.Errorf("ResolveCategory(missing ID) error = %v, want not found", err)
 	}
@@ -297,7 +297,7 @@ func TestResolveCategory_ReadErrorIsNotNotFound(t *testing.T) {
 	svc := category.NewService(category.NewRepository(database), database).InTx(dbtest.Closed(t))
 
 	for _, ref := range []string{"Groceries", "Food:Groceries", types.NewID().String()} {
-		_, err := cmdutil.ResolveCategory(svc, ref)
+		_, err := cmdutil.ResolveCategory(t.Context(), svc, ref)
 		if err == nil {
 			t.Fatalf("ResolveCategory(%q) on a closed database: got no error", ref)
 		}
@@ -328,14 +328,14 @@ func TestResolveCategory_SamePathNamesTheIDs(t *testing.T) {
 	ids := []string{air.ID.String(), colon.ID.String()}
 	slices.Sort(ids)
 
-	_, err := cmdutil.ResolveCategory(svc, " Travel:Air ")
+	_, err := cmdutil.ResolveCategory(t.Context(), svc, " Travel:Air ")
 	want := fmt.Sprintf("category path %q names 2 categories (IDs %s, %s); give the ID of one "+
 		"(see `tmoney category list --show-ids`), or rename one of them", "Travel:Air", ids[0], ids[1])
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
 	}
 	for _, id := range []types.ID{air.ID, colon.ID} {
-		if got, err := cmdutil.ResolveCategory(svc, id.String()); err != nil || got.ID != id {
+		if got, err := cmdutil.ResolveCategory(t.Context(), svc, id.String()); err != nil || got.ID != id {
 			t.Errorf("ResolveCategory(%s) = %v, %v; the ID names it", id, got, err)
 		}
 	}

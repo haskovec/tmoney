@@ -157,11 +157,11 @@ func TestYahooProvider_OpenSession(t *testing.T) {
 			defer srv.Close()
 			p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL), WithClock(func() time.Time { return tc.now }))
 
-			latest, err := p.FetchQuote("AAPL")
+			latest, err := p.FetchQuote(t.Context(), "AAPL")
 			if err != nil {
 				t.Fatalf("FetchQuote: %v", err)
 			}
-			on, err := p.FetchQuoteOn("AAPL", today)
+			on, err := p.FetchQuoteOn(t.Context(), "AAPL", today)
 			if err != nil {
 				t.Fatalf("FetchQuoteOn: %v", err)
 			}
@@ -182,7 +182,7 @@ func TestYahooProvider_UnknownZoneUsesOffset(t *testing.T) {
 	srv := newYahooTestServer(t, http.StatusOK, yahooBarsBody("No/Such_Zone", 11*60*60, end.Unix(), []int64{start.Unix()}, "42.50"))
 	defer srv.Close()
 	p := NewYahooProvider(WithHTTPClient(srv.Client()), WithBaseURL(srv.URL), WithClock(func() time.Time { return end }))
-	q, err := p.FetchQuote("BHP.AX")
+	q, err := p.FetchQuote(t.Context(), "BHP.AX")
 	if err != nil {
 		t.Fatalf("FetchQuote: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestYahooProvider_EscapesTicker(t *testing.T) {
 		"A#B": "A%23B", "A%B": "A%25B", "A B": "A%20B", "EURUSD=X": "EURUSD=X",
 	} {
 		path, query = "", ""
-		_, _ = p.FetchQuote(ticker)
+		_, _ = p.FetchQuote(t.Context(), ticker)
 		if path != "/v8/finance/chart/"+want {
 			t.Errorf("%q: path = %q, want /v8/finance/chart/%s", ticker, path, want)
 		}

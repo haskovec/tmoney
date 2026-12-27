@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -34,7 +35,7 @@ func newPriceLookupCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceLookup(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceLookup(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (required)")
@@ -46,7 +47,7 @@ func newPriceLookupCmd() *cobra.Command {
 }
 
 // runPriceLookup fetches and prints a provider quote for a date.
-func runPriceLookup(opts *priceLookupOptions, w, errW io.Writer) error {
+func runPriceLookup(ctx context.Context, opts *priceLookupOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -61,7 +62,7 @@ func runPriceLookup(opts *priceLookupOptions, w, errW io.Writer) error {
 		providerName = "yahoo"
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func runPriceLookup(opts *priceLookupOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	quote, err := provider.FetchQuoteOn(opts.ticker, date)
+	quote, err := provider.FetchQuoteOn(ctx, opts.ticker, date)
 	if err != nil {
 		return fmt.Errorf("lookup failed for %s: %w", opts.ticker, err)
 	}

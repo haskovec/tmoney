@@ -28,30 +28,30 @@ func newAccountBalanceCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAccountBalance(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAccountBalance(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAccountBalance shows balances for all accounts with net worth.
-func runAccountBalance(opts *accountBalanceOptions, w, errW io.Writer) error {
+func runAccountBalance(ctx context.Context, opts *accountBalanceOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
+	database, svc, err := cmdutil.OpenForRead(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	accounts, err := svc.Account.List(context.TODO(), true)
+	accounts, err := svc.Account.List(ctx, true)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}
 
-	figs, err := svc.Report.AccountFigures(context.TODO(), accounts)
+	figs, err := svc.Report.AccountFigures(ctx, accounts)
 	if err != nil {
 		return fmt.Errorf("failed to get balances: %w", err)
 	}

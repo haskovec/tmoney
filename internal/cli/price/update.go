@@ -51,7 +51,7 @@ func newPriceUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.tickers = args
-			return runPriceUpdate(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runPriceUpdate(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.provider, "provider", "", "Price provider name (default: yahoo)")
@@ -61,7 +61,7 @@ func newPriceUpdateCmd() *cobra.Command {
 // runPriceUpdate fetches the latest closed-session price from a provider
 // for each visible security with a ticker (or the explicit ticker filter),
 // printing per-ticker outcomes and a summary.
-func runPriceUpdate(opts *priceUpdateOptions, w, errW io.Writer) error {
+func runPriceUpdate(ctx context.Context, opts *priceUpdateOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w, errW io.Writer) error {
 		providerName = "yahoo"
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w, errW io.Writer) error {
 
 	registerPriceProviders(svc)
 
-	result, err := svc.Price.RefreshPrices(context.TODO(), providerName, opts.tickers)
+	result, err := svc.Price.RefreshPrices(ctx, providerName, opts.tickers)
 	if err != nil {
 		return err
 	}

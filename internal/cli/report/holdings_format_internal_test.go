@@ -215,7 +215,7 @@ func TestReportHoldings_FailedAccount(t *testing.T) {
 		reportdom.WithInvestmentValuer(birchValuer{fail: map[types.ID]error{birch.ID: errors.New("boom")}}))
 
 	var out bytes.Buffer
-	err := reportHoldings(&out, svc, &reportHoldingsOptions{})
+	err := reportHoldings(t.Context(), &out, svc, &reportHoldingsOptions{})
 	if err == nil || !strings.Contains(err.Error(), "Birch 401k") {
 		t.Errorf("err = %v, want an error that names the 401k", err)
 	}
@@ -233,7 +233,7 @@ func TestReportHoldings_FailedAccount(t *testing.T) {
 	}
 
 	out.Reset()
-	err = reportHoldings(&out, svc, &reportHoldingsOptions{ticker: "ACME"})
+	err = reportHoldings(t.Context(), &out, svc, &reportHoldingsOptions{ticker: "ACME"})
 	if err == nil || !strings.Contains(err.Error(), "ACME is not in an account that could be valued") ||
 		!strings.Contains(err.Error(), "Birch 401k") {
 		t.Errorf("split err = %v, want the not-valued error that names the 401k", err)

@@ -62,7 +62,7 @@ func newAliasAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAliasAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAliasAdd(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.payee, "payee", "", "Payee name or ID (required)")
@@ -74,7 +74,7 @@ func newAliasAddCmd() *cobra.Command {
 }
 
 // runAliasAdd adds an alias.
-func runAliasAdd(opts *aliasAddOptions, w, errW io.Writer) error {
+func runAliasAdd(ctx context.Context, opts *aliasAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -82,17 +82,17 @@ func runAliasAdd(opts *aliasAddOptions, w, errW io.Writer) error {
 	if err != nil {
 		return err
 	}
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	p, err := resolvePayee(svc.Payee, opts.payee)
+	p, err := resolvePayee(ctx, svc.Payee, opts.payee)
 	if err != nil {
 		return err
 	}
-	alias, err := svc.Payee.AddAlias(context.TODO(), p.ID, opts.pattern, match)
+	alias, err := svc.Payee.AddAlias(ctx, p.ID, opts.pattern, match)
 	if err != nil {
 		return fmt.Errorf("failed to add the alias: %w", err)
 	}
@@ -127,14 +127,14 @@ func newAliasDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runAliasDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runAliasDelete(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAliasDelete deletes an alias.
-func runAliasDelete(opts *aliasDeleteOptions, w, errW io.Writer) error {
+func runAliasDelete(ctx context.Context, opts *aliasDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -142,13 +142,13 @@ func runAliasDelete(opts *aliasDeleteOptions, w, errW io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("invalid alias ID %q: %w", opts.id, err)
 	}
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	alias, err := svc.Payee.DeleteAlias(context.TODO(), id)
+	alias, err := svc.Payee.DeleteAlias(ctx, id)
 	if err != nil {
 		return cmdutil.LookupError(err, "alias %s", id)
 	}

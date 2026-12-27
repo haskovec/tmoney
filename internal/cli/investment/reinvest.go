@@ -44,7 +44,7 @@ func newInvestmentReinvestCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentReinvest(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentReinvest(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -62,7 +62,7 @@ func newInvestmentReinvestCmd() *cobra.Command {
 
 // runInvestmentReinvest executes `tmoney investment reinvest`: reinvest a
 // dividend into additional shares of a security.
-func runInvestmentReinvest(opts *investmentReinvestOptions, w, errW io.Writer) error {
+func runInvestmentReinvest(ctx context.Context, opts *investmentReinvestOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -103,18 +103,18 @@ func runInvestmentReinvest(opts *investmentReinvestOptions, w, errW io.Writer) e
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func runInvestmentReinvest(opts *investmentReinvestOptions, w, errW io.Writer) e
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	txn, err := svc.Investment.ReinvestDividend(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, opts.memo)
+	txn, err := svc.Investment.ReinvestDividend(ctx, acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
 	}

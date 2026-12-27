@@ -53,7 +53,7 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentFeeLiquidation(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentFeeLiquidation(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -73,7 +73,7 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 
 // runInvestmentFeeLiquidation executes `tmoney investment fee-liquidation`:
 // pay a fee by liquidating shares of a security in an investment account.
-func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w, errW io.Writer) error {
+func runInvestmentFeeLiquidation(ctx context.Context, opts *investmentFeeLiquidationOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -122,18 +122,18 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w, errW 
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w, errW 
 		return err
 	}
 
-	txn, err := svc.Investment.FeeLiquidation(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
+	txn, err := svc.Investment.FeeLiquidation(ctx, acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
 	if err != nil {
 		return fmt.Errorf("failed to create fee-liquidation transaction: %w", err)
 	}

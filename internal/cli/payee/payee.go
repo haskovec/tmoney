@@ -38,14 +38,14 @@ func NewCmd() *cobra.Command {
 // resolvePayee finds the payee that a reference from a command line names: a
 // payee ID (a UUID), or the name of a payee. It does not match aliases: a
 // command that changes a payee must act on the one that the user names.
-func resolvePayee(svc *payeedom.Service, ref string) (*payeedom.Payee, error) {
+func resolvePayee(ctx context.Context, svc *payeedom.Service, ref string) (*payeedom.Payee, error) {
 	ref = strings.TrimSpace(ref)
 	var p *payeedom.Payee
 	var err error
 	if id, perr := types.ParseID(ref); perr == nil {
-		p, err = svc.GetByID(context.TODO(), id)
+		p, err = svc.GetByID(ctx, id)
 	} else {
-		p, err = svc.GetByName(context.TODO(), ref)
+		p, err = svc.GetByName(ctx, ref)
 	}
 	if err != nil {
 		return nil, cmdutil.LookupError(err, "payee %q", ref)

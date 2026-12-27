@@ -26,7 +26,7 @@ func TestOpenForRead_RecordsThePathOfTheOpenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, _, err := OpenForRead("~/fin.tdb", io.Discard)
+	opened, _, err := OpenForRead(t.Context(), "~/fin.tdb", io.Discard)
 	if err != nil {
 		t.Fatalf("OpenForRead(~/fin.tdb): %v", err)
 	}

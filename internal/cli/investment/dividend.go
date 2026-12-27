@@ -39,7 +39,7 @@ func newInvestmentDividendCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentDividend(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runInvestmentDividend(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -55,7 +55,7 @@ func newInvestmentDividendCmd() *cobra.Command {
 
 // runInvestmentDividend executes `tmoney investment dividend`: record a
 // cash dividend for a security.
-func runInvestmentDividend(opts *investmentDividendOptions, w, errW io.Writer) error {
+func runInvestmentDividend(ctx context.Context, opts *investmentDividendOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -75,18 +75,18 @@ func runInvestmentDividend(opts *investmentDividendOptions, w, errW io.Writer) e
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
+	database, svc, err := cmdutil.OpenForWrite(ctx, opts.file, errW)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
+	acct, err := svc.Account.GetByName(ctx, opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(ctx, opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func runInvestmentDividend(opts *investmentDividendOptions, w, errW io.Writer) e
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	if _, err := svc.Investment.Dividend(context.TODO(), acct.ID, sec.ID, date, amount, opts.memo); err != nil {
+	if _, err := svc.Investment.Dividend(ctx, acct.ID, sec.ID, date, amount, opts.memo); err != nil {
 		return fmt.Errorf("failed to create dividend transaction: %w", err)
 	}
 

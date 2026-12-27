@@ -31,7 +31,7 @@ func newDBBackupCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runDBBackup(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return runDBBackup(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -43,12 +43,12 @@ func newDBBackupCmd() *cobra.Command {
 // no other tmoney opens the file then. A tmoney that has the file open does
 // not hold the gate: the backup refuses its file, and the user makes the
 // backup in that tmoney.
-func runDBBackup(opts *dbBackupOptions, w, errW io.Writer) error {
+func runDBBackup(ctx context.Context, opts *dbBackupOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	release, err := tmoneydb.HoldGate(context.TODO(), opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
+	release, err := tmoneydb.HoldGate(ctx, opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
 	if err != nil {
 		return fmt.Errorf("failed to create backup: %w", err)
 	}
