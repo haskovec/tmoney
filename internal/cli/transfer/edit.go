@@ -58,7 +58,7 @@ func newTransferEditCmd() *cobra.Command {
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.statusChanged = cmd.Flags().Changed("status")
 			opts.categoryChanged = cmd.Flags().Changed("category")
-			return runTransferEdit(opts, cmd.OutOrStdout())
+			return runTransferEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of either leg of the transfer (required)")
@@ -73,7 +73,7 @@ func newTransferEditCmd() *cobra.Command {
 
 // runTransferEdit updates a transfer's editable fields. The (from, to) account
 // types pick which service method applies the update.
-func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
+func runTransferEdit(opts *transferEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --txn-id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,7 @@ func runTransferEdit(opts *transferEditOptions, w io.Writer) error {
 		}
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

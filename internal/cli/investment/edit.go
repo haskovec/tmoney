@@ -71,7 +71,7 @@ func newInvestmentEditCmd() *cobra.Command {
 			opts.commissionChanged = cmd.Flags().Changed("commission")
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.statusChanged = cmd.Flags().Changed("status")
-			return runInvestmentEdit(opts, cmd.OutOrStdout())
+			return runInvestmentEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.txnID, "txn-id", "", "UUID of the investment transaction to edit (required)")
@@ -106,7 +106,7 @@ type editedValues struct {
 // dispatch on the stored transaction type to the matching
 // Service.Update* method; a status change goes through the narrow
 // SetClearedStatus path so a status-only edit does not rewrite the row.
-func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
+func runInvestmentEdit(opts *investmentEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func runInvestmentEdit(opts *investmentEditOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  New ID:   %s\n", newTxn.ID.String())
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

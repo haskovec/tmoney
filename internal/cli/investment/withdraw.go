@@ -34,7 +34,7 @@ func newInvestmentWithdrawCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentWithdraw(opts, cmd.OutOrStdout())
+			return runInvestmentWithdraw(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -48,7 +48,7 @@ func newInvestmentWithdrawCmd() *cobra.Command {
 
 // runInvestmentWithdraw executes `tmoney investment withdraw`: withdraw
 // cash from an investment account.
-func runInvestmentWithdraw(opts *investmentWithdrawOptions, w io.Writer) error {
+func runInvestmentWithdraw(opts *investmentWithdrawOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func runInvestmentWithdraw(opts *investmentWithdrawOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -92,6 +92,6 @@ func runInvestmentWithdraw(opts *investmentWithdrawOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Memo:    %s\n", opts.memo)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

@@ -42,7 +42,7 @@ func newReconcileMarkCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.ids = args
-			return runReconcileMark(opts, cmd.OutOrStdout(), true)
+			return runReconcileMark(opts, cmd.OutOrStdout(), cmd.ErrOrStderr(), true)
 		},
 	}
 	return cmd
@@ -66,7 +66,7 @@ func newReconcileUnmarkCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.ids = args
-			return runReconcileMark(opts, cmd.OutOrStdout(), false)
+			return runReconcileMark(opts, cmd.OutOrStdout(), cmd.ErrOrStderr(), false)
 		},
 	}
 	return cmd
@@ -75,7 +75,7 @@ func newReconcileUnmarkCmd() *cobra.Command {
 // runReconcileMark sets the rows cleared (mark) or uncleared (unmark). The
 // account is the account of the first row; the service refuses a row of
 // another account.
-func runReconcileMark(opts *reconcileMarkOptions, w io.Writer, mark bool) error {
+func runReconcileMark(opts *reconcileMarkOptions, w, errW io.Writer, mark bool) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer, mark bool) error 
 		txnIDs = append(txnIDs, id)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func runReconcileMark(opts *reconcileMarkOptions, w io.Writer, mark bool) error 
 	printMarkResult(w, res, account.Currency, mark)
 
 	if res.Changed > 0 {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	return nil
 }

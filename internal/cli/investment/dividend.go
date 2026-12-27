@@ -38,7 +38,7 @@ func newInvestmentDividendCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentDividend(opts, cmd.OutOrStdout())
+			return runInvestmentDividend(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -54,7 +54,7 @@ func newInvestmentDividendCmd() *cobra.Command {
 
 // runInvestmentDividend executes `tmoney investment dividend`: record a
 // cash dividend for a security.
-func runInvestmentDividend(opts *investmentDividendOptions, w io.Writer) error {
+func runInvestmentDividend(opts *investmentDividendOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func runInvestmentDividend(opts *investmentDividendOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -103,6 +103,6 @@ func runInvestmentDividend(opts *investmentDividendOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Date:     %s\n", date.String())
 	fmt.Fprintf(w, "  Amount:   %s\n", cmdutil.FormatMoney(amount, acct.Currency))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

@@ -46,7 +46,7 @@ func newScheduledAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runScheduledAdd(cmd, opts, cmd.OutOrStdout())
+			return runScheduledAdd(cmd, opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name (required)")
@@ -72,7 +72,7 @@ func newScheduledAddCmd() *cobra.Command {
 }
 
 // runScheduledAdd creates a new scheduled transaction.
-func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer) error {
+func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 		return fmt.Errorf("--second-day requires --frequency semimonthly")
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -248,6 +248,6 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w io.Writer)
 		}
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

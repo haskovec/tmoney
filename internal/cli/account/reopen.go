@@ -29,19 +29,19 @@ func newAccountReopenCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountReopen(opts, cmd.OutOrStdout())
+			return runAccountReopen(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAccountReopen reopens a closed account.
-func runAccountReopen(opts *accountReopenOptions, w io.Writer) error {
+func runAccountReopen(opts *accountReopenOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -62,6 +62,6 @@ func runAccountReopen(opts *accountReopenOptions, w io.Writer) error {
 	fmt.Fprintln(w, "Account reopened.")
 	fmt.Fprintf(w, "  Name: %s\n", acct.Name)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

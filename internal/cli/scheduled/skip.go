@@ -33,14 +33,14 @@ func newScheduledSkipCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.id = args[0]
-			return runScheduledSkip(opts, cmd.OutOrStdout())
+			return runScheduledSkip(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runScheduledSkip skips a scheduled transaction (advances to next date without posting).
-func runScheduledSkip(opts *scheduledSkipOptions, w io.Writer) error {
+func runScheduledSkip(opts *scheduledSkipOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func runScheduledSkip(opts *scheduledSkipOptions, w io.Writer) error {
 		return fmt.Errorf("invalid scheduled transaction ID: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID)
+	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, stID, errW)
 	if err != nil {
 		return err
 	}
@@ -93,6 +93,6 @@ func runScheduledSkip(opts *scheduledSkipOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Skipped:     %s\n", oldNextDate.String())
 	printScheduleNext(w, stUpdated, readErr)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

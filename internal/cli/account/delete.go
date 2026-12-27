@@ -40,7 +40,7 @@ func newAccountDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountDelete(opts, cmd.OutOrStdout())
+			return runAccountDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.confirm, "confirm", false, "Actually delete the account (default: dry-run preview only)")
@@ -49,12 +49,12 @@ func newAccountDeleteCmd() *cobra.Command {
 
 // runAccountDelete deletes an account after guarding against transactions
 // (enforced by the repo) and scheduled references (a CLI-layer guard).
-func runAccountDelete(opts *accountDeleteOptions, w io.Writer) error {
+func runAccountDelete(opts *accountDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func runAccountDelete(opts *accountDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Deleted account %q.\n", acct.Name)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

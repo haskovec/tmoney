@@ -58,7 +58,7 @@ func newTransactionAddCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.amountChanged = cmd.Flags().Changed("amount")
-			return runTransactionAdd(opts, cmd.OutOrStdout())
+			return runTransactionAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name (required)")
@@ -75,7 +75,7 @@ func newTransactionAddCmd() *cobra.Command {
 // runTransactionAdd creates a new transaction, either a single-line
 // transaction or, when one or more `--split` flags are given, a split
 // transaction created via CreateWithSplits.
-func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
+func runTransactionAdd(opts *transactionAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 	// (writeWithPayee), after each check of the command, so a command that is
 	// refused leaves no new payee.
 	if hasSplits {
-		return addWithSplits(opts, w, database, svc, acct, date)
+		return addWithSplits(opts, w, errW, database, svc, acct, date)
 	}
 
 	amount := singleAmount
@@ -186,7 +186,7 @@ func runTransactionAdd(opts *transactionAddOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Memo:     %s\n", opts.memo)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 
@@ -306,7 +306,7 @@ func resolveSplits(opts *transactionAddOptions, svc *app.Services, acct *account
 
 // addWithSplits builds and persists a split transaction via
 // CreateWithSplits, then prints a summary listing each line.
-func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, svc *app.Services, acct *account.Account, date types.Date) error {
+func addWithSplits(opts *transactionAddOptions, w, errW io.Writer, database *db.DB, svc *app.Services, acct *account.Account, date types.Date) error {
 	parsed, lineSum, err := resolveSplits(opts, svc, acct)
 	if err != nil {
 		return err
@@ -369,6 +369,6 @@ func addWithSplits(opts *transactionAddOptions, w io.Writer, database *db.DB, sv
 		fmt.Fprintln(w, line)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

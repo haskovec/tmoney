@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"io"
 	"path/filepath"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestOpenForRead_RecordsThePathOfTheOpenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, _, err := OpenForRead("~/fin.tdb")
+	opened, _, err := OpenForRead("~/fin.tdb", io.Discard)
 	if err != nil {
 		t.Fatalf("OpenForRead(~/fin.tdb): %v", err)
 	}

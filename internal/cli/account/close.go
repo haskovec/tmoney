@@ -37,7 +37,7 @@ func newAccountCloseCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.name = args[0]
-			return runAccountClose(opts, cmd.OutOrStdout())
+			return runAccountClose(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.date, "date", "", "Close date YYYY-MM-DD (default today)")
@@ -45,7 +45,7 @@ func newAccountCloseCmd() *cobra.Command {
 }
 
 // runAccountClose closes an account, validating zero balance and the close date.
-func runAccountClose(opts *accountCloseOptions, w io.Writer) error {
+func runAccountClose(opts *accountCloseOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func runAccountClose(opts *accountCloseOptions, w io.Writer) error {
 		}
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -113,6 +113,6 @@ func runAccountClose(opts *accountCloseOptions, w io.Writer) error {
 			"redirected or deleted.\n", len(refs))
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

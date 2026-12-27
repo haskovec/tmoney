@@ -33,7 +33,7 @@ func newCategoryMergeCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryMerge(opts, cmd.OutOrStdout())
+			return runCategoryMerge(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.from, "from", "", "Source category id, name, or Parent:Child path (required)")
@@ -45,12 +45,12 @@ func newCategoryMergeCmd() *cobra.Command {
 
 // runCategoryMerge merges the source category into the target via the domain
 // service.
-func runCategoryMerge(opts *categoryMergeOptions, w io.Writer) error {
+func runCategoryMerge(opts *categoryMergeOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -71,6 +71,6 @@ func runCategoryMerge(opts *categoryMergeOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Merged category %q into %q\n", source.Name, target.Name)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

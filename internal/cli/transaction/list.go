@@ -37,7 +37,7 @@ func newTransactionListCmd() *cobra.Command {
 			if opts.limit < 0 {
 				return fmt.Errorf("--limit must be a non-negative number")
 			}
-			return runTransactionList(opts, cmd.OutOrStdout())
+			return runTransactionList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Account name (required)")
@@ -51,12 +51,12 @@ func newTransactionListCmd() *cobra.Command {
 }
 
 // runTransactionList lists transactions for an account.
-func runTransactionList(opts *transactionListOptions, w io.Writer) error {
+func runTransactionList(opts *transactionListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

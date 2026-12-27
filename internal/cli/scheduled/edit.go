@@ -73,7 +73,7 @@ func newScheduledEditCmd() *cobra.Command {
 			opts.accountChanged = cmd.Flags().Changed("account")
 			opts.memoChanged = cmd.Flags().Changed("memo")
 			opts.autoPostChanged = cmd.Flags().Changed("auto-post")
-			return runScheduledEdit(opts, cmd.OutOrStdout())
+			return runScheduledEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.id, "id", "", "UUID of the scheduled transaction to edit (required)")
@@ -94,7 +94,7 @@ func newScheduledEditCmd() *cobra.Command {
 
 // runScheduledEdit executes `tmoney scheduled edit`: all field edits route
 // through scheduled.Service.Update (the same path the TUI edit dialog uses).
-func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
+func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --id: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, id)
+	database, svc, err := cmdutil.OpenForScheduleWrite(opts.file, id, errW)
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w io.Writer) error {
 
 	printScheduledSummary(w, svc, "Scheduled transaction updated successfully!", st)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 

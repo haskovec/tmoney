@@ -37,7 +37,7 @@ func newPriceCurrentCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runPriceCurrent(opts, cmd.OutOrStdout())
+			return runPriceCurrent(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -45,12 +45,12 @@ func newPriceCurrentCmd() *cobra.Command {
 }
 
 // runPriceCurrent shows the most recent price for a security.
-func runPriceCurrent(opts *priceCurrentOptions, w io.Writer) error {
+func runPriceCurrent(opts *priceCurrentOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

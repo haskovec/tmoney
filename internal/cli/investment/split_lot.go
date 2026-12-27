@@ -39,7 +39,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentSplitLot(opts, cmd.OutOrStdout())
+			return runInvestmentSplitLot(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.lot, "lot", "", "Lot ID to split (required) "+lotIDHint)
@@ -50,7 +50,7 @@ func newInvestmentSplitLotCmd() *cobra.Command {
 }
 
 // runInvestmentSplitLot executes `tmoney investment split-lot`.
-func runInvestmentSplitLot(opts *investmentSplitLotOptions, w io.Writer) error {
+func runInvestmentSplitLot(opts *investmentSplitLotOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func runInvestmentSplitLot(opts *investmentSplitLotOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --ratio: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -82,6 +82,6 @@ func runInvestmentSplitLot(opts *investmentSplitLotOptions, w io.Writer) error {
 	fmt.Fprintf(w, "  Shares:     %s\n", lot.Shares.String())
 	fmt.Fprintf(w, "  Cost/share: %s\n", lot.CostPerShare.PerShareString())
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

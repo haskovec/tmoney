@@ -39,7 +39,7 @@ func newTransactionSearchCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.term = args[0]
-			return runTransactionSearch(opts, cmd.OutOrStdout())
+			return runTransactionSearch(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit to transactions on this account")
@@ -54,12 +54,12 @@ func newTransactionSearchCmd() *cobra.Command {
 
 // runTransactionSearch searches for transactions matching the search
 // term and filters.
-func runTransactionSearch(opts *transactionSearchOptions, w io.Writer) error {
+func runTransactionSearch(opts *transactionSearchOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

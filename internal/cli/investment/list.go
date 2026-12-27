@@ -44,7 +44,7 @@ func newInvestmentListCmd() *cobra.Command {
 			if opts.limit < 0 {
 				return fmt.Errorf("--limit must be a non-negative number")
 			}
-			return runInvestmentList(opts, cmd.OutOrStdout())
+			return runInvestmentList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -59,7 +59,7 @@ func newInvestmentListCmd() *cobra.Command {
 }
 
 // runInvestmentList lists investment transactions for an account.
-func runInvestmentList(opts *investmentListOptions, w io.Writer) error {
+func runInvestmentList(opts *investmentListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func runInvestmentList(opts *investmentListOptions, w io.Writer) error {
 		filter.ToDate = &to
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

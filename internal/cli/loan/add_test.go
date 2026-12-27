@@ -266,6 +266,55 @@ func TestLoanAdd_ExplicitPrincipalCategory(t *testing.T) {
 	}
 }
 
+// A category ID names the category on file, as in the other commands. Before,
+// it became the name of a new category. An ID that no category has is refused.
+func TestLoanAdd_CategoryByID(t *testing.T) {
+	dbPath := setupLoanDB(t)
+	if _, err := runLoan(t, "category", "add", "--name", "Housing", "--file", dbPath); err != nil {
+		t.Fatalf("category add: %v", err)
+	}
+	svc, database := clitest.OpenSvcDB(t, dbPath)
+	housing, err := svc.Category.GetByName("Housing", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id string) error {
+		_, err := runLoan(t, "loan", "add", "--file", dbPath,
+			"--name", "Mortgage", "--current-balance", "312450.22", "--rate", "6.5",
+			"--payment", "2401.86", "--next-payment-date", firstPayment(),
+			"--from-account", "Checking", "--principal-category", id)
+		return err
+	}
+
+	unknown := types.NewID().String()
+	if err := add(unknown); err == nil || !strings.Contains(err.Error(), unknown) {
+		t.Errorf("loan add with an unknown category ID: error = %v, want one that names it", err)
+	}
+	if err := add(housing.ID.String()); err != nil {
+		t.Fatalf("loan add: %v", err)
+	}
+	svc = clitest.OpenSvc(t, dbPath)
+	checking, err := svc.Account.GetByName("Checking")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheds, err := svc.Scheduled.ListByAccount(checking.ID)
+	if err != nil || len(scheds) != 1 {
+		t.Fatalf("%d schedules, error %v; want 1", len(scheds), err)
+	}
+	if p := principalSplit(t, scheds[0]); p.CategoryID.ID != housing.ID {
+		t.Errorf("principal category = %v, want Housing %v", p.CategoryID, housing.ID)
+	}
+	for _, name := range []string{unknown, housing.ID.String()} {
+		if _, err := svc.Category.GetByName(name, nil); err == nil {
+			t.Errorf("a category named %s was created", name)
+		}
+	}
+}
+
 func TestLoanAdd_EmptyPrincipalCategoryUnlabeled(t *testing.T) {
 	dbPath := setupLoanDB(t)
 	if _, err := runLoan(t, "loan", "add", "--file", dbPath,

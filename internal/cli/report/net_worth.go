@@ -36,7 +36,7 @@ func newReportNetWorthCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportNetWorth(opts, cmd.OutOrStdout())
+			return runReportNetWorth(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.asOf, "as-of", "", "Valuation date (YYYY-MM-DD); defaults to today")
@@ -45,12 +45,12 @@ func newReportNetWorthCmd() *cobra.Command {
 }
 
 // runReportNetWorth generates and displays the net-worth report.
-func runReportNetWorth(opts *reportNetWorthOptions, w io.Writer) error {
+func runReportNetWorth(opts *reportNetWorthOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

@@ -42,7 +42,7 @@ func newReportSpendingCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runReportSpending(opts, cmd.OutOrStdout())
+			return runReportSpending(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.month, "month", "", "Period as YYYY-MM (e.g. 2024-03)")
@@ -59,7 +59,7 @@ func newReportSpendingCmd() *cobra.Command {
 }
 
 // runReportSpending generates and displays the spending-by-category report.
-func runReportSpending(opts *reportSpendingOptions, w io.Writer) error {
+func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func runReportSpending(opts *reportSpendingOptions, w io.Writer) error {
 		return fmt.Errorf("report spending requires --month YYYY-MM, --year YYYY, or --from/--to date range")
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

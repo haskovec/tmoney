@@ -3,6 +3,7 @@ package price
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -246,7 +247,7 @@ func TestApplyCleanup_FailedWriteChangesNothing(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			opts := &priceCleanupOptions{confirm: true, refetch: refetch}
-			if err := applyCleanup(out, database, svc, opts, []cleanupCandidate{good, bad}); err == nil {
+			if err := applyCleanup(out, io.Discard, database, svc, opts, []cleanupCandidate{good, bad}); err == nil {
 				t.Fatal("applyCleanup gave no error for a row that is not stored")
 			}
 			if out.Len() != 0 {
@@ -299,7 +300,7 @@ func TestPriceCleanup_RefetchKeepsWhatItCannotReplace(t *testing.T) {
 			}
 			out := &bytes.Buffer{}
 			opts := &priceCleanupOptions{confirm: true, refetch: true}
-			if err := applyCleanup(out, database, svc, opts, []cleanupCandidate{c}); err != nil {
+			if err := applyCleanup(out, io.Discard, database, svc, opts, []cleanupCandidate{c}); err != nil {
 				t.Fatalf("applyCleanup: %v", err)
 			}
 			if !strings.Contains(out.String(), tc.reason) || !strings.Contains(out.String(), "0 refetched, 1 kept") {
@@ -343,7 +344,7 @@ func TestPriceCleanup_RefetchOfAnEarlierSession(t *testing.T) {
 			path := database.Path()
 			out := &bytes.Buffer{}
 			opts := &priceCleanupOptions{confirm: true, refetch: true}
-			if err := applyCleanup(out, database, svc, opts, []cleanupCandidate{c}); err != nil {
+			if err := applyCleanup(out, io.Discard, database, svc, opts, []cleanupCandidate{c}); err != nil {
 				t.Fatalf("applyCleanup: %v", err)
 			}
 			wantPrice, wantSource, wantOut := "60", pricedom.SourceTransaction, "0 refetched, 1 kept"

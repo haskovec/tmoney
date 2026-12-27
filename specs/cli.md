@@ -1191,8 +1191,8 @@ origination).
   inputs. They are not stored; `--open-date` is recorded as the loan account's
   opening date only for a new loan at origination (balance equals the principal).
 - `--interest-category` — Interest category path (`Parent` or
-  `Parent:Subcategory`); defaults to `Loan:Interest`. Created if it doesn't exist
-  (there is no `category add` CLI). Ignored for a 0% loan.
+  `Parent:Subcategory`), created if it doesn't exist, or the ID of a category;
+  defaults to `Loan:Interest`. Ignored for a 0% loan.
 - `--principal-category` — Principal category path (`Parent` or
   `Parent:Subcategory`) labeling the principal transfer line; defaults to
   `Loan:Principal`. Created if it doesn't exist (like `--interest-category`).
@@ -1885,7 +1885,7 @@ Manage TUI themes.
 
 `Use: theme generate-from-wal` · `Args: NoArgs`
 
-Generate a theme TOML from the active pywal palette (`~/.cache/wal/colors.json`, XDG_CACHE_HOME aware). Default output is `$XDG_CONFIG_HOME/tmoney/themes/wal.toml`.
+Generate a theme TOML from the active pywal palette (`~/.cache/wal/colors.json`, XDG_CACHE_HOME aware). Default output is `$XDG_CONFIG_HOME/tmoney/themes/wal.toml`, which only your user account can read.
 
 **Optional flags:**
 - `-o`, `--output string` — Output path (`-` for stdout)

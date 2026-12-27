@@ -35,7 +35,7 @@ func newSecurityListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runSecurityList(opts, cmd.OutOrStdout())
+			return runSecurityList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.includeHidden, "include-hidden", false, "Include hidden securities in the listing")
@@ -45,12 +45,12 @@ func newSecurityListCmd() *cobra.Command {
 }
 
 // runSecurityList lists securities from the database.
-func runSecurityList(opts *securityListOptions, w io.Writer) error {
+func runSecurityList(opts *securityListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

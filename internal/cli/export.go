@@ -49,7 +49,7 @@ func newExportCmd() *cobra.Command {
 				return err
 			}
 			opts.exportFile = exportFile
-			return runExport(opts, cmd.OutOrStdout())
+			return runExport(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Limit export to a single account")
@@ -60,7 +60,7 @@ func newExportCmd() *cobra.Command {
 }
 
 // runExport exports transactions to a file in CSV or QIF format.
-func runExport(opts *exportOptions, w io.Writer) error {
+func runExport(opts *exportOptions, w, errW io.Writer) error {
 	if opts.file == "" {
 		return fmt.Errorf("export requires --file to specify a database")
 	}
@@ -92,7 +92,7 @@ func runExport(opts *exportOptions, w io.Writer) error {
 	}
 
 	// Open database and services
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

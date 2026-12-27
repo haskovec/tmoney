@@ -1,9 +1,9 @@
 package cmdutil
 
 import (
+	"bytes"
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"testing"
 
@@ -18,63 +18,29 @@ import (
 	"github.com/haskovec/tmoney/internal/types"
 )
 
-// captureStderr runs fn with os.Stderr redirected and returns what it wrote.
-func captureStderr(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stderr
-	os.Stderr = w
-	defer func() { os.Stderr = orig }()
-	fn()
-	_ = w.Close()
-	out, _ := io.ReadAll(r)
-	return string(out)
-}
-
 // A failed open-time repair is printed, and the command still gets its
 // services: failing here would lock the user out of the repair tools.
 func TestOpen_WarnsOnRepairFailureAndContinues(t *testing.T) {
 	for _, form := range []struct {
 		name string
-		open func(string) (*db.DB, *app.Services, error)
+		open func(string, io.Writer) (*db.DB, *app.Services, error)
 	}{{"read", OpenForRead}, {"write", OpenForWrite}} {
 		t.Run(form.name, func(t *testing.T) {
 			path := clitest.DamagedHealFile(t)
-			stderr := captureStderr(t, func() {
-				database, svc, err := form.open(path)
-				if err != nil {
-					t.Errorf("open: error = %v, want the repair failure shown, not returned", err)
-					return
-				}
-				if svc == nil {
-					t.Error("the open returned no services")
-				}
-				_ = database.Close()
-			})
-			if !strings.Contains(stderr, "warning: startup repair failed") || !strings.Contains(stderr, `account "Broken Brokerage"`) {
-				t.Errorf("stderr = %q, want a startup repair warning that names the broken account", stderr)
+			var stderr bytes.Buffer
+			database, svc, err := form.open(path, &stderr)
+			if err != nil {
+				t.Fatalf("open: error = %v, want the repair failure shown, not returned", err)
+			}
+			if svc == nil {
+				t.Error("the open returned no services")
+			}
+			_ = database.Close()
+			if !strings.Contains(stderr.String(), "warning: startup repair failed") || !strings.Contains(stderr.String(), `account "Broken Brokerage"`) {
+				t.Errorf("stderr = %q, want a startup repair warning that names the broken account", stderr.String())
 			}
 		})
 	}
-}
-
-// captureStdout runs fn with os.Stdout redirected and returns what it wrote.
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stdout
-	os.Stdout = w
-	defer func() { os.Stdout = orig }()
-	fn()
-	_ = w.Close()
-	out, _ := io.ReadAll(r)
-	return string(out)
 }
 
 // A schedule that fails does not stop the auto-post of the open (HIGH-26):
@@ -117,25 +83,18 @@ func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var stderr string
-	stdout := captureStdout(t, func() {
-		stderr = captureStderr(t, func() {
-			opened, _, err := OpenForWrite(path)
-			if err != nil {
-				t.Errorf("OpenForWrite() error = %v", err)
-				return
-			}
-			rows, err := transaction.NewRepository(opened).ListByAccount(acct.ID)
-			if err != nil || len(rows) != 1 || !rows[0].Amount.Equal(types.MustNewMoney("-12.34")) {
-				t.Errorf("Cedar Checking holds %d rows (error %v), want the row of the schedule that posted", len(rows), err)
-			}
-			_ = opened.Close()
-		})
-	})
-
-	if stdout != "" {
-		t.Errorf("stdout = %q, want nothing: it is for the output of the command", stdout)
+	var errOut bytes.Buffer
+	opened, _, err := OpenForWrite(path, &errOut)
+	if err != nil {
+		t.Fatalf("OpenForWrite() error = %v", err)
 	}
+	rows, err := transaction.NewRepository(opened).ListByAccount(acct.ID)
+	if err != nil || len(rows) != 1 || !rows[0].Amount.Equal(types.MustNewMoney("-12.34")) {
+		t.Errorf("Cedar Checking holds %d rows (error %v), want the row of the schedule that posted", len(rows), err)
+	}
+	_ = opened.Close()
+
+	stderr := errOut.String()
 	if !strings.Contains(stderr, "Auto-posted 1 scheduled transaction(s)") {
 		t.Errorf("stderr = %q, want the count of what posted", stderr)
 	}
@@ -170,26 +129,20 @@ func oneDueFile(t *testing.T) string {
 // fails, it is a warning.
 func TestNoticeAutoPostDue_OneAndFailure(t *testing.T) {
 	path := oneDueFile(t)
-	var svc *app.Services
-	stderr := captureStderr(t, func() {
-		database, opened, err := OpenForRead(path)
-		if err != nil {
-			t.Errorf("OpenForRead() error = %v", err)
-			return
-		}
-		svc = opened
-		_ = database.Close()
-	})
-	if want := "1 schedule is due to auto-post\n"; stderr != want {
-		t.Errorf("stderr = %q, want %q", stderr, want)
+	var stderr bytes.Buffer
+	database, svc, err := OpenForRead(path, &stderr)
+	if err != nil {
+		t.Fatalf("OpenForRead() error = %v", err)
 	}
-	if svc == nil {
-		return
+	_ = database.Close()
+	if want := "1 schedule is due to auto-post\n"; stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 
-	stderr = captureStderr(t, func() { NoticeAutoPostDue(svc) }) // the database is closed
-	if want := "warning: check for schedules due to auto-post failed: "; !strings.HasPrefix(stderr, want) {
-		t.Errorf("stderr = %q, want %q", stderr, want)
+	stderr.Reset()
+	NoticeAutoPostDue(svc, &stderr) // the database is closed
+	if want := "warning: check for schedules due to auto-post failed: "; !strings.HasPrefix(stderr.String(), want) {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 }
 
@@ -203,26 +156,24 @@ func TestBackupAutoPosted_OnceAndOnlyWarns(t *testing.T) {
 		return "", errors.New("fictional: the disk is full")
 	})
 
-	stderr := captureStderr(t, func() {
-		opened, _, err := OpenForWrite(path)
-		if err != nil {
-			t.Errorf("OpenForWrite() error = %v", err)
-			return
-		}
-		BackupAutoPosted(path + ".other") // the end of another command
-		if len(tried) != 0 {
-			t.Error("the end of a command on another file made the backup")
-		}
-		_ = opened.Close()
-		BackupAutoPosted(path)
-		BackupAutoPosted(path)
-	})
+	var stderr bytes.Buffer
+	opened, _, err := OpenForWrite(path, &stderr)
+	if err != nil {
+		t.Fatalf("OpenForWrite() error = %v", err)
+	}
+	BackupAutoPosted(path+".other", &stderr) // the end of another command
+	if len(tried) != 0 {
+		t.Error("the end of a command on another file made the backup")
+	}
+	_ = opened.Close()
+	BackupAutoPosted(path, &stderr)
+	BackupAutoPosted(path, &stderr)
 
 	if len(tried) != 1 || tried[0] != path {
 		t.Errorf("backups tried = %q, want one of %q", tried, path)
 	}
 	want := "Auto-posted 1 scheduled transaction(s)\nwarning: auto-backup failed: fictional: the disk is full\n"
-	if stderr != want {
-		t.Errorf("stderr = %q, want %q", stderr, want)
+	if stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 }

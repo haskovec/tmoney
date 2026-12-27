@@ -39,7 +39,7 @@ func newSecurityAddCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runSecurityAdd(opts, cmd.OutOrStdout())
+			return runSecurityAdd(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (optional)")
@@ -55,7 +55,7 @@ func newSecurityAddCmd() *cobra.Command {
 }
 
 // runSecurityAdd creates a new security.
-func runSecurityAdd(opts *securityAddOptions, w io.Writer) error {
+func runSecurityAdd(opts *securityAddOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func runSecurityAdd(opts *securityAddOptions, w io.Writer) error {
 		return fmt.Errorf("invalid --type: %w", err)
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -112,6 +112,6 @@ func runSecurityAdd(opts *securityAddOptions, w io.Writer) error {
 		fmt.Fprintf(w, "  Exchange:    %s\n", sec.Exchange.String)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

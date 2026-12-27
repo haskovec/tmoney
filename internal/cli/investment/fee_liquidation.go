@@ -52,7 +52,7 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runInvestmentFeeLiquidation(opts, cmd.OutOrStdout())
+			return runInvestmentFeeLiquidation(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.account, "account", "", "Investment account name (required)")
@@ -72,7 +72,7 @@ func newInvestmentFeeLiquidationCmd() *cobra.Command {
 
 // runInvestmentFeeLiquidation executes `tmoney investment fee-liquidation`:
 // pay a fee by liquidating shares of a security in an investment account.
-func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Writer) error {
+func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 		date = types.Today()
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -170,6 +170,6 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w io.Wri
 		fmt.Fprintf(w, "  Memo:     %s\n", opts.memo)
 	}
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

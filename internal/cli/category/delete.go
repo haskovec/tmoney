@@ -38,7 +38,7 @@ func newCategoryDeleteCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.ref = args[0]
-			return runCategoryDelete(opts, cmd.OutOrStdout())
+			return runCategoryDelete(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
@@ -47,12 +47,12 @@ func newCategoryDeleteCmd() *cobra.Command {
 // runCategoryDelete deletes a category via the domain service, surfacing its
 // guard errors. A dependents refusal (transactions/splits/scheduled) is
 // annotated with a hint to use `category merge`.
-func runCategoryDelete(opts *categoryDeleteOptions, w io.Writer) error {
+func runCategoryDelete(opts *categoryDeleteOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -74,6 +74,6 @@ func runCategoryDelete(opts *categoryDeleteOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Deleted category %q\n", name)
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

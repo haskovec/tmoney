@@ -37,7 +37,7 @@ func newSecurityHideCmd() *cobra.Command {
 			if len(args) > 0 {
 				opts.ticker = args[0]
 			}
-			return runSecurityHide(opts, cmd.OutOrStdout())
+			return runSecurityHide(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmdutil.AddSecuritySelectorFlags(cmd, &opts.isin, &opts.name)
@@ -45,12 +45,12 @@ func newSecurityHideCmd() *cobra.Command {
 }
 
 // runSecurityHide hides a security.
-func runSecurityHide(opts *securityHideOptions, w io.Writer) error {
+func runSecurityHide(opts *securityHideOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -67,6 +67,6 @@ func runSecurityHide(opts *securityHideOptions, w io.Writer) error {
 
 	fmt.Fprintf(w, "Security %s hidden successfully.\n", securityLabel(sec))
 
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }

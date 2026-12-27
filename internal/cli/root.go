@@ -40,16 +40,12 @@ func init() {
 // tuiLauncher launches the bubbletea TUI for the given file path
 // (empty file means "use the last-opened file from config or the
 // default location"). Overridden in tests.
-var tuiLauncher = defaultTUILauncher
+var tuiLauncher = runTUI
 
 // resumeLauncher launches the TUI for a program resume: the file and the
 // hidden --resume value of the command that the TUI reported to the terminal
 // (see tui/resume.go). Overridden in tests.
 var resumeLauncher = runTUIResume
-
-func defaultTUILauncher(file string) error {
-	return runTUI(file)
-}
 
 // SwapTUILauncher replaces the TUI launcher with fn and returns a restore
 // func that puts the original back. It is the exported seam tests use to
@@ -61,7 +57,7 @@ func defaultTUILauncher(file string) error {
 // (TestGuard_LauncherSwapsAreNotParallel).
 func SwapTUILauncher(fn func(string) error) (restore func()) {
 	orig := tuiLauncher
-	tuiLauncher = fn
+	tuiLauncher = func(file string, _ io.Writer) error { return fn(file) }
 	return func() {
 		tuiLauncher = orig
 	}
@@ -92,7 +88,7 @@ func ExecuteWith(args []string, stdout, stderr io.Writer) error {
 	cmd.SetErr(stderr)
 	err := cmd.Execute()
 	file, _ := cmd.PersistentFlags().GetString("file") // expanded by expandFileFlag
-	cmdutil.BackupAutoPosted(file)
+	cmdutil.BackupAutoPosted(file, stderr)
 	return out.Finish(err)
 }
 
@@ -145,9 +141,9 @@ func newRootCmd() *cobra.Command {
 				file = args[0]
 			}
 			if resumeFlag != "" {
-				return resumeLauncher(file, resumeFlag)
+				return resumeLauncher(file, resumeFlag, cmd.ErrOrStderr())
 			}
-			return tuiLauncher(file)
+			return tuiLauncher(file, cmd.ErrOrStderr())
 		},
 	}
 	cmd.PersistentFlags().StringVarP(&fileFlag, "file", "f", "", "Database file path")

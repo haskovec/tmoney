@@ -27,19 +27,19 @@ func newAccountBalanceCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAccountBalance(opts, cmd.OutOrStdout())
+			return runAccountBalance(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return cmd
 }
 
 // runAccountBalance shows balances for all accounts with net worth.
-func runAccountBalance(opts *accountBalanceOptions, w io.Writer) error {
+func runAccountBalance(opts *accountBalanceOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

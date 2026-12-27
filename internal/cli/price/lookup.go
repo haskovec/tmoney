@@ -34,7 +34,7 @@ func newPriceLookupCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runPriceLookup(opts, cmd.OutOrStdout())
+			return runPriceLookup(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.ticker, "ticker", "", "Ticker symbol (required)")
@@ -46,7 +46,7 @@ func newPriceLookupCmd() *cobra.Command {
 }
 
 // runPriceLookup fetches and prints a provider quote for a date.
-func runPriceLookup(opts *priceLookupOptions, w io.Writer) error {
+func runPriceLookup(opts *priceLookupOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func runPriceLookup(opts *priceLookupOptions, w io.Writer) error {
 		providerName = "yahoo"
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

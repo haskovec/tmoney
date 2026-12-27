@@ -32,7 +32,7 @@ func newAliasListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runAliasList(opts, cmd.OutOrStdout())
+			return runAliasList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.payee, "payee", "", "Show only the aliases of this payee (name or ID)")
@@ -40,11 +40,11 @@ func newAliasListCmd() *cobra.Command {
 }
 
 // runAliasList prints the aliases.
-func runAliasList(opts *aliasListOptions, w io.Writer) error {
+func runAliasList(opts *aliasListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

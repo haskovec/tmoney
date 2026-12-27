@@ -50,7 +50,7 @@ func newPriceUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
 			opts.tickers = args
-			return runPriceUpdate(opts, cmd.OutOrStdout())
+			return runPriceUpdate(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.provider, "provider", "", "Price provider name (default: yahoo)")
@@ -60,7 +60,7 @@ func newPriceUpdateCmd() *cobra.Command {
 // runPriceUpdate fetches the latest closed-session price from a provider
 // for each visible security with a ticker (or the explicit ticker filter),
 // printing per-ticker outcomes and a summary.
-func runPriceUpdate(opts *priceUpdateOptions, w io.Writer) error {
+func runPriceUpdate(opts *priceUpdateOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w io.Writer) error {
 		providerName = "yahoo"
 	}
 
-	database, svc, err := cmdutil.OpenForWrite(opts.file)
+	database, svc, err := cmdutil.OpenForWrite(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w io.Writer) error {
 
 	printRefreshResult(w, result)
 	if result.CountByOutcome()[pricedom.OutcomeUpdated] > 0 {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 
 	if result.HasFailures() {

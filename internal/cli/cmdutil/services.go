@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sync"
 
 	"github.com/haskovec/tmoney/internal/app"
@@ -22,48 +21,51 @@ import (
 // OpenForScheduleWrite. A command that must read the file to know whether it
 // writes calls OpenForDecision. There is no plain open, so a new command must
 // choose (TestGuard_CommandsOpenForWhatTheyDo checks the choice).
+//
+// Each func here prints its notices and warnings on errW, the stderr of the
+// command (cobra's cmd.ErrOrStderr).
 
 // OpenForRead opens the file for a command that only reads. It does not
 // auto-post, and says so when schedules are due (NoticeAutoPostDue).
-func OpenForRead(file string) (*db.DB, *app.Services, error) {
-	database, svc, err := openPrepared(file)
+func OpenForRead(file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(file, errW)
 	if err != nil {
 		return nil, nil, err
 	}
-	NoticeAutoPostDue(svc)
+	NoticeAutoPostDue(svc, errW)
 	return database, svc, nil
 }
 
 // OpenForWrite opens the file for a command that writes data. It auto-posts
 // the due schedules (AutoPost).
-func OpenForWrite(file string) (*db.DB, *app.Services, error) {
-	database, svc, err := openPrepared(file)
+func OpenForWrite(file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(file, errW)
 	if err != nil {
 		return nil, nil, err
 	}
-	AutoPost(database, svc)
+	AutoPost(database, svc, errW)
 	return database, svc, nil
 }
 
 // OpenForConfirm opens the file for a command that writes only with --confirm
 // and else shows a preview.
-func OpenForConfirm(file string, confirm bool) (*db.DB, *app.Services, error) {
+func OpenForConfirm(file string, confirm bool, errW io.Writer) (*db.DB, *app.Services, error) {
 	if confirm {
-		return OpenForWrite(file)
+		return OpenForWrite(file, errW)
 	}
-	return OpenForRead(file)
+	return OpenForRead(file, errW)
 }
 
 // OpenForScheduleWrite is OpenForWrite for a command that posts, skips, edits
 // or deletes the schedule with the given ID. The auto-post leaves out that
 // schedule, so the command acts on the occurrence that is due now (see
 // scheduled.Service.AutoPostExcept).
-func OpenForScheduleWrite(file string, id types.ID) (*db.DB, *app.Services, error) {
-	database, svc, err := openPrepared(file)
+func OpenForScheduleWrite(file string, id types.ID, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, svc, err := openPrepared(file, errW)
 	if err != nil {
 		return nil, nil, err
 	}
-	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(id) })
+	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(id) }, errW)
 	return database, svc, nil
 }
 
@@ -71,59 +73,59 @@ func OpenForScheduleWrite(file string, id types.ID) (*db.DB, *app.Services, erro
 // whether it writes. It does not auto-post. When the command decides, it calls
 // NoticeAutoPostDue if it only shows a preview, or AutoPost before its write.
 // The auto-post can add rows, so the command reads again after it.
-func OpenForDecision(file string) (*db.DB, *app.Services, error) {
-	return openPrepared(file)
+func OpenForDecision(file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	return openPrepared(file, errW)
 }
 
-// NoticeAutoPostDue says in one line on stderr how many schedules are due to
+// NoticeAutoPostDue says in one line on errW how many schedules are due to
 // auto-post: the figures of a command that only reads do not count them yet. A
 // failure to count them is a warning, and the command still runs.
-func NoticeAutoPostDue(svc *app.Services) {
+func NoticeAutoPostDue(svc *app.Services, errW io.Writer) {
 	count, err := svc.Scheduled.CountAutoPostDue()
 	switch {
 	case count == 1:
-		fmt.Fprintln(os.Stderr, "1 schedule is due to auto-post")
+		fmt.Fprintln(errW, "1 schedule is due to auto-post")
 	case count > 1:
-		fmt.Fprintf(os.Stderr, "%d schedules are due to auto-post\n", count)
+		fmt.Fprintf(errW, "%d schedules are due to auto-post\n", count)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: check for schedules due to auto-post failed: %v\n", err)
+		fmt.Fprintf(errW, "warning: check for schedules due to auto-post failed: %v\n", err)
 	}
 }
 
 // AutoPost auto-posts the due schedules for a command that writes, and prints
-// on stderr how many transactions it posted. An auto-post in which some
+// on errW how many transactions it posted. An auto-post in which some
 // schedules fail prints both the summary of the others and a warning, and the
 // command still runs.
-func AutoPost(database *db.DB, svc *app.Services) {
-	autoPost(database, svc.Scheduled.AutoPost)
+func AutoPost(database *db.DB, svc *app.Services, errW io.Writer) {
+	autoPost(database, svc.Scheduled.AutoPost, errW)
 }
 
 // autoPost runs post, shows its result, and records that the database needs an
 // auto-backup (autoPosted).
-func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error)) {
+func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error), errW io.Writer) {
 	// A schedule that fails does not stop the others, so a failure can come
 	// with a summary of what did post: show both.
 	summary, err := post()
 	if summary != nil && summary.PostedCount > 0 {
 		autoPosted.Store(database, database.Path())
-		fmt.Fprintf(os.Stderr, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
+		fmt.Fprintf(errW, "Auto-posted %d scheduled transaction(s)\n", summary.PostedCount)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: auto-post of scheduled transactions failed: %v\n", err)
+		fmt.Fprintf(errW, "warning: auto-post of scheduled transactions failed: %v\n", err)
 	}
 }
 
 // openPrepared opens the database and creates all services via the shared
 // registry. It also does a best-effort update of the recent files in the
 // config, and runs the open-time repairs (app.Services.Prepare). A failed
-// repair is printed to stderr as a warning, and the command still runs.
+// repair is printed to errW as a warning, and the command still runs.
 //
 // While another tmoney closes the file, or makes or restores a backup of it,
 // the open waits up to db.GateWait for it (see db.OpenWaiting), and says so
-// once on stderr. A tmoney that has the file open fails the open at once.
-func openPrepared(file string) (*db.DB, *app.Services, error) {
-	database, err := db.OpenWaiting(file, db.GateWait, WaitNotice(file))
+// once on errW. A tmoney that has the file open fails the open at once.
+func openPrepared(file string, errW io.Writer) (*db.DB, *app.Services, error) {
+	database, err := db.OpenWaiting(file, db.GateWait, WaitNotice(file, errW))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -142,19 +144,19 @@ func openPrepared(file string) (*db.DB, *app.Services, error) {
 	// (`investment rebuild-positions`, backup, export), and writes do not
 	// depend on these repairs. Printing it means no command hides it.
 	if err := svc.Prepare(); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: startup repair failed: %v\n", err)
+		fmt.Fprintf(errW, "warning: startup repair failed: %v\n", err)
 	}
 
 	return database, svc, nil
 }
 
 // WaitNotice returns the waiting func of a CLI command's wait for the gate
-// of file (see db.OpenWaiting and db.HoldGate). It tells the user on stderr
+// of file (see db.OpenWaiting and db.HoldGate). It tells the user on errW
 // that the command waits for another tmoney, so that a wait of some seconds
 // does not look like a hang.
-func WaitNotice(file string) func() {
+func WaitNotice(file string, errW io.Writer) func() {
 	return func() {
-		fmt.Fprintf(os.Stderr, "Waiting for another tmoney to finish with %s...\n", file)
+		fmt.Fprintf(errW, "Waiting for another tmoney to finish with %s...\n", file)
 	}
 }
 
@@ -166,13 +168,13 @@ func WaitNotice(file string) func() {
 // then a no-op.
 //
 // It also records in the output w that the change is saved (MarkSaved).
-func AutoBackupAfterModification(database *db.DB, w io.Writer) {
+func AutoBackupAfterModification(database *db.DB, w, errW io.Writer) {
 	MarkSaved(w)
-	autoBackup(database)
+	autoBackup(database, errW)
 }
 
 // autoBackup makes the auto-backup of AutoBackupAfterModification.
-func autoBackup(database *db.DB) {
+func autoBackup(database *db.DB, errW io.Writer) {
 	autoPosted.Delete(database)
 	// Best-effort: don't fail the CLI command if the close or backup fails, and
 	// skip the backup while a heal could still open the file under the copy.
@@ -182,11 +184,11 @@ func autoBackup(database *db.DB) {
 	})
 	switch {
 	case !ran && err != nil:
-		fmt.Fprintf(os.Stderr, "warning: auto-backup skipped: %v\n", err)
+		fmt.Fprintf(errW, "warning: auto-backup skipped: %v\n", err)
 	case !ran:
-		fmt.Fprintf(os.Stderr, "warning: auto-backup skipped: the database was still busy\n")
+		fmt.Fprintf(errW, "warning: auto-backup skipped: the database was still busy\n")
 	case err != nil:
-		fmt.Fprintf(os.Stderr, "warning: auto-backup failed: %v\n", err)
+		fmt.Fprintf(errW, "warning: auto-backup failed: %v\n", err)
 	}
 }
 
@@ -202,10 +204,10 @@ var autoPosted sync.Map
 //
 // The command has closed the database by then. Another tmoney can open the
 // file before this takes the gate; the backup is then refused, with a warning.
-func BackupAutoPosted(file string) {
+func BackupAutoPosted(file string, errW io.Writer) {
 	autoPosted.Range(func(database, posted any) bool {
 		if posted == file {
-			autoBackup(database.(*db.DB))
+			autoBackup(database.(*db.DB), errW)
 		}
 		return true
 	})

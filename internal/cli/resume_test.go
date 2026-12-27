@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,7 @@ func stubResumeLauncher(t *testing.T) *[][2]string {
 	t.Helper()
 	calls := [][2]string{}
 	orig := resumeLauncher
-	resumeLauncher = func(file, resume string) error {
+	resumeLauncher = func(file, resume string, _ io.Writer) error {
 		calls = append(calls, [2]string{file, resume})
 		return nil
 	}
@@ -69,7 +70,7 @@ func TestRunTUIResume_MissingFileIsAnError(t *testing.T) {
 	isolateConfig(t)
 	file := filepath.Join(t.TempDir(), "moved.tdb")
 
-	err := runTUIResume(file, "dashboard")
+	err := runTUIResume(file, "dashboard", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "cannot resume") || !strings.Contains(err.Error(), file) {
 		t.Fatalf("runTUIResume on a missing file: err = %v, want \"cannot resume: <file> does not exist\"", err)
 	}
@@ -188,4 +189,28 @@ func TestOpenWaitingForLock(t *testing.T) {
 			t.Errorf("calls = %d, want 1", *calls)
 		}
 	})
+}
+
+// Each launcher gets the stderr of ExecuteWith for the line that says that
+// the TUI waits for its file.
+func TestLaunchersGetTheStderrOfTheCommand(t *testing.T) {
+	origTUI, origResume := tuiLauncher, resumeLauncher
+	t.Cleanup(func() { tuiLauncher, resumeLauncher = origTUI, origResume })
+	tuiLauncher = func(_ string, errW io.Writer) error {
+		_, err := io.WriteString(errW, "start")
+		return err
+	}
+	resumeLauncher = func(_, _ string, errW io.Writer) error {
+		_, err := io.WriteString(errW, "resume")
+		return err
+	}
+	for want, args := range map[string][]string{
+		"start":  {"-f", "f.tdb"},
+		"resume": {"-f", "f.tdb", "--resume", "dashboard"},
+	} {
+		var stderr bytes.Buffer
+		if err := ExecuteWith(args, io.Discard, &stderr); err != nil || stderr.String() != want {
+			t.Errorf("tmoney %q: stderr %q, error %v; want %q", args, stderr.String(), err, want)
+		}
+	}
 }

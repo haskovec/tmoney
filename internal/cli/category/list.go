@@ -37,7 +37,7 @@ func newCategoryListCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runCategoryList(opts, cmd.OutOrStdout())
+			return runCategoryList(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.categoryTyp, "type", "", "Filter by type: income or expense")
@@ -46,7 +46,7 @@ func newCategoryListCmd() *cobra.Command {
 }
 
 // runCategoryList prints the category tree.
-func runCategoryList(opts *categoryListOptions, w io.Writer) error {
+func runCategoryList(opts *categoryListOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func runCategoryList(opts *categoryListOptions, w io.Writer) error {
 		filterType = t
 	}
 
-	database, svc, err := cmdutil.OpenForRead(opts.file)
+	database, svc, err := cmdutil.OpenForRead(opts.file, errW)
 	if err != nil {
 		return err
 	}

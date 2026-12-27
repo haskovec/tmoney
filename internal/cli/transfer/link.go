@@ -38,7 +38,7 @@ func newTransferLinkCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.file, _ = cmd.Flags().GetString("file")
-			return runTransferLink(opts, cmd.OutOrStdout())
+			return runTransferLink(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&opts.confirm, "confirm", false, "Execute the linking (default is dry-run preview)")
@@ -49,7 +49,7 @@ func newTransferLinkCmd() *cobra.Command {
 
 // runTransferLink performs a dry-run preview of candidate transfer pairs
 // and, when opts.confirm is set, links the clean pairs.
-func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
+func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 		return fmt.Errorf("--max-days must be a non-negative integer, got %d", opts.maxDays)
 	}
 
-	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm)
+	database, svc, err := cmdutil.OpenForConfirm(opts.file, opts.confirm, errW)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func runTransferLink(opts *transferLinkOptions, w io.Writer) error {
 	fmt.Fprintf(w, "Linked:    %d pairs\n", linked)
 	fmt.Fprintf(w, "Ambiguous: %d pairs (left untouched — review by hand)\n", len(result.Ambiguous))
 	if linked > 0 {
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 	}
 	if len(errs) > 0 {
 		fmt.Fprintf(w, "\nErrors:\n")

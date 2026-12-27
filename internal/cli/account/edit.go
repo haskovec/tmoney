@@ -88,7 +88,7 @@ func newAccountEditCmd() *cobra.Command {
 			opts.creditLimitChanged = cmd.Flags().Changed("credit-limit")
 			opts.interestRateChanged = cmd.Flags().Changed("interest-rate")
 			opts.confirm, _ = cmd.Flags().GetBool("confirm")
-			return runAccountEdit(opts, cmd.OutOrStdout())
+			return runAccountEdit(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the account to edit (required)")
@@ -108,7 +108,7 @@ func newAccountEditCmd() *cobra.Command {
 }
 
 // runAccountEdit applies the supplied delta flags to an existing account.
-func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
+func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 	if err := cmdutil.RequireFile(opts.file); err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 			"--credit-limit, --interest-rate)")
 	}
 
-	database, svc, err := cmdutil.OpenForDecision(opts.file)
+	database, svc, err := cmdutil.OpenForDecision(opts.file, errW)
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 		return err
 	}
 	if plan.MovesRows() && !opts.confirm {
-		cmdutil.NoticeAutoPostDue(svc)
+		cmdutil.NoticeAutoPostDue(svc, errW)
 		printLedgerMovePreview(w, plan, acct.Currency)
 		return nil
 	}
@@ -138,7 +138,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 	// The auto-post can write rows of this account, so plan again on what is
 	// on file after it. When it writes the first rows of an account that
 	// changes ledgers, the change needs --confirm only now.
-	cmdutil.AutoPost(database, svc)
+	cmdutil.AutoPost(database, svc, errW)
 	acct, edited, plan, err := planAccountEdit(svc, opts)
 	if err != nil {
 		return err
@@ -162,7 +162,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 		}
 		fmt.Fprintf(w, "Moved %d row(s) to the register.\n", plan.Total)
 		printAccountUpdated(w, edited)
-		cmdutil.AutoBackupAfterModification(database, w)
+		cmdutil.AutoBackupAfterModification(database, w, errW)
 		return nil
 	}
 
@@ -170,7 +170,7 @@ func runAccountEdit(opts *accountEditOptions, w io.Writer) error {
 		return updateError(err, edited)
 	}
 	printAccountUpdated(w, edited)
-	cmdutil.AutoBackupAfterModification(database, w)
+	cmdutil.AutoBackupAfterModification(database, w, errW)
 	return nil
 }
 
