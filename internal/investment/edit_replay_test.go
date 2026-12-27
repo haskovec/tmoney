@@ -858,3 +858,24 @@ func TestUpdateTransferShares_IntoAnUnreplayablePosition(t *testing.T) {
 	assertPosition(t, e, "after the edit", 2, e.parent, "21", "73.8095")
 	assertPosition(t, e, "after the edit", 3, e.parent, "4", "50")
 }
+
+// A move that would leave a lot with a cost of $0 or less is refused, and
+// changes nothing.
+func TestMoveLot_RefusesACostThatIsNotPositive(t *testing.T) {
+	t.Parallel()
+	f := newBasisFixture(t, "EDRM")
+	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
+	jan := basisDay(time.January, 2)
+	buy := f.buy(t, a, jan, "10", "20.00")
+	lot := f.wantOpenedLot(t, buy.ID, jan, "10", "10", "20", false)
+	if err := f.env.db.WithTx(func(tx db.Queryer) error {
+		run := &sentBasisRun{s: f.env.svc.InTx(tx)}
+		wantSoldAgainst(t, run.moveLot(lot, lotMove{cost: types.MustNewMoney("-20.00")}, a, func(reason string) error {
+			return &LotSoldAgainstError{LotID: lot.ID.String(), Reason: reason}
+		}))
+		return nil
+	}); err != nil {
+		t.Fatalf("WithTx() error = %v", err)
+	}
+	f.wantLotCost(t, lot.ID, "20")
+}
