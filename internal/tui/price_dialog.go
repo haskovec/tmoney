@@ -260,14 +260,14 @@ func (a *App) submitPriceDialog() (tea.Model, tea.Cmd) {
 // createPrice creates a new price via the service.
 func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Add price")
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Price == nil {
 			return errMsg{err: fmt.Errorf("price service not available")}
 		}
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
-		if err := svc.Price.AddPrice(ctx, p); err != nil {
+		if err := save(ctx, func(ctx context.Context) error { return svc.Price.AddPrice(ctx, p) }); err != nil {
 			return errMsg{err: err}
 		}
 		return priceAddedMsg{securityID: securityID, fileOf: file}
@@ -278,7 +278,7 @@ func (a *App) createPrice(securityID types.ID, date types.Date, amount types.Mon
 // date moves the row.
 func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types.Money) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Edit price")
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Price == nil {
 			return errMsg{err: fmt.Errorf("price service not available")}
@@ -286,7 +286,7 @@ func (a *App) updatePrice(id, securityID types.ID, date types.Date, amount types
 
 		p := price.NewPrice(securityID, date, amount, price.SourceManual)
 		p.ID = id
-		if err := svc.Price.EditPrice(ctx, p); err != nil {
+		if err := save(ctx, func(ctx context.Context) error { return svc.Price.EditPrice(ctx, p) }); err != nil {
 			return errMsg{err: err}
 		}
 		return priceUpdatedMsg{securityID: securityID, fileOf: file}

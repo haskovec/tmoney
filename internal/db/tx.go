@@ -45,7 +45,7 @@ var ErrTxAborted = errors.New("a statement in the transaction failed and its err
 func (db *DB) WithTx(ctx context.Context, fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
-	return db.withTxLocked(ctx, fn)
+	return db.withTxLocked(ctx, aroundTx(ctx, fn))
 }
 
 // withTxLocked is WithTx for a caller that holds txMu, such as Reindex, which

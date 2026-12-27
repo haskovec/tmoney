@@ -133,7 +133,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.
 			priceID, secID := p.ID, p.SecurityID
 			dateStr := p.Date.Time().Format("2006-01-02")
 			svc := a.services
-			file := a.fileOfOpen()
+			file, save := a.fileOfOpen(), a.undoable("Delete price")
 			a.showConfirmDialog(
 				"Delete Price",
 				fmt.Sprintf("Delete price for %s?", dateStr),
@@ -141,7 +141,7 @@ func (a *App) handlePriceDetailKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.
 					if svc.Price == nil {
 						return errMsg{err: fmt.Errorf("price service not available")}
 					}
-					if err := svc.Price.DeletePrice(ctx, priceID); err != nil {
+					if err := save(ctx, func(ctx context.Context) error { return svc.Price.DeletePrice(ctx, priceID) }); err != nil {
 						return errMsg{err: err}
 					}
 					return priceDeletedMsg{securityID: secID, fileOf: file}

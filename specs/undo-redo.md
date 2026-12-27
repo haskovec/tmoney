@@ -2,11 +2,11 @@
 
 ## Overview
 
-Undo/redo allows users to reverse and re-apply data operations in the TUI, providing a safety net for accidental changes. The system covers all data operations and uses a session-based stack.
+Undo/redo allows users to reverse and re-apply data operations in the TUI, providing a safety net for accidental changes. The system uses a session-based stack.
 
 ## Scope
 
-Undo/redo covers **all data operations**:
+Undo/redo covers these operations of the TUI:
 
 | Operation Type | Examples |
 |----------------|----------|
@@ -16,8 +16,14 @@ Undo/redo covers **all data operations**:
 | Payees | Create, edit, delete, merge |
 | Scheduled transactions | Create, edit, delete, post, skip |
 | Reconciliation | Complete reconciliation (un-reconcile reverts status) |
-| Import | Undo reverts all imported/updated transactions as a batch |
 | Transfers | Create, edit, delete, void (both sides as one operation) |
+| Securities | Create, edit, delete, hide, unhide |
+| Prices | Add, edit, delete, import from CSV (as a batch) |
+
+These are **not** in undo:
+
+- The price refresh from the network. It stores what the provider gave, and an undo of it gives nothing that a delete or a new refresh does not.
+- The import of transactions (File → Import).
 
 ## Undo Stack
 
@@ -46,7 +52,7 @@ Some user actions involve multiple database operations. These are grouped as a *
 | Delete a transfer | Delete transaction A + delete transaction B |
 | Edit a transfer amount | Update transaction A + update transaction B |
 | Post scheduled transaction | Create transaction + advance schedule |
-| Import transactions | Create/update N transactions |
+| Import prices | Create/update N prices |
 | Merge categories | Update N transactions + delete source category |
 | Merge payees | Update N transactions + delete source payee |
 | Complete reconciliation | Update N transaction statuses |
@@ -205,6 +211,18 @@ Each command stores enough state to reverse the operation:
 | Delete | The full entity data (for recreation on undo) |
 | Void | The original amount, memo, and status (for restoration on undo) |
 | Merge | All affected entity IDs and their original values |
+
+### Recorded Commands
+
+Securities and prices use one command, `undo.RecordedCommand`, in place of one command type for each action. Its first Execute runs the action of the service and records each row that the action added, changed or deleted, in the same transaction (`db.AroundTx`). Undo writes back the rows as they were before, with the same IDs and all their values. Redo writes the rows as they were after.
+
+Undo and redo are refused, and change nothing, when the result is not there any more or a later row needs it:
+
+- a row of the action was changed later, for example a price that a refresh wrote again;
+- the undo of a create would delete a security that has prices or other rows now;
+- the undo of a delete would give back a price on a date that has another price now.
+
+The message names the reason, and the command stays on the stack. An action that changed no row, such as an import that skipped each price, does not go on the stack.
 
 ### Error Handling
 

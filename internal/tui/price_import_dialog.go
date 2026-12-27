@@ -79,7 +79,7 @@ func (a *App) submitImportPriceDialog() (tea.Model, tea.Cmd) {
 // importPrices imports prices from a CSV file.
 func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Import prices")
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Price == nil || svc.Security == nil {
 			return errMsg{err: fmt.Errorf("services not available")}
@@ -139,8 +139,11 @@ func (a *App) importPrices(filePath string, overwrite bool) tea.Cmd {
 			return errMsg{err: fmt.Errorf("no price was imported:\n%s", strings.Join(refused, "\n"))}
 		}
 
-		importResult, err := svc.Price.BulkImport(ctx, prices, overwrite)
-		if err != nil {
+		var importResult *price.BulkImportResult
+		if err := save(ctx, func(ctx context.Context) (err error) {
+			importResult, err = svc.Price.BulkImport(ctx, prices, overwrite)
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("import failed: %w", err)}
 		}
 

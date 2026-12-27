@@ -8,6 +8,7 @@ import (
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/tui/widget"
+	"github.com/haskovec/tmoney/internal/undo"
 )
 
 // The two panics found while rebasing the surface structs, pinned so they
@@ -27,7 +28,7 @@ func TestSecurityEditSubmit_UsesTheCapturedEditID(t *testing.T) {
 		t.Fatalf("create security: %v", err)
 	}
 
-	app := &App{statusbar: widget.NewStatusBar(), services: app.Services{Security: svc}}
+	app := &App{statusbar: widget.NewStatusBar(), services: app.Services{Security: svc}, db: database, undoManager: undo.NewManager()}
 	d := buildEditSecurityDialog(sec)
 	d.SetVisible(true)
 	app.security = securitySurface{dlg: d, mode: securityDialogModeEdit, editID: sec.ID}
