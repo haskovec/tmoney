@@ -178,3 +178,55 @@ func TestTransactionLotRepository_ListByAccount_OneAccount(t *testing.T) {
 		}
 	}
 }
+
+// An action whose target is its own security counts once, as in ListBySecurity.
+// The service refuses such an action now, but a file can hold an old one.
+func TestAccountBook_ActionOnItsOwnTargetCountsOnce(t *testing.T) {
+	t.Parallel()
+	env := createFullTestService(t)
+	acct, secID := seedHolding(t, env, false)
+	ca := NewCorporateAction(ActionTypeMerger, secID, types.NewDate(2024, time.March, 18), `{}`)
+	ca.TargetSecurityID = types.NullableID{ID: secID, Valid: true}
+	if err := env.caRepo.Create(ca); err != nil {
+		t.Fatal(err)
+	}
+	want, err := env.caRepo.ListBySecurity(secID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := env.valSvc.openBook(acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := book.actionsOf(secID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 1 || len(got) != 1 || got[0].ID != want[0].ID {
+		t.Errorf("actionsOf() = %d actions, ListBySecurity() = %d; want the same one", len(got), len(want))
+	}
+}
+
+// The lot path gives no open row for a security whose shares are all sold, as
+// the holdings view does.
+func TestHoldingsFromLots_SoldSecurityIsNotOpen(t *testing.T) {
+	t.Parallel()
+	env := createFullTestService(t)
+	acct, secID := seedHolding(t, env, true)
+	kept := createSec(t, env.secRepo, "BND")
+	date := types.NewDate(2024, time.March, 20)
+	buy(t, env, acct.ID, kept.ID, date, "1", "50")
+	ten, total := types.MustNewQuantity("10"), types.MustNewMoney("1200")
+	if _, err := env.svc.Sell(acct.ID, secID, date, ten, &total, nil, types.ZeroMoney, "",
+		lotAllocation(t, env, acct, secID, "10")); err != nil {
+		t.Fatalf("Sell(): %v", err)
+	}
+	env.valSvc.holdingsRepo = nil
+	holdings, err := env.valSvc.GetHoldings(acct.ID, date, ValuationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holdings) != 1 || holdings[0].SecurityID != kept.ID {
+		t.Errorf("GetHoldings() = %+v, want only the security that is still held", holdings)
+	}
+}
