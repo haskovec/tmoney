@@ -154,7 +154,11 @@ func TestAViewLoadsAgainAfterItsLoadStopped(t *testing.T) {
 // must show, although the register has the rows from before the save.
 func TestTheRegisterShowsASaveWhoseReloadStopped(t *testing.T) {
 	for name, back := range map[string]func(a *App) tea.Cmd{
-		"cancelled":  (*App).afterReconciliationCancelled,
+		"cancelled": func(a *App) tea.Cmd {
+			d := &reconciliationViewData{session: a.reconciliation.opening.session, account: a.reconciliation.opening.account}
+			a.reconciliation.data = d
+			return a.afterReconciliationCancelled(reconciliationCancelledMsg{session: d.ended()})
+		},
 		"not loaded": (*App).leaveUnloadedReconciliation,
 	} {
 		t.Run(name, func(t *testing.T) {

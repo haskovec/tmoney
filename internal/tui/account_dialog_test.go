@@ -874,7 +874,7 @@ func TestApp_Update_AccountDeletedMsg(t *testing.T) {
 		sidebar:     sidebar.New(),
 	}
 
-	msg := accountDeletedMsg{}
+	msg := accountDeletedMsg{from: ViewRegister}
 	model, cmd := app.Update(msg)
 	updatedApp := model.(*App)
 

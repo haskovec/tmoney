@@ -74,7 +74,7 @@ func (a *App) handlePriceListKeys(msg tea.KeyPressMsg) (handled bool, cmd tea.Cm
 		return false, nil
 	}
 	if cursorMoved {
-		return true, a.prices.scheduleChartFetch(a.prices.listCursorSecurityID())
+		return true, a.prices.scheduleChartFetch(a.priceDeps(), a.prices.listCursorSecurityID())
 	}
 	return true, nil
 }

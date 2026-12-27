@@ -94,14 +94,13 @@ func (c *historyCache) Clear() {
 var priceChartDebounceDelay = 150 * time.Millisecond
 
 // priceChartDebounceTickMsg is delivered when a scheduled debounce timer
-// fires. The handler in app.go's Update verifies (a) gen still matches
-// prices.data.chartDebounceGen (i.e. no later schedule has superseded
-// this one), and (b) the cursor is still on secID; if both hold, it
-// dispatches the actual price-history fetch. Otherwise it drops the
-// tick — that's how rapid cursor movement collapses to a single fetch.
+// fires. Update drops it when a later timer replaced it (see loadOf), and its
+// handler does so when the cursor is no longer on secID. That is how rapid
+// cursor movement collapses to a single fetch of the price history.
 type priceChartDebounceTickMsg struct {
-	gen   int
 	secID types.ID
+	fileOf
+	loadOf
 }
 
 // priceChartHistoryLoadedMsg carries the result of a debounced fetch.
@@ -116,17 +115,15 @@ type priceChartHistoryLoadedMsg struct {
 
 // scheduleChartFetch returns a debounced tea.Cmd that, after
 // priceChartDebounceDelay elapses, emits a priceChartDebounceTickMsg
-// for secID. Each call bumps data.chartDebounceGen so any earlier
-// in-flight tick becomes stale (the tick handler drops mismatched gen).
+// for secID. The tick of each call before is then dropped.
 // Returns nil when there is no price data to schedule against.
-func (s *priceViewState) scheduleChartFetch(secID types.ID) tea.Cmd {
+func (s *priceViewState) scheduleChartFetch(d priceDeps, secID types.ID) tea.Cmd {
 	if s.data == nil {
 		return nil
 	}
-	s.data.chartDebounceGen++
-	gen := s.data.chartDebounceGen
+	file, load := d.file(), s.chartWaits.tag()
 	return tea.Tick(priceChartDebounceDelay, func(_ time.Time) tea.Msg {
-		return priceChartDebounceTickMsg{gen: gen, secID: secID}
+		return priceChartDebounceTickMsg{secID: secID, fileOf: file, loadOf: load}
 	})
 }
 
@@ -138,7 +135,7 @@ func (s *priceViewState) scheduleChartFetch(secID types.ID) tea.Cmd {
 // as keyboard navigation does (handlePriceListKeys). Without it the table
 // highlight moves but the chart keeps showing the previously fetched
 // ticker via the chartDisplayedID fallback in buildListChartPanel.
-func (s *priceViewState) scheduleListChartFetchIfActive(onScreen bool) tea.Cmd {
+func (s *priceViewState) scheduleListChartFetchIfActive(d priceDeps, onScreen bool) tea.Cmd {
 	if !onScreen || s.data == nil || s.data.mode != pricesViewList {
 		return nil
 	}
@@ -146,7 +143,7 @@ func (s *priceViewState) scheduleListChartFetchIfActive(onScreen bool) tea.Cmd {
 	if secID.IsNil() {
 		return nil
 	}
-	return s.scheduleChartFetch(secID)
+	return s.scheduleChartFetch(d, secID)
 }
 
 // fetchChartHistory returns a tea.Cmd that synchronously calls the
@@ -169,12 +166,12 @@ func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd 
 }
 
 // handleChartDebounceTick fetches the chart history for the row the tick
-// was scheduled against, unless the tick is stale (a later schedule superseded
-// it), the cursor has moved off that row (the move scheduled its own tick), or
+// was scheduled against, unless the list is no longer on screen, the cursor
+// has moved off that row (the move scheduled its own tick), or
 // the history is already cached — in which case it only promotes the cached
 // series to displayed.
 func (s *priceViewState) handleChartDebounceTick(d priceDeps, msg priceChartDebounceTickMsg) tea.Cmd {
-	if s.data == nil || msg.gen != s.data.chartDebounceGen || s.listCursorSecurityID() != msg.secID {
+	if s.data == nil || s.data.mode != pricesViewList || s.listCursorSecurityID() != msg.secID {
 		return nil
 	}
 	if s.data.historyCache != nil {

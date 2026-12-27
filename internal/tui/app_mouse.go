@@ -207,7 +207,7 @@ func (a *App) handleMouseTable(msg tea.MouseMsg, contentY int) (tea.Model, tea.C
 		if a.prices.clicks.Click(rowIdx) {
 			return a, a.prices.drillIntoSelectedListRow(a.priceDeps())
 		}
-		return a, a.prices.scheduleListChartFetchIfActive(a.currentView == ViewPrices)
+		return a, a.prices.scheduleListChartFetchIfActive(a.priceDeps(), a.currentView == ViewPrices)
 	}
 
 	return a, nil
@@ -242,7 +242,7 @@ func (a *App) handleMouseWheel(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// On the prices landing list, refresh the chart panel for the row the
 	// wheel scrolled to — same root cause as the single-click path above.
 	// Returns nil (no-op) on every other view.
-	return a, a.prices.scheduleListChartFetchIfActive(a.currentView == ViewPrices)
+	return a, a.prices.scheduleListChartFetchIfActive(a.priceDeps(), a.currentView == ViewPrices)
 }
 
 // handleDialogMouse routes a mouse event to the frontmost visible modal.

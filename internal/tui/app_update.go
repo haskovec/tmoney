@@ -467,14 +467,13 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case reconciliationFinishedMsg:
-		return a, a.afterReconciliationFinished()
+		return a, a.afterReconciliationFinished(msg)
 
 	case reconciliationCancelledMsg:
-		return a, a.afterReconciliationCancelled()
+		return a, a.afterReconciliationCancelled(msg)
 
 	case accountDeletedMsg:
-		a.switchView(ViewDashboard)
-		return a, tea.Batch(a.loadSidebarData(), a.dashboard.load(a.dashboardDeps()))
+		return a, a.afterAccountDeleted(msg)
 
 	case accountClosedMsg:
 		return a, a.reloadAfterAccountWrite()
@@ -506,7 +505,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.afterSecurityChange(note)
 
 	case priceViewDataLoadedMsg:
-		return a, a.prices.applyData(msg.data)
+		return a, a.prices.applyData(a.priceDeps(), msg.data)
 
 	case priceChartDebounceTickMsg:
 		return a, a.prices.handleChartDebounceTick(a.priceDeps(), msg)

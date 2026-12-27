@@ -877,6 +877,7 @@ func TestReconciliationUpdate_ClearedTotalMsg(t *testing.T) {
 }
 
 func TestReconciliationUpdate_FinishedMsg(t *testing.T) {
+	session := &reconciliation.Session{BaseModel: types.NewBaseModel()}
 	app := &App{
 		currentView: ViewReconciliation,
 		keys:        defaultKeyMap(),
@@ -884,10 +885,11 @@ func TestReconciliationUpdate_FinishedMsg(t *testing.T) {
 		sidebar:     sidebar.New(),
 		reconciliation: reconciliationViewState{data: &reconciliationViewData{
 			account: &account.Account{Name: "Checking"},
+			session: session,
 		}},
 	}
 
-	msg := reconciliationFinishedMsg{}
+	msg := reconciliationFinishedMsg{session: endedSession{id: session.ID, accountName: "Checking"}}
 	model, cmd := app.Update(msg)
 
 	updatedApp := model.(*App)
@@ -912,6 +914,7 @@ func TestReconciliationUpdate_FinishedMsg(t *testing.T) {
 }
 
 func TestReconciliationUpdate_CancelledMsg(t *testing.T) {
+	session := &reconciliation.Session{BaseModel: types.NewBaseModel()}
 	app := &App{
 		currentView:  ViewReconciliation,
 		previousView: ViewRegister,
@@ -920,10 +923,11 @@ func TestReconciliationUpdate_CancelledMsg(t *testing.T) {
 		sidebar:      sidebar.New(),
 		reconciliation: reconciliationViewState{data: &reconciliationViewData{
 			account: &account.Account{Name: "Checking"},
+			session: session,
 		}},
 	}
 
-	msg := reconciliationCancelledMsg{}
+	msg := reconciliationCancelledMsg{session: endedSession{id: session.ID}}
 	model, _ := app.Update(msg)
 
 	updatedApp := model.(*App)

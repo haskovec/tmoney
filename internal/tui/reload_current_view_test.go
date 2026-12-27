@@ -140,7 +140,7 @@ func TestReloadCurrentView_Reconciliation_DropsReloadForClosedSession(t *testing
 	e := newReconReloadEnv(t)
 
 	cmd := e.a.reloadCurrentView()
-	e.a.afterReconciliationCancelled()
+	e.a.afterReconciliationCancelled(reconciliationCancelledMsg{session: e.a.reconciliation.data.ended()})
 	runCmd(t, e.a, cmd, 2)
 
 	if e.a.reconciliation.data != nil {

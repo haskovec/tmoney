@@ -32,8 +32,9 @@ type priceViewState struct {
 	listTable *widget.Table        // list mode: latest price per ticker
 	clicks    *widget.ClickTracker // list-mode double-click; lazy-initialized on first click
 	// loads orders the loads of the view (the list and the history of one
-	// security), and charts the loads of the chart's history (see loadOf).
-	loads, charts loadSeq
+	// security), charts the loads of the chart's history, and chartWaits the
+	// waits before them (see loadOf).
+	loads, charts, chartWaits loadSeq
 	// asked is what the newest load of the view asked for, or nil before the
 	// first. The data on screen stays until the newest load lands, so
 	// reloadKeepingMode reloads asked, not the data on screen: a reload of
@@ -105,12 +106,6 @@ type priceViewData struct {
 	// a new cache; per-security CRUD invalidations call Evict; bulk
 	// refresh calls Clear (see PC-015 / PC-016).
 	historyCache *historyCache
-
-	// chartDebounceGen increments each time a new debounced chart fetch
-	// is scheduled. The tick message carries the gen it was scheduled
-	// under; the tick handler ignores ticks whose gen has been
-	// superseded by a later schedule (rapid cursor movement).
-	chartDebounceGen int
 
 	// chartDisplayedID is the security ID of the chart currently shown
 	// to the user. It's updated only when an async fetch resolves
@@ -292,7 +287,7 @@ func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) te
 // per-security evictions the price-CRUD handlers perform (PC-015) and the full
 // clear bulk refresh performs (PC-016) would be silently undone by the fresh
 // empty cache load constructs.
-func (s *priceViewState) applyData(data *priceViewData) tea.Cmd {
+func (s *priceViewState) applyData(d priceDeps, data *priceViewData) tea.Cmd {
 	if s.data != nil && s.data.historyCache != nil {
 		data.historyCache = s.data.historyCache
 	}
@@ -306,7 +301,7 @@ func (s *priceViewState) applyData(data *priceViewData) tea.Cmd {
 	case pricesViewList:
 		s.buildListTable()
 		if secID := s.listCursorSecurityID(); !secID.IsNil() {
-			return s.scheduleChartFetch(secID)
+			return s.scheduleChartFetch(d, secID)
 		}
 	case pricesViewDetail:
 		s.buildTable()

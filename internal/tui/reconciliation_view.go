@@ -67,10 +67,28 @@ type reconciliationStartedMsg struct {
 }
 
 // reconciliationFinishedMsg is sent when reconciliation completes successfully.
-type reconciliationFinishedMsg struct{ fileOf }
+type reconciliationFinishedMsg struct {
+	session endedSession
+	fileOf
+}
 
 // reconciliationCancelledMsg is sent when reconciliation is cancelled.
-type reconciliationCancelledMsg struct{ fileOf }
+type reconciliationCancelledMsg struct {
+	session endedSession
+	fileOf
+}
+
+// endedSession is a session that a finish or a cancel ended.
+type endedSession struct {
+	id          types.ID
+	accountName string
+}
+
+// ended returns what the reply of a finish or a cancel says about the session
+// of d.
+func (d *reconciliationViewData) ended() endedSession {
+	return endedSession{id: d.session.ID, accountName: d.account.Name}
+}
 
 // reconciliationClearedTotalMsg is sent with an updated cleared total of the
 // session sessionID.
@@ -687,7 +705,7 @@ func (a *App) finishReconciliation() tea.Cmd {
 		return nil
 	}
 
-	accountID := a.reconciliation.data.session.AccountID
+	accountID, session := a.reconciliation.data.session.AccountID, a.reconciliation.data.ended()
 	txnIDs := a.getCheckedTransactionIDs()
 
 	svc := a.services
@@ -698,7 +716,7 @@ func (a *App) finishReconciliation() tea.Cmd {
 		if err := undoManager.Execute(ctx, cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
 		}
-		return reconciliationFinishedMsg{fileOf: file}
+		return reconciliationFinishedMsg{session: session, fileOf: file}
 	})
 }
 
@@ -708,7 +726,7 @@ func (a *App) cancelReconciliation() tea.Cmd {
 		return nil
 	}
 
-	accountID := a.reconciliation.data.session.AccountID
+	accountID, session := a.reconciliation.data.session.AccountID, a.reconciliation.data.ended()
 
 	svc := a.services
 	file := a.fileOfOpen()
@@ -717,35 +735,48 @@ func (a *App) cancelReconciliation() tea.Cmd {
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to cancel reconciliation: %w", err)}
 		}
-		return reconciliationCancelledMsg{fileOf: file}
+		return reconciliationCancelledMsg{session: session, fileOf: file}
 	})
 }
 
-// afterReconciliationFinished drops the session and returns to the register
-// the account was reconciled in, reloading it so the new cleared marks show.
-func (a *App) afterReconciliationFinished() tea.Cmd {
-	acctName := ""
-	if a.reconciliation.data != nil {
-		acctName = a.reconciliation.data.account.Name
+// leaveEndedSession drops the session that a finish or a cancel ended. It
+// opens the register when the session was on screen, and reports whether it
+// was. The user can go to another view, or start the next session, while the
+// write runs (the menu bar works in the view): then the screen stays.
+func (a *App) leaveEndedSession(s endedSession) bool {
+	d := a.reconciliation.data
+	if d == nil || d.session == nil || d.session.ID != s.id {
+		return false
 	}
-	a.reconciliation.data = nil
-	a.reconciliation.table = nil
+	a.reconciliation.data, a.reconciliation.table = nil, nil
+	if a.currentView != ViewReconciliation {
+		return false
+	}
 	a.switchView(ViewRegister)
-	a.statusbar.AddNotification(fmt.Sprintf("Reconciliation completed for %s", acctName), widget.NotificationInfo)
+	return true
+}
+
+// afterReconciliationFinished returns to the register that the account was
+// reconciled in, and reloads it so that the new cleared marks show.
+func (a *App) afterReconciliationFinished(msg reconciliationFinishedMsg) tea.Cmd {
+	a.statusbar.AddNotification("Reconciliation completed for "+msg.session.accountName, widget.NotificationInfo)
+	if !a.leaveEndedSession(msg.session) {
+		return a.reloadCurrentView()
+	}
 	return tea.Batch(
 		a.loadRegisterData(a.sidebar.SelectedAccountID()),
 		a.loadSidebarData(),
 	)
 }
 
-// afterReconciliationCancelled drops the session and returns to the register.
-// A session can start where no register of the account is loaded: from the
-// Accounts menu on another view, or from a program resume.
-func (a *App) afterReconciliationCancelled() tea.Cmd {
-	a.reconciliation.data = nil
-	a.reconciliation.table = nil
-	a.switchView(ViewRegister)
+// afterReconciliationCancelled returns to the register. A session can start
+// where no register of the account is loaded: from the Accounts menu on
+// another view, or from a program resume.
+func (a *App) afterReconciliationCancelled(msg reconciliationCancelledMsg) tea.Cmd {
 	a.statusbar.AddNotification("Reconciliation cancelled", widget.NotificationInfo)
+	if !a.leaveEndedSession(msg.session) {
+		return nil
+	}
 	return a.loadSelectedRegister()
 }
 

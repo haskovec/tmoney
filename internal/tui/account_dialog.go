@@ -48,7 +48,11 @@ type ledgerMoveSavedMsg struct {
 }
 
 // accountDeletedMsg is sent when an account has been deleted.
-type accountDeletedMsg struct{ fileOf }
+type accountDeletedMsg struct {
+	accountID types.ID
+	from      View // the view on display when the delete started
+	fileOf
+}
 
 // accountClosedMsg is sent when an account has been closed/reopened.
 type accountClosedMsg struct{ fileOf }
@@ -619,7 +623,7 @@ func backupBeforeLedgerMove(database *db.DB) (string, error) {
 
 // deleteSelectedAccount deletes the currently selected account.
 func (a *App) deleteSelectedAccount() tea.Cmd {
-	accountID := a.sidebar.SelectedAccountID()
+	accountID, from := a.sidebar.SelectedAccountID(), a.currentView
 	svc := a.services
 	undoManager := a.undoManager
 	file := a.fileOfOpen()
@@ -633,6 +637,20 @@ func (a *App) deleteSelectedAccount() tea.Cmd {
 			return errMsg{err: fmt.Errorf("failed to delete account: %w", err)}
 		}
 
-		return accountDeletedMsg{fileOf: file}
+		return accountDeletedMsg{accountID: accountID, from: from, fileOf: file}
 	})
+}
+
+// afterAccountDeleted opens the Dashboard, because the account on screen is
+// gone. When the user went on while the delete ran, to another account or to
+// a view that is not of one account, the screen stays and loads again.
+func (a *App) afterAccountDeleted(msg accountDeletedMsg) tea.Cmd {
+	e, _ := viewFor(a.currentView)
+	onScreen := a.sidebar.SelectedAccountID() == msg.accountID &&
+		(a.currentView == msg.from || e.resume.subject == resumeAccount)
+	if !onScreen {
+		return a.reloadAfterAccountWrite()
+	}
+	a.switchView(ViewDashboard)
+	return tea.Batch(a.loadSidebarData(), a.dashboard.load(a.dashboardDeps()))
 }
