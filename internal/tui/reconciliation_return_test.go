@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/haskovec/tmoney/internal/tui/widget"
 )
 
 // The user starts a reconciliation, goes to another view before its rows are
@@ -14,7 +16,7 @@ func TestReconciliationLoadsAgainOnEsc(t *testing.T) {
 	f := newRaceFixture(t)
 	a, acct := f.app, f.checking[0]
 	_, first := a.Update(reconciliationStartedMsg{session: f.session, account: acct, fileOf: a.fileOfOpen()})
-	pressRune(a, '3')
+	pickMenu(t, a, widget.MenuActionNetWorth)
 	for _, msg := range runBatch(first) {
 		if _, ok := msg.(reconciliationLoadedMsg); ok {
 			t.Fatal("the switch to another view did not stop the load")
