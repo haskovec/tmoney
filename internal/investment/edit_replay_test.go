@@ -576,7 +576,14 @@ func (m *histModel) next() int {
 	return 100 + m.seq
 }
 
-func (m *histModel) price() string { return fmt.Sprintf("%d.%02d", 5+m.rng.IntN(90), m.rng.IntN(100)) }
+// price gives a random price, 1 time in 6 $0: shares received at no cost, or
+// sold for nothing.
+func (m *histModel) price() string {
+	if m.rng.IntN(6) == 0 {
+		return "0"
+	}
+	return fmt.Sprintf("%d.%02d", 5+m.rng.IntN(90), m.rng.IntN(100))
+}
 
 // row gives a random new row. It takes shares from one or two lots of the
 // account when that tracks lots.
@@ -638,6 +645,14 @@ func (m *histModel) soldAgainst(i int) bool {
 	})
 }
 
+// sentOn reports whether a share transfer took shares from the lot that row i
+// opened.
+func (m *histModel) sentOn(i int) bool {
+	return slices.ContainsFunc(m.hist, func(h histRow) bool {
+		return h.typ == TransactionTypeTransferShares && slices.ContainsFunc(h.lots, func(hl histLot) bool { return hl.row == i })
+	})
+}
+
 // pick gives a row to edit, 4 times in 5 one that was sold against.
 func (m *histModel) pick() int {
 	var sold []int
@@ -674,6 +689,11 @@ func (m *histModel) change(i int) histRow {
 	}
 	if m.rng.IntN(4) > 0 {
 		r.price = m.price()
+		// A share transfer cannot send shares on at $0, so give that price
+		// more often to a lot that only sales took shares from.
+		if m.soldAgainst(i) && !m.sentOn(i) && m.rng.IntN(2) == 0 {
+			r.price = "0"
+		}
 	}
 	return r
 }
@@ -690,16 +710,19 @@ func (m *histModel) change(i int) histRow {
 // names its seed; run it again with -run 'TestEditReplay_Property/seed=N$'.
 func TestEditReplay_Property(t *testing.T) {
 	t.Parallel()
-	cases, want := 9, int64(30)
+	cases, want, wantZero := 15, int64(50), int64(6)
 	if testing.Short() {
-		cases, want = 3, 6
+		cases, want, wantZero = 5, 18, 3
 	}
 	// Each history has its own file, and the count is read after the last one.
-	var soldAgainst, ran atomic.Int64
+	var soldAgainst, zeroCost, ran atomic.Int64
 	t.Cleanup(func() {
-		t.Logf("%d accepted edits of a row whose lot was sold against", soldAgainst.Load())
+		t.Logf("%d accepted edits of a row whose lot was sold against, %d of them from or to $0", soldAgainst.Load(), zeroCost.Load())
 		if ran.Load() == int64(cases) && soldAgainst.Load() < want {
 			t.Errorf("%d accepted edits of a row whose lot was sold against, want %d or more", soldAgainst.Load(), want)
+		}
+		if ran.Load() == int64(cases) && zeroCost.Load() < wantZero {
+			t.Errorf("%d of these edits are from or to $0, want %d or more", zeroCost.Load(), wantZero)
 		}
 	})
 	for seed := range cases {
@@ -737,6 +760,9 @@ func TestEditReplay_Property(t *testing.T) {
 					m.hist = edited
 					if sold {
 						soldAgainst.Add(1)
+						if old.typ != TransactionTypeTransferShares && (old.price == "0" || r.price == "0") {
+							zeroCost.Add(1)
+						}
 					}
 					continue
 				}
@@ -859,23 +885,162 @@ func TestUpdateTransferShares_IntoAnUnreplayablePosition(t *testing.T) {
 	assertPosition(t, e, "after the edit", 3, e.parent, "4", "50")
 }
 
-// A move that would leave a lot with a cost of $0 or less is refused, and
-// changes nothing.
-func TestMoveLot_RefusesACostThatIsNotPositive(t *testing.T) {
+// Shares can be bought for $0. A lot that cost $0, or that an edit gives a
+// cost of $0, follows an edit as another lot does. Only a share transfer
+// cannot carry a basis of $0.
+func TestEditBuy_ZeroCostLotSoldAgainst(t *testing.T) {
+	t.Parallel()
+	jan, feb, mar, jun := basisDay(time.January, 2), basisDay(time.February, 1), basisDay(time.March, 1), basisDay(time.June, 3)
+	kinds := []TransactionType{TransactionTypeBuy, TransactionTypeReinvestDividend}
+	setup := func(t *testing.T, kind TransactionType, price string) (basisFixture, *account.Account, func(date types.Date, price string) (*Transaction, error)) {
+		t.Helper()
+		f := newBasisFixture(t, "EDRZ")
+		a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
+		row, err := addRow(f.env, a.ID, f.sec, rowValues{typ: kind, date: feb, shares: "10", price: price})
+		if err != nil {
+			t.Fatalf("%s at $%s: error = %v", kind, price, err)
+		}
+		return f, a, func(date types.Date, price string) (*Transaction, error) {
+			return editRow(f.env, row.ID, a.ID, f.sec, rowValues{typ: kind, date: date, shares: "10", price: price})
+		}
+	}
+	for _, kind := range kinds {
+		for _, tc := range []struct {
+			name     string
+			from, to string
+			date     types.Date
+			gain     string // of 4 shares sold at $30
+		}{
+			{"memo", "0", "0", feb, "120"},
+			{"date", "0", "0", jan, "120"},
+			{"price to $0", "20", "0", feb, "120"},
+			{"price from $0", "0", "20", feb, "40"},
+			{"date, and price to $0", "20", "0", jan, "120"},
+		} {
+			t.Run(string(kind)+", "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				f, a, edit := setup(t, kind, tc.from)
+				f.sell(t, a, mar, "4")
+				edited, err := edit(tc.date, tc.to)
+				if err != nil {
+					t.Fatalf("the edit: error = %v", err)
+				}
+				lot := f.wantOpenedLot(t, edited.ID, tc.date, "6", "10", tc.to, false)
+				f.wantLotCost(t, lot.ID, tc.to)
+				gain, _, err := f.env.valSvc.realizedGain(a.ID, f.sec, true)
+				if err != nil || gain.String() != tc.gain {
+					t.Errorf("realized gain = %s, %v, want %s", gain, err, tc.gain)
+				}
+			})
+		}
+	}
+
+	t.Run("after a split", func(t *testing.T) {
+		t.Parallel()
+		f, a, edit := setup(t, TransactionTypeBuy, "0")
+		f.sell(t, a, mar, "4")
+		f.split(t, jun)
+		edited, err := edit(feb, "0")
+		if err != nil {
+			t.Fatalf("UpdateBuy() error = %v", err)
+		}
+		f.wantOpenedLot(t, edited.ID, feb, "12", "20", "0", false)
+	})
+
+	t.Run("a share transfer cannot carry $0", func(t *testing.T) {
+		t.Parallel()
+		f, a, edit := setup(t, TransactionTypeBuy, "20")
+		b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+		c := createLotTrackingAccount(t, f.env.accountRepo, "Third")
+		toB := f.transfer(t, a, b, mar, "5")
+		toC := f.transfer(t, b, c, jun, "2")
+		_, err := edit(feb, "0")
+		wantSentBasisRefused(t, err)
+		f.wantLegs(t, toB, "100")
+		f.wantLegs(t, toC, "40")
+		f.wantOpenedLot(t, toC.DestinationTransaction.ID, feb, "2", "2", "20", false)
+	})
+
+	// The transfer sends 5 shares of the $0 lot and 5 at $30, so it has a basis.
+	mixed := func(t *testing.T, price string) (basisFixture, func(types.Date, string) (*Transaction, error), *account.Account, *ShareTransferResult) {
+		t.Helper()
+		f, a, edit := setup(t, TransactionTypeBuy, price)
+		b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+		paid := f.buy(t, a, mar, "10", "30.00")
+		var allocs []SellLotAllocation
+		lots, err := f.env.lotRepo.ListByAccountAndSecurity(a.ID, f.sec, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, lot := range lots {
+			allocs = append(allocs, SellLotAllocation{LotID: lot.ID, Shares: types.MustNewQuantity("5")})
+		}
+		if len(allocs) != 2 || paid == nil {
+			t.Fatalf("the account has %d open lots, want 2", len(allocs))
+		}
+		return f, edit, b, f.transfer(t, a, b, mar, "10", allocs...)
+	}
+	received := func(t *testing.T, f basisFixture, res *ShareTransferResult, want ...string) {
+		t.Helper()
+		lots, err := f.env.lotRepo.ListBySourceTransaction(res.DestinationTransaction.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lots {
+			got = append(got, fmt.Sprintf("%s: %s @ %s", l.PurchaseDate, l.Shares, l.CostPerShare))
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("lots of the receiving account = %v, want %v", got, want)
+		}
+	}
+	for _, from := range []string{"0", "20"} {
+		t.Run("a share transfer with a paid lot, from $"+from, func(t *testing.T) {
+			t.Parallel()
+			f, edit, _, res := mixed(t, from)
+			if _, err := edit(jan, "0"); err != nil {
+				t.Fatalf("UpdateBuy() error = %v", err)
+			}
+			f.wantLegs(t, res, "150")
+			received(t, f, res, fmt.Sprintf("%s: 5 @ 0", jan), fmt.Sprintf("%s: 5 @ 30", mar))
+		})
+	}
+
+	// The next transfer sends shares of the $0 lot only.
+	t.Run("an onward transfer cannot carry $0", func(t *testing.T) {
+		t.Parallel()
+		f, edit, b, res := mixed(t, "20")
+		c := createLotTrackingAccount(t, f.env.accountRepo, "Third")
+		onward := f.transfer(t, b, c, jun, "3") // FIFO: of the lot at $20
+		_, err := edit(feb, "0")
+		wantSentBasisRefused(t, err)
+		f.wantLegs(t, res, "250")
+		f.wantLegs(t, onward, "60")
+	})
+}
+
+// A move that would leave a lot with a cost below $0 is refused, and changes
+// nothing. A cost of $0 is valid.
+func TestMoveLot_RefusesANegativeCost(t *testing.T) {
 	t.Parallel()
 	f := newBasisFixture(t, "EDRM")
 	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
 	jan := basisDay(time.January, 2)
 	buy := f.buy(t, a, jan, "10", "20.00")
 	lot := f.wantOpenedLot(t, buy.ID, jan, "10", "10", "20", false)
-	if err := f.env.db.WithTx(func(tx db.Queryer) error {
-		run := &sentBasisRun{s: f.env.svc.InTx(tx)}
-		wantSoldAgainst(t, run.moveLot(lot, lotMove{cost: types.MustNewMoney("-20.00")}, a, func(reason string) error {
-			return &LotSoldAgainstError{LotID: lot.ID.String(), Reason: reason}
-		}))
-		return nil
-	}); err != nil {
-		t.Fatalf("WithTx() error = %v", err)
+	move := func(by string) error {
+		return f.env.db.WithTx(func(tx db.Queryer) error {
+			run := &sentBasisRun{s: f.env.svc.InTx(tx)}
+			return run.moveLot(lot, lotMove{cost: types.MustNewMoney(by)}, a, func(reason string) error {
+				return &LotSoldAgainstError{LotID: lot.ID.String(), Reason: reason}
+			})
+		})
 	}
+	wantSoldAgainst(t, move("-20.01"))
 	f.wantLotCost(t, lot.ID, "20")
+	if err := move("-20.00"); err != nil {
+		t.Fatalf("moveLot(to $0) error = %v", err)
+	}
+	f.wantLotCost(t, lot.ID, "0")
 }
