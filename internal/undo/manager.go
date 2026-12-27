@@ -35,19 +35,22 @@ func NewManager() *Manager {
 // Execute runs a command and pushes it onto the undo stack.
 // Any pending redo operations are discarded. A RecordedCommand that changed no
 // row stays off the stack: its undo would do nothing, and hide the undo of the
-// action before it.
+// action before it. One that failed after it saved a part goes on the stack
+// with that part, and Execute returns its error.
 func (m *Manager) Execute(ctx context.Context, cmd Command) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := cmd.Execute(ctx); err != nil {
+	err := cmd.Execute(ctx)
+	if rec, ok := cmd.(*RecordedCommand); ok {
+		if !rec.changed() {
+			return err
+		}
+	} else if err != nil {
 		return err
-	}
-	if rec, ok := cmd.(*RecordedCommand); ok && !rec.changed() {
-		return nil
 	}
 	m.undoStack = append(m.undoStack, cmd)
 	m.redoStack = nil
-	return nil
+	return err
 }
 
 // Push adds an already-executed command onto the undo stack without calling
