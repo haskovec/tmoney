@@ -10,7 +10,7 @@ import (
 )
 
 // TestLogPath_XDGConfigHome verifies the log path follows XDG when
-// $XDG_CONFIG_HOME is set, mirroring config.Dir().
+// $XDG_CONFIG_HOME is set.
 func TestLogPath_XDGConfigHome(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)

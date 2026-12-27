@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+
+	"github.com/haskovec/tmoney/internal/xdg"
 )
 
 // maxRecentFiles is the maximum number of recent files to track.
@@ -64,24 +66,9 @@ type Config struct {
 	path string `json:"-"`
 }
 
-// Dir returns the configuration directory for TMoney.
-// Follows the XDG Base Directory Specification:
-//   - If $XDG_CONFIG_HOME is set, uses $XDG_CONFIG_HOME/tmoney
-//   - Otherwise, uses $HOME/.config/tmoney (all platforms)
-func Dir() (string, error) {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "tmoney"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".config", "tmoney"), nil
-}
-
-// Path returns the full path to the config file.
+// Path returns the full path to the config file, in xdg.ConfigDir.
 func Path() (string, error) {
-	dir, err := Dir()
+	dir, err := xdg.ConfigDir()
 	if err != nil {
 		return "", err
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,6 +48,18 @@ func TestThemeGenerateFromWal_DefaultOutputWritesToUserThemesDir(t *testing.T) {
 	}
 
 	expected := filepath.Join(configRoot, "tmoney", "themes", "wal.toml")
+	// The command made the config folder, which is private (see config.Save).
+	if runtime.GOOS != "windows" {
+		for path, want := range map[string]os.FileMode{
+			filepath.Join(configRoot, "tmoney"): 0o700, filepath.Dir(expected): 0o700, expected: 0o600,
+		} {
+			if info, err := os.Stat(path); err != nil {
+				t.Error(err)
+			} else if got := info.Mode().Perm(); got != want {
+				t.Errorf("%s has mode %o, want %o", path, got, want)
+			}
+		}
+	}
 	data, err := os.ReadFile(expected)
 	if err != nil {
 		t.Fatalf("expected wal.toml at %s: %v", expected, err)

@@ -2009,8 +2009,7 @@ interest line.
 `--interest-category` (default `Loan:Interest`), `--principal-category`
 (default `Loan:Principal`; pass `""` to leave the principal line unlabeled),
 and `--escrow "Category=Amount"` take `Parent` or `Parent:Subcategory` paths
-and **create the category if it doesn't exist** (there is no `category add`
-on the CLI). The funding account (`--from-account`) must be an active,
+and **create the category if it doesn't exist**, or the ID of a category. The funding account (`--from-account`) must be an active,
 non-investment account.
 
 The first payment (`--next-payment-date`) cannot be dated before the loan
@@ -2118,7 +2117,7 @@ A path that starts with `~` (alone, or before a `/`) is in your home folder, in 
 
 ## Configuration
 
-TMoney stores its configuration at `~/.config/tmoney/config.json`, following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/). If `$XDG_CONFIG_HOME` is set, it uses `$XDG_CONFIG_HOME/tmoney/` instead.
+TMoney stores its configuration at `~/.config/tmoney/config.json`, following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/). If `$XDG_CONFIG_HOME` is set to an absolute path, it uses `$XDG_CONFIG_HOME/tmoney/` instead; the specification says to ignore a relative path.
 
 Only your user account can read `config.json` and the log file `log.txt` beside it. If `config.json` is a symbolic link (for example, into a dotfiles folder), tmoney writes the file at the end of the link and keeps the link.
 

@@ -5,26 +5,23 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/haskovec/tmoney/internal/xdg"
 )
 
 // UserThemesDir returns the directory where user-authored theme files
-// live. Follows the XDG Base Directory Specification, mirroring
-// config.Dir(): if $XDG_CONFIG_HOME is set, returns
-// $XDG_CONFIG_HOME/tmoney/themes; otherwise $HOME/.config/tmoney/themes.
+// live: themes in the folder of config.json (xdg.ConfigDir).
 //
 // The returned path is not guaranteed to exist; callers that need to
 // distinguish "no themes" from "no directory" should stat it
 // themselves. DiscoverUserThemes treats a missing directory as an
 // empty list.
 func UserThemesDir() (string, error) {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "tmoney", "themes"), nil
-	}
-	home, err := os.UserHomeDir()
+	dir, err := xdg.ConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".config", "tmoney", "themes"), nil
+	return filepath.Join(dir, "themes"), nil
 }
 
 // DiscoverUserThemes returns the sorted list of theme IDs found in the

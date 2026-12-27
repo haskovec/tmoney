@@ -3,28 +3,26 @@ package theme
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/haskovec/tmoney/internal/db"
 	tuitheme "github.com/haskovec/tmoney/internal/tui/theme"
+	"github.com/haskovec/tmoney/internal/xdg"
 	"github.com/spf13/cobra"
 )
 
 // walCachePath returns the canonical pywal `colors.json` location. It
-// honors $XDG_CACHE_HOME/wal/colors.json when the env var is set, then
-// falls back to $HOME/.cache/wal/colors.json — the documented pywal
+// is in the cache folder of the user (xdg.CacheHome), the documented pywal
 // default.
 func walCachePath() (string, error) {
-	if xdg := os.Getenv("XDG_CACHE_HOME"); xdg != "" {
-		return filepath.Join(xdg, "wal", "colors.json"), nil
-	}
-	home, err := os.UserHomeDir()
+	cache, err := xdg.CacheHome()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".cache", "wal", "colors.json"), nil
+	return filepath.Join(cache, "wal", "colors.json"), nil
 }
 
 // defaultWalThemePath returns the default destination for the generated
@@ -88,16 +86,21 @@ func runThemeGenerateFromWal(cmd *cobra.Command, output string, ts time.Time) er
 		return err
 	}
 
+	// A file that the user names gets the permissions of any new file. The
+	// default file is in the config folder, which is private: this command can
+	// make that folder (see config.Save).
+	dirPerm, filePerm := fs.FileMode(0o755), fs.FileMode(0o644)
 	if target == "" {
+		dirPerm, filePerm = 0o700, 0o600
 		target, err = defaultWalThemePath()
 		if err != nil {
 			return err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), dirPerm); err != nil {
 		return fmt.Errorf("create theme directory: %w", err)
 	}
-	if err := os.WriteFile(target, []byte(tomlBody), 0o644); err != nil {
+	if err := os.WriteFile(target, []byte(tomlBody), filePerm); err != nil {
 		return fmt.Errorf("write theme file %s: %w", target, err)
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "Wrote %s\n", target)
