@@ -47,7 +47,7 @@ func runPostUndoRedoProperty(t *testing.T, seed uint64) {
 	for range 2 + rng.IntN(3) {
 		st := randomAutoPostSchedule(rng, f)
 		st.SetAutoPost(false)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() schedule: %v", err)
 		}
 		schedules = append(schedules, st.ID)
@@ -59,7 +59,7 @@ func runPostUndoRedoProperty(t *testing.T, seed uint64) {
 		var names []string
 		for step := range 2 + rng.IntN(4) {
 			name, cmd := g.next(schedules, step == 0)
-			if err := mgr.Execute(cmd); err != nil {
+			if err := mgr.Execute(t.Context(), cmd); err != nil {
 				t.Fatalf("round %d, %s: Execute() error = %v", round, name, err)
 			}
 			names = append(names, name)
@@ -68,14 +68,14 @@ func runPostUndoRedoProperty(t *testing.T, seed uint64) {
 		for cycle := range 1 + rng.IntN(3) {
 			for i := len(names); i > 0; i-- {
 				when := fmt.Sprintf("round %d, cycle %d, undo of %s (step %d of %v)", round, cycle, names[i-1], i, names)
-				if _, err := mgr.Undo(); err != nil {
+				if _, err := mgr.Undo(t.Context()); err != nil {
 					t.Fatalf("%s: Undo() error = %v", when, err)
 				}
 				assertAutoPostState(t, env.database, states[i-1], when)
 			}
 			for i := 1; i <= len(names); i++ {
 				when := fmt.Sprintf("round %d, cycle %d, redo of %s (step %d of %v)", round, cycle, names[i-1], i, names)
-				if _, err := mgr.Redo(); err != nil {
+				if _, err := mgr.Redo(t.Context()); err != nil {
 					t.Fatalf("%s: Redo() error = %v", when, err)
 				}
 				assertAutoPostState(t, env.database, states[i], when)
@@ -121,7 +121,7 @@ func (g postCommandGen) next(schedules []types.ID, postOnly bool) (string, undo.
 // and category, or a row with the schedule's payee, category and lines.
 func (g postCommandGen) post(id types.ID) (string, undo.Command) {
 	t := g.t
-	st, err := g.env.scheduledSvc.GetByID(id)
+	st, err := g.env.scheduledSvc.GetByID(g.t.Context(), id)
 	if err != nil {
 		t.Fatalf("read schedule: %v", err)
 	}
@@ -167,7 +167,7 @@ func (g postCommandGen) post(id types.ID) (string, undo.Command) {
 // editRow returns an edit of a posted row that is not a transfer leg, or of
 // a transfer line's bank counterpart, as a register makes it.
 func (g postCommandGen) editRow(id types.ID) undo.Command {
-	after, err := g.env.txnSvc.GetByID(id)
+	after, err := g.env.txnSvc.GetByID(g.t.Context(), id)
 	if err != nil {
 		g.t.Fatalf("read row to edit: %v", err)
 	}
@@ -200,7 +200,7 @@ type transferLeg struct {
 // of split lines.
 func (g postCommandGen) transferLegs() []transferLeg {
 	t := g.t
-	rows, err := g.env.database.Conn().Query(`
+	rows, err := g.env.database.Conn().QueryContext(g.t.Context(), `
 		SELECT CAST(id AS VARCHAR), CAST(status AS VARCHAR) FROM transactions
 		WHERE transfer_id IS NOT NULL
 		  AND transfer_id NOT IN (SELECT transfer_id FROM transaction_splits WHERE transfer_id IS NOT NULL)

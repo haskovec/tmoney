@@ -91,7 +91,7 @@ func TestDialogSave_MergerConfirmationDoesNotOpenLate(t *testing.T) {
 // dropPositions makes the load of the merger confirmation fail.
 func dropPositions(t *testing.T, a *App) {
 	t.Helper()
-	if _, err := a.db.Conn().Exec("DROP TABLE investment_positions"); err != nil {
+	if _, err := a.db.Conn().ExecContext(t.Context(), "DROP TABLE investment_positions"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -210,7 +210,7 @@ func TestDialogSave_ALateSaveKeepsTheEditOfAnotherRow(t *testing.T) {
 			f := newOpeningFixture(t, ViewInvestmentRegister)
 			a := f.app
 			second := hold(t, f)
-			first, err := a.services.Investment.Deposit(f.invest.ID, actionDate, types.MustNewMoney("5.00"), "")
+			first, err := a.services.Investment.Deposit(t.Context(), f.invest.ID, actionDate, types.MustNewMoney("5.00"), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -345,7 +345,7 @@ func TestDialogSave_LinkTransfersInPartClosesTheDialog(t *testing.T) {
 	a := f.app
 	amount := types.MustNewMoney("-77.00")
 	for i, m := range []types.Money{amount, amount.Neg()} {
-		if err := a.services.Transaction.Create(transaction.NewTransaction(f.checking[i].ID, types.Today(), m)); err != nil {
+		if err := a.services.Transaction.Create(t.Context(), transaction.NewTransaction(f.checking[i].ID, types.Today(), m)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -414,7 +414,7 @@ func fileCases() []fileCase {
 	database := func(t *testing.T, path string) {
 		t.Helper()
 		remove(t, path)
-		d, err := db.Create(path)
+		d, err := db.Create(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -506,7 +506,7 @@ func TestDialogSave_AFileThatFailsKeepsItsDialog(t *testing.T) {
 		if a.db != old {
 			t.Fatal("a file that failed replaced the open one")
 		}
-		if err := a.services.Account.Create(account.NewAccount("Rowan Fictional", account.TypeChecking, "USD",
+		if err := a.services.Account.Create(t.Context(), account.NewAccount("Rowan Fictional", account.TypeChecking, "USD",
 			types.ZeroMoney, types.Today())); err != nil {
 			t.Errorf("the open file is not usable: %v", err)
 		}

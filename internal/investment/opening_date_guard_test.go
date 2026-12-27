@@ -20,7 +20,7 @@ func TestService_Buy_RejectsDateBeforeAccountOpening(t *testing.T) {
 	sec := createSec(t, env.secRepo, "VNQ")
 
 	price := types.MustNewMoney("50.00")
-	_, err := env.svc.Buy(acct.ID, sec.ID, types.NewDate(1999, time.December, 31),
+	_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(1999, time.December, 31),
 		types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, "")
 	if err == nil {
 		t.Fatal("expected Buy before the opening date to be rejected")
@@ -44,7 +44,7 @@ func TestService_Deposit_RejectsDateBeforeAccountOpening(t *testing.T) {
 	svc, accountRepo := createTestService(t)
 	acct := createInvAccount(t, accountRepo, "Brokerage")
 
-	_, err := svc.Deposit(acct.ID, types.NewDate(1999, time.December, 31), types.MustNewMoney("1000.00"), "")
+	_, err := svc.Deposit(t.Context(), acct.ID, types.NewDate(1999, time.December, 31), types.MustNewMoney("1000.00"), "")
 	if err == nil {
 		t.Fatal("expected Deposit before the opening date to be rejected")
 	}
@@ -60,11 +60,11 @@ func TestService_Buy_AllowsDateOnOpeningDate(t *testing.T) {
 	sec := createSec(t, env.secRepo, "VNQ")
 
 	// 2000-01-01 is the opening date; the inclusive boundary must be allowed.
-	if _, err := env.svc.Deposit(acct.ID, types.NewDate(2000, time.January, 1), types.MustNewMoney("1000.00"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acct.ID, types.NewDate(2000, time.January, 1), types.MustNewMoney("1000.00"), ""); err != nil {
 		t.Fatalf("Deposit on the opening date should be allowed, got %v", err)
 	}
 	price := types.MustNewMoney("50.00")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, types.NewDate(2000, time.January, 1),
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2000, time.January, 1),
 		types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy on the opening date should be allowed, got %v", err)
 	}

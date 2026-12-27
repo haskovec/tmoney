@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -35,30 +36,30 @@ type ExportResult struct {
 
 // AccountProvider retrieves accounts for export.
 type AccountProvider interface {
-	List(activeOnly bool) ([]*account.Account, error)
-	GetByID(id types.ID) (*account.Account, error)
+	List(ctx context.Context, activeOnly bool) ([]*account.Account, error)
+	GetByID(ctx context.Context, id types.ID) (*account.Account, error)
 }
 
 // TransactionProvider retrieves transactions for export.
 type TransactionProvider interface {
-	ListByAccount(accountID types.ID) ([]*transaction.Transaction, error)
-	ListByAccountAndDateRange(accountID types.ID, startDate, endDate types.Date) ([]*transaction.Transaction, error)
+	ListByAccount(ctx context.Context, accountID types.ID) ([]*transaction.Transaction, error)
+	ListByAccountAndDateRange(ctx context.Context, accountID types.ID, startDate, endDate types.Date) ([]*transaction.Transaction, error)
 }
 
 // SplitProvider retrieves splits for export.
 type SplitProvider interface {
-	GetSplits(transactionID types.ID) ([]*transaction.Split, error)
+	GetSplits(ctx context.Context, transactionID types.ID) ([]*transaction.Split, error)
 }
 
 // PayeeProvider retrieves payee names for export.
 type PayeeProvider interface {
-	GetByID(id types.ID) (*payee.Payee, error)
+	GetByID(ctx context.Context, id types.ID) (*payee.Payee, error)
 }
 
 // CategoryProvider retrieves categories for export.
 type CategoryProvider interface {
-	GetByID(id types.ID) (*category.Category, error)
-	GetWithParent(id types.ID) (*category.Category, *category.Category, error)
+	GetByID(ctx context.Context, id types.ID) (*category.Category, error)
+	GetWithParent(ctx context.Context, id types.ID) (*category.Category, *category.Category, error)
 }
 
 // ExportService orchestrates the export workflow: query, resolve, and write.
@@ -88,13 +89,13 @@ func NewExportService(
 }
 
 // Export writes transactions to w in the specified format.
-func (s *ExportService) Export(w io.Writer, opts ExportOptions) (*ExportResult, error) {
+func (s *ExportService) Export(ctx context.Context, w io.Writer, opts ExportOptions) (*ExportResult, error) {
 	if opts.Format != FormatCSV && opts.Format != FormatQIF {
 		return nil, fmt.Errorf("unsupported export format: %s (must be csv or qif)", opts.Format)
 	}
 
 	// Collect accounts to export
-	accounts, err := s.resolveAccounts(opts)
+	accounts, err := s.resolveAccounts(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("resolving accounts: %w", err)
 	}
@@ -116,7 +117,7 @@ func (s *ExportService) Export(w io.Writer, opts ExportOptions) (*ExportResult, 
 	result := &ExportResult{}
 
 	for _, acct := range accounts {
-		txns, err := s.queryTransactions(acct.ID, opts)
+		txns, err := s.queryTransactions(ctx, acct.ID, opts)
 		if err != nil {
 			return nil, fmt.Errorf("querying transactions for account %s: %w", acct.Name, err)
 		}
@@ -127,7 +128,7 @@ func (s *ExportService) Export(w io.Writer, opts ExportOptions) (*ExportResult, 
 				continue
 			}
 
-			record, err := s.buildExportRecord(txn, acct, payeeCache, categoryCache, accountNameCache)
+			record, err := s.buildExportRecord(ctx, txn, acct, payeeCache, categoryCache, accountNameCache)
 			if err != nil {
 				return nil, fmt.Errorf("building export record: %w", err)
 			}
@@ -171,9 +172,9 @@ func (s *ExportService) Export(w io.Writer, opts ExportOptions) (*ExportResult, 
 }
 
 // resolveAccounts determines which accounts to export.
-func (s *ExportService) resolveAccounts(opts ExportOptions) ([]*account.Account, error) {
+func (s *ExportService) resolveAccounts(ctx context.Context, opts ExportOptions) ([]*account.Account, error) {
 	if opts.AccountID != nil {
-		acct, err := s.accounts.GetByID(*opts.AccountID)
+		acct, err := s.accounts.GetByID(ctx, *opts.AccountID)
 		if err != nil {
 			return nil, err
 		}
@@ -181,16 +182,16 @@ func (s *ExportService) resolveAccounts(opts ExportOptions) ([]*account.Account,
 	}
 
 	// All accounts (including closed, since they may have historical transactions)
-	return s.accounts.List(false)
+	return s.accounts.List(ctx, false)
 }
 
 // queryTransactions fetches transactions for an account, optionally filtered by date range.
-func (s *ExportService) queryTransactions(accountID types.ID, opts ExportOptions) ([]*transaction.Transaction, error) {
+func (s *ExportService) queryTransactions(ctx context.Context, accountID types.ID, opts ExportOptions) ([]*transaction.Transaction, error) {
 	if opts.StartDate != nil && opts.EndDate != nil {
-		return s.transactions.ListByAccountAndDateRange(accountID, *opts.StartDate, *opts.EndDate)
+		return s.transactions.ListByAccountAndDateRange(ctx, accountID, *opts.StartDate, *opts.EndDate)
 	}
 
-	txns, err := s.transactions.ListByAccount(accountID)
+	txns, err := s.transactions.ListByAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +215,7 @@ func (s *ExportService) queryTransactions(accountID types.ID, opts ExportOptions
 }
 
 // buildExportRecord converts a transaction to an ExportRecord, resolving related entities.
-func (s *ExportService) buildExportRecord(
+func (s *ExportService) buildExportRecord(ctx context.Context,
 	txn *transaction.Transaction,
 	acct *account.Account,
 	payeeCache map[string]string,
@@ -230,7 +231,7 @@ func (s *ExportService) buildExportRecord(
 
 	// Resolve payee
 	if txn.HasPayee() {
-		name, err := lookupName(s.resolvePayeeName(txn.PayeeID.ID, payeeCache))
+		name, err := lookupName(s.resolvePayeeName(ctx, txn.PayeeID.ID, payeeCache))
 		if err != nil {
 			return nil, fmt.Errorf("reading payee %s of transaction %s: %w", txn.PayeeID.ID, txn.ID, err)
 		}
@@ -249,7 +250,7 @@ func (s *ExportService) buildExportRecord(
 
 	// Resolve transfer account
 	if txn.IsTransfer() {
-		name, err := lookupName(s.resolveAccountName(txn.TransferAccountID.ID, accountNameCache))
+		name, err := lookupName(s.resolveAccountName(ctx, txn.TransferAccountID.ID, accountNameCache))
 		if err != nil {
 			return nil, fmt.Errorf("reading transfer account %s of transaction %s: %w", txn.TransferAccountID.ID, txn.ID, err)
 		}
@@ -257,7 +258,7 @@ func (s *ExportService) buildExportRecord(
 	}
 
 	// Resolve category or splits
-	splits, err := s.splits.GetSplits(txn.ID)
+	splits, err := s.splits.GetSplits(ctx, txn.ID)
 	if err != nil {
 		return nil, fmt.Errorf("listing splits for transaction %s: %w", txn.ID.String(), err)
 	}
@@ -268,7 +269,7 @@ func (s *ExportService) buildExportRecord(
 		for _, split := range splits {
 			catName := ""
 			if split.NullableCategoryID().Valid {
-				catName, err = lookupName(s.resolveCategoryPath(split.CategoryID, categoryCache))
+				catName, err = lookupName(s.resolveCategoryPath(ctx, split.CategoryID, categoryCache))
 				if err != nil {
 					return nil, fmt.Errorf("reading category %s of a split of transaction %s: %w", split.CategoryID, txn.ID, err)
 				}
@@ -276,7 +277,7 @@ func (s *ExportService) buildExportRecord(
 
 			transferName := ""
 			if split.TransferAccountID.Valid {
-				transferName, err = lookupName(s.resolveAccountName(split.TransferAccountID.ID, accountNameCache))
+				transferName, err = lookupName(s.resolveAccountName(ctx, split.TransferAccountID.ID, accountNameCache))
 				if err != nil {
 					return nil, fmt.Errorf("reading transfer account %s of a split of transaction %s: %w", split.TransferAccountID.ID, txn.ID, err)
 				}
@@ -296,7 +297,7 @@ func (s *ExportService) buildExportRecord(
 		}
 	} else if txn.HasCategory() {
 		// Regular transaction with category
-		catName, err := lookupName(s.resolveCategoryPath(txn.CategoryID.ID, categoryCache))
+		catName, err := lookupName(s.resolveCategoryPath(ctx, txn.CategoryID.ID, categoryCache))
 		if err != nil {
 			return nil, fmt.Errorf("reading category %s of transaction %s: %w", txn.CategoryID.ID, txn.ID, err)
 		}
@@ -332,13 +333,13 @@ func lookupName(name string, err error) (string, error) {
 }
 
 // resolvePayeeName returns the payee name, using cache.
-func (s *ExportService) resolvePayeeName(payeeID types.ID, cache map[string]string) (string, error) {
+func (s *ExportService) resolvePayeeName(ctx context.Context, payeeID types.ID, cache map[string]string) (string, error) {
 	key := payeeID.String()
 	if name, ok := cache[key]; ok {
 		return name, nil
 	}
 
-	payee, err := s.payees.GetByID(payeeID)
+	payee, err := s.payees.GetByID(ctx, payeeID)
 	if err != nil {
 		return "", err
 	}
@@ -348,13 +349,13 @@ func (s *ExportService) resolvePayeeName(payeeID types.ID, cache map[string]stri
 }
 
 // resolveCategoryPath returns the full category path (e.g. "Food:Groceries"), using cache.
-func (s *ExportService) resolveCategoryPath(categoryID types.ID, cache map[string]string) (string, error) {
+func (s *ExportService) resolveCategoryPath(ctx context.Context, categoryID types.ID, cache map[string]string) (string, error) {
 	key := categoryID.String()
 	if path, ok := cache[key]; ok {
 		return path, nil
 	}
 
-	cat, parent, err := s.categories.GetWithParent(categoryID)
+	cat, parent, err := s.categories.GetWithParent(ctx, categoryID)
 	if err != nil {
 		return "", err
 	}
@@ -369,13 +370,13 @@ func (s *ExportService) resolveCategoryPath(categoryID types.ID, cache map[strin
 }
 
 // resolveAccountName returns the account name, using cache.
-func (s *ExportService) resolveAccountName(accountID types.ID, cache map[string]string) (string, error) {
+func (s *ExportService) resolveAccountName(ctx context.Context, accountID types.ID, cache map[string]string) (string, error) {
 	key := accountID.String()
 	if name, ok := cache[key]; ok {
 		return name, nil
 	}
 
-	acct, err := s.accounts.GetByID(accountID)
+	acct, err := s.accounts.GetByID(ctx, accountID)
 	if err != nil {
 		return "", err
 	}

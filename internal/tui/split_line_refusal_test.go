@@ -49,7 +49,7 @@ func newSplitLineEnv(t *testing.T) *splitLineEnv {
 
 	mk := func(name string, at account.Type) *account.Account {
 		a := account.NewAccount(name, at, "USD", types.MustNewMoney("1000.00"), types.NewDate(2020, time.January, 1))
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		return a
@@ -59,7 +59,7 @@ func newSplitLineEnv(t *testing.T) *splitLineEnv {
 	ira := mk("Rollover IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := svc.Category.Create(salary); err != nil {
+	if err := svc.Category.Create(t.Context(), salary); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
@@ -73,14 +73,14 @@ func newSplitLineEnv(t *testing.T) *splitLineEnv {
 		}
 	}
 	parent := transaction.NewTransaction(checking.ID, types.NewDate(2026, time.March, 13), types.MustNewMoney("700.00"))
-	if err := svc.Transaction.CreateWithSplits(parent, []*transaction.Split{
+	if err := svc.Transaction.CreateWithSplits(t.Context(), parent, []*transaction.Split{
 		transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00")),
 		line(parent.ID, savings.ID, "-100.00"),
 		line(parent.ID, ira.ID, "-200.00"),
 	}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
-	splits, err := svc.Transaction.GetSplits(parent.ID)
+	splits, err := svc.Transaction.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -92,7 +92,7 @@ func newSplitLineEnv(t *testing.T) *splitLineEnv {
 	}
 
 	for _, to := range []*account.Account{savings, ira} {
-		if _, err := svc.Transfer.Create(transfer.Spec{
+		if _, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 			FromAccountID: checking.ID,
 			ToAccountID:   to.ID,
 			Date:          types.NewDate(2026, time.March, 14),

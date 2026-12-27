@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -30,20 +31,20 @@ type refuseWriteQueryer struct {
 	writes []string
 }
 
-func (q *refuseWriteQueryer) Exec(query string, args ...any) (sql.Result, error) {
+func (q *refuseWriteQueryer) ExecContext(_ context.Context, query string, args ...any) (sql.Result, error) {
 	q.execs++
 	q.writes = append(q.writes, query)
 	return nil, errReadOnly
 }
 
-func (q *refuseWriteQueryer) Query(query string, args ...any) (*sql.Rows, error) {
+func (q *refuseWriteQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	q.reads++
-	return q.inner.Query(query, args...)
+	return q.inner.QueryContext(ctx, query, args...)
 }
 
-func (q *refuseWriteQueryer) QueryRow(query string, args ...any) *sql.Row {
+func (q *refuseWriteQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	q.reads++
-	return q.inner.QueryRow(query, args...)
+	return q.inner.QueryRowContext(ctx, query, args...)
 }
 
 func TestValuation_WritesNothing(t *testing.T) {
@@ -55,28 +56,28 @@ func TestValuation_WritesNothing(t *testing.T) {
 
 	// Seed real holdings through the WRITE service, so the read model has
 	// something substantial to value: cash, a position, a lot, and a price.
-	if _, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatalf("Deposit(): %v", err)
 	}
 	total := types.MustNewMoney("1000")
-	if _, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(): %v", err)
 	}
-	if _, err := env.svc.Dividend(acct.ID, sec.ID, date, types.MustNewMoney("25"), ""); err != nil {
+	if _, err := env.svc.Dividend(t.Context(), acct.ID, sec.ID, date, types.MustNewMoney("25"), ""); err != nil {
 		t.Fatalf("Dividend(): %v", err)
 	}
 	p := price.NewPrice(sec.ID, types.NewDate(2024, time.March, 20), types.MustNewMoney("120"), price.SourceManual)
-	if err := env.priceRepo.Create(p); err != nil {
+	if err := env.priceRepo.Create(t.Context(), p); err != nil {
 		t.Fatalf("Create price: %v", err)
 	}
 
 	// A second, lot-tracked account so both holdings paths are driven.
 	lotAcct := createLotTrackingAccount(t, env.accountRepo, "IRA")
-	if _, err := env.svc.Deposit(lotAcct.ID, date, types.MustNewMoney("5000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), lotAcct.ID, date, types.MustNewMoney("5000"), ""); err != nil {
 		t.Fatalf("Deposit(lot): %v", err)
 	}
 	lotTotal := types.MustNewMoney("500")
-	if _, err := env.svc.Buy(lotAcct.ID, sec.ID, date, types.MustNewQuantity("5"), &lotTotal, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), lotAcct.ID, sec.ID, date, types.MustNewQuantity("5"), &lotTotal, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(lot): %v", err)
 	}
 
@@ -98,7 +99,7 @@ func TestValuation_WritesNothing(t *testing.T) {
 
 	asOf := types.NewDate(2024, time.March, 20)
 
-	valuation, err := val.GetAccountValuation(acct.ID, asOf, ValuationOptions{IncludeClosed: true})
+	valuation, err := val.GetAccountValuation(t.Context(), acct.ID, asOf, ValuationOptions{IncludeClosed: true})
 	if err != nil {
 		t.Fatalf("GetAccountValuation(): %v", err)
 	}
@@ -110,7 +111,7 @@ func TestValuation_WritesNothing(t *testing.T) {
 		t.Error("no holdings returned; the test would prove nothing about a surface it never reached")
 	}
 
-	holdings, err := val.GetHoldings(acct.ID, asOf, ValuationOptions{})
+	holdings, err := val.GetHoldings(t.Context(), acct.ID, asOf, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetHoldings(): %v", err)
 	}
@@ -120,14 +121,14 @@ func TestValuation_WritesNothing(t *testing.T) {
 
 	// The lot-tracked account exercises the other holdings path and is the only
 	// one GetLotDetail accepts.
-	lots, err := val.GetLotDetail(lotAcct.ID, sec.ID, asOf)
+	lots, err := val.GetLotDetail(t.Context(), lotAcct.ID, sec.ID, asOf)
 	if err != nil {
 		t.Fatalf("GetLotDetail(): %v", err)
 	}
 	if len(lots) == 0 {
 		t.Error("GetLotDetail returned no lots")
 	}
-	if _, err := val.GetAccountValuation(lotAcct.ID, asOf, ValuationOptions{}); err != nil {
+	if _, err := val.GetAccountValuation(t.Context(), lotAcct.ID, asOf, ValuationOptions{}); err != nil {
 		t.Fatalf("GetAccountValuation(lot-tracked): %v", err)
 	}
 

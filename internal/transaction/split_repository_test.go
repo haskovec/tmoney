@@ -19,7 +19,7 @@ import (
 // uses, and fails the test when the split is not stored.
 func readSplit(t *testing.T, repo *SplitRepository, split *Split) *Split {
 	t.Helper()
-	splits, err := repo.ListByTransaction(split.TransactionID)
+	splits, err := repo.ListByTransaction(t.Context(), split.TransactionID)
 	if err != nil {
 		t.Fatalf("ListByTransaction() error = %v", err)
 	}
@@ -35,7 +35,7 @@ func readSplit(t *testing.T, repo *SplitRepository, split *Split) *Split {
 // splitsSumTo reports whether the stored splits of txn sum to its amount.
 func splitsSumTo(t *testing.T, repo *SplitRepository, txn *Transaction) bool {
 	t.Helper()
-	splits, err := repo.ListByTransaction(txn.ID)
+	splits, err := repo.ListByTransaction(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction() error = %v", err)
 	}
@@ -58,25 +58,25 @@ func TestSplitRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		// Create category
 		cat := category.NewCategory("Groceries", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		// Create transaction
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		// Create split
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-100.00"))
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -105,23 +105,23 @@ func TestSplitRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		cat := category.NewCategory("Food", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-50.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		// Create split with memo
 		split := NewSplitWithMemo(txn.ID, cat.ID, types.MustNewMoney("-50.00"), "Lunch items")
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -139,13 +139,13 @@ func TestSplitRepository_Create(t *testing.T) {
 
 		// Create category
 		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		fakeTransactionID := types.NewID()
 		split := NewSplit(fakeTransactionID, cat.ID, types.MustNewMoney("-50.00"))
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Error("Create() expected error for non-existent transaction")
 		}
@@ -164,18 +164,18 @@ func TestSplitRepository_Create(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-50.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		fakeCategoryID := types.NewID()
 		split := NewSplit(txn.ID, fakeCategoryID, types.MustNewMoney("-50.00"))
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Error("Create() expected error for non-existent category")
 		}
@@ -194,26 +194,26 @@ func TestSplitRepository_Create(t *testing.T) {
 		now := time.Now()
 		today := types.NewDate(now.Year(), now.Month(), now.Day())
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, today)
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 		target := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, today)
-		if err := accountRepo.Create(target); err != nil {
+		if err := accountRepo.Create(t.Context(), target); err != nil {
 			t.Fatalf("Create target account error = %v", err)
 		}
 		cat := category.NewCategory("Loan Principal", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 		txn := NewTransaction(acct.ID, today, types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-100.00"))
 		split.TransferAccountID = types.NullableID{ID: target.ID, Valid: true}
 		split.TransferID = types.NullableID{ID: types.NewID(), Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create() categorized transfer split error = %v", err)
 		}
 
@@ -239,22 +239,22 @@ func TestSplitRepository_Create(t *testing.T) {
 		now := time.Now()
 		today := types.NewDate(now.Year(), now.Month(), now.Day())
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, today)
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 		target := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, today)
-		if err := accountRepo.Create(target); err != nil {
+		if err := accountRepo.Create(t.Context(), target); err != nil {
 			t.Fatalf("Create target account error = %v", err)
 		}
 		txn := NewTransaction(acct.ID, today, types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		split := NewSplit(txn.ID, types.NewID(), types.MustNewMoney("-100.00"))
 		split.TransferAccountID = types.NullableID{ID: target.ID, Valid: true}
 		split.TransferID = types.NullableID{ID: types.NewID(), Valid: true}
-		err := splitRepo.Create(split)
+		err := splitRepo.Create(t.Context(), split)
 		if err == nil {
 			t.Fatal("Create() expected error for categorized transfer with non-existent category")
 		}
@@ -275,16 +275,16 @@ func TestSplitRepository_ListByTransaction(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
-		splits, err := splitRepo.ListByTransaction(txn.ID)
+		splits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction() error = %v", err)
 		}
@@ -304,35 +304,35 @@ func TestSplitRepository_ListByTransaction(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		category1 := category.NewCategory("Groceries", category.TypeExpense)
 		category2 := category.NewCategory("Household", category.TypeExpense)
-		if err := categoryRepo.Create(category1); err != nil {
+		if err := categoryRepo.Create(t.Context(), category1); err != nil {
 			t.Fatalf("Create category1 error = %v", err)
 		}
-		if err := categoryRepo.Create(category2); err != nil {
+		if err := categoryRepo.Create(t.Context(), category2); err != nil {
 			t.Fatalf("Create category2 error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-150.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		// Create splits
 		split1 := NewSplit(txn.ID, category1.ID, types.MustNewMoney("-120.00"))
 		split2 := NewSplit(txn.ID, category2.ID, types.MustNewMoney("-30.00"))
-		if err := splitRepo.Create(split1); err != nil {
+		if err := splitRepo.Create(t.Context(), split1); err != nil {
 			t.Fatalf("Create split1 error = %v", err)
 		}
-		if err := splitRepo.Create(split2); err != nil {
+		if err := splitRepo.Create(t.Context(), split2); err != nil {
 			t.Fatalf("Create split2 error = %v", err)
 		}
 
-		splits, err := splitRepo.ListByTransaction(txn.ID)
+		splits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction() error = %v", err)
 		}
@@ -352,36 +352,36 @@ func TestSplitRepository_ListByTransaction(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		txn1 := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
 		txn2 := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-200.00"))
-		if err := txnRepo.Create(txn1); err != nil {
+		if err := txnRepo.Create(t.Context(), txn1); err != nil {
 			t.Fatalf("Create txn1 error = %v", err)
 		}
-		if err := txnRepo.Create(txn2); err != nil {
+		if err := txnRepo.Create(t.Context(), txn2); err != nil {
 			t.Fatalf("Create txn2 error = %v", err)
 		}
 
 		// Create splits for both transactions
 		split1 := NewSplit(txn1.ID, cat.ID, types.MustNewMoney("-100.00"))
 		split2 := NewSplit(txn2.ID, cat.ID, types.MustNewMoney("-200.00"))
-		if err := splitRepo.Create(split1); err != nil {
+		if err := splitRepo.Create(t.Context(), split1); err != nil {
 			t.Fatalf("Create split1 error = %v", err)
 		}
-		if err := splitRepo.Create(split2); err != nil {
+		if err := splitRepo.Create(t.Context(), split2); err != nil {
 			t.Fatalf("Create split2 error = %v", err)
 		}
 
 		// List splits for txn1 only
-		splits, err := splitRepo.ListByTransaction(txn1.ID)
+		splits, err := splitRepo.ListByTransaction(t.Context(), txn1.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction() error = %v", err)
 		}
@@ -406,26 +406,26 @@ func TestSplitRepository_Update(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		category1 := category.NewCategory("Original", category.TypeExpense)
 		category2 := category.NewCategory("Updated", category.TypeExpense)
-		if err := categoryRepo.Create(category1); err != nil {
+		if err := categoryRepo.Create(t.Context(), category1); err != nil {
 			t.Fatalf("Create category1 error = %v", err)
 		}
-		if err := categoryRepo.Create(category2); err != nil {
+		if err := categoryRepo.Create(t.Context(), category2); err != nil {
 			t.Fatalf("Create category2 error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		split := NewSplit(txn.ID, category1.ID, types.MustNewMoney("-100.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create split error = %v", err)
 		}
 
@@ -433,7 +433,7 @@ func TestSplitRepository_Update(t *testing.T) {
 		split.CategoryID = category2.ID
 		split.Amount = types.MustNewMoney("-80.00")
 		split.SetMemo("Updated memo")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
@@ -460,23 +460,23 @@ func TestSplitRepository_Update(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-50.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-50.00"))
 		// Don't create the split, just try to update it
-		err := splitRepo.Update(split)
+		err := splitRepo.Update(t.Context(), split)
 		if err == nil {
 			t.Error("Update() expected error for non-existent split")
 		}
@@ -496,28 +496,28 @@ func TestSplitRepository_Update(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-50.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-50.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create split error = %v", err)
 		}
 
 		// Try to update with non-existent category
 		split.CategoryID = types.NewID()
-		err := splitRepo.Update(split)
+		err := splitRepo.Update(t.Context(), split)
 		if err == nil {
 			t.Error("Update() expected error for non-existent category")
 		}
@@ -539,30 +539,30 @@ func TestSplitRepository_Delete(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-100.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create split error = %v", err)
 		}
 
-		if err := splitRepo.Delete(split.ID); err != nil {
+		if err := splitRepo.Delete(t.Context(), split.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		remaining, err := splitRepo.ListByTransaction(split.TransactionID)
+		remaining, err := splitRepo.ListByTransaction(t.Context(), split.TransactionID)
 		if err != nil {
 			t.Fatalf("ListByTransaction() error = %v", err)
 		}
@@ -578,7 +578,7 @@ func TestSplitRepository_Delete(t *testing.T) {
 		splitRepo := NewSplitRepository(database)
 
 		fakeID := types.NewID()
-		err := splitRepo.Delete(fakeID)
+		err := splitRepo.Delete(t.Context(), fakeID)
 		if err == nil {
 			t.Error("Delete() expected error for non-existent split")
 		}
@@ -600,35 +600,35 @@ func TestSplitRepository_DeleteByTransaction(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		category1 := category.NewCategory("Cat1", category.TypeExpense)
 		category2 := category.NewCategory("Cat2", category.TypeExpense)
-		if err := categoryRepo.Create(category1); err != nil {
+		if err := categoryRepo.Create(t.Context(), category1); err != nil {
 			t.Fatalf("Create category1 error = %v", err)
 		}
-		if err := categoryRepo.Create(category2); err != nil {
+		if err := categoryRepo.Create(t.Context(), category2); err != nil {
 			t.Fatalf("Create category2 error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-150.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		// Create multiple splits
 		split1 := NewSplit(txn.ID, category1.ID, types.MustNewMoney("-100.00"))
 		split2 := NewSplit(txn.ID, category2.ID, types.MustNewMoney("-50.00"))
-		if err := splitRepo.Create(split1); err != nil {
+		if err := splitRepo.Create(t.Context(), split1); err != nil {
 			t.Fatalf("Create split1 error = %v", err)
 		}
-		if err := splitRepo.Create(split2); err != nil {
+		if err := splitRepo.Create(t.Context(), split2); err != nil {
 			t.Fatalf("Create split2 error = %v", err)
 		}
 
-		count, err := splitRepo.DeleteByTransaction(txn.ID)
+		count, err := splitRepo.DeleteByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("DeleteByTransaction() error = %v", err)
 		}
@@ -637,7 +637,7 @@ func TestSplitRepository_DeleteByTransaction(t *testing.T) {
 		}
 
 		// Verify splits are deleted
-		splits, err := splitRepo.ListByTransaction(txn.ID)
+		splits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction() error = %v", err)
 		}
@@ -656,16 +656,16 @@ func TestSplitRepository_DeleteByTransaction(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
-		count, err := splitRepo.DeleteByTransaction(txn.ID)
+		count, err := splitRepo.DeleteByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("DeleteByTransaction() error = %v", err)
 		}
@@ -691,29 +691,29 @@ func TestSplitRepository_CountByTransaction(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		cat := category.NewCategory("Test", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category error = %v", err)
 		}
 
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-100.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		// Create splits
 		for range 3 {
 			split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("-33.33"))
-			if err := splitRepo.Create(split); err != nil {
+			if err := splitRepo.Create(t.Context(), split); err != nil {
 				t.Fatalf("Create split error = %v", err)
 			}
 		}
 
-		count, err := splitRepo.CountByTransaction(txn.ID)
+		count, err := splitRepo.CountByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("CountByTransaction() error = %v", err)
 		}
@@ -735,28 +735,28 @@ func TestSplitItemRepo_TransferLine_RoundTrip(t *testing.T) {
 
 	sourceAcct := account.NewAccount("Source", account.TypeChecking, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(sourceAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), sourceAcct); err != nil {
 		t.Fatalf("Create source account: %v", err)
 	}
 	destAcct := account.NewAccount("Dest", account.TypeSavings, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(destAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), destAcct); err != nil {
 		t.Fatalf("Create dest account: %v", err)
 	}
 
 	cat := category.NewCategory("Income", category.TypeIncome)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
 	// Parent net amount is 700 = 1000 (income) + -300 (transfer-line).
 	parent := NewTransaction(sourceAcct.ID, today, types.MustNewMoney("700.00"))
-	if err := txnRepo.Create(parent); err != nil {
+	if err := txnRepo.Create(t.Context(), parent); err != nil {
 		t.Fatalf("Create parent transaction: %v", err)
 	}
 
 	categorized := NewSplit(parent.ID, cat.ID, types.MustNewMoney("1000.00"))
-	if err := splitRepo.Create(categorized); err != nil {
+	if err := splitRepo.Create(t.Context(), categorized); err != nil {
 		t.Fatalf("Create categorized split: %v", err)
 	}
 
@@ -769,7 +769,7 @@ func TestSplitItemRepo_TransferLine_RoundTrip(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: destAcct.ID, Valid: true},
 		TransferID:        types.NullableID{ID: transferID, Valid: true},
 	}
-	if err := splitRepo.Create(transferLine); err != nil {
+	if err := splitRepo.Create(t.Context(), transferLine); err != nil {
 		t.Fatalf("Create transfer-line split: %v", err)
 	}
 
@@ -799,7 +799,7 @@ func TestSplitItemRepo_TransferLine_RoundTrip(t *testing.T) {
 		t.Errorf("transfer.Amount = %s, want -300.00", gotXfer.Amount.String())
 	}
 
-	list, err := splitRepo.ListByTransaction(parent.ID)
+	list, err := splitRepo.ListByTransaction(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction: %v", err)
 	}
@@ -847,22 +847,22 @@ func TestSplitItemRepo_TransferLine_Update(t *testing.T) {
 
 	sourceAcct := account.NewAccount("Source", account.TypeChecking, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(sourceAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), sourceAcct); err != nil {
 		t.Fatalf("Create source account: %v", err)
 	}
 	destAcct := account.NewAccount("Dest", account.TypeSavings, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(destAcct); err != nil {
+	if err := accountRepo.Create(t.Context(), destAcct); err != nil {
 		t.Fatalf("Create dest account: %v", err)
 	}
 	dest2Acct := account.NewAccount("Dest2", account.TypeSavings, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(dest2Acct); err != nil {
+	if err := accountRepo.Create(t.Context(), dest2Acct); err != nil {
 		t.Fatalf("Create dest2 account: %v", err)
 	}
 
 	parent := NewTransaction(sourceAcct.ID, today, types.MustNewMoney("-500.00"))
-	if err := txnRepo.Create(parent); err != nil {
+	if err := txnRepo.Create(t.Context(), parent); err != nil {
 		t.Fatalf("Create parent: %v", err)
 	}
 
@@ -875,14 +875,14 @@ func TestSplitItemRepo_TransferLine_Update(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: destAcct.ID, Valid: true},
 		TransferID:        types.NullableID{ID: transferID, Valid: true},
 	}
-	if err := splitRepo.Create(split); err != nil {
+	if err := splitRepo.Create(t.Context(), split); err != nil {
 		t.Fatalf("Create transfer-line: %v", err)
 	}
 
 	// Update: change target account and amount.
 	split.TransferAccountID = types.NullableID{ID: dest2Acct.ID, Valid: true}
 	split.Amount = types.MustNewMoney("-250.00")
-	if err := splitRepo.Update(split); err != nil {
+	if err := splitRepo.Update(t.Context(), split); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 
@@ -926,17 +926,17 @@ func paycheckSectionFixtures(t *testing.T) (
 
 	acct = account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.ZeroMoney, today)
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 
 	cat = category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
 	txn = NewTransaction(acct.ID, today, types.MustNewMoney("5000.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create transaction: %v", err)
 	}
 	return acct, cat, txn, splitRepo
@@ -948,7 +948,7 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "earnings", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
@@ -966,11 +966,11 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "tax", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
-		list, err := splitRepo.ListByTransaction(txn.ID)
+		list, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction: %v", err)
 		}
@@ -988,13 +988,13 @@ func TestSplitItemRepo_PaycheckSection_RoundTrip(t *testing.T) {
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("5000.00"))
 		split.PaycheckSection = types.NullableString{String: "post_tax", Valid: true}
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		// Modify a different field and update; tag should round-trip.
 		split.Amount = types.MustNewMoney("4500.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
@@ -1012,7 +1012,7 @@ func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
 
 		// Generic dialog code path: PaycheckSection left at zero value.
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
@@ -1027,12 +1027,12 @@ func TestSplitItemRepo_NullPaycheckSection_RoundTrip(t *testing.T) {
 		_, cat, txn, splitRepo := paycheckSectionFixtures(t)
 
 		split := NewSplit(txn.ID, cat.ID, types.MustNewMoney("5000.00"))
-		if err := splitRepo.Create(split); err != nil {
+		if err := splitRepo.Create(t.Context(), split); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		split.Amount = types.MustNewMoney("4500.00")
-		if err := splitRepo.Update(split); err != nil {
+		if err := splitRepo.Update(t.Context(), split); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
@@ -1060,33 +1060,33 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		now := time.Now()
 		acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(now.Year(), now.Month(), now.Day()))
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		// Create categories
 		groceries := category.NewCategory("Groceries", category.TypeExpense)
 		household := category.NewCategory("Household", category.TypeExpense)
-		if err := categoryRepo.Create(groceries); err != nil {
+		if err := categoryRepo.Create(t.Context(), groceries); err != nil {
 			t.Fatalf("Create groceries category error = %v", err)
 		}
-		if err := categoryRepo.Create(household); err != nil {
+		if err := categoryRepo.Create(t.Context(), household); err != nil {
 			t.Fatalf("Create household category error = %v", err)
 		}
 
 		// Create transaction
 		txn := NewTransaction(acct.ID, types.NewDate(now.Year(), now.Month(), now.Day()), types.MustNewMoney("-150.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 
 		// Create splits
 		split1 := NewSplitWithMemo(txn.ID, groceries.ID, types.MustNewMoney("-120.00"), "Food items")
 		split2 := NewSplitWithMemo(txn.ID, household.ID, types.MustNewMoney("-30.00"), "Cleaning supplies")
-		if err := splitRepo.Create(split1); err != nil {
+		if err := splitRepo.Create(t.Context(), split1); err != nil {
 			t.Fatalf("Create split1 error = %v", err)
 		}
-		if err := splitRepo.Create(split2); err != nil {
+		if err := splitRepo.Create(t.Context(), split2); err != nil {
 			t.Fatalf("Create split2 error = %v", err)
 		}
 
@@ -1096,7 +1096,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		}
 
 		// List splits
-		splits, err := splitRepo.ListByTransaction(txn.ID)
+		splits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction() error = %v", err)
 		}
@@ -1106,7 +1106,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 
 		// Update a split
 		splits[0].Amount = types.MustNewMoney("-110.00")
-		if err := splitRepo.Update(splits[0]); err != nil {
+		if err := splitRepo.Update(t.Context(), splits[0]); err != nil {
 			t.Fatalf("Update split error = %v", err)
 		}
 
@@ -1117,7 +1117,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 
 		// Fix by adding another split
 		split3 := NewSplit(txn.ID, groceries.ID, types.MustNewMoney("-10.00"))
-		if err := splitRepo.Create(split3); err != nil {
+		if err := splitRepo.Create(t.Context(), split3); err != nil {
 			t.Fatalf("Create split3 error = %v", err)
 		}
 
@@ -1127,7 +1127,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		}
 
 		// Delete all splits
-		deleted, err := splitRepo.DeleteByTransaction(txn.ID)
+		deleted, err := splitRepo.DeleteByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("DeleteByTransaction() error = %v", err)
 		}
@@ -1136,7 +1136,7 @@ func TestSplitRepository_SplitTransactionWorkflow(t *testing.T) {
 		}
 
 		// Verify splits are gone
-		count, err := splitRepo.CountByTransaction(txn.ID)
+		count, err := splitRepo.CountByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("CountByTransaction() error = %v", err)
 		}

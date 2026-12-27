@@ -30,7 +30,7 @@ const marker = "fictional_marker"
 func newMarkedDB(t *testing.T, dir, name, value string) string {
 	t.Helper()
 	database, path := dbtest.NewFileIn(t, dir, name)
-	if err := database.SetMetadata(marker, value); err != nil {
+	if err := database.SetMetadata(t.Context(), marker, value); err != nil {
 		t.Fatalf("SetMetadata: %v", err)
 	}
 	if err := database.Close(); err != nil {
@@ -41,12 +41,12 @@ func newMarkedDB(t *testing.T, dir, name, value string) string {
 
 func readMarker(t *testing.T, path string) string {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("db.Open(%s) after the restore: %v", filepath.Base(path), err)
 	}
 	defer func() { _ = database.Close() }()
-	v, err := database.GetMetadata(marker)
+	v, err := database.GetMetadata(t.Context(), marker)
 	if err != nil {
 		t.Fatalf("GetMetadata: %v", err)
 	}
@@ -87,7 +87,7 @@ var badBackups = map[string]func(t *testing.T, path string, good []byte){
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := conn.Exec(`CREATE TABLE notes AS SELECT 'fictional' AS s`); err != nil {
+		if _, err := conn.ExecContext(t.Context(), `CREATE TABLE notes AS SELECT 'fictional' AS s`); err != nil {
 			t.Fatal(err)
 		}
 		if err := conn.Close(); err != nil {
@@ -103,7 +103,7 @@ var badBackups = map[string]func(t *testing.T, path string, good []byte){
 			`CREATE TABLE _metadata (key TEXT, value TEXT)`,
 			`INSERT INTO _metadata VALUES ('app_identifier', 'tmoney'), ('schema_version', NULL)`,
 		} {
-			if _, err := conn.Exec(q); err != nil {
+			if _, err := conn.ExecContext(t.Context(), q); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -113,7 +113,7 @@ var badBackups = map[string]func(t *testing.T, path string, good []byte){
 	},
 	"a TMoney file from a newer app version": func(t *testing.T, path string, _ []byte) {
 		database, _ := dbtest.NewFileIn(t, filepath.Dir(path), filepath.Base(path))
-		if err := database.SetMetadata("schema_version", "999"); err != nil {
+		if err := database.SetMetadata(t.Context(), "schema_version", "999"); err != nil {
 			t.Fatal(err)
 		}
 		if err := database.Close(); err != nil {
@@ -182,7 +182,7 @@ func TestRestoreRefusesBadBackup(t *testing.T) {
 			if after := names(t, dir); strings.Join(after, ",") != strings.Join(before, ",") {
 				t.Errorf("the folder changed: %v, was %v", after, before)
 			}
-			if reopened, err := db.Open(dbPath); err != nil {
+			if reopened, err := db.Open(t.Context(), dbPath); err != nil {
 				t.Errorf("db.Open after the refused restore: %v", err)
 			} else {
 				_ = reopened.Close()
@@ -203,7 +203,7 @@ func TestRestoreRefusesBadBackupWhileOpen(t *testing.T) {
 			bad := dbPath + backup.ManualBackupInfix + "2026-01-01T00-00-00"
 			write(t, bad, good)
 
-			database, err := db.Open(dbPath)
+			database, err := db.Open(t.Context(), dbPath)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -219,7 +219,7 @@ func TestRestoreRefusesBadBackupWhileOpen(t *testing.T) {
 			} else {
 				checkRefusal(t, name, err, bad)
 			}
-			v, err := database.GetMetadata(marker)
+			v, err := database.GetMetadata(t.Context(), marker)
 			t.Logf("then the open handle reads %s: %q, %v", marker, v, err)
 			if err != nil || v != "current" {
 				t.Errorf("after the refused restore the open handle reads %q, %v; want %q", v, err, "current")
@@ -237,11 +237,11 @@ func TestRestoreGoodBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetMetadata(marker, "new"); err != nil {
+	if err := database.SetMetadata(t.Context(), marker, "new"); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {
@@ -426,7 +426,7 @@ func TestHoldOpenChild(t *testing.T) {
 	if path == "" {
 		t.Skip("helper process")
 	}
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

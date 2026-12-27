@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -94,20 +95,20 @@ func runInvestmentList(opts *investmentListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
 	if opts.ticker != "" {
-		sec, err := svc.Security.Resolve(opts.ticker, "", "")
+		sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, "", "")
 		if err != nil {
 			return err
 		}
 		filter.SecurityID = &sec.ID
 	}
 
-	txns, err := svc.InvestmentValuation.ListTransactions(acct.ID, filter)
+	txns, err := svc.InvestmentValuation.ListTransactions(context.TODO(), acct.ID, filter)
 	if err != nil {
 		return fmt.Errorf("failed to list investment transactions: %w", err)
 	}
@@ -116,7 +117,7 @@ func runInvestmentList(opts *investmentListOptions, w, errW io.Writer) error {
 		txns = txns[:opts.limit]
 	}
 
-	securities, err := svc.Security.List(security.Filter{})
+	securities, err := svc.Security.List(context.TODO(), security.Filter{})
 	if err != nil {
 		return fmt.Errorf("failed to list securities: %w", err)
 	}

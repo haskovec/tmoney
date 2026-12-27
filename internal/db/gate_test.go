@@ -2,6 +2,7 @@ package db
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func runGateChild(mode, path string) int {
 	switch mode {
 	case "open":
 		start := time.Now()
-		database, err := OpenWaiting(path, 0, nil)
+		database, err := OpenWaiting(context.Background(), path, 0, nil)
 		took := time.Since(start).Milliseconds()
 		switch {
 		case err == nil:
@@ -62,7 +63,7 @@ func runGateChild(mode, path string) int {
 			return 1
 		}
 	case "hold":
-		release, err := HoldGate(path, 0, nil)
+		release, err := HoldGate(context.Background(), path, 0, nil)
 		if err != nil {
 			fmt.Println("error", err)
 			return 1
@@ -74,7 +75,7 @@ func runGateChild(mode, path string) int {
 		return resumeChild(path)
 	case "create":
 		createWaiting = func() { fmt.Println("waiting") }
-		database, err := Create(path)
+		database, err := Create(context.Background(), path)
 		var exists *FileExistsError
 		switch {
 		case err == nil:
@@ -99,20 +100,20 @@ func runGateChild(mode, path string) int {
 func resumeChild(path string) int {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		database, err := OpenWaiting(path, GateWait, nil)
+		database, err := OpenWaiting(context.Background(), path, GateWait, nil)
 		if err == nil {
 			opened := time.Now().UnixNano()
 			// Write at once, and make DuckDB write to the file itself, so
 			// that an open during the copy changes the copy.
-			_ = database.WithTx(func(tx Queryer) error {
+			_ = database.WithTx(context.Background(), func(tx Queryer) error {
 				for i := range 300 {
-					if _, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES (?, 'child')`, "child-"+strconv.Itoa(i)); err != nil {
+					if _, err := tx.ExecContext(context.Background(), `INSERT INTO _metadata (key, value) VALUES (?, 'child')`, "child-"+strconv.Itoa(i)); err != nil {
 						return err
 					}
 				}
 				return nil
 			})
-			_, _ = database.Conn().Exec(`CHECKPOINT`)
+			_, _ = database.Conn().ExecContext(context.Background(), `CHECKPOINT`)
 			_ = database.Close()
 			fmt.Println("opened", opened)
 			return 0
@@ -186,14 +187,14 @@ func holdGateElsewhere(t *testing.T, path string) (let func()) {
 func newGateDB(t *testing.T, rows int) (*DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fin.tdb")
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if err := database.WithTx(func(tx Queryer) error {
+	if err := database.WithTx(t.Context(), func(tx Queryer) error {
 		for i := range rows {
-			if _, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES (?, 'present')`, "probe-"+strconv.Itoa(i)); err != nil {
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES (?, 'present')`, "probe-"+strconv.Itoa(i)); err != nil {
 				return err
 			}
 		}
@@ -296,7 +297,7 @@ func TestOpenWaitingGivesUpWithABusyError(t *testing.T) {
 	}
 	holdGateElsewhere(t, path)
 	waits := 0
-	_, err := OpenWaiting(path, 50*time.Millisecond, func() { waits++ })
+	_, err := OpenWaiting(t.Context(), path, 50*time.Millisecond, func() { waits++ })
 	var busy *filegate.BusyError
 	if !errors.As(err, &busy) || !errors.Is(err, ErrGateBusy) {
 		t.Fatalf("OpenWaiting = %v, want a *filegate.BusyError", err)
@@ -357,7 +358,7 @@ func TestTheFileOperationsGiveUpOnAGateHeldElsewhere(t *testing.T) {
 
 func TestHoldGateOfAMissingFileMakesNoGateFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.tdb")
-	release, err := HoldGate(path, 0, nil)
+	release, err := HoldGate(t.Context(), path, 0, nil)
 	if err != nil || release == nil {
 		t.Fatalf("HoldGate = %v, want a release that does nothing", err)
 	}
@@ -372,7 +373,7 @@ func TestHoldGateOfAMissingFileMakesNoGateFile(t *testing.T) {
 // the file: it does not open it, fail on its tables, and delete it.
 func TestACreateThatWaitedForTheGateKeepsTheFileMadeMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fin.tdb")
-	release, err := holdGate(path, time.Now(), nil)
+	release, err := holdGate(t.Context(), path, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestACreateThatWaitedForTheGateKeepsTheFileMadeMeanwhile(t *testing.T) {
 	// This tmoney makes the file while the child waits: its own hold of the
 	// gate counts up and does not wait. Then it closes the file, as
 	// `tmoney db create` does, and lets the child in.
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +424,7 @@ func TestAnOpenThatWaitedForTheGateOfAFileThatWentMakesNoFile(t *testing.T) {
 	waiting := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
-		opened, err := OpenWaiting(path, 20*time.Second, func() { close(waiting) })
+		opened, err := OpenWaiting(t.Context(), path, 20*time.Second, func() { close(waiting) })
 		if err == nil {
 			_ = opened.Close()
 		}
@@ -463,7 +464,7 @@ func TestAnOpenOfAPathThatIsNotADatabaseMakesNoGateFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{csv, folder} {
-		if database, err := Open(path); err == nil {
+		if database, err := Open(t.Context(), path); err == nil {
 			_ = database.Close()
 			t.Errorf("Open(%s) worked, want an error", filepath.Base(path))
 		}
@@ -562,12 +563,12 @@ func startResumeChild(t *testing.T, path string) (wait func() string) {
 // child in the copy at copyPath.
 func countCopyRows(t *testing.T, copyPath string) (probes, child int, err error) {
 	t.Helper()
-	copied, err := Open(copyPath)
+	copied, err := Open(t.Context(), copyPath)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer func() { _ = copied.Close() }()
-	err = copied.Conn().QueryRow(`SELECT
+	err = copied.Conn().QueryRowContext(t.Context(), `SELECT
 		count(*) FILTER (WHERE key LIKE 'probe-%'),
 		count(*) FILTER (WHERE key LIKE 'child-%')
 		FROM _metadata`).Scan(&probes, &child)

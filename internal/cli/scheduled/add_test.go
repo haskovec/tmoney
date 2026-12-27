@@ -79,7 +79,7 @@ func TestScheduledAdd_Success(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -124,7 +124,7 @@ func TestScheduledAdd_WithAutoPost(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -160,7 +160,7 @@ func TestScheduledAdd_LeadDaysWithoutAutoPost(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -192,7 +192,7 @@ func TestScheduledAdd_InvalidLeadDays(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -225,7 +225,7 @@ func TestScheduledAdd_WithOccurrences(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -259,7 +259,7 @@ func TestScheduledAdd_VariableAmount(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()

@@ -181,7 +181,7 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 	src := createLotTrackingAccount(t, env.accountRepo, "Maple Brokerage")
 	dst := createLotTrackingAccount(t, env.accountRepo, "Cedar IRA")
 	sec := createSec(t, env.secRepo, fmt.Sprintf("LDF%03d", seed))
-	if _, err := env.svc.Deposit(src.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), src.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	day := func(n int) types.Date { return types.NewDate(2024, time.February, 1).AddDays(n) }
@@ -194,11 +194,11 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 	var lots []*ldLot
 	for _, d := range rng.Perm(40)[:4+rng.IntN(3)] {
 		shares := qty(2 * (2 + rng.IntN(8)))
-		buy, err := env.svc.Buy(src.ID, sec.ID, day(d), shares, nil, &price, types.ZeroMoney, "")
+		buy, err := env.svc.Buy(t.Context(), src.ID, sec.ID, day(d), shares, nil, &price, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
-		opened, err := env.lotRepo.ListBySourceTransaction(buy.ID)
+		opened, err := env.lotRepo.ListBySourceTransaction(t.Context(), buy.ID)
 		if err != nil || len(opened) != 1 {
 			t.Fatalf("lots of the buy = %d, %v", len(opened), err)
 		}
@@ -212,13 +212,13 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 	write := func(typ TransactionType, old *ldRow, date types.Date, shares types.Quantity, allocs []SellLotAllocation) (types.ID, error) {
 		switch {
 		case typ == TransactionTypeTransferShares && old == nil:
-			res, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, date, shares, "", allocs)
+			res, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, shares, "", allocs)
 			if err != nil {
 				return types.NilID, err
 			}
 			return res.SourceTransaction.ID, nil
 		case typ == TransactionTypeTransferShares:
-			res, err := env.editSvc.UpdateTransferShares(old.id, src.ID, dst.ID, date, sec.ID, shares, "", nil)
+			res, err := env.editSvc.UpdateTransferShares(t.Context(), old.id, src.ID, dst.ID, date, sec.ID, shares, "", nil)
 			if err != nil {
 				return types.NilID, err
 			}
@@ -228,13 +228,13 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 		var err error
 		switch {
 		case typ == TransactionTypeSell && old == nil:
-			row, err = env.svc.Sell(src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", allocs)
+			row, err = env.svc.Sell(t.Context(), src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", allocs)
 		case typ == TransactionTypeSell:
-			row, err = env.editSvc.UpdateSell(old.id, src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
+			row, err = env.editSvc.UpdateSell(t.Context(), old.id, src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
 		case old == nil:
-			row, err = env.svc.FeeLiquidation(src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", allocs)
+			row, err = env.svc.FeeLiquidation(t.Context(), src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", allocs)
 		default:
-			row, err = env.editSvc.UpdateFeeLiquidation(old.id, src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
+			row, err = env.editSvc.UpdateFeeLiquidation(t.Context(), old.id, src.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "", nil)
 		}
 		if err != nil {
 			return types.NilID, err
@@ -246,7 +246,7 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 	check := func(step string, rowID types.ID, want map[types.ID]types.Quantity) {
 		t.Helper()
 		for i, l := range lots {
-			got, err := env.lotRepo.GetByID(l.id)
+			got, err := env.lotRepo.GetByID(t.Context(), l.id)
 			if err != nil {
 				t.Fatalf("%s: GetByID() error = %v", step, err)
 			}
@@ -257,7 +257,7 @@ func runLotDefaults(t *testing.T, seed uint64, seen *lotDefaultsCases) {
 		if rowID.IsNil() {
 			return
 		}
-		junctions, err := env.transactionLotRepo.GetByTransaction(rowID)
+		junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), rowID)
 		if err != nil {
 			t.Fatalf("%s: GetByTransaction() error = %v", step, err)
 		}
@@ -449,21 +449,21 @@ func TestLotDefaults_InputErrorsComeFirst(t *testing.T) {
 	sec := createSec(t, env.secRepo, "LDFIN")
 	day := func(month time.Month, d int) types.Date { return types.NewDate(2024, month, d) }
 	price := types.MustNewMoney("25.00")
-	if _, err := env.svc.Deposit(src.ID, day(time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), src.ID, day(time.January, 2), types.MustNewMoney("100000"), ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.svc.Buy(src.ID, sec.ID, day(time.February, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, sec.ID, day(time.February, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatal(err)
 	}
-	sale, err := env.svc.Sell(src.ID, sec.ID, day(time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "", nil)
+	sale, err := env.svc.Sell(t.Context(), src.ID, sec.ID, day(time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fee, err := env.svc.FeeLiquidation(src.ID, sec.ID, day(time.April, 2), types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, "", nil)
+	fee, err := env.svc.FeeLiquidation(t.Context(), src.ID, sec.ID, day(time.April, 2), types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, day(time.April, 3), types.MustNewQuantity("2"), "", nil)
+	moved, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, day(time.April, 3), types.MustNewQuantity("2"), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,31 +494,31 @@ func TestLotDefaults_InputErrorsComeFirst(t *testing.T) {
 		check func(error) string
 	}{
 		{"sell edit dated before the account opened", func() error {
-			_, err := env.editSvc.UpdateSell(sale.ID, src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
+			_, err := env.editSvc.UpdateSell(t.Context(), sale.ID, src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
 			return err
 		}, dateError},
 		{"fee liquidation edit dated before the account opened", func() error {
-			_, err := env.editSvc.UpdateFeeLiquidation(fee.ID, src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
+			_, err := env.editSvc.UpdateFeeLiquidation(t.Context(), fee.ID, src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
 			return err
 		}, dateError},
 		{"share transfer edit dated before the accounts opened", func() error {
-			_, err := env.editSvc.UpdateTransferShares(moved.SourceTransaction.ID, src.ID, dst.ID, beforeOpening, sec.ID, many, "", nil)
+			_, err := env.editSvc.UpdateTransferShares(t.Context(), moved.SourceTransaction.ID, src.ID, dst.ID, beforeOpening, sec.ID, many, "", nil)
 			return err
 		}, dateError},
 		{"new share transfer dated before the accounts opened", func() error {
-			_, err := env.svc.TransferShares(src.ID, dst.ID, sec.ID, beforeOpening, many, "", nil)
+			_, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, beforeOpening, many, "", nil)
 			return err
 		}, dateError},
 		{"new sell dated before the account opened", func() error {
-			_, err := env.svc.Sell(src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
+			_, err := env.svc.Sell(t.Context(), src.ID, sec.ID, beforeOpening, many, nil, &price, types.ZeroMoney, "", nil)
 			return err
 		}, dateError},
 		{"sell edit with a commission of more than the proceeds", func() error {
-			_, err := env.editSvc.UpdateSell(sale.ID, src.ID, sec.ID, day(time.April, 1), many, nil, &price, types.MustNewMoney("5000"), "", nil)
+			_, err := env.editSvc.UpdateSell(t.Context(), sale.ID, src.ID, sec.ID, day(time.April, 1), many, nil, &price, types.MustNewMoney("5000"), "", nil)
 			return err
 		}, commissionError},
 		{"fee liquidation edit with a commission of more than the proceeds", func() error {
-			_, err := env.editSvc.UpdateFeeLiquidation(fee.ID, src.ID, sec.ID, day(time.April, 2), many, nil, &price, types.MustNewMoney("5000"), "", nil)
+			_, err := env.editSvc.UpdateFeeLiquidation(t.Context(), fee.ID, src.ID, sec.ID, day(time.April, 2), many, nil, &price, types.MustNewMoney("5000"), "", nil)
 			return err
 		}, commissionError},
 	}
@@ -536,13 +536,13 @@ func TestLotDefaults_InputErrorsComeFirst(t *testing.T) {
 	// the lots, which are in the units of after it. The split is recorded
 	// before the sale that takes from its lots.
 	split := createSec(t, env.secRepo, "LDFSP")
-	if _, err := env.svc.Buy(src.ID, split.ID, day(time.February, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), src.ID, split.ID, day(time.February, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newCASvc(env).Split(split.ID, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := newCASvc(env).Split(t.Context(), split.ID, day(time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
-	splitSale, err := env.svc.Sell(src.ID, split.ID, day(time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "", nil)
+	splitSale, err := env.svc.Sell(t.Context(), src.ID, split.ID, day(time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,19 +551,19 @@ func TestLotDefaults_InputErrorsComeFirst(t *testing.T) {
 		write func() error
 	}{
 		{"new sell dated before a split", func() error {
-			_, err := env.svc.Sell(src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
+			_, err := env.svc.Sell(t.Context(), src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
 			return err
 		}},
 		{"new fee liquidation dated before a split", func() error {
-			_, err := env.svc.FeeLiquidation(src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
+			_, err := env.svc.FeeLiquidation(t.Context(), src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
 			return err
 		}},
 		{"new share transfer dated before a split", func() error {
-			_, err := env.svc.TransferShares(src.ID, dst.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), "", nil)
+			_, err := env.svc.TransferShares(t.Context(), src.ID, dst.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), "", nil)
 			return err
 		}},
 		{"sell edit dated before a split", func() error {
-			_, err := env.editSvc.UpdateSell(splitSale.ID, src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
+			_, err := env.editSvc.UpdateSell(t.Context(), splitSale.ID, src.ID, split.ID, day(time.February, 15), types.MustNewQuantity("500"), nil, &price, types.ZeroMoney, "", nil)
 			return err
 		}},
 	} {

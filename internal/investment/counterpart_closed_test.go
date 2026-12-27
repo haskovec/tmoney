@@ -23,10 +23,10 @@ func TestCounterpart_WritesRefuseClosedAccount(t *testing.T) {
 		write func(cp *CounterpartService, q db.Queryer, rowID types.ID) error
 	}{
 		{"DeleteCounterpart", func(cp *CounterpartService, q db.Queryer, rowID types.ID) error {
-			return cp.DeleteCounterpart(q, rowID)
+			return cp.DeleteCounterpart(t.Context(), q, rowID)
 		}},
 		{"UpdateCounterpartAmount", func(cp *CounterpartService, q db.Queryer, rowID types.ID) error {
-			return cp.UpdateCounterpartAmount(q, rowID, types.MustNewMoney("175.00"))
+			return cp.UpdateCounterpartAmount(t.Context(), q, rowID, types.MustNewMoney("175.00"))
 		}},
 	}
 	for _, w := range writes {
@@ -37,14 +37,14 @@ func TestCounterpart_WritesRefuseClosedAccount(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				cp, accountRepo, invRepo, database, brokerage, checking := newCounterpartFixture(t)
-				rowID, err := cp.CreateCounterpart(database.Conn(), brokerage.ID, checking.ID,
+				rowID, err := cp.CreateCounterpart(t.Context(), database.Conn(), brokerage.ID, checking.ID,
 					types.NewDate(2024, time.March, 1), types.MustNewMoney("250.00"), "", "", types.NewID(), types.NilID)
 				if err != nil {
 					t.Fatalf("CreateCounterpart() error = %v", err)
 				}
 				if closed {
 					brokerage.Active = false
-					if err := accountRepo.Update(brokerage); err != nil {
+					if err := accountRepo.Update(t.Context(), brokerage); err != nil {
 						t.Fatalf("close the account: %v", err)
 					}
 				}
@@ -58,7 +58,7 @@ func TestCounterpart_WritesRefuseClosedAccount(t *testing.T) {
 					t.Fatalf("open account: error = %v", err)
 				}
 
-				row, getErr := invRepo.GetByID(rowID)
+				row, getErr := invRepo.GetByID(t.Context(), rowID)
 				switch {
 				case closed && (getErr != nil || !row.TotalAmount.Equal(types.MustNewMoney("250.00"))):
 					t.Fatalf("a refused write changed the row: %v, %v", row, getErr)
@@ -70,7 +70,7 @@ func TestCounterpart_WritesRefuseClosedAccount(t *testing.T) {
 				}
 
 				if closed && w.name == "UpdateCounterpartAmount" {
-					if err := cp.UpdateCounterpartAmount(database.Conn(), rowID, types.MustNewMoney("250.00")); err != nil {
+					if err := cp.UpdateCounterpartAmount(t.Context(), database.Conn(), rowID, types.MustNewMoney("250.00")); err != nil {
 						t.Fatalf("an amount the row already holds: error = %v, want none (nothing is written)", err)
 					}
 				}

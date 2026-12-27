@@ -187,7 +187,7 @@ func TestSemiMonthlyDays_EditForms_Property(t *testing.T) {
 				st := form.seed(t, env)
 				was.onto(st)
 				// Recreate writes an old row past the checks of a save.
-				if err := env.schedSvc.Recreate(st); err != nil {
+				if err := env.schedSvc.Recreate(t.Context(), st); err != nil {
 					t.Fatalf("seed %+v: %v", was, err)
 				}
 				next := st.NextDate
@@ -246,18 +246,18 @@ func TestSemiMonthlyDays_EditForms_Property(t *testing.T) {
 				}
 				check("saved", want)
 				if ok {
-					if _, err := env.app.undoManager.Undo(); err != nil {
+					if _, err := env.app.undoManager.Undo(t.Context()); err != nil {
 						t.Fatalf("%s: undo: %v", desc, err)
 					}
 					check("undone", was)
-					if _, err := env.app.undoManager.Redo(); err != nil {
+					if _, err := env.app.undoManager.Redo(t.Context()); err != nil {
 						t.Fatalf("%s: redo: %v", desc, err)
 					}
 					check("redone", want)
 				}
 				env.app.closeScheduledDialog()
 				env.app.paycheck.close()
-				if err := env.schedSvc.Delete(st.ID); err != nil {
+				if err := env.schedSvc.Delete(t.Context(), st.ID); err != nil {
 					t.Fatalf("delete: %v", err)
 				}
 			}
@@ -376,7 +376,7 @@ func TestEditSchedule_SemiMonthlyIntervalError(t *testing.T) {
 	for _, form := range semiForms()[:2] {
 		t.Run(form.name, func(t *testing.T) {
 			env := newClosedSchedEnv(t)
-			if err := env.schedSvc.Create(form.seed(t, env)); err != nil {
+			if err := env.schedSvc.Create(t.Context(), form.seed(t, env)); err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 			form.open(t, env)
@@ -418,7 +418,7 @@ func TestPaycheckWizard_EditSave_SemiMonthlyDropsInterval(t *testing.T) {
 	seeded := env.seed(t)
 	seeded.Frequency = scheduled.FrequencyMonthly
 	seeded.SetInterval(2)
-	if err := env.schedSvc.Update(seeded); err != nil {
+	if err := env.schedSvc.Update(t.Context(), seeded); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	w := env.openEditor(env.only(t))
@@ -441,18 +441,18 @@ func TestAmortizationView_CompletedSchedule(t *testing.T) {
 		env := newLoanPreviewEnv(t, "2000", "6.5", "500", types.NewDate(2026, time.August, 1))
 		st := env.dueTxn.Clone()
 		st.MarkCompleted()
-		if err := env.schedSvc.Update(st); err != nil {
+		if err := env.schedSvc.Update(t.Context(), st); err != nil {
 			t.Fatalf("complete the schedule: %v", err)
 		}
 		want := "No loan payment schedule"
 		if paidOff {
 			want = "Loan is paid off"
-			acct, err := env.app.services.Account.GetByID(env.loan.ID)
+			acct, err := env.app.services.Account.GetByID(t.Context(), env.loan.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
 			acct.OpeningBalance = types.ZeroMoney
-			if err := env.app.services.Account.Update(acct); err != nil {
+			if err := env.app.services.Account.Update(t.Context(), acct); err != nil {
 				t.Fatalf("clear the balance: %v", err)
 			}
 		}

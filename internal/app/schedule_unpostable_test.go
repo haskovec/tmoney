@@ -81,7 +81,7 @@ func runUnpostableSave(t *testing.T, shape string, ownType account.Type, amount 
 		for _, sp := range base.Splits {
 			sp.ScheduledTransactionID = st.ID
 		}
-		if err := e.svc.Scheduled.Create(base); err != nil {
+		if err := e.svc.Scheduled.Create(t.Context(), base); err != nil {
 			t.Fatalf("setup: Create: %v", err)
 		}
 	}
@@ -100,13 +100,13 @@ func runUnpostableSave(t *testing.T, shape string, ownType account.Type, amount 
 	var err error
 	switch writer {
 	case "Create":
-		err = e.svc.Scheduled.Create(st)
+		err = e.svc.Scheduled.Create(t.Context(), st)
 	case "Recreate":
-		err = e.svc.Scheduled.Recreate(st)
+		err = e.svc.Scheduled.Recreate(t.Context(), st)
 	case "Update":
-		err = e.svc.Scheduled.Update(st)
+		err = e.svc.Scheduled.Update(t.Context(), st)
 	default:
-		err = e.svc.Scheduled.Revert(st)
+		err = e.svc.Scheduled.Revert(t.Context(), st)
 	}
 
 	switch wantErr.(type) { //nolint:errorlint // wantErr is made above, not wrapped
@@ -114,7 +114,7 @@ func runUnpostableSave(t *testing.T, shape string, ownType account.Type, amount 
 		if err != nil {
 			t.Fatalf("%s error = %v, want nil", writer, err)
 		}
-		stored, gerr := e.svc.Scheduled.GetByID(st.ID)
+		stored, gerr := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 		if gerr != nil {
 			t.Fatalf("GetByID: %v", gerr)
 		}
@@ -194,10 +194,10 @@ func TestAutoPost_SkipsUnpostableSchedule(t *testing.T) {
 			}
 			// Create refuses the bad schedule now. Recreate writes it as a
 			// file saved before that check can hold it.
-			if err := e.svc.Scheduled.Recreate(bad); err != nil {
+			if err := e.svc.Scheduled.Recreate(t.Context(), bad); err != nil {
 				t.Fatalf("setup: bad schedule: %v", err)
 			}
-			if err := e.svc.Scheduled.Create(good); err != nil {
+			if err := e.svc.Scheduled.Create(t.Context(), good); err != nil {
 				t.Fatalf("setup: schedule: %v", err)
 			}
 			rowsBefore := map[types.ID]int{}
@@ -205,10 +205,10 @@ func TestAutoPost_SkipsUnpostableSchedule(t *testing.T) {
 				rowsBefore[a.ID] = len(accountRows(t, e, a.ID))
 			}
 
-			if n, err := e.svc.Scheduled.CountAutoPostDue(); err != nil || n != 1 {
+			if n, err := e.svc.Scheduled.CountAutoPostDue(t.Context()); err != nil || n != 1 {
 				t.Errorf("CountAutoPostDue() = %d, error %v; want 1", n, err)
 			}
-			summary, err := e.svc.Scheduled.AutoPost()
+			summary, err := e.svc.Scheduled.AutoPost(t.Context())
 			if err != nil {
 				t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)
 			}

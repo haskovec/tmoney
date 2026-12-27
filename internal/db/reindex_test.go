@@ -9,7 +9,7 @@ import (
 func indexCount(t *testing.T, db *DB, name string) int {
 	t.Helper()
 	var count int
-	if err := db.conn.QueryRow(
+	if err := db.conn.QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM duckdb_indexes() WHERE index_name = ?`, name,
 	).Scan(&count); err != nil {
 		t.Fatalf("querying duckdb_indexes() for %s: %v", name, err)
@@ -23,7 +23,7 @@ func indexCount(t *testing.T, db *DB, name string) int {
 func TestMigration030DropsStatusIndexes(t *testing.T) {
 	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "test.tdb")
-	database, err := Create(dbPath)
+	database, err := Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -44,7 +44,7 @@ func TestMigration030DropsStatusIndexes(t *testing.T) {
 func TestMigration033DropsScheduledAccountIndex(t *testing.T) {
 	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "test.tdb")
-	database, err := Create(dbPath)
+	database, err := Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -66,7 +66,7 @@ func TestMigration033DropsScheduledAccountIndex(t *testing.T) {
 func TestReindex(t *testing.T) {
 	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "test.tdb")
-	database, err := Create(dbPath)
+	database, err := Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -74,7 +74,7 @@ func TestReindex(t *testing.T) {
 
 	// Count secondary indexes before, so we can assert Reindex touched them all.
 	var want int
-	if err := database.conn.QueryRow(
+	if err := database.conn.QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM duckdb_indexes() WHERE NOT is_primary AND sql IS NOT NULL`,
 	).Scan(&want); err != nil {
 		t.Fatalf("counting indexes: %v", err)
@@ -86,7 +86,7 @@ func TestReindex(t *testing.T) {
 	// Idempotent: running twice must succeed and leave a consistent index set.
 	var got int
 	for i := range 2 {
-		got, err = database.Reindex()
+		got, err = database.Reindex(t.Context())
 		if err != nil {
 			t.Fatalf("Reindex() run %d error = %v", i+1, err)
 		}
@@ -106,7 +106,7 @@ func TestReindex(t *testing.T) {
 	}
 
 	var n int
-	if err := database.conn.QueryRow(`SELECT COUNT(*) FROM transactions`).Scan(&n); err != nil {
+	if err := database.conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM transactions`).Scan(&n); err != nil {
 		t.Fatalf("transactions table not queryable after reindex: %v", err)
 	}
 }

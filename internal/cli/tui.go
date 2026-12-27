@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -83,7 +84,7 @@ func launchTUI(file, resume string, errW io.Writer) error {
 			return fmt.Errorf("failed to create directory: %w", err)
 		}
 
-		database, err = db.Create(file)
+		database, err = db.Create(context.TODO(), file)
 		if err != nil {
 			return fmt.Errorf("failed to create database: %w", err)
 		}
@@ -117,7 +118,7 @@ var runProgram = tui.Run
 // starts.
 var (
 	openDatabase = func(file string, waiting func()) (*db.DB, error) {
-		return db.OpenWaiting(file, db.GateWait, waiting)
+		return db.OpenWaiting(context.TODO(), file, db.GateWait, waiting)
 	}
 	lockedElsewhere = func(path string, err error) bool {
 		if db.IsLockedElsewhere(err) {

@@ -19,7 +19,7 @@ import (
 func closeSchedAccount(t *testing.T, repo *account.Repository, acct *account.Account) {
 	t.Helper()
 	acct.Close(types.NewDate(2000, time.February, 1))
-	if err := repo.Update(acct); err != nil {
+	if err := repo.Update(t.Context(), acct); err != nil {
 		t.Fatalf("failed to close test account: %v", err)
 	}
 }
@@ -40,7 +40,7 @@ func TestService_Create_RejectsClosedAccount(t *testing.T) {
 	closeSchedAccount(t, accountRepo, acct)
 
 	st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	assertSchedClosed(t, svc.Create(st))
+	assertSchedClosed(t, svc.Create(t.Context(), st))
 }
 
 func TestService_Create_RejectsClosedTransferDestination(t *testing.T) {
@@ -51,7 +51,7 @@ func TestService_Create_RejectsClosedTransferDestination(t *testing.T) {
 
 	st := NewTransactionWithAmount(src.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
 	st.SetTransfer(dest.ID)
-	assertSchedClosed(t, svc.Create(st))
+	assertSchedClosed(t, svc.Create(t.Context(), st))
 }
 
 func TestService_Post_RejectedOnClosedAccount_StaysDue(t *testing.T) {
@@ -59,18 +59,18 @@ func TestService_Post_RejectedOnClosedAccount_StaysDue(t *testing.T) {
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 	st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create (open) error = %v", err)
 	}
 	originalNext := st.NextDate
 
 	closeSchedAccount(t, accountRepo, acct)
 
-	_, err := svc.Post(st.ID, nil)
+	_, err := svc.Post(t.Context(), st.ID, nil)
 	assertSchedClosed(t, err)
 
 	// The schedule must remain due (not advanced).
-	after, gerr := svc.GetByID(st.ID)
+	after, gerr := svc.GetByID(t.Context(), st.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID() error = %v", gerr)
 	}
@@ -90,16 +90,16 @@ func TestService_CountAutoPostDue_CountsPastAFailure(t *testing.T) {
 	good := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-30"))
 	for _, st := range []*Transaction{broken, good} {
 		st.SetAutoPost(true)
-		if err := svc.repo.Create(st); err != nil {
+		if err := svc.repo.Create(t.Context(), st); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.db.Conn().Exec(`UPDATE scheduled_transactions SET transfer_account_id = ? WHERE id = ?`,
+	if _, err := svc.db.Conn().ExecContext(t.Context(), `UPDATE scheduled_transactions SET transfer_account_id = ? WHERE id = ?`,
 		types.NewID().String(), broken.ID.String()); err != nil {
 		t.Fatal(err)
 	}
 
-	n, err := svc.CountAutoPostDue()
+	n, err := svc.CountAutoPostDue(t.Context())
 	if n != 1 {
 		t.Errorf("CountAutoPostDue() = %d, want 1", n)
 	}
@@ -113,11 +113,11 @@ func TestService_AutoPost_SkipsClosedAccount(t *testing.T) {
 	acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 	py := payee.NewPayee("Landlord")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("Failed to create payee: %v", err)
 	}
 	cat := category.NewCategory("Housing", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Failed to create category: %v", err)
 	}
 
@@ -125,17 +125,17 @@ func TestService_AutoPost_SkipsClosedAccount(t *testing.T) {
 		py.ID, cat.ID, "Monthly rent")
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create (open) error = %v", err)
 	}
 	originalNext := st.NextDate
 
 	closeSchedAccount(t, accountRepo, acct)
 
-	if n, err := svc.CountAutoPostDue(); err != nil || n != 0 {
+	if n, err := svc.CountAutoPostDue(t.Context()); err != nil || n != 0 {
 		t.Errorf("CountAutoPostDue() = %d, error %v; want 0", n, err)
 	}
-	summary, err := svc.AutoPost()
+	summary, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost() should skip, not error, got %v", err)
 	}
@@ -146,7 +146,7 @@ func TestService_AutoPost_SkipsClosedAccount(t *testing.T) {
 		t.Errorf("expected 1 skipped, got %d", summary.SkippedCount)
 	}
 
-	after, gerr := svc.GetByID(st.ID)
+	after, gerr := svc.GetByID(t.Context(), st.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID() error = %v", gerr)
 	}
@@ -162,22 +162,22 @@ func TestService_ListReferencing(t *testing.T) {
 
 	// Schedule with target as its source account.
 	src := NewTransactionWithAmount(target.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	if err := svc.Create(src); err != nil {
+	if err := svc.Create(t.Context(), src); err != nil {
 		t.Fatalf("Create source schedule error = %v", err)
 	}
 	// Transfer schedule with target as its destination.
 	xfer := NewTransactionWithAmount(other.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-25.00"))
 	xfer.SetTransfer(target.ID)
-	if err := svc.Create(xfer); err != nil {
+	if err := svc.Create(t.Context(), xfer); err != nil {
 		t.Fatalf("Create transfer schedule error = %v", err)
 	}
 	// An unrelated schedule that must NOT be returned.
 	unrelated := NewTransactionWithAmount(other.ID, FrequencyMonthly, types.Today(), types.MustNewMoney("-10.00"))
-	if err := svc.Create(unrelated); err != nil {
+	if err := svc.Create(t.Context(), unrelated); err != nil {
 		t.Fatalf("Create unrelated schedule error = %v", err)
 	}
 
-	refs, err := svc.ListReferencing(target.ID)
+	refs, err := svc.ListReferencing(t.Context(), target.ID)
 	if err != nil {
 		t.Fatalf("ListReferencing() error = %v", err)
 	}

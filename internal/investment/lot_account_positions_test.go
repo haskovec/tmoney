@@ -22,7 +22,7 @@ import (
 func assertNoPositionRows(t *testing.T, env *testCAServiceEnv, accts ...types.ID) {
 	t.Helper()
 	for _, acct := range accts {
-		rows, err := env.positionRepo.ListByAccount(acct, false)
+		rows, err := env.positionRepo.ListByAccount(t.Context(), acct, false)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -35,7 +35,7 @@ func assertNoPositionRows(t *testing.T, env *testCAServiceEnv, accts ...types.ID
 // healAll does what a start of the app does.
 func healAll(t *testing.T, env *testCAServiceEnv) {
 	t.Helper()
-	if _, err := env.invSvc.HealAllAccounts(); err != nil {
+	if _, err := env.invSvc.HealAllAccounts(t.Context()); err != nil {
 		t.Fatalf("HealAllAccounts() error = %v", err)
 	}
 }
@@ -55,24 +55,24 @@ func TestLotAccount_NothingLeftWhenTheSharesAreGone(t *testing.T) {
 	}{
 		{"sale", func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, lot *Lot) error {
 			p := bm("110")
-			_, err := env.invSvc.Sell(acct, sec, later, ten, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot.ID, Shares: ten}})
+			_, err := env.invSvc.Sell(t.Context(), acct, sec, later, ten, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot.ID, Shares: ten}})
 			return err
 		}},
 		{"fee liquidation", func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, lot *Lot) error {
 			p := bm("110")
-			_, err := env.invSvc.FeeLiquidation(acct, sec, later, ten, nil, &p, types.ZeroMoney, "", nil)
+			_, err := env.invSvc.FeeLiquidation(t.Context(), acct, sec, later, ten, nil, &p, types.ZeroMoney, "", nil)
 			return err
 		}},
 		{"delete of the buy", func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, lot *Lot) error {
-			return env.invSvc.DeleteTransaction(lot.SourceTransactionID)
+			return env.invSvc.DeleteTransaction(t.Context(), lot.SourceTransactionID)
 		}},
 		{"edit of the buy to another security", func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, lot *Lot) error {
 			p := bm("100")
-			_, err := env.editSvc.UpdateBuy(lot.SourceTransactionID, acct, createSec(t, env.secRepo, "UMBR").ID, d, ten, nil, &p, types.ZeroMoney, "")
+			_, err := env.editSvc.UpdateBuy(t.Context(), lot.SourceTransactionID, acct, createSec(t, env.secRepo, "UMBR").ID, d, ten, nil, &p, types.ZeroMoney, "")
 			return err
 		}},
 		{"merger", func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, lot *Lot) error {
-			_, err := env.caSvc.Merger(sec, createSec(t, env.secRepo, "UMBR").ID, later, MergerParams{ExchangeRatio: paramDec("1")})
+			_, err := env.caSvc.Merger(t.Context(), sec, createSec(t, env.secRepo, "UMBR").ID, later, MergerParams{ExchangeRatio: paramDec("1")})
 			return err
 		}},
 	} {
@@ -85,11 +85,11 @@ func TestLotAccount_NothingLeftWhenTheSharesAreGone(t *testing.T) {
 				t.Fatalf("%s: error = %v", tc.name, err)
 			}
 
-			now, err := env.invSvc.SharesBySecurity(sec)
+			now, err := env.invSvc.SharesBySecurity(t.Context(), sec)
 			if err != nil || len(now) != 0 {
 				t.Errorf("SharesBySecurity() = %v, %v; want none", now, err)
 			}
-			before, err := env.invSvc.SharesBySecurityAsOf(sec, later)
+			before, err := env.invSvc.SharesBySecurityAsOf(t.Context(), sec, later)
 			if err != nil || len(before) != 0 {
 				t.Errorf("SharesBySecurityAsOf() = %v, %v; want none", before, err)
 			}
@@ -99,11 +99,11 @@ func TestLotAccount_NothingLeftWhenTheSharesAreGone(t *testing.T) {
 			healAll(t, env)
 			assertNoPositionRows(t, env, acct)
 			if tc.name == "merger" { // it hid the security already
-				if err := env.securityService().Unhide(sec); err != nil {
+				if err := env.securityService().Unhide(t.Context(), sec); err != nil {
 					t.Fatalf("Unhide() error = %v", err)
 				}
 			}
-			if err := env.securityService().Hide(sec); err != nil {
+			if err := env.securityService().Hide(t.Context(), sec); err != nil {
 				t.Errorf("Hide() error = %v, want the security hidden", err)
 			}
 		})
@@ -114,10 +114,10 @@ func TestLotAccount_NothingLeftWhenTheSharesAreGone(t *testing.T) {
 		dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 		lot := basisBuy(t, env, acct, sec, d, ten, bm("100"))
 		healAll(t, env)
-		if _, err := env.invSvc.TransferShares(acct, dest, sec, later, ten, "", []SellLotAllocation{{LotID: lot.ID, Shares: ten}}); err != nil {
+		if _, err := env.invSvc.TransferShares(t.Context(), acct, dest, sec, later, ten, "", []SellLotAllocation{{LotID: lot.ID, Shares: ten}}); err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
-		now, err := env.invSvc.SharesBySecurity(sec)
+		now, err := env.invSvc.SharesBySecurity(t.Context(), sec)
 		if err != nil || len(now) != 1 || now[0].AccountID != dest || !now[0].Shares.Equal(ten) {
 			t.Errorf("SharesBySecurity() = %v, %v; want 10 in the destination only", now, err)
 		}
@@ -134,13 +134,13 @@ func TestLotAccount_DeleteWhenItsRowsAreGone(t *testing.T) {
 	sec := createSec(t, env.secRepo, "ACME").ID
 	txn := enterBuy(t, env, acct, sec, day(time.March, 1), "10", "100")
 	healAll(t, env)
-	if err := env.invSvc.DeleteTransaction(txn.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), txn.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
-	if err := env.securityService().Delete(sec); err != nil {
+	if err := env.securityService().Delete(t.Context(), sec); err != nil {
 		t.Errorf("delete of the security: error = %v", err)
 	}
-	if err := env.accountRepo.Delete(acct); err != nil {
+	if err := env.accountRepo.Delete(t.Context(), acct); err != nil {
 		t.Errorf("delete of the account: error = %v", err)
 	}
 }
@@ -155,20 +155,20 @@ func TestLotAccount_SwitchMovesThePositions(t *testing.T) {
 	enterBuy(t, env, acct, sec, day(time.March, 1), "10", "100")
 	enterBuy(t, env, acct, sec, day(time.March, 4), "30", "120")
 
-	if _, err := env.invSvc.EnableLots(acct, LotMethodFIFO, false); err != nil {
+	if _, err := env.invSvc.EnableLots(t.Context(), acct, LotMethodFIFO, false); err != nil {
 		t.Fatalf("EnableLots(preview) error = %v", err)
 	}
-	if rows, err := env.positionRepo.ListByAccount(acct, false); err != nil || len(rows) != 1 {
+	if rows, err := env.positionRepo.ListByAccount(t.Context(), acct, false); err != nil || len(rows) != 1 {
 		t.Fatalf("positions after the preview = %d, %v; want 1", len(rows), err)
 	}
-	if _, err := env.invSvc.EnableLots(acct, LotMethodFIFO, true); err != nil {
+	if _, err := env.invSvc.EnableLots(t.Context(), acct, LotMethodFIFO, true); err != nil {
 		t.Fatalf("EnableLots() error = %v", err)
 	}
 	assertNoPositionRows(t, env, acct)
-	if _, err := env.invSvc.DisableLots(acct, true); err != nil {
+	if _, err := env.invSvc.DisableLots(t.Context(), acct, true); err != nil {
 		t.Fatalf("DisableLots() error = %v", err)
 	}
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct, sec)
+	pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct, sec)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
@@ -185,13 +185,13 @@ func TestLotAccount_ReverseSpinOff(t *testing.T) {
 	buy := enterBuy(t, env, acct, sec, day(time.March, 1), "10", "100")
 	healAll(t, env)
 	child := createSec(t, env.secRepo, "UMBR").ID
-	ca, err := env.caSvc.SpinOff(sec, child, day(time.June, 3), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("20"))
+	ca, err := env.caSvc.SpinOff(t.Context(), sec, child, day(time.June, 3), SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("20"))
 	if err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	assertLotOf(t, env, buy, "10 of 10 @ 80.0000")
 	assertNoPositionRows(t, env, acct)
-	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() error = %v", err)
 	}
 	assertLotOf(t, env, buy, "10 of 10 @ 100.0000")
@@ -240,7 +240,7 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 
 	// shares gives a count to remove and, for an account with lots, where from.
 	shares := func(acct, sec types.ID) (types.Quantity, []SellLotAllocation) {
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct, sec, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, sec, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -252,7 +252,7 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 			}
 			return n, []SellLotAllocation{{LotID: lot.ID, Shares: n}}
 		}
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct, sec)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct, sec)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -270,15 +270,15 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 		var err error
 		switch op {
 		case "buy":
-			_, err = env.invSvc.Buy(acct, sec, date, bq(fmt.Sprintf("%d", 1+rng.IntN(20))), nil, &p, types.ZeroMoney, "")
+			_, err = env.invSvc.Buy(t.Context(), acct, sec, date, bq(fmt.Sprintf("%d", 1+rng.IntN(20))), nil, &p, types.ZeroMoney, "")
 		case "sell":
 			n, allocs := shares(acct, sec)
-			_, err = env.invSvc.Sell(acct, sec, date, n, nil, &p, types.ZeroMoney, "", allocs)
+			_, err = env.invSvc.Sell(t.Context(), acct, sec, date, n, nil, &p, types.ZeroMoney, "", allocs)
 		case "transfer":
 			n, allocs := shares(acct, sec)
-			_, err = env.invSvc.TransferShares(acct, accts[rng.IntN(len(accts))], sec, date, n, "", allocs)
+			_, err = env.invSvc.TransferShares(t.Context(), acct, accts[rng.IntN(len(accts))], sec, date, n, "", allocs)
 		case "edit", "delete":
-			rows, lerr := env.invRepo.ListByAccount(acct, TransactionFilter{})
+			rows, lerr := env.invRepo.ListByAccount(t.Context(), acct, TransactionFilter{})
 			if lerr != nil {
 				t.Fatalf("ListByAccount() error = %v", lerr)
 			}
@@ -287,37 +287,37 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 			}
 			row := rows[rng.IntN(len(rows))]
 			if op == "delete" {
-				err = env.invSvc.DeleteTransaction(row.ID)
+				err = env.invSvc.DeleteTransaction(t.Context(), row.ID)
 			} else {
-				_, err = env.editSvc.UpdateBuy(row.ID, accts[rng.IntN(len(accts))], sec, row.Date, bq("7"), nil, &p, types.ZeroMoney, "")
+				_, err = env.editSvc.UpdateBuy(t.Context(), row.ID, accts[rng.IntN(len(accts))], sec, row.Date, bq("7"), nil, &p, types.ZeroMoney, "")
 			}
 		case "heal":
 			healAll(t, env)
 		case "split":
-			_, err = env.caSvc.Split(sec, date, SplitParams{Numerator: 2, Denominator: 1})
+			_, err = env.caSvc.Split(t.Context(), sec, date, SplitParams{Numerator: 2, Denominator: 1})
 		case "split-lot":
-			lots, lerr := env.lotRepo.ListByAccountAndSecurity(acct, sec, false)
+			lots, lerr := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, sec, false)
 			if lerr != nil {
 				t.Fatalf("ListByAccountAndSecurity() error = %v", lerr)
 			}
 			if len(lots) == 0 {
 				continue
 			}
-			_, err = env.caSvc.SplitLot(lots[0].ID, SplitParams{Numerator: 2, Denominator: 1})
+			_, err = env.caSvc.SplitLot(t.Context(), lots[0].ID, SplitParams{Numerator: 2, Denominator: 1})
 		case "merger":
 			if rng.IntN(3) > 0 {
 				continue // it stops most later edits of both securities
 			}
-			_, err = env.caSvc.Merger(secs[0], secs[1], date, MergerParams{ExchangeRatio: paramDec("1")})
+			_, err = env.caSvc.Merger(t.Context(), secs[0], secs[1], date, MergerParams{ExchangeRatio: paramDec("1")})
 		case "switch":
-			a, gerr := env.accountRepo.GetByID(acct)
+			a, gerr := env.accountRepo.GetByID(t.Context(), acct)
 			if gerr != nil {
 				t.Fatalf("GetByID() error = %v", gerr)
 			}
 			if a.TrackLots {
-				_, err = env.invSvc.DisableLots(acct, true)
+				_, err = env.invSvc.DisableLots(t.Context(), acct, true)
 			} else {
-				_, err = env.invSvc.EnableLots(acct, LotMethodFIFO, true)
+				_, err = env.invSvc.EnableLots(t.Context(), acct, LotMethodFIFO, true)
 			}
 		}
 		if err == nil {
@@ -326,14 +326,14 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 
 		holds := make(map[types.ID]map[types.ID]string) // security, account, shares
 		for _, id := range accts {
-			a, err := env.accountRepo.GetByID(id)
+			a, err := env.accountRepo.GetByID(t.Context(), id)
 			if err != nil {
 				t.Fatalf("GetByID() error = %v", err)
 			}
 			if a.TrackLots {
 				assertNoPositionRows(t, env, id)
 			}
-			rows, err := view.ListByAccount(id)
+			rows, err := view.ListByAccount(t.Context(), id)
 			if err != nil {
 				t.Fatalf("holdings view: %v", err)
 			}
@@ -346,7 +346,7 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 		}
 		for _, id := range secs {
 			got := make(map[types.ID]string)
-			list, err := env.invSvc.SharesBySecurity(id)
+			list, err := env.invSvc.SharesBySecurity(t.Context(), id)
 			if err != nil {
 				t.Fatalf("SharesBySecurity() error = %v", err)
 			}
@@ -356,19 +356,19 @@ func runLotAccountPositions(t *testing.T, env *testCAServiceEnv, seed uint64, do
 			if want := holds[id]; fmt.Sprint(got) != fmt.Sprint(want) && len(got)+len(want) > 0 {
 				t.Errorf("SharesBySecurity() = %v, the view has %v", got, want)
 			}
-			if sec, err := env.secRepo.GetByID(id); err != nil {
+			if sec, err := env.secRepo.GetByID(t.Context(), id); err != nil {
 				t.Fatalf("GetByID() error = %v", err)
 			} else if sec.Hidden { // by a merger
-				if err := hide.Unhide(id); err != nil {
+				if err := hide.Unhide(t.Context(), id); err != nil {
 					t.Fatalf("Unhide() error = %v", err)
 				}
 			}
-			err = hide.Hide(id)
+			err = hide.Hide(t.Context(), id)
 			if _, held := errors.AsType[*security.HasOpenPositionsError](err); held != (len(holds[id]) > 0) {
 				t.Errorf("Hide() error = %v, but the view has %v", err, holds[id])
 			}
 			if err == nil {
-				if err := hide.Unhide(id); err != nil {
+				if err := hide.Unhide(t.Context(), id); err != nil {
 					t.Fatalf("Unhide() error = %v", err)
 				}
 			}
@@ -388,15 +388,15 @@ func TestLotRemoval_BeforeTheLotWasOpened(t *testing.T) {
 	p, five := bm("110"), bq("5")
 	removals := map[string]func(env *testCAServiceEnv, from, to, sec types.ID, date types.Date, lot types.ID) error{
 		"sell": func(env *testCAServiceEnv, from, _, sec types.ID, date types.Date, lot types.ID) error {
-			_, err := env.invSvc.Sell(from, sec, date, five, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot, Shares: five}})
+			_, err := env.invSvc.Sell(t.Context(), from, sec, date, five, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot, Shares: five}})
 			return err
 		},
 		"fee liquidation": func(env *testCAServiceEnv, from, _, sec types.ID, date types.Date, lot types.ID) error {
-			_, err := env.invSvc.FeeLiquidation(from, sec, date, five, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot, Shares: five}})
+			_, err := env.invSvc.FeeLiquidation(t.Context(), from, sec, date, five, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot, Shares: five}})
 			return err
 		},
 		"transfer": func(env *testCAServiceEnv, from, to, sec types.ID, date types.Date, lot types.ID) error {
-			_, err := env.invSvc.TransferShares(from, to, sec, date, five, "", []SellLotAllocation{{LotID: lot, Shares: five}})
+			_, err := env.invSvc.TransferShares(t.Context(), from, to, sec, date, five, "", []SellLotAllocation{{LotID: lot, Shares: five}})
 			return err
 		},
 	}
@@ -406,7 +406,7 @@ func TestLotRemoval_BeforeTheLotWasOpened(t *testing.T) {
 			dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 			rows := func() (n int) {
 				for _, id := range []types.ID{acct, dest} {
-					list, err := env.invRepo.ListByAccount(id, TransactionFilter{})
+					list, err := env.invRepo.ListByAccount(t.Context(), id, TransactionFilter{})
 					if err != nil {
 						t.Fatalf("ListByAccount() error = %v", err)
 					}
@@ -435,11 +435,11 @@ func TestLotRemoval_BeforeTheLotWasOpened(t *testing.T) {
 
 			// A transferred lot keeps its purchase date, but the account holds
 			// it only from the date of the transfer.
-			res, err := env.invSvc.TransferShares(acct, dest, sec, moved, bq("10"), "", []SellLotAllocation{{LotID: lot.ID, Shares: bq("10")}})
+			res, err := env.invSvc.TransferShares(t.Context(), acct, dest, sec, moved, bq("10"), "", []SellLotAllocation{{LotID: lot.ID, Shares: bq("10")}})
 			if err != nil {
 				t.Fatalf("TransferShares() error = %v", err)
 			}
-			got, err := env.lotRepo.ListBySourceTransaction(res.DestinationTransaction.ID)
+			got, err := env.lotRepo.ListBySourceTransaction(t.Context(), res.DestinationTransaction.ID)
 			if err != nil || len(got) != 1 || !got[0].PurchaseDate.Equal(bought) {
 				t.Fatalf("transferred lots = %v, %v; want one bought on %s", got, err, bought)
 			}
@@ -458,17 +458,17 @@ func TestFeeLiquidation_AutoAllocatesLotsOpenOnTheDate(t *testing.T) {
 	old := enterBuy(t, env, other, sec, day(time.January, 5), "10", "80")
 	own := enterBuy(t, env, acct, sec, day(time.March, 1), "10", "100")
 	later := enterBuy(t, env, acct, sec, day(time.May, 1), "10", "120")
-	lots, err := env.lotRepo.ListBySourceTransaction(old.ID)
+	lots, err := env.lotRepo.ListBySourceTransaction(t.Context(), old.ID)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("ListBySourceTransaction() = %d, %v", len(lots), err)
 	}
-	res, err := env.invSvc.TransferShares(other, acct, sec, day(time.June, 3), bq("10"), "", []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("10")}})
+	res, err := env.invSvc.TransferShares(t.Context(), other, acct, sec, day(time.June, 3), bq("10"), "", []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("10")}})
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
 
 	p := bm("110")
-	if _, err := env.invSvc.FeeLiquidation(acct, sec, day(time.April, 1), bq("4"), nil, &p, types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.invSvc.FeeLiquidation(t.Context(), acct, sec, day(time.April, 1), bq("4"), nil, &p, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("FeeLiquidation() error = %v", err)
 	}
 	assertLotOf(t, env, own, "6 of 10 @ 100.0000")
@@ -476,7 +476,7 @@ func TestFeeLiquidation_AutoAllocatesLotsOpenOnTheDate(t *testing.T) {
 	assertLotOf(t, env, res.DestinationTransaction, "10 of 10 @ 80.0000")
 
 	// Six shares are left from the lots open on April 1.
-	_, err = env.invSvc.FeeLiquidation(acct, sec, day(time.April, 1), bq("7"), nil, &p, types.ZeroMoney, "", nil)
+	_, err = env.invSvc.FeeLiquidation(t.Context(), acct, sec, day(time.April, 1), bq("7"), nil, &p, types.ZeroMoney, "", nil)
 	if short, ok := errors.AsType[*InsufficientSharesError](err); !ok || !short.Available.Equal(bq("6")) {
 		t.Errorf("error = %v, want an InsufficientSharesError with 6 available", err)
 	}
@@ -485,14 +485,14 @@ func TestFeeLiquidation_AutoAllocatesLotsOpenOnTheDate(t *testing.T) {
 		date   types.Date
 		shares string
 	}{{day(time.April, 1), "6"}, {day(time.May, 1), "3"}} {
-		if _, err := env.invSvc.FeeLiquidation(acct, sec, tc.date, bq(tc.shares), nil, &p, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.invSvc.FeeLiquidation(t.Context(), acct, sec, tc.date, bq(tc.shares), nil, &p, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("FeeLiquidation(%s on %s) error = %v", tc.shares, tc.date, err)
 		}
 	}
 	assertLotOf(t, env, own, "0 of 10 @ 100.0000")
 	assertLotOf(t, env, later, "7 of 10 @ 120.0000")
 	// On June 3 the transferred lot is the oldest.
-	if _, err := env.invSvc.FeeLiquidation(acct, sec, day(time.June, 3), bq("4"), nil, &p, types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.invSvc.FeeLiquidation(t.Context(), acct, sec, day(time.June, 3), bq("4"), nil, &p, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("FeeLiquidation() error = %v", err)
 	}
 	assertLotOf(t, env, res.DestinationTransaction, "6 of 10 @ 80.0000")
@@ -508,15 +508,15 @@ func TestRebuildPositions_RemovesThePositionOfALotAccount(t *testing.T) {
 		enterBuy(t, env, id, sec, day(time.March, 1), "10", "100")
 	}
 	stale := NewPositionWithShares(acct, sec, bq("10"), bm("100"))
-	if err := env.positionRepo.CreateOrUpdate(&stale); err != nil {
+	if err := env.positionRepo.CreateOrUpdate(t.Context(), &stale); err != nil {
 		t.Fatalf("CreateOrUpdate() error = %v", err)
 	}
-	res, err := env.invSvc.RebuildPositions(acct)
+	res, err := env.invSvc.RebuildPositions(t.Context(), acct)
 	if err != nil || res.PositionsRecomputed != 0 {
 		t.Fatalf("RebuildPositions() = %+v, %v; want no position recomputed", res, err)
 	}
 	assertNoPositionRows(t, env, acct)
-	if pos, err := env.positionRepo.GetByAccountAndSecurity(plain, sec); err != nil || !pos.Shares.Equal(bq("10")) {
+	if pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), plain, sec); err != nil || !pos.Shares.Equal(bq("10")) {
 		t.Errorf("position of the other account = %v, %v; want 10 shares", pos, err)
 	}
 }
@@ -544,25 +544,25 @@ func TestLotRemoval_OneRuleForTheDate(t *testing.T) {
 			source := types.NewID()
 			if !tc.source.IsZero() {
 				row := NewTransactionWithSecurity(acct, tc.source, TransactionTypeExchange, bm("1000"), sec, bq("10"))
-				if err := env.invRepo.Create(row); err != nil {
+				if err := env.invRepo.Create(t.Context(), row); err != nil {
 					t.Fatalf("Create(row) error = %v", err)
 				}
 				source = row.ID
 			}
 			lot := NewLot(acct, sec, bq("10"), bm("100"), bought, source)
-			if err := env.lotRepo.Create(&lot); err != nil {
+			if err := env.lotRepo.Create(t.Context(), &lot); err != nil {
 				t.Fatalf("Create(lot) error = %v", err)
 			}
 			for d := day(time.March, 1); !d.After(day(time.March, 10)); d = d.AddDays(1) {
 				want := !d.Before(tc.first)
-				lots, err := env.valSvc.ListOpenLotsOn(acct, sec, d)
+				lots, err := env.valSvc.ListOpenLotsOn(t.Context(), acct, sec, d)
 				if err != nil {
 					t.Fatalf("ListOpenLotsOn() error = %v", err)
 				}
 				if got := slices.ContainsFunc(lots, func(l *Lot) bool { return l.ID == lot.ID }); got != want {
 					t.Errorf("ListOpenLotsOn(%s) has the lot = %v, want %v", d, got, want)
 				}
-				_, err = env.invSvc.allocatedLots(TransactionTypeSell, acct, sec, d, bq("1"), []SellLotAllocation{{LotID: lot.ID, Shares: bq("1")}})
+				_, err = env.invSvc.allocatedLots(t.Context(), TransactionTypeSell, acct, sec, d, bq("1"), []SellLotAllocation{{LotID: lot.ID, Shares: bq("1")}})
 				if _, later := errors.AsType[*LotOpenedLaterError](err); later == want || (want && err != nil) {
 					t.Errorf("allocatedLots(%s) error = %v, want the lot usable = %v", d, err, want)
 				}
@@ -584,11 +584,11 @@ func TestRebuildPositions_LotAccountCountsWhatItSkips(t *testing.T) {
 	}
 	runSplit(t, env, sec, day(time.February, 1), 2, 1) // before the lots: they do not change
 	for _, lot := range damaged {
-		if err := env.lotRepo.UpdateSharesAndClosed(lot.ID, bq("3"), false); err != nil {
+		if err := env.lotRepo.UpdateSharesAndClosed(t.Context(), lot.ID, bq("3"), false); err != nil {
 			t.Fatalf("UpdateSharesAndClosed() error = %v", err)
 		}
 	}
-	res, err := env.invSvc.RebuildPositions(acct)
+	res, err := env.invSvc.RebuildPositions(t.Context(), acct)
 	if err != nil {
 		t.Fatalf("RebuildPositions() error = %v", err)
 	}
@@ -596,7 +596,7 @@ func TestRebuildPositions_LotAccountCountsWhatItSkips(t *testing.T) {
 		t.Errorf("RebuildPositions() = %+v, want 1 lot recomputed and 1 security skipped", res)
 	}
 	for id, want := range map[types.ID]string{clean: "10", sec: "3"} {
-		lot, err := env.lotRepo.GetByID(damaged[id].ID)
+		lot, err := env.lotRepo.GetByID(t.Context(), damaged[id].ID)
 		if err != nil || lot.Shares.String() != want {
 			t.Errorf("lot shares = %v, %v; want %s", lot, err, want)
 		}
@@ -610,12 +610,12 @@ func TestSell_AutoHealsDesyncedLot(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, day(time.March, 1), bq("10"), bm("100"))
 	basisSell(t, env, acct, sec, day(time.March, 4), lot.ID, bq("4"), bm("110"))
-	if err := env.lotRepo.UpdateSharesAndClosed(lot.ID, types.ZeroQuantity, true); err != nil {
+	if err := env.lotRepo.UpdateSharesAndClosed(t.Context(), lot.ID, types.ZeroQuantity, true); err != nil {
 		t.Fatalf("UpdateSharesAndClosed() error = %v", err)
 	}
 	// Six of the ten shares are left, and the damaged lot had none.
 	basisSell(t, env, acct, sec, day(time.March, 5), lot.ID, bq("6"), bm("110"))
-	got, err := env.lotRepo.GetByID(lot.ID)
+	got, err := env.lotRepo.GetByID(t.Context(), lot.ID)
 	if err != nil || !got.Shares.IsZero() || !got.Closed {
 		t.Errorf("lot = %+v, %v; want it sold out and closed", got, err)
 	}

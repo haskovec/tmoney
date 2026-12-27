@@ -77,7 +77,7 @@ func runVoidTransferUndoRedo(t *testing.T, seed uint64) {
 		if i > 0 {
 			sh = shapes[rng.IntN(len(shapes))]
 		}
-		res, err := env.transferSvc.Create(transfer.Spec{
+		res, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 			FromAccountID: sh.from.ID,
 			ToAccountID:   sh.to.ID,
 			Date:          pastDate(),
@@ -87,7 +87,7 @@ func runVoidTransferUndoRedo(t *testing.T, seed uint64) {
 			t.Fatalf("setup: create %s transfer: %v", sh.name, err)
 		}
 		for _, leg := range []types.ID{res.From.RowID, res.To.RowID} {
-			if _, err := env.transferSvc.SetLegStatus(leg, statuses[rng.IntN(len(statuses))]); err != nil {
+			if _, err := env.transferSvc.SetLegStatus(t.Context(), leg, statuses[rng.IntN(len(statuses))]); err != nil {
 				t.Fatalf("setup: set status of leg %s: %v", leg, err)
 			}
 			// Each leg has a memo of its own, or none: the legs of a linked
@@ -109,7 +109,7 @@ func setLegMemo(t *testing.T, env *scheduledTestEnv, rowID types.ID, memo string
 	t.Helper()
 	var written int64
 	for _, table := range []string{"transactions", "investment_transactions"} {
-		res, err := env.database.Conn().Exec(
+		res, err := env.database.Conn().ExecContext(t.Context(),
 			`UPDATE `+table+` SET memo = ? WHERE id = CAST(? AS UUID)`, memo, rowID.String())
 		if err != nil {
 			t.Fatalf("setup: set memo of leg %s in %s: %v", rowID, table, err)
@@ -136,7 +136,7 @@ func voidUndoRedo(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, id types.
 	cmd := undo.NewVoidTransferCommand(env.transferSvc, id)
 
 	if !voidable {
-		err := mgr.Execute(cmd)
+		err := mgr.Execute(t.Context(), cmd)
 		if _, ok := errors.AsType[*transfer.VoidNotSupportedError](err); !ok {
 			t.Fatalf("void of a %s transfer: err = %v, want a VoidNotSupportedError", shape, err)
 		}
@@ -147,10 +147,10 @@ func voidUndoRedo(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, id types.
 		return
 	}
 
-	if err := mgr.Execute(cmd); err != nil {
+	if err := mgr.Execute(t.Context(), cmd); err != nil {
 		t.Fatalf("void of a %s transfer: %v", shape, err)
 	}
-	voided, err := env.transferSvc.Get(id)
+	voided, err := env.transferSvc.Get(t.Context(), id)
 	if err != nil {
 		t.Fatalf("Get after the void: %v", err)
 	}
@@ -164,16 +164,16 @@ func voidUndoRedo(t *testing.T, rng *rand.Rand, env *scheduledTestEnv, id types.
 
 	cycles := 1 + rng.IntN(4)
 	for cycle := range cycles {
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("%s transfer: undo %d of %d: %v", shape, cycle+1, cycles, err)
 		}
 		assertLedgerTables(t, env.database, before, fmt.Sprintf("%s transfer: after undo %d", shape, cycle+1))
-		if _, err := mgr.Redo(); err != nil {
+		if _, err := mgr.Redo(t.Context()); err != nil {
 			t.Fatalf("%s transfer: redo %d of %d: %v", shape, cycle+1, cycles, err)
 		}
 		assertLedgerTables(t, env.database, afterVoid, fmt.Sprintf("%s transfer: after redo %d", shape, cycle+1))
 	}
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("%s transfer: last undo: %v", shape, err)
 	}
 	assertLedgerTables(t, env.database, before, shape+" transfer: after the last undo")

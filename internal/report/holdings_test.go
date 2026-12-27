@@ -35,7 +35,7 @@ func newHoldingsEnv(t *testing.T) *holdingsEnv {
 func (e *holdingsEnv) security(t *testing.T, ticker, name string) *security.Security {
 	t.Helper()
 	sec := security.NewSecurity(ticker, name, security.TypeETF)
-	if err := e.secs.Create(sec); err != nil {
+	if err := e.secs.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	return sec
@@ -72,7 +72,7 @@ func (e *holdingsEnv) value(acct *account.Account, cash string, holdings ...Hold
 
 func (e *holdingsEnv) report(t *testing.T) *Holdings {
 	t.Helper()
-	rpt, err := e.svc.Holdings()
+	rpt, err := e.svc.Holdings(t.Context())
 	if err != nil {
 		t.Fatalf("Holdings() error = %v", err)
 	}
@@ -241,7 +241,7 @@ func TestHoldings_LabelsAndHiddenSecurities(t *testing.T) {
 	fund := e.security(t, "", "Cedar 2045 Target Fund")
 	old := e.security(t, "STRK", "Stark Industries")
 	old.Hidden = true
-	if err := e.secs.Update(old); err != nil {
+	if err := e.secs.Update(t.Context(), old); err != nil {
 		t.Fatal(err)
 	}
 	acct := mkAccount(t, e.accts, "Birch 401k", account.TypeInvestment, "USD", "0")
@@ -283,13 +283,13 @@ func TestHoldings_AccountSet(t *testing.T) {
 	closed := mkAccount(t, e.accts, "Old Brokerage", account.TypeInvestment, "USD", "0")
 	e.value(closed, "0", priced(acme, "50", "100.00", "100.00"))
 	closed.Active = false
-	if err := e.accts.Update(closed); err != nil {
+	if err := e.accts.Update(t.Context(), closed); err != nil {
 		t.Fatal(err)
 	}
 
 	future := account.NewAccount("Next Year IRA", account.TypeInvestment, "USD", types.ZeroMoney,
 		types.Today().AddDays(30))
-	if err := e.accts.Create(future); err != nil {
+	if err := e.accts.Create(t.Context(), future); err != nil {
 		t.Fatal(err)
 	}
 	e.value(future, "0", priced(acme, "70", "100.00", "100.00"))
@@ -358,7 +358,7 @@ func TestHoldings_ValuationFailure(t *testing.T) {
 		database := createTestDB(t)
 		accts := account.NewRepository(database)
 		mkAccount(t, accts, "Maple Invest Brokerage", account.TypeInvestment, "USD", "0")
-		rpt, err := NewService(accts, database).Holdings()
+		rpt, err := NewService(accts, database).Holdings(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}

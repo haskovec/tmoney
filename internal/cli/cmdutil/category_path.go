@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -71,14 +72,14 @@ func ResolveCategory(svc *category.Service, ref string) (*category.Category, err
 	}
 
 	if id, err := types.ParseID(ref); err == nil {
-		cat, err := svc.GetByID(id)
+		cat, err := svc.GetByID(context.TODO(), id)
 		if err != nil {
 			return nil, LookupError(err, "category %q", ref)
 		}
 		return cat, nil
 	}
 
-	all, err := svc.List()
+	all, err := svc.List(context.TODO())
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up category %q: %w", ref, err)
 	}

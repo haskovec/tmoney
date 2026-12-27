@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -71,7 +72,7 @@ func runTransferDelete(opts *transferDeleteOptions, w, errW io.Writer) error {
 	// transaction.DeleteTransfer and every inv-involving kind to
 	// investment.DeleteTransaction, relying on that method's transfer_cash
 	// cascade to reach the counterpart.
-	if _, err := svc.Transfer.Delete(res.transferID); err != nil {
+	if _, err := svc.Transfer.Delete(context.TODO(), res.transferID); err != nil {
 		return fmt.Errorf("failed to delete transfer: %w", err)
 	}
 

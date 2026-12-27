@@ -18,7 +18,7 @@ import (
 // readStatuses opens the file and reads the status of each row.
 func readStatuses(t *testing.T, path string, ids ...types.ID) map[types.ID]transaction.Status {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("reopen %s: %v", path, err)
 	}
@@ -26,7 +26,7 @@ func readStatuses(t *testing.T, path string, ids ...types.ID) map[types.ID]trans
 	repo := transaction.NewRepository(database)
 	out := make(map[types.ID]transaction.Status, len(ids))
 	for _, id := range ids {
-		txn, err := repo.GetByID(id)
+		txn, err := repo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("read row %s: %v", id, err)
 		}
@@ -65,7 +65,7 @@ func newMarkFlowFile(t *testing.T) *markFlowFile {
 	f.checking = account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), open)
 	f.savings = account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("0.00"), open)
 	for _, a := range []*account.Account{f.checking, f.savings} {
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("create account: %v", err)
 		}
 	}
@@ -74,7 +74,7 @@ func newMarkFlowFile(t *testing.T) *markFlowFile {
 		t.Helper()
 		txn := transaction.NewTransaction(acct.ID, types.MustParseDate(date), types.MustNewMoney(amount))
 		txn.SetStatus(status)
-		if err := transaction.NewRepository(database).Create(txn); err != nil {
+		if err := transaction.NewRepository(database).Create(t.Context(), txn); err != nil {
 			t.Fatalf("create row: %v", err)
 		}
 		return txn.ID
@@ -86,7 +86,7 @@ func newMarkFlowFile(t *testing.T) *markFlowFile {
 	f.late = row(f.checking, "2024-02-05", "-7.00", transaction.StatusUncleared)
 	f.savingsRow = row(f.savings, "2024-01-06", "20.00", transaction.StatusUncleared)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: f.checking.ID,
 		ToAccountID:   f.savings.ID,
 		Date:          types.MustParseDate("2024-01-15"),
@@ -237,12 +237,12 @@ func TestReconcileMark_ClosedAccountRefused(t *testing.T) {
 		"--statement-date", "2024-01-31", "--statement-balance", "620.00"); err != nil {
 		t.Fatalf("reconcile start: %v", err)
 	}
-	database, err := db.Open(f.path)
+	database, err := db.Open(t.Context(), f.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.checking.Active = false
-	if err := account.NewRepository(database).Update(f.checking); err != nil {
+	if err := account.NewRepository(database).Update(t.Context(), f.checking); err != nil {
 		t.Fatal(err)
 	}
 	database.Close()

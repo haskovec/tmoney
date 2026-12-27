@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -210,7 +211,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 	// child splits (and their loan_section tags), demoting it to a generic
 	// single-line schedule. Warn first.
 	demotesLoan := mode == scheduledDialogModeEdit && existingSched != nil &&
-		a.services.Scheduled != nil && a.services.Scheduled.IsLoanShaped(existingSched)
+		a.services.Scheduled != nil && a.services.Scheduled.IsLoanShaped(context.TODO(), existingSched)
 
 	// Demotion guard: unchecking Split on a paycheck-shaped schedule clears
 	// its children (and their paycheck_section tags) too — the save closure
@@ -281,7 +282,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			st.SetPostLeadDays(leadDays)
 
 			cmd := withNewPayee(database, svc.Payee, payeeName, st.SetPayee, undo.NewEditScheduledTransactionCommand(svc.Scheduled, st))
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
 		} else {
@@ -315,7 +316,7 @@ func (a *App) submitScheduledDialog() (tea.Model, tea.Cmd) {
 			st.SetPostLeadDays(leadDays)
 
 			cmd := withNewPayee(database, svc.Payee, payeeName, st.SetPayee, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st))
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 			}
 		}
@@ -349,7 +350,7 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 	// editor strips its loan_section tags, silently converting it to a generic
 	// schedule that books stale template interest. Warn first.
 	demotesLoan := pending.mode == scheduledDialogModeEdit && pending.existing != nil &&
-		a.services.Scheduled != nil && a.services.Scheduled.IsLoanShaped(pending.existing)
+		a.services.Scheduled != nil && a.services.Scheduled.IsLoanShaped(context.TODO(), pending.existing)
 
 	// Demotion guard: paycheck_section rides through this editor, so a save
 	// loses the paycheck shape only when the resulting children are no longer
@@ -403,14 +404,14 @@ func (a *App) submitScheduledSplitDialog() (tea.Model, tea.Cmd) {
 			st := edited
 			applyScalars(st)
 			cmd := withNewPayee(database, svc.Payee, pending.payeeName, st.SetPayee, undo.NewEditScheduledTransactionCommand(svc.Scheduled, st))
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transaction: %w", err)}
 			}
 		} else {
 			st := scheduled.NewTransaction(pending.accountID, pending.frequency, pending.startDate)
 			applyScalars(st)
 			cmd := withNewPayee(database, svc.Payee, pending.payeeName, st.SetPayee, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st))
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create scheduled transaction: %w", err)}
 			}
 		}

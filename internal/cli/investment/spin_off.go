@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strconv"
@@ -104,7 +105,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) err
 	}
 	defer database.Close()
 
-	parentSec, err := svc.Security.GetByTickerOrID(opts.parent)
+	parentSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.parent)
 	if err != nil {
 		return cmdutil.LookupError(err, "parent security %q", opts.parent)
 	}
@@ -112,7 +113,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) err
 		return fmt.Errorf("parent security %q is hidden; unhide it first to apply corporate actions", opts.parent)
 	}
 
-	childSec, err := svc.Security.GetByTickerOrID(opts.child)
+	childSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.child)
 	if err != nil {
 		return cmdutil.LookupError(err, "spin-off security %q", opts.child)
 	}
@@ -120,7 +121,7 @@ func runInvestmentSpinOff(opts *investmentSpinOffOptions, w, errW io.Writer) err
 		return fmt.Errorf("spin-off security %q is hidden; unhide it first to apply corporate actions", opts.child)
 	}
 
-	action, err := svc.CorporateAction.SpinOff(parentSec.ID, childSec.ID, date, params, spinPrice)
+	action, err := svc.CorporateAction.SpinOff(context.TODO(), parentSec.ID, childSec.ID, date, params, spinPrice)
 	if err != nil {
 		return fmt.Errorf("failed to apply spin-off: %w", err)
 	}

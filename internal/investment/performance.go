@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -47,7 +48,7 @@ func externalFlow(t *Transaction) (types.Money, bool) {
 
 // computeAccountPerformance derives IRR and TWR for the account as of asOf.
 // Transactions dated after asOf are ignored.
-func (b *accountBook) computeAccountPerformance(asOf types.Date) (accountPerformance, error) {
+func (b *accountBook) computeAccountPerformance(ctx context.Context, asOf types.Date) (accountPerformance, error) {
 	var perf accountPerformance
 
 	txns := make([]*Transaction, 0, len(b.txns))
@@ -86,7 +87,7 @@ func (b *accountBook) computeAccountPerformance(asOf types.Date) (accountPerform
 	}
 	sort.Slice(checkpoints, func(i, j int) bool { return checkpoints[i].Before(checkpoints[j]) })
 
-	w, err := newLedgerWalker(b, txns, asOf)
+	w, err := newLedgerWalker(ctx, b, txns, asOf)
 	if err != nil {
 		return perf, err
 	}
@@ -103,7 +104,7 @@ func (b *accountBook) computeAccountPerformance(asOf types.Date) (accountPerform
 		flows       []cashFlow
 	)
 	for _, d := range checkpoints {
-		if err := w.advanceTo(d); err != nil {
+		if err := w.advanceTo(ctx, d); err != nil {
 			return perf, err
 		}
 		v := w.value(d).Float64()
@@ -121,7 +122,7 @@ func (b *accountBook) computeAccountPerformance(asOf types.Date) (accountPerform
 		}
 	}
 
-	if err := w.advanceTo(asOf); err != nil {
+	if err := w.advanceTo(ctx, asOf); err != nil {
 		return perf, err
 	}
 	endValue := w.value(asOf).Float64()
@@ -278,7 +279,7 @@ type ledgerWalker struct {
 
 // newLedgerWalker starts a walk of txns, which are in ledger order. It loads the
 // price history up to asOf of every security that they move shares of.
-func newLedgerWalker(book *accountBook, txns []*Transaction, asOf types.Date) (*ledgerWalker, error) {
+func newLedgerWalker(ctx context.Context, book *accountBook, txns []*Transaction, asOf types.Date) (*ledgerWalker, error) {
 	var secIDs []types.ID
 	seen := make(map[types.ID]bool)
 	for _, t := range txns {
@@ -287,7 +288,7 @@ func newLedgerWalker(book *accountBook, txns []*Transaction, asOf types.Date) (*
 			secIDs = append(secIDs, t.SecurityID.ID)
 		}
 	}
-	prices, err := book.svc.priceRepo.GetPriceHistories(secIDs, asOf)
+	prices, err := book.svc.priceRepo.GetPriceHistories(ctx, secIDs, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load price history for performance: %w", err)
 	}
@@ -313,7 +314,7 @@ func (t *Transaction) movesPosition() bool {
 // the actions of its security dated before it and before those of its own
 // date, as in replayPosition, so a buy after a spin-off keeps its full cost.
 // Dates must be non-decreasing across calls.
-func (w *ledgerWalker) advanceTo(date types.Date) error {
+func (w *ledgerWalker) advanceTo(ctx context.Context, date types.Date) error {
 	for w.next < len(w.txns) && !w.txns[w.next].Date.After(date) {
 		t := w.txns[w.next]
 		w.next++
@@ -323,7 +324,7 @@ func (w *ledgerWalker) advanceTo(date types.Date) error {
 		if !t.movesPosition() {
 			continue
 		}
-		pos, err := w.position(t.SecurityID.ID)
+		pos, err := w.position(ctx, t.SecurityID.ID)
 		if err != nil {
 			return err
 		}
@@ -385,14 +386,14 @@ func applyShareTransaction(pos *Position, t *Transaction) {
 // replay events of an average-cost position (replayEventsFor): a split, a
 // spin-off that keeps the parent's part of the cost, and a merger that ends
 // the position, whose shares leave without a ledger row.
-func (w *ledgerWalker) position(secID types.ID) (*Position, error) {
+func (w *ledgerWalker) position(ctx context.Context, secID types.ID) (*Position, error) {
 	if pos, ok := w.positions[secID]; ok {
 		return pos, nil
 	}
 	pos := NewPosition(types.ID{}, secID)
 	w.positions[secID] = &pos
 
-	actions, err := w.book.actionsOf(secID)
+	actions, err := w.book.actionsOf(ctx, secID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list corporate actions for performance: %w", err)
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -150,7 +151,7 @@ func (a *App) refreshStockSplitDialogMessage() {
 	var affected []investment.AccountShares
 	if a.services.Investment != nil && secIdx >= 0 && secIdx < len(a.stockSplit.securityIDs) {
 		if d, err := parseDateInput(dateStr); err == nil {
-			if asOf, err := a.services.Investment.SharesBySecurityAsOf(a.stockSplit.securityIDs[secIdx], d); err == nil {
+			if asOf, err := a.services.Investment.SharesBySecurityAsOf(context.TODO(), a.stockSplit.securityIDs[secIdx], d); err == nil {
 				affected = asOf
 			}
 		}
@@ -177,7 +178,7 @@ func (a *App) loadStockSplitDialogData() tea.Cmd {
 
 		if svc.Security != nil {
 			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -186,7 +187,7 @@ func (a *App) loadStockSplitDialogData() tea.Cmd {
 
 		if svc.Investment != nil {
 			for _, sec := range data.securities {
-				shares, err := svc.Investment.SharesBySecurity(sec.ID)
+				shares, err := svc.Investment.SharesBySecurity(context.TODO(), sec.ID)
 				if err != nil {
 					return errMsg{err: err, fileOf: file}
 				}
@@ -311,7 +312,7 @@ func (a *App) submitStockSplitDialog() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
 
-		_, err := svc.CorporateAction.Split(securityID, splitDate, *splitParams)
+		_, err := svc.CorporateAction.Split(context.TODO(), securityID, splitDate, *splitParams)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute stock split: %w", err)}
 		}

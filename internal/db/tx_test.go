@@ -16,13 +16,13 @@ func newTxTestDB(t *testing.T) *DB {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "tx_test.tdb")
-	db, err := Create(path)
+	db, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	if _, err := db.Conn().Exec(`CREATE TABLE tx_test(id INTEGER, v TEXT)`); err != nil {
+	if _, err := db.Conn().ExecContext(t.Context(), `CREATE TABLE tx_test(id INTEGER, v TEXT)`); err != nil {
 		t.Fatalf("create tx_test table: %v", err)
 	}
 	return db
@@ -32,7 +32,7 @@ func newTxTestDB(t *testing.T) *DB {
 func countRows(t *testing.T, db *DB, id int) int {
 	t.Helper()
 	var n int
-	if err := db.Conn().QueryRow(`SELECT COUNT(*) FROM tx_test WHERE id = ?`, id).Scan(&n); err != nil {
+	if err := db.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM tx_test WHERE id = ?`, id).Scan(&n); err != nil {
 		t.Fatalf("count rows id=%d: %v", id, err)
 	}
 	return n
@@ -42,8 +42,8 @@ func TestWithTx_CommitPersists(t *testing.T) {
 	t.Parallel()
 	db := newTxTestDB(t)
 
-	err := db.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 1, "hello")
+	err := db.WithTx(t.Context(), func(tx Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, 1, "hello")
 		return err
 	})
 	if err != nil {
@@ -60,8 +60,8 @@ func TestWithTx_ErrorRollsBack(t *testing.T) {
 	db := newTxTestDB(t)
 
 	sentinel := errors.New("boom")
-	err := db.WithTx(func(tx Queryer) error {
-		if _, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 2, "world"); err != nil {
+	err := db.WithTx(t.Context(), func(tx Queryer) error {
+		if _, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, 2, "world"); err != nil {
 			return err
 		}
 		return sentinel
@@ -90,8 +90,8 @@ func TestWithTx_PanicRollsBackAndPropagates(t *testing.T) {
 			}
 		}()
 
-		_ = db.WithTx(func(tx Queryer) error {
-			if _, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 3, "panic"); err != nil {
+		_ = db.WithTx(t.Context(), func(tx Queryer) error {
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, 3, "panic"); err != nil {
 				t.Fatalf("insert before panic: %v", err)
 			}
 			panic("kaboom")
@@ -113,8 +113,8 @@ func TestWithTx_ConcurrentCallsSerialize(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			errs[id] = db.WithTx(func(tx Queryer) error {
-				_, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, id, "concurrent")
+			errs[id] = db.WithTx(t.Context(), func(tx Queryer) error {
+				_, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, id, "concurrent")
 				return err
 			})
 		}(i)
@@ -138,12 +138,12 @@ func TestWithTx_SeesOwnWrites(t *testing.T) {
 	t.Parallel()
 	db := newTxTestDB(t)
 
-	err := db.WithTx(func(tx Queryer) error {
-		if _, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 4, "own"); err != nil {
+	err := db.WithTx(t.Context(), func(tx Queryer) error {
+		if _, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, 4, "own"); err != nil {
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM tx_test WHERE id = ?`, 4).Scan(&n); err != nil {
+		if err := tx.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM tx_test WHERE id = ?`, 4).Scan(&n); err != nil {
 			return err
 		}
 		if n != 1 {
@@ -171,7 +171,7 @@ func TestWithTx_SwallowedStatementErrorFailsCommit(t *testing.T) {
 			name: "exec constraint",
 			swallow: func(tx Queryer) {
 				// 0.00001 rounds to 0.0000 at 4 places and fails CHECK (p > 0).
-				_, _ = tx.Exec(`INSERT INTO tx_check (p) VALUES (?)`, "0.00001")
+				_, _ = tx.ExecContext(t.Context(), `INSERT INTO tx_check (p) VALUES (?)`, "0.00001")
 			},
 			cause: "CHECK constraint",
 		},
@@ -179,14 +179,14 @@ func TestWithTx_SwallowedStatementErrorFailsCommit(t *testing.T) {
 			name: "query row catalog",
 			swallow: func(tx Queryer) {
 				var n int
-				_ = tx.QueryRow(`SELECT COUNT(*) FROM no_such_table`).Scan(&n)
+				_ = tx.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM no_such_table`).Scan(&n)
 			},
 			cause: "no_such_table",
 		},
 		{
 			name: "query catalog",
 			swallow: func(tx Queryer) {
-				rows, err := tx.Query(`SELECT * FROM no_such_table`)
+				rows, err := tx.QueryContext(t.Context(), `SELECT * FROM no_such_table`)
 				if err == nil {
 					_ = rows.Close()
 				}
@@ -197,12 +197,12 @@ func TestWithTx_SwallowedStatementErrorFailsCommit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := newTxTestDB(t)
-			if _, err := db.Conn().Exec(`CREATE TABLE tx_check (p DECIMAL(19, 4) NOT NULL CHECK (p > 0))`); err != nil {
+			if _, err := db.Conn().ExecContext(t.Context(), `CREATE TABLE tx_check (p DECIMAL(19, 4) NOT NULL CHECK (p > 0))`); err != nil {
 				t.Fatalf("create tx_check table: %v", err)
 			}
 
-			err := db.WithTx(func(tx Queryer) error {
-				if _, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 101, "lost"); err != nil {
+			err := db.WithTx(t.Context(), func(tx Queryer) error {
+				if _, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, 101, "lost"); err != nil {
 					return err
 				}
 				tt.swallow(tx)
@@ -219,8 +219,8 @@ func TestWithTx_SwallowedStatementErrorFailsCommit(t *testing.T) {
 			}
 
 			// The handle still works: the next transaction commits.
-			if err := db.WithTx(func(tx Queryer) error {
-				_, err := tx.Exec(`INSERT INTO tx_test (id, v) VALUES (?, ?)`, 102, "next")
+			if err := db.WithTx(t.Context(), func(tx Queryer) error {
+				_, err := tx.ExecContext(t.Context(), `INSERT INTO tx_test (id, v) VALUES (?, ?)`, 102, "next")
 				return err
 			}); err != nil {
 				t.Fatalf("WithTx() after abort error = %v", err)

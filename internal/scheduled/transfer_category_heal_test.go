@@ -26,13 +26,13 @@ func newInvToInvScheduleWithCategory(t *testing.T, env *transferTestEnv) (*Trans
 	to := env.account(t, "Roth IRA", account.TypeInvestment)
 
 	cat := category.NewCategory("Retirement", category.TypeExpense)
-	if err := env.categoryRepo.Create(cat); err != nil {
+	if err := env.categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
 	st := newTransferSchedule(from.ID, to.ID, "500.00")
 	st.SetCategory(cat.ID)
-	if err := env.svc.repo.Create(st); err != nil {
+	if err := env.svc.repo.Create(t.Context(), st); err != nil {
 		t.Fatalf("create poisoned schedule: %v", err)
 	}
 	return st, from, to
@@ -42,7 +42,7 @@ func TestHealTransferCategories_ClearsAnUnusableCategory(t *testing.T) {
 	env := newTransferTestEnv(t)
 	st, _, _ := newInvToInvScheduleWithCategory(t, env)
 
-	healed, err := env.svc.HealTransferCategories()
+	healed, err := env.svc.HealTransferCategories(t.Context())
 	if err != nil {
 		t.Fatalf("HealTransferCategories(): %v", err)
 	}
@@ -50,7 +50,7 @@ func TestHealTransferCategories_ClearsAnUnusableCategory(t *testing.T) {
 		t.Errorf("healed %d rows, want 1", healed)
 	}
 
-	after, err := env.svc.GetByID(st.ID)
+	after, err := env.svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID(): %v", err)
 	}
@@ -59,7 +59,7 @@ func TestHealTransferCategories_ClearsAnUnusableCategory(t *testing.T) {
 	}
 
 	// And the schedule now posts, which is the whole point.
-	if _, perr := env.svc.Post(st.ID, nil); perr != nil {
+	if _, perr := env.svc.Post(t.Context(), st.ID, nil); perr != nil {
 		t.Errorf("Post() after heal: %v", perr)
 	}
 }
@@ -70,17 +70,17 @@ func TestHealTransferCategories_LeavesUsableCategoriesAlone(t *testing.T) {
 	savings := env.account(t, "Savings", account.TypeSavings)
 
 	cat := category.NewCategory("Savings Plan", category.TypeExpense)
-	if err := env.categoryRepo.Create(cat); err != nil {
+	if err := env.categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
 	st := newTransferSchedule(checking.ID, savings.ID, "200.00")
 	st.SetCategory(cat.ID)
-	if err := env.svc.Create(st); err != nil {
+	if err := env.svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
 
-	healed, err := env.svc.HealTransferCategories()
+	healed, err := env.svc.HealTransferCategories(t.Context())
 	if err != nil {
 		t.Fatalf("HealTransferCategories(): %v", err)
 	}
@@ -88,7 +88,7 @@ func TestHealTransferCategories_LeavesUsableCategoriesAlone(t *testing.T) {
 		t.Errorf("healed %d rows, want 0 — a bank-to-bank pair stores a category fine", healed)
 	}
 
-	after, err := env.svc.GetByID(st.ID)
+	after, err := env.svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID(): %v", err)
 	}
@@ -107,7 +107,7 @@ func TestAutoPost_UnpostableCategoryDoesNotAbortTheBatch(t *testing.T) {
 	poisoned, _, _ := newInvToInvScheduleWithCategory(t, env)
 	poisoned.SetAutoPost(true)
 	poisoned.SetPostLeadDays(0)
-	if err := env.svc.repo.Update(poisoned); err != nil {
+	if err := env.svc.repo.Update(t.Context(), poisoned); err != nil {
 		t.Fatalf("arm the poisoned schedule: %v", err)
 	}
 
@@ -118,11 +118,11 @@ func TestAutoPost_UnpostableCategoryDoesNotAbortTheBatch(t *testing.T) {
 	healthy.SetOccurrences(1)
 	healthy.SetAutoPost(true)
 	healthy.SetPostLeadDays(0)
-	if err := env.svc.Create(healthy); err != nil {
+	if err := env.svc.Create(t.Context(), healthy); err != nil {
 		t.Fatalf("Create(healthy): %v", err)
 	}
 
-	summary, err := env.svc.AutoPost()
+	summary, err := env.svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost() aborted the batch: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestAutoPost_UnpostableCategoryDoesNotAbortTheBatch(t *testing.T) {
 	}
 
 	// The healthy schedule really did commit.
-	after, gerr := env.svc.GetByID(healthy.ID)
+	after, gerr := env.svc.GetByID(t.Context(), healthy.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(healthy): %v", gerr)
 	}
@@ -156,7 +156,7 @@ func TestAutoPost_UnpostableCategoryDoesNotAbortTheBatch(t *testing.T) {
 	}
 
 	// And the unpostable one was left untouched, not half-processed.
-	poisonedAfter, gerr := env.svc.GetByID(poisoned.ID)
+	poisonedAfter, gerr := env.svc.GetByID(t.Context(), poisoned.ID)
 	if gerr != nil {
 		t.Fatalf("GetByID(poisoned): %v", gerr)
 	}

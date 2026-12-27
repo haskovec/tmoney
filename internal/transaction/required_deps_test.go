@@ -82,7 +82,7 @@ func newPortFixture(t *testing.T, targetType account.Type) portFixture {
 	}
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 	f.parent = NewTransaction(f.checking.ID, types.Today().AddDays(-5), types.MustNewMoney("800.00"))
@@ -93,7 +93,7 @@ func newPortFixture(t *testing.T, targetType account.Type) portFixture {
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: f.target.ID, Valid: true},
 	}
-	if err := f.wired.CreateWithSplits(f.parent, []*Split{salaryLine, xferLine}); err != nil {
+	if err := f.wired.CreateWithSplits(t.Context(), f.parent, []*Split{salaryLine, xferLine}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 	return f
@@ -106,7 +106,7 @@ func (f portFixture) snapshot(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString(splitLedgerSnapshot(t, f.wired, f.parent.ID, f.checking.ID, f.target.ID))
-	parent, err := f.wired.GetByID(f.parent.ID)
+	parent, err := f.wired.GetByID(t.Context(), f.parent.ID)
 	if err != nil {
 		fmt.Fprintf(&b, "parent: %v\n", err)
 	} else {
@@ -139,30 +139,30 @@ func TestNoInvestmentAdapter_RefusesInvestmentLines_Property(t *testing.T) {
 		name string
 		run  func(t *testing.T, f portFixture) error
 	}{
-		{"Delete", func(t *testing.T, f portFixture) error { return f.bare.Delete(f.parent.ID) }},
-		{"VoidTransaction", func(t *testing.T, f portFixture) error { return f.bare.VoidTransaction(f.parent.ID) }},
+		{"Delete", func(t *testing.T, f portFixture) error { return f.bare.Delete(t.Context(), f.parent.ID) }},
+		{"VoidTransaction", func(t *testing.T, f portFixture) error { return f.bare.VoidTransaction(t.Context(), f.parent.ID) }},
 		{"Update date", func(t *testing.T, f portFixture) error {
-			parent, err := f.bare.GetByID(f.parent.ID)
+			parent, err := f.bare.GetByID(t.Context(), f.parent.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
 			parent.Date = parent.Date.AddDays(1)
-			return f.bare.Update(parent)
+			return f.bare.Update(t.Context(), parent)
 		}},
 		{"UpdateWithSplits date", func(t *testing.T, f portFixture) error {
-			parent, err := f.bare.GetByID(f.parent.ID)
+			parent, err := f.bare.GetByID(t.Context(), f.parent.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
-			splits, err := f.bare.GetSplits(f.parent.ID)
+			splits, err := f.bare.GetSplits(t.Context(), f.parent.ID)
 			if err != nil {
 				t.Fatalf("GetSplits: %v", err)
 			}
 			parent.Date = parent.Date.AddDays(1)
-			return f.bare.UpdateWithSplits(parent, splits)
+			return f.bare.UpdateWithSplits(t.Context(), parent, splits)
 		}},
 		{"ReplaceSplits amount", func(t *testing.T, f portFixture) error {
-			splits, err := f.bare.GetSplits(f.parent.ID)
+			splits, err := f.bare.GetSplits(t.Context(), f.parent.ID)
 			if err != nil {
 				t.Fatalf("GetSplits: %v", err)
 			}
@@ -173,14 +173,14 @@ func TestNoInvestmentAdapter_RefusesInvestmentLines_Property(t *testing.T) {
 					s.Amount = types.MustNewMoney("1100.00")
 				}
 			}
-			return f.bare.ReplaceSplits(f.parent.ID, splits)
+			return f.bare.ReplaceSplits(t.Context(), f.parent.ID, splits)
 		}},
 		{"TransferLineCounterparts", func(t *testing.T, f portFixture) error {
-			splits, err := f.bare.GetSplits(f.parent.ID)
+			splits, err := f.bare.GetSplits(t.Context(), f.parent.ID)
 			if err != nil {
 				t.Fatalf("GetSplits: %v", err)
 			}
-			saved, err := f.bare.TransferLineCounterparts(splits)
+			saved, err := f.bare.TransferLineCounterparts(t.Context(), splits)
 			if err == nil && len(saved) != 1 {
 				t.Errorf("TransferLineCounterparts kept %d counterparts, want 1", len(saved))
 			}

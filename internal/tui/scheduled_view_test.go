@@ -569,13 +569,13 @@ func TestScheduledView_EnterOnDueItem_OpensPreview(t *testing.T) {
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 
 	payeeID := types.NewID()
 	rentCat := category.NewCategory("Rent", category.TypeExpense)
-	if err := categoryRepo.Create(rentCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), rentCat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -666,14 +666,14 @@ func TestScheduledView_EnterOnDueItem_OpensPreview(t *testing.T) {
 
 	// Verify that no real transaction was posted and the schedule was
 	// not advanced — both should wait until MS-020's save handler.
-	posted, err := txnRepo.ListByAccount(acct.ID)
+	posted, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount: %v", err)
 	}
 	if len(posted) != 0 {
 		t.Errorf("no transaction should have been posted when opening the preview; got %d", len(posted))
 	}
-	reloaded, err := schedRepo.GetByID(dueTxn.ID)
+	reloaded, err := schedRepo.GetByID(t.Context(), dueTxn.ID)
 	if err == nil && reloaded != nil && !reloaded.NextDate.Equal(types.Today()) {
 		t.Errorf("schedule next_date should be unchanged; got %s, want %s",
 			reloaded.NextDate.Time().Format("2006-01-02"),

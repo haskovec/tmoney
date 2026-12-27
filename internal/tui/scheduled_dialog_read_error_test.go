@@ -26,7 +26,7 @@ func TestScheduledDialogLoaders_CategoryReadErrorIsReported(t *testing.T) {
 	a := env.app
 	st := scheduled.NewTransactionWithAmount(env.checking.ID, scheduled.FrequencyMonthly,
 		types.Today(), types.MustNewMoney("-42.00"))
-	if err := env.schedSvc.Create(st); err != nil {
+	if err := env.schedSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}
 	a.Update(a.loadScheduledViewData()())
@@ -63,10 +63,10 @@ func TestScheduledDialogLoaders_CategoryReadErrorIsReported(t *testing.T) {
 func TestRefreshSchedCategoryOptions_UsesTheLoadedCategories(t *testing.T) {
 	database := dbtest.New(t)
 	catSvc := category.NewService(category.NewRepository(database), database)
-	if _, err := catSvc.EnsureValueAdjustmentCategory(); err != nil {
+	if _, err := catSvc.EnsureValueAdjustmentCategory(t.Context()); err != nil {
 		t.Fatalf("EnsureValueAdjustmentCategory: %v", err)
 	}
-	cats, err := catSvc.List()
+	cats, err := catSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}

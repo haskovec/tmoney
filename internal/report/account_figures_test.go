@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -14,7 +15,7 @@ type figureValuer struct {
 	errs    map[types.ID]error
 }
 
-func (v *figureValuer) GetAccountValuation(id types.ID, _ types.Date) (*ValuationResult, error) {
+func (v *figureValuer) GetAccountValuation(_ context.Context, id types.ID, _ types.Date) (*ValuationResult, error) {
 	if err := v.errs[id]; err != nil {
 		return nil, err
 	}
@@ -36,7 +37,7 @@ func newFigureEnv(t *testing.T, valuer InvestmentValuer) (*Service, *account.Rep
 func mkAccount(t *testing.T, repo *account.Repository, name string, typ account.Type, currency, opening string) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, typ, currency, types.MustNewMoney(opening), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	return acct
@@ -56,7 +57,7 @@ func TestAccountFigures(t *testing.T) {
 	}
 	valuer.errs[broken.ID] = errors.New("price lookup failed")
 
-	figs, err := svc.AccountFigures([]*account.Account{checking, brokerage, broken})
+	figs, err := svc.AccountFigures(t.Context(), []*account.Account{checking, brokerage, broken})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestAccountFigure_ReturnsValuationError(t *testing.T) {
 	acct := mkAccount(t, repo, "Northwind Brokerage", account.TypeInvestment, "USD", "100.00")
 	valuer.errs[acct.ID] = boom
 
-	if _, err := svc.AccountFigure(acct.ID); !errors.Is(err, boom) {
+	if _, err := svc.AccountFigure(t.Context(), acct.ID); !errors.Is(err, boom) {
 		t.Fatalf("AccountFigure() error = %v, want %v", err, boom)
 	}
 }
@@ -89,7 +90,7 @@ func TestAccountFigures_NoValuerRefusesInvestment(t *testing.T) {
 	svc, repo := newFigureEnv(t, nil)
 	acct := mkAccount(t, repo, "Northwind Brokerage", account.TypeInvestment, "USD", "100.00")
 
-	figs, err := svc.AccountFigures([]*account.Account{acct})
+	figs, err := svc.AccountFigures(t.Context(), []*account.Account{acct})
 	if err != nil {
 		t.Fatal(err)
 	}

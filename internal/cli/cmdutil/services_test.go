@@ -50,11 +50,11 @@ func TestOpen_WarnsOnRepairFailureAndContinues(t *testing.T) {
 func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 	database, path := dbtest.NewFile(t, "autopost.tdb")
 	acct := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	groceries := category.NewCategory("Groceries", category.TypeExpense)
-	if err := category.NewRepository(database).Create(groceries); err != nil {
+	if err := category.NewRepository(database).Create(t.Context(), groceries); err != nil {
 		t.Fatal(err)
 	}
 	// Fails: a split schedule whose lines do not add up to its amount, saved
@@ -70,11 +70,11 @@ func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 	for _, st := range []*scheduled.Transaction{broken, rent} {
 		st.SetOccurrences(1)
 		st.SetAutoPost(true)
-		if err := repo.Create(st); err != nil {
+		if err := repo.Create(t.Context(), st); err != nil {
 			t.Fatal(err)
 		}
 		for _, line := range st.Splits {
-			if err := repo.SplitRepo().Create(line); err != nil {
+			if err := repo.SplitRepo().Create(t.Context(), line); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -88,7 +88,7 @@ func TestOpenForWrite_AutoPostPartialFailurePrintsBoth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenForWrite() error = %v", err)
 	}
-	rows, err := transaction.NewRepository(opened).ListByAccount(acct.ID)
+	rows, err := transaction.NewRepository(opened).ListByAccount(t.Context(), acct.ID)
 	if err != nil || len(rows) != 1 || !rows[0].Amount.Equal(types.MustNewMoney("-12.34")) {
 		t.Errorf("Cedar Checking holds %d rows (error %v), want the row of the schedule that posted", len(rows), err)
 	}
@@ -111,12 +111,12 @@ func oneDueFile(t *testing.T) string {
 	t.Helper()
 	database, path := dbtest.NewFile(t, "posted.tdb")
 	acct := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	rent := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-12.34"))
 	rent.SetAutoPost(true)
-	if err := scheduled.NewRepository(database).Create(rent); err != nil {
+	if err := scheduled.NewRepository(database).Create(t.Context(), rent); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {

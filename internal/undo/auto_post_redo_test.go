@@ -54,7 +54,7 @@ func newAutoPostFixture(t *testing.T, env *scheduledTestEnv) autoPostFixture {
 	groceries := createTestCategory(t, env.categoryRepo, "Groceries")
 	market := payee.NewPayee("Corner Market")
 	market.DefaultCategoryID = types.NullableID{ID: groceries.ID, Valid: true}
-	if err := env.payeeRepo.Create(market); err != nil {
+	if err := env.payeeRepo.Create(t.Context(), market); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	return autoPostFixture{
@@ -128,13 +128,13 @@ func runAutoPostUndoRedo(t *testing.T, seed uint64) {
 	f := newAutoPostFixture(t, env)
 
 	for range 1 + rng.IntN(4) {
-		if err := env.scheduledSvc.Create(randomAutoPostSchedule(rng, f)); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), randomAutoPostSchedule(rng, f)); err != nil {
 			t.Fatalf("Create() schedule: %v", err)
 		}
 	}
 
 	before := autoPostState(t, env.database)
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost() error = %v", err)
 	}
@@ -147,18 +147,18 @@ func runAutoPostUndoRedo(t *testing.T, seed uint64) {
 	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
 
 	for cycle := range 1 + rng.IntN(3) {
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("cycle %d: Undo() error = %v", cycle, err)
 		}
 		assertAutoPostState(t, env.database, before, fmt.Sprintf("cycle %d, after undo", cycle))
 
-		if _, err := mgr.Redo(); err != nil {
+		if _, err := mgr.Redo(t.Context()); err != nil {
 			t.Fatalf("cycle %d: Redo() error = %v", cycle, err)
 		}
 		assertAutoPostState(t, env.database, after, fmt.Sprintf("cycle %d, after redo", cycle))
 	}
 
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("last Undo() error = %v", err)
 	}
 	assertAutoPostState(t, env.database, before, "after the last undo")
@@ -175,12 +175,12 @@ func TestAutoPostCommand_UndoFailureWritesNothing(t *testing.T) {
 	for _, amount := range []string{"-10.00", "-20.00"} {
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney(amount))
 		st.SetAutoPost(true)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() schedule: %v", err)
 		}
 	}
 	before := autoPostState(t, env.database)
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if err != nil || len(summary.Results) != 2 {
 		t.Fatalf("AutoPost() = %d results, error %v; want 2 results", len(summary.Results), err)
 	}
@@ -193,7 +193,7 @@ func TestAutoPostCommand_UndoFailureWritesNothing(t *testing.T) {
 
 	mgr := undo.NewManager()
 	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
-	if _, err := mgr.Undo(); err == nil {
+	if _, err := mgr.Undo(t.Context()); err == nil {
 		t.Fatal("Undo() with a reconciled posted row = nil, want an error")
 	}
 	assertAutoPostState(t, env.database, after, "after the refused undo")
@@ -202,7 +202,7 @@ func TestAutoPostCommand_UndoFailureWritesNothing(t *testing.T) {
 	}
 
 	setTransactionStatus(t, env.database, first, transaction.StatusUncleared)
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() retry error = %v", err)
 	}
 	assertAutoPostState(t, env.database, before, "after the retried undo")
@@ -221,12 +221,12 @@ func TestAutoPostCommand_RedoFailureWritesNothing(t *testing.T) {
 	for _, acct := range []*account.Account{checking, savings} {
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-30.00"))
 		st.SetAutoPost(true)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() schedule: %v", err)
 		}
 	}
 	before := autoPostState(t, env.database)
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if err != nil || len(summary.Results) != 2 {
 		t.Fatalf("AutoPost() = %d results, error %v; want 2 results", len(summary.Results), err)
 	}
@@ -234,7 +234,7 @@ func TestAutoPostCommand_RedoFailureWritesNothing(t *testing.T) {
 
 	mgr := undo.NewManager()
 	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
 
@@ -242,10 +242,10 @@ func TestAutoPostCommand_RedoFailureWritesNothing(t *testing.T) {
 	// writes.
 	last := accounts[summary.Results[1].BeforeSchedule.AccountID]
 	last.Close(types.Today())
-	if err := env.accountRepo.Update(last); err != nil {
+	if err := env.accountRepo.Update(t.Context(), last); err != nil {
 		t.Fatalf("close account: %v", err)
 	}
-	if _, err := mgr.Redo(); err == nil {
+	if _, err := mgr.Redo(t.Context()); err == nil {
 		t.Fatal("Redo() into a closed account = nil, want an error")
 	}
 	assertAutoPostState(t, env.database, before, "after the refused redo")
@@ -254,10 +254,10 @@ func TestAutoPostCommand_RedoFailureWritesNothing(t *testing.T) {
 	}
 
 	last.Reopen()
-	if err := env.accountRepo.Update(last); err != nil {
+	if err := env.accountRepo.Update(t.Context(), last); err != nil {
 		t.Fatalf("reopen account: %v", err)
 	}
-	if _, err := mgr.Redo(); err != nil {
+	if _, err := mgr.Redo(t.Context()); err != nil {
 		t.Fatalf("Redo() retry error = %v", err)
 	}
 	assertAutoPostState(t, env.database, after, "after the retried redo")
@@ -272,14 +272,14 @@ func TestAutoPostCommand_RedoWritesStoredAmounts(t *testing.T) {
 	env := createScheduledTestEnv(t)
 	acct := createTestAccount(t, env.accountRepo, "Checking")
 	utility := payee.NewPayee("Power Company")
-	if err := env.payeeRepo.Create(utility); err != nil {
+	if err := env.payeeRepo.Create(t.Context(), utility); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	addPayeeRow := func(daysAgo int, amount string) {
 		t.Helper()
 		txn := transaction.NewTransaction(acct.ID, types.Today().AddDays(-daysAgo), types.MustNewMoney(amount))
 		txn.SetPayee(utility.ID)
-		if err := env.txnSvc.Create(txn); err != nil {
+		if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("create payee row: %v", err)
 		}
 	}
@@ -290,10 +290,10 @@ func TestAutoPostCommand_RedoWritesStoredAmounts(t *testing.T) {
 	st.SetPayee(utility.ID)
 	st.SetAmountEstimateCount(2)
 	st.SetAutoPost(true)
-	if err := env.scheduledSvc.Create(st); err != nil {
+	if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() schedule: %v", err)
 	}
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if err != nil || summary.PostedCount != 1 {
 		t.Fatalf("AutoPost() posted %d, error %v; want 1", summary.PostedCount, err)
 	}
@@ -304,15 +304,15 @@ func TestAutoPostCommand_RedoWritesStoredAmounts(t *testing.T) {
 
 	mgr := undo.NewManager()
 	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
 	addPayeeRow(1, "-600.00")
-	if _, err := mgr.Redo(); err != nil {
+	if _, err := mgr.Redo(t.Context()); err != nil {
 		t.Fatalf("Redo() error = %v", err)
 	}
 
-	got, err := env.txnSvc.GetByID(posted.ID)
+	got, err := env.txnSvc.GetByID(t.Context(), posted.ID)
 	if err != nil {
 		t.Fatalf("GetByID() after redo: %v", err)
 	}
@@ -355,7 +355,7 @@ func assertAutoPostState(t *testing.T, database *db.DB, want, when string) {
 // columns in skip, sorted.
 func tableRows(t *testing.T, database *db.DB, table string, skip []string) []string {
 	t.Helper()
-	rows, err := database.Conn().Query("SELECT * FROM " + table)
+	rows, err := database.Conn().QueryContext(t.Context(), "SELECT * FROM "+table)
 	if err != nil {
 		t.Fatalf("query %s: %v", table, err)
 	}
@@ -391,7 +391,7 @@ func tableRows(t *testing.T, database *db.DB, table string, skip []string) []str
 
 func setTransactionStatus(t *testing.T, database *db.DB, id types.ID, status transaction.Status) {
 	t.Helper()
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`UPDATE transactions SET status = ? WHERE id = CAST(? AS UUID)`, string(status), id.String(),
 	); err != nil {
 		t.Fatalf("set status of %s: %v", id, err)
@@ -416,12 +416,12 @@ func TestAutoPostCommand_RedoKeepsRowsForLaterCommands(t *testing.T) {
 		mgr, summary := autoPostOne(t, env, st)
 		leg := summary.Results[0].Transactions[0].ID
 
-		if err := mgr.Execute(undo.NewSetTransferLegStatusCommand(env.transferSvc, leg, transaction.StatusCleared)); err != nil {
+		if err := mgr.Execute(t.Context(), undo.NewSetTransferLegStatusCommand(env.transferSvc, leg, transaction.StatusCleared)); err != nil {
 			t.Fatalf("clear the leg: %v", err)
 		}
 		undoTwiceRedoTwice(t, mgr)
 
-		got, err := env.txnSvc.GetByID(leg)
+		got, err := env.txnSvc.GetByID(t.Context(), leg)
 		if err != nil {
 			t.Fatalf("GetByID(leg) after the redos: %v", err)
 		}
@@ -441,19 +441,19 @@ func TestAutoPostCommand_RedoKeepsRowsForLaterCommands(t *testing.T) {
 			scheduled.NewTransferSplit(st.ID, savings.ID, types.MustNewMoney("-100.00")),
 		}
 		mgr, _ := autoPostOne(t, env, st)
-		rows, err := env.txnSvc.ListByAccount(savings.ID)
+		rows, err := env.txnSvc.ListByAccount(t.Context(), savings.ID)
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("savings rows = %d, error %v; want the one counterpart", len(rows), err)
 		}
 		edited := *rows[0]
 		edited.SetMemo("rent share")
 
-		if err := mgr.Execute(undo.NewEditTransactionCommand(env.txnSvc, &edited)); err != nil {
+		if err := mgr.Execute(t.Context(), undo.NewEditTransactionCommand(env.txnSvc, &edited)); err != nil {
 			t.Fatalf("edit the counterpart: %v", err)
 		}
 		undoTwiceRedoTwice(t, mgr)
 
-		got, err := env.txnSvc.GetByID(edited.ID)
+		got, err := env.txnSvc.GetByID(t.Context(), edited.ID)
 		if err != nil {
 			t.Fatalf("GetByID(counterpart) after the redos: %v", err)
 		}
@@ -468,10 +468,10 @@ func TestAutoPostCommand_RedoKeepsRowsForLaterCommands(t *testing.T) {
 func autoPostOne(t *testing.T, env *scheduledTestEnv, st *scheduled.Transaction) (*undo.Manager, *scheduled.AutoPostSummary) {
 	t.Helper()
 	st.SetAutoPost(true)
-	if err := env.scheduledSvc.Create(st); err != nil {
+	if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create() schedule: %v", err)
 	}
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if err != nil || summary.PostedCount != 1 {
 		t.Fatalf("AutoPost() posted %d, error %v; want 1", summary.PostedCount, err)
 	}
@@ -485,12 +485,12 @@ func autoPostOne(t *testing.T, env *scheduledTestEnv, st *scheduled.Transaction)
 func undoTwiceRedoTwice(t *testing.T, mgr *undo.Manager) {
 	t.Helper()
 	for i := range 2 {
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() %d: %v", i+1, err)
 		}
 	}
 	for i := range 2 {
-		if _, err := mgr.Redo(); err != nil {
+		if _, err := mgr.Redo(t.Context()); err != nil {
 			t.Fatalf("Redo() %d: %v", i+1, err)
 		}
 	}

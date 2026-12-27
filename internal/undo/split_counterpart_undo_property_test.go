@@ -62,7 +62,7 @@ func runSplitCounterpartUndoProperty(t *testing.T, seed uint64) {
 		var names []string
 		for range 1 + rng.IntN(4) {
 			name, cmd := g.next()
-			if err := mgr.Execute(cmd); err != nil {
+			if err := mgr.Execute(t.Context(), cmd); err != nil {
 				t.Fatalf("round %d, %s: Execute() error = %v", round, name, err)
 			}
 			names = append(names, name)
@@ -71,14 +71,14 @@ func runSplitCounterpartUndoProperty(t *testing.T, seed uint64) {
 		for cycle := range 1 + rng.IntN(3) {
 			for i := len(names); i > 0; i-- {
 				when := fmt.Sprintf("round %d, cycle %d, undo of %s (step %d of %v)", round, cycle, names[i-1], i, names)
-				if _, err := mgr.Undo(); err != nil {
+				if _, err := mgr.Undo(t.Context()); err != nil {
 					t.Fatalf("%s: Undo() error = %v", when, err)
 				}
 				assertLedgerTables(t, env.database, states[i-1], when)
 			}
 			for i := 1; i <= len(names); i++ {
 				when := fmt.Sprintf("round %d, cycle %d, redo of %s (step %d of %v)", round, cycle, names[i-1], i, names)
-				if _, err := mgr.Redo(); err != nil {
+				if _, err := mgr.Redo(t.Context()); err != nil {
 					t.Fatalf("%s: Redo() error = %v", when, err)
 				}
 				assertLedgerTables(t, env.database, states[i], when)
@@ -107,7 +107,7 @@ type mustExecute struct {
 
 func (m mustExecute) Execute() {
 	m.t.Helper()
-	if err := m.cmd.Execute(); err != nil {
+	if err := m.cmd.Execute(m.t.Context()); err != nil {
 		m.t.Fatalf("seed %s: %v", m.cmd.Description(), err)
 	}
 }
@@ -161,11 +161,11 @@ func (g splitCommandGen) create() undo.Command {
 // date. An edit that leaves no line makes a plain categorized row.
 func (g splitCommandGen) edit(id types.ID) undo.Command {
 	t := g.t
-	after, err := g.env.txnSvc.GetByID(id)
+	after, err := g.env.txnSvc.GetByID(g.t.Context(), id)
 	if err != nil {
 		t.Fatalf("read row to edit: %v", err)
 	}
-	old, err := g.env.txnSvc.GetSplits(id)
+	old, err := g.env.txnSvc.GetSplits(g.t.Context(), id)
 	if err != nil {
 		t.Fatalf("read splits to edit: %v", err)
 	}
@@ -210,7 +210,7 @@ func (g splitCommandGen) edit(id types.ID) undo.Command {
 // editCounterpart returns an edit of a bank counterpart as a register makes
 // it: a new memo, the cleared flag toggled, a new category, or a new date.
 func (g splitCommandGen) editCounterpart(id types.ID) undo.Command {
-	after, err := g.env.txnSvc.GetByID(id)
+	after, err := g.env.txnSvc.GetByID(g.t.Context(), id)
 	if err != nil {
 		g.t.Fatalf("read counterpart to edit: %v", err)
 	}
@@ -273,7 +273,7 @@ func (g splitCommandGen) clearSomeInvestmentCounterparts() {
 		if g.rng.IntN(3) != 0 {
 			continue
 		}
-		row, err := repo.GetByID(id)
+		row, err := repo.GetByID(g.t.Context(), id)
 		if err != nil {
 			g.t.Fatalf("read investment counterpart: %v", err)
 		}
@@ -281,7 +281,7 @@ func (g splitCommandGen) clearSomeInvestmentCounterparts() {
 		if row.Status == investment.TransactionStatusCleared {
 			status = investment.TransactionStatusPending
 		}
-		if err := repo.UpdateStatus(id, status); err != nil {
+		if err := repo.UpdateStatus(g.t.Context(), id, status); err != nil {
 			g.t.Fatalf("set investment counterpart status: %v", err)
 		}
 	}
@@ -305,7 +305,7 @@ func (g splitCommandGen) bankCounterparts() []types.ID {
 
 func (g splitCommandGen) ids(query string, args ...any) []types.ID {
 	t := g.t
-	rows, err := g.env.database.Conn().Query(query, args...)
+	rows, err := g.env.database.Conn().QueryContext(g.t.Context(), query, args...)
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
@@ -346,25 +346,25 @@ func TestRecreateWithSplits_InvestmentCounterpartWithoutDate(t *testing.T) {
 	f := newAutoPostFixture(t, env)
 	parent := transaction.NewTransaction(f.checking, types.Today().AddDays(-3), types.MustNewMoney("-25.00"))
 	line := transferLineSplit(parent.ID, f.brokerage, types.MustNewMoney("-25.00"))
-	if err := env.txnSvc.CreateWithSplits(parent, []*transaction.Split{line}); err != nil {
+	if err := env.txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{line}); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
-	kept, err := env.txnSvc.TransferLineCounterparts([]*transaction.Split{line})
+	kept, err := env.txnSvc.TransferLineCounterparts(t.Context(), []*transaction.Split{line})
 	if err != nil {
 		t.Fatalf("TransferLineCounterparts: %v", err)
 	}
 	rowID := kept[line.TransferID.ID].Investment.ID
-	if err := env.txnSvc.Delete(parent.ID); err != nil {
+	if err := env.txnSvc.Delete(t.Context(), parent.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 
 	partial := map[types.ID]transaction.LineCounterpart{
 		line.TransferID.ID: {Investment: &transaction.InvestmentCounterpart{ID: rowID}},
 	}
-	if err := env.txnSvc.RecreateWithSplits(parent, []*transaction.Split{line}, partial); err != nil {
+	if err := env.txnSvc.RecreateWithSplits(t.Context(), parent, []*transaction.Split{line}, partial); err != nil {
 		t.Fatalf("RecreateWithSplits() error = %v", err)
 	}
-	row, err := investment.NewRepository(env.database).GetByID(rowID)
+	row, err := investment.NewRepository(env.database).GetByID(t.Context(), rowID)
 	if err != nil {
 		t.Fatalf("the counterpart did not come back under its row ID: %v", err)
 	}
@@ -387,10 +387,10 @@ func TestVoidTransactionCommand_RefusedVoidKeepsNoState(t *testing.T) {
 	before := ledgerTables(t, env.database)
 
 	cmd := undo.NewVoidTransactionCommand(env.txnSvc, txn.ID)
-	if err := cmd.Execute(); err == nil {
+	if err := cmd.Execute(t.Context()); err == nil {
 		t.Fatal("Execute() of a void of a reconciled row succeeded")
 	}
-	err := cmd.Undo()
+	err := cmd.Undo(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "cannot undo before Execute") {
 		t.Fatalf("Undo() after a refused Execute: error = %v, want the refusal of an undo before Execute", err)
 	}
@@ -420,16 +420,16 @@ func TestEditTransactionWithSplitsCommand_UndoKeepsCounterpartCategory(t *testin
 		parent := transaction.NewTransaction(f.checking, types.Today(), types.MustNewMoney("-25.00"))
 		line := transferLineSplit(parent.ID, f.savings, types.MustNewMoney("-25.00"))
 		line.CategoryID = f.groceries
-		if err := env.txnSvc.CreateWithSplits(parent, []*transaction.Split{line}); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{line}); err != nil {
 			t.Fatalf("%s: CreateWithSplits: %v", tc.name, err)
 		}
-		kept, err := env.txnSvc.TransferLineCounterparts([]*transaction.Split{line})
+		kept, err := env.txnSvc.TransferLineCounterparts(t.Context(), []*transaction.Split{line})
 		if err != nil {
 			t.Fatalf("%s: TransferLineCounterparts: %v", tc.name, err)
 		}
 		counterpart := kept[line.TransferID.ID].Bank
 		counterpart.CategoryID = tc.own
-		if err := env.txnSvc.Update(counterpart); err != nil {
+		if err := env.txnSvc.Update(t.Context(), counterpart); err != nil {
 			t.Fatalf("%s: edit the counterpart: %v", tc.name, err)
 		}
 		before := ledgerTables(t, env.database)
@@ -437,10 +437,10 @@ func TestEditTransactionWithSplitsCommand_UndoKeepsCounterpartCategory(t *testin
 		edited := *line
 		edited.CategoryID = changed
 		mgr := undo.NewManager()
-		if err := mgr.Execute(undo.NewEditTransactionWithSplitsCommand(env.txnSvc, parent, []*transaction.Split{&edited})); err != nil {
+		if err := mgr.Execute(t.Context(), undo.NewEditTransactionWithSplitsCommand(env.txnSvc, parent, []*transaction.Split{&edited})); err != nil {
 			t.Fatalf("%s: Execute: %v", tc.name, err)
 		}
-		row, err := env.txnSvc.GetByID(counterpart.ID)
+		row, err := env.txnSvc.GetByID(t.Context(), counterpart.ID)
 		if err != nil {
 			t.Fatalf("%s: read the counterpart: %v", tc.name, err)
 		}
@@ -449,11 +449,11 @@ func TestEditTransactionWithSplitsCommand_UndoKeepsCounterpartCategory(t *testin
 		}
 		after := ledgerTables(t, env.database)
 
-		if _, err := mgr.Undo(); err != nil {
+		if _, err := mgr.Undo(t.Context()); err != nil {
 			t.Fatalf("%s: Undo: %v", tc.name, err)
 		}
 		assertLedgerTables(t, env.database, before, tc.name+": after the undo")
-		if _, err := mgr.Redo(); err != nil {
+		if _, err := mgr.Redo(t.Context()); err != nil {
 			t.Fatalf("%s: Redo: %v", tc.name, err)
 		}
 		assertLedgerTables(t, env.database, after, tc.name+": after the redo")

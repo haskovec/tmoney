@@ -561,10 +561,10 @@ func TestApp_Update_ScheduledDialogDataMsg_Edit(t *testing.T) {
 func TestScheduledDialog_ClickSave_DropsValueAdjustmentForNonAsset(t *testing.T) {
 	database := dbtest.New(t)
 	catSvc := category.NewService(category.NewRepository(database), database)
-	if _, err := catSvc.EnsureValueAdjustmentCategory(); err != nil {
+	if _, err := catSvc.EnsureValueAdjustmentCategory(t.Context()); err != nil {
 		t.Fatalf("EnsureValueAdjustmentCategory: %v", err)
 	}
-	cats, err := catSvc.List()
+	cats, err := catSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}
@@ -1732,16 +1732,16 @@ func createMultiLineScheduledTestApp(t *testing.T) (*App, *scheduled.Service, *a
 	categorySvc := category.NewService(categoryRepo, database)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account: %v", err)
 	}
 
 	incomeCat := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(incomeCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), incomeCat); err != nil {
 		t.Fatalf("Create income category: %v", err)
 	}
 	taxCat := category.NewCategory("Federal Tax", category.TypeExpense)
-	if err := categoryRepo.Create(taxCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), taxCat); err != nil {
 		t.Fatalf("Create tax category: %v", err)
 	}
 
@@ -1829,7 +1829,7 @@ func TestScheduledDialog_MultiLineSave_PersistsChildren(t *testing.T) {
 		}
 	}
 
-	schedules, err := schedSvc.List()
+	schedules, err := schedSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("List schedules: %v", err)
 	}
@@ -2304,7 +2304,7 @@ func TestApp_SchedDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -2335,7 +2335,7 @@ func TestApp_SchedDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	app = model.(*App)
 
 	// Persisted.
-	got, err := svc.List()
+	got, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List after submit: %v", err)
 	}
@@ -2438,7 +2438,7 @@ func TestSubmitScheduledDialog_CategoryRoundTrip(t *testing.T) {
 		}
 	}
 
-	saved, err := schedSvc.List()
+	saved, err := schedSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("schedSvc.List: %v", err)
 	}

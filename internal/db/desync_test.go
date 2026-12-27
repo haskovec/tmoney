@@ -2,6 +2,7 @@ package db
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
@@ -55,7 +56,7 @@ func desyncedIndexFixture(t *testing.T) *DB {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "desync.tdb")
-	database, err := Create(dbPath)
+	database, err := Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -69,7 +70,7 @@ func desyncedIndexFixture(t *testing.T) *DB {
 		`CHECKPOINT`, // puts the row and its index key in the file, not in the WAL
 	}
 	for _, stmt := range setup {
-		if _, err := database.Conn().Exec(stmt); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), stmt); err != nil {
 			t.Fatalf("fixture setup %q: %v", stmt, err)
 		}
 	}
@@ -79,7 +80,7 @@ func desyncedIndexFixture(t *testing.T) *DB {
 
 	breakStoredKey(t, dbPath, desyncOldND)
 
-	reopened, err := Open(dbPath)
+	reopened, err := Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("fixture reopen: %v", err)
 	}
@@ -153,8 +154,8 @@ func blockChecksum(b []byte) uint64 {
 // advanceND runs the shape of UPDATE that scheduled.Repository.Update issues:
 // it writes the indexed column, so DuckDB rewrites the row.
 func advanceND(db *DB) error {
-	return db.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(
+	return db.WithTx(context.Background(), func(tx Queryer) error {
+		_, err := tx.ExecContext(context.Background(),
 			`UPDATE `+desyncTable+` SET nd = DATE '`+desyncNewND+`' WHERE CAST(id AS VARCHAR) = ?`,
 			desyncID,
 		)
@@ -182,11 +183,11 @@ func requireDesync(t *testing.T, err error) {
 func TestDesyncedIndexAbortsAtCommitNotExec(t *testing.T) {
 	database := desyncedIndexFixture(t)
 
-	tx, err := database.Conn().Begin()
+	tx, err := database.Conn().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("Begin() error = %v", err)
 	}
-	res, execErr := tx.Exec(
+	res, execErr := tx.ExecContext(t.Context(),
 		`UPDATE `+desyncTable+` SET nd = DATE '`+desyncNewND+`' WHERE CAST(id AS VARCHAR) = ?`,
 		desyncID,
 	)
@@ -214,7 +215,7 @@ func TestReindexRepairsDesyncedIndex(t *testing.T) {
 	// Reindex needs a live handle, and the fatal above invalidated the instance.
 	// WithTx's healAfterFatal already restored it — that is what makes this call
 	// possible at all, and TestWithTxHealsConnectionAfterFatal covers it directly.
-	n, err := database.Reindex()
+	n, err := database.Reindex(t.Context())
 	if err != nil {
 		t.Fatalf("Reindex() error = %v", err)
 	}
@@ -227,7 +228,7 @@ func TestReindexRepairsDesyncedIndex(t *testing.T) {
 	if err := database.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
-	database, err = Open(path)
+	database, err = Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Open() after Reindex() error = %v", err)
 	}
@@ -238,7 +239,7 @@ func TestReindexRepairsDesyncedIndex(t *testing.T) {
 	}
 
 	var got string
-	if err := database.Conn().QueryRow(
+	if err := database.Conn().QueryRowContext(t.Context(),
 		`SELECT CAST(nd AS VARCHAR) FROM `+desyncTable+` WHERE CAST(id AS VARCHAR) = ?`, desyncID,
 	).Scan(&got); err != nil {
 		t.Fatalf("reading the repaired row: %v", err)
@@ -259,16 +260,16 @@ func TestWithTxHealsConnectionAfterFatal(t *testing.T) {
 
 	requireDesync(t, advanceND(database))
 
-	if err := database.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(`INSERT INTO `+healTable+` (id, v) VALUES (?, ?)`, 1, "after-fatal")
+	if err := database.WithTx(t.Context(), func(tx Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO `+healTable+` (id, v) VALUES (?, ?)`, 1, "after-fatal")
 		return err
 	}); err != nil {
 		t.Fatalf("WithTx() after a fatal commit error = %v, want the session to have recovered", err)
 	}
 
 	var n int
-	if err := database.Conn().QueryRow(
-		`SELECT COUNT(*) FROM ` + healTable + ` WHERE id = 1`,
+	if err := database.Conn().QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM `+healTable+` WHERE id = 1`,
 	).Scan(&n); err != nil {
 		t.Fatalf("reading after recovery: %v", err)
 	}
@@ -311,7 +312,7 @@ func TestHealAfterFatalIsRaceFreeWithConcurrentReaders(t *testing.T) {
 				var n int
 				// Errors are expected around the swap; the point is the race
 				// detector, so the result is deliberately discarded.
-				_ = database.Conn().QueryRow(`SELECT COUNT(*) FROM ` + healTable).Scan(&n)
+				_ = database.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+healTable).Scan(&n)
 			}
 		})
 	}
@@ -321,7 +322,7 @@ func TestHealAfterFatalIsRaceFreeWithConcurrentReaders(t *testing.T) {
 	shutdown()
 
 	var n int
-	if err := database.Conn().QueryRow(`SELECT COUNT(*) FROM ` + healTable).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+healTable).Scan(&n); err != nil {
 		t.Fatalf("reads still broken after the heal settled: %v", err)
 	}
 }
@@ -338,14 +339,14 @@ func TestHealAfterFatalDoesNotBlockOnOpenRows(t *testing.T) {
 	database := desyncedIndexFixture(t)
 
 	for i := range 200 {
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO `+healTable+` (id, v) VALUES (?, ?)`, i, "row"); err != nil {
 			t.Fatalf("seeding %s: %v", healTable, err)
 		}
 	}
 
 	// One row read, so the connection stays checked out behind this cursor.
-	rows, err := database.Conn().Query(`SELECT id, v FROM ` + healTable)
+	rows, err := database.Conn().QueryContext(t.Context(), `SELECT id, v FROM `+healTable)
 	if err != nil {
 		t.Fatalf("Query() error = %v", err)
 	}
@@ -661,12 +662,12 @@ func shortReopenWait(t *testing.T) {
 func seedAndHoldCursor(t *testing.T, database *DB) *sql.Rows {
 	t.Helper()
 	for i := range 200 {
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO `+healTable+` (id, v) VALUES (?, ?)`, i, "row"); err != nil {
 			t.Fatalf("seeding %s: %v", healTable, err)
 		}
 	}
-	rows, err := database.Conn().Query(`SELECT id, v FROM ` + healTable)
+	rows, err := database.Conn().QueryContext(t.Context(), `SELECT id, v FROM `+healTable)
 	if err != nil {
 		t.Fatalf("Query() error = %v", err)
 	}
@@ -703,11 +704,11 @@ func requireHealthy(t *testing.T, database *DB) {
 		t.Fatal("the handle is closed, want it open")
 	}
 	var n int
-	if err := database.Conn().QueryRow(`SELECT COUNT(*) FROM ` + healTable).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+healTable).Scan(&n); err != nil {
 		t.Fatalf("read after the heal settled: %v", err)
 	}
-	if err := database.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(`INSERT INTO `+healTable+` (id, v) VALUES (?, ?)`, 9999, "after")
+	if err := database.WithTx(t.Context(), func(tx Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO `+healTable+` (id, v) VALUES (?, ?)`, 9999, "after")
 		return err
 	}); err != nil {
 		t.Fatalf("write after the heal settled: %v", err)
@@ -760,7 +761,7 @@ func waitForHeal(t *testing.T, db *DB) {
 func TestReconnectKeepsPoolPublishedWhenReopenFails(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "reopen.tdb")
-	database, err := Create(dbPath)
+	database, err := Create(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -793,10 +794,10 @@ func TestReconnectKeepsPoolPublishedWhenReopenFails(t *testing.T) {
 
 	// The published pool is closed, so calls must ERROR rather than panic.
 	var n int
-	if err := database.Conn().QueryRow(`SELECT 1`).Scan(&n); err == nil {
+	if err := database.Conn().QueryRowContext(t.Context(), `SELECT 1`).Scan(&n); err == nil {
 		t.Error("expected an error from the closed pool, got nil")
 	}
-	if err := database.WithTx(func(tx Queryer) error { return nil }); err == nil {
+	if err := database.WithTx(t.Context(), func(tx Queryer) error { return nil }); err == nil {
 		t.Error("expected WithTx to error after a failed reopen, got nil")
 	}
 }

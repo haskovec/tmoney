@@ -27,7 +27,7 @@ func allocationFile(t *testing.T) string {
 	mkAcct := func(name string, typ account.Type, opening string) *account.Account {
 		t.Helper()
 		acct := account.NewAccount(name, typ, "USD", types.MustNewMoney(opening), types.NewDate(2024, 1, 1))
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatalf("setup: create %s: %v", name, err)
 		}
 		return acct
@@ -39,7 +39,7 @@ func allocationFile(t *testing.T) string {
 		t.Helper()
 		sec := security.NewSecurity(ticker, name, security.TypeETF)
 		sec.AssetClass = class
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(t.Context(), sec); err != nil {
 			t.Fatalf("setup: create %s: %v", name, err)
 		}
 		return sec
@@ -51,7 +51,7 @@ func allocationFile(t *testing.T) string {
 	buy := func(acct *account.Account, sec *security.Security, shares, total string) {
 		t.Helper()
 		amount := types.MustNewMoney(total)
-		if _, err := svc.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, 1, 3),
+		if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, 1, 3),
 			types.MustNewQuantity(shares), &amount, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("setup: buy: %v", err)
 		}
@@ -61,7 +61,7 @@ func allocationFile(t *testing.T) string {
 	buy(brokerage, midx, "20", "500.00")
 	buy(brokerage, fund, "50", "1000.00")
 	for sec, p := range map[*security.Security]string{acme: "120.00", midx: "30.00"} {
-		if err := svc.Price.AddPrice(price.NewPrice(sec.ID, types.NewDate(2024, 2, 1),
+		if err := svc.Price.AddPrice(t.Context(), price.NewPrice(sec.ID, types.NewDate(2024, 2, 1),
 			types.MustNewMoney(p), price.SourceManual)); err != nil {
 			t.Fatalf("setup: price: %v", err)
 		}
@@ -167,7 +167,7 @@ func TestReportAllocation_Empty(t *testing.T) {
 
 	t.Run("accounts that hold nothing", func(t *testing.T) {
 		database, dbPath := dbtest.NewFile(t, "nothing.tdb")
-		if err := app.NewServices(database).Account.Create(account.NewAccount("Maple Invest Brokerage",
+		if err := app.NewServices(database).Account.Create(t.Context(), account.NewAccount("Maple Invest Brokerage",
 			account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))); err != nil {
 			t.Fatal(err)
 		}

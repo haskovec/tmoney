@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -45,10 +46,10 @@ var editWrites = []struct {
 	name  string
 	write func(svc *Service, database *db.DB, a *Account) error
 }{
-	{"Update", func(svc *Service, _ *db.DB, a *Account) error { return svc.Update(a) }},
-	{"Revert", func(svc *Service, _ *db.DB, a *Account) error { return svc.Revert(a) }},
+	{"Update", func(svc *Service, _ *db.DB, a *Account) error { return svc.Update(context.Background(), a) }},
+	{"Revert", func(svc *Service, _ *db.DB, a *Account) error { return svc.Revert(context.Background(), a) }},
 	{"Update in a caller's transaction", func(svc *Service, database *db.DB, a *Account) error {
-		return database.WithTx(func(tx db.Queryer) error { return svc.InTx(tx).Update(a) })
+		return database.WithTx(context.Background(), func(tx db.Queryer) error { return svc.InTx(tx).Update(context.Background(), a) })
 	}},
 }
 
@@ -155,10 +156,10 @@ func TestService_EditGuards_Property(t *testing.T) {
 
 			for n := range 30 {
 				a := randomAccount(rng, n)
-				if err := repo.Create(a); err != nil {
+				if err := repo.Create(t.Context(), a); err != nil {
 					t.Fatalf("setup: %v", err)
 				}
-				before, err := repo.GetByID(a.ID)
+				before, err := repo.GetByID(t.Context(), a.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -166,7 +167,7 @@ func TestService_EditGuards_Property(t *testing.T) {
 				door := editWrites[rng.IntN(len(editWrites))]
 
 				err = door.write(svc, database, edited)
-				after, gerr := repo.GetByID(a.ID)
+				after, gerr := repo.GetByID(t.Context(), a.ID)
 				if gerr != nil {
 					t.Fatal(gerr)
 				}
@@ -204,16 +205,16 @@ func TestService_Update_CannotCloseAnAccountThatIsNotEmpty(t *testing.T) {
 	repo := NewRepository(database)
 	svc := NewService(repo, database)
 	a := NewAccount("Maple Checking", TypeChecking, "USD", types.MustNewMoney("500.00"), types.NewDate(2024, time.January, 10))
-	if err := svc.Create(a); err != nil {
+	if err := svc.Create(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 
 	edited := *a
 	edited.Close(types.NewDate(2023, time.March, 1)) // before the opening date, too
-	if err := svc.Update(&edited); !brokenBy(err, ruleCloseState) {
+	if err := svc.Update(t.Context(), &edited); !brokenBy(err, ruleCloseState) {
 		t.Fatalf("Update error = %v, want CloseStateEditError", err)
 	}
-	got, err := svc.GetByID(a.ID)
+	got, err := svc.GetByID(t.Context(), a.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +231,7 @@ func TestService_GetBalance_UnknownAccount(t *testing.T) {
 	svc := NewService(NewRepository(database), database)
 
 	id := types.NewID()
-	_, err := svc.GetBalance(id)
+	_, err := svc.GetBalance(t.Context(), id)
 	nf, ok := errors.AsType[*dberrors.NotFoundError](err)
 	if !ok {
 		t.Fatalf("GetBalance error = %v (%T), want *dberrors.NotFoundError", err, err)
@@ -249,15 +250,15 @@ func TestService_Close_ReadsAndWritesInOneTransaction(t *testing.T) {
 	repo := NewRepository(database)
 	svc := NewService(repo, database)
 	a := NewAccount("Maple Checking", TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 10))
-	if err := svc.Create(a); err != nil {
+	if err := svc.Create(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 
 	err := dbtest.RunBehindOpenTx(t, database, func(tx db.Queryer) error {
-		_, err := tx.Exec(`INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, 'uncleared')`,
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, 'uncleared')`,
 			types.NewID(), a.ID, types.NewDate(2024, time.February, 1), types.MustNewMoney("42.00"))
 		return err
-	}, func() error { return svc.Close(a.ID, types.Today()) })
+	}, func() error { return svc.Close(t.Context(), a.ID, types.Today()) })
 
 	if _, ok := errors.AsType[*HasBalanceError](err); !ok {
 		t.Fatalf("Close error = %v (%T), want HasBalanceError", err, err)
@@ -274,22 +275,22 @@ func TestService_Update_ReadsAndWritesInOneTransaction(t *testing.T) {
 	repo := NewRepository(database)
 	svc := NewService(repo, database)
 	a := NewAccount("Maple Checking", TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 10))
-	if err := svc.Create(a); err != nil {
+	if err := svc.Create(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 
 	edited := *a
 	edited.Type = TypeInvestment
 	err := dbtest.RunBehindOpenTx(t, database, func(tx db.Queryer) error {
-		_, err := tx.Exec(`INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, 'uncleared')`,
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO transactions (id, account_id, date, amount, status) VALUES (?, ?, ?, ?, 'uncleared')`,
 			types.NewID(), a.ID, types.NewDate(2024, time.February, 1), types.MustNewMoney("42.00"))
 		return err
-	}, func() error { return svc.Update(&edited) })
+	}, func() error { return svc.Update(t.Context(), &edited) })
 
 	if _, ok := errors.AsType[*LedgerChangeError](err); !ok {
 		t.Fatalf("Update error = %v (%T), want LedgerChangeError", err, err)
 	}
-	got, err := svc.GetByID(a.ID)
+	got, err := svc.GetByID(t.Context(), a.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,17 +312,17 @@ func TestService_AccountWritesWaitForOpenTransaction(t *testing.T) {
 		{"Update", false, func(svc *Service, a *Account) error {
 			e := *a
 			e.SetNotes("edited")
-			return svc.Update(&e)
+			return svc.Update(t.Context(), &e)
 		}},
 		{"Revert", false, func(svc *Service, a *Account) error {
 			e := *a
 			e.SetNotes("reverted")
-			return svc.Revert(&e)
+			return svc.Revert(t.Context(), &e)
 		}},
-		{"Close", false, func(svc *Service, a *Account) error { return svc.Close(a.ID, types.Today()) }},
-		{"Reopen", true, func(svc *Service, a *Account) error { return svc.Reopen(a.ID) }},
+		{"Close", false, func(svc *Service, a *Account) error { return svc.Close(t.Context(), a.ID, types.Today()) }},
+		{"Reopen", true, func(svc *Service, a *Account) error { return svc.Reopen(t.Context(), a.ID) }},
 		{"RestoreClosed", true, func(svc *Service, a *Account) error {
-			return svc.RestoreClosed(a.ID, types.NullableDate{Date: types.NewDate(2024, time.May, 1), Valid: true})
+			return svc.RestoreClosed(t.Context(), a.ID, types.NullableDate{Date: types.NewDate(2024, time.May, 1), Valid: true})
 		}},
 	}
 	for _, tc := range cases {
@@ -334,11 +335,11 @@ func TestService_AccountWritesWaitForOpenTransaction(t *testing.T) {
 			if tc.closed {
 				a.Close(types.NewDate(2024, time.June, 30))
 			}
-			if err := repo.Create(a); err != nil {
+			if err := repo.Create(t.Context(), a); err != nil {
 				t.Fatal(err)
 			}
 			err := dbtest.RunBehindOpenTx(t, database,
-				func(tx db.Queryer) error { _, err := tx.Exec(`SELECT 1`); return err },
+				func(tx db.Queryer) error { _, err := tx.ExecContext(t.Context(), `SELECT 1`); return err },
 				func() error { return tc.op(svc, a) })
 			if err != nil {
 				t.Fatalf("%s error = %v", tc.name, err)

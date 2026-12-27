@@ -23,7 +23,7 @@ func basisEnv(t *testing.T) (*testCAServiceEnv, types.ID, types.ID) {
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Maple Invest Brokerage")
 	sec := createSec(t, env.secRepo, "ACME")
-	if _, err := env.invSvc.Deposit(acct.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("1000000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("1000000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	return env, acct.ID, sec.ID
@@ -32,11 +32,11 @@ func basisEnv(t *testing.T) (*testCAServiceEnv, types.ID, types.ID) {
 // basisBuy buys shares at a price and returns the lot the buy opened.
 func basisBuy(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares types.Quantity, price types.Money) *Lot {
 	t.Helper()
-	txn, err := env.invSvc.Buy(acct, sec, date, shares, nil, &price, types.ZeroMoney, "")
+	txn, err := env.invSvc.Buy(t.Context(), acct, sec, date, shares, nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(%s @ %s) error = %v", shares, price, err)
 	}
-	lot, err := env.lotRepo.GetBySourceTransaction(txn.ID)
+	lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetBySourceTransaction() error = %v", err)
 	}
@@ -46,7 +46,7 @@ func basisBuy(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date type
 // basisSell sells shares from one lot at a price.
 func basisSell(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, lotID types.ID, shares types.Quantity, price types.Money) *Transaction {
 	t.Helper()
-	txn, err := env.invSvc.Sell(acct, sec, date, shares, nil, &price, types.ZeroMoney, "",
+	txn, err := env.invSvc.Sell(t.Context(), acct, sec, date, shares, nil, &price, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lotID, Shares: shares}})
 	if err != nil {
 		t.Fatalf("Sell(%s @ %s) error = %v", shares, price, err)
@@ -69,12 +69,12 @@ func assertRealizedGain(t *testing.T, env *testCAServiceEnv, acct, sec types.ID,
 // assertLotBalances checks that each lot holds original_shares − Σ lot_shares.
 func assertLotBalances(t *testing.T, env *testCAServiceEnv, lotIDs ...types.ID) {
 	t.Helper()
-	sums, err := env.transactionLotRepo.SumSharesByLot(lotIDs)
+	sums, err := env.transactionLotRepo.SumSharesByLot(t.Context(), lotIDs)
 	if err != nil {
 		t.Fatalf("SumSharesByLot() error = %v", err)
 	}
 	for _, id := range lotIDs {
-		lot, err := env.lotRepo.GetByID(id)
+		lot, err := env.lotRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("GetByID(%s) error = %v", id, err)
 		}
@@ -88,7 +88,7 @@ func assertLotBalances(t *testing.T, env *testCAServiceEnv, lotIDs ...types.ID) 
 // assertLot checks a lot's shares, original shares and closed flag.
 func assertLot(t *testing.T, env *testCAServiceEnv, id types.ID, shares, original string, closed bool) {
 	t.Helper()
-	lot, err := env.lotRepo.GetByID(id)
+	lot, err := env.lotRepo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID(%s) error = %v", id, err)
 	}
@@ -108,7 +108,7 @@ func TestRealizedGainLotTracked_SplitAfterSell(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	before := basisSell(t, env, acct, sec, types.NewDate(2024, time.February, 1), lot.ID, bq("4"), bm("150"))
-	if _, err := env.caSvc.Split(sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	assertRealizedGain(t, env, acct, sec, "200")
@@ -119,7 +119,7 @@ func TestRealizedGainLotTracked_SplitAfterSell(t *testing.T) {
 	assertLot(t, env, lot.ID, "10", "20", false)
 	assertLotBalances(t, env, lot.ID)
 
-	junctions, err := env.transactionLotRepo.GetByTransaction(before.ID)
+	junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), before.ID)
 	if err != nil || len(junctions) != 1 {
 		t.Fatalf("GetByTransaction() = %v, %v; want 1 junction", junctions, err)
 	}
@@ -138,7 +138,7 @@ func TestRealizedGainLotTracked_SpinOffAfterSell(t *testing.T) {
 	child := createSec(t, env.secRepo, "ACMC").ID
 	lot := basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("60"))
 	basisSell(t, env, acct, parent, types.NewDate(2024, time.February, 1), lot.ID, bq("3"), bm("70"))
-	if _, err := env.caSvc.SpinOff(parent, child, types.NewDate(2024, time.March, 1),
+	if _, err := env.caSvc.SpinOff(t.Context(), parent, child, types.NewDate(2024, time.March, 1),
 		SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
@@ -157,12 +157,12 @@ func TestDeleteSell_BeforeSplit_RestoresPostSplitShares(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	sell := basisSell(t, env, acct, sec, types.NewDate(2024, time.February, 1), lot.ID, bq("4"), bm("150"))
-	if _, err := env.caSvc.Split(sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "12", "20", false)
 
-	if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), sell.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "20", "20", false)
@@ -176,18 +176,18 @@ func TestDeleteAction_Split_UnscalesJunctions(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	sell := basisSell(t, env, acct, sec, types.NewDate(2024, time.February, 1), lot.ID, bq("4"), bm("150"))
-	ca, err := env.caSvc.Split(sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1})
+	ca, err := env.caSvc.Split(t.Context(), sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1})
 	if err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
-	if err := env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "6", "10", false)
 	assertLotBalances(t, env, lot.ID)
 	assertRealizedGain(t, env, acct, sec, "200")
 
-	if err := env.invSvc.DeleteTransaction(sell.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), sell.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "10", "10", false)
@@ -202,22 +202,22 @@ func TestDeleteTransferShares_BeforeSplit_RestoresPostSplitShares(t *testing.T) 
 	env, acct, sec := basisEnv(t)
 	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
-	res, err := env.invSvc.TransferShares(acct, dest.ID, sec, types.NewDate(2024, time.February, 1), bq("3"), "",
+	res, err := env.invSvc.TransferShares(t.Context(), acct, dest.ID, sec, types.NewDate(2024, time.February, 1), bq("3"), "",
 		[]SellLotAllocation{{LotID: lot.ID, Shares: bq("3")}})
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
-	if _, err := env.caSvc.Split(sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "14", "20", false)
 	assertLotBalances(t, env, lot.ID)
 
-	if err := env.invSvc.DeleteTransaction(res.SourceTransaction.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), res.SourceTransaction.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 	assertLot(t, env, lot.ID, "20", "20", false)
-	destLots, err := env.lotRepo.ListByAccountAndSecurity(dest.ID, sec, true)
+	destLots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), dest.ID, sec, true)
 	if err != nil {
 		t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -243,25 +243,25 @@ func TestLotSale_OnOrBeforeSplit_Refused(t *testing.T) {
 	dest := createLotTrackingAccount(t, env.accountRepo, "Cedar Retirement IRA")
 	lot := basisBuy(t, env, acct, sec, types.NewDate(2024, time.January, 10), bq("10"), bm("100"))
 	splitDate := types.NewDate(2024, time.March, 1)
-	if _, err := env.caSvc.Split(sec, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, splitDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	alloc := []SellLotAllocation{{LotID: lot.ID, Shares: bq("4")}}
 	price := bm("150")
 
-	_, err := env.invSvc.Sell(acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	_, err := env.invSvc.Sell(t.Context(), acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", alloc)
 	assertLotSaleRefused(t, "sell before the split", err)
-	_, err = env.invSvc.Sell(acct, sec, splitDate, bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	_, err = env.invSvc.Sell(t.Context(), acct, sec, splitDate, bq("4"), nil, &price, types.ZeroMoney, "", alloc)
 	assertLotSaleRefused(t, "sell on the split date", err)
-	_, err = env.invSvc.FeeLiquidation(acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	_, err = env.invSvc.FeeLiquidation(t.Context(), acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", alloc)
 	assertLotSaleRefused(t, "fee liquidation before the split", err)
-	_, err = env.invSvc.FeeLiquidation(acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", nil)
+	_, err = env.invSvc.FeeLiquidation(t.Context(), acct, sec, types.NewDate(2024, time.February, 1), bq("4"), nil, &price, types.ZeroMoney, "", nil)
 	assertLotSaleRefused(t, "FIFO fee liquidation before the split", err)
-	_, err = env.invSvc.TransferShares(acct, dest.ID, sec, types.NewDate(2024, time.February, 1), bq("4"), "", alloc)
+	_, err = env.invSvc.TransferShares(t.Context(), acct, dest.ID, sec, types.NewDate(2024, time.February, 1), bq("4"), "", alloc)
 	assertLotSaleRefused(t, "share transfer before the split", err)
 
 	assertLot(t, env, lot.ID, "20", "20", false)
-	txns, err := env.invRepo.ListByAccount(acct, TransactionFilter{SecurityID: &sec})
+	txns, err := env.invRepo.ListByAccount(t.Context(), acct, TransactionFilter{SecurityID: &sec})
 	if err != nil {
 		t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -280,12 +280,12 @@ func TestLotSale_BeforeSpinOff_Refused(t *testing.T) {
 	env, acct, parent := basisEnv(t)
 	child := createSec(t, env.secRepo, "ACMC").ID
 	lot := basisBuy(t, env, acct, parent, types.NewDate(2024, time.January, 10), bq("10"), bm("60"))
-	if _, err := env.caSvc.SpinOff(parent, child, types.NewDate(2024, time.March, 1),
+	if _, err := env.caSvc.SpinOff(t.Context(), parent, child, types.NewDate(2024, time.March, 1),
 		SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, bm("5")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	price := bm("70")
-	_, err := env.invSvc.Sell(acct, parent, types.NewDate(2024, time.February, 1), bq("3"), nil, &price, types.ZeroMoney, "",
+	_, err := env.invSvc.Sell(t.Context(), acct, parent, types.NewDate(2024, time.February, 1), bq("3"), nil, &price, types.ZeroMoney, "",
 		[]SellLotAllocation{{LotID: lot.ID, Shares: bq("3")}})
 	assertLotSaleRefused(t, "sell before the spin-off", err)
 	assertLot(t, env, lot.ID, "10", "10", false)
@@ -305,37 +305,37 @@ func TestUpdateLotSale_BeforeSplit_RefusedAndUnchanged(t *testing.T) {
 	alloc := []SellLotAllocation{{LotID: lot.ID, Shares: bq("4")}}
 	price := bm("150")
 	sell := basisSell(t, env, acct, sec, saleDate, lot.ID, bq("4"), price)
-	fee, err := env.invSvc.FeeLiquidation(acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "", alloc)
+	fee, err := env.invSvc.FeeLiquidation(t.Context(), acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "", alloc)
 	if err != nil {
 		t.Fatalf("FeeLiquidation() error = %v", err)
 	}
-	transfer, err := env.invSvc.TransferShares(acct, dest.ID, sec, saleDate, bq("4"), "", alloc)
+	transfer, err := env.invSvc.TransferShares(t.Context(), acct, dest.ID, sec, saleDate, bq("4"), "", alloc)
 	if err != nil {
 		t.Fatalf("TransferShares() error = %v", err)
 	}
-	if _, err := env.caSvc.Split(sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, types.NewDate(2024, time.March, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	// (150 − 100) × 4 for the sell and for the fee liquidation.
 	assertRealizedGain(t, env, acct, sec, "400")
 	assertLot(t, env, lot.ID, "16", "40", false)
 
-	_, err = env.editSvc.UpdateSell(sell.ID, acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "edited", alloc)
+	_, err = env.editSvc.UpdateSell(t.Context(), sell.ID, acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "edited", alloc)
 	assertLotSaleRefused(t, "edit of the sell", err)
-	_, err = env.editSvc.UpdateFeeLiquidation(fee.ID, acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "edited", alloc)
+	_, err = env.editSvc.UpdateFeeLiquidation(t.Context(), fee.ID, acct, sec, saleDate, bq("4"), nil, &price, types.ZeroMoney, "edited", alloc)
 	assertLotSaleRefused(t, "edit of the fee liquidation", err)
-	_, err = env.editSvc.UpdateTransferShares(transfer.SourceTransaction.ID, acct, dest.ID, saleDate, sec, bq("4"), "edited", alloc)
+	_, err = env.editSvc.UpdateTransferShares(t.Context(), transfer.SourceTransaction.ID, acct, dest.ID, saleDate, sec, bq("4"), "edited", alloc)
 	assertLotSaleRefused(t, "edit of the share transfer", err)
 
 	assertLot(t, env, lot.ID, "16", "40", false)
 	assertLotBalances(t, env, lot.ID)
 	assertRealizedGain(t, env, acct, sec, "400")
 	for _, id := range []types.ID{sell.ID, fee.ID, transfer.SourceTransaction.ID, transfer.DestinationTransaction.ID} {
-		if _, err := env.invRepo.GetByID(id); err != nil {
+		if _, err := env.invRepo.GetByID(t.Context(), id); err != nil {
 			t.Errorf("row %s is gone after a refused edit: %v", id, err)
 		}
 	}
-	junctions, err := env.transactionLotRepo.GetByTransaction(sell.ID)
+	junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), sell.ID)
 	if err != nil || len(junctions) != 1 {
 		t.Fatalf("GetByTransaction() = %v, %v; want 1 junction", junctions, err)
 	}
@@ -374,7 +374,7 @@ func TestLotJunctionBasis_Property(t *testing.T) {
 	t.Parallel()
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Property Brokerage")
-	if _, err := env.invSvc.Deposit(acct.ID, types.NewDate(2020, time.January, 2), types.MustNewMoney("100000000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, types.NewDate(2020, time.January, 2), types.MustNewMoney("100000000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	cases := uint64(24)
@@ -422,7 +422,7 @@ func runBasisModel(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, seed
 	}()
 
 	openLots := func() []*Lot {
-		open, err := env.lotRepo.ListByAccountAndSecurity(acct, sec, false)
+		open, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, sec, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -466,7 +466,7 @@ func runBasisModel(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, seed
 				wasOpen[l.ID] = true
 			}
 			d := next()
-			if _, err := env.caSvc.Split(sec, d, params); err != nil {
+			if _, err := env.caSvc.Split(t.Context(), sec, d, params); err != nil {
 				t.Fatalf("Split(%s) error = %v", params.RatioString(), err)
 			}
 			for _, s := range sales {
@@ -480,7 +480,7 @@ func runBasisModel(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, seed
 			pct := []float64{60, 75, 80, 90}[rng.IntN(4)]
 			child := createSec(t, env.secRepo, fmt.Sprintf("LJC%03d", seed)).ID
 			d := next()
-			if _, err := env.caSvc.SpinOff(sec, child, d, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: pct}, bm("10")); err != nil {
+			if _, err := env.caSvc.SpinOff(t.Context(), sec, child, d, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: pct}, bm("10")); err != nil {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
 			spunOff = true
@@ -496,7 +496,7 @@ func checkBasisModel(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, lo
 	want := alpacadecimal.Zero
 	for _, s := range sales {
 		want = want.Add(s.gain)
-		junctions, err := env.transactionLotRepo.GetByTransaction(s.txn)
+		junctions, err := env.transactionLotRepo.GetByTransaction(t.Context(), s.txn)
 		if err != nil {
 			t.Fatalf("GetByTransaction() error = %v", err)
 		}

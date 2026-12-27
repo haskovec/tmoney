@@ -1644,7 +1644,7 @@ func TestApp_SplitDialog_AddNew_AppliesToCurrentRow(t *testing.T) {
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -1687,7 +1687,7 @@ func TestApp_SplitDialog_AddNew_AppliesToCurrentRow(t *testing.T) {
 	app = model.(*App)
 
 	// Persisted.
-	got, err := svc.List()
+	got, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List after submit: %v", err)
 	}

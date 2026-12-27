@@ -23,17 +23,17 @@ func setupLinkScenario(t *testing.T, txns ...*transaction.Transaction) (string, 
 
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("0.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	for _, txn := range txns {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("setup: create txn: %v", err)
 		}
 	}
@@ -74,17 +74,17 @@ func TestTransferLink_PreviewWithCleanPair(t *testing.T) {
 	dbPath, checking, savings := setupLinkScenario(t)
 
 	// Reopen, write a matching pair, close.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
 	out := transaction.NewTransaction(checking.ID, date, types.MustNewMoney("-100.00"))
 	in := transaction.NewTransaction(savings.ID, date, types.MustNewMoney("100.00"))
-	if err := txnRepo.Create(out); err != nil {
+	if err := txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("create out txn: %v", err)
 	}
-	if err := txnRepo.Create(in); err != nil {
+	if err := txnRepo.Create(t.Context(), in); err != nil {
 		t.Fatalf("create in txn: %v", err)
 	}
 	database.Close()
@@ -106,17 +106,17 @@ func TestTransferLink_ConfirmExecutes(t *testing.T) {
 	date := types.MustParseDate("2024-06-01")
 	dbPath, checking, savings := setupLinkScenario(t)
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	txnRepo := transaction.NewRepository(database)
 	out := transaction.NewTransaction(checking.ID, date, types.MustNewMoney("-100.00"))
 	in := transaction.NewTransaction(savings.ID, date, types.MustNewMoney("100.00"))
-	if err := txnRepo.Create(out); err != nil {
+	if err := txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("create out txn: %v", err)
 	}
-	if err := txnRepo.Create(in); err != nil {
+	if err := txnRepo.Create(t.Context(), in); err != nil {
 		t.Fatalf("create in txn: %v", err)
 	}
 	database.Close()
@@ -137,17 +137,17 @@ func TestTransferLink_ConfirmExecutes(t *testing.T) {
 	}
 
 	// Verify both transactions are now linked transfers.
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("verify: db.Open: %v", err)
 	}
 	defer database.Close()
 	verifyRepo := transaction.NewRepository(database)
-	checkingTxns, err := verifyRepo.ListByAccount(checking.ID)
+	checkingTxns, err := verifyRepo.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("list checking: %v", err)
 	}
-	savingsTxns, err := verifyRepo.ListByAccount(savings.ID)
+	savingsTxns, err := verifyRepo.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("list savings: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestTransferLink_ConfirmExecutes(t *testing.T) {
 func TestTransferLink_MaxDaysWindowExcludes(t *testing.T) {
 	dbPath, checking, savings := setupLinkScenario(t)
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
@@ -177,10 +177,10 @@ func TestTransferLink_MaxDaysWindowExcludes(t *testing.T) {
 	// Pair posted 4 days apart — within default 5 but outside --max-days 2.
 	out := transaction.NewTransaction(checking.ID, types.MustParseDate("2024-06-01"), types.MustNewMoney("-100.00"))
 	in := transaction.NewTransaction(savings.ID, types.MustParseDate("2024-06-05"), types.MustNewMoney("100.00"))
-	if err := txnRepo.Create(out); err != nil {
+	if err := txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("create out: %v", err)
 	}
-	if err := txnRepo.Create(in); err != nil {
+	if err := txnRepo.Create(t.Context(), in); err != nil {
 		t.Fatalf("create in: %v", err)
 	}
 	database.Close()
@@ -205,7 +205,7 @@ func TestTransferLink_MaxDaysWindowExcludes(t *testing.T) {
 func TestTransferLink_AmbiguousPairs(t *testing.T) {
 	dbPath, checking, savings := setupLinkScenario(t)
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
@@ -216,13 +216,13 @@ func TestTransferLink_AmbiguousPairs(t *testing.T) {
 	out := transaction.NewTransaction(checking.ID, date, types.MustNewMoney("-100.00"))
 	in1 := transaction.NewTransaction(savings.ID, date, types.MustNewMoney("100.00"))
 	in2 := transaction.NewTransaction(savings.ID, date, types.MustNewMoney("100.00"))
-	if err := txnRepo.Create(out); err != nil {
+	if err := txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("create out: %v", err)
 	}
-	if err := txnRepo.Create(in1); err != nil {
+	if err := txnRepo.Create(t.Context(), in1); err != nil {
 		t.Fatalf("create in1: %v", err)
 	}
-	if err := txnRepo.Create(in2); err != nil {
+	if err := txnRepo.Create(t.Context(), in2); err != nil {
 		t.Fatalf("create in2: %v", err)
 	}
 	database.Close()

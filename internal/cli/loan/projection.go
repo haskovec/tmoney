@@ -1,6 +1,8 @@
 package loan
 
 import (
+	"context"
+
 	accountdom "github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/app"
 	loandom "github.com/haskovec/tmoney/internal/loan"
@@ -45,13 +47,13 @@ func resolveLoanInfo(svc *app.Services, acct *accountdom.Account) (*loanInfo, er
 		info.apr = acct.InterestRate.Money
 	}
 
-	sched, err := svc.Scheduled.FindLoanSchedule(acct.ID)
+	sched, err := svc.Scheduled.FindLoanSchedule(context.TODO(), acct.ID)
 	if err != nil {
 		return nil, err
 	}
 
 	if sched == nil {
-		bal, gerr := svc.Account.GetBalance(acct.ID)
+		bal, gerr := svc.Account.GetBalance(context.TODO(), acct.ID)
 		if gerr != nil {
 			return nil, gerr
 		}
@@ -65,7 +67,7 @@ func resolveLoanInfo(svc *app.Services, acct *accountdom.Account) (*loanInfo, er
 	info.piPayment = piPayment
 	info.escrowTotal = escrowTotal
 
-	signedBal, berr := svc.Account.BalanceAsOf(acct.ID, sched.NextDate)
+	signedBal, berr := svc.Account.BalanceAsOf(context.TODO(), acct.ID, sched.NextDate)
 	if berr != nil {
 		return nil, berr
 	}

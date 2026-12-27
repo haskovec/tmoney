@@ -38,21 +38,21 @@ func TestValuation_BookReadErrorIsReturned(t *testing.T) {
 			two, total := types.MustNewQuantity("2"), types.MustNewMoney("240")
 			var allocs []SellLotAllocation
 			if c.trackLots {
-				lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, secID, false)
+				lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, secID, false)
 				if err != nil || len(lots) != 1 {
 					t.Fatalf("ListByAccountAndSecurity() = %d lots, %v; want 1 lot", len(lots), err)
 				}
 				allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: two}}
 			}
-			if _, err := env.svc.Sell(acct.ID, secID, asOf, two, &total, nil, types.ZeroMoney, "", allocs); err != nil {
+			if _, err := env.svc.Sell(t.Context(), acct.ID, secID, asOf, two, &total, nil, types.ZeroMoney, "", allocs); err != nil {
 				t.Fatalf("Sell(): %v", err)
 			}
-			if _, err := env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{}); err != nil {
+			if _, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, asOf, ValuationOptions{}); err != nil {
 				t.Fatalf("valuation with no failed read: %v", err)
 			}
 
 			c.fail(t, env)
-			val, err := env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{})
+			val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, asOf, ValuationOptions{})
 			if err == nil {
 				t.Fatalf("expected the failed read to be returned, got %+v and no error", val)
 			}
@@ -70,11 +70,11 @@ func TestPerformance_PriceReadErrorIsReturned(t *testing.T) {
 	env := createFullTestService(t)
 	acct, _ := seedHolding(t, env, false)
 	env.valSvc.priceRepo = env.priceRepo.WithTx(dbtest.Closed(t))
-	book, err := env.valSvc.openBook(acct)
+	book, err := env.valSvc.openBook(t.Context(), acct)
 	if err != nil {
 		t.Fatal(err)
 	}
-	perf, err := book.computeAccountPerformance(types.NewDate(2024, time.March, 20))
+	perf, err := book.computeAccountPerformance(t.Context(), types.NewDate(2024, time.March, 20))
 	if err == nil {
 		t.Fatalf("expected the failed read to be returned, got %+v and no error", perf)
 	}
@@ -90,10 +90,10 @@ func TestAccountBook_FiguresKeepTheRows(t *testing.T) {
 	acct, secID := seedHolding(t, env, false)
 	asOf := types.NewDate(2024, time.March, 25)
 	two, total := types.MustNewQuantity("2"), types.MustNewMoney("240")
-	if _, err := env.svc.Sell(acct.ID, secID, types.NewDate(2024, time.March, 20), two, &total, nil, types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.svc.Sell(t.Context(), acct.ID, secID, types.NewDate(2024, time.March, 20), two, &total, nil, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("Sell(): %v", err)
 	}
-	book, err := env.valSvc.openBook(acct)
+	book, err := env.valSvc.openBook(t.Context(), acct)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,10 +101,10 @@ func TestAccountBook_FiguresKeepTheRows(t *testing.T) {
 	if len(txns) != 3 || len(ofSecurity) != 2 {
 		t.Fatalf("the book has %d rows, %d of the security; want 3 and 2", len(txns), len(ofSecurity))
 	}
-	if _, err := book.getHoldings(asOf, ValuationOptions{IncludeClosed: true}); err != nil {
+	if _, err := book.getHoldings(t.Context(), asOf, ValuationOptions{IncludeClosed: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := book.computeAccountPerformance(asOf); err != nil {
+	if _, err := book.computeAccountPerformance(t.Context(), asOf); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(book.txns, txns) {
@@ -134,7 +134,7 @@ func TestHolding_PriceDateIsThatOfThePrice(t *testing.T) {
 			if path.noView {
 				env.valSvc.holdingsRepo = nil
 			}
-			holdings, err := env.valSvc.GetHoldings(acct.ID, types.NewDate(2024, time.December, 31), ValuationOptions{})
+			holdings, err := env.valSvc.GetHoldings(t.Context(), acct.ID, types.NewDate(2024, time.December, 31), ValuationOptions{})
 			if err != nil || len(holdings) != 1 {
 				t.Fatalf("GetHoldings() = %d holdings, %v; want 1", len(holdings), err)
 			}
@@ -157,11 +157,11 @@ func TestTransactionLotRepository_ListByAccount_OneAccount(t *testing.T) {
 		acct := createLotTrackingAccount(t, env.accountRepo, name)
 		deposit(t, env, acct.ID, date, "5000")
 		buy(t, env, acct.ID, sec.ID, date, "10", "1000")
-		lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if err != nil || len(lots) != 1 {
 			t.Fatalf("ListByAccountAndSecurity() = %d lots, %v; want 1 lot", len(lots), err)
 		}
-		sell, err := env.svc.Sell(acct.ID, sec.ID, date, two, &total, nil, types.ZeroMoney, "",
+		sell, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, two, &total, nil, types.ZeroMoney, "",
 			[]SellLotAllocation{{LotID: lots[0].ID, Shares: two}})
 		if err != nil {
 			t.Fatalf("Sell(): %v", err)
@@ -169,7 +169,7 @@ func TestTransactionLotRepository_ListByAccount_OneAccount(t *testing.T) {
 		sells[acct.ID] = sell.ID
 	}
 	for acctID, sellID := range sells {
-		got, err := env.transactionLotRepo.ListByAccount(acctID)
+		got, err := env.transactionLotRepo.ListByAccount(t.Context(), acctID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,18 +187,18 @@ func TestAccountBook_ActionOnItsOwnTargetCountsOnce(t *testing.T) {
 	acct, secID := seedHolding(t, env, false)
 	ca := NewCorporateAction(ActionTypeMerger, secID, types.NewDate(2024, time.March, 18), `{}`)
 	ca.TargetSecurityID = types.NullableID{ID: secID, Valid: true}
-	if err := env.caRepo.Create(ca); err != nil {
+	if err := env.caRepo.Create(t.Context(), ca); err != nil {
 		t.Fatal(err)
 	}
-	want, err := env.caRepo.ListBySecurity(secID)
+	want, err := env.caRepo.ListBySecurity(t.Context(), secID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	book, err := env.valSvc.openBook(acct)
+	book, err := env.valSvc.openBook(t.Context(), acct)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := book.actionsOf(secID)
+	got, err := book.actionsOf(t.Context(), secID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,12 +217,12 @@ func TestHoldingsFromLots_SoldSecurityIsNotOpen(t *testing.T) {
 	date := types.NewDate(2024, time.March, 20)
 	buy(t, env, acct.ID, kept.ID, date, "1", "50")
 	ten, total := types.MustNewQuantity("10"), types.MustNewMoney("1200")
-	if _, err := env.svc.Sell(acct.ID, secID, date, ten, &total, nil, types.ZeroMoney, "",
+	if _, err := env.svc.Sell(t.Context(), acct.ID, secID, date, ten, &total, nil, types.ZeroMoney, "",
 		lotAllocation(t, env, acct, secID, "10")); err != nil {
 		t.Fatalf("Sell(): %v", err)
 	}
 	env.valSvc.holdingsRepo = nil
-	holdings, err := env.valSvc.GetHoldings(acct.ID, date, ValuationOptions{})
+	holdings, err := env.valSvc.GetHoldings(t.Context(), acct.ID, date, ValuationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

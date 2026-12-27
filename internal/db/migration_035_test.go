@@ -23,7 +23,7 @@ func TestMigration035(t *testing.T) {
 		{"00000000-0000-7000-8000-000000000004", "spin_off", `{"share_ratio":0.25,"parent_allocation_pct":80}`},
 	}
 	for _, r := range rows {
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO corporate_actions (id, action_type, security_id, action_date, parameters)
 			 VALUES (?, ?, uuidv7(), DATE '2024-06-01', ?)`,
 			r.id, r.actionType, r.params,
@@ -37,7 +37,7 @@ func TestMigration035(t *testing.T) {
 	params := func(id string) map[string]float64 {
 		t.Helper()
 		var raw string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT parameters FROM corporate_actions WHERE CAST(id AS VARCHAR) = ?`, id,
 		).Scan(&raw); err != nil {
 			t.Fatalf("read %s: %v", id, err)

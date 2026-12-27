@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -122,19 +123,19 @@ func (a *Alias) samePattern(b *Alias) bool {
 // or too long, a regex that does not compile, a pattern that an alias on file
 // has (AliasTakenError), and an exact pattern that is the name of another
 // payee (AliasIsPayeeNameError).
-func (s *Service) AddAlias(payeeID types.ID, pattern string, mt MatchType) (*Alias, error) {
+func (s *Service) AddAlias(ctx context.Context, payeeID types.ID, pattern string, mt MatchType) (*Alias, error) {
 	alias, err := newValidAlias(payeeID, pattern, mt)
 	if err != nil {
 		return nil, err
 	}
-	err = s.runInTx(func(b *Service) error {
-		if _, err := b.repo.GetByID(payeeID); err != nil {
+	err = s.runInTx(ctx, func(b *Service) error {
+		if _, err := b.repo.GetByID(ctx, payeeID); err != nil {
 			return err
 		}
-		if err := b.repo.checkAliasFree(alias); err != nil {
+		if err := b.repo.checkAliasFree(ctx, alias); err != nil {
 			return err
 		}
-		return b.repo.createAlias(alias)
+		return b.repo.createAlias(ctx, alias)
 	})
 	if err != nil {
 		return nil, err
@@ -144,22 +145,22 @@ func (s *Service) AddAlias(payeeID types.ID, pattern string, mt MatchType) (*Ali
 
 // ListAliases returns all aliases in the order in which an import tries them,
 // so the first one that matches a name gives the payee.
-func (s *Service) ListAliases() ([]*Alias, error) {
-	return s.repo.listAllAliases()
+func (s *Service) ListAliases(ctx context.Context) ([]*Alias, error) {
+	return s.repo.listAllAliases(ctx)
 }
 
 // DeleteAlias deletes an alias and returns it.
-func (s *Service) DeleteAlias(id types.ID) (*Alias, error) {
+func (s *Service) DeleteAlias(ctx context.Context, id types.ID) (*Alias, error) {
 	var deleted *Alias
-	err := s.runInTx(func(b *Service) error {
-		aliases, err := b.repo.listAllAliases()
+	err := s.runInTx(ctx, func(b *Service) error {
+		aliases, err := b.repo.listAllAliases(ctx)
 		if err != nil {
 			return err
 		}
 		for _, a := range aliases {
 			if a.ID == id {
 				deleted = a
-				return b.repo.deleteAlias(id)
+				return b.repo.deleteAlias(ctx, id)
 			}
 		}
 		return &dberrors.NotFoundError{Entity: "alias", ID: id.String()}
@@ -172,8 +173,8 @@ func (s *Service) DeleteAlias(id types.ID) (*Alias, error) {
 
 // checkAliasFree returns the error for an alias that another alias, or the
 // name of another payee, leaves with no effect.
-func (r *Repository) checkAliasFree(alias *Alias) error {
-	aliases, err := r.listAllAliases()
+func (r *Repository) checkAliasFree(ctx context.Context, alias *Alias) error {
+	aliases, err := r.listAllAliases(ctx)
 	if err != nil {
 		return err
 	}
@@ -182,7 +183,7 @@ func (r *Repository) checkAliasFree(alias *Alias) error {
 			continue
 		}
 		owner := other.PayeeID.String()
-		p, err := r.GetByID(other.PayeeID)
+		p, err := r.GetByID(ctx, other.PayeeID)
 		if err == nil {
 			owner = p.Name
 		} else if _, missing := errors.AsType[*dberrors.NotFoundError](err); !missing {
@@ -194,7 +195,7 @@ func (r *Repository) checkAliasFree(alias *Alias) error {
 	if alias.MatchType != MatchTypeExact {
 		return nil
 	}
-	named, err := r.GetByName(alias.Pattern)
+	named, err := r.GetByName(ctx, alias.Pattern)
 	if err != nil {
 		if _, missing := errors.AsType[*dberrors.NotFoundError](err); missing {
 			return nil
@@ -208,8 +209,8 @@ func (r *Repository) checkAliasFree(alias *Alias) error {
 }
 
 // createAlias inserts an alias row.
-func (r *Repository) createAlias(a *Alias) error {
-	_, err := r.q().Exec(
+func (r *Repository) createAlias(ctx context.Context, a *Alias) error {
+	_, err := r.q().ExecContext(ctx,
 		`INSERT INTO payee_aliases (id, payee_id, pattern, match_type, created_at) VALUES (?, ?, ?, ?, ?)`,
 		a.ID, a.PayeeID, a.Pattern, a.MatchType, a.CreatedAt,
 	)
@@ -220,8 +221,8 @@ func (r *Repository) createAlias(a *Alias) error {
 }
 
 // deleteAlias deletes an alias row.
-func (r *Repository) deleteAlias(id types.ID) error {
-	if _, err := r.q().Exec(`DELETE FROM payee_aliases WHERE id = CAST(? AS UUID)`, id.String()); err != nil {
+func (r *Repository) deleteAlias(ctx context.Context, id types.ID) error {
+	if _, err := r.q().ExecContext(ctx, `DELETE FROM payee_aliases WHERE id = CAST(? AS UUID)`, id.String()); err != nil {
 		return fmt.Errorf("failed to delete alias: %w", err)
 	}
 	return nil

@@ -29,16 +29,16 @@ func seedPickerCategories(t *testing.T, svc *category.Service) {
 		{"Utilities", category.TypeExpense, []string{"Electric", "Water"}},
 	} {
 		parent := category.NewCategory(p.name, p.typ)
-		if err := svc.Create(parent); err != nil {
+		if err := svc.Create(t.Context(), parent); err != nil {
 			t.Fatalf("create category %q: %v", p.name, err)
 		}
 		for _, child := range p.children {
-			if err := svc.Create(category.NewSubcategory(child, parent.ID, p.typ)); err != nil {
+			if err := svc.Create(t.Context(), category.NewSubcategory(child, parent.ID, p.typ)); err != nil {
 				t.Fatalf("create category %q:%q: %v", p.name, child, err)
 			}
 		}
 	}
-	if _, err := svc.EnsureValueAdjustmentCategory(); err != nil {
+	if _, err := svc.EnsureValueAdjustmentCategory(t.Context()); err != nil {
 		t.Fatalf("EnsureValueAdjustmentCategory: %v", err)
 	}
 }
@@ -54,7 +54,7 @@ func newCategorySvcForPersistTest(t *testing.T) (*category.Service, []*category.
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -447,7 +447,7 @@ func TestPersistCategory_NewParent(t *testing.T) {
 		t.Fatalf("persistCategory: %v", err)
 	}
 
-	all, err := svc.List()
+	all, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -779,7 +779,7 @@ func TestApplyCreatedCategory_UnknownSourceClearsDialog(t *testing.T) {
 		t.Errorf("createCatSource = %d, want None after dispatch", app.createCat.origin.surface)
 	}
 
-	cats, _ := svc.List()
+	cats, _ := svc.List(t.Context())
 	var found bool
 	for _, c := range cats {
 		if c.Name == "Bonsai" {

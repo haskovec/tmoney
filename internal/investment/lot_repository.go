@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -54,14 +55,14 @@ func scanLot(row interface{ Scan(...any) error }) (*Lot, error) {
 }
 
 // Create inserts a new lot into the database.
-func (r *LotRepository) Create(lot *Lot) error {
+func (r *LotRepository) Create(ctx context.Context, lot *Lot) error {
 	query := `
 		INSERT INTO investment_lots (
 			id, account_id, security_id, shares, original_shares, cost_per_share,
 			purchase_date, source_transaction_id, closed, created_at, updated_at
 		) VALUES (?, CAST(? AS UUID), CAST(? AS UUID), ?, ?, ?, ?, CAST(? AS UUID), ?, ?, ?)
 	`
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		lot.ID, lot.AccountID.String(), lot.SecurityID.String(),
 		lot.Shares.String(), lot.OriginalShares.String(), lot.CostPerShare.String(),
 		lot.PurchaseDate.Time(), lot.SourceTransactionID.String(),
@@ -74,9 +75,9 @@ func (r *LotRepository) Create(lot *Lot) error {
 }
 
 // GetByID retrieves a lot by its ID.
-func (r *LotRepository) GetByID(id types.ID) (*Lot, error) {
+func (r *LotRepository) GetByID(ctx context.Context, id types.ID) (*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots WHERE id = CAST(? AS UUID)`
-	l, err := scanLot(r.q().QueryRow(query, id.String()))
+	l, err := scanLot(r.q().QueryRowContext(ctx, query, id.String()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "lot", ID: id.String()}
 	}
@@ -87,7 +88,7 @@ func (r *LotRepository) GetByID(id types.ID) (*Lot, error) {
 }
 
 // ListByAccountAndSecurity retrieves lots for a specific account and security.
-func (r *LotRepository) ListByAccountAndSecurity(accountID, securityID types.ID, includeClosed bool) ([]*Lot, error) {
+func (r *LotRepository) ListByAccountAndSecurity(ctx context.Context, accountID, securityID types.ID, includeClosed bool) ([]*Lot, error) {
 	query := `
 		SELECT ` + lotColumns + `
 		FROM investment_lots
@@ -97,14 +98,14 @@ func (r *LotRepository) ListByAccountAndSecurity(accountID, securityID types.ID,
 	if !includeClosed {
 		query += " AND closed = false"
 	}
-	return r.queryLots(query+" ORDER BY purchase_date ASC", args...)
+	return r.queryLots(ctx, query+" ORDER BY purchase_date ASC", args...)
 }
 
 // ListOpenOn retrieves the open lots of a security that a row dated date can
 // take shares from: the ones bought, and opened by a row dated, on or before
 // it. Service.lotOpenedOn has the same rule for one lot.
-func (r *LotRepository) ListOpenOn(accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
-	return r.queryLots(`
+func (r *LotRepository) ListOpenOn(ctx context.Context, accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
+	return r.queryLots(ctx, `
 		SELECT `+lotColumns+`
 		FROM investment_lots
 		WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)
@@ -121,8 +122,8 @@ func (r *LotRepository) ListOpenOn(accountID, securityID types.ID, date types.Da
 // that a later row opened (a share transfer from another lot, or the receipt
 // of a merger or spin-off) has the purchase date of the shares it came from,
 // but its shares are in the units of its own date.
-func (r *LotRepository) ListOpenOnBySecurity(securityID types.ID, date types.Date) ([]*Lot, error) {
-	return r.queryLots(`
+func (r *LotRepository) ListOpenOnBySecurity(ctx context.Context, securityID types.ID, date types.Date) ([]*Lot, error) {
+	return r.queryLots(ctx, `
 		SELECT `+lotColumns+`
 		FROM investment_lots
 		WHERE security_id = CAST(? AS UUID)
@@ -133,8 +134,8 @@ func (r *LotRepository) ListOpenOnBySecurity(securityID types.ID, date types.Dat
 	`, securityID.String(), date.Time(), date.Time())
 }
 
-func (r *LotRepository) queryLots(query string, args ...any) ([]*Lot, error) {
-	rows, err := r.q().Query(query, args...)
+func (r *LotRepository) queryLots(ctx context.Context, query string, args ...any) ([]*Lot, error) {
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list lots: %w", err)
 	}
@@ -155,10 +156,10 @@ func (r *LotRepository) queryLots(query string, args ...any) ([]*Lot, error) {
 }
 
 // Update updates an existing lot in the database.
-func (r *LotRepository) Update(lot *Lot) error {
+func (r *LotRepository) Update(ctx context.Context, lot *Lot) error {
 	lot.Touch()
 
-	result, err := r.q().Exec(`
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE investment_lots SET
 			account_id = CAST(? AS UUID),
 			security_id = CAST(? AS UUID),
@@ -194,8 +195,8 @@ func (r *LotRepository) Update(lot *Lot) error {
 // UpdateSharesAndClosed updates only the shares and closed fields of an
 // existing lot. Narrow-write helper used by sell/edit and the rebuild
 // tool to avoid a read-modify-write round trip through Update.
-func (r *LotRepository) UpdateSharesAndClosed(id types.ID, shares types.Quantity, closed bool) error {
-	res, err := r.q().Exec(
+func (r *LotRepository) UpdateSharesAndClosed(ctx context.Context, id types.ID, shares types.Quantity, closed bool) error {
+	res, err := r.q().ExecContext(ctx,
 		`UPDATE investment_lots SET shares = ?, closed = ?, updated_at = ? WHERE id = CAST(? AS UUID)`,
 		shares.String(), closed, types.Now().Time(), id.String(),
 	)
@@ -215,8 +216,8 @@ func (r *LotRepository) UpdateSharesAndClosed(id types.ID, shares types.Quantity
 // UpdateCostPerShare updates only the cost_per_share of a lot. The lot that a
 // share transfer opened gets the new cost when the transfer's basis moves
 // (HIGH-46).
-func (r *LotRepository) UpdateCostPerShare(id types.ID, cost types.Money) error {
-	res, err := r.q().Exec(
+func (r *LotRepository) UpdateCostPerShare(ctx context.Context, id types.ID, cost types.Money) error {
+	res, err := r.q().ExecContext(ctx,
 		`UPDATE investment_lots SET cost_per_share = ?, updated_at = ? WHERE id = CAST(? AS UUID)`,
 		cost.String(), types.Now().Time(), id.String(),
 	)
@@ -235,8 +236,8 @@ func (r *LotRepository) UpdateCostPerShare(id types.ID, cost types.Money) error 
 
 // UpdatePurchaseDate updates only the purchase_date of a lot: an edit moved
 // the row that bought its shares.
-func (r *LotRepository) UpdatePurchaseDate(id types.ID, date types.Date) error {
-	res, err := r.q().Exec(
+func (r *LotRepository) UpdatePurchaseDate(ctx context.Context, id types.ID, date types.Date) error {
+	res, err := r.q().ExecContext(ctx,
 		`UPDATE investment_lots SET purchase_date = ?, updated_at = ? WHERE id = CAST(? AS UUID)`,
 		date.Time(), types.Now().Time(), id.String(),
 	)
@@ -257,9 +258,9 @@ func (r *LotRepository) UpdatePurchaseDate(id types.ID, date types.Date) error {
 // Returns NotFoundError when no lot references the transaction. Use it only for
 // a transaction that creates one lot; a share transfer's destination leg can
 // create more, so use ListBySourceTransaction for it.
-func (r *LotRepository) GetBySourceTransaction(txnID types.ID) (*Lot, error) {
+func (r *LotRepository) GetBySourceTransaction(ctx context.Context, txnID types.ID) (*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots WHERE source_transaction_id = CAST(? AS UUID)`
-	l, err := scanLot(r.q().QueryRow(query, txnID.String()))
+	l, err := scanLot(r.q().QueryRowContext(ctx, query, txnID.String()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "lot", ID: txnID.String()}
 	}
@@ -273,11 +274,11 @@ func (r *LotRepository) GetBySourceTransaction(txnID types.ID) (*Lot, error) {
 // transaction created, by purchase date. A buy creates one lot, but the
 // destination leg of a lot-to-lot share transfer creates one lot for each
 // source lot it moved, all with the same source transaction.
-func (r *LotRepository) ListBySourceTransaction(txnID types.ID) ([]*Lot, error) {
+func (r *LotRepository) ListBySourceTransaction(ctx context.Context, txnID types.ID) ([]*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots
 		WHERE source_transaction_id = CAST(? AS UUID)
 		ORDER BY purchase_date ASC, created_at ASC`
-	rows, err := r.q().Query(query, txnID.String())
+	rows, err := r.q().QueryContext(ctx, query, txnID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list lots by source transaction: %w", err)
 	}
@@ -300,8 +301,8 @@ func (r *LotRepository) ListBySourceTransaction(txnID types.ID) ([]*Lot, error) 
 // Delete removes a lot from the database. The lot's junction rows are NOT
 // touched — callers must ensure no junctions reference the lot before deleting
 // (otherwise foreign-key style consistency is violated).
-func (r *LotRepository) Delete(id types.ID) error {
-	res, err := r.q().Exec(`DELETE FROM investment_lots WHERE id = CAST(? AS UUID)`, id.String())
+func (r *LotRepository) Delete(ctx context.Context, id types.ID) error {
+	res, err := r.q().ExecContext(ctx, `DELETE FROM investment_lots WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete lot: %w", err)
 	}
@@ -319,8 +320,8 @@ func (r *LotRepository) Delete(id types.ID) error {
 // single statement and returns the number of rows deleted. Like Delete, it does
 // NOT touch the junction rows — the caller (disable-lots) removes those first.
 // Unlike Delete it does not error when the account has no lots; it returns 0.
-func (r *LotRepository) DeleteByAccount(accountID types.ID) (int, error) {
-	res, err := r.q().Exec(
+func (r *LotRepository) DeleteByAccount(ctx context.Context, accountID types.ID) (int, error) {
+	res, err := r.q().ExecContext(ctx,
 		`DELETE FROM investment_lots WHERE account_id = CAST(? AS UUID)`, accountID.String())
 	if err != nil {
 		return 0, fmt.Errorf("failed to delete lots for account: %w", err)
@@ -335,9 +336,9 @@ func (r *LotRepository) DeleteByAccount(accountID types.ID) (int, error) {
 // ListAllByAccount retrieves every lot for an account (open and closed) for
 // every security. Used by the rebuild-positions tool to recompute lot
 // shares/closed from junction records.
-func (r *LotRepository) ListAllByAccount(accountID types.ID) ([]*Lot, error) {
+func (r *LotRepository) ListAllByAccount(ctx context.Context, accountID types.ID) ([]*Lot, error) {
 	query := `SELECT ` + lotColumns + ` FROM investment_lots WHERE account_id = CAST(? AS UUID) ORDER BY purchase_date ASC, created_at ASC`
-	rows, err := r.q().Query(query, accountID.String())
+	rows, err := r.q().QueryContext(ctx, query, accountID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list lots: %w", err)
 	}
@@ -358,9 +359,9 @@ func (r *LotRepository) ListAllByAccount(accountID types.ID) ([]*Lot, error) {
 }
 
 // HasOpenLots returns true if any account holds open lots for the given security.
-func (r *LotRepository) HasOpenLots(securityID types.ID) (bool, error) {
+func (r *LotRepository) HasOpenLots(ctx context.Context, securityID types.ID) (bool, error) {
 	var count int
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM investment_lots WHERE security_id = CAST(? AS UUID) AND closed = false`,
 		securityID.String(),
 	).Scan(&count)
@@ -371,14 +372,14 @@ func (r *LotRepository) HasOpenLots(securityID types.ID) (bool, error) {
 }
 
 // GetOpenLotsBySecurity returns all open (non-closed) lots across all accounts for a given security.
-func (r *LotRepository) GetOpenLotsBySecurity(securityID types.ID) ([]*Lot, error) {
+func (r *LotRepository) GetOpenLotsBySecurity(ctx context.Context, securityID types.ID) ([]*Lot, error) {
 	query := `
 		SELECT ` + lotColumns + `
 		FROM investment_lots
 		WHERE security_id = CAST(? AS UUID) AND closed = false
 		ORDER BY purchase_date ASC
 	`
-	rows, err := r.q().Query(query, securityID.String())
+	rows, err := r.q().QueryContext(ctx, query, securityID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get open lots by security: %w", err)
 	}

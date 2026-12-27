@@ -21,7 +21,7 @@ func TestTransferEdit_RefusesTransferLineSplit(t *testing.T) {
 		parent := transaction.NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-200.00"))
 		line := transaction.NewSplit(parent.ID, types.NilID, types.MustNewMoney("-200.00"))
 		line.TransferAccountID = types.NullableID{ID: brokerage.ID, Valid: true}
-		if err := svc.Transaction.CreateWithSplits(parent, []*transaction.Split{line}); err != nil {
+		if err := svc.Transaction.CreateWithSplits(t.Context(), parent, []*transaction.Split{line}); err != nil {
 			t.Fatalf("CreateWithSplits: %v", err)
 		}
 		invLegID = clitest.FindInvestmentLegForTest(t, svc, brokerage.ID)
@@ -50,14 +50,14 @@ func TestTransferEdit_StatusSetsTheNamedLegOnly(t *testing.T) {
 		for _, flag := range []string{"", "cleared", "uncleared"} {
 			t.Run(named+"/"+flag, func(t *testing.T) {
 				// Start half cleared: the From side cleared, the To side not.
-				res, err := svc.Transfer.Create(xfer.Spec{
+				res, err := svc.Transfer.Create(t.Context(), xfer.Spec{
 					FromAccountID: checking.ID, ToAccountID: savings.ID,
 					Date: types.Today(), Amount: types.MustNewMoney("80.00"),
 				})
 				if err != nil {
 					t.Fatalf("setup: Create: %v", err)
 				}
-				if _, err := svc.Transfer.SetLegStatus(res.From.RowID, transaction.StatusCleared); err != nil {
+				if _, err := svc.Transfer.SetLegStatus(t.Context(), res.From.RowID, transaction.StatusCleared); err != nil {
 					t.Fatalf("setup: SetLegStatus: %v", err)
 				}
 				wantFrom, wantTo := transaction.StatusCleared, transaction.StatusUncleared
@@ -81,7 +81,7 @@ func TestTransferEdit_StatusSetsTheNamedLegOnly(t *testing.T) {
 					t.Fatalf("transfer edit: %v (stderr %q)", err, stderr.String())
 				}
 
-				got, err := svc.Transfer.Get(res.TransferID)
+				got, err := svc.Transfer.Get(t.Context(), res.TransferID)
 				if err != nil {
 					t.Fatalf("Get: %v", err)
 				}

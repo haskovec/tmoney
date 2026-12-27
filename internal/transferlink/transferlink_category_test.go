@@ -42,11 +42,11 @@ func newLinkTestEnv(t *testing.T) *linkTestEnv {
 
 	openDate := types.NewDate(2000, time.January, 1)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, openDate)
-	if err := accountRepo.Create(checking); err != nil {
+	if err := accountRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, openDate)
-	if err := accountRepo.Create(savings); err != nil {
+	if err := accountRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("create savings: %v", err)
 	}
 
@@ -66,7 +66,7 @@ func newLinkTestEnv(t *testing.T) *linkTestEnv {
 func (e *linkTestEnv) newCategory(t *testing.T, name string) *category.Category {
 	t.Helper()
 	cat := category.NewCategory(name, category.TypeExpense)
-	if err := e.catRepo.Create(cat); err != nil {
+	if err := e.catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create category %q: %v", name, err)
 	}
 	return cat
@@ -80,7 +80,7 @@ func (e *linkTestEnv) newTxn(t *testing.T, acctID types.ID, amount string, cat *
 	if cat != nil {
 		txn.SetCategory(cat.ID)
 	}
-	if err := e.txnRepo.Create(txn); err != nil {
+	if err := e.txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("create txn: %v", err)
 	}
 	return txn
@@ -90,14 +90,14 @@ func (e *linkTestEnv) newTxn(t *testing.T, acctID types.ID, amount string, cat *
 // be linked, and returns the reloaded (persisted) from/to legs.
 func (e *linkTestEnv) linkPair(t *testing.T, fromID, toID types.ID) (from, to *transaction.Transaction) {
 	t.Helper()
-	res, err := e.svc.FindUnlinked(DefaultMaxDateDiffDays)
+	res, err := e.svc.FindUnlinked(t.Context(), DefaultMaxDateDiffDays)
 	if err != nil {
 		t.Fatalf("FindUnlinked: %v", err)
 	}
 	if len(res.Clean) != 1 {
 		t.Fatalf("expected 1 clean candidate, got %d (ambiguous=%d)", len(res.Clean), len(res.Ambiguous))
 	}
-	linked, errs := e.svc.Link(res.Clean)
+	linked, errs := e.svc.Link(t.Context(), res.Clean)
 	if len(errs) != 0 {
 		t.Fatalf("Link returned errors: %v", errs)
 	}
@@ -105,11 +105,11 @@ func (e *linkTestEnv) linkPair(t *testing.T, fromID, toID types.ID) (from, to *t
 		t.Fatalf("expected 1 linked, got %d", linked)
 	}
 
-	from, err = e.txnRepo.GetByID(fromID)
+	from, err = e.txnRepo.GetByID(t.Context(), fromID)
 	if err != nil {
 		t.Fatalf("reload from: %v", err)
 	}
-	to, err = e.txnRepo.GetByID(toID)
+	to, err = e.txnRepo.GetByID(t.Context(), toID)
 	if err != nil {
 		t.Fatalf("reload to: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestLink_MissingRow_LinksNothing(t *testing.T) {
 	fromTxn := env.newTxn(t, env.checking.ID, "-100.00", fromCat)
 	toTxn := env.newTxn(t, env.savings.ID, "100.00", nil)
 
-	if err := env.txnRepo.Delete(fromTxn.ID); err != nil {
+	if err := env.txnRepo.Delete(t.Context(), fromTxn.ID); err != nil {
 		t.Fatalf("delete from row: %v", err)
 	}
 
@@ -215,11 +215,11 @@ func TestLink_MissingRow_LinksNothing(t *testing.T) {
 		FromAccount: env.checking.Name,
 		ToAccount:   env.savings.Name,
 	}
-	linked, errs := env.svc.Link([]*Candidate{c})
+	linked, errs := env.svc.Link(t.Context(), []*Candidate{c})
 	if linked != 0 || len(errs) != 1 {
 		t.Fatalf("Link = %d linked, errors %v; want 0 linked and 1 error", linked, errs)
 	}
-	to, err := env.txnRepo.GetByID(toTxn.ID)
+	to, err := env.txnRepo.GetByID(t.Context(), toTxn.ID)
 	if err != nil {
 		t.Fatalf("reload to: %v", err)
 	}

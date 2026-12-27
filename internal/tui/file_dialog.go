@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -294,7 +295,7 @@ func (a *App) submitNewFile(path string) tea.Cmd {
 			return fileOpFailedMsg{path: path, err: fmt.Errorf("failed to create directory: %w", err)}
 		}
 
-		database, err := db.Create(path)
+		database, err := db.Create(context.TODO(), path)
 		if err != nil {
 			giveBack()
 			return fileOpFailedMsg{path: path, err: fmt.Errorf("failed to create database: %w", err)}
@@ -356,7 +357,7 @@ func (a *App) submitOpenFile(path string) tea.Cmd {
 		if !ok {
 			return fileOpFailedMsg{path: path, err: busyError(path)}
 		}
-		database, err := db.Open(path)
+		database, err := db.Open(context.TODO(), path)
 		if err != nil {
 			giveBack()
 			return fileOpFailedMsg{path: path, err: fmt.Errorf("failed to open database: %w", err)}

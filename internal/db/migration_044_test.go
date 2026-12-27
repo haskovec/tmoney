@@ -25,7 +25,7 @@ func TestMigration044(t *testing.T) {
 	)
 	exec := func(q string, args ...any) {
 		t.Helper()
-		if _, err := database.Conn().Exec(q, args...); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q, args...); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
@@ -131,7 +131,7 @@ func TestMigration044(t *testing.T) {
 		applyVersion(t, database, 44)
 		for _, r := range rows {
 			got := "none"
-			if err := database.Conn().QueryRow(
+			if err := database.Conn().QueryRowContext(t.Context(),
 				`SELECT CAST(price AS VARCHAR) FROM security_prices
 				 WHERE CAST(security_id AS VARCHAR) = ? AND date = CAST(? AS DATE)`, r.sec, r.date,
 			).Scan(&got); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -144,7 +144,7 @@ func TestMigration044(t *testing.T) {
 	}
 
 	var left int
-	if err := database.Conn().QueryRow(`SELECT COUNT(*) FROM duckdb_tables() WHERE table_name LIKE 'high47%'`).Scan(&left); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM duckdb_tables() WHERE table_name LIKE 'high47%'`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 	if left != 0 {

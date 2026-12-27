@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -115,7 +116,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	st, err := svc.Scheduled.GetByID(id)
+	st, err := svc.Scheduled.GetByID(context.TODO(), id)
 	if err != nil {
 		return cmdutil.LookupError(err, "scheduled transaction %s", opts.id)
 	}
@@ -135,7 +136,7 @@ func runScheduledEdit(opts *scheduledEditOptions, w, errW io.Writer) error {
 		newPayee = opts.payee
 	}
 	if _, err := writeWithPayee(database, svc, newPayee, st, func(b *scheduleddom.Service) error {
-		if err := b.Update(st); err != nil {
+		if err := b.Update(context.TODO(), st); err != nil {
 			return fmt.Errorf("failed to update scheduled transaction: %w", err)
 		}
 		return nil
@@ -243,7 +244,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 	}
 
 	if opts.accountChanged {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
@@ -279,7 +280,7 @@ func applyScheduledEdits(svc *app.Services, st *scheduleddom.Transaction, opts *
 func printScheduledSummary(w io.Writer, svc *app.Services, header string, st *scheduleddom.Transaction) {
 	accountName := "Unknown"
 	currency := "USD"
-	if acct, err := svc.Account.GetByID(st.AccountID); err == nil {
+	if acct, err := svc.Account.GetByID(context.TODO(), st.AccountID); err == nil {
 		accountName = acct.Name
 		currency = acct.Currency
 	}
@@ -295,17 +296,17 @@ func printScheduledSummary(w io.Writer, svc *app.Services, header string, st *sc
 	}
 	if st.IsTransfer() {
 		destName := "Unknown"
-		if dest, err := svc.Account.GetByID(st.TransferAccountID.ID); err == nil {
+		if dest, err := svc.Account.GetByID(context.TODO(), st.TransferAccountID.ID); err == nil {
 			destName = dest.Name
 		}
 		fmt.Fprintf(w, "  Transfer to: %s\n", destName)
 	} else if st.HasPayee() {
-		if py, err := svc.Payee.GetByID(st.PayeeID.ID); err == nil {
+		if py, err := svc.Payee.GetByID(context.TODO(), st.PayeeID.ID); err == nil {
 			fmt.Fprintf(w, "  Payee:     %s\n", py.Name)
 		}
 	}
 	if st.HasCategory() {
-		if cat, err := svc.Category.GetByID(st.CategoryID.ID); err == nil {
+		if cat, err := svc.Category.GetByID(context.TODO(), st.CategoryID.ID); err == nil {
 			fmt.Fprintf(w, "  Category:  %s\n", cat.Name)
 		}
 	}

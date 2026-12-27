@@ -36,7 +36,7 @@ func newInvEditAccount(t *testing.T, a *App, name string, trackLots bool) *accou
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeInvestment, "USD", types.MustNewMoney("100000"), types.NewDate(2024, time.January, 1))
 	acct.TrackLots = trackLots
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account %s: %v", name, err)
 	}
 	return acct
@@ -46,7 +46,7 @@ func newInvEditAccount(t *testing.T, a *App, name string, trackLots bool) *accou
 func newInvEditSecurity(t *testing.T, a *App, ticker string) *security.Security {
 	t.Helper()
 	sec := security.NewSecurity(ticker, ticker+" Holdings", security.TypeStock)
-	if err := a.services.Security.Create(sec); err != nil {
+	if err := a.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security %s: %v", ticker, err)
 	}
 	return sec
@@ -127,7 +127,7 @@ func invEditFieldErrors(d *dialog.Dialog) string {
 // the lots that it opened new IDs.
 func invEditLotState(t *testing.T, a *App, accountID, securityID types.ID) []string {
 	t.Helper()
-	lots, err := investment.NewLotRepository(a.db).ListByAccountAndSecurity(accountID, securityID, true)
+	lots, err := investment.NewLotRepository(a.db).ListByAccountAndSecurity(t.Context(), accountID, securityID, true)
 	if err != nil {
 		t.Fatalf("list lots: %v", err)
 	}
@@ -187,14 +187,14 @@ type invEditLotRowCases struct {
 func invEditSplitJunction(t *testing.T, a *App, j *investment.TransactionLot) {
 	t.Helper()
 	part := types.MustNewQuantity("0.25")
-	if _, err := a.db.Conn().Exec(
+	if _, err := a.db.Conn().ExecContext(t.Context(),
 		`UPDATE investment_transaction_lots SET shares = shares - 0.25, lot_shares = COALESCE(lot_shares, shares) - 0.25 WHERE id = ?`,
 		j.ID.String(),
 	); err != nil {
 		t.Fatalf("split a junction: %v", err)
 	}
 	second := investment.NewTransactionLot(j.TransactionID, j.LotID, part, j.CostPerShare.Money)
-	if err := investment.NewTransactionLotRepository(a.db).Create(&second); err != nil {
+	if err := investment.NewTransactionLotRepository(a.db).Create(t.Context(), &second); err != nil {
 		t.Fatalf("split a junction: %v", err)
 	}
 }
@@ -209,14 +209,14 @@ func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 	for range 2 + rng.IntN(3) {
 		price := types.MustNewMoney(fmt.Sprintf("%d.%04d", 10+rng.IntN(90), rng.IntN(10000)))
 		shares := types.MustNewQuantity(fmt.Sprintf("%d", 2+rng.IntN(8)))
-		if _, err := a.services.Investment.Buy(src.ID, sec.ID, day(rng.IntN(20)), shares, nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := a.services.Investment.Buy(t.Context(), src.ID, sec.ID, day(rng.IntN(20)), shares, nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("buy: %v", err)
 		}
 	}
 	var rows []*investment.Transaction
 	for range 2 + rng.IntN(3) {
 		date := day(20 + rng.IntN(30))
-		open, err := a.services.InvestmentValuation.ListOpenLotsOn(src.ID, sec.ID, date)
+		open, err := a.services.InvestmentValuation.ListOpenLotsOn(t.Context(), src.ID, sec.ID, date)
 		if err != nil {
 			t.Fatalf("list lots: %v", err)
 		}
@@ -238,24 +238,24 @@ func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 		}
 		var row *investment.Transaction
 		if rng.IntN(2) == 0 {
-			res, err := a.services.Investment.TransferShares(src.ID, dst.ID, sec.ID, date, total, "rollover", allocs)
+			res, err := a.services.Investment.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, total, "rollover", allocs)
 			if err != nil {
 				t.Fatalf("transfer: %v", err)
 			}
 			row = res.SourceTransaction
 			if rng.IntN(2) == 0 {
-				if err := a.services.Investment.SetClearedStatus(res.DestinationTransaction.ID, true); err != nil {
+				if err := a.services.Investment.SetClearedStatus(t.Context(), res.DestinationTransaction.ID, true); err != nil {
 					t.Fatalf("clear the receiving leg: %v", err)
 				}
 			}
 		} else {
 			price := types.MustNewMoney(fmt.Sprintf("%d.%04d", 10+rng.IntN(90), rng.IntN(10000)))
-			if row, err = a.services.Investment.Sell(src.ID, sec.ID, date, total, nil, &price, types.MustNewMoney("4.95"), "sale", allocs); err != nil {
+			if row, err = a.services.Investment.Sell(t.Context(), src.ID, sec.ID, date, total, nil, &price, types.MustNewMoney("4.95"), "sale", allocs); err != nil {
 				t.Fatalf("sell: %v", err)
 			}
 		}
 		if rng.IntN(2) == 0 {
-			if err := a.services.Investment.SetClearedStatus(row.ID, true); err != nil {
+			if err := a.services.Investment.SetClearedStatus(t.Context(), row.ID, true); err != nil {
 				t.Fatalf("clear: %v", err)
 			}
 		}
@@ -263,15 +263,15 @@ func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 	}
 
 	for _, r := range rows {
-		row, err := a.services.InvestmentValuation.GetTransaction(r.ID)
+		row, err := a.services.InvestmentValuation.GetTransaction(t.Context(), r.ID)
 		if err != nil {
 			t.Fatalf("load the row: %v", err)
 		}
-		lots, err := investment.NewLotRepository(a.db).ListByAccountAndSecurity(src.ID, sec.ID, true)
+		lots, err := investment.NewLotRepository(a.db).ListByAccountAndSecurity(t.Context(), src.ID, sec.ID, true)
 		if err != nil {
 			t.Fatalf("list lots: %v", err)
 		}
-		junctions, err := investment.NewTransactionLotRepository(a.db).GetByTransaction(row.ID)
+		junctions, err := investment.NewTransactionLotRepository(a.db).GetByTransaction(t.Context(), row.ID)
 		if err != nil {
 			t.Fatalf("list junctions: %v", err)
 		}
@@ -293,7 +293,7 @@ func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 		var otherStatus investment.TransactionStatus
 		if row.Type == investment.TransactionTypeTransferShares {
 			seen.transfers++
-			legs, err := investment.NewRepository(a.db).ListByTransferID(row.TransferID.ID)
+			legs, err := investment.NewRepository(a.db).ListByTransferID(t.Context(), row.TransferID.ID)
 			if err != nil {
 				t.Fatalf("list legs: %v", err)
 			}
@@ -345,7 +345,7 @@ func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 		if got := invEditLotState(t, a, dst.ID, sec.ID); !slices.Equal(got, dstBefore) {
 			t.Errorf("the lots of %s after the edit of the %s =\n%v\nwant\n%v", dst.Name, row.Type, got, dstBefore)
 		}
-		saved, err := a.services.InvestmentValuation.GetTransaction(savedID)
+		saved, err := a.services.InvestmentValuation.GetTransaction(t.Context(), savedID)
 		if err != nil {
 			t.Fatalf("load the saved row: %v", err)
 		}
@@ -353,7 +353,7 @@ func runInvEditLotRows(t *testing.T, seed uint64, seen *invEditLotRowCases) {
 			t.Errorf("the status of the %s after the edit = %s, want %s", row.Type, saved.Status, row.Status)
 		}
 		if row.Type == investment.TransactionTypeTransferShares {
-			legs, err := investment.NewRepository(a.db).ListByTransferID(saved.TransferID.ID)
+			legs, err := investment.NewRepository(a.db).ListByTransferID(t.Context(), saved.TransferID.ID)
 			if err != nil {
 				t.Fatalf("list legs: %v", err)
 			}
@@ -389,16 +389,16 @@ func TestInvEditHiddenSecurity_RowKeepsItsSecurity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(svc.Buy(acct.ID, gone.ID, day(0), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""))
-	must(svc.Buy(acct.ID, shown.ID, day(0), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""))
-	must(svc.ReinvestDividend(acct.ID, gone.ID, day(1), types.MustNewQuantity("1"), nil, &price, ""))
-	must(svc.Dividend(acct.ID, gone.ID, day(2), types.MustNewMoney("5.00"), ""))
-	must(svc.FeeLiquidation(acct.ID, gone.ID, day(3), types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, "", nil))
-	res, err := svc.TransferShares(acct.ID, other.ID, gone.ID, day(4), types.MustNewQuantity("2"), "", nil)
+	must(svc.Buy(t.Context(), acct.ID, gone.ID, day(0), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""))
+	must(svc.Buy(t.Context(), acct.ID, shown.ID, day(0), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""))
+	must(svc.ReinvestDividend(t.Context(), acct.ID, gone.ID, day(1), types.MustNewQuantity("1"), nil, &price, ""))
+	must(svc.Dividend(t.Context(), acct.ID, gone.ID, day(2), types.MustNewMoney("5.00"), ""))
+	must(svc.FeeLiquidation(t.Context(), acct.ID, gone.ID, day(3), types.MustNewQuantity("1"), nil, &price, types.ZeroMoney, "", nil))
+	res, err := svc.TransferShares(t.Context(), acct.ID, other.ID, gone.ID, day(4), types.MustNewQuantity("2"), "", nil)
 	must(res, err)
-	must(svc.Sell(other.ID, gone.ID, day(5), types.MustNewQuantity("2"), nil, &price, types.ZeroMoney, "", nil))
-	must(svc.Sell(acct.ID, gone.ID, day(6), types.MustNewQuantity("8"), nil, &price, types.ZeroMoney, "", nil))
-	if err := a.services.Security.Hide(gone.ID); err != nil {
+	must(svc.Sell(t.Context(), other.ID, gone.ID, day(5), types.MustNewQuantity("2"), nil, &price, types.ZeroMoney, "", nil))
+	must(svc.Sell(t.Context(), acct.ID, gone.ID, day(6), types.MustNewQuantity("8"), nil, &price, types.ZeroMoney, "", nil))
+	if err := a.services.Security.Hide(t.Context(), gone.ID); err != nil {
 		t.Fatalf("hide: %v", err)
 	}
 
@@ -411,7 +411,7 @@ func TestInvEditHiddenSecurity_RowKeepsItsSecurity(t *testing.T) {
 		investment.TransactionTypeSell,
 	} {
 		t.Run(string(typ), func(t *testing.T) {
-			rows, err := a.services.InvestmentValuation.ListTransactions(acct.ID, investment.TransactionFilter{Type: &typ, SecurityID: &gone.ID})
+			rows, err := a.services.InvestmentValuation.ListTransactions(t.Context(), acct.ID, investment.TransactionFilter{Type: &typ, SecurityID: &gone.ID})
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("rows = %d, %v; want 1", len(rows), err)
 			}
@@ -421,7 +421,7 @@ func TestInvEditHiddenSecurity_RowKeepsItsSecurity(t *testing.T) {
 				t.Errorf("Security = %q, want the row's hidden security", got)
 			}
 			savedID := saveInvEditDialog(t, a, typ)
-			saved, err := a.services.InvestmentValuation.GetTransaction(savedID)
+			saved, err := a.services.InvestmentValuation.GetTransaction(t.Context(), savedID)
 			if err != nil {
 				t.Fatalf("load the saved row: %v", err)
 			}
@@ -478,10 +478,10 @@ func TestInvEditShareTransfer_ClosedOtherAccount(t *testing.T) {
 			sec := newInvEditSecurity(t, a, "CLSD")
 			price := types.MustNewMoney("20.00")
 			date := types.NewDate(2024, time.March, 1)
-			if _, err := a.services.Investment.Buy(src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+			if _, err := a.services.Investment.Buy(t.Context(), src.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 				t.Fatal(err)
 			}
-			res, err := a.services.Investment.TransferShares(src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("4"), "", nil)
+			res, err := a.services.Investment.TransferShares(t.Context(), src.ID, dst.ID, sec.ID, date, types.MustNewQuantity("4"), "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -490,7 +490,7 @@ func TestInvEditShareTransfer_ClosedOtherAccount(t *testing.T) {
 				closedAcct, openAcct, leg = src, dst, res.DestinationTransaction
 			}
 			closedAcct.Close(types.NewDate(2024, time.December, 31))
-			if err := account.NewRepository(a.db).Update(closedAcct); err != nil {
+			if err := account.NewRepository(a.db).Update(t.Context(), closedAcct); err != nil {
 				t.Fatalf("close the account: %v", err)
 			}
 			a.investmentRegister.data = &investmentRegisterData{account: openAcct}
@@ -513,7 +513,7 @@ func TestInvEditRow_ToShareTransfer_Refused(t *testing.T) {
 	newInvEditAccount(t, a, "Cedar IRA", false)
 	sec := newInvEditSecurity(t, a, "TYPC")
 	price := types.MustNewMoney("20.00")
-	buy, err := a.services.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
+	buy, err := a.services.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, time.March, 1), types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +545,7 @@ func newInvEditLotLedger(t *testing.T) (a *App, acct, dst *account.Account, x, y
 		{y, types.NewDate(2024, time.June, 1), "6"},
 	} {
 		price := types.MustNewMoney("10.00")
-		if _, err := a.services.Investment.Buy(acct.ID, b.sec.ID, b.date, types.MustNewQuantity(b.shares), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := a.services.Investment.Buy(t.Context(), acct.ID, b.sec.ID, b.date, types.MustNewQuantity(b.shares), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -556,7 +556,7 @@ func newInvEditLotLedger(t *testing.T) (a *App, acct, dst *account.Account, x, y
 // purchase date.
 func invEditOpenShares(t *testing.T, a *App, acct *account.Account, sec *security.Security) string {
 	t.Helper()
-	lots, err := a.services.InvestmentValuation.ListOpenLots(acct.ID, sec.ID)
+	lots, err := a.services.InvestmentValuation.ListOpenLots(t.Context(), acct.ID, sec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,12 +598,12 @@ func TestInvEditNewShareTransfer_LotAccountTakesFIFO(t *testing.T) {
 // back.
 func TestInvEditSell_AnotherSecurity(t *testing.T) {
 	a, acct, _, x, y := newInvEditLotLedger(t)
-	lots, err := a.services.InvestmentValuation.ListOpenLots(acct.ID, x.ID)
+	lots, err := a.services.InvestmentValuation.ListOpenLots(t.Context(), acct.ID, x.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	price := types.MustNewMoney("12.00")
-	sell, err := a.services.Investment.Sell(acct.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "",
+	sell, err := a.services.Investment.Sell(t.Context(), acct.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("4"), nil, &price, types.ZeroMoney, "",
 		[]investment.SellLotAllocation{{LotID: lots[1].ID, Shares: types.MustNewQuantity("4")}})
 	if err != nil {
 		t.Fatal(err)
@@ -638,7 +638,7 @@ func TestInvEditBuyToSell_NoLotAfterTheReversal(t *testing.T) {
 	acct := newInvEditAccount(t, a, "Maple Brokerage", true)
 	sec := newInvEditSecurity(t, a, "ONLY")
 	price := types.MustNewMoney("10.00")
-	buy, err := a.services.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, time.March, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
+	buy, err := a.services.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, time.March, 1), types.MustNewQuantity("5"), nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -672,7 +672,7 @@ func TestInvEditSecurityCurrency_KeepsAnUnlistedCode(t *testing.T) {
 	a := newInvEditApp(t)
 	sec := security.NewSecurity("KRNA", "Krona Fund", security.TypeMutualFund)
 	sec.Currency = "SEK"
-	if err := a.services.Security.Create(sec); err != nil {
+	if err := a.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	a.openEditSecurity(sec)
@@ -683,7 +683,7 @@ func TestInvEditSecurityCurrency_KeepsAnUnlistedCode(t *testing.T) {
 	if msg, ok := savedReply(cmd()).(securityUpdatedMsg); !ok {
 		t.Fatalf("save gave %#v", msg)
 	}
-	saved, err := a.services.Security.GetByID(sec.ID)
+	saved, err := a.services.Security.GetByID(t.Context(), sec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -736,12 +736,12 @@ func TestInvEditLots_ServiceRule(t *testing.T) {
 
 	t.Run("edit with the lot fields empty", func(t *testing.T) {
 		a, acct, _, x, _ := newInvEditLotLedger(t)
-		lots, err := a.services.InvestmentValuation.ListOpenLots(acct.ID, x.ID)
+		lots, err := a.services.InvestmentValuation.ListOpenLots(t.Context(), acct.ID, x.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		price := types.MustNewMoney("12.00")
-		sale, err := a.services.Investment.Sell(acct.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("7"), nil, &price, types.ZeroMoney, "",
+		sale, err := a.services.Investment.Sell(t.Context(), acct.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("7"), nil, &price, types.ZeroMoney, "",
 			[]investment.SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("3")}, {LotID: lots[1].ID, Shares: types.MustNewQuantity("4")}})
 		if err != nil {
 			t.Fatal(err)
@@ -787,20 +787,20 @@ func TestInvEditLots_ServiceRule(t *testing.T) {
 // failed. The form now uses the date on which the lot opened in the account.
 func TestInvEditLots_TransferredLotOpensOnItsTransfer(t *testing.T) {
 	a, acct, dst, x, _ := newInvEditLotLedger(t)
-	lots, err := a.services.InvestmentValuation.ListOpenLots(acct.ID, x.ID)
+	lots, err := a.services.InvestmentValuation.ListOpenLots(t.Context(), acct.ID, x.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.services.Investment.TransferShares(acct.ID, dst.ID, x.ID, types.NewDate(2024, time.March, 15), types.MustNewQuantity("4"), "",
+	if _, err := a.services.Investment.TransferShares(t.Context(), acct.ID, dst.ID, x.ID, types.NewDate(2024, time.March, 15), types.MustNewQuantity("4"), "",
 		[]investment.SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("4")}}); err != nil {
 		t.Fatal(err)
 	}
-	received, err := a.services.InvestmentValuation.ListOpenLots(dst.ID, x.ID)
+	received, err := a.services.InvestmentValuation.ListOpenLots(t.Context(), dst.ID, x.ID)
 	if err != nil || len(received) != 1 || received[0].PurchaseDate != types.NewDate(2024, time.February, 1) {
 		t.Fatalf("lots of %s = %v, %v; want one lot bought on 02-01", dst.Name, received, err)
 	}
 	price := types.MustNewMoney("12.00")
-	sale, err := a.services.Investment.Sell(dst.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("3"), nil, &price, types.ZeroMoney, "",
+	sale, err := a.services.Investment.Sell(t.Context(), dst.ID, x.ID, types.NewDate(2024, time.April, 1), types.MustNewQuantity("3"), nil, &price, types.ZeroMoney, "",
 		[]investment.SellLotAllocation{{LotID: received[0].ID, Shares: types.MustNewQuantity("3")}})
 	if err != nil {
 		t.Fatal(err)

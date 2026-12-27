@@ -33,7 +33,7 @@ func newEscPortfolioFixture(t *testing.T) *escPortfolioFixture {
 	opened := types.MustParseDate("2020-01-01")
 	f.broker = account.NewAccount("Larch Fictional Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
 	f.broker.TrackLots = true
-	if err := a.services.Account.Create(f.broker); err != nil {
+	if err := a.services.Account.Create(t.Context(), f.broker); err != nil {
 		t.Fatal(err)
 	}
 	for i, s := range []struct{ ticker, name, price string }{
@@ -41,12 +41,12 @@ func newEscPortfolioFixture(t *testing.T) *escPortfolioFixture {
 		{"ALDR", "Alder Fictional Fund", "10.00"},
 	} {
 		sec := security.NewSecurity(s.ticker, s.name, security.TypeETF)
-		if err := security.NewRepository(a.db).Create(sec); err != nil {
+		if err := security.NewRepository(a.db).Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		price := types.MustNewMoney(s.price)
 		date := types.MustParseDate("2024-03-01").AddDays(i)
-		if _, err := a.services.Investment.Buy(f.broker.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := a.services.Investment.Buy(t.Context(), f.broker.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatal(err)
 		}
 		f.secs = append(f.secs, sec)

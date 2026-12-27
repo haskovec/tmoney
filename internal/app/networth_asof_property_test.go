@@ -174,19 +174,19 @@ func newNetWorthLedger(t *testing.T, rng *rand.Rand) *nwLedger {
 		{"Northwind HSA Invest", account.TypeHSAInvestment, money(100000)},
 	} {
 		acct := account.NewAccount(a.name, a.typ, "USD", a.opening, opened)
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatalf("create %s: %v", a.name, err)
 		}
 		l.accounts = append(l.accounts, acct)
 	}
 	l.sec = security.NewSecurity("IDXF", "Index Fund", security.TypeETF)
-	if err := svc.Security.Create(l.sec); err != nil {
+	if err := svc.Security.Create(t.Context(), l.sec); err != nil {
 		t.Fatal(err)
 	}
 	l.salary = category.NewCategory("Salary", category.TypeIncome)
 	l.taxes = category.NewCategory("Payroll Taxes", category.TypeExpense)
 	for _, c := range []*category.Category{l.salary, l.taxes} {
-		if err := svc.Category.Create(c); err != nil {
+		if err := svc.Category.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,7 +214,7 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 			amount = amount.Neg()
 		}
 		txn := transaction.NewTransaction(l.accounts[register].ID, cashDate, amount)
-		if err := l.svc.Transaction.Create(txn); err != nil {
+		if err := l.svc.Transaction.Create(t.Context(), txn); err != nil {
 			t.Fatalf("create a plain row: %v", err)
 		}
 		l.rows = append(l.rows, &nwRow{account: register, date: cashDate, cash: amount, external: amount,
@@ -223,7 +223,7 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 	case 1, 2: // a transfer between two of the accounts
 		from := rng.IntN(len(l.accounts))
 		to := (from + 1 + rng.IntN(len(l.accounts)-1)) % len(l.accounts)
-		if _, err := l.svc.Transfer.Create(transfer.Spec{
+		if _, err := l.svc.Transfer.Create(t.Context(), transfer.Spec{
 			FromAccountID: l.accounts[from].ID, ToAccountID: l.accounts[to].ID,
 			Date: cashDate, Amount: amount,
 		}); err != nil {
@@ -245,17 +245,17 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 		signed := amount
 		switch rng.IntN(5) {
 		case 0:
-			_, err = l.svc.Investment.Deposit(acct, cashDate, amount, "")
+			_, err = l.svc.Investment.Deposit(t.Context(), acct, cashDate, amount, "")
 		case 1:
-			_, err = l.svc.Investment.Withdrawal(acct, cashDate, amount, "")
+			_, err = l.svc.Investment.Withdrawal(t.Context(), acct, cashDate, amount, "")
 			signed = amount.Neg()
 		case 2:
-			_, err = l.svc.Investment.Interest(acct, cashDate, amount, "")
+			_, err = l.svc.Investment.Interest(t.Context(), acct, cashDate, amount, "")
 		case 3:
-			_, err = l.svc.Investment.Fee(acct, cashDate, amount, "")
+			_, err = l.svc.Investment.Fee(t.Context(), acct, cashDate, amount, "")
 			signed = amount.Neg()
 		case 4:
-			_, err = l.svc.Investment.Dividend(acct, l.sec.ID, cashDate, amount, "")
+			_, err = l.svc.Investment.Dividend(t.Context(), acct, l.sec.ID, cashDate, amount, "")
 		}
 		if err != nil {
 			t.Fatalf("cash-only row: %v", err)
@@ -265,7 +265,7 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 	case 4: // a buy at $10 a share
 		n := int64(1 + rng.IntN(20))
 		total := nwCents(n * nwSharePrice * 100)
-		if _, err := l.svc.Investment.Buy(l.accounts[invest].ID, l.sec.ID, tradeDate,
+		if _, err := l.svc.Investment.Buy(t.Context(), l.accounts[invest].ID, l.sec.ID, tradeDate,
 			nwShares(n), &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("buy: %v", err)
 		}
@@ -275,7 +275,7 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 	case 5: // a sell at $10 a share, which a ledger short of shares refuses
 		n := int64(1 + rng.IntN(10))
 		total := nwCents(n * nwSharePrice * 100)
-		if _, err := l.svc.Investment.Sell(l.accounts[invest].ID, l.sec.ID, tradeDate,
+		if _, err := l.svc.Investment.Sell(t.Context(), l.accounts[invest].ID, l.sec.ID, tradeDate,
 			nwShares(n), &total, nil, types.ZeroMoney, "", nil); err != nil {
 			return
 		}
@@ -298,7 +298,7 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 				TransferAccountID: types.NullableID{ID: l.accounts[invest].ID, Valid: true},
 			},
 		}
-		if err := l.svc.Transaction.CreateWithSplits(parent, splits); err != nil {
+		if err := l.svc.Transaction.CreateWithSplits(t.Context(), parent, splits); err != nil {
 			t.Fatalf("paycheck: %v", err)
 		}
 		l.rows = append(l.rows,
@@ -316,7 +316,7 @@ func (l *nwLedger) writeRandomRow(t *testing.T, rng *rand.Rand) {
 			return
 		}
 		r := plain[rng.IntN(len(plain))]
-		if err := l.svc.Transaction.VoidTransaction(r.id); err != nil {
+		if err := l.svc.Transaction.VoidTransaction(t.Context(), r.id); err != nil {
 			t.Fatalf("void: %v", err)
 		}
 		r.void = true
@@ -355,7 +355,7 @@ func (l *nwLedger) modelNetWorth(day types.Date) types.Money {
 
 func (l *nwLedger) checkNetWorth(t *testing.T, day types.Date) {
 	t.Helper()
-	nw, err := l.svc.Report.NetWorthAsOf(day)
+	nw, err := l.svc.Report.NetWorthAsOf(t.Context(), day)
 	if err != nil {
 		t.Fatalf("NetWorthAsOf(%s): %v", day, err)
 	}
@@ -403,7 +403,7 @@ func (l *nwLedger) checkNetWorth(t *testing.T, day types.Date) {
 func (l *nwLedger) checkAccountFigures(t *testing.T) {
 	t.Helper()
 	today := types.Today()
-	figs, err := l.svc.Report.AccountFigures(l.accounts)
+	figs, err := l.svc.Report.AccountFigures(t.Context(), l.accounts)
 	if err != nil {
 		t.Fatalf("AccountFigures: %v", err)
 	}
@@ -416,7 +416,7 @@ func (l *nwLedger) checkAccountFigures(t *testing.T) {
 			t.Errorf("figure of %s = %s, want %s, its figure as of today\n%s", l.accounts[i].Name, fig.Displayed, want, l.describe(i))
 		}
 	}
-	nw, err := l.svc.Report.NetWorthReport()
+	nw, err := l.svc.Report.NetWorthReport(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

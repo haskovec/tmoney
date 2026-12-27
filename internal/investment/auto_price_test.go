@@ -16,7 +16,7 @@ var tinyPrice = types.MustNewMoney("0.000000001")
 // assertNoPrice fails unless security_prices has no row for (sec, date).
 func assertNoPrice(t *testing.T, env *testServiceEnv, securityID types.ID, date types.Date) {
 	t.Helper()
-	_, err := env.priceRepo.GetBySecurityAndDate(securityID, date)
+	_, err := env.priceRepo.GetBySecurityAndDate(t.Context(), securityID, date)
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Errorf("price on %s: error = %v, want none", date, err)
 	}
@@ -46,43 +46,43 @@ func TestTrade_PriceBelowStoredPrecision(t *testing.T) {
 
 			// A buy or reinvest at that price would keep a $0 cost basis:
 			// refused, and nothing is written.
-			_, err := env.svc.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("10000"), nil, &tinyPrice, types.ZeroMoney, "")
+			_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("10000"), nil, &tinyPrice, types.ZeroMoney, "")
 			if _, ok := errors.AsType[*UnstorableCostBasisError](err); !ok {
 				t.Fatalf("Buy() error = %v, want UnstorableCostBasisError", err)
 			}
-			_, err = env.svc.ReinvestDividend(acct.ID, sec.ID, buyDate, types.MustNewQuantity("10000"), nil, &tinyPrice, "")
+			_, err = env.svc.ReinvestDividend(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("10000"), nil, &tinyPrice, "")
 			if _, ok := errors.AsType[*UnstorableCostBasisError](err); !ok {
 				t.Fatalf("ReinvestDividend() error = %v, want UnstorableCostBasisError", err)
 			}
-			if txns, err := env.invRepo.ListBySecurity(sec.ID); err != nil || len(txns) != 0 {
+			if txns, err := env.invRepo.ListBySecurity(t.Context(), sec.ID); err != nil || len(txns) != 0 {
 				t.Fatalf("ListBySecurity() = %d rows, %v; want none", len(txns), err)
 			}
 
 			// A sell at that price is saved: its proceeds are in its total,
 			// and its cost comes from the lots or the position.
 			cent := types.MustNewMoney("0.01")
-			buy, err := env.svc.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("10000"), nil, &cent, types.ZeroMoney, "")
+			buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("10000"), nil, &cent, types.ZeroMoney, "")
 			if err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
 			var alloc []SellLotAllocation
 			if trackLots {
-				lot, err := env.lotRepo.GetBySourceTransaction(buy.ID)
+				lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), buy.ID)
 				if err != nil {
 					t.Fatalf("GetBySourceTransaction() error = %v, want the buy's lot", err)
 				}
 				alloc = []SellLotAllocation{{LotID: lot.ID, Shares: types.MustNewQuantity("4000")}}
 			}
-			sell, err := env.svc.Sell(acct.ID, sec.ID, sellDate, types.MustNewQuantity("4000"), nil, &tinyPrice, types.ZeroMoney, "", alloc)
+			sell, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, sellDate, types.MustNewQuantity("4000"), nil, &tinyPrice, types.ZeroMoney, "", alloc)
 			if err != nil {
 				t.Fatalf("Sell() error = %v", err)
 			}
-			if _, err := env.invRepo.GetByID(sell.ID); err != nil {
+			if _, err := env.invRepo.GetByID(t.Context(), sell.ID); err != nil {
 				t.Errorf("GetByID(sell) error = %v, want the saved sell", err)
 			}
 			// A lot account keeps its holding in lots; the other keeps a position.
 			if trackLots {
-				lots, err := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+				lots, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 				if err != nil {
 					t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 				}
@@ -90,7 +90,7 @@ func TestTrade_PriceBelowStoredPrecision(t *testing.T) {
 					t.Errorf("open lots = %v, want one lot with 6000 shares", lots)
 				}
 			} else {
-				pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+				pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 				if err != nil {
 					t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 				}
@@ -114,11 +114,11 @@ func TestBuy_ZeroPriceIsSaved(t *testing.T) {
 	date := types.NewDate(2024, time.March, 4)
 	zero := types.ZeroMoney
 
-	buy, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &zero, types.ZeroMoney, "")
+	buy, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &zero, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	lot, err := env.lotRepo.GetBySourceTransaction(buy.ID)
+	lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), buy.ID)
 	if err != nil {
 		t.Fatalf("GetBySourceTransaction() error = %v, want the buy's lot", err)
 	}
@@ -140,21 +140,21 @@ func TestDeleteBuy_SurvivingPriceBelowStoredPrecision(t *testing.T) {
 	date := types.NewDate(2024, time.March, 4)
 	normal := types.MustNewMoney("2.50")
 
-	if _, err := env.svc.Buy(acct.ID, sec.ID, firstDay, types.MustNewQuantity("10"), nil, &normal, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, firstDay, types.MustNewQuantity("10"), nil, &normal, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy(first day) error = %v", err)
 	}
-	seeded, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &normal, types.ZeroMoney, "")
+	seeded, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &normal, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(seeds the price) error = %v", err)
 	}
-	if _, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("4"), nil, &tinyPrice, types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("4"), nil, &tinyPrice, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("Sell(tiny) error = %v", err)
 	}
 
-	if err := env.svc.DeleteTransaction(seeded.ID); err != nil {
+	if err := env.svc.DeleteTransaction(t.Context(), seeded.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
-	if _, err := env.invRepo.GetByID(seeded.ID); err == nil {
+	if _, err := env.invRepo.GetByID(t.Context(), seeded.ID); err == nil {
 		t.Errorf("GetByID(deleted buy) found it, want it gone")
 	}
 	assertNoPrice(t, env, sec.ID, date)

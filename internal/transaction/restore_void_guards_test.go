@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"testing/quick"
@@ -25,10 +26,10 @@ func voidedRow(t *testing.T, svc *Service, acctID types.ID, amount string) types
 	t.Helper()
 	txn := NewTransaction(acctID, types.NewDate(2000, time.March, 1), types.MustNewMoney(amount))
 	txn.SetMemo("Fictional Grocer")
-	if err := svc.Create(txn); err != nil {
+	if err := svc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("setup: Create: %v", err)
 	}
-	if err := svc.VoidTransaction(txn.ID); err != nil {
+	if err := svc.VoidTransaction(t.Context(), txn.ID); err != nil {
 		t.Fatalf("setup: VoidTransaction: %v", err)
 	}
 	return txn.ID
@@ -38,7 +39,7 @@ func voidedRow(t *testing.T, svc *Service, acctID types.ID, amount string) types
 // it: void, with a zero amount and the **VOID** memo.
 func assertStillVoid(t *testing.T, svc *Service, id types.ID) {
 	t.Helper()
-	got, err := svc.GetByID(id)
+	got, err := svc.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -54,10 +55,10 @@ var restoreVariants = []struct {
 	restore func(svc *Service, id types.ID, amount types.Money, memo types.NullableString, status Status) error
 }{
 	{"RestoreVoidedTransaction", func(svc *Service, id types.ID, amount types.Money, memo types.NullableString, status Status) error {
-		return svc.RestoreVoidedTransaction(id, amount, memo, status)
+		return svc.RestoreVoidedTransaction(context.Background(), id, amount, memo, status)
 	}},
 	{"RestoreVoidedTransactionWithSplits", func(svc *Service, id types.ID, amount types.Money, memo types.NullableString, status Status) error {
-		return svc.RestoreVoidedTransactionWithSplits(id, amount, memo, status, nil, nil)
+		return svc.RestoreVoidedTransactionWithSplits(context.Background(), id, amount, memo, status, nil, nil)
 	}},
 }
 
@@ -107,7 +108,7 @@ func TestRestoreVoidedTransaction_RefusesTransferRow(t *testing.T) {
 			in.SetMemo("**VOID**")
 			in.Void()
 			for _, row := range []*Transaction{out, in} {
-				if err := svc.txnRepo.Create(row); err != nil {
+				if err := svc.txnRepo.Create(t.Context(), row); err != nil {
 					t.Fatalf("setup: create void leg: %v", err)
 				}
 			}
@@ -150,7 +151,7 @@ func TestRestoreVoidedTransaction_ValuesProperty(t *testing.T) {
 				err := v.restore(svc, id, amount, types.NullableString{String: "Fictional Grocer", Valid: true}, status)
 
 				valid := !amount.IsZero() && (status == StatusCleared || status == StatusUncleared)
-				got, gerr := svc.GetByID(id)
+				got, gerr := svc.GetByID(t.Context(), id)
 				if gerr != nil {
 					t.Logf("GetByID: %v", gerr)
 					return false
@@ -184,14 +185,14 @@ func TestRestoreVoidedTransaction_RefusesSplitLineCounterpart(t *testing.T) {
 	for _, v := range restoreVariants {
 		t.Run(v.name, func(t *testing.T) {
 			f := setupBankXfer(t)
-			cp, err := f.svc.GetByID(f.counterpartID)
+			cp, err := f.svc.GetByID(t.Context(), f.counterpartID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
 			cp.Amount = types.ZeroMoney
 			cp.SetMemo("**VOID**")
 			cp.Void()
-			if err := f.svc.txnRepo.Update(cp); err != nil {
+			if err := f.svc.txnRepo.Update(t.Context(), cp); err != nil {
 				t.Fatalf("setup: void the counterpart: %v", err)
 			}
 

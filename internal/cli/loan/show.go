@@ -1,6 +1,7 @@
 package loan
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -57,7 +58,7 @@ func runLoanShow(opts *loanShowOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.name)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}

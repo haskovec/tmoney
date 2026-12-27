@@ -46,7 +46,7 @@ func autoPostFile(t *testing.T) (string, *scheduled.Transaction) {
 	database, path := dbtest.NewFile(t, "due.tdb")
 	defer database.Close()
 	svc := app.NewServices(database)
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	must := func(err error) {
@@ -57,37 +57,37 @@ func autoPostFile(t *testing.T) (string, *scheduled.Transaction) {
 	}
 	opened := types.MustParseDate("2020-01-01")
 	checking := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), opened)
-	must(svc.Account.Create(checking))
+	must(svc.Account.Create(t.Context(), checking))
 	brokerage := account.NewAccount("Birch Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
-	must(svc.Account.Create(brokerage))
+	must(svc.Account.Create(t.Context(), brokerage))
 	hsa := account.NewAccount("Cedar HSA", account.TypeHSAInvestment, "USD", types.ZeroMoney, opened)
-	must(svc.Account.Create(hsa))
-	must(investment.NewRepository(database).Create(investment.NewTransaction(hsa.ID, opened, investment.TransactionTypeDeposit, types.MustNewMoney("250"))))
+	must(svc.Account.Create(t.Context(), hsa))
+	must(investment.NewRepository(database).Create(t.Context(), investment.NewTransaction(hsa.ID, opened, investment.TransactionTypeDeposit, types.MustNewMoney("250"))))
 	sec := security.NewSecurity("ACME", "Acme Corp", security.TypeStock)
-	must(svc.Security.Create(sec))
-	must(price.NewRepository(database).Create(price.NewPrice(sec.ID, opened, types.MustNewMoney("10"), price.SourceManual)))
-	must(svc.Transaction.Create(transaction.NewTransaction(checking.ID, opened, types.MustNewMoney("-5"))))
+	must(svc.Security.Create(t.Context(), sec))
+	must(price.NewRepository(database).Create(t.Context(), price.NewPrice(sec.ID, opened, types.MustNewMoney("10"), price.SourceManual)))
+	must(svc.Transaction.Create(t.Context(), transaction.NewTransaction(checking.ID, opened, types.MustNewMoney("-5"))))
 
 	today := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-12.34"))
 	today.SetAutoPost(true)
-	must(svc.Scheduled.Create(today))
+	must(svc.Scheduled.Create(t.Context(), today))
 	lead := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly, types.Today().AddDays(3), types.MustNewMoney("-20"))
 	lead.SetAutoPost(true)
 	lead.SetPostLeadDays(3)
-	must(svc.Scheduled.Create(lead))
+	must(svc.Scheduled.Create(t.Context(), lead))
 	return path, today
 }
 
 // fileRows returns every row of every table of the file, by table.
 func fileRows(t *testing.T, path string) map[string][]string {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer database.Close()
 	column := func(query string) []string {
-		rows, err := database.Conn().Query(query)
+		rows, err := database.Conn().QueryContext(t.Context(), query)
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
@@ -351,19 +351,19 @@ func TestAccountEditType_PlansAgainAfterAutoPost(t *testing.T) {
 	for _, confirm := range []bool{false, true} {
 		t.Run(fmt.Sprintf("confirm %v", confirm), func(t *testing.T) {
 			path, due := autoPostFile(t)
-			database, err := db.Open(path)
+			database, err := db.Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			accounts := account.NewRepository(database)
-			brokerage, err := accounts.GetByName("Birch Brokerage")
+			brokerage, err := accounts.GetByName(t.Context(), "Birch Brokerage")
 			if err != nil {
 				t.Fatal(err)
 			}
 			st := scheduled.NewTransactionWithAmount(due.AccountID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-75"))
 			st.SetTransfer(brokerage.ID)
 			st.SetAutoPost(true)
-			if err := app.NewServices(database).Scheduled.Create(st); err != nil {
+			if err := app.NewServices(database).Scheduled.Create(t.Context(), st); err != nil {
 				t.Fatal(err)
 			}
 			_ = database.Close()
@@ -379,15 +379,15 @@ func TestAccountEditType_PlansAgainAfterAutoPost(t *testing.T) {
 				t.Errorf("error = %v\nstderr = %s\nstdout = %s\nwant %q", err, stderr, stdout, wantOut)
 			}
 
-			if database, err = db.Open(path); err != nil {
+			if database, err = db.Open(t.Context(), path); err != nil {
 				t.Fatal(err)
 			}
 			defer database.Close()
-			got, err := account.NewRepository(database).GetByName("Birch Brokerage")
+			got, err := account.NewRepository(database).GetByName(t.Context(), "Birch Brokerage")
 			if err != nil || got.Type != wantType {
 				t.Errorf("type = %v (error %v), want %v", got.Type, err, wantType)
 			}
-			rows, err := investment.NewRepository(database).ListByAccount(brokerage.ID, investment.TransactionFilter{})
+			rows, err := investment.NewRepository(database).ListByAccount(t.Context(), brokerage.ID, investment.TransactionFilter{})
 			if err != nil || len(rows) != wantRows {
 				t.Errorf("the investment ledger holds %d rows of the account (error %v), want %d", len(rows), err, wantRows)
 			}
@@ -398,12 +398,12 @@ func TestAccountEditType_PlansAgainAfterAutoPost(t *testing.T) {
 // postDue auto-posts the due schedules of the file.
 func postDue(t *testing.T, path string) {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	if _, err := app.NewServices(database).Scheduled.AutoPost(); err != nil {
+	if _, err := app.NewServices(database).Scheduled.AutoPost(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -439,12 +439,12 @@ func TestScheduleCommands_ActOnTheDueOccurrence(t *testing.T) {
 				t.Errorf("the command added %d transactions, want %d", added, want)
 			}
 
-			database, err := db.Open(path)
+			database, err := db.Open(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer database.Close()
-			got, err := scheduled.NewRepository(database).GetByID(st.ID)
+			got, err := scheduled.NewRepository(database).GetByID(t.Context(), st.ID)
 			if tc.name == "delete" {
 				if err == nil {
 					t.Error("the schedule is still on file")

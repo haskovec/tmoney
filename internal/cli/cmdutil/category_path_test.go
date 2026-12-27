@@ -124,7 +124,7 @@ func TestResolveCategory_Property(t *testing.T) {
 				}
 				topNames[name] = true
 				top := category.NewCategory(name, category.TypeExpense)
-				if err := repo.Create(top); err != nil {
+				if err := repo.Create(t.Context(), top); err != nil {
 					t.Fatalf("create %q: %v", top.Name, err)
 				}
 				all = append(all, top)
@@ -136,7 +136,7 @@ func TestResolveCategory_Property(t *testing.T) {
 					}
 					childNames[name] = true
 					child := category.NewSubcategory(name, top.ID, category.TypeExpense)
-					if err := repo.Create(child); err != nil {
+					if err := repo.Create(t.Context(), child); err != nil {
 						t.Fatalf("create %q under %q: %v", child.Name, top.Name, err)
 					}
 					all = append(all, child)
@@ -235,7 +235,7 @@ func TestResolveCategory_Examples(t *testing.T) {
 	// file can hold such a name from before that rule.
 	create := func(c *category.Category) *category.Category {
 		t.Helper()
-		if err := repo.Create(c); err != nil {
+		if err := repo.Create(t.Context(), c); err != nil {
 			t.Fatalf("create %q: %v", c.Name, err)
 		}
 		return c
@@ -321,7 +321,7 @@ func TestResolveCategory_SamePathNamesTheIDs(t *testing.T) {
 	air := category.NewSubcategory("Air", travel.ID, category.TypeExpense)
 	colon := category.NewCategory("Travel:Air", category.TypeExpense)
 	for _, c := range []*category.Category{travel, air, colon} {
-		if err := repo.Create(c); err != nil {
+		if err := repo.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}

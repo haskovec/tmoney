@@ -84,13 +84,13 @@ func TestReconcileMark_NoActiveSession(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-50.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -121,17 +121,17 @@ func TestReconcileMark_Success(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn1 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-50.00"))
 	txn2 := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-10"), types.MustNewMoney("-100.00"))
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -141,7 +141,7 @@ func TestReconcileMark_Success(t *testing.T) {
 		types.MustParseDate("2024-01-31"),
 		types.MustNewMoney("850.00"),
 	)
-	if err := reconRepo.Create(session); err != nil {
+	if err := reconRepo.Create(t.Context(), session); err != nil {
 		t.Fatalf("failed to create reconciliation session: %v", err)
 	}
 

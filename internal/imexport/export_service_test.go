@@ -2,6 +2,7 @@ package imexport
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ type mockAccountProvider struct {
 	accounts []*account.Account
 }
 
-func (m *mockAccountProvider) List(activeOnly bool) ([]*account.Account, error) {
+func (m *mockAccountProvider) List(_ context.Context, activeOnly bool) ([]*account.Account, error) {
 	if activeOnly {
 		var result []*account.Account
 		for _, a := range m.accounts {
@@ -33,7 +34,7 @@ func (m *mockAccountProvider) List(activeOnly bool) ([]*account.Account, error) 
 	return m.accounts, nil
 }
 
-func (m *mockAccountProvider) GetByID(id types.ID) (*account.Account, error) {
+func (m *mockAccountProvider) GetByID(_ context.Context, id types.ID) (*account.Account, error) {
 	for _, a := range m.accounts {
 		if a.ID == id {
 			return a, nil
@@ -46,11 +47,11 @@ type mockTransactionProvider struct {
 	transactions map[string][]*transaction.Transaction // accountID -> transactions
 }
 
-func (m *mockTransactionProvider) ListByAccount(accountID types.ID) ([]*transaction.Transaction, error) {
+func (m *mockTransactionProvider) ListByAccount(_ context.Context, accountID types.ID) ([]*transaction.Transaction, error) {
 	return m.transactions[accountID.String()], nil
 }
 
-func (m *mockTransactionProvider) ListByAccountAndDateRange(accountID types.ID, startDate, endDate types.Date) ([]*transaction.Transaction, error) {
+func (m *mockTransactionProvider) ListByAccountAndDateRange(_ context.Context, accountID types.ID, startDate, endDate types.Date) ([]*transaction.Transaction, error) {
 	var result []*transaction.Transaction
 	for _, txn := range m.transactions[accountID.String()] {
 		if !txn.Date.Before(startDate) && !txn.Date.After(endDate) {
@@ -64,7 +65,7 @@ type mockSplitProvider struct {
 	splits map[string][]*transaction.Split // txnID -> splits
 }
 
-func (m *mockSplitProvider) GetSplits(transactionID types.ID) ([]*transaction.Split, error) {
+func (m *mockSplitProvider) GetSplits(_ context.Context, transactionID types.ID) ([]*transaction.Split, error) {
 	return m.splits[transactionID.String()], nil
 }
 
@@ -72,7 +73,7 @@ type mockPayeeProvider struct {
 	payees map[string]*payee.Payee // payeeID -> payee
 }
 
-func (m *mockPayeeProvider) GetByID(id types.ID) (*payee.Payee, error) {
+func (m *mockPayeeProvider) GetByID(_ context.Context, id types.ID) (*payee.Payee, error) {
 	if p, ok := m.payees[id.String()]; ok {
 		return p, nil
 	}
@@ -83,14 +84,14 @@ type mockCategoryProvider struct {
 	categories map[string]*category.Category // catID -> category
 }
 
-func (m *mockCategoryProvider) GetByID(id types.ID) (*category.Category, error) {
+func (m *mockCategoryProvider) GetByID(_ context.Context, id types.ID) (*category.Category, error) {
 	if c, ok := m.categories[id.String()]; ok {
 		return c, nil
 	}
 	return nil, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
 }
 
-func (m *mockCategoryProvider) GetWithParent(id types.ID) (*category.Category, *category.Category, error) {
+func (m *mockCategoryProvider) GetWithParent(_ context.Context, id types.ID) (*category.Category, *category.Category, error) {
 	cat, ok := m.categories[id.String()]
 	if !ok {
 		return nil, nil, &dberrors.NotFoundError{Entity: "category", ID: id.String()}
@@ -167,7 +168,7 @@ func TestExportService_Export_CSV_BasicTransactions(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, payees, categories)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
@@ -246,7 +247,7 @@ func TestExportService_Export_CSV_SubcategoryPath(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, nil, categories)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
@@ -295,7 +296,7 @@ func TestExportService_Export_CSV_SplitTransaction(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, splits, nil, categories)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
@@ -347,7 +348,7 @@ func TestExportService_Export_CSV_Transfer(t *testing.T) {
 	svc := makeExportService([]*account.Account{checking, savings}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatCSV,
 		AccountID: &checking.ID,
 	})
@@ -392,7 +393,7 @@ func TestExportService_Export_CSV_CategorizedTransfer(t *testing.T) {
 	svc := makeExportService([]*account.Account{checking, savings}, transactions, nil, nil, categories)
 
 	var buf bytes.Buffer
-	if _, err := svc.Export(&buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID}); err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
 
@@ -439,7 +440,7 @@ func TestExportService_Export_CSV_CategorizedTransferLine(t *testing.T) {
 	svc := makeExportService([]*account.Account{checking, savings}, transactions, splits, nil, categories)
 
 	var buf bytes.Buffer
-	if _, err := svc.Export(&buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID}); err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
 
@@ -483,7 +484,7 @@ func TestExportService_Export_QIF_CategorizedTransfer_DropsCategory(t *testing.T
 	svc := makeExportService([]*account.Account{checking, savings}, transactions, nil, nil, categories)
 
 	var buf bytes.Buffer
-	if _, err := svc.Export(&buf, ExportOptions{Format: FormatQIF, AccountID: &checking.ID}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatQIF, AccountID: &checking.ID}); err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
 
@@ -515,7 +516,7 @@ func TestExportService_Export_CSV_AccountFilter(t *testing.T) {
 
 	// Export only checking
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatCSV,
 		AccountID: &checking.ID,
 	})
@@ -547,7 +548,7 @@ func TestExportService_Export_CSV_DateRangeFilter(t *testing.T) {
 	start := makeDate("2024-01-01")
 	end := makeDate("2024-01-31")
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatCSV,
 		AccountID: &acct.ID,
 		StartDate: &start,
@@ -577,7 +578,7 @@ func TestExportService_Export_CSV_MultipleAccounts(t *testing.T) {
 	svc := makeExportService([]*account.Account{checking, savings}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
@@ -604,7 +605,7 @@ func TestExportService_Export_SkipsVoidTransactions(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
@@ -633,7 +634,7 @@ func TestExportService_Export_QIF(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, payees, nil)
 
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatQIF,
 		AccountID: &acct.ID,
 	})
@@ -678,7 +679,7 @@ func TestExportService_Export_QIF_CreditCardType(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatQIF,
 		AccountID: &acct.ID,
 	})
@@ -706,7 +707,7 @@ func TestExportService_Export_QIF_TransferCategory(t *testing.T) {
 	svc := makeExportService([]*account.Account{checking, savings}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatQIF,
 		AccountID: &checking.ID,
 	})
@@ -725,7 +726,7 @@ func TestExportService_Export_UnsupportedFormat(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, nil, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{Format: FormatOFX})
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatOFX})
 	if err == nil {
 		t.Fatal("Export() expected error for OFX format")
 	}
@@ -736,7 +737,7 @@ func TestExportService_Export_NoTransactions(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, nil, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err == nil {
 		t.Fatal("Export() expected error when no transactions")
 	}
@@ -746,7 +747,7 @@ func TestExportService_Export_NoAccounts(t *testing.T) {
 	svc := makeExportService(nil, nil, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err == nil {
 		t.Fatal("Export() expected error when no accounts")
 	}
@@ -765,7 +766,7 @@ func TestExportService_Export_CheckNumber(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}
@@ -796,7 +797,7 @@ func TestExportService_Export_StartDateOnly(t *testing.T) {
 
 	start := makeDate("2024-02-01")
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:    FormatCSV,
 		StartDate: &start,
 	})
@@ -823,7 +824,7 @@ func TestExportService_Export_EndDateOnly(t *testing.T) {
 
 	end := makeDate("2024-01-31")
 	var buf bytes.Buffer
-	result, err := svc.Export(&buf, ExportOptions{
+	result, err := svc.Export(t.Context(), &buf, ExportOptions{
 		Format:  FormatCSV,
 		EndDate: &end,
 	})
@@ -852,7 +853,7 @@ func TestExportService_Export_CSV_AllStatuses(t *testing.T) {
 	svc := makeExportService([]*account.Account{acct}, transactions, nil, nil, nil)
 
 	var buf bytes.Buffer
-	_, err := svc.Export(&buf, ExportOptions{Format: FormatCSV})
+	_, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV})
 	if err != nil {
 		t.Fatalf("Export() error = %v", err)
 	}

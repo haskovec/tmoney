@@ -23,11 +23,11 @@ func seedEditFixture(t *testing.T) string {
 func findTxn(t *testing.T, dbPath string, txnType investmentdom.TransactionType) *investmentdom.Transaction {
 	t.Helper()
 	svc := clitest.OpenSvc(t, dbPath)
-	acct, err := svc.Account.GetByName("Brokerage")
+	acct, err := svc.Account.GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
-	rows, err := svc.InvestmentValuation.ListTransactions(acct.ID, investmentdom.TransactionFilter{Type: &txnType})
+	rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), acct.ID, investmentdom.TransactionFilter{Type: &txnType})
 	if err != nil {
 		t.Fatalf("list %s txns: %v", txnType, err)
 	}
@@ -137,8 +137,8 @@ func TestInvestmentEdit_BuyShares_KeepsAmount(t *testing.T) {
 
 	// Position reflects the new share count.
 	svc, database := clitest.OpenSvcDB(t, dbPath)
-	acct, _ := svc.Account.GetByName("Brokerage")
-	pos, err := investmentdom.NewPositionRepository(database).GetByAccountAndSecurity(acct.ID, after.SecurityID.ID)
+	acct, _ := svc.Account.GetByName(t.Context(), "Brokerage")
+	pos, err := investmentdom.NewPositionRepository(database).GetByAccountAndSecurity(t.Context(), acct.ID, after.SecurityID.ID)
 	if err != nil {
 		t.Fatalf("get position: %v", err)
 	}
@@ -328,7 +328,7 @@ func TestInvestmentEdit_RefuseReconciled(t *testing.T) {
 
 	_, database := clitest.OpenSvcDB(t, dbPath)
 	buy.Status = investmentdom.TransactionStatusReconciled
-	if err := investmentdom.NewRepository(database).Update(buy); err != nil {
+	if err := investmentdom.NewRepository(database).Update(t.Context(), buy); err != nil {
 		t.Fatalf("mark reconciled: %v", err)
 	}
 
@@ -353,7 +353,7 @@ func TestInvestmentEdit_PreservesClearedStatus(t *testing.T) {
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	if err := svc.Investment.SetClearedStatus(buy.ID, true); err != nil {
+	if err := svc.Investment.SetClearedStatus(t.Context(), buy.ID, true); err != nil {
 		t.Fatalf("mark cleared: %v", err)
 	}
 
@@ -412,7 +412,7 @@ func TestInvestmentEdit_StatusOnly_BackToPending(t *testing.T) {
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	if err := svc.Investment.SetClearedStatus(buy.ID, true); err != nil {
+	if err := svc.Investment.SetClearedStatus(t.Context(), buy.ID, true); err != nil {
 		t.Fatalf("mark cleared: %v", err)
 	}
 
@@ -505,7 +505,7 @@ func TestInvestmentEdit_StatusOverridesCarryOver(t *testing.T) {
 	buy := findTxn(t, dbPath, investmentdom.TransactionTypeBuy)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	if err := svc.Investment.SetClearedStatus(buy.ID, true); err != nil {
+	if err := svc.Investment.SetClearedStatus(t.Context(), buy.ID, true); err != nil {
 		t.Fatalf("mark cleared: %v", err)
 	}
 
@@ -546,15 +546,15 @@ func TestInvestmentEdit_LotTrackedSellRepointsLots(t *testing.T) {
 	// A lot-tracked sell needs an explicit lot allocation, both at entry
 	// and when edited.
 	seedSvc := clitest.OpenSvc(t, dbPath)
-	seedAcct, err := seedSvc.Account.GetByName("Brokerage")
+	seedAcct, err := seedSvc.Account.GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
-	sec, err := seedSvc.Security.Resolve("AAPL", "", "")
+	sec, err := seedSvc.Security.Resolve(t.Context(), "AAPL", "", "")
 	if err != nil {
 		t.Fatalf("resolve security: %v", err)
 	}
-	lots, err := seedSvc.InvestmentValuation.ListOpenLots(seedAcct.ID, sec.ID)
+	lots, err := seedSvc.InvestmentValuation.ListOpenLots(t.Context(), seedAcct.ID, sec.ID)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("expected 1 open lot, got %d (err %v)", len(lots), err)
 	}

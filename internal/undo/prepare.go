@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -14,7 +15,7 @@ import (
 // transaction commits.
 type Joinable interface {
 	Command
-	ExecuteIn(tx db.Queryer) error
+	ExecuteIn(ctx context.Context, tx db.Queryer) error
 }
 
 // PrepareCommand runs prepare and the first Execute of the command that
@@ -31,7 +32,7 @@ type Joinable interface {
 // with the ID that it got.
 type PrepareCommand struct {
 	db      *db.DB
-	prepare func(tx db.Queryer) (Joinable, error)
+	prepare func(ctx context.Context, tx db.Queryer) (Joinable, error)
 	// inner is the command that the first Execute committed, and nil before.
 	// A later Execute is its Redo.
 	inner Joinable
@@ -39,15 +40,15 @@ type PrepareCommand struct {
 
 // NewPrepareCommand returns a command whose first Execute runs prepare and
 // then the command that prepare returns, in one transaction of database.
-func NewPrepareCommand(database *db.DB, prepare func(tx db.Queryer) (Joinable, error)) *PrepareCommand {
+func NewPrepareCommand(database *db.DB, prepare func(ctx context.Context, tx db.Queryer) (Joinable, error)) *PrepareCommand {
 	return &PrepareCommand{db: database, prepare: prepare}
 }
 
 // Execute runs prepare and its command in one transaction the first time, and
 // the command's own Execute (the Redo) after that.
-func (c *PrepareCommand) Execute() error {
+func (c *PrepareCommand) Execute(ctx context.Context) error {
 	if c.inner != nil {
-		return c.inner.Execute()
+		return c.inner.Execute(ctx)
 	}
 	// A command built with a nil input, or a prepare step that gives no
 	// command and no error, is refused with an error, not a panic; a refusal
@@ -59,15 +60,15 @@ func (c *PrepareCommand) Execute() error {
 		return errors.New("PrepareCommand: no database")
 	}
 	var inner Joinable
-	if err := c.db.WithTx(func(tx db.Queryer) error {
-		cmd, err := c.prepare(tx)
+	if err := c.db.WithTx(ctx, func(tx db.Queryer) error {
+		cmd, err := c.prepare(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if wiring.IsNil(cmd) {
 			return errors.New("PrepareCommand: the prepare step gave no command")
 		}
-		if err := cmd.ExecuteIn(tx); err != nil {
+		if err := cmd.ExecuteIn(ctx, tx); err != nil {
 			return err
 		}
 		inner = cmd
@@ -81,11 +82,11 @@ func (c *PrepareCommand) Execute() error {
 
 // Undo is the Undo of the command that the first Execute committed. What
 // prepare wrote stays.
-func (c *PrepareCommand) Undo() error {
+func (c *PrepareCommand) Undo(ctx context.Context) error {
 	if c.inner == nil {
 		return errors.New("PrepareCommand: cannot undo before Execute")
 	}
-	return c.inner.Undo()
+	return c.inner.Undo(ctx)
 }
 
 // Description is the description of the command that the first Execute

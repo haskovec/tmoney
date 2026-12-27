@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
@@ -28,7 +30,7 @@ func (a *App) loadSidebarData() tea.Cmd {
 		// Load all accounts (including closed) so the sidebar can show a
 		// dimmed "Closed Accounts" section at the bottom. Pickers elsewhere
 		// still use List(true) to exclude closed accounts.
-		accounts, err := svc.Account.List(false)
+		accounts, err := svc.Account.List(context.TODO(), false)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}

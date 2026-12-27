@@ -59,7 +59,7 @@ func newMarkCase(t *testing.T, rng *rand.Rand) *markCase {
 		return rowsStatementDate.AddDays(rowsDayOffsets[rng.IntN(len(rowsDayOffsets))])
 	}
 	setStatus := func(id types.ID, s transaction.Status) {
-		if err := svc.txnRepo.UpdateStatus(id, s); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), id, s); err != nil {
 			t.Fatalf("set status: %v", err)
 		}
 	}
@@ -75,7 +75,7 @@ func newMarkCase(t *testing.T, rng *rand.Rand) *markCase {
 		if rng.IntN(2) == 0 {
 			from, to = to, from
 		}
-		res, err := svc.transferSvc.Create(transfer.Spec{
+		res, err := svc.transferSvc.Create(t.Context(), transfer.Spec{
 			FromAccountID: from.ID, ToAccountID: to.ID, Date: randomDate(),
 			Amount: randomRowAmount(rng).Abs(),
 		})
@@ -84,7 +84,7 @@ func newMarkCase(t *testing.T, rng *rand.Rand) *markCase {
 		}
 		switch rng.IntN(6) {
 		case 0: // a void transfer: both legs void, at $0
-			if _, err := svc.transferSvc.Void(res.TransferID); err != nil {
+			if _, err := svc.transferSvc.Void(t.Context(), res.TransferID); err != nil {
 				t.Fatalf("void transfer: %v", err)
 			}
 		case 1: // an old file: the leg in the other account is void alone
@@ -106,7 +106,7 @@ func newMarkCase(t *testing.T, rng *rand.Rand) *markCase {
 		salary := category.NewCategory("Salary", category.TypeIncome)
 		saving := category.NewCategory("Savings Contribution", category.TypeExpense)
 		for _, cat := range []*category.Category{salary, saving} {
-			if err := catRepo.Create(cat); err != nil {
+			if err := catRepo.Create(t.Context(), cat); err != nil {
 				t.Fatalf("create category: %v", err)
 			}
 		}
@@ -116,7 +116,7 @@ func newMarkCase(t *testing.T, rng *rand.Rand) *markCase {
 			earnings := transaction.NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00").Add(line))
 			xfer := transaction.NewSplit(parent.ID, saving.ID, line.Neg())
 			xfer.TransferAccountID = types.NullableID{ID: c.acct.ID, Valid: true}
-			if err := txnSvc.CreateWithSplits(parent, []*transaction.Split{earnings, xfer}); err != nil {
+			if err := txnSvc.CreateWithSplits(t.Context(), parent, []*transaction.Split{earnings, xfer}); err != nil {
 				t.Fatalf("create split row: %v", err)
 			}
 			setStatus(parent.ID, randomStatus())
@@ -138,7 +138,7 @@ func newMarkCase(t *testing.T, rng *rand.Rand) *markCase {
 // reload reads every row on file into the model.
 func (c *markCase) reload(t *testing.T) {
 	t.Helper()
-	rows, err := c.svc.q().Query(`SELECT CAST(id AS VARCHAR) FROM transactions ORDER BY date, created_at, id`)
+	rows, err := c.svc.q().QueryContext(t.Context(), `SELECT CAST(id AS VARCHAR) FROM transactions ORDER BY date, created_at, id`)
 	if err != nil {
 		t.Fatalf("list rows: %v", err)
 	}
@@ -159,7 +159,7 @@ func (c *markCase) reload(t *testing.T) {
 	c.order = ids
 	byTransfer := make(map[types.ID][]types.ID)
 	for _, id := range ids {
-		txn, err := c.svc.txnRepo.GetByID(id)
+		txn, err := c.svc.txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("read row: %v", err)
 		}
@@ -328,7 +328,7 @@ func checkMarkErr(t *testing.T, call string, err error, want markOutcome) {
 func (c *markCase) checkFile(t *testing.T, step string) {
 	t.Helper()
 	for _, id := range c.order {
-		txn, err := c.svc.txnRepo.GetByID(id)
+		txn, err := c.svc.txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("%s: read row %s: %v", step, id, err)
 		}
@@ -336,7 +336,7 @@ func (c *markCase) checkFile(t *testing.T, step string) {
 			t.Fatalf("%s: row %s is %s, want %s", step, id, txn.Status, c.status[id])
 		}
 	}
-	session, err := c.svc.GetActiveSession(c.acct.ID)
+	session, err := c.svc.GetActiveSession(t.Context(), c.acct.ID)
 	if err != nil {
 		t.Fatalf("%s: read session: %v", step, err)
 	}
@@ -344,7 +344,7 @@ func (c *markCase) checkFile(t *testing.T, step string) {
 		t.Fatalf("%s: active session %v, want %v", step, session != nil, c.active)
 	}
 
-	status, err := c.svc.GetReconciliationStatus(c.acct.ID)
+	status, err := c.svc.GetReconciliationStatus(t.Context(), c.acct.ID)
 	if err != nil {
 		t.Fatalf("%s: GetReconciliationStatus: %v", step, err)
 	}
@@ -399,7 +399,7 @@ func TestReconcileMark_Property(t *testing.T) {
 				if rng.IntN(3) == 0 {
 					balance = balance.Add(randomRowAmount(rng))
 				}
-				_, err := c.svc.StartReconciliation(c.acct.ID, rowsStatementDate, balance)
+				_, err := c.svc.StartReconciliation(t.Context(), c.acct.ID, rowsStatementDate, balance)
 				if c.acctClosed {
 					checkMarkErr(t, step, err, markOutcome{errKind: "closed"})
 					c.outcomesSeen["start:closed"]++
@@ -413,14 +413,14 @@ func TestReconcileMark_Property(t *testing.T) {
 			start("start")
 			if rng.IntN(6) == 0 {
 				c.acct.Close(rowsStatementDate)
-				if err := c.svc.accountRepo.Update(c.acct); err != nil {
+				if err := c.svc.accountRepo.Update(t.Context(), c.acct); err != nil {
 					t.Fatal(err)
 				}
 				c.acctClosed = true
 			}
 			if rng.IntN(4) == 0 {
 				c.other.Close(rowsStatementDate)
-				if err := c.svc.accountRepo.Update(c.other); err != nil {
+				if err := c.svc.accountRepo.Update(t.Context(), c.other); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -440,9 +440,9 @@ func TestReconcileMark_Property(t *testing.T) {
 					var res *MarkResult
 					var err error
 					if verb == "mark" {
-						res, err = c.svc.MarkCleared(c.acct.ID, ids)
+						res, err = c.svc.MarkCleared(t.Context(), c.acct.ID, ids)
 					} else {
-						res, err = c.svc.UnmarkCleared(c.acct.ID, ids)
+						res, err = c.svc.UnmarkCleared(t.Context(), c.acct.ID, ids)
 					}
 					name += " " + verb
 					if want.errKind != "" {
@@ -472,7 +472,7 @@ func TestReconcileMark_Property(t *testing.T) {
 						start(name + " restart") // a balance that matches
 					}
 					want := c.modelFinish(force)
-					_, n, err := c.svc.FinishCleared(c.acct.ID, force)
+					_, n, err := c.svc.FinishCleared(t.Context(), c.acct.ID, force)
 					name += " finish"
 					if want.errKind != "" {
 						checkMarkErr(t, name, err, want)

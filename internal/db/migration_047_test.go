@@ -15,7 +15,7 @@ func seed047(t *testing.T, database *DB, r *rand.Rand) (want []string, noPositio
 	t.Helper()
 	exec := func(q string, args ...any) {
 		t.Helper()
-		if _, err := database.Conn().Exec(q, args...); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q, args...); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}

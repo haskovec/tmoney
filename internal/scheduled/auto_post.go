@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -70,13 +71,16 @@ type AutoPostSummary struct {
 // returned a nil summary, so the posts of the schedules before it were not
 // reported and could not be undone, and the schedules after it did not post.
 //
+// A cancel of ctx stops AutoPost. It then returns the summary of the schedules
+// before, with the error of ctx.
+//
 // Only a failure to list the due schedules returns a nil summary: nothing was
 // written. A service bound to the caller's transaction (InTx) runs each
 // schedule in that transaction, so the writes of a failed schedule cannot roll
 // back alone; it stops at the first failure and returns a nil summary, and
 // the caller must roll back.
-func (s *Service) AutoPost() (*AutoPostSummary, error) {
-	return s.autoPostExcept(types.ID{})
+func (s *Service) AutoPost(ctx context.Context) (*AutoPostSummary, error) {
+	return s.autoPostExcept(ctx, types.ID{})
 }
 
 // AutoPostExcept is AutoPost for every schedule but the one with the given
@@ -85,14 +89,14 @@ func (s *Service) AutoPost() (*AutoPostSummary, error) {
 // of that schedule would post it first. The command would then act on the
 // occurrence after it, so a post would pay twice and a skip would post the
 // occurrence that the user wants to skip.
-func (s *Service) AutoPostExcept(id types.ID) (*AutoPostSummary, error) {
-	return s.autoPostExcept(id)
+func (s *Service) AutoPostExcept(ctx context.Context, id types.ID) (*AutoPostSummary, error) {
+	return s.autoPostExcept(ctx, id)
 }
 
 // autoPostExcept is the body of AutoPost and AutoPostExcept. The nil ID names
 // no schedule.
-func (s *Service) autoPostExcept(except types.ID) (*AutoPostSummary, error) {
-	candidates, err := s.repo.ListAutoPostDue()
+func (s *Service) autoPostExcept(ctx context.Context, except types.ID) (*AutoPostSummary, error) {
+	candidates, err := s.repo.ListAutoPostDue(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list auto-post due transactions: %w", err)
 	}
@@ -106,11 +110,16 @@ func (s *Service) autoPostExcept(except types.ID) (*AutoPostSummary, error) {
 			continue
 		}
 		due := st.NextDate
-		result, occurrences, err := s.autoPostCandidate(st.ID, today)
+		result, occurrences, err := s.autoPostCandidate(ctx, st.ID, today)
 		if err != nil {
 			err = fmt.Errorf("schedule %s, due %s: %w", st.ID, due, err)
 			if s.tx != nil {
 				return nil, err
+			}
+			// A cancel is one failure, not one for each schedule that is left.
+			if stopped := ctx.Err(); stopped != nil {
+				failures = append(failures, stopped)
+				break
 			}
 			failures = append(failures, err)
 			continue
@@ -145,15 +154,15 @@ func (s *Service) autoPostExcept(except types.ID) (*AutoPostSummary, error) {
 //
 // A schedule that cannot be checked is not counted. Its error is joined into
 // the returned error, together with the count of the others.
-func (s *Service) CountAutoPostDue() (int, error) {
-	candidates, err := s.repo.ListAutoPostDue()
+func (s *Service) CountAutoPostDue(ctx context.Context) (int, error) {
+	candidates, err := s.repo.ListAutoPostDue(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("failed to list auto-post due transactions: %w", err)
 	}
 	count := 0
 	var failures []error
 	for _, st := range candidates {
-		posts, err := s.wouldAutoPost(st)
+		posts, err := s.wouldAutoPost(ctx, st)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("schedule %s, due %s: %w", st.ID, st.NextDate, err))
 			continue
@@ -167,16 +176,16 @@ func (s *Service) CountAutoPostDue() (int, error) {
 
 // wouldAutoPost reports whether AutoPost would post the next occurrence of the
 // due schedule st, and not skip it.
-func (s *Service) wouldAutoPost(st *Transaction) (bool, error) {
-	reason, err := s.autoPostRefusal(st)
+func (s *Service) wouldAutoPost(ctx context.Context, st *Transaction) (bool, error) {
+	reason, err := s.autoPostRefusal(ctx, st)
 	if err != nil || reason != "" {
 		return false, err
 	}
-	if _, priced, err := s.autoPostAmount(st); err != nil || !priced {
+	if _, priced, err := s.autoPostAmount(ctx, st); err != nil || !priced {
 		return false, err
 	}
-	if s.isLoanShaped(st) {
-		_, err := s.ComputeLoanSplits(st, st.NextDate)
+	if s.isLoanShaped(ctx, st) {
+		_, err := s.ComputeLoanSplits(ctx, st, st.NextDate)
 		if isLoanComputationError(err) {
 			return false, nil
 		}
@@ -192,7 +201,7 @@ func (s *Service) wouldAutoPost(st *Transaction) (bool, error) {
 // number of occurrences that it posted. An error means that st could not
 // post: its transaction rolled back, so it wrote nothing, and the result is
 // not valid.
-func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResult, int, error) {
+func (s *Service) autoPostCandidate(ctx context.Context, id types.ID, today types.Date) (AutoPostResult, int, error) {
 	result := AutoPostResult{
 		ScheduledTransactionID: id,
 	}
@@ -215,8 +224,8 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 	// because the persist gate and the caller's reporting gate both read it.
 	occurrences := 0
 
-	postErr := s.RunInTx(func(b *Service) error {
-		st, err := b.repo.GetByID(id)
+	postErr := s.RunInTx(ctx, func(b *Service) error {
+		st, err := b.repo.GetByID(ctx, id)
 		if _, gone := errors.AsType[*dberrors.NotFoundError](err); gone {
 			return nil
 		}
@@ -236,7 +245,7 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 
 		// Skip, and don't error the batch, a schedule that no post can write;
 		// it is left due and unadvanced.
-		reason, err := b.autoPostRefusal(st)
+		reason, err := b.autoPostRefusal(ctx, st)
 		if err != nil {
 			return err
 		}
@@ -251,7 +260,7 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 			// schedule with no usable estimate is a skip, not a failure, and a
 			// skip must not roll the candidate back. A failed read is a
 			// failure.
-			amount, priced, err := b.autoPostAmount(st)
+			amount, priced, err := b.autoPostAmount(ctx, st)
 			if err != nil {
 				return err
 			}
@@ -261,7 +270,7 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 				break
 			}
 
-			posted, err := b.postOccurrence(st, st.NextDate, amount)
+			posted, err := b.postOccurrence(ctx, st, st.NextDate, amount)
 			if err != nil {
 				// A loan-recompute failure (paid off, negative-am, missing APR,
 				// missing interest line) skips this schedule with a reason — it
@@ -305,7 +314,7 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 			// Payoff completion: a loan-shaped schedule whose balance reached
 			// zero (e.g. a clamped final payment) is marked completed, which
 			// also stops the loop.
-			if err := b.finalizeLoanPayoff(st); err != nil {
+			if err := b.finalizeLoanPayoff(ctx, st); err != nil {
 				return fmt.Errorf("auto-post created transaction but failed to finalize loan payoff: %w", err)
 			}
 			// Stop on the schedule's own terminal signal as well as on the loop
@@ -323,7 +332,7 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 		// no-estimate, non-terminal loan errors) leave the schedule untouched
 		// and due, so they are not persisted.
 		if occurrences > 0 || (result.Skipped && st.IsCompleted()) {
-			if err := b.repo.Update(st); err != nil {
+			if err := b.repo.Update(ctx, st); err != nil {
 				return fmt.Errorf("failed to update schedule after auto-post: %w", err)
 			}
 		}
@@ -337,10 +346,10 @@ func (s *Service) autoPostCandidate(id types.ID, today types.Date) (AutoPostResu
 
 // autoPostRefusal returns the reason that auto-post skips st before it posts
 // any occurrence, or "" when no such reason exists. It only reads.
-func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
+func (s *Service) autoPostRefusal(ctx context.Context, st *Transaction) (string, error) {
 	// Skip — don't error the batch — a schedule that references a closed
 	// account; it is left due and unadvanced (decision 8).
-	if cerr := s.ensureNoClosedAccounts(st); cerr != nil {
+	if cerr := s.ensureNoClosedAccounts(ctx, st); cerr != nil {
 		if _, ok := errors.AsType[*ClosedAccountError](cerr); !ok {
 			return "", cerr
 		}
@@ -351,7 +360,7 @@ func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 	// transfer owner refuses each post of it, and that refusal is not a
 	// skip, so it aborted the batch. Create and Update refuse such a
 	// schedule, but one saved before they did still exists.
-	if cerr := s.ensureOneCurrency(st); cerr != nil {
+	if cerr := s.ensureOneCurrency(ctx, st); cerr != nil {
 		if _, ok := errors.AsType[*account.CurrencyMismatchError](cerr); !ok {
 			return "", cerr
 		}
@@ -363,7 +372,7 @@ func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 	// CreateWithSplits refuse each post of it, and that refusal is not a
 	// skip. Create and Update refuse such a schedule, but one saved before
 	// they did still exists.
-	if cerr := s.validateTransferCategories(st); cerr != nil {
+	if cerr := s.validateTransferCategories(ctx, st); cerr != nil {
 		if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](cerr); !ok {
 			return "", cerr
 		}
@@ -376,7 +385,7 @@ func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 	// that refusal is not a skip. The check runs before any write: a skip
 	// returned from inside the post would commit the rows that it wrote
 	// before the refusal.
-	if cerr := s.ensureNextNotBeforeOpening(st, st.NextDate); cerr != nil {
+	if cerr := s.ensureNextNotBeforeOpening(ctx, st, st.NextDate); cerr != nil {
 		if _, ok := errors.AsType[*account.DateBeforeOpeningError](cerr); !ok {
 			return "", cerr
 		}
@@ -388,7 +397,7 @@ func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 	// it is refused (transaction.Service refuses such a row since
 	// HIGH-23), and that refusal is not a skip. Create and Update refuse
 	// such a schedule, but one saved before they did still exists.
-	if cerr := s.ensureRegisterAccount(st); cerr != nil {
+	if cerr := s.ensureRegisterAccount(ctx, st); cerr != nil {
 		if _, ok := errors.AsType[*transaction.NotRegularAccountError](cerr); !ok {
 			return "", cerr
 		}
@@ -405,7 +414,7 @@ func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 	// other schedule from posting that day. HealTransferCategories clears the
 	// cause on file open; this guards the window in which changing an account's
 	// type creates a fresh one mid-session.
-	if cerr := s.ensureTransferStoresCategory(st); cerr != nil {
+	if cerr := s.ensureTransferStoresCategory(ctx, st); cerr != nil {
 		if _, ok := errors.AsType[*TransferCategoryUnsupportedError](cerr); !ok {
 			return "", cerr
 		}
@@ -433,11 +442,11 @@ func (s *Service) autoPostRefusal(st *Transaction) (string, error) {
 // shape that is not a variable-amount single-line schedule. An estimate of $0
 // is no estimate (estimateAmountForSchedule gives nil for it): a post cannot
 // write a $0 row.
-func (b *Service) autoPostAmount(st *Transaction) (*types.Money, bool, error) {
+func (b *Service) autoPostAmount(ctx context.Context, st *Transaction) (*types.Money, bool, error) {
 	if st.IsTransfer() || len(st.Splits) > 0 || st.HasAmount() {
 		return nil, true, nil
 	}
-	estimated, err := b.estimateAmountForSchedule(st)
+	estimated, err := b.estimateAmountForSchedule(ctx, st)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to estimate the amount of schedule %s: %w", st.ID, err)
 	}

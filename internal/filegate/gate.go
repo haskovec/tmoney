@@ -26,6 +26,7 @@
 package filegate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -93,7 +94,8 @@ var errHeld = errors.New("the gate is held")
 // process holds the gate, Hold tries again every pollInterval until deadline.
 // It calls waiting, when not nil, once, at the first wait. At the deadline
 // the error is a *BusyError and release is nil. A deadline that has passed
-// gives one try and no call of waiting.
+// gives one try and no call of waiting. A cancel of ctx ends the wait with the
+// error of ctx.
 //
 // Call release when the work that needs the gate ends. Each release works
 // once; a second call of the same release does nothing.
@@ -102,7 +104,7 @@ var errHeld = errors.New("the gate is held")
 // error: a folder that this user cannot write and that has no gate file, or
 // a file system that has no such locks. The gate then never keeps the user
 // from a database that DuckDB can open, and DuckDB's own lock still applies.
-func Hold(file string, deadline time.Time, waiting func()) (release func(), err error) {
+func Hold(ctx context.Context, file string, deadline time.Time, waiting func()) (release func(), err error) {
 	told := false
 	for {
 		release, err := try(file)
@@ -117,7 +119,11 @@ func Hold(file string, deadline time.Time, waiting func()) (release func(), err 
 			told = true
 			waiting()
 		}
-		time.Sleep(min(pollInterval, left))
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(min(pollInterval, left)):
+		}
 	}
 }
 

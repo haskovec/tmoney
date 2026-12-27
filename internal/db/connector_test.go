@@ -23,18 +23,18 @@ func TestReadersDuringWithFileClosed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("stress test")
 	}
-	database, err := Create(filepath.Join(t.TempDir(), "readers.tdb"))
+	database, err := Create(t.Context(), filepath.Join(t.TempDir(), "readers.tdb"))
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if _, err := database.Conn().Exec(`CREATE TABLE probe (id INTEGER)`); err != nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `CREATE TABLE probe (id INTEGER)`); err != nil {
 		t.Fatalf("CREATE TABLE: %v", err)
 	}
 
 	ops := map[string]func() error{
 		"Query": func() error {
-			rows, err := database.Conn().Query(`SELECT id FROM probe`)
+			rows, err := database.Conn().QueryContext(t.Context(), `SELECT id FROM probe`)
 			if err != nil {
 				return err
 			}
@@ -42,14 +42,14 @@ func TestReadersDuringWithFileClosed(t *testing.T) {
 		},
 		"QueryRow": func() error {
 			var n int
-			return database.Conn().QueryRow(`SELECT count(*) FROM probe`).Scan(&n)
+			return database.Conn().QueryRowContext(t.Context(), `SELECT count(*) FROM probe`).Scan(&n)
 		},
 		"Exec": func() error {
-			_, err := database.Conn().Exec(`SELECT 1`)
+			_, err := database.Conn().ExecContext(t.Context(), `SELECT 1`)
 			return err
 		},
 		"Begin": func() error {
-			tx, err := database.Conn().Begin()
+			tx, err := database.Conn().BeginTx(t.Context(), nil)
 			if err != nil {
 				return err
 			}
@@ -62,7 +62,7 @@ func TestReadersDuringWithFileClosed(t *testing.T) {
 			}
 			return conn.Close()
 		},
-		"Ping": func() error { return database.Conn().Ping() },
+		"Ping": func() error { return database.Conn().PingContext(t.Context()) },
 	}
 
 	stop := make(chan struct{})
@@ -155,13 +155,13 @@ func TestPoolAfterCloseReturnsClosedError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openPoolAt() error = %v", err)
 	}
-	if err := pool.Ping(); err != nil {
+	if err := pool.PingContext(t.Context()); err != nil {
 		t.Fatalf("Ping() error = %v", err)
 	}
 	if err := pool.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
-	if _, err := pool.Query(`SELECT 1`); err == nil || err.Error() != "sql: database is closed" {
+	if _, err := pool.QueryContext(t.Context(), `SELECT 1`); err == nil || err.Error() != "sql: database is closed" {
 		t.Errorf("Query() after Close = %v, want %q", err, "sql: database is closed")
 	}
 }
@@ -176,7 +176,7 @@ func TestCheckedOutConnSurvivesPoolClose(t *testing.T) {
 		t.Fatalf("openPoolAt() error = %v", err)
 	}
 	t.Cleanup(func() { _ = pool.Close() }) // Close is idempotent; frees the file on a failure too
-	if _, err := pool.Exec(`CREATE TABLE probe AS SELECT range AS id FROM range(1000)`); err != nil {
+	if _, err := pool.ExecContext(t.Context(), `CREATE TABLE probe AS SELECT range AS id FROM range(1000)`); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -218,7 +218,7 @@ func TestCheckedOutConnSurvivesPoolClose(t *testing.T) {
 	}
 	defer again.Close()
 	var count int
-	if err := again.QueryRow(`SELECT count(*) FROM probe`).Scan(&count); err != nil || count != 1001 {
+	if err := again.QueryRowContext(ctx, `SELECT count(*) FROM probe`).Scan(&count); err != nil || count != 1001 {
 		t.Errorf("after reopen: %d rows, err %v; want 1001, nil", count, err)
 	}
 }

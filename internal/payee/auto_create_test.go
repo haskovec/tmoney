@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"errors"
 	"math/rand/v2"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 // autoCreateMethods are the two ways that a write creates a payee by name.
-var autoCreateMethods = map[string]func(*Service, string) (*Payee, bool, error){
+var autoCreateMethods = map[string]func(*Service, context.Context, string) (*Payee, bool, error){
 	"GetOrCreate":     (*Service).GetOrCreate,
 	"ResolveOrCreate": (*Service).ResolveOrCreate,
 }
@@ -36,7 +37,7 @@ func TestAutoCreate_Property(t *testing.T) {
 				core := cores[rng.IntN(len(cores))]
 				name := spaces[rng.IntN(len(spaces))] + core + spaces[rng.IntN(len(spaces))]
 
-				p, created, err := call(svc, name)
+				p, created, err := call(svc, t.Context(), name)
 				if core == "" || utf8.RuneCountInString(core) > MaxNameLength {
 					if _, ok := errors.AsType[types.ValidationErrors](err); !ok {
 						t.Fatalf("%q: error = %v, want ValidationErrors", name, err)
@@ -55,7 +56,7 @@ func TestAutoCreate_Property(t *testing.T) {
 					onFile[core] = p.ID
 				}
 
-				payees, err := svc.List()
+				payees, err := svc.List(t.Context())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -84,10 +85,10 @@ func TestAutoCreate_FindsAPayeeThatValidateRefuses(t *testing.T) {
 			t.Run(method, func(t *testing.T) {
 				repo := NewRepository(createTestDB(t))
 				old := NewPayee(tc.stored)
-				if err := repo.Create(old); err != nil {
+				if err := repo.Create(t.Context(), old); err != nil {
 					t.Fatal(err)
 				}
-				p, created, err := call(NewService(repo, repo.db), tc.typed)
+				p, created, err := call(NewService(repo, repo.db), t.Context(), tc.typed)
 				if err != nil {
 					t.Fatalf("%q with %q on file: %v", tc.typed, tc.stored, err)
 				}
@@ -105,12 +106,12 @@ func TestAutoCreate_FindsAPayeeThatValidateRefuses(t *testing.T) {
 func TestGetByName_PrefersTheExactName(t *testing.T) {
 	repo := NewRepository(createTestDB(t))
 	for _, name := range []string{" Shop ", "Shop"} {
-		if err := repo.Create(NewPayee(name)); err != nil {
+		if err := repo.Create(t.Context(), NewPayee(name)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for typed, want := range map[string]string{" Shop ": " Shop ", "Shop": "Shop", "  Shop": "Shop"} {
-		p, err := repo.GetByName(typed)
+		p, err := repo.GetByName(t.Context(), typed)
 		if err != nil {
 			t.Fatalf("%q: %v", typed, err)
 		}
@@ -136,10 +137,10 @@ func TestAutoCreate_BlankNameFindsNoBlankPayee(t *testing.T) {
 	for method, call := range autoCreateMethods {
 		t.Run(method, func(t *testing.T) {
 			repo := NewRepository(createTestDB(t))
-			if err := repo.Create(NewPayee("  ")); err != nil {
+			if err := repo.Create(t.Context(), NewPayee("  ")); err != nil {
 				t.Fatal(err)
 			}
-			if p, _, err := call(NewService(repo, repo.db), "  "); err == nil {
+			if p, _, err := call(NewService(repo, repo.db), t.Context(), "  "); err == nil {
 				t.Fatalf("a blank name gave the payee %q, want an error", p.Name)
 			}
 		})
@@ -162,15 +163,15 @@ func TestResolve_SpacesAroundANameThatAnAliasMatches(t *testing.T) {
 			repo := NewRepository(createTestDB(t))
 			svc := NewService(repo, repo.db)
 			want := NewPayee("Amazon")
-			if err := repo.Create(want); err != nil {
+			if err := repo.Create(t.Context(), want); err != nil {
 				t.Fatal(err)
 			}
 			insertAlias(t, repo, testAlias(want.ID, tc.pattern, tc.match))
 			for _, name := range []string{"AMZN", " AMZN ", "\tAMZN"} {
-				if p, err := svc.ResolvePayee(name); err != nil || p == nil || p.ID != want.ID {
+				if p, err := svc.ResolvePayee(t.Context(), name); err != nil || p == nil || p.ID != want.ID {
 					t.Errorf("ResolvePayee(%q) = %v, %v; want Amazon", name, p, err)
 				}
-				p, created, err := svc.ResolveOrCreate(name)
+				p, created, err := svc.ResolveOrCreate(t.Context(), name)
 				if err != nil {
 					t.Fatalf("ResolveOrCreate(%q): %v", name, err)
 				}
@@ -178,7 +179,7 @@ func TestResolve_SpacesAroundANameThatAnAliasMatches(t *testing.T) {
 					t.Errorf("ResolveOrCreate(%q): created = %v, payee %q; want Amazon", name, created, p.Name)
 				}
 			}
-			if payees, err := svc.List(); err != nil || len(payees) != 1 {
+			if payees, err := svc.List(t.Context()); err != nil || len(payees) != 1 {
 				t.Errorf("%d payees on file (%v), want 1", len(payees), err)
 			}
 		})
@@ -190,12 +191,12 @@ func TestResolve_SpacesAroundANameThatAnAliasMatches(t *testing.T) {
 func TestResolvePayee_BlankNameMatchesNoAlias(t *testing.T) {
 	repo := NewRepository(createTestDB(t))
 	p := NewPayee("Anything")
-	if err := repo.Create(p); err != nil {
+	if err := repo.Create(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	insertAlias(t, repo, testAlias(p.ID, ".*", MatchTypeRegex))
 	for _, name := range []string{"", "  "} {
-		if got, err := NewService(repo, repo.db).ResolvePayee(name); err != nil || got != nil {
+		if got, err := NewService(repo, repo.db).ResolvePayee(t.Context(), name); err != nil || got != nil {
 			t.Errorf("ResolvePayee(%q) = %v, %v; want no payee", name, got, err)
 		}
 	}

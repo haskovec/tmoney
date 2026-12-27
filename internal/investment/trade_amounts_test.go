@@ -25,31 +25,31 @@ func TestTrades_RefuseNegativeAmounts(t *testing.T) {
 		wantErr string
 	}{
 		{"buy, negative total", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.Buy(a, s, d1, one, moneyPtr("-100"), nil, types.ZeroMoney, "")
+			return env.svc.Buy(t.Context(), a, s, d1, one, moneyPtr("-100"), nil, types.ZeroMoney, "")
 		}, "total amount must not be negative"},
 		{"buy, negative price", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.Buy(a, s, d1, one, nil, moneyPtr("-5"), types.ZeroMoney, "")
+			return env.svc.Buy(t.Context(), a, s, d1, one, nil, moneyPtr("-5"), types.ZeroMoney, "")
 		}, "price per share must not be negative"},
 		{"buy, negative commission", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.Buy(a, s, d1, one, moneyPtr("100"), nil, types.MustNewMoney("-5"), "")
+			return env.svc.Buy(t.Context(), a, s, d1, one, moneyPtr("100"), nil, types.MustNewMoney("-5"), "")
 		}, "commission must not be negative"},
 		{"reinvest, negative total", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.ReinvestDividend(a, s, d1, one, moneyPtr("-100"), nil, "")
+			return env.svc.ReinvestDividend(t.Context(), a, s, d1, one, moneyPtr("-100"), nil, "")
 		}, "total amount must not be negative"},
 		{"sell, negative total", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.Sell(a, s, d1, one, moneyPtr("-100"), nil, types.ZeroMoney, "", nil)
+			return env.svc.Sell(t.Context(), a, s, d1, one, moneyPtr("-100"), nil, types.ZeroMoney, "", nil)
 		}, "total amount must not be negative"},
 		{"sell, negative price", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.Sell(a, s, d1, one, nil, moneyPtr("-5"), types.ZeroMoney, "", nil)
+			return env.svc.Sell(t.Context(), a, s, d1, one, nil, moneyPtr("-5"), types.ZeroMoney, "", nil)
 		}, "price per share must not be negative"},
 		{"sell, commission above the gross proceeds", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.Sell(a, s, d1, one, moneyPtr("-10"), nil, types.MustNewMoney("20"), "", nil)
+			return env.svc.Sell(t.Context(), a, s, d1, one, moneyPtr("-10"), nil, types.MustNewMoney("20"), "", nil)
 		}, "total amount must not be negative"},
 		{"fee liquidation, negative total", func(env *testServiceEnv, a, s types.ID, _ *Transaction) (*Transaction, error) {
-			return env.svc.FeeLiquidation(a, s, d1, one, moneyPtr("-100"), nil, types.ZeroMoney, "", nil)
+			return env.svc.FeeLiquidation(t.Context(), a, s, d1, one, moneyPtr("-100"), nil, types.ZeroMoney, "", nil)
 		}, "total amount must not be negative"},
 		{"edit of a buy to a negative total", func(env *testServiceEnv, a, s types.ID, held *Transaction) (*Transaction, error) {
-			return env.editSvc.UpdateBuy(held.ID, a, s, d0, types.MustNewQuantity("10"), moneyPtr("-1000"), nil, types.ZeroMoney, "")
+			return env.editSvc.UpdateBuy(t.Context(), held.ID, a, s, d0, types.MustNewQuantity("10"), moneyPtr("-1000"), nil, types.ZeroMoney, "")
 		}, "total amount must not be negative"},
 	}
 	for _, tc := range cases {
@@ -58,11 +58,11 @@ func TestTrades_RefuseNegativeAmounts(t *testing.T) {
 			acct := createInvAccount(t, env.accountRepo, "Brokerage")
 			sec := createSec(t, env.secRepo, "AAA")
 			deposit(t, env, acct.ID, d0, "1000")
-			held, err := env.svc.Buy(acct.ID, sec.ID, d0, types.MustNewQuantity("10"), moneyPtr("1000"), nil, types.ZeroMoney, "")
+			held, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, d0, types.MustNewQuantity("10"), moneyPtr("1000"), nil, types.ZeroMoney, "")
 			if err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
-			before, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+			before, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 			if err != nil {
 				t.Fatalf("ListByAccount() error = %v", err)
 			}
@@ -71,19 +71,19 @@ func TestTrades_RefuseNegativeAmounts(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, tc.wantErr)
 			}
 
-			after, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{})
+			after, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{})
 			if err != nil {
 				t.Fatalf("ListByAccount() error = %v", err)
 			}
 			if len(after) != len(before) {
 				t.Errorf("rows = %d after the refusal, want %d", len(after), len(before))
 			}
-			cash, err := env.svc.GetCashBalance(acct.ID)
+			cash, err := env.svc.GetCashBalance(t.Context(), acct.ID)
 			if err != nil {
 				t.Fatalf("GetCashBalance() error = %v", err)
 			}
 			assertMoney(t, "cash", cash, "0")
-			pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+			pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 			if err != nil {
 				t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 			}
@@ -100,7 +100,7 @@ func TestCashOp_NonPositiveAmountMessage(t *testing.T) {
 	t.Parallel()
 	env := createFullTestService(t)
 	acct := createInvAccount(t, env.accountRepo, "Brokerage")
-	_, err := env.svc.Deposit(acct.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("-5"), "")
+	_, err := env.svc.Deposit(t.Context(), acct.ID, types.NewDate(2024, time.January, 2), types.MustNewMoney("-5"), "")
 	if err == nil || err.Error() != "amount must be positive, got -5" {
 		t.Fatalf("Deposit(-5) error = %v, want \"amount must be positive, got -5\"", err)
 	}

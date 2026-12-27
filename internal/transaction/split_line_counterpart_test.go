@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -32,7 +33,7 @@ func splitLedgerSnapshot(t *testing.T, svc *Service, parentID types.ID, accountI
 	t.Helper()
 	var b strings.Builder
 	for _, acctID := range accountIDs {
-		txns, err := svc.ListByAccount(acctID)
+		txns, err := svc.ListByAccount(t.Context(), acctID)
 		if err != nil {
 			t.Fatalf("ListByAccount: %v", err)
 		}
@@ -42,7 +43,7 @@ func splitLedgerSnapshot(t *testing.T, svc *Service, parentID types.ID, accountI
 				txn.TransferID.Valid, txn.TransferID.ID)
 		}
 	}
-	splits, err := svc.GetSplits(parentID)
+	splits, err := svc.GetSplits(t.Context(), parentID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -67,7 +68,7 @@ func TestDelete_SplitLineCounterpart_Refused(t *testing.T) {
 // transfer line, with the parent open, reconciled, and in a closed account. The
 // verb must refuse with SplitLineCounterpartError, which names the row and the
 // parent, and must write nothing.
-func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Service, types.ID) error) {
+func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Service, context.Context, types.ID) error) {
 	t.Helper()
 	tests := []struct {
 		name string
@@ -81,7 +82,7 @@ func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Ser
 		{
 			name: "reconciled parent",
 			prepare: func(t *testing.T, f bankXferFixture) {
-				if err := f.svc.txnRepo.UpdateStatus(f.parentID, StatusReconciled); err != nil {
+				if err := f.svc.txnRepo.UpdateStatus(t.Context(), f.parentID, StatusReconciled); err != nil {
 					t.Fatalf("UpdateStatus(reconciled): %v", err)
 				}
 			},
@@ -89,11 +90,11 @@ func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Ser
 		{
 			name: "parent account closed",
 			prepare: func(t *testing.T, f bankXferFixture) {
-				parent, err := f.svc.GetByID(f.parentID)
+				parent, err := f.svc.GetByID(t.Context(), f.parentID)
 				if err != nil {
 					t.Fatalf("GetByID(parent): %v", err)
 				}
-				acct, err := f.accountRepo.GetByID(parent.AccountID)
+				acct, err := f.accountRepo.GetByID(t.Context(), parent.AccountID)
 				if err != nil {
 					t.Fatalf("GetByID(parent account): %v", err)
 				}
@@ -107,13 +108,13 @@ func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Ser
 			f := setupBankXfer(t)
 			tt.prepare(t, f)
 
-			parent, err := f.svc.GetByID(f.parentID)
+			parent, err := f.svc.GetByID(t.Context(), f.parentID)
 			if err != nil {
 				t.Fatalf("GetByID(parent): %v", err)
 			}
 			before := splitLedgerSnapshot(t, f.svc, f.parentID, parent.AccountID, f.savingsID)
 
-			err = verb(f.svc, f.counterpartID)
+			err = verb(f.svc, t.Context(), f.counterpartID)
 			lineErr, ok := errors.AsType[*SplitLineCounterpartError](err)
 			if !ok {
 				t.Fatalf("%s(counterpart) error = %T %v, want *SplitLineCounterpartError", name, err, err)
@@ -138,21 +139,21 @@ func assertSplitLineCounterpartRefused(t *testing.T, name string, verb func(*Ser
 func TestVoidTransaction_SplitLineCounterpart_ParentVoidRemovesIt(t *testing.T) {
 	f := setupBankXfer(t)
 
-	if err := f.svc.VoidTransaction(f.counterpartID); err == nil {
+	if err := f.svc.VoidTransaction(t.Context(), f.counterpartID); err == nil {
 		t.Fatal("VoidTransaction(counterpart) succeeded, want a refusal")
 	}
-	if err := f.svc.VoidTransaction(f.parentID); err != nil {
+	if err := f.svc.VoidTransaction(t.Context(), f.parentID); err != nil {
 		t.Fatalf("VoidTransaction(parent): %v", err)
 	}
 
-	parent, err := f.svc.GetByID(f.parentID)
+	parent, err := f.svc.GetByID(t.Context(), f.parentID)
 	if err != nil {
 		t.Fatalf("GetByID(parent): %v", err)
 	}
 	if !parent.IsVoid() || !parent.Amount.IsZero() {
 		t.Errorf("parent status=%s amount=%s, want void at 0", parent.Status, parent.Amount.String())
 	}
-	if splits, _ := f.svc.GetSplits(f.parentID); len(splits) != 0 {
+	if splits, _ := f.svc.GetSplits(t.Context(), f.parentID); len(splits) != 0 {
 		t.Errorf("parent has %d splits after void, want 0", len(splits))
 	}
 	if n := accountTxnCount(t, f.svc, f.savingsID); n != 0 {
@@ -166,17 +167,17 @@ func TestVoidTransaction_SplitLineCounterpart_ParentVoidRemovesIt(t *testing.T) 
 func TestDelete_SplitLineCounterpart_ParentDeleteRemovesIt(t *testing.T) {
 	f := setupBankXfer(t)
 
-	if err := f.svc.Delete(f.counterpartID); err == nil {
+	if err := f.svc.Delete(t.Context(), f.counterpartID); err == nil {
 		t.Fatal("Delete(counterpart) succeeded, want a refusal")
 	}
-	if err := f.svc.Delete(f.parentID); err != nil {
+	if err := f.svc.Delete(t.Context(), f.parentID); err != nil {
 		t.Fatalf("Delete(parent): %v", err)
 	}
 
-	if _, err := f.svc.GetByID(f.parentID); err == nil {
+	if _, err := f.svc.GetByID(t.Context(), f.parentID); err == nil {
 		t.Error("GetByID(parent) succeeded after the delete, want not found")
 	}
-	if splits, _ := f.svc.GetSplits(f.parentID); len(splits) != 0 {
+	if splits, _ := f.svc.GetSplits(t.Context(), f.parentID); len(splits) != 0 {
 		t.Errorf("parent has %d splits after delete, want 0", len(splits))
 	}
 	if n := accountTxnCount(t, f.svc, f.savingsID); n != 0 {
@@ -195,7 +196,7 @@ func TestSplitLineParents(t *testing.T) {
 	ira := createTestAccountOfType(t, accountRepo, "Rollover IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
@@ -206,11 +207,11 @@ func TestSplitLineParents(t *testing.T) {
 		makeTransferLineSplit(parent.ID, savings.ID, types.MustNewMoney("-100.00")),
 		makeTransferLineSplit(parent.ID, ira.ID, types.MustNewMoney("-200.00")),
 	}
-	if err := svc.CreateWithSplits(parent, splits); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, splits); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 
-	saved, err := svc.GetSplits(parent.ID)
+	saved, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -223,7 +224,7 @@ func TestSplitLineParents(t *testing.T) {
 
 	want := SplitLineParent{TransactionID: parent.ID, AccountID: checking.ID, AccountName: "Checking", Date: date}
 	for _, target := range []*account.Account{savings, ira} {
-		got, err := svc.SplitLineParents(target.ID)
+		got, err := svc.SplitLineParents(t.Context(), target.ID)
 		if err != nil {
 			t.Fatalf("SplitLineParents(%s): %v", target.Name, err)
 		}
@@ -236,7 +237,7 @@ func TestSplitLineParents(t *testing.T) {
 	}
 
 	// The parent's own account holds no counterpart.
-	got, err := svc.SplitLineParents(checking.ID)
+	got, err := svc.SplitLineParents(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("SplitLineParents(Checking): %v", err)
 	}

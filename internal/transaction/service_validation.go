@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -17,18 +18,18 @@ import (
 //
 // The row must be in an account of the regular ledger (CheckRegisterAccount),
 // and, unless it is void, not dated before the account's opening date.
-func (s *Service) validateTransaction(transaction *Transaction) error {
-	_, err := s.validateInAccount(transaction)
+func (s *Service) validateTransaction(ctx context.Context, transaction *Transaction) error {
+	_, err := s.validateInAccount(ctx, transaction)
 	return err
 }
 
 // validateInAccount is validateTransaction. It also returns the row's account,
 // for a caller that has more to check on it.
-func (s *Service) validateInAccount(transaction *Transaction) (*account.Account, error) {
-	if err := validateRestored(transaction); err != nil {
+func (s *Service) validateInAccount(ctx context.Context, transaction *Transaction) (*account.Account, error) {
+	if err := validateRestored(ctx, transaction); err != nil {
 		return nil, err
 	}
-	acct, err := s.accountRepo.GetByID(transaction.AccountID)
+	acct, err := s.accountRepo.GetByID(ctx, transaction.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load account for validation: %w", err)
 	}
@@ -66,7 +67,7 @@ func CheckRegisterAccount(acct *account.Account) error {
 // date: the row had it, and account.Service.Update can have moved the opening
 // date past it since. An undo that refuses stays on top of the undo stack and
 // stops every undo under it.
-func validateRestored(transaction *Transaction) error {
+func validateRestored(_ context.Context, transaction *Transaction) error {
 	errors := transaction.Validate()
 	if errors.HasErrors() {
 		return &types.ServiceValidationError{Errors: errors}
@@ -122,12 +123,12 @@ func (s *Service) validateSplitLines(transaction *Transaction, splits []*Split) 
 }
 
 // applyPayeeDefaultCategory sets the transaction category from the payee's default.
-func (s *Service) applyPayeeDefaultCategory(transaction *Transaction) error {
+func (s *Service) applyPayeeDefaultCategory(ctx context.Context, transaction *Transaction) error {
 	if !transaction.HasPayee() {
 		return nil
 	}
 
-	p, err := s.payeeRepo.GetByID(transaction.PayeeID.ID)
+	p, err := s.payeeRepo.GetByID(ctx, transaction.PayeeID.ID)
 	if err != nil {
 		// Payee not found is not an error here - just skip
 		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
@@ -146,8 +147,8 @@ func (s *Service) applyPayeeDefaultCategory(transaction *Transaction) error {
 // ensureAccountOpen returns an AccountClosedError when the account is closed.
 // A closed account is frozen: no new transactions, edits, deletes, or status
 // toggles.
-func (s *Service) ensureAccountOpen(id types.ID) error {
-	acct, err := s.accountRepo.GetByID(id)
+func (s *Service) ensureAccountOpen(ctx context.Context, id types.ID) error {
+	acct, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return fmt.Errorf("failed to load account for closed check: %w", err)
 	}

@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -121,7 +122,7 @@ func runTransactionAdd(opts *transactionAddOptions, w, errW io.Writer) error {
 	defer database.Close()
 
 	// Get account by name
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
@@ -158,7 +159,7 @@ func runTransactionAdd(opts *transactionAddOptions, w, errW io.Writer) error {
 
 	// Save transaction
 	payeeName, payeeCreated, err := writeWithPayee(database, svc, opts.payee, txn, func(b *transactiondom.Service) error {
-		if err := b.Create(txn); err != nil {
+		if err := b.Create(context.TODO(), txn); err != nil {
 			return fmt.Errorf("failed to create transaction: %w", err)
 		}
 		return nil
@@ -205,9 +206,9 @@ func writeWithPayee(database *db.DB, svc *app.Services, payeeName string, txn *t
 	}
 	var name string
 	var created bool
-	err := database.WithTx(func(tx db.Queryer) error {
+	err := database.WithTx(context.TODO(), func(tx db.Queryer) error {
 		if payeeName != "" {
-			py, isNew, err := svc.Payee.InTx(tx).GetOrCreate(payeeName)
+			py, isNew, err := svc.Payee.InTx(tx).GetOrCreate(context.TODO(), payeeName)
 			if err != nil {
 				return fmt.Errorf("failed to resolve payee: %w", err)
 			}
@@ -282,7 +283,7 @@ func resolveSplits(opts *transactionAddOptions, svc *app.Services, acct *account
 			if target == acct.Name {
 				return nil, types.ZeroMoney, fmt.Errorf("invalid --split %q: cannot transfer to the transaction's own account %q", raw, acct.Name)
 			}
-			targetAcct, err := svc.Account.GetByName(target)
+			targetAcct, err := svc.Account.GetByName(context.TODO(), target)
 			if err != nil {
 				return nil, types.ZeroMoney, cmdutil.LookupError(err, "transfer target account %q", target)
 			}
@@ -337,7 +338,7 @@ func addWithSplits(opts *transactionAddOptions, w, errW io.Writer, database *db.
 	}
 
 	payeeName, payeeCreated, err := writeWithPayee(database, svc, opts.payee, txn, func(b *transactiondom.Service) error {
-		if err := b.CreateWithSplits(txn, splits); err != nil {
+		if err := b.CreateWithSplits(context.TODO(), txn, splits); err != nil {
 			return fmt.Errorf("failed to create split transaction: %w", err)
 		}
 		return nil

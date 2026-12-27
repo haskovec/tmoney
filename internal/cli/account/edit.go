@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -157,7 +158,7 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(w, "Backup written: %s\n", backupPath)
-		if err := svc.Transfer.ChangeAccountType(plan, edited); err != nil {
+		if err := svc.Transfer.ChangeAccountType(context.TODO(), plan, edited); err != nil {
 			return updateError(err, edited)
 		}
 		fmt.Fprintf(w, "Moved %d row(s) to the register.\n", plan.Total)
@@ -166,7 +167,7 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	if err := svc.Account.Update(edited); err != nil {
+	if err := svc.Account.Update(context.TODO(), edited); err != nil {
 		return updateError(err, edited)
 	}
 	printAccountUpdated(w, edited)
@@ -182,7 +183,7 @@ func runAccountEdit(opts *accountEditOptions, w, errW io.Writer) error {
 // --confirm. The move and every other field edit commit in one transaction
 // (transfer.Service.ChangeAccountType).
 func planAccountEdit(svc *app.Services, opts *accountEditOptions) (acct, edited *accountdom.Account, _ *transfer.LedgerMovePlan, err error) {
-	acct, err = svc.Account.GetByName(opts.name)
+	acct, err = svc.Account.GetByName(context.TODO(), opts.name)
 	if err != nil {
 		return nil, nil, nil, cmdutil.LookupError(err, "account %q", opts.name)
 	}
@@ -191,7 +192,7 @@ func planAccountEdit(svc *app.Services, opts *accountEditOptions) (acct, edited 
 		return nil, nil, nil, err
 	}
 	if work.Type != acct.Type {
-		if plan, err = svc.Transfer.PlanAccountTypeChange(acct.ID, work.Type); err != nil {
+		if plan, err = svc.Transfer.PlanAccountTypeChange(context.TODO(), acct.ID, work.Type); err != nil {
 			return nil, nil, nil, err
 		}
 	}

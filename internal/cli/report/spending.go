@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strconv"
@@ -80,12 +81,12 @@ func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("invalid --month format: %w", err)
 		}
-		rpt, err = svc.Report.SpendingByCategoryMonth(year, month, opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryMonth(context.TODO(), year, month, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}
 	case opts.year != 0:
-		rpt, err = svc.Report.SpendingByCategoryYear(opts.year, opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryYear(context.TODO(), opts.year, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}
@@ -105,7 +106,7 @@ func runReportSpending(opts *reportSpendingOptions, w, errW io.Writer) error {
 			endDate = types.Today()
 		}
 
-		rpt, err = svc.Report.SpendingByCategoryDateRange(startDate, endDate, opts.includeTransfers)
+		rpt, err = svc.Report.SpendingByCategoryDateRange(context.TODO(), startDate, endDate, opts.includeTransfers)
 		if err != nil {
 			return fmt.Errorf("failed to generate spending report: %w", err)
 		}

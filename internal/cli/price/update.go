@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -78,7 +79,7 @@ func runPriceUpdate(opts *priceUpdateOptions, w, errW io.Writer) error {
 
 	registerPriceProviders(svc)
 
-	result, err := svc.Price.RefreshPrices(providerName, opts.tickers)
+	result, err := svc.Price.RefreshPrices(context.TODO(), providerName, opts.tickers)
 	if err != nil {
 		return err
 	}

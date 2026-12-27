@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -46,26 +47,26 @@ import (
 // refuseRowBlockedByAction refuses a new row that moves shares when a
 // corporate action that is already recorded cannot be given to it. It reads
 // through the service it is called on, so an edit sees its own transaction.
-func (s *Service) refuseRowBlockedByAction(txn *Transaction) error {
+func (s *Service) refuseRowBlockedByAction(ctx context.Context, txn *Transaction) error {
 	if !txn.movesShares() || txn.Type == TransactionTypeExchange {
 		return nil // only Merger and SpinOff write an exchange row
 	}
-	return s.refuseRowBlocked(txn.Type, txn.AccountID, txn.SecurityID.ID, txn.Date, txn.removesShares())
+	return s.refuseRowBlocked(ctx, txn.Type, txn.AccountID, txn.SecurityID.ID, txn.Date, txn.removesShares())
 }
 
 // refuseRowBlocked is refuseRowBlockedByAction for a row of txnType that
 // adds shares of securityID to accountID on date or, when removes is true,
 // takes them out. A share transfer calls it before it reads the lots and the
 // position that its source leg takes shares from.
-func (s *Service) refuseRowBlocked(txnType TransactionType, accountID, securityID types.ID, date types.Date, removes bool) error {
-	actions, err := s.corporateActionRepo.ListBySecurity(securityID)
+func (s *Service) refuseRowBlocked(ctx context.Context, txnType TransactionType, accountID, securityID types.ID, date types.Date, removes bool) error {
+	actions, err := s.corporateActionRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return fmt.Errorf("failed to list corporate actions: %w", err)
 	}
 	if len(actions) == 0 {
 		return nil
 	}
-	acct, err := s.getInvestmentAccount(accountID)
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return err
 	}
@@ -97,7 +98,7 @@ func (s *Service) refuseRowBlocked(txnType TransactionType, accountID, securityI
 	if acct.TrackLots {
 		return nil
 	}
-	replayed, err := s.replaysAverageCost(acct, securityID)
+	replayed, err := s.replaysAverageCost(ctx, acct, securityID)
 	if err != nil || replayed {
 		return err
 	}
@@ -113,7 +114,7 @@ func (s *Service) refuseRowBlocked(txnType TransactionType, accountID, securityI
 		if ca.SecurityID == securityID || !onOrAfter(ca, date) {
 			continue
 		}
-		gave, err := s.gaveSharesTo(ca, actions, accountID)
+		gave, err := s.gaveSharesTo(ctx, ca, actions, accountID)
 		if err != nil {
 			return err
 		}

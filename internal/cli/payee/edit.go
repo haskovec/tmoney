@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -78,7 +79,7 @@ func runPayeeEdit(opts *payeeEditOptions, w, errW io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := svc.Payee.SetDefaultCategory(p.ID, categoryID); err != nil {
+	if _, err := svc.Payee.SetDefaultCategory(context.TODO(), p.ID, categoryID); err != nil {
 		return fmt.Errorf("failed to update payee: %w", err)
 	}
 

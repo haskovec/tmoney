@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -103,7 +104,7 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	txn, err := svc.Transaction.GetByID(txnID)
+	txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
@@ -129,7 +130,7 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 	}
 	if _, _, err := writeWithPayee(database, svc, newPayee, txn, func(b *transactiondom.Service) error {
 		if fieldEdit {
-			if err := b.Update(txn); err != nil {
+			if err := b.Update(context.TODO(), txn); err != nil {
 				return fmt.Errorf("failed to update transaction: %w", err)
 			}
 		}
@@ -137,9 +138,9 @@ func runTransactionEdit(opts *transactionEditOptions, w, errW io.Writer) error {
 			var err error
 			switch newStatus {
 			case transactiondom.StatusCleared:
-				err = b.ClearTransaction(txnID)
+				err = b.ClearTransaction(context.TODO(), txnID)
 			case transactiondom.StatusUncleared:
-				err = b.MarkTransactionUncleared(txnID)
+				err = b.MarkTransactionUncleared(context.TODO(), txnID)
 			}
 			if err != nil {
 				return fmt.Errorf("failed to update transaction status: %w", err)
@@ -191,7 +192,7 @@ func guardTransactionEditable(svc *app.Services, txn *transactiondom.Transaction
 		}
 		return fmt.Errorf("transaction is part of a transfer; use `tmoney transfer edit`")
 	}
-	splits, err := svc.Transaction.GetSplits(txn.ID)
+	splits, err := svc.Transaction.GetSplits(context.TODO(), txn.ID)
 	if err != nil {
 		return fmt.Errorf("failed to check for splits: %w", err)
 	}
@@ -253,7 +254,7 @@ func applyFieldEdits(svc *app.Services, txn *transactiondom.Transaction, opts *t
 func printTransactionSummary(w io.Writer, svc *app.Services, header string, txn *transactiondom.Transaction) {
 	accountName := "Unknown"
 	currency := "USD"
-	if acct, err := svc.Account.GetByID(txn.AccountID); err == nil {
+	if acct, err := svc.Account.GetByID(context.TODO(), txn.AccountID); err == nil {
 		accountName = acct.Name
 		currency = acct.Currency
 	}
@@ -263,12 +264,12 @@ func printTransactionSummary(w io.Writer, svc *app.Services, header string, txn 
 	fmt.Fprintf(w, "  Date:     %s\n", txn.Date.String())
 	fmt.Fprintf(w, "  Amount:   %s\n", cmdutil.FormatMoney(txn.Amount, currency))
 	if txn.PayeeID.Valid {
-		if py, err := svc.Payee.GetByID(txn.PayeeID.ID); err == nil {
+		if py, err := svc.Payee.GetByID(context.TODO(), txn.PayeeID.ID); err == nil {
 			fmt.Fprintf(w, "  Payee:    %s\n", py.Name)
 		}
 	}
 	if txn.CategoryID.Valid {
-		if cat, err := svc.Category.GetByID(txn.CategoryID.ID); err == nil {
+		if cat, err := svc.Category.GetByID(context.TODO(), txn.CategoryID.ID); err == nil {
 			fmt.Fprintf(w, "  Category: %s\n", cat.Name)
 		}
 	}

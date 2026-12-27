@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -99,7 +100,7 @@ func runCategoryAdd(opts *categoryAddOptions, w, errW io.Writer) error {
 		cat = categorydom.NewCategory(opts.name, catType)
 	}
 
-	if err := svc.Category.Create(cat); err != nil {
+	if err := svc.Category.Create(context.TODO(), cat); err != nil {
 		return fmt.Errorf("failed to create category: %w", err)
 	}
 

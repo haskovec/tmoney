@@ -11,7 +11,7 @@ import (
 
 func addPrice(t *testing.T, env *testServiceEnv, secID types.ID, date types.Date, p string) {
 	t.Helper()
-	if err := env.priceRepo.Create(price.NewPrice(secID, date, types.MustNewMoney(p), price.SourceManual)); err != nil {
+	if err := env.priceRepo.Create(t.Context(), price.NewPrice(secID, date, types.MustNewMoney(p), price.SourceManual)); err != nil {
 		t.Fatalf("Create price error = %v", err)
 	}
 }
@@ -19,14 +19,14 @@ func addPrice(t *testing.T, env *testServiceEnv, secID types.ID, date types.Date
 func buy(t *testing.T, env *testServiceEnv, acctID, secID types.ID, date types.Date, shares, total string) {
 	t.Helper()
 	amt := types.MustNewMoney(total)
-	if _, err := env.svc.Buy(acctID, secID, date, types.MustNewQuantity(shares), &amt, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := env.svc.Buy(t.Context(), acctID, secID, date, types.MustNewQuantity(shares), &amt, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
 }
 
 func deposit(t *testing.T, env *testServiceEnv, acctID types.ID, date types.Date, amount string) {
 	t.Helper()
-	if _, err := env.svc.Deposit(acctID, date, types.MustNewMoney(amount), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acctID, date, types.MustNewMoney(amount), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 }
@@ -35,12 +35,12 @@ func deposit(t *testing.T, env *testServiceEnv, acctID types.ID, date types.Date
 // performance replay carries it at its running cost basis.
 func deleteAllPrices(t *testing.T, env *testServiceEnv, secID types.ID) {
 	t.Helper()
-	hist, err := env.priceRepo.GetPriceHistory(secID, nil, nil)
+	hist, err := env.priceRepo.GetPriceHistory(t.Context(), secID, nil, nil)
 	if err != nil {
 		t.Fatalf("GetPriceHistory() error = %v", err)
 	}
 	for _, p := range hist {
-		if err := env.priceRepo.Delete(p.ID); err != nil {
+		if err := env.priceRepo.Delete(t.Context(), p.ID); err != nil {
 			t.Fatalf("Delete price error = %v", err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestPerformance_SingleDepositOneYear(t *testing.T) {
 	buy(t, env, acct.ID, sec.ID, start, "100", "10000")
 	addPrice(t, env, sec.ID, end, "110")
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, end, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, end, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -94,13 +94,13 @@ func TestPerformance_BuyFromCashDoesNotChangeReturns(t *testing.T) {
 	buy(t, env, acct.ID, sec.ID, start, "100", "10000")
 	addPrice(t, env, sec.ID, end, "120")
 
-	before, err := env.valSvc.GetAccountValuation(acct.ID, end, ValuationOptions{})
+	before, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, end, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
 	// Put the idle cash to work at today's price.
 	buy(t, env, acct.ID, sec.ID, end, "50", "6000")
-	after, err := env.valSvc.GetAccountValuation(acct.ID, end, ValuationOptions{})
+	after, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, end, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -134,7 +134,7 @@ func TestPerformance_TimingSeparatesIRRFromTWR(t *testing.T) {
 	buy(t, env, acct.ID, sec.ID, d1, "5", "1000") // $200/sh, auto-price on d1
 	addPrice(t, env, sec.ID, d2, "100")
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -158,12 +158,12 @@ func TestPerformance_WithdrawalIsNotALoss(t *testing.T) {
 
 	deposit(t, env, acct.ID, d0, "10000")
 	buy(t, env, acct.ID, sec.ID, d0, "50", "5000")
-	if _, err := env.svc.Withdrawal(acct.ID, d1, types.MustNewMoney("5000"), ""); err != nil {
+	if _, err := env.svc.Withdrawal(t.Context(), acct.ID, d1, types.MustNewMoney("5000"), ""); err != nil {
 		t.Fatalf("Withdrawal() error = %v", err)
 	}
 	addPrice(t, env, sec.ID, d2, "110")
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -185,7 +185,7 @@ func TestPerformance_NoFlowsIsNil(t *testing.T) {
 	buy(t, env, acct.ID, sec.ID, d0, "10", "1000")
 	addPrice(t, env, sec.ID, d0.AddMonths(6), "150")
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d0.AddMonths(6), ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d0.AddMonths(6), ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -275,12 +275,12 @@ func TestPerformance_SplitDoesNotDistortTWR(t *testing.T) {
 			buy(t, env, acct.ID, sec.ID, d0, "10", "1000") // auto-price $100 on d0
 			// A flow on the split day exercises the on-date rule too.
 			deposit(t, env, acct.ID, dSplit, "500")
-			if _, err := newCASvc(env).Split(sec.ID, dSplit, SplitParams{Numerator: tc.num, Denominator: tc.den}); err != nil {
+			if _, err := newCASvc(env).Split(t.Context(), sec.ID, dSplit, SplitParams{Numerator: tc.num, Denominator: tc.den}); err != nil {
 				t.Fatalf("Split() error = %v", err)
 			}
 			addPrice(t, env, sec.ID, d2, tc.final)
 
-			val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+			val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 			if err != nil {
 				t.Fatalf("GetAccountValuation() error = %v", err)
 			}
@@ -306,12 +306,12 @@ func TestPerformance_MergerCashIsReturnNotContribution(t *testing.T) {
 	deposit(t, env, acct.ID, d0, "1000")
 	buy(t, env, acct.ID, src.ID, d0, "10", "1000")
 	// 1 NEW per OLD at the same cost, plus $20/share cash.
-	if _, err := newCASvc(env).Merger(src.ID, dst.ID, d1, MergerParams{ExchangeRatio: paramDec("1"), CashPerShare: paramDec("20")}); err != nil {
+	if _, err := newCASvc(env).Merger(t.Context(), src.ID, dst.ID, d1, MergerParams{ExchangeRatio: paramDec("1"), CashPerShare: paramDec("20")}); err != nil {
 		t.Fatalf("Merger() error = %v", err)
 	}
 	addPrice(t, env, dst.ID, d2, "120")
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -341,11 +341,11 @@ func TestPerformance_SpinOffParentBasisCutMatchesLiveValue(t *testing.T) {
 	// Delete the buy's auto price so the parent is carried at cost.
 	deleteAllPrices(t, env, parent.ID)
 	// 0.5 CHILD per PARENT (5 whole shares, no fraction), parent keeps 80 %.
-	if _, err := newCASvc(env).SpinOff(parent.ID, child.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("40")); err != nil {
+	if _, err := newCASvc(env).SpinOff(t.Context(), parent.ID, child.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("40")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -376,7 +376,7 @@ func TestPerformance_BuyAfterSpinOffKeepsItsCost(t *testing.T) {
 	deposit(t, env, acct.ID, d0, "1000")
 	buy(t, env, acct.ID, parent.ID, d0, "10", "1000")
 	deleteAllPrices(t, env, parent.ID)
-	if _, err := newCASvc(env).SpinOff(parent.ID, child.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("40")); err != nil {
+	if _, err := newCASvc(env).SpinOff(t.Context(), parent.ID, child.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("40")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	// The deposit makes dBuy a checkpoint: one step of the replay takes it
@@ -385,7 +385,7 @@ func TestPerformance_BuyAfterSpinOffKeepsItsCost(t *testing.T) {
 	buy(t, env, acct.ID, parent.ID, dBuy, "10", "500")
 	deleteAllPrices(t, env, parent.ID)
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -415,7 +415,7 @@ func TestPerformance_AnnualFiguresNeedAYear(t *testing.T) {
 		addPrice(t, env, sec.ID, dFlow, "5000")
 		deposit(t, env, acct.ID, dFlow, "10")
 
-		val, err := env.valSvc.GetAccountValuation(acct.ID, dFlow.AddDays(4), ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, dFlow.AddDays(4), ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -440,14 +440,14 @@ func TestPerformance_AnnualFiguresNeedAYear(t *testing.T) {
 		d1 := types.NewDate(2025, time.June, 1)
 		d2 := types.NewDate(2025, time.December, 1)
 		deposit(t, env, acct.ID, d0, "100")
-		if _, err := env.svc.Withdrawal(acct.ID, d0, types.MustNewMoney("100"), ""); err != nil {
+		if _, err := env.svc.Withdrawal(t.Context(), acct.ID, d0, types.MustNewMoney("100"), ""); err != nil {
 			t.Fatalf("Withdrawal() error = %v", err)
 		}
 		deposit(t, env, acct.ID, d1, "1000")
 		buy(t, env, acct.ID, sec.ID, d1, "10", "1000")
 		addPrice(t, env, sec.ID, d2, "110")
 
-		val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -474,17 +474,17 @@ func TestPerformance_AnnualFiguresNeedAYear(t *testing.T) {
 		deposit(t, env, acct.ID, a0, "1000")
 		buy(t, env, acct.ID, sec.ID, a0, "10", "1000")
 		proceeds := types.MustNewMoney("1100")
-		if _, err := env.svc.Sell(acct.ID, sec.ID, a1, types.MustNewQuantity("10"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, a1, types.MustNewQuantity("10"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
-		if _, err := env.svc.Withdrawal(acct.ID, a1, types.MustNewMoney("1100"), ""); err != nil {
+		if _, err := env.svc.Withdrawal(t.Context(), acct.ID, a1, types.MustNewMoney("1100"), ""); err != nil {
 			t.Fatalf("Withdrawal() error = %v", err)
 		}
 		deposit(t, env, acct.ID, b0, "1000")
 		buy(t, env, acct.ID, sec.ID, b0, "10", "1000")
 		addPrice(t, env, sec.ID, b1, "110")
 
-		val, err := env.valSvc.GetAccountValuation(acct.ID, b1, ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, b1, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -513,13 +513,13 @@ func TestPerformance_EmptiedAccountEndsTheIRR(t *testing.T) {
 		deposit(t, env, acct.ID, start, "1000")
 		buy(t, env, acct.ID, sec.ID, start, "10", "1000")
 		amt := types.MustNewMoney(proceeds)
-		if _, err := env.svc.Sell(acct.ID, sec.ID, end, types.MustNewQuantity("10"), &amt, nil, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, end, types.MustNewQuantity("10"), &amt, nil, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
-		if _, err := env.svc.Withdrawal(acct.ID, end, amt, ""); err != nil {
+		if _, err := env.svc.Withdrawal(t.Context(), acct.ID, end, amt, ""); err != nil {
 			t.Fatalf("Withdrawal() error = %v", err)
 		}
-		val, err := env.valSvc.GetAccountValuation(acct.ID, asOf, ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, asOf, ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -551,10 +551,10 @@ func TestPerformance_EmptiedAccountEndsTheIRR(t *testing.T) {
 		acct := createInvAccount(t, env.accountRepo, "Brokerage")
 		d0 := types.NewDate(2024, time.January, 1)
 		deposit(t, env, acct.ID, d0, "1000")
-		if _, err := env.svc.Fee(acct.ID, d0.AddMonths(1), types.MustNewMoney("1000"), ""); err != nil {
+		if _, err := env.svc.Fee(t.Context(), acct.ID, d0.AddMonths(1), types.MustNewMoney("1000"), ""); err != nil {
 			t.Fatalf("Fee() error = %v", err)
 		}
-		val, err := env.valSvc.GetAccountValuation(acct.ID, d0.AddYears(1), ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d0.AddYears(1), ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -580,7 +580,7 @@ func TestPerformance_LargeOneDayLossHasAnIRR(t *testing.T) {
 	buy(t, env, acct.ID, sec.ID, d1, "10000", "1000000")
 	addPrice(t, env, sec.ID, d2, "20")
 
-	val, err := env.valSvc.GetAccountValuation(acct.ID, d2, ValuationOptions{})
+	val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d2, ValuationOptions{})
 	if err != nil {
 		t.Fatalf("GetAccountValuation() error = %v", err)
 	}
@@ -601,7 +601,7 @@ func TestPerformance_ShortSpanAndTotalLossIRR(t *testing.T) {
 		deposit(t, env, acct.ID, d0, "1000")
 		buy(t, env, acct.ID, sec.ID, d0, "10", "1000")
 		addPrice(t, env, sec.ID, d0.AddDays(1), "110")
-		val, err := env.valSvc.GetAccountValuation(acct.ID, d0.AddDays(1), ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d0.AddDays(1), ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -617,7 +617,7 @@ func TestPerformance_ShortSpanAndTotalLossIRR(t *testing.T) {
 		deposit(t, env, acct.ID, d0, "1000")
 		buy(t, env, acct.ID, sec.ID, d0, "10", "1000")
 		addPrice(t, env, sec.ID, d0.AddDays(1), "50")
-		val, err := env.valSvc.GetAccountValuation(acct.ID, d0.AddDays(1), ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d0.AddDays(1), ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}
@@ -632,10 +632,10 @@ func TestPerformance_ShortSpanAndTotalLossIRR(t *testing.T) {
 		addPrice(t, env, sec.ID, d0.AddYears(1), "0.0001")
 		// Sell everything for the last cent: cash is now (almost) zero.
 		proceeds := types.MustNewMoney("0.001")
-		if _, err := env.svc.Sell(acct.ID, sec.ID, d0.AddYears(1), types.MustNewQuantity("10"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, d0.AddYears(1), types.MustNewQuantity("10"), &proceeds, nil, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
-		val, err := env.valSvc.GetAccountValuation(acct.ID, d0.AddYears(1), ValuationOptions{})
+		val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, d0.AddYears(1), ValuationOptions{})
 		if err != nil {
 			t.Fatalf("GetAccountValuation() error = %v", err)
 		}

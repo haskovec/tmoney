@@ -14,17 +14,17 @@ import (
 func TestGetOrCreate_ReadsAndWritesInOneTransaction(t *testing.T) {
 	t.Parallel()
 	for name, run := range map[string]func(s *Service) error{
-		"EnsurePaycheckCategories": (*Service).EnsurePaycheckCategories,
+		"EnsurePaycheckCategories": func(s *Service) error { return s.EnsurePaycheckCategories(t.Context()) },
 		"EnsureValueAdjustmentCategory": func(s *Service) error {
-			_, err := s.EnsureValueAdjustmentCategory()
+			_, err := s.EnsureValueAdjustmentCategory(t.Context())
 			return err
 		},
 		"GetOrCreateLoanInterestCategory": func(s *Service) error {
-			_, err := s.GetOrCreateLoanInterestCategory()
+			_, err := s.GetOrCreateLoanInterestCategory(t.Context())
 			return err
 		},
 		"GetOrCreateLoanPrincipalCategory": func(s *Service) error {
-			_, err := s.GetOrCreateLoanPrincipalCategory()
+			_, err := s.GetOrCreateLoanPrincipalCategory(t.Context())
 			return err
 		},
 	} {
@@ -38,13 +38,13 @@ func TestGetOrCreate_ReadsAndWritesInOneTransaction(t *testing.T) {
 				if err := run(b); err != nil {
 					return err
 				}
-				all, err := b.List()
+				all, err := b.List(t.Context())
 				created = len(all)
 				return err
 			}, func() error { return run(svc) }); err != nil {
 				t.Fatalf("%s() = %v", name, err)
 			}
-			all, err := svc.List()
+			all, err := svc.List(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,14 +67,14 @@ func TestEnsurePaycheckCategories_AllOrNothing(t *testing.T) {
 	if last.Type == own.Type {
 		t.Fatalf("the last pair %+v is not an expense, so it does not fail", last)
 	}
-	if err := svc.Create(own); err != nil {
+	if err := svc.Create(t.Context(), own); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := svc.EnsurePaycheckCategories(); err == nil {
+	if err := svc.EnsurePaycheckCategories(t.Context()); err == nil {
 		t.Fatal("EnsurePaycheckCategories() = nil, want the refusal of the last pair")
 	}
-	all, err := svc.List()
+	all, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

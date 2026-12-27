@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -33,8 +34,8 @@ func withNewPayee(database *db.DB, payees *payee.Service, name string, set func(
 	if err := wiring.Check("withNewPayee", map[string]any{"payee setter": set}); err != nil {
 		return refusedSave{err: err}
 	}
-	return undo.NewPrepareCommand(database, func(tx db.Queryer) (undo.Joinable, error) {
-		py, _, err := payees.InTx(tx).GetOrCreate(name)
+	return undo.NewPrepareCommand(database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+		py, _, err := payees.InTx(tx).GetOrCreate(ctx, name)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create payee: %w", err)
 		}
@@ -47,6 +48,6 @@ func withNewPayee(database *db.DB, payees *payee.Service, name string, set func(
 // Undo return err and write nothing, so the undo manager does not keep it.
 type refusedSave struct{ err error }
 
-func (r refusedSave) Execute() error      { return r.err }
-func (r refusedSave) Undo() error         { return r.err }
-func (r refusedSave) Description() string { return "Save" }
+func (r refusedSave) Execute(_ context.Context) error { return r.err }
+func (r refusedSave) Undo(_ context.Context) error    { return r.err }
+func (r refusedSave) Description() string             { return "Save" }

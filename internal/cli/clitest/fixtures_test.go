@@ -17,7 +17,7 @@ func reopen(t *testing.T, path string) *db.DB {
 	if path == "" {
 		t.Fatal("fixture returned an empty database path")
 	}
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("failed to reopen fixture database %q: %v", path, err)
 	}
@@ -31,7 +31,7 @@ func TestCreateTestDBWithSecurity(t *testing.T) {
 		t.Fatalf("expected returned AAPL security, got %+v", sec)
 	}
 
-	got, err := security.NewService(security.NewRepository(reopen(t, path)), nil).GetByTicker(sec.Ticker, sec.Currency)
+	got, err := security.NewService(security.NewRepository(reopen(t, path)), nil).GetByTicker(t.Context(), sec.Ticker, sec.Currency)
 	if err != nil {
 		t.Fatalf("security not persisted: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestCreateTestDBWithSecurityAndPrices(t *testing.T) {
 	}
 
 	priceRepo := price.NewRepository(reopen(t, path))
-	got, err := priceRepo.GetBySecurityAndDate(sec.ID, types.MustParseDate("2024-01-15"))
+	got, err := priceRepo.GetBySecurityAndDate(t.Context(), sec.ID, types.MustParseDate("2024-01-15"))
 	if err != nil {
 		t.Fatalf("price for 2024-01-15 not persisted: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestCreateTestDBWithSecurityAndPrices(t *testing.T) {
 func TestCreateInvestmentTestDB(t *testing.T) {
 	path := CreateInvestmentTestDB(t, true)
 
-	acct, err := account.NewRepository(reopen(t, path)).GetByName("Brokerage")
+	acct, err := account.NewRepository(reopen(t, path)).GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatalf("investment account not persisted: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestCreateCorporateActionTestDB(t *testing.T) {
 
 	securities := security.NewService(security.NewRepository(reopen(t, path)), nil)
 	for _, ticker := range []string{"AAPL", "GOOG"} {
-		if _, err := securities.GetByTicker(ticker, "USD"); err != nil {
+		if _, err := securities.GetByTicker(t.Context(), ticker, "USD"); err != nil {
 			t.Errorf("security %q not persisted: %v", ticker, err)
 		}
 	}

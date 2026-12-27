@@ -22,12 +22,12 @@ func TestPriceWrites_SeeASecurityHiddenMeanwhile(t *testing.T) {
 		write func(svc *Service, stored *Price) error
 	}{
 		{"AddPrice", func(svc *Service, stored *Price) error {
-			return svc.AddPrice(NewPrice(stored.SecurityID, feb, types.MustNewMoney("12.00"), SourceManual))
+			return svc.AddPrice(t.Context(), NewPrice(stored.SecurityID, feb, types.MustNewMoney("12.00"), SourceManual))
 		}},
 		{"EditPrice", func(svc *Service, stored *Price) error {
 			edited := *stored
 			edited.Price = types.MustNewMoney("12.00")
-			return svc.EditPrice(&edited)
+			return svc.EditPrice(t.Context(), &edited)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -36,23 +36,23 @@ func TestPriceWrites_SeeASecurityHiddenMeanwhile(t *testing.T) {
 			secRepo := security.NewRepository(database)
 			svc := NewService(NewRepository(database), secRepo, database)
 			sec := security.NewSecurity("FICT", "Fictional Industries", security.TypeStock)
-			if err := secRepo.Create(sec); err != nil {
+			if err := secRepo.Create(t.Context(), sec); err != nil {
 				t.Fatal(err)
 			}
 			stored := NewPrice(sec.ID, jan, types.MustNewMoney("10.00"), SourceManual)
-			if err := svc.AddPrice(stored); err != nil {
+			if err := svc.AddPrice(t.Context(), stored); err != nil {
 				t.Fatal(err)
 			}
 
 			err := dbtest.RunBehindOpenTx(t, database, func(tx db.Queryer) error {
 				hidden := *sec
 				hidden.Hide()
-				return secRepo.WithTx(tx).Update(&hidden)
+				return secRepo.WithTx(tx).Update(t.Context(), &hidden)
 			}, func() error { return tc.write(svc, stored) })
 			if _, ok := errors.AsType[*HiddenSecurityError](err); !ok {
 				t.Fatalf("%s() = %v (%T), want *HiddenSecurityError", tc.name, err, err)
 			}
-			history, err := svc.GetPriceHistory(sec.ID, nil, nil)
+			history, err := svc.GetPriceHistory(t.Context(), sec.ID, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -32,7 +32,7 @@ func TestScheduledSplitValidate_SectionsAgreeWithSchema(t *testing.T) {
 			split.LoanSection = loan
 
 			errs := split.Validate()
-			dbErr := splitRepo.Create(split)
+			dbErr := splitRepo.Create(t.Context(), split)
 			if errs.HasErrors() != (dbErr != nil) {
 				t.Errorf("paycheck %+v, loan %+v: Validate = %v, database = %v; want them to agree",
 					paycheck, loan, errs, dbErr)
@@ -65,7 +65,7 @@ func TestScheduledService_RefusesUnknownSection(t *testing.T) {
 			svc, accountRepo, _, categoryRepo := createTestScheduledTransactionService(t)
 			acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 			cat := category.NewCategory("Salary", category.TypeIncome)
-			if err := categoryRepo.Create(cat); err != nil {
+			if err := categoryRepo.Create(t.Context(), cat); err != nil {
 				t.Fatalf("Create category: %v", err)
 			}
 
@@ -76,14 +76,14 @@ func TestScheduledService_RefusesUnknownSection(t *testing.T) {
 
 			good := *split
 			setSection(split)
-			requireValidationError(t, "Create", svc.Create(st))
+			requireValidationError(t, "Create", svc.Create(t.Context(), st))
 
 			*split = good
-			if err := svc.Create(st); err != nil {
+			if err := svc.Create(t.Context(), st); err != nil {
 				t.Fatalf("Create without a section: %v", err)
 			}
 			setSection(split)
-			requireValidationError(t, "Update", svc.Update(st))
+			requireValidationError(t, "Update", svc.Update(t.Context(), st))
 		})
 	}
 }

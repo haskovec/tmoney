@@ -27,7 +27,7 @@ func newReplaceEnv(t *testing.T, row func(svc *app.Services, database *db.DB, br
 	svc := app.NewServices(database)
 	mk := func(name string, at account.Type) *account.Account {
 		a := account.NewAccount(name, at, "USD", types.MustNewMoney("1000.00"), types.NewDate(2019, time.January, 1))
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		return a
@@ -55,7 +55,7 @@ func newReplaceEnv(t *testing.T, row func(svc *app.Services, database *db.DB, br
 
 func withdrawalRow(t *testing.T) func(*app.Services, *db.DB, types.ID) *investment.Transaction {
 	return func(svc *app.Services, _ *db.DB, acctID types.ID) *investment.Transaction {
-		wd, err := svc.Investment.Withdrawal(acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("400.00"), "to checking")
+		wd, err := svc.Investment.Withdrawal(t.Context(), acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("400.00"), "to checking")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,10 +94,10 @@ func TestEditWithdrawal_ToTransferCash_ReplacesRow(t *testing.T) {
 
 	runCmd(t, a, a.transfer.submit(a.transferDeps(), brokerage.ID), 1)
 
-	if _, err := svc.InvestmentValuation.GetTransaction(wd.ID); err == nil {
+	if _, err := svc.InvestmentValuation.GetTransaction(t.Context(), wd.ID); err == nil {
 		t.Error("the withdrawal row should be replaced")
 	}
-	rows, err := svc.InvestmentValuation.ListTransactions(brokerage.ID, investment.TransactionFilter{})
+	rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), brokerage.ID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestEditWithdrawal_ToTransferCash_ReplacesRow(t *testing.T) {
 
 func TestEditDeposit_ToTransferCash_PutsAccountOnToSide(t *testing.T) {
 	a, _, brokerage, checking, _ := newReplaceEnv(t, func(svc *app.Services, _ *db.DB, acctID types.ID) *investment.Transaction {
-		dep, err := svc.Investment.Deposit(acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("250.00"), "")
+		dep, err := svc.Investment.Deposit(t.Context(), acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("250.00"), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestEditWithdrawal_ToTransferCash_TabKeepsAccounts(t *testing.T) {
 // notification, not a dialog that fails on save.
 func TestEditFee_ToTransferCash_Refused(t *testing.T) {
 	a, _, _, _, _ := newReplaceEnv(t, func(svc *app.Services, _ *db.DB, acctID types.ID) *investment.Transaction {
-		fee, err := svc.Investment.Fee(acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("5.00"), "")
+		fee, err := svc.Investment.Fee(t.Context(), acctID, types.NewDate(2019, time.December, 19), types.MustNewMoney("5.00"), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,16 +183,16 @@ func TestEditReconciledRow_ToTransferCash_Refused(t *testing.T) {
 				var r *investment.Transaction
 				var err error
 				if rowType == investment.TransactionTypeDeposit {
-					r, err = svc.Investment.Deposit(acctID, date, amount, "")
+					r, err = svc.Investment.Deposit(t.Context(), acctID, date, amount, "")
 				} else {
-					r, err = svc.Investment.Withdrawal(acctID, date, amount, "")
+					r, err = svc.Investment.Withdrawal(t.Context(), acctID, date, amount, "")
 				}
 				if err != nil {
 					t.Fatal(err)
 				}
 				// No service reconciles an investment row; a row moved from an
 				// older file can be reconciled.
-				if err := investment.NewRepository(database).UpdateStatus(r.ID, investment.TransactionStatusReconciled); err != nil {
+				if err := investment.NewRepository(database).UpdateStatus(t.Context(), r.ID, investment.TransactionStatusReconciled); err != nil {
 					t.Fatal(err)
 				}
 				r.Reconcile()
@@ -200,7 +200,7 @@ func TestEditReconciledRow_ToTransferCash_Refused(t *testing.T) {
 			})
 
 			wantLocked(t, a, row, "reconciled")
-			got, err := svc.InvestmentValuation.GetTransaction(row.ID)
+			got, err := svc.InvestmentValuation.GetTransaction(t.Context(), row.ID)
 			if err != nil {
 				t.Fatalf("the row is gone: %v", err)
 			}

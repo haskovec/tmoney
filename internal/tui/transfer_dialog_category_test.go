@@ -373,7 +373,7 @@ func newCategorySvcForParentTest(t *testing.T) (*category.Service, *category.Cat
 	database := dbtest.New(t)
 	svc := category.NewService(category.NewRepository(database), database)
 	parent := category.NewCategory("Utilities", category.TypeExpense)
-	if err := svc.Create(parent); err != nil {
+	if err := svc.Create(t.Context(), parent); err != nil {
 		t.Fatalf("create parent category: %v", err)
 	}
 	return svc, parent

@@ -27,10 +27,10 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 		date := types.NewDate(2018, time.June, 15)
 
 		// Buy 3 shares total
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("1000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("1000.00"), "")
 		buyShares := types.MustNewQuantity("3")
 		buyPrice := types.MustNewMoney("50.00")
-		_, err := env.svc.Buy(acct.ID, sec.ID, date, buyShares, nil, &buyPrice, types.ZeroMoney, "")
+		_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, buyShares, nil, &buyPrice, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() error = %v", err)
 		}
@@ -38,27 +38,27 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 		// First sell: 1 share at $54.61
 		sellShares1 := types.MustNewQuantity("1")
 		sellPrice1 := types.MustNewMoney("54.61")
-		_, err = env.svc.Sell(acct.ID, sec.ID, date, sellShares1, nil, &sellPrice1, types.ZeroMoney, "", nil)
+		_, err = env.svc.Sell(t.Context(), acct.ID, sec.ID, date, sellShares1, nil, &sellPrice1, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() first error = %v", err)
 		}
 
 		// Second sell: 2 shares at $54.61 (mistake price)
 		sellShares2 := types.MustNewQuantity("2")
-		sell2, err := env.svc.Sell(acct.ID, sec.ID, date, sellShares2, nil, &sellPrice1, types.ZeroMoney, "", nil)
+		sell2, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, sellShares2, nil, &sellPrice1, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() second error = %v", err)
 		}
 
 		// Edit the second sell to the correct price ($55.00) — same shares
 		newPrice := types.MustNewMoney("55.00")
-		_, err = env.editSvc.UpdateSell(sell2.ID, acct.ID, sec.ID, date, sellShares2, nil, &newPrice, types.ZeroMoney, "", nil)
+		_, err = env.editSvc.UpdateSell(t.Context(), sell2.ID, acct.ID, sec.ID, date, sellShares2, nil, &newPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("UpdateSell() unexpected error: %v", err)
 		}
 
 		// Verify the position: 3 bought, 3 sold → 0 shares remaining
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -73,28 +73,28 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 		sec := createSec(t, env.secRepo, "VTI")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("1000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("1000.00"), "")
 		shares := types.MustNewQuantity("10")
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
 
 		// Sell 5 shares
 		sellShares := types.MustNewQuantity("5")
 		sellPrice := types.MustNewMoney("110.00")
-		sellTxn, err := env.svc.Sell(acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
+		sellTxn, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Edit sell down to 3 shares
 		newSellShares := types.MustNewQuantity("3")
-		_, err = env.editSvc.UpdateSell(sellTxn.ID, acct.ID, sec.ID, date, newSellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
+		_, err = env.editSvc.UpdateSell(t.Context(), sellTxn.ID, acct.ID, sec.ID, date, newSellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("UpdateSell() error = %v", err)
 		}
 
 		// Position: 10 bought, 3 sold → 7 shares
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if pos.Shares.String() != "7" {
 			t.Errorf("Expected 7 shares after edit, got %s", pos.Shares.String())
 		}
@@ -106,23 +106,23 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 		sec := createSec(t, env.secRepo, "SPY")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		shares := types.MustNewQuantity("10")
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
 
 		sellShares := types.MustNewQuantity("3")
 		sellPrice := types.MustNewMoney("110.00")
-		sellTxn, _ := env.svc.Sell(acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
+		sellTxn, _ := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
 
 		// Edit the sell up to 7 shares (well within remaining position)
 		newSellShares := types.MustNewQuantity("7")
-		_, err := env.editSvc.UpdateSell(sellTxn.ID, acct.ID, sec.ID, date, newSellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
+		_, err := env.editSvc.UpdateSell(t.Context(), sellTxn.ID, acct.ID, sec.ID, date, newSellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("UpdateSell() error = %v", err)
 		}
 
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if pos.Shares.String() != "3" {
 			t.Errorf("Expected 3 shares after edit, got %s", pos.Shares.String())
 		}
@@ -134,18 +134,18 @@ func TestUpdateSell_NonLotTracking(t *testing.T) {
 		sec := createSec(t, env.secRepo, "MSFT")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("1000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("1000.00"), "")
 		buyShares := types.MustNewQuantity("3")
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, buyShares, nil, &buyPrice, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, buyShares, nil, &buyPrice, types.ZeroMoney, "")
 
 		sellShares := types.MustNewQuantity("1")
 		sellPrice := types.MustNewMoney("110.00")
-		sellTxn, _ := env.svc.Sell(acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
+		sellTxn, _ := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
 
 		// Try to edit the sell to 10 shares (only 3 ever held)
 		newSellShares := types.MustNewQuantity("10")
-		_, err := env.editSvc.UpdateSell(sellTxn.ID, acct.ID, sec.ID, date, newSellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
+		_, err := env.editSvc.UpdateSell(t.Context(), sellTxn.ID, acct.ID, sec.ID, date, newSellShares, nil, &sellPrice, types.ZeroMoney, "", nil)
 		if err == nil {
 			t.Fatal("UpdateSell() expected error for shares exceeding holdings")
 		}
@@ -163,12 +163,12 @@ func TestUpdateBuy_NonLotTracking(t *testing.T) {
 		sec := createSec(t, env.secRepo, "AAPL")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 
 		// Buy 1: 1 share at $40
 		shares1 := types.MustNewQuantity("1")
 		price1 := types.MustNewMoney("40.00")
-		buy1, err := env.svc.Buy(acct.ID, sec.ID, date, shares1, nil, &price1, types.ZeroMoney, "")
+		buy1, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares1, nil, &price1, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() 1 error = %v", err)
 		}
@@ -176,12 +176,12 @@ func TestUpdateBuy_NonLotTracking(t *testing.T) {
 		// Buy 2: 2 shares at $55 → position: 3 shares avg $50
 		shares2 := types.MustNewQuantity("2")
 		price2 := types.MustNewMoney("55.00")
-		_, err = env.svc.Buy(acct.ID, sec.ID, date, shares2, nil, &price2, types.ZeroMoney, "")
+		_, err = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares2, nil, &price2, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy() 2 error = %v", err)
 		}
 
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if pos.Shares.String() != "3" {
 			t.Fatalf("Expected 3 shares, got %s", pos.Shares.String())
 		}
@@ -189,12 +189,12 @@ func TestUpdateBuy_NonLotTracking(t *testing.T) {
 		// Edit Buy 1: 1 share at $40 → 1 share at $45
 		// Expected new avg = ((45 * 1) + (55 * 2)) / 3 = 155 / 3 ≈ 51.6667
 		newPrice := types.MustNewMoney("45.00")
-		_, err = env.editSvc.UpdateBuy(buy1.ID, acct.ID, sec.ID, date, shares1, nil, &newPrice, types.ZeroMoney, "")
+		_, err = env.editSvc.UpdateBuy(t.Context(), buy1.ID, acct.ID, sec.ID, date, shares1, nil, &newPrice, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("UpdateBuy() error = %v", err)
 		}
 
-		pos2, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos2, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if pos2.Shares.String() != "3" {
 			t.Errorf("Expected 3 shares after edit, got %s", pos2.Shares.String())
 		}
@@ -219,20 +219,20 @@ func TestUpdateBuy_LotTracking(t *testing.T) {
 		sec := createSec(t, env.secRepo, "QQQ")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		shares := types.MustNewQuantity("5")
 		price := types.MustNewMoney("100.00")
-		buyTxn, _ := env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
+		buyTxn, _ := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
 
 		// Edit the buy to 5 shares at $105
 		newPrice := types.MustNewMoney("105.00")
-		_, err := env.editSvc.UpdateBuy(buyTxn.ID, acct.ID, sec.ID, date, shares, nil, &newPrice, types.ZeroMoney, "")
+		_, err := env.editSvc.UpdateBuy(t.Context(), buyTxn.ID, acct.ID, sec.ID, date, shares, nil, &newPrice, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("UpdateBuy() error = %v", err)
 		}
 
 		// Exactly one open lot, at the new cost
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(lots) != 1 {
 			t.Fatalf("Expected 1 lot after edit, got %d", len(lots))
 		}
@@ -250,14 +250,14 @@ func TestUpdateSell_LotTracking(t *testing.T) {
 		sec := createSec(t, env.secRepo, "VOO")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 
 		// Buy 5 shares — creates one lot of 5
 		shares := types.MustNewQuantity("5")
 		price := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &price, types.ZeroMoney, "")
 
-		openLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		openLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(openLots) != 1 {
 			t.Fatalf("Expected 1 lot, got %d", len(openLots))
 		}
@@ -267,20 +267,20 @@ func TestUpdateSell_LotTracking(t *testing.T) {
 		sellShares := types.MustNewQuantity("2")
 		sellPrice := types.MustNewMoney("110.00")
 		allocations := []SellLotAllocation{{LotID: lotID, Shares: sellShares}}
-		sellTxn, err := env.svc.Sell(acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", allocations)
+		sellTxn, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, sellShares, nil, &sellPrice, types.ZeroMoney, "", allocations)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Edit the sell to use a different price
 		newPrice := types.MustNewMoney("115.00")
-		_, err = env.editSvc.UpdateSell(sellTxn.ID, acct.ID, sec.ID, date, sellShares, nil, &newPrice, types.ZeroMoney, "", allocations)
+		_, err = env.editSvc.UpdateSell(t.Context(), sellTxn.ID, acct.ID, sec.ID, date, sellShares, nil, &newPrice, types.ZeroMoney, "", allocations)
 		if err != nil {
 			t.Fatalf("UpdateSell() error = %v", err)
 		}
 
 		// Lot should have 3 shares remaining (5 - 2 = 3)
-		updatedLot, _ := env.lotRepo.GetByID(lotID)
+		updatedLot, _ := env.lotRepo.GetByID(t.Context(), lotID)
 		if updatedLot.Shares.String() != "3" {
 			t.Errorf("Expected lot shares 3, got %s", updatedLot.Shares.String())
 		}
@@ -298,17 +298,17 @@ func TestUpdateDividend_NoSideEffects(t *testing.T) {
 		sec := createSec(t, env.secRepo, "T")
 		date := types.NewDate(2024, time.March, 15)
 
-		divTxn, err := env.svc.Dividend(acct.ID, sec.ID, date, types.MustNewMoney("125.00"), "Q1")
+		divTxn, err := env.svc.Dividend(t.Context(), acct.ID, sec.ID, date, types.MustNewMoney("125.00"), "Q1")
 		if err != nil {
 			t.Fatalf("Dividend() error = %v", err)
 		}
 
-		_, err = env.editSvc.UpdateDividend(divTxn.ID, acct.ID, sec.ID, date, types.MustNewMoney("150.00"), "Q1 corrected")
+		_, err = env.editSvc.UpdateDividend(t.Context(), divTxn.ID, acct.ID, sec.ID, date, types.MustNewMoney("150.00"), "Q1 corrected")
 		if err != nil {
 			t.Fatalf("UpdateDividend() error = %v", err)
 		}
 
-		balance, _ := env.svc.GetCashBalance(acct.ID)
+		balance, _ := env.svc.GetCashBalance(t.Context(), acct.ID)
 		if balance.String() != "150" {
 			t.Errorf("Expected balance 150 after edit, got %s", balance.String())
 		}
@@ -322,15 +322,15 @@ func TestUpdateFee_AllowsNegativeBalance(t *testing.T) {
 		acct := createInvAccount(t, accountRepo, "Brokerage")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = svc.Deposit(acct.ID, date, types.MustNewMoney("100.00"), "")
-		feeTxn, _ := svc.Fee(acct.ID, date, types.MustNewMoney("25.00"), "")
+		_, _ = svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("100.00"), "")
+		feeTxn, _ := svc.Fee(t.Context(), acct.ID, date, types.MustNewMoney("25.00"), "")
 
-		_, err := NewEditService(svc).UpdateFee(feeTxn.ID, acct.ID, date, types.MustNewMoney("200.00"), "")
+		_, err := NewEditService(svc).UpdateFee(t.Context(), feeTxn.ID, acct.ID, date, types.MustNewMoney("200.00"), "")
 		if err != nil {
 			t.Fatalf("UpdateFee() error = %v", err)
 		}
 
-		balance, _ := svc.GetCashBalance(acct.ID)
+		balance, _ := svc.GetCashBalance(t.Context(), acct.ID)
 		if balance.String() != "-100" {
 			t.Errorf("Expected balance -100 after edit, got %s", balance.String())
 		}
@@ -348,23 +348,23 @@ func TestUpdateFeeLiquidation_NonLotTracking(t *testing.T) {
 		// fee_liquidation has no cash effect, so no deposit is needed.
 		shares := types.MustNewQuantity("10")
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, shares, nil, &buyPrice, types.ZeroMoney, "")
 
 		flShares := types.MustNewQuantity("5")
 		flPrice := types.MustNewMoney("110.00")
-		flTxn, err := env.svc.FeeLiquidation(acct.ID, sec.ID, date, flShares, nil, &flPrice, types.ZeroMoney, "", nil)
+		flTxn, err := env.svc.FeeLiquidation(t.Context(), acct.ID, sec.ID, date, flShares, nil, &flPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("FeeLiquidation() error = %v", err)
 		}
 
 		newShares := types.MustNewQuantity("3")
-		_, err = env.editSvc.UpdateFeeLiquidation(flTxn.ID, acct.ID, sec.ID, date, newShares, nil, &flPrice, types.ZeroMoney, "", nil)
+		_, err = env.editSvc.UpdateFeeLiquidation(t.Context(), flTxn.ID, acct.ID, sec.ID, date, newShares, nil, &flPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("UpdateFeeLiquidation() error = %v", err)
 		}
 
 		// Position: 10 bought, 3 liquidated → 7 shares
-		pos, _ := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, _ := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if pos.Shares.String() != "7" {
 			t.Errorf("Expected 7 shares after edit, got %s", pos.Shares.String())
 		}
@@ -377,11 +377,11 @@ func TestUpdateFeeLiquidation_NonLotTracking(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("3"), nil, &buyPrice, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("3"), nil, &buyPrice, types.ZeroMoney, "")
 		flPrice := types.MustNewMoney("110.00")
-		flTxn, _ := env.svc.FeeLiquidation(acct.ID, sec.ID, date, types.MustNewQuantity("1"), nil, &flPrice, types.ZeroMoney, "", nil)
+		flTxn, _ := env.svc.FeeLiquidation(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("1"), nil, &flPrice, types.ZeroMoney, "", nil)
 
-		_, err := env.editSvc.UpdateFeeLiquidation(flTxn.ID, acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &flPrice, types.ZeroMoney, "", nil)
+		_, err := env.editSvc.UpdateFeeLiquidation(t.Context(), flTxn.ID, acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &flPrice, types.ZeroMoney, "", nil)
 		if err == nil {
 			t.Fatal("UpdateFeeLiquidation() expected error for shares exceeding holdings")
 		}
@@ -400,8 +400,8 @@ func TestUpdateFeeLiquidation_LotTracking(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &buyPrice, types.ZeroMoney, "")
-		openLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), nil, &buyPrice, types.ZeroMoney, "")
+		openLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(openLots) != 1 {
 			t.Fatalf("expected 1 open lot, got %d", len(openLots))
 		}
@@ -410,20 +410,20 @@ func TestUpdateFeeLiquidation_LotTracking(t *testing.T) {
 		flShares := types.MustNewQuantity("2")
 		flPrice := types.MustNewMoney("110.00")
 		alloc := []SellLotAllocation{{LotID: lotID, Shares: flShares}}
-		flTxn, err := env.svc.FeeLiquidation(acct.ID, sec.ID, date, flShares, nil, &flPrice, types.ZeroMoney, "", alloc)
+		flTxn, err := env.svc.FeeLiquidation(t.Context(), acct.ID, sec.ID, date, flShares, nil, &flPrice, types.ZeroMoney, "", alloc)
 		if err != nil {
 			t.Fatalf("FeeLiquidation() error = %v", err)
 		}
 
 		newPrice := types.MustNewMoney("115.00")
-		_, err = env.editSvc.UpdateFeeLiquidation(flTxn.ID, acct.ID, sec.ID, date, flShares, nil, &newPrice, types.ZeroMoney, "", alloc)
+		_, err = env.editSvc.UpdateFeeLiquidation(t.Context(), flTxn.ID, acct.ID, sec.ID, date, flShares, nil, &newPrice, types.ZeroMoney, "", alloc)
 		if err != nil {
 			t.Fatalf("UpdateFeeLiquidation() error = %v", err)
 		}
 
 		// Lot restored to 5 on reverse, reduced by 2 by the re-created
 		// fee-liquidation → 3 open shares.
-		updatedLot, err := env.lotRepo.GetByID(lotID)
+		updatedLot, err := env.lotRepo.GetByID(t.Context(), lotID)
 		if err != nil {
 			t.Fatalf("GetByID(lot) error = %v", err)
 		}
@@ -445,23 +445,23 @@ func TestUpdateFeeLiquidation_LotTracking(t *testing.T) {
 		date := types.NewDate(2024, time.March, 15)
 
 		buyPrice := types.MustNewMoney("100.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &buyPrice, types.ZeroMoney, "")
-		openLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &buyPrice, types.ZeroMoney, "")
+		openLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		lotID := openLots[0].ID
 
 		// Original fee-liquidation of 3 (auto-FIFO → lot down to 7).
 		flPrice := types.MustNewMoney("110.00")
-		flTxn, err := env.svc.FeeLiquidation(acct.ID, sec.ID, date, types.MustNewQuantity("3"), nil, &flPrice, types.ZeroMoney, "", nil)
+		flTxn, err := env.svc.FeeLiquidation(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("3"), nil, &flPrice, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("FeeLiquidation() error = %v", err)
 		}
 
 		// Edit UP to 9 shares. 9 > the 7 remaining pre-reverse, but the reverse
 		// restores the lot to 10 first, so 9 is valid and must succeed.
-		if _, err := env.editSvc.UpdateFeeLiquidation(flTxn.ID, acct.ID, sec.ID, date, types.MustNewQuantity("9"), nil, &flPrice, types.ZeroMoney, "", nil); err != nil {
+		if _, err := env.editSvc.UpdateFeeLiquidation(t.Context(), flTxn.ID, acct.ID, sec.ID, date, types.MustNewQuantity("9"), nil, &flPrice, types.ZeroMoney, "", nil); err != nil {
 			t.Fatalf("UpdateFeeLiquidation() grow-shares error = %v", err)
 		}
-		updatedLot, _ := env.lotRepo.GetByID(lotID)
+		updatedLot, _ := env.lotRepo.GetByID(t.Context(), lotID)
 		if updatedLot.Shares.String() != "1" {
 			t.Errorf("Expected lot shares 1 (10 - 9), got %s", updatedLot.Shares.String())
 		}

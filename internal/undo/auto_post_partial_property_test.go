@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -106,7 +107,7 @@ type faultyTransferPort struct {
 	failFrom types.Date
 }
 
-func (p *faultyTransferPort) CreateTransfer(
+func (p *faultyTransferPort) CreateTransfer(ctx context.Context,
 	q db.Queryer,
 	fromAccountID, toAccountID types.ID,
 	date types.Date,
@@ -114,7 +115,7 @@ func (p *faultyTransferPort) CreateTransfer(
 	memo string,
 	categoryID types.NullableID,
 ) (types.ID, types.ID, error) {
-	transferID, regularLegID, err := p.TransferPort.CreateTransfer(q, fromAccountID, toAccountID, date, amount, memo, categoryID)
+	transferID, regularLegID, err := p.TransferPort.CreateTransfer(ctx, q, fromAccountID, toAccountID, date, amount, memo, categoryID)
 	if err != nil || fromAccountID != p.from || date.Before(p.failFrom) {
 		return transferID, regularLegID, err
 	}
@@ -141,7 +142,7 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 	faulty := createTestAccountOfType(t, env.accountRepo, "Contoso Checking", account.TypeChecking).ID
 	card := createTestAccountOfType(t, env.accountRepo, "Maple Card", account.TypeCreditCard).ID
 	water := payee.NewPayee("Northwind Water")
-	if err := env.payeeRepo.Create(water); err != nil {
+	if err := env.payeeRepo.Create(t.Context(), water); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	env.scheduledSvc.SetTransferPort(&faultyTransferPort{TransferPort: env.transferSvc, from: faulty, failFrom: today})
@@ -177,15 +178,15 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 		st.SetPostLeadDays(0)
 		if kind == kindFailsBeforeWrite {
 			// Saved past the service's check, as a schedule saved before it.
-			if err := repo.Create(st); err != nil {
+			if err := repo.Create(t.Context(), st); err != nil {
 				t.Fatalf("create schedule: %v", err)
 			}
 			for _, line := range st.Splits {
-				if err := repo.SplitRepo().Create(line); err != nil {
+				if err := repo.SplitRepo().Create(t.Context(), line); err != nil {
 					t.Fatalf("create schedule line: %v", err)
 				}
 			}
-		} else if err := env.scheduledSvc.Create(st); err != nil {
+		} else if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() schedule: %v", err)
 		}
 		set = append(set, partialFailureSchedule{st: st, kind: kind, due: st.NextDate})
@@ -213,14 +214,14 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 			want++
 		}
 	}
-	if n, err := env.scheduledSvc.CountAutoPostDue(); err != nil || n != want {
+	if n, err := env.scheduledSvc.CountAutoPostDue(t.Context()); err != nil || n != want {
 		t.Errorf("CountAutoPostDue() = %d, error %v; want %d", n, err, want)
 	}
 	if got := autoPostState(t, env.database); got != before {
 		t.Error("CountAutoPostDue() changed the tables")
 	}
 
-	summary, err := env.scheduledSvc.AutoPost()
+	summary, err := env.scheduledSvc.AutoPost(t.Context())
 	if summary == nil {
 		t.Fatalf("AutoPost() summary = nil, error %v; want the summary of what posted", err)
 	}
@@ -265,7 +266,7 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 	}
 	for _, s := range set {
 		r, in := results[s.st.ID]
-		stored, gerr := env.scheduledSvc.GetByID(s.st.ID)
+		stored, gerr := env.scheduledSvc.GetByID(t.Context(), s.st.ID)
 		if gerr != nil {
 			t.Fatalf("GetByID(%s): %v", s.st.ID, gerr)
 		}
@@ -294,7 +295,7 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 	// two accounts.
 	txnRepo := transaction.NewRepository(env.database)
 	for _, id := range []types.ID{faulty, card} {
-		rows, lerr := txnRepo.ListByAccount(id)
+		rows, lerr := txnRepo.ListByAccount(t.Context(), id)
 		if lerr != nil {
 			t.Fatalf("ListByAccount: %v", lerr)
 		}
@@ -310,15 +311,15 @@ func runAutoPostPartialFailure(t *testing.T, seed uint64) partialFailureSeen {
 	}
 	mgr := undo.NewManager()
 	mgr.Push(undo.NewAutoPostCommand(env.database, env.txnSvc, env.transferSvc, env.scheduledSvc, summary))
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
 	assertAutoPostState(t, env.database, before, "after the undo")
-	if _, err := mgr.Redo(); err != nil {
+	if _, err := mgr.Redo(t.Context()); err != nil {
 		t.Fatalf("Redo() error = %v", err)
 	}
 	assertAutoPostState(t, env.database, after, "after the redo")
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("last Undo() error = %v", err)
 	}
 	assertAutoPostState(t, env.database, before, "after the last undo")

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -100,10 +101,10 @@ func (s *CorporateActionService) ledger() *Service {
 // steps that the action wrote can round the average cost on another path. An
 // account that tracks lots, and a position that no replay rebuilds, keep what
 // the action wrote.
-func (s *CorporateActionService) replayActionPositions(accountIDs []types.ID, securityIDs ...types.ID) error {
+func (s *CorporateActionService) replayActionPositions(ctx context.Context, accountIDs []types.ID, securityIDs ...types.ID) error {
 	led := s.ledger()
 	for _, id := range accountIDs {
-		acct, err := led.getInvestmentAccount(id)
+		acct, err := led.getInvestmentAccount(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -111,7 +112,7 @@ func (s *CorporateActionService) replayActionPositions(accountIDs []types.ID, se
 			continue
 		}
 		for _, securityID := range securityIDs {
-			if _, err := led.replayToPosition(acct, securityID); err != nil {
+			if _, err := led.replayToPosition(ctx, acct, securityID); err != nil {
 				return fmt.Errorf("failed to replay the position of account %q: %w", acct.Name, err)
 			}
 		}
@@ -123,23 +124,23 @@ func (s *CorporateActionService) replayActionPositions(accountIDs []types.ID, se
 // already-bound transaction. A corporate action's full write-set — the biggest
 // in the app (loops over lots/positions/prices plus minted rows) — commits once
 // or not at all.
-func (s *CorporateActionService) runInTx(fn func(b *CorporateActionService) error) error {
+func (s *CorporateActionService) runInTx(ctx context.Context, fn func(b *CorporateActionService) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
 
 // ListBySecurity retrieves all corporate actions for a security (as source or target).
-func (s *CorporateActionService) ListBySecurity(securityID types.ID) ([]*CorporateAction, error) {
-	return s.caRepo.ListBySecurity(securityID)
+func (s *CorporateActionService) ListBySecurity(ctx context.Context, securityID types.ID) ([]*CorporateAction, error) {
+	return s.caRepo.ListBySecurity(ctx, securityID)
 }
 
 // ListAll retrieves every corporate action in the database.
-func (s *CorporateActionService) ListAll() ([]*CorporateAction, error) {
-	return s.caRepo.ListAll()
+func (s *CorporateActionService) ListAll(ctx context.Context) ([]*CorporateAction, error) {
+	return s.caRepo.ListAll(ctx)
 }
 
 // accountUsesLotsFor reports whether the account holds (or held) the security
@@ -147,8 +148,8 @@ func (s *CorporateActionService) ListAll() ([]*CorporateAction, error) {
 // corporate actions (merger, spin-off) skip such an account in their position
 // path, or they would create the shares twice. An account that tracks lots has no position (HIGH-15), but an
 // enable-lots that failed part way before HIGH-13 left an account with both.
-func (s *CorporateActionService) accountUsesLotsFor(accountID, securityID types.ID) (bool, error) {
-	lots, err := s.lotRepo.ListByAccountAndSecurity(accountID, securityID, true)
+func (s *CorporateActionService) accountUsesLotsFor(ctx context.Context, accountID, securityID types.ID) (bool, error) {
+	lots, err := s.lotRepo.ListByAccountAndSecurity(ctx, accountID, securityID, true)
 	if err != nil {
 		return false, err
 	}

@@ -50,7 +50,7 @@ func TestLoanAdd_FirstPaymentNotBeforeOpening(t *testing.T) {
 			_, err := runLoan(t, args...)
 
 			svc := clitest.OpenSvc(t, dbPath)
-			funding, ferr := svc.Account.GetByName(tt.from)
+			funding, ferr := svc.Account.GetByName(t.Context(), tt.from)
 			if ferr != nil {
 				t.Fatalf("GetByName(%s): %v", tt.from, ferr)
 			}
@@ -63,10 +63,10 @@ func TestLoanAdd_FirstPaymentNotBeforeOpening(t *testing.T) {
 						t.Errorf("error = %q, want it to contain %q", err, want)
 					}
 				}
-				if _, gerr := svc.Account.GetByName("Car Loan"); gerr == nil {
+				if _, gerr := svc.Account.GetByName(t.Context(), "Car Loan"); gerr == nil {
 					t.Error("the refused loan add created the loan account")
 				}
-				if scheds, _ := svc.Scheduled.ListByAccount(funding.ID); len(scheds) != 0 {
+				if scheds, _ := svc.Scheduled.ListByAccount(t.Context(), funding.ID); len(scheds) != 0 {
 					t.Errorf("the refused loan add created %d schedules", len(scheds))
 				}
 				return
@@ -77,7 +77,7 @@ func TestLoanAdd_FirstPaymentNotBeforeOpening(t *testing.T) {
 
 			// The first payment posts: its rows are not dated before an
 			// account's opening date.
-			scheds, err := svc.Scheduled.ListByAccount(funding.ID)
+			scheds, err := svc.Scheduled.ListByAccount(t.Context(), funding.ID)
 			if err != nil || len(scheds) != 1 {
 				t.Fatalf("ListByAccount = %d schedules, %v; want 1", len(scheds), err)
 			}
@@ -85,11 +85,11 @@ func TestLoanAdd_FirstPaymentNotBeforeOpening(t *testing.T) {
 				t.Fatalf("scheduled post of the first payment: %v", err)
 			}
 			svc = clitest.OpenSvc(t, dbPath)
-			loanAcct, err := svc.Account.GetByName("Car Loan")
+			loanAcct, err := svc.Account.GetByName(t.Context(), "Car Loan")
 			if err != nil {
 				t.Fatalf("GetByName(Car Loan): %v", err)
 			}
-			rows, err := svc.Transaction.ListByAccount(loanAcct.ID)
+			rows, err := svc.Transaction.ListByAccount(t.Context(), loanAcct.ID)
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("loan account rows = %d, %v; want 1 (the principal line's counterpart)", len(rows), err)
 			}
@@ -112,7 +112,7 @@ func setupFirstPaymentDB(t *testing.T, lateOpening types.Date) string {
 		account.NewAccount("Late Checking", account.TypeChecking, "USD",
 			types.MustNewMoney("50000.00"), lateOpening),
 	} {
-		if err := repo.Create(acct); err != nil {
+		if err := repo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("setup: create %s: %v", acct.Name, err)
 		}
 	}

@@ -25,11 +25,11 @@ func TestScheduledPost_InvestmentToInvestmentTransfer(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	from := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(from); err != nil {
+	if err := acctRepo.Create(t.Context(), from); err != nil {
 		t.Fatalf("setup: create Rollover IRA: %v", err)
 	}
 	to := account.NewAccount("Roth IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(to); err != nil {
+	if err := acctRepo.Create(t.Context(), to); err != nil {
 		t.Fatalf("setup: create Roth IRA: %v", err)
 	}
 
@@ -37,7 +37,7 @@ func TestScheduledPost_InvestmentToInvestmentTransfer(t *testing.T) {
 	st := scheduleddom.NewTransactionWithAmount(from.ID, scheduleddom.FrequencyMonthly,
 		types.Today(), types.MustNewMoney("-500.00"))
 	st.SetTransfer(to.ID)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create schedule: %v", err)
 	}
 	database.Close()
@@ -67,13 +67,13 @@ func TestScheduledPost_InvestmentToInvestmentTransfer(t *testing.T) {
 	}
 
 	// The schedule advanced, and both investment legs exist.
-	reopened, err := db.Open(dbPath)
+	reopened, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer reopened.Close()
 
-	after, err := scheduleddom.NewRepository(reopened).GetByID(st.ID)
+	after, err := scheduleddom.NewRepository(reopened).GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}

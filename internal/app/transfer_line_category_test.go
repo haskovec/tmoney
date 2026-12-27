@@ -24,13 +24,13 @@ import (
 func systemCategories(t *testing.T, e *currencyEnv) []*category.Category {
 	t.Helper()
 	transferCat := category.NewSystemCategory("Transfer", category.TypeExpense)
-	if err := category.NewRepository(e.db).Create(transferCat); err != nil {
+	if err := category.NewRepository(e.db).Create(t.Context(), transferCat); err != nil {
 		t.Fatalf("setup: Transfer category: %v", err)
 	}
-	if _, err := e.svc.Category.EnsureValueAdjustmentCategory(); err != nil {
+	if _, err := e.svc.Category.EnsureValueAdjustmentCategory(t.Context()); err != nil {
 		t.Fatalf("setup: Value Adjustment category: %v", err)
 	}
-	valueAdj, err := e.svc.Category.GetByName(category.ValueAdjustmentCategoryName, nil)
+	valueAdj, err := e.svc.Category.GetByName(t.Context(), category.ValueAdjustmentCategoryName, nil)
 	if err != nil {
 		t.Fatalf("setup: Value Adjustment category: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestScheduledTransferLine_SystemCategoryRefused(t *testing.T) {
 			st := e.lineSchedule(from, to)
 			st.Splits[1].CategoryID = types.NullableID{ID: cat.ID, Valid: true}
 			before := tablesStateNoTimes(t, e.db)
-			if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](e.svc.Scheduled.Create(st)); !ok {
+			if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](e.svc.Scheduled.Create(t.Context(), st)); !ok {
 				t.Fatal("Create of a schedule with a system category on its transfer line was not refused with *transaction.SystemCategoryTransferError")
 			}
 			if after := tablesStateNoTimes(t, e.db); after != before {
@@ -59,10 +59,10 @@ func TestScheduledTransferLine_SystemCategoryRefused(t *testing.T) {
 
 			st = e.lineSchedule(from, to)
 			st.Splits[1].CategoryID = types.NullableID{ID: e.groceries.ID, Valid: true}
-			if err := e.svc.Scheduled.Create(st); err != nil {
+			if err := e.svc.Scheduled.Create(t.Context(), st); err != nil {
 				t.Fatalf("Create with a non-system category on the transfer line: %v", err)
 			}
-			stored, err := e.svc.Scheduled.GetByID(st.ID)
+			stored, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
@@ -72,7 +72,7 @@ func TestScheduledTransferLine_SystemCategoryRefused(t *testing.T) {
 				}
 			}
 			before = tablesStateNoTimes(t, e.db)
-			if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](e.svc.Scheduled.Update(stored)); !ok {
+			if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](e.svc.Scheduled.Update(t.Context(), stored)); !ok {
 				t.Fatal("Update to a system category on the transfer line was not refused with *transaction.SystemCategoryTransferError")
 			}
 			if after := tablesStateNoTimes(t, e.db); after != before {
@@ -104,13 +104,13 @@ func legacySystemCategorySchedule(t *testing.T, e *currencyEnv, shape string, fr
 	for _, p := range prepare {
 		p(st)
 	}
-	if err := e.svc.Scheduled.Create(st); err != nil {
+	if err := e.svc.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: schedule: %v", err)
 	}
-	if _, err := e.db.Conn().Exec(query, cat.ID.String(), st.ID.String()); err != nil {
+	if _, err := e.db.Conn().ExecContext(t.Context(), query, cat.ID.String(), st.ID.String()); err != nil {
 		t.Fatalf("setup: give the transfer a system category: %v", err)
 	}
-	stored, err := e.svc.Scheduled.GetByID(st.ID)
+	stored, err := e.svc.Scheduled.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -156,10 +156,10 @@ func TestLegacySystemCategorySchedule_UndoWritesBack(t *testing.T) {
 					saved := tablesStateNoTimes(t, e.db)
 
 					m := undo.NewManager()
-					if err := m.Execute(cmd.make(e, st)); err != nil {
+					if err := m.Execute(t.Context(), cmd.make(e, st)); err != nil {
 						t.Fatalf("%s: %v", cmd.name, err)
 					}
-					if _, err := m.Undo(); err != nil {
+					if _, err := m.Undo(t.Context()); err != nil {
 						t.Fatalf("undo of the %s: %v", cmd.name, err)
 					}
 					if after := tablesStateNoTimes(t, e.db); after != saved {
@@ -196,14 +196,14 @@ func TestAutoPost_SkipsSystemCategorySchedule(t *testing.T) {
 				legacy := legacySystemCategorySchedule(t, e, shape, from, to, cat, autoPost)
 				good := transferSchedule(from, other)
 				autoPost(good)
-				if err := e.svc.Scheduled.Create(good); err != nil {
+				if err := e.svc.Scheduled.Create(t.Context(), good); err != nil {
 					t.Fatalf("setup: schedule: %v", err)
 				}
 
-				if n, err := e.svc.Scheduled.CountAutoPostDue(); err != nil || n != 1 {
+				if n, err := e.svc.Scheduled.CountAutoPostDue(t.Context()); err != nil || n != 1 {
 					t.Errorf("CountAutoPostDue() = %d, error %v; want 1", n, err)
 				}
-				summary, err := e.svc.Scheduled.AutoPost()
+				summary, err := e.svc.Scheduled.AutoPost(t.Context())
 				if err != nil {
 					t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)
 				}
@@ -222,14 +222,14 @@ func TestAutoPost_SkipsSystemCategorySchedule(t *testing.T) {
 				if !posted {
 					t.Errorf("the other schedule did not post: %+v", summary.Results)
 				}
-				rows, err := e.svc.Transaction.ListByAccount(to.ID)
+				rows, err := e.svc.Transaction.ListByAccount(t.Context(), to.ID)
 				if err != nil {
 					t.Fatalf("ListByAccount: %v", err)
 				}
 				if len(rows) != 0 {
 					t.Errorf("the target account holds %d rows, want 0", len(rows))
 				}
-				after, err := e.svc.Scheduled.GetByID(legacy.ID)
+				after, err := e.svc.Scheduled.GetByID(t.Context(), legacy.ID)
 				if err != nil {
 					t.Fatalf("GetByID: %v", err)
 				}
@@ -259,7 +259,7 @@ func TestAutoPost_SkipsOccurrenceBeforeOpening(t *testing.T) {
 				targetType = account.TypeInvestment
 			}
 			late := account.NewAccount("Opens Later", targetType, "USD", types.ZeroMoney, curDate.AddDays(10))
-			if err := e.svc.Account.Create(late); err != nil {
+			if err := e.svc.Account.Create(t.Context(), late); err != nil {
 				t.Fatalf("setup: create account: %v", err)
 			}
 
@@ -276,14 +276,14 @@ func TestAutoPost_SkipsOccurrenceBeforeOpening(t *testing.T) {
 			// Create refuses the early schedule now. Recreate writes it as a
 			// file saved before that check, or before the account's opening
 			// date moved later, can hold it.
-			if err := e.svc.Scheduled.Recreate(early); err != nil {
+			if err := e.svc.Scheduled.Recreate(t.Context(), early); err != nil {
 				t.Fatalf("setup: early schedule: %v", err)
 			}
-			if err := e.svc.Scheduled.Create(good); err != nil {
+			if err := e.svc.Scheduled.Create(t.Context(), good); err != nil {
 				t.Fatalf("setup: schedule: %v", err)
 			}
 
-			summary, err := e.svc.Scheduled.AutoPost()
+			summary, err := e.svc.Scheduled.AutoPost(t.Context())
 			if err != nil {
 				t.Fatalf("AutoPost error = %v, want nil: the schedule is a skip", err)
 			}
@@ -302,14 +302,14 @@ func TestAutoPost_SkipsOccurrenceBeforeOpening(t *testing.T) {
 			if !posted {
 				t.Errorf("the other schedule did not post: %+v", summary.Results)
 			}
-			rows, err := e.svc.Transaction.ListByAccount(from.ID)
+			rows, err := e.svc.Transaction.ListByAccount(t.Context(), from.ID)
 			if err != nil {
 				t.Fatalf("ListByAccount: %v", err)
 			}
 			if len(rows) != 1 {
 				t.Errorf("the funding account holds %d rows, want 1 (the other schedule's leg)", len(rows))
 			}
-			after, err := e.svc.Scheduled.GetByID(early.ID)
+			after, err := e.svc.Scheduled.GetByID(t.Context(), early.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}

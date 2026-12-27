@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 
@@ -48,9 +49,9 @@ const splitColumns = `id, scheduled_transaction_id, category_id, transfer_accoun
 // point at an existing category. A categorized transfer (both set — migration
 // 029) is verified against both, no longer short-circuiting past the category
 // check.
-func (r *SplitRepository) verifyReferences(split *Split) error {
+func (r *SplitRepository) verifyReferences(ctx context.Context, split *Split) error {
 	var exists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM scheduled_transactions WHERE id = CAST(? AS UUID))`,
 		split.ScheduledTransactionID.String(),
 	).Scan(&exists)
@@ -65,7 +66,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 	}
 
 	if split.TransferAccountID.Valid {
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			split.TransferAccountID.ID.String(),
 		).Scan(&exists)
@@ -83,7 +84,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 	}
 
 	if split.CategoryID.Valid {
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			split.CategoryID.ID.String(),
 		).Scan(&exists)
@@ -101,8 +102,8 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 }
 
 // Create inserts a new scheduled split into the database.
-func (r *SplitRepository) Create(split *Split) error {
-	if err := r.verifyReferences(split); err != nil {
+func (r *SplitRepository) Create(ctx context.Context, split *Split) error {
+	if err := r.verifyReferences(ctx, split); err != nil {
 		return err
 	}
 
@@ -113,7 +114,7 @@ func (r *SplitRepository) Create(split *Split) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		split.ID,
 		split.ScheduledTransactionID,
 		dbutil.NullID(split.CategoryID),
@@ -132,14 +133,14 @@ func (r *SplitRepository) Create(split *Split) error {
 }
 
 // GetByID retrieves a scheduled split by its ID.
-func (r *SplitRepository) GetByID(id types.ID) (*Split, error) {
+func (r *SplitRepository) GetByID(ctx context.Context, id types.ID) (*Split, error) {
 	query := `
 		SELECT ` + splitColumns + `
 		FROM scheduled_split_items
 		WHERE id = CAST(? AS UUID)
 	`
 
-	rows, err := r.q().Query(query, id.String())
+	rows, err := r.q().QueryContext(ctx, query, id.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get scheduled split: %w", err)
 	}
@@ -158,7 +159,7 @@ func (r *SplitRepository) GetByID(id types.ID) (*Split, error) {
 
 // ListByScheduledTransaction retrieves all splits for a scheduled transaction
 // ordered by created_at ascending.
-func (r *SplitRepository) ListByScheduledTransaction(scheduledTransactionID types.ID) ([]*Split, error) {
+func (r *SplitRepository) ListByScheduledTransaction(ctx context.Context, scheduledTransactionID types.ID) ([]*Split, error) {
 	query := `
 		SELECT ` + splitColumns + `
 		FROM scheduled_split_items
@@ -166,12 +167,12 @@ func (r *SplitRepository) ListByScheduledTransaction(scheduledTransactionID type
 		ORDER BY created_at
 	`
 
-	return r.querySplitsWithArgs(query, scheduledTransactionID.String())
+	return r.querySplitsWithArgs(ctx, query, scheduledTransactionID.String())
 }
 
 // Update updates an existing scheduled split in the database.
-func (r *SplitRepository) Update(split *Split) error {
-	if err := r.verifyReferences(split); err != nil {
+func (r *SplitRepository) Update(ctx context.Context, split *Split) error {
+	if err := r.verifyReferences(ctx, split); err != nil {
 		return err
 	}
 
@@ -190,7 +191,7 @@ func (r *SplitRepository) Update(split *Split) error {
 		WHERE id = CAST(? AS UUID)
 	`, catCast, xferAcctCast)
 
-	result, err := r.q().Exec(query,
+	result, err := r.q().ExecContext(ctx, query,
 		split.ScheduledTransactionID.String(),
 		dbutil.NullID(split.CategoryID),
 		dbutil.NullID(split.TransferAccountID),
@@ -216,8 +217,8 @@ func (r *SplitRepository) Update(split *Split) error {
 }
 
 // Delete removes a scheduled split from the database.
-func (r *SplitRepository) Delete(id types.ID) error {
-	result, err := r.q().Exec(
+func (r *SplitRepository) Delete(ctx context.Context, id types.ID) error {
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM scheduled_split_items WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
@@ -237,8 +238,8 @@ func (r *SplitRepository) Delete(id types.ID) error {
 }
 
 // DeleteByScheduledTransaction removes all splits for a scheduled transaction.
-func (r *SplitRepository) DeleteByScheduledTransaction(scheduledTransactionID types.ID) (int, error) {
-	result, err := r.q().Exec(
+func (r *SplitRepository) DeleteByScheduledTransaction(ctx context.Context, scheduledTransactionID types.ID) (int, error) {
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM scheduled_split_items WHERE scheduled_transaction_id = CAST(? AS UUID)`,
 		scheduledTransactionID.String(),
 	)
@@ -255,9 +256,9 @@ func (r *SplitRepository) DeleteByScheduledTransaction(scheduledTransactionID ty
 }
 
 // CountByScheduledTransaction returns the number of splits for a scheduled transaction.
-func (r *SplitRepository) CountByScheduledTransaction(scheduledTransactionID types.ID) (int, error) {
+func (r *SplitRepository) CountByScheduledTransaction(ctx context.Context, scheduledTransactionID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scheduled_split_items WHERE scheduled_transaction_id = CAST(? AS UUID)
 	`, scheduledTransactionID.String()).Scan(&count)
 	if err != nil {
@@ -267,8 +268,8 @@ func (r *SplitRepository) CountByScheduledTransaction(scheduledTransactionID typ
 }
 
 // querySplitsWithArgs executes a query with arguments and returns a slice of splits.
-func (r *SplitRepository) querySplitsWithArgs(query string, args ...any) ([]*Split, error) {
-	rows, err := r.q().Query(query, args...)
+func (r *SplitRepository) querySplitsWithArgs(ctx context.Context, query string, args ...any) ([]*Split, error) {
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query scheduled splits: %w", err)
 	}

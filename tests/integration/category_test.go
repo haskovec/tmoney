@@ -24,7 +24,7 @@ func TestCategoryLifecycle(t *testing.T) {
 		category := category.NewCategory("Groceries", category.TypeExpense)
 		categoryID = category.ID
 
-		err := repo.Create(category)
+		err := repo.Create(t.Context(), category)
 		if err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
@@ -32,7 +32,7 @@ func TestCategoryLifecycle(t *testing.T) {
 
 	// Step 2: List all categories
 	t.Run("List categories", func(t *testing.T) {
-		categories, err := repo.List()
+		categories, err := repo.List(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to list categories: %v", err)
 		}
@@ -59,7 +59,7 @@ func TestCategoryLifecycle(t *testing.T) {
 	// Step 3: Retrieve by ID and by name
 	t.Run("Get category by ID and name", func(t *testing.T) {
 		// Get by name (nil parent for top-level)
-		category, err := repo.GetByName("Groceries", nil)
+		category, err := repo.GetByName(t.Context(), "Groceries", nil)
 		if err != nil {
 			t.Fatalf("Failed to get category by name: %v", err)
 		}
@@ -68,7 +68,7 @@ func TestCategoryLifecycle(t *testing.T) {
 		}
 
 		// Get by ID
-		categoryByID, err := repo.GetByID(category.ID)
+		categoryByID, err := repo.GetByID(t.Context(), category.ID)
 		if err != nil {
 			t.Fatalf("Failed to get category by ID: %v", err)
 		}
@@ -79,19 +79,19 @@ func TestCategoryLifecycle(t *testing.T) {
 
 	// Step 4: Update the category
 	t.Run("Update category", func(t *testing.T) {
-		category, err := repo.GetByID(categoryID)
+		category, err := repo.GetByID(t.Context(), categoryID)
 		if err != nil {
 			t.Fatalf("Failed to get category: %v", err)
 		}
 
 		category.Name = "Food & Groceries"
 
-		err = repo.Update(category)
+		err = repo.Update(t.Context(), category)
 		if err != nil {
 			t.Fatalf("Failed to update category: %v", err)
 		}
 
-		updated, err := repo.GetByID(category.ID)
+		updated, err := repo.GetByID(t.Context(), category.ID)
 		if err != nil {
 			t.Fatalf("Failed to get updated category: %v", err)
 		}
@@ -102,12 +102,12 @@ func TestCategoryLifecycle(t *testing.T) {
 
 	// Step 5: Delete the category
 	t.Run("Delete category", func(t *testing.T) {
-		err := repo.Delete(categoryID)
+		err := repo.Delete(t.Context(), categoryID)
 		if err != nil {
 			t.Fatalf("Failed to delete category: %v", err)
 		}
 
-		categories, err := repo.List()
+		categories, err := repo.List(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to list categories: %v", err)
 		}
@@ -125,24 +125,24 @@ func TestCategoryHierarchy(t *testing.T) {
 
 	// Create parent category
 	parent := category.NewCategory("Food", category.TypeExpense)
-	if err := repo.Create(parent); err != nil {
+	if err := repo.Create(t.Context(), parent); err != nil {
 		t.Fatalf("Failed to create parent category: %v", err)
 	}
 
 	// Create subcategories
 	groceries := category.NewSubcategory("Groceries", parent.ID, category.TypeExpense)
-	if err := repo.Create(groceries); err != nil {
+	if err := repo.Create(t.Context(), groceries); err != nil {
 		t.Fatalf("Failed to create groceries subcategory: %v", err)
 	}
 
 	restaurants := category.NewSubcategory("Restaurants", parent.ID, category.TypeExpense)
-	if err := repo.Create(restaurants); err != nil {
+	if err := repo.Create(t.Context(), restaurants); err != nil {
 		t.Fatalf("Failed to create restaurants subcategory: %v", err)
 	}
 
 	// Test ListTopLevel
 	t.Run("List top-level categories", func(t *testing.T) {
-		topLevel, err := repo.ListTopLevel()
+		topLevel, err := repo.ListTopLevel(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to list top-level categories: %v", err)
 		}
@@ -157,7 +157,7 @@ func TestCategoryHierarchy(t *testing.T) {
 
 	// Test ListChildren
 	t.Run("List children", func(t *testing.T) {
-		children, err := repo.ListChildren(parent.ID)
+		children, err := repo.ListChildren(t.Context(), parent.ID)
 		if err != nil {
 			t.Fatalf("Failed to list children: %v", err)
 		}
@@ -177,7 +177,7 @@ func TestCategoryHierarchy(t *testing.T) {
 
 	// Test GetWithParent
 	t.Run("Get with parent", func(t *testing.T) {
-		category, categoryParent, err := repo.GetWithParent(groceries.ID)
+		category, categoryParent, err := repo.GetWithParent(t.Context(), groceries.ID)
 		if err != nil {
 			t.Fatalf("Failed to get with parent: %v", err)
 		}
@@ -195,7 +195,7 @@ func TestCategoryHierarchy(t *testing.T) {
 
 	// Test GetWithParent for top-level category
 	t.Run("Get with parent (top-level)", func(t *testing.T) {
-		category, categoryParent, err := repo.GetWithParent(parent.ID)
+		category, categoryParent, err := repo.GetWithParent(t.Context(), parent.ID)
 		if err != nil {
 			t.Fatalf("Failed to get with parent: %v", err)
 		}
@@ -210,7 +210,7 @@ func TestCategoryHierarchy(t *testing.T) {
 
 	// Test that parent cannot be deleted while children exist
 	t.Run("Cannot delete parent with children", func(t *testing.T) {
-		err := repo.Delete(parent.ID)
+		err := repo.Delete(t.Context(), parent.ID)
 		if err == nil {
 			t.Fatal("Expected error when deleting parent with children")
 		}
@@ -228,14 +228,14 @@ func TestCategoryDuplicateNameValidation(t *testing.T) {
 
 	// Create first category
 	first := category.NewCategory("Food", category.TypeExpense)
-	if err := repo.Create(first); err != nil {
+	if err := repo.Create(t.Context(), first); err != nil {
 		t.Fatalf("Failed to create first category: %v", err)
 	}
 
 	// Try to create duplicate at top level
 	t.Run("Duplicate top-level name rejected", func(t *testing.T) {
 		duplicate := category.NewCategory("Food", category.TypeExpense)
-		err := repo.Create(duplicate)
+		err := repo.Create(t.Context(), duplicate)
 		if err == nil {
 			t.Fatal("Expected error for duplicate name")
 		}
@@ -247,7 +247,7 @@ func TestCategoryDuplicateNameValidation(t *testing.T) {
 	// Same name as subcategory is allowed
 	t.Run("Same name under different parent allowed", func(t *testing.T) {
 		subcategory := category.NewSubcategory("Food", first.ID, category.TypeExpense)
-		err := repo.Create(subcategory)
+		err := repo.Create(t.Context(), subcategory)
 		if err != nil {
 			t.Errorf("Expected same name under parent to be allowed, got error: %v", err)
 		}
@@ -262,20 +262,20 @@ func TestCategorySubcategoryValidation(t *testing.T) {
 
 	// Create expense parent
 	expenseParent := category.NewCategory("Food", category.TypeExpense)
-	if err := repo.Create(expenseParent); err != nil {
+	if err := repo.Create(t.Context(), expenseParent); err != nil {
 		t.Fatalf("Failed to create parent category: %v", err)
 	}
 
 	// Create valid subcategory
 	groceries := category.NewSubcategory("Groceries", expenseParent.ID, category.TypeExpense)
-	if err := repo.Create(groceries); err != nil {
+	if err := repo.Create(t.Context(), groceries); err != nil {
 		t.Fatalf("Failed to create subcategory: %v", err)
 	}
 
 	// Test type mismatch
 	t.Run("Subcategory type must match parent", func(t *testing.T) {
 		mismatch := category.NewSubcategory("Income Item", expenseParent.ID, category.TypeIncome)
-		err := repo.Create(mismatch)
+		err := repo.Create(t.Context(), mismatch)
 		if err == nil {
 			t.Fatal("Expected error for type mismatch")
 		}
@@ -284,7 +284,7 @@ func TestCategorySubcategoryValidation(t *testing.T) {
 	// Test three-level nesting rejected
 	t.Run("Three-level nesting rejected", func(t *testing.T) {
 		nested := category.NewSubcategory("Organic", groceries.ID, category.TypeExpense)
-		err := repo.Create(nested)
+		err := repo.Create(t.Context(), nested)
 		if err == nil {
 			t.Fatal("Expected error for three-level nesting")
 		}
@@ -294,7 +294,7 @@ func TestCategorySubcategoryValidation(t *testing.T) {
 	t.Run("Non-existent parent rejected", func(t *testing.T) {
 		fakeParentID := types.NewID()
 		orphan := category.NewSubcategory("Orphan", fakeParentID, category.TypeExpense)
-		err := repo.Create(orphan)
+		err := repo.Create(t.Context(), orphan)
 		if err == nil {
 			t.Fatal("Expected error for non-existent parent")
 		}
@@ -309,12 +309,12 @@ func TestSystemCategory(t *testing.T) {
 
 	// Create system category
 	transfer := category.NewSystemCategory("Transfer", category.TypeExpense)
-	if err := repo.Create(transfer); err != nil {
+	if err := repo.Create(t.Context(), transfer); err != nil {
 		t.Fatalf("Failed to create system category: %v", err)
 	}
 
 	// Verify it's marked as system
-	retrieved, err := repo.GetByID(transfer.ID)
+	retrieved, err := repo.GetByID(t.Context(), transfer.ID)
 	if err != nil {
 		t.Fatalf("Failed to get system category: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestCategoryNotFound(t *testing.T) {
 
 	// Try to get non-existent category by ID
 	t.Run("Get by ID not found", func(t *testing.T) {
-		_, err := repo.GetByID(types.NewID())
+		_, err := repo.GetByID(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Expected error for non-existent category")
 		}
@@ -342,7 +342,7 @@ func TestCategoryNotFound(t *testing.T) {
 
 	// Try to get non-existent category by name
 	t.Run("Get by name not found", func(t *testing.T) {
-		_, err := repo.GetByName("Does Not Exist", nil)
+		_, err := repo.GetByName(t.Context(), "Does Not Exist", nil)
 		if err == nil {
 			t.Error("Expected error for non-existent category")
 		}
@@ -353,7 +353,7 @@ func TestCategoryNotFound(t *testing.T) {
 
 	// Try to delete non-existent category
 	t.Run("Delete not found", func(t *testing.T) {
-		err := repo.Delete(types.NewID())
+		err := repo.Delete(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Expected error for deleting non-existent category")
 		}
@@ -365,7 +365,7 @@ func TestCategoryNotFound(t *testing.T) {
 	// Try to update non-existent category
 	t.Run("Update not found", func(t *testing.T) {
 		category := category.NewCategory("Fake", category.TypeExpense)
-		err := repo.Update(category)
+		err := repo.Update(t.Context(), category)
 		if err == nil {
 			t.Error("Expected error for updating non-existent category")
 		}

@@ -29,7 +29,7 @@ import (
 func restoreFixture(t *testing.T, name string) (*db.DB, string) {
 	t.Helper()
 	d, _ := dbtest.NewFile(t, name)
-	if err := d.SetMetadata("fictional_state", "restored"); err != nil {
+	if err := d.SetMetadata(t.Context(), "fictional_state", "restored"); err != nil {
 		t.Fatal(err)
 	}
 	var bk string
@@ -40,7 +40,7 @@ func restoreFixture(t *testing.T, name string) (*db.DB, string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetMetadata("fictional_state", "before"); err != nil {
+	if err := d.SetMetadata(t.Context(), "fictional_state", "before"); err != nil {
 		t.Fatal(err)
 	}
 	return d, bk
@@ -149,7 +149,7 @@ func TestOpenAnOlderFileWaitsForItsRestore(t *testing.T) {
 	if opened, ok := msg.(fileDialogSavedMsg); ok {
 		close(proceed)
 		<-result
-		got, _ := opened.db.GetMetadata("fictional_state")
+		got, _ := opened.db.GetMetadata(t.Context(), "fictional_state")
 		_ = opened.db.Close()
 		t.Fatalf("File > Open of an older file opened it while its restore ran; the new handle shows fictional_state = %q after the restore, want %q", got, "restored")
 	}
@@ -165,7 +165,7 @@ func TestOpenAnOlderFileWaitsForItsRestore(t *testing.T) {
 	a.Update(res)
 
 	switchTo(t, a, path)
-	if got, err := a.db.GetMetadata("fictional_state"); err != nil || got != "restored" {
+	if got, err := a.db.GetMetadata(t.Context(), "fictional_state"); err != nil || got != "restored" {
 		t.Errorf("after the restore, File > Open of A shows fictional_state = %q (%v), want %q", got, err, "restored")
 	}
 }
@@ -199,7 +199,7 @@ func TestRestoreOfARetiredHandleDoesNotReopenIt(t *testing.T) {
 	if failed, ok := action().(restoreFailedMsg); !ok || !strings.Contains(failed.err.Error(), "did not start") {
 		t.Errorf("the restore of a dropped handle = %#v, want a restoreFailedMsg that says it did not start", failed)
 	}
-	if err := first.Conn().Ping(); err == nil {
+	if err := first.Conn().PingContext(t.Context()); err == nil {
 		t.Error("the restore reopened a handle that the App dropped; nothing will close it")
 	}
 	if got := backupFiles(t, first.Path()); got != 2 {
@@ -222,7 +222,7 @@ func backupFiles(t *testing.T, path string) int {
 func TestRestoreDialogKeepsItsFile(t *testing.T) {
 	first, _ := restoreFixture(t, "fictional-a.tdb")
 	second, _ := dbtest.NewFile(t, "fictional-b.tdb")
-	if err := second.SetMetadata("fictional_state", "b-own"); err != nil {
+	if err := second.SetMetadata(t.Context(), "fictional_state", "b-own"); err != nil {
 		t.Fatal(err)
 	}
 	a := NewApp(first, &config.Config{})
@@ -255,7 +255,7 @@ func TestRestoreDialogKeepsItsFile(t *testing.T) {
 func TestRestoreListRestoresItsOwnFile(t *testing.T) {
 	first, _ := restoreFixture(t, "fictional-a.tdb")
 	second, _ := dbtest.NewFile(t, "fictional-b.tdb")
-	if err := second.SetMetadata("fictional_state", "b-own"); err != nil {
+	if err := second.SetMetadata(t.Context(), "fictional_state", "b-own"); err != nil {
 		t.Fatal(err)
 	}
 	a := NewApp(first, &config.Config{})
@@ -272,17 +272,17 @@ func TestRestoreListRestoresItsOwnFile(t *testing.T) {
 		t.Fatal("submitBackupDialog showed no restore confirm")
 	}
 	a.Update(a.confirm.action()) // Yes
-	if got, err := second.GetMetadata("fictional_state"); err != nil || got != "b-own" {
+	if got, err := second.GetMetadata(t.Context(), "fictional_state"); err != nil || got != "b-own" {
 		t.Errorf("B shows fictional_state = %q (%v) after a restore picked from the backups of A, want its own %q", got, err, "b-own")
 	}
 	// The restore closed the handle of A for good (db.DB.ReplaceFile); a new
 	// handle reads the restored file.
-	reopened, err := db.Open(first.Path())
+	reopened, err := db.Open(t.Context(), first.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	if got, err := reopened.GetMetadata("fictional_state"); err != nil || got != "restored" {
+	if got, err := reopened.GetMetadata(t.Context(), "fictional_state"); err != nil || got != "restored" {
 		t.Errorf("A shows fictional_state = %q (%v), want %q from its backup", got, err, "restored")
 	}
 }
@@ -388,7 +388,7 @@ func TestNewFileOverAKeptFileSaysItExists(t *testing.T) {
 	a.Update(msg)
 	close(proceed)
 	<-backupDone
-	if err := first.Conn().Ping(); err != nil {
+	if err := first.Conn().PingContext(t.Context()); err != nil {
 		t.Errorf("File > New over the previous file closed its handle: %v", err)
 	}
 }
@@ -431,7 +431,7 @@ func TestQueuedWorkOnARetiredHandleDoesNotStart(t *testing.T) {
 				if !ok || !strings.Contains(failed.Error(), why) {
 					t.Errorf("%s on a dropped handle = %#v (%v), want a failure that says %q", name, msg, failed, why)
 				}
-				if err := first.Conn().Ping(); err == nil {
+				if err := first.Conn().PingContext(t.Context()); err == nil {
 					t.Errorf("the %s reopened a handle that the App dropped", name)
 				}
 				// A switch back opens A before its backup, so A has none.
@@ -443,7 +443,7 @@ func TestQueuedWorkOnARetiredHandleDoesNotStart(t *testing.T) {
 					t.Errorf("A has %d backups, want %d: the 1 of the fixture, and the 1 of the switch to C", got, want)
 				}
 				if back {
-					if err := a.db.Conn().Ping(); a.db == first || err != nil {
+					if err := a.db.Conn().PingContext(t.Context()); a.db == first || err != nil {
 						t.Errorf("after the switch back, the open handle of A is the dropped one, or does not work: %v", err)
 					}
 				}
@@ -493,12 +493,12 @@ func askLedgerMove(t *testing.T, a *App) (tea.Cmd, *account.Account) {
 	accountRepo := account.NewRepository(a.db)
 	invRepo := investment.NewRepository(a.db)
 	acct := account.NewAccount("Cedar Bank HSA", account.TypeHSAInvestment, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	r := invRow(investment.TransactionTypeDeposit, "250.00")
 	r.AccountID = acct.ID
-	if err := invRepo.Create(r); err != nil {
+	if err := invRepo.Create(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}
 	a.acct = acctSurface{
@@ -528,7 +528,7 @@ func TestLedgerMoveAfterASwitchStaysOnItsFile(t *testing.T) {
 	cmd, acct := askLedgerMove(t, a)
 	switchTo(t, a, closedFile(t, "second.tdb"))
 	other := account.NewAccount("Juniper Fictional", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.undoManager.Execute(undo.NewCreateAccountCommand(a.services.Account, other)); err != nil {
+	if err := a.undoManager.Execute(t.Context(), undo.NewCreateAccountCommand(a.services.Account, other)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -537,7 +537,7 @@ func TestLedgerMoveAfterASwitchStaysOnItsFile(t *testing.T) {
 		t.Fatalf("ledger move after a switch = %#v, want ledgerMoveSavedMsg", msg)
 	}
 	a.Update(msg)
-	if got, err := accountRepo.GetByID(acct.ID); err != nil || got.Type != account.TypeHSA {
+	if got, err := accountRepo.GetByID(t.Context(), acct.ID); err != nil || got.Type != account.TypeHSA {
 		t.Errorf("account in A after the move: %v, %v; want type hsa", got, err)
 	}
 	if !a.undoManager.CanUndo() {

@@ -72,7 +72,7 @@ func assertLotSwitchTables(t *testing.T, database *db.DB, want, when string) {
 func addAccountNameTwin(t *testing.T, database *db.DB, name string) types.ID {
 	t.Helper()
 	id := types.NewID()
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`INSERT INTO accounts (id, name, type, opening_date) VALUES (CAST(? AS UUID), ?, 'checking', DATE '2000-01-01')`,
 		id.String(), name,
 	); err != nil {
@@ -83,7 +83,7 @@ func addAccountNameTwin(t *testing.T, database *db.DB, name string) types.ID {
 
 func removeAccount(t *testing.T, database *db.DB, id types.ID) {
 	t.Helper()
-	if _, err := database.Conn().Exec(`DELETE FROM accounts WHERE id = CAST(? AS UUID)`, id.String()); err != nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM accounts WHERE id = CAST(? AS UUID)`, id.String()); err != nil {
 		t.Fatalf("remove account %s: %v", id, err)
 	}
 }
@@ -91,7 +91,7 @@ func removeAccount(t *testing.T, database *db.DB, id types.ID) {
 // setRowShares writes shares on an investment row, past every check.
 func setRowShares(t *testing.T, database *db.DB, id types.ID, shares string) {
 	t.Helper()
-	if _, err := database.Conn().Exec(
+	if _, err := database.Conn().ExecContext(t.Context(),
 		`UPDATE investment_transactions SET shares = CAST(? AS DECIMAL(19, 8)) WHERE id = CAST(? AS UUID)`,
 		shares, id.String(),
 	); err != nil {
@@ -115,7 +115,7 @@ func lotKeys(lots []*Lot) []string {
 // average cost, sorted.
 func positionKeys(t *testing.T, env *testServiceEnv, accountID types.ID) []string {
 	t.Helper()
-	positions, err := env.positionRepo.ListByAccount(accountID, false)
+	positions, err := env.positionRepo.ListByAccount(t.Context(), accountID, false)
 	if err != nil {
 		t.Fatalf("ListByAccount(): %v", err)
 	}
@@ -145,7 +145,7 @@ func buildLotSwitchLedger(t *testing.T, env *testServiceEnv, rng *rand.Rand, acc
 
 	sell := func(s, n int) {
 		price := types.MustNewMoney(fmt.Sprintf("%d.%02d", 5+rng.IntN(300), rng.IntN(100)))
-		txn, err := env.svc.Sell(accountID, secs[s].ID, day, types.MustNewQuantity(fmt.Sprint(n)), nil, &price, types.ZeroMoney, "", nil)
+		txn, err := env.svc.Sell(t.Context(), accountID, secs[s].ID, day, types.MustNewQuantity(fmt.Sprint(n)), nil, &price, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell(%d of %s on %s): %v", n, secs[s].Ticker, day, err)
 		}
@@ -164,7 +164,7 @@ func buildLotSwitchLedger(t *testing.T, env *testServiceEnv, rng *rand.Rand, acc
 		}
 		n := 1 + rng.IntN(20)
 		price := types.MustNewMoney(fmt.Sprintf("%d.%02d", 5+rng.IntN(300), rng.IntN(100)))
-		if _, err := env.svc.Buy(accountID, secs[s].ID, day, types.MustNewQuantity(fmt.Sprint(n)), nil, &price, types.ZeroMoney, ""); err != nil {
+		if _, err := env.svc.Buy(t.Context(), accountID, secs[s].ID, day, types.MustNewQuantity(fmt.Sprint(n)), nil, &price, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy(%d of %s on %s): %v", n, secs[s].Ticker, day, err)
 		}
 		held[s] += n
@@ -213,7 +213,7 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 	before := lotSwitchTables(t, env.db)
 
 	// The preview writes nothing.
-	preview, err := env.svc.EnableLots(acct.ID, method, false)
+	preview, err := env.svc.EnableLots(t.Context(), acct.ID, method, false)
 	if err != nil {
 		t.Fatalf("EnableLots() preview: %v", err)
 	}
@@ -225,7 +225,7 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 	// EnableLots, with the flag write refused.
 	twin := addAccountNameTwin(t, env.db, acct.Name)
 	faulted := lotSwitchTables(t, env.db)
-	res, err := env.svc.EnableLots(acct.ID, method, true)
+	res, err := env.svc.EnableLots(t.Context(), acct.ID, method, true)
 	if _, ok := errors.AsType[*dberrors.DuplicateError](err); !ok {
 		t.Fatalf("EnableLots() with the flag write refused = %v, %v; want a DuplicateError", res, err)
 	}
@@ -237,24 +237,24 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 	assertLotSwitchTables(t, env.db, before, "after the enable fault was removed")
 
 	// The retry works, and stores the plan of the preview.
-	res, err = env.svc.EnableLots(acct.ID, method, true)
+	res, err = env.svc.EnableLots(t.Context(), acct.ID, method, true)
 	if err != nil {
 		t.Fatalf("EnableLots() retry: %v", err)
 	}
 	if !res.Applied {
 		t.Fatal("EnableLots() retry: Applied = false, want true")
 	}
-	stored, err := env.lotRepo.ListAllByAccount(acct.ID)
+	stored, err := env.lotRepo.ListAllByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("ListAllByAccount(): %v", err)
 	}
 	if got, want := lotKeys(stored), lotKeys(preview.Plan.Lots); !slices.Equal(got, want) {
 		t.Fatalf("stored lots differ from the preview's plan\n--- want\n%s\n--- got\n%s", strings.Join(want, "\n"), strings.Join(got, "\n"))
 	}
-	if junctions, err := env.transactionLotRepo.CountByAccount(acct.ID); err != nil || junctions != len(preview.Plan.Junctions) {
+	if junctions, err := env.transactionLotRepo.CountByAccount(t.Context(), acct.ID); err != nil || junctions != len(preview.Plan.Junctions) {
 		t.Fatalf("CountByAccount() = %d, %v; want %d junction rows", junctions, err, len(preview.Plan.Junctions))
 	}
-	if reloaded, err := env.accountRepo.GetByID(acct.ID); err != nil || !reloaded.TrackLots {
+	if reloaded, err := env.accountRepo.GetByID(t.Context(), acct.ID); err != nil || !reloaded.TrackLots {
 		t.Fatalf("after EnableLots(): TrackLots = %v, %v; want true", reloaded != nil && reloaded.TrackLots, err)
 	}
 	enabled := lotSwitchTables(t, env.db)
@@ -272,7 +272,7 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 		}
 	} else {
 		row := ledger.sells[rng.IntN(len(ledger.sells))]
-		txn, err := env.invRepo.GetByID(row)
+		txn, err := env.invRepo.GetByID(t.Context(), row)
 		if err != nil {
 			t.Fatalf("GetByID(%s): %v", row, err)
 		}
@@ -284,7 +284,7 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 		}
 	}
 	faulted = lotSwitchTables(t, env.db)
-	dres, err := env.svc.DisableLots(acct.ID, true)
+	dres, err := env.svc.DisableLots(t.Context(), acct.ID, true)
 	if !wantErr(err) {
 		t.Fatalf("DisableLots() with the last write refused = %+v, %v; want the fault's error", dres, err)
 	}
@@ -296,7 +296,7 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 	assertLotSwitchTables(t, env.db, enabled, "after the disable fault was removed")
 
 	// The retry works, and gives back the average-cost positions.
-	dres, err = env.svc.DisableLots(acct.ID, true)
+	dres, err = env.svc.DisableLots(t.Context(), acct.ID, true)
 	if err != nil {
 		t.Fatalf("DisableLots() retry: %v", err)
 	}
@@ -304,13 +304,13 @@ func runLotTrackingSwitch(t *testing.T, seed uint64) {
 		t.Fatalf("DisableLots() retry = Applied %v, %d lots, %d junction rows deleted; want true, %d, %d",
 			dres.Applied, dres.LotsDeleted, dres.JunctionsDeleted, len(preview.Plan.Lots), len(preview.Plan.Junctions))
 	}
-	if lots, err := env.lotRepo.ListAllByAccount(acct.ID); err != nil || len(lots) != 0 {
+	if lots, err := env.lotRepo.ListAllByAccount(t.Context(), acct.ID); err != nil || len(lots) != 0 {
 		t.Fatalf("after DisableLots(): %d lots, %v; want none", len(lots), err)
 	}
-	if junctions, err := env.transactionLotRepo.CountByAccount(acct.ID); err != nil || junctions != 0 {
+	if junctions, err := env.transactionLotRepo.CountByAccount(t.Context(), acct.ID); err != nil || junctions != 0 {
 		t.Fatalf("after DisableLots(): %d junction rows, %v; want none", junctions, err)
 	}
-	if reloaded, err := env.accountRepo.GetByID(acct.ID); err != nil || reloaded.TrackLots {
+	if reloaded, err := env.accountRepo.GetByID(t.Context(), acct.ID); err != nil || reloaded.TrackLots {
 		t.Fatalf("after DisableLots(): TrackLots = %v, %v; want false", reloaded != nil && reloaded.TrackLots, err)
 	}
 	if got := positionKeys(t, env, acct.ID); !slices.Equal(got, averageCost) {
@@ -332,14 +332,14 @@ func TestLotTrackingSwitch_JoinsTheCallersTransaction(t *testing.T) {
 	mustBuy(t, env, acct.ID, sec.ID, types.NewDate(2024, time.January, 2), "10", &p)
 	mustBuy(t, env, acct.ID, sec.ID, types.NewDate(2024, time.February, 2), "5", &p)
 	sp := types.MustNewMoney("130.00")
-	if _, err := env.svc.Sell(acct.ID, sec.ID, types.NewDate(2024, time.March, 2), types.MustNewQuantity("12"), nil, &sp, types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, types.NewDate(2024, time.March, 2), types.MustNewQuantity("12"), nil, &sp, types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("Sell(): %v", err)
 	}
 
 	rollBack := func(name string, fn func(b *Service) error) {
 		t.Helper()
 		before := lotSwitchTables(t, env.db)
-		err := env.db.WithTx(func(tx db.Queryer) error {
+		err := env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 			if err := fn(env.svc.InTx(tx)); err != nil {
 				return err
 			}
@@ -352,18 +352,18 @@ func TestLotTrackingSwitch_JoinsTheCallersTransaction(t *testing.T) {
 	}
 
 	rollBack("EnableLots()", func(b *Service) error {
-		res, err := b.EnableLots(acct.ID, LotMethodFIFO, true)
+		res, err := b.EnableLots(t.Context(), acct.ID, LotMethodFIFO, true)
 		if err == nil && !res.Applied {
 			err = errors.New("not applied")
 		}
 		return err
 	})
 
-	if _, err := env.svc.EnableLots(acct.ID, LotMethodFIFO, true); err != nil {
+	if _, err := env.svc.EnableLots(t.Context(), acct.ID, LotMethodFIFO, true); err != nil {
 		t.Fatalf("EnableLots(): %v", err)
 	}
 	rollBack("DisableLots()", func(b *Service) error {
-		res, err := b.DisableLots(acct.ID, true)
+		res, err := b.DisableLots(t.Context(), acct.ID, true)
 		if err == nil && !res.Applied {
 			err = errors.New("not applied")
 		}

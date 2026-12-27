@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -48,16 +49,16 @@ func runAccountShow(opts *accountShowOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.name)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.name)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.name)
 	}
 
-	bal, err := svc.Account.GetBalance(acct.ID)
+	bal, err := svc.Account.GetBalance(context.TODO(), acct.ID)
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}
-	figs, err := svc.Report.AccountFigures([]*accountdom.Account{acct})
+	figs, err := svc.Report.AccountFigures(context.TODO(), []*accountdom.Account{acct})
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}

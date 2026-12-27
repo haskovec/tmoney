@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -56,11 +57,11 @@ func runAliasList(opts *aliasListOptions, w, errW io.Writer) error {
 			return err
 		}
 	}
-	aliases, err := svc.Payee.ListAliases()
+	aliases, err := svc.Payee.ListAliases(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list aliases: %w", err)
 	}
-	payees, err := svc.Payee.List()
+	payees, err := svc.Payee.List(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to list payees: %w", err)
 	}

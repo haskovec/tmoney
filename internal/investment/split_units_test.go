@@ -20,7 +20,7 @@ import (
 
 func runSplit(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date, n, d int) {
 	t.Helper()
-	if _, err := env.caSvc.Split(sec, date, SplitParams{Numerator: n, Denominator: d}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec, date, SplitParams{Numerator: n, Denominator: d}); err != nil {
 		t.Fatalf("Split(%d:%d on %s) error = %v", n, d, date, err)
 	}
 }
@@ -28,7 +28,7 @@ func runSplit(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date
 // storedPrice returns the stored price on a date, or "none".
 func storedPrice(t *testing.T, env *testCAServiceEnv, sec types.ID, date types.Date) string {
 	t.Helper()
-	p, err := env.priceRepo.GetBySecurityAndDate(sec, date)
+	p, err := env.priceRepo.GetBySecurityAndDate(t.Context(), sec, date)
 	if _, missing := errors.AsType[*dberrors.NotFoundError](err); missing {
 		return "none"
 	}
@@ -59,7 +59,7 @@ func assertStoredPrice(t *testing.T, env *testCAServiceEnv, sec types.ID, date t
 // lotOf describes the one lot that a row opened.
 func lotOf(t *testing.T, env *testCAServiceEnv, row *Transaction) string {
 	t.Helper()
-	lots, err := env.lotRepo.ListBySourceTransaction(row.ID)
+	lots, err := env.lotRepo.ListBySourceTransaction(t.Context(), row.ID)
 	if err != nil {
 		t.Fatalf("ListBySourceTransaction() error = %v", err)
 	}
@@ -80,7 +80,7 @@ func assertLotOf(t *testing.T, env *testCAServiceEnv, row *Transaction, want str
 func enterBuy(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date types.Date, shares, price string) *Transaction {
 	t.Helper()
 	p := bm(price)
-	txn, err := env.invSvc.Buy(acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "")
+	txn, err := env.invSvc.Buy(t.Context(), acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(%s @ %s on %s) error = %v", shares, price, date, err)
 	}
@@ -90,7 +90,7 @@ func enterBuy(t *testing.T, env *testCAServiceEnv, acct, sec types.ID, date type
 func editBuy(t *testing.T, env *testCAServiceEnv, old *Transaction, acct, sec types.ID, date types.Date, shares, price string) *Transaction {
 	t.Helper()
 	p := bm(price)
-	txn, err := env.editSvc.UpdateBuy(old.ID, acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "edited")
+	txn, err := env.editSvc.UpdateBuy(t.Context(), old.ID, acct, sec, date, bq(shares), nil, &p, types.ZeroMoney, "edited")
 	if err != nil {
 		t.Fatalf("UpdateBuy(%s @ %s on %s) error = %v", shares, price, date, err)
 	}
@@ -134,7 +134,7 @@ func TestAutoPrice_TradeWrittenAfterASplit(t *testing.T) {
 				assertStoredPrice(t, env, sec, tc.date, tc.want)
 			}
 			next := types.Date(tc.date.Time().AddDate(0, 0, 1))
-			if _, err := env.invSvc.Sell(acct, sec, next, bq("1"), nil, &p, types.ZeroMoney, "", nil); err != nil {
+			if _, err := env.invSvc.Sell(t.Context(), acct, sec, next, bq("1"), nil, &p, types.ZeroMoney, "", nil); err != nil {
 				t.Fatalf("Sell() error = %v", err)
 			}
 			assertStoredPrice(t, env, sec, next, tc.wantSell)
@@ -181,11 +181,11 @@ func TestAutoPrice_EditAndDeleteAfterASplit(t *testing.T) {
 	assertStoredPrice(t, env, sec, d, "50.0000")
 	first = editBuy(t, env, first, acct, sec, d, "10", "104")
 	assertStoredPrice(t, env, sec, d, "52.0000")
-	if err := env.invSvc.DeleteTransaction(first.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), first.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 	assertStoredPrice(t, env, sec, d, "55.0000")
-	if err := env.invSvc.DeleteTransaction(second.ID); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), second.ID); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 	assertStoredPrice(t, env, sec, d, "none")
@@ -199,7 +199,7 @@ func TestAutoPrice_ManualPriceBeforeASplitStays(t *testing.T) {
 	sec := createSec(t, env.secRepo, "ACME").ID
 	d := day(time.March, 1)
 	runSplit(t, env, sec, day(time.June, 3), 2, 1)
-	if err := env.priceRepo.Create(price.NewPrice(sec, d, bm("51"), price.SourceManual)); err != nil {
+	if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec, d, bm("51"), price.SourceManual)); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	txn := enterBuy(t, env, acct, sec, d, "10", "100")
@@ -223,11 +223,11 @@ func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 			child := createSec(t, env.secRepo, "ACMC").ID
 			enterBuy(t, env, acct, parent, day(time.January, 2), "10.5", "100")
 			spin := day(time.June, 3)
-			if _, err := env.caSvc.SpinOff(parent, child, spin, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm(p)); err != nil {
+			if _, err := env.caSvc.SpinOff(t.Context(), parent, child, spin, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm(p)); err != nil {
 				t.Fatalf("SpinOff() at %s error = %v", p, err)
 			}
 			assertStoredPrice(t, env, child, spin, "none")
-			pos, err := env.positionRepo.GetByAccountAndSecurity(acct, child)
+			pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct, child)
 			if err != nil || !pos.Shares.Equal(bq("10")) {
 				t.Errorf("position of the new security at %s = %v, %v; want 10 shares", p, pos, err)
 			}
@@ -238,7 +238,7 @@ func TestSplit_PriceThatRoundsToZero(t *testing.T) {
 		sec := createSec(t, env.secRepo, "ACME").ID
 		dust, kept, after := day(time.March, 1), day(time.March, 2), day(time.July, 1)
 		for d, p := range map[types.Date]string{dust: "0.00000004", kept: "0.00000005", after: "0.00000004"} {
-			if err := env.priceRepo.Create(price.NewPrice(sec, d, bm(p), price.SourceManual)); err != nil {
+			if err := env.priceRepo.Create(t.Context(), price.NewPrice(sec, d, bm(p), price.SourceManual)); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
@@ -259,7 +259,7 @@ func TestCatchUpSplits_InTheOrderTheyRan(t *testing.T) {
 	runSplit(t, env, sec, day(time.September, 2), 3, 1)
 	runSplit(t, env, sec, day(time.June, 3), 1, 3) // back-dated
 	late := enterBuy(t, env, acct, sec, d, "10", "100")
-	if n, err := env.caSvc.CatchUpSplitsForTransaction(late.ID); err != nil || n != 2 {
+	if n, err := env.caSvc.CatchUpSplitsForTransaction(t.Context(), late.ID); err != nil || n != 2 {
 		t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 2", n, err)
 	}
 	assertLotOf(t, env, early, "10 of 10 @ 99.99999999")
@@ -274,10 +274,10 @@ func TestSplitsRun_OneMoment(t *testing.T) {
 	sec := createSec(t, env.secRepo, "ACME").ID
 	runSplit(t, env, sec, day(time.September, 2), 3, 1)
 	runSplit(t, env, sec, day(time.June, 3), 1, 3)
-	if _, err := env.db.Conn().Exec(`UPDATE corporate_actions SET created_at = TIMESTAMP '2024-12-01 09:00:00'`); err != nil {
+	if _, err := env.db.Conn().ExecContext(t.Context(), `UPDATE corporate_actions SET created_at = TIMESTAMP '2024-12-01 09:00:00'`); err != nil {
 		t.Fatalf("UPDATE error = %v", err)
 	}
-	splits, err := splitsRun(env.caRepo, sec)
+	splits, err := splitsRun(t.Context(), env.caRepo, sec)
 	if err != nil {
 		t.Fatalf("splitsRun() error = %v", err)
 	}
@@ -318,19 +318,19 @@ func TestEdit_LotKeepsTheSplits(t *testing.T) {
 	t.Run("reinvest", func(t *testing.T) {
 		env, acct, sec := basisEnv(t)
 		p := bm("100")
-		txn, err := env.invSvc.ReinvestDividend(acct, sec, d, bq("1.5"), nil, &p, "")
+		txn, err := env.invSvc.ReinvestDividend(t.Context(), acct, sec, d, bq("1.5"), nil, &p, "")
 		if err != nil {
 			t.Fatalf("ReinvestDividend() error = %v", err)
 		}
 		runSplit(t, env, sec, split, 2, 1)
-		if txn, err = env.editSvc.UpdateReinvestDividend(txn.ID, acct, sec, d, bq("1.5"), nil, &p, "edited"); err != nil {
+		if txn, err = env.editSvc.UpdateReinvestDividend(t.Context(), txn.ID, acct, sec, d, bq("1.5"), nil, &p, "edited"); err != nil {
 			t.Fatalf("UpdateReinvestDividend() error = %v", err)
 		}
 		assertLotOf(t, env, txn, "3 of 3 @ 50.0000")
 	})
 	t.Run("dividend to buy", func(t *testing.T) {
 		env, acct, sec := basisEnv(t)
-		txn, err := env.invSvc.Dividend(acct, sec, d, bm("1000"), "")
+		txn, err := env.invSvc.Dividend(t.Context(), acct, sec, d, bm("1000"), "")
 		if err != nil {
 			t.Fatalf("Dividend() error = %v", err)
 		}
@@ -345,7 +345,7 @@ func TestEdit_LotKeepsTheSplits(t *testing.T) {
 		runSplit(t, env, sec, split, 2, 1)
 		txn = editBuy(t, env, txn, plain, sec, d, "10", "100")
 		assertLotOf(t, env, txn, "0 lots")
-		pos, err := env.positionRepo.GetByAccountAndSecurity(plain, sec)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), plain, sec)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -360,13 +360,13 @@ func TestEdit_LotKeepsTheSplits(t *testing.T) {
 		env, acct, sec := basisEnv(t)
 		plain := createInvAccount(t, env.accountRepo, "Cedar Retirement IRA").ID
 		enterBuy(t, env, plain, sec, day(time.January, 2), "10", "100")
-		res, err := env.invSvc.TransferShares(plain, acct, sec, d, bq("3"), "", nil)
+		res, err := env.invSvc.TransferShares(t.Context(), plain, acct, sec, d, bq("3"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		runSplit(t, env, sec, split, 2, 1)
 		for _, shares := range []string{"3", "4"} {
-			if res, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, plain, acct, d, sec, bq(shares), "edited", nil); err != nil {
+			if res, err = env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, plain, acct, d, sec, bq(shares), "edited", nil); err != nil {
 				t.Fatalf("UpdateTransferShares() error = %v", err)
 			}
 			want := map[string]string{"3": "6 of 6 @ 50.0000", "4": "8 of 8 @ 50.0000"}[shares]
@@ -382,11 +382,11 @@ func TestEdit_LotKeepsTheSplits(t *testing.T) {
 		// its shares are already in today's units.
 		alloc := []SellLotAllocation{{LotID: lot.ID, Shares: bq("6")}}
 		later := day(time.July, 1)
-		res, err := env.invSvc.TransferShares(acct, dest, sec, later, bq("6"), "", alloc)
+		res, err := env.invSvc.TransferShares(t.Context(), acct, dest, sec, later, bq("6"), "", alloc)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
-		if res, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, acct, dest, later, sec, bq("6"), "edited", alloc); err != nil {
+		if res, err = env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, acct, dest, later, sec, bq("6"), "edited", alloc); err != nil {
 			t.Fatalf("UpdateTransferShares() error = %v", err)
 		}
 		assertLotOf(t, env, res.DestinationTransaction, "6 of 6 @ 50.0000")
@@ -452,7 +452,7 @@ func TestEdit_LotKeepsItsRatio(t *testing.T) {
 			setup: func(t *testing.T, env *testCAServiceEnv, acct, sec types.ID) *Transaction {
 				runSplit(t, env, sec, day(time.June, 3), 2, 1)
 				txn := enterBuy(t, env, acct, sec, d, "10", "100")
-				if n, err := env.caSvc.CatchUpSplitsForTransaction(txn.ID); err != nil || n != 1 {
+				if n, err := env.caSvc.CatchUpSplitsForTransaction(t.Context(), txn.ID); err != nil || n != 1 {
 					t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 1", n, err)
 				}
 				return txn
@@ -561,14 +561,14 @@ func TestEdit_TransferOfLessThanAShare(t *testing.T) {
 			var res *ShareTransferResult
 			send := func() {
 				var err error
-				if res, err = env.invSvc.TransferShares(plain, acct, sec, d, bq(tc.shares), "", nil); err != nil {
+				if res, err = env.invSvc.TransferShares(t.Context(), plain, acct, sec, d, bq(tc.shares), "", nil); err != nil {
 					t.Fatalf("TransferShares() error = %v", err)
 				}
 			}
 			edit := func(date types.Date, shares, want string) {
 				t.Helper()
 				var err error
-				if res, err = env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, plain, acct, date, sec, bq(shares), "edited", nil); err != nil {
+				if res, err = env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, plain, acct, date, sec, bq(shares), "edited", nil); err != nil {
 					t.Fatalf("UpdateTransferShares() error = %v", err)
 				}
 				assertLotOf(t, env, res.DestinationTransaction, want)
@@ -583,12 +583,12 @@ func TestEdit_TransferOfLessThanAShare(t *testing.T) {
 				send()
 				// Write the lot as a transfer left it before HIGH-49: the
 				// shares as entered, at the average of the one buy before d.
-				lot, err := env.lotRepo.GetBySourceTransaction(res.DestinationTransaction.ID)
+				lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), res.DestinationTransaction.ID)
 				if err != nil {
 					t.Fatalf("GetBySourceTransaction() error = %v", err)
 				}
 				lot.Shares, lot.OriginalShares, lot.CostPerShare = bq(tc.shares), bq(tc.shares), bm(tc.cost)
-				if err := env.lotRepo.Update(lot); err != nil {
+				if err := env.lotRepo.Update(t.Context(), lot); err != nil {
 					t.Fatalf("Update(lot) error = %v", err)
 				}
 			}
@@ -680,7 +680,7 @@ func runSplitUnits(t *testing.T, env *testCAServiceEnv, lotsAcct, plainAcct type
 					tr.reachedBySplits = tr.reachedBySplits && sp.date.Before(tr.first.date)
 				}
 				if tr.acct == lotsAcct && !tr.reachedBySplits && rng.IntN(2) == 0 {
-					if _, err := env.caSvc.CatchUpSplitsForTransaction(tr.row.ID); err != nil {
+					if _, err := env.caSvc.CatchUpSplitsForTransaction(t.Context(), tr.row.ID); err != nil {
 						t.Fatalf("CatchUpSplitsForTransaction() error = %v", err)
 					}
 					tr.reachedBySplits = true
@@ -730,7 +730,7 @@ func TestEdit_SubCentPriceAcrossASplit(t *testing.T) {
 	env, acct, sec := basisEnv(t)
 	runSplit(t, env, sec, day(time.June, 3), 2, 1)
 	txn := enterBuy(t, env, acct, sec, d, "10", "0.00015")
-	if n, err := env.caSvc.CatchUpSplitsForTransaction(txn.ID); err != nil || n != 1 {
+	if n, err := env.caSvc.CatchUpSplitsForTransaction(t.Context(), txn.ID); err != nil || n != 1 {
 		t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 1", n, err)
 	}
 	assertLotOf(t, env, txn, "20 of 20 @ 0.000075")

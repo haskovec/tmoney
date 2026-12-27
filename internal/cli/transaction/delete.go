@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -59,7 +60,7 @@ func runTransactionDelete(opts *transactionDeleteOptions, w, errW io.Writer) err
 	}
 	defer database.Close()
 
-	txn, err := svc.Transaction.GetByID(txnID)
+	txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
@@ -68,7 +69,7 @@ func runTransactionDelete(opts *transactionDeleteOptions, w, errW io.Writer) err
 		return err
 	}
 
-	if err := svc.Transaction.Delete(txnID); err != nil {
+	if err := svc.Transaction.Delete(context.TODO(), txnID); err != nil {
 		return fmt.Errorf("failed to delete transaction: %w", err)
 	}
 

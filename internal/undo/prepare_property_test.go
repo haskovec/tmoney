@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -43,23 +44,23 @@ func newPrepareFixture(t *testing.T) prepareFixture {
 		cats:     category.NewService(env.categoryRepo, env.database),
 	}
 	f.checking = account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.MustNewMoney("900"), prepareOpening)
-	if err := env.accountRepo.Create(f.checking); err != nil {
+	if err := env.accountRepo.Create(t.Context(), f.checking); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	f.groc = category.NewCategory("Groceries", category.TypeExpense)
-	if err := env.categoryRepo.Create(f.groc); err != nil {
+	if err := env.categoryRepo.Create(t.Context(), f.groc); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
-	if _, _, err := f.payees.GetOrCreate("Northwind Traders"); err != nil {
+	if _, _, err := f.payees.GetOrCreate(t.Context(), "Northwind Traders"); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	f.row = transaction.NewTransaction(f.checking.ID, types.NewDate(2025, time.March, 1), types.MustNewMoney("-40"))
-	if err := env.txnSvc.Create(f.row); err != nil {
+	if err := env.txnSvc.Create(t.Context(), f.row); err != nil {
 		t.Fatalf("create row: %v", err)
 	}
 	f.sched = scheduled.NewTransactionWithAmount(f.checking.ID, scheduled.FrequencyMonthly,
 		types.NewDate(2025, time.June, 1), types.MustNewMoney("-100"))
-	if err := env.scheduledSvc.Create(f.sched); err != nil {
+	if err := env.scheduledSvc.Create(t.Context(), f.sched); err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}
 	return f
@@ -184,13 +185,13 @@ func TestPrepareCommand_Property(t *testing.T) {
 					beforeNames, beforeLedger := prepareState(t, f.env.database)
 
 					var payeeID types.ID
-					cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-						py, _, err := f.payees.InTx(tx).GetOrCreate(payeeName)
+					cmd := undo.NewPrepareCommand(f.env.database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+						py, _, err := f.payees.InTx(tx).GetOrCreate(ctx, payeeName)
 						if err != nil {
 							return nil, err
 						}
 						payeeID = py.ID
-						if err := f.cats.InTx(tx).Create(category.NewCategory("Fresh Category", category.TypeExpense)); err != nil {
+						if err := f.cats.InTx(tx).Create(ctx, category.NewCategory("Fresh Category", category.TypeExpense)); err != nil {
 							return nil, err
 						}
 						if outcome == "prepare fails" {
@@ -201,7 +202,7 @@ func TestPrepareCommand_Property(t *testing.T) {
 						return inner, nil
 					})
 					m := undo.NewManager()
-					err := m.Execute(cmd)
+					err := m.Execute(t.Context(), cmd)
 
 					if outcome != "written" {
 						if err == nil {
@@ -244,7 +245,7 @@ func TestPrepareCommand_Property(t *testing.T) {
 					}
 
 					for round := range 2 {
-						if _, err := m.Undo(); err != nil {
+						if _, err := m.Undo(t.Context()); err != nil {
 							t.Fatalf("Undo() round %d: %v", round, err)
 						}
 						names, ledger := prepareState(t, f.env.database)
@@ -254,7 +255,7 @@ func TestPrepareCommand_Property(t *testing.T) {
 						if names != afterNames {
 							t.Fatalf("round %d: Undo changed the payees or the categories:\ngot:\n%s\nwant:\n%s", round, names, afterNames)
 						}
-						if _, err := m.Redo(); err != nil {
+						if _, err := m.Redo(t.Context()); err != nil {
 							t.Fatalf("Redo() round %d: %v", round, err)
 						}
 						names, ledger = prepareState(t, f.env.database)
@@ -276,7 +277,7 @@ func countRows(t *testing.T, database *db.DB, table, where string) int {
 		q += " WHERE " + where
 	}
 	var n int
-	if err := database.Conn().QueryRow(q).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), q).Scan(&n); err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
 	return n
@@ -298,21 +299,21 @@ func TestPrepareCommand_NilGuards(t *testing.T) {
 			return undo.NewPrepareCommand(f.env.database, nil)
 		}},
 		{"no database", "no database", func(f prepareFixture) *undo.PrepareCommand {
-			return undo.NewPrepareCommand(nil, func(db.Queryer) (undo.Joinable, error) {
+			return undo.NewPrepareCommand(nil, func(context.Context, db.Queryer) (undo.Joinable, error) {
 				return undo.NewCreateTransactionCommand(f.env.txnSvc, f.row), nil
 			})
 		}},
 		{"no command", "gave no command", func(f prepareFixture) *undo.PrepareCommand {
-			return undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-				if _, _, err := f.payees.InTx(tx).GetOrCreate("Tailspin Toys"); err != nil {
+			return undo.NewPrepareCommand(f.env.database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+				if _, _, err := f.payees.InTx(tx).GetOrCreate(ctx, "Tailspin Toys"); err != nil {
 					return nil, err
 				}
 				return nil, nil
 			})
 		}},
 		{"typed nil command", "gave no command", func(f prepareFixture) *undo.PrepareCommand {
-			return undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-				if _, _, err := f.payees.InTx(tx).GetOrCreate("Tailspin Toys"); err != nil {
+			return undo.NewPrepareCommand(f.env.database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+				if _, _, err := f.payees.InTx(tx).GetOrCreate(ctx, "Tailspin Toys"); err != nil {
 					return nil, err
 				}
 				return (*undo.CreateTransactionCommand)(nil), nil
@@ -325,7 +326,7 @@ func TestPrepareCommand_NilGuards(t *testing.T) {
 			beforeNames, beforeLedger := prepareState(t, f.env.database)
 			cmd := tc.cmd(f)
 			m := undo.NewManager()
-			err := m.Execute(cmd)
+			err := m.Execute(t.Context(), cmd)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Execute() = %v, want an error with %q", err, tc.want)
 			}
@@ -335,7 +336,7 @@ func TestPrepareCommand_NilGuards(t *testing.T) {
 			if m.CanUndo() {
 				t.Fatal("the refused command is on the undo stack")
 			}
-			if err := cmd.Undo(); err == nil {
+			if err := cmd.Undo(t.Context()); err == nil {
 				t.Fatal("Undo() of a command that did not run = nil, want an error")
 			}
 		})
@@ -354,10 +355,10 @@ func TestCompoundCommand_ExecuteInRefusesANilStep(t *testing.T) {
 			f := newPrepareFixture(t)
 			beforeNames, beforeLedger := prepareState(t, f.env.database)
 			loan := account.NewAccount("Fabrikam Loan", account.TypeLoan, "USD", types.MustNewMoney("-5000"), prepareOpening)
-			cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
+			cmd := undo.NewPrepareCommand(f.env.database, func(_ context.Context, tx db.Queryer) (undo.Joinable, error) {
 				return undo.NewCompoundCommand(f.env.database, "Create loan", undo.NewCreateAccountCommand(f.accounts, loan), step), nil
 			})
-			err := cmd.Execute()
+			err := cmd.Execute(t.Context())
 			if err == nil || !strings.Contains(err.Error(), "step 2 is nil") {
 				t.Fatalf("Execute() = %v, want the refusal of the nil step", err)
 			}

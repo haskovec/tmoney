@@ -27,7 +27,7 @@ import (
 // only in <path>.wal.
 func addRows(t *testing.T, path string, n int, leaveWAL bool) {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,11 +36,11 @@ func addRows(t *testing.T, path string, n int, leaveWAL bool) {
 		stmts = append(stmts, `PRAGMA disable_checkpoint_on_shutdown`)
 	}
 	for _, q := range stmts {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if _, err := database.Conn().Exec(`INSERT INTO rows SELECT range FROM range(?)`, n); err != nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `INSERT INTO rows SELECT range FROM range(?)`, n); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {
@@ -69,7 +69,7 @@ func rowsInFileAlone(t *testing.T, path string) int {
 	}
 	defer func() { _ = conn.Close() }()
 	var n int
-	if err := conn.QueryRow(`SELECT count(*) FROM rows`).Scan(&n); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM rows`).Scan(&n); err != nil {
 		t.Fatalf("count in %s: %v", filepath.Base(path), err)
 	}
 	return n
@@ -78,7 +78,7 @@ func rowsInFileAlone(t *testing.T, path string) int {
 func newDBFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fin.tdb")
-	database, err := db.Create(path)
+	database, err := db.Create(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,12 +136,12 @@ func TestRestoreMovesTheWALAway(t *testing.T) {
 	if _, err := os.Stat(path + ".wal"); err == nil {
 		t.Errorf("the WAL of the old database is still beside the restored file")
 	}
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	err = database.Conn().QueryRow(`SELECT count(*) FROM rows`).Scan(&n)
+	err = database.Conn().QueryRowContext(t.Context(), `SELECT count(*) FROM rows`).Scan(&n)
 	_ = database.Close()
 	if err != nil || n != 1 {
 		t.Errorf("the restored database has %d rows (%v), want the 1 row of the backup", n, err)
@@ -233,7 +233,7 @@ func damageWAL(t *testing.T, path string) []byte {
 	if err := os.WriteFile(path+".wal", wal, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if database, err := db.Open(path); err == nil {
+	if database, err := db.Open(t.Context(), path); err == nil {
 		_ = database.Close()
 		t.Skip("DuckDB opened the database with the damaged WAL")
 	}
@@ -265,12 +265,12 @@ func TestRestoreWithAnUnreadableWAL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Restore from a good backup: %v", err)
 	}
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("db.Open after the restore: %v", err)
 	}
 	var n int
-	err = database.Conn().QueryRow(`SELECT count(*) FROM rows`).Scan(&n)
+	err = database.Conn().QueryRowContext(t.Context(), `SELECT count(*) FROM rows`).Scan(&n)
 	_ = database.Close()
 	if err != nil || n != 1 {
 		t.Errorf("the restored database has %d rows (%v), want the 1 row of the backup", n, err)
@@ -421,7 +421,7 @@ func TestBackupTakesTheCheckpointWAL(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want int
-	err = conn.QueryRow(`SELECT count(*) FROM rows`).Scan(&want)
+	err = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM rows`).Scan(&want)
 	_ = conn.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -668,7 +668,7 @@ func rowsWithLogs(t *testing.T, path string) int {
 	}
 	defer func() { _ = conn.Close() }()
 	var n int
-	if err := conn.QueryRow(`SELECT count(*) FROM rows`).Scan(&n); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM rows`).Scan(&n); err != nil {
 		t.Fatalf("count in %s: %v", filepath.Base(path), err)
 	}
 	return n

@@ -40,17 +40,17 @@ func TestFileInit_BonusAndRetroPayCategoriesExist(t *testing.T) {
 	repo := NewRepository(database)
 	svc := NewService(repo, database)
 
-	if err := svc.EnsurePaycheckCategories(); err != nil {
+	if err := svc.EnsurePaycheckCategories(t.Context()); err != nil {
 		t.Fatalf("EnsurePaycheckCategories: %v", err)
 	}
 
-	income, err := repo.GetByName("Income", nil)
+	income, err := repo.GetByName(t.Context(), "Income", nil)
 	if err != nil {
 		t.Fatalf("Income parent not found: %v", err)
 	}
 
 	t.Run("Income:Bonus exists as income subcategory", func(t *testing.T) {
-		bonus, err := repo.GetByName("Bonus", &income.ID)
+		bonus, err := repo.GetByName(t.Context(), "Bonus", &income.ID)
 		if err != nil {
 			t.Fatalf("Income:Bonus not found: %v", err)
 		}
@@ -60,7 +60,7 @@ func TestFileInit_BonusAndRetroPayCategoriesExist(t *testing.T) {
 	})
 
 	t.Run("Income:Retro Pay exists as income subcategory", func(t *testing.T) {
-		retro, err := repo.GetByName("Retro Pay", &income.ID)
+		retro, err := repo.GetByName(t.Context(), "Retro Pay", &income.ID)
 		if err != nil {
 			t.Fatalf("Income:Retro Pay not found: %v", err)
 		}
@@ -70,7 +70,7 @@ func TestFileInit_BonusAndRetroPayCategoriesExist(t *testing.T) {
 	})
 
 	t.Run("Income:Salary seed unaffected", func(t *testing.T) {
-		salary, err := repo.GetByName("Salary", &income.ID)
+		salary, err := repo.GetByName(t.Context(), "Salary", &income.ID)
 		if err != nil {
 			t.Fatalf("Income:Salary not found: %v", err)
 		}
@@ -80,12 +80,12 @@ func TestFileInit_BonusAndRetroPayCategoriesExist(t *testing.T) {
 	})
 
 	t.Run("Tax seeds unaffected", func(t *testing.T) {
-		tax, err := repo.GetByName("Tax", nil)
+		tax, err := repo.GetByName(t.Context(), "Tax", nil)
 		if err != nil {
 			t.Fatalf("Tax parent not found: %v", err)
 		}
 		for _, child := range []string{"Federal", "State", "Social Security", "Medicare"} {
-			got, err := repo.GetByName(child, &tax.ID)
+			got, err := repo.GetByName(t.Context(), child, &tax.ID)
 			if err != nil {
 				t.Errorf("Tax:%s not found: %v", child, err)
 				continue
@@ -97,11 +97,11 @@ func TestFileInit_BonusAndRetroPayCategoriesExist(t *testing.T) {
 	})
 
 	t.Run("Insurance:Health seed unaffected", func(t *testing.T) {
-		insurance, err := repo.GetByName("Insurance", nil)
+		insurance, err := repo.GetByName(t.Context(), "Insurance", nil)
 		if err != nil {
 			t.Fatalf("Insurance parent not found: %v", err)
 		}
-		health, err := repo.GetByName("Health", &insurance.ID)
+		health, err := repo.GetByName(t.Context(), "Health", &insurance.ID)
 		if err != nil {
 			t.Fatalf("Insurance:Health not found: %v", err)
 		}
@@ -118,13 +118,13 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		cat := NewCategory("Test Category", TypeExpense)
-		err := svc.Create(cat)
+		err := svc.Create(t.Context(), cat)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify it was created
-		retrieved, err := svc.GetByID(cat.ID)
+		retrieved, err := svc.GetByID(t.Context(), cat.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -139,7 +139,7 @@ func TestService_Create(t *testing.T) {
 		svc := NewService(repo, database)
 
 		cat := NewCategory("", TypeExpense) // Invalid: empty name
-		err := svc.Create(cat)
+		err := svc.Create(t.Context(), cat)
 		if err == nil {
 			t.Error("Create() expected error for invalid category")
 		}
@@ -155,18 +155,18 @@ func TestService_Create(t *testing.T) {
 
 		// Create parent
 		parent := NewCategory("Parent", TypeExpense)
-		if err := svc.Create(parent); err != nil {
+		if err := svc.Create(t.Context(), parent); err != nil {
 			t.Fatalf("Create parent error = %v", err)
 		}
 
 		// Create child
 		child := NewSubcategory("Child", parent.ID, TypeExpense)
-		if err := svc.Create(child); err != nil {
+		if err := svc.Create(t.Context(), child); err != nil {
 			t.Fatalf("Create child error = %v", err)
 		}
 
 		// Verify relationship
-		retrieved, retrievedParent, err := svc.GetWithParent(child.ID)
+		retrieved, retrievedParent, err := svc.GetWithParent(t.Context(), child.ID)
 		if err != nil {
 			t.Fatalf("GetWithParent() error = %v", err)
 		}
@@ -189,16 +189,16 @@ func TestService_Update(t *testing.T) {
 		svc := NewService(repo, database)
 
 		cat := NewCategory("Original", TypeExpense)
-		if err := svc.Create(cat); err != nil {
+		if err := svc.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		cat.Name = "Updated"
-		if err := svc.Update(cat); err != nil {
+		if err := svc.Update(t.Context(), cat); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := svc.GetByID(cat.ID)
+		retrieved, err := svc.GetByID(t.Context(), cat.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -215,7 +215,7 @@ func TestService_Update(t *testing.T) {
 		transfer := createSystemCategory(t, repo, "Transfer")
 
 		transfer.Name = "Modified Transfer"
-		err := svc.Update(transfer)
+		err := svc.Update(t.Context(), transfer)
 		if err == nil {
 			t.Error("Update() expected error for system category")
 		}
@@ -232,15 +232,15 @@ func TestService_Delete(t *testing.T) {
 		svc := NewService(repo, database)
 
 		cat := NewCategory("ToDelete", TypeExpense)
-		if err := svc.Create(cat); err != nil {
+		if err := svc.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Delete(cat.ID); err != nil {
+		if err := svc.Delete(t.Context(), cat.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := svc.GetByID(cat.ID)
+		_, err := svc.GetByID(t.Context(), cat.ID)
 		if err == nil {
 			t.Error("GetByID() expected error after delete")
 		}
@@ -253,7 +253,7 @@ func TestService_Delete(t *testing.T) {
 
 		transfer := createSystemCategory(t, repo, "Transfer")
 
-		err := svc.Delete(transfer.ID)
+		err := svc.Delete(t.Context(), transfer.ID)
 		if err == nil {
 			t.Error("Delete() expected error for system category")
 		}
@@ -269,18 +269,18 @@ func TestService_Delete(t *testing.T) {
 
 		// Create parent
 		parent := NewCategory("Parent", TypeExpense)
-		if err := svc.Create(parent); err != nil {
+		if err := svc.Create(t.Context(), parent); err != nil {
 			t.Fatalf("Create parent error = %v", err)
 		}
 
 		// Create child
 		child := NewSubcategory("Child", parent.ID, TypeExpense)
-		if err := svc.Create(child); err != nil {
+		if err := svc.Create(t.Context(), child); err != nil {
 			t.Fatalf("Create child error = %v", err)
 		}
 
 		// Try to delete parent
-		err := svc.Delete(parent.ID)
+		err := svc.Delete(t.Context(), parent.ID)
 		if err == nil {
 			t.Error("Delete() expected error for category with children")
 		}
@@ -294,14 +294,14 @@ func TestService_List(t *testing.T) {
 		svc := NewService(repo, database)
 
 		// Create some categories
-		if err := svc.Create(NewCategory("Cat1", TypeExpense)); err != nil {
+		if err := svc.Create(t.Context(), NewCategory("Cat1", TypeExpense)); err != nil {
 			t.Fatalf("Create error = %v", err)
 		}
-		if err := svc.Create(NewCategory("Cat2", TypeIncome)); err != nil {
+		if err := svc.Create(t.Context(), NewCategory("Cat2", TypeIncome)); err != nil {
 			t.Fatalf("Create error = %v", err)
 		}
 
-		categories, err := svc.List()
+		categories, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -317,14 +317,14 @@ func TestService_List(t *testing.T) {
 
 		// Create parent and child
 		parent := NewCategory("Parent", TypeExpense)
-		if err := svc.Create(parent); err != nil {
+		if err := svc.Create(t.Context(), parent); err != nil {
 			t.Fatalf("Create parent error = %v", err)
 		}
-		if err := svc.Create(NewSubcategory("Child", parent.ID, TypeExpense)); err != nil {
+		if err := svc.Create(t.Context(), NewSubcategory("Child", parent.ID, TypeExpense)); err != nil {
 			t.Fatalf("Create child error = %v", err)
 		}
 
-		topLevel, err := svc.ListTopLevel()
+		topLevel, err := svc.ListTopLevel(t.Context())
 		if err != nil {
 			t.Fatalf("ListTopLevel() error = %v", err)
 		}
@@ -343,17 +343,17 @@ func TestService_List(t *testing.T) {
 
 		// Create parent and children
 		parent := NewCategory("Parent", TypeExpense)
-		if err := svc.Create(parent); err != nil {
+		if err := svc.Create(t.Context(), parent); err != nil {
 			t.Fatalf("Create parent error = %v", err)
 		}
-		if err := svc.Create(NewSubcategory("Child1", parent.ID, TypeExpense)); err != nil {
+		if err := svc.Create(t.Context(), NewSubcategory("Child1", parent.ID, TypeExpense)); err != nil {
 			t.Fatalf("Create child1 error = %v", err)
 		}
-		if err := svc.Create(NewSubcategory("Child2", parent.ID, TypeExpense)); err != nil {
+		if err := svc.Create(t.Context(), NewSubcategory("Child2", parent.ID, TypeExpense)); err != nil {
 			t.Fatalf("Create child2 error = %v", err)
 		}
 
-		children, err := svc.ListChildren(parent.ID)
+		children, err := svc.ListChildren(t.Context(), parent.ID)
 		if err != nil {
 			t.Fatalf("ListChildren() error = %v", err)
 		}
@@ -372,26 +372,26 @@ func TestService_MergeCategories(t *testing.T) {
 		// Create source and target
 		source := NewCategory("Source", TypeExpense)
 		target := NewCategory("Target", TypeExpense)
-		if err := svc.Create(source); err != nil {
+		if err := svc.Create(t.Context(), source); err != nil {
 			t.Fatalf("Create source error = %v", err)
 		}
-		if err := svc.Create(target); err != nil {
+		if err := svc.Create(t.Context(), target); err != nil {
 			t.Fatalf("Create target error = %v", err)
 		}
 
 		// Merge
-		if err := svc.MergeCategories(source.ID, target.ID); err != nil {
+		if err := svc.MergeCategories(t.Context(), source.ID, target.ID); err != nil {
 			t.Fatalf("MergeCategories() error = %v", err)
 		}
 
 		// Source should be deleted
-		_, err := svc.GetByID(source.ID)
+		_, err := svc.GetByID(t.Context(), source.ID)
 		if err == nil {
 			t.Error("Source category should be deleted after merge")
 		}
 
 		// Target should still exist
-		_, err = svc.GetByID(target.ID)
+		_, err = svc.GetByID(t.Context(), target.ID)
 		if err != nil {
 			t.Errorf("Target category should still exist: %v", err)
 		}
@@ -403,11 +403,11 @@ func TestService_MergeCategories(t *testing.T) {
 		svc := NewService(repo, database)
 
 		cat := NewCategory("Self", TypeExpense)
-		if err := svc.Create(cat); err != nil {
+		if err := svc.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create error = %v", err)
 		}
 
-		err := svc.MergeCategories(cat.ID, cat.ID)
+		err := svc.MergeCategories(t.Context(), cat.ID, cat.ID)
 		if err == nil {
 			t.Error("MergeCategories() expected error when merging into self")
 		}
@@ -423,14 +423,14 @@ func TestService_MergeCategories(t *testing.T) {
 
 		expense := NewCategory("Expense", TypeExpense)
 		income := NewCategory("Income", TypeIncome)
-		if err := svc.Create(expense); err != nil {
+		if err := svc.Create(t.Context(), expense); err != nil {
 			t.Fatalf("Create expense error = %v", err)
 		}
-		if err := svc.Create(income); err != nil {
+		if err := svc.Create(t.Context(), income); err != nil {
 			t.Fatalf("Create income error = %v", err)
 		}
 
-		err := svc.MergeCategories(expense.ID, income.ID)
+		err := svc.MergeCategories(t.Context(), expense.ID, income.ID)
 		if err == nil {
 			t.Error("MergeCategories() expected error for type mismatch")
 		}
@@ -447,12 +447,12 @@ func TestService_MergeCategories(t *testing.T) {
 		transfer := createSystemCategory(t, repo, "Transfer")
 
 		target := NewCategory("Target", TypeExpense)
-		if err := svc.Create(target); err != nil {
+		if err := svc.Create(t.Context(), target); err != nil {
 			t.Fatalf("Create target error = %v", err)
 		}
 
 		// Try to merge Transfer (system) into target
-		err := svc.MergeCategories(transfer.ID, target.ID)
+		err := svc.MergeCategories(t.Context(), transfer.ID, target.ID)
 		if err == nil {
 			t.Error("MergeCategories() expected error for system category as source")
 		}
@@ -462,11 +462,11 @@ func TestService_MergeCategories(t *testing.T) {
 
 		// Try to merge into Transfer (system)
 		source := NewCategory("Source", TypeExpense)
-		if err := svc.Create(source); err != nil {
+		if err := svc.Create(t.Context(), source); err != nil {
 			t.Fatalf("Create source error = %v", err)
 		}
 
-		err = svc.MergeCategories(source.ID, transfer.ID)
+		err = svc.MergeCategories(t.Context(), source.ID, transfer.ID)
 		if err == nil {
 			t.Error("MergeCategories() expected error for system category as target")
 		}
@@ -482,27 +482,27 @@ func TestService_MergeCategories(t *testing.T) {
 
 		// Create source with child
 		source := NewCategory("Source", TypeExpense)
-		if err := svc.Create(source); err != nil {
+		if err := svc.Create(t.Context(), source); err != nil {
 			t.Fatalf("Create source error = %v", err)
 		}
 		child := NewSubcategory("Child", source.ID, TypeExpense)
-		if err := svc.Create(child); err != nil {
+		if err := svc.Create(t.Context(), child); err != nil {
 			t.Fatalf("Create child error = %v", err)
 		}
 
 		// Create target
 		target := NewCategory("Target", TypeExpense)
-		if err := svc.Create(target); err != nil {
+		if err := svc.Create(t.Context(), target); err != nil {
 			t.Fatalf("Create target error = %v", err)
 		}
 
 		// Merge
-		if err := svc.MergeCategories(source.ID, target.ID); err != nil {
+		if err := svc.MergeCategories(t.Context(), source.ID, target.ID); err != nil {
 			t.Fatalf("MergeCategories() error = %v", err)
 		}
 
 		// Child should now be under target
-		updatedChild, err := svc.GetByID(child.ID)
+		updatedChild, err := svc.GetByID(t.Context(), child.ID)
 		if err != nil {
 			t.Fatalf("GetByID child error = %v", err)
 		}
@@ -517,7 +517,7 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 		database := createTestDB(t)
 		svc := NewService(NewRepository(database), database)
 
-		collision, err := svc.EnsureValueAdjustmentCategory()
+		collision, err := svc.EnsureValueAdjustmentCategory(t.Context())
 		if err != nil {
 			t.Fatalf("EnsureValueAdjustmentCategory() error = %v", err)
 		}
@@ -525,7 +525,7 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 			t.Error("expected no user collision on a fresh database")
 		}
 
-		cat, err := svc.GetByName(ValueAdjustmentCategoryName, nil)
+		cat, err := svc.GetByName(t.Context(), ValueAdjustmentCategoryName, nil)
 		if err != nil {
 			t.Fatalf("GetByName(%q) error = %v", ValueAdjustmentCategoryName, err)
 		}
@@ -542,7 +542,7 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 		svc := NewService(NewRepository(database), database)
 
 		for i := range 3 {
-			collision, err := svc.EnsureValueAdjustmentCategory()
+			collision, err := svc.EnsureValueAdjustmentCategory(t.Context())
 			if err != nil {
 				t.Fatalf("EnsureValueAdjustmentCategory() call %d error = %v", i, err)
 			}
@@ -551,7 +551,7 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 			}
 		}
 
-		all, err := svc.List()
+		all, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -572,11 +572,11 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 
 		// A user creates their own (non-system) category with the same name.
 		userCat := NewCategory(ValueAdjustmentCategoryName, TypeExpense)
-		if err := svc.Create(userCat); err != nil {
+		if err := svc.Create(t.Context(), userCat); err != nil {
 			t.Fatalf("Create user category error = %v", err)
 		}
 
-		collision, err := svc.EnsureValueAdjustmentCategory()
+		collision, err := svc.EnsureValueAdjustmentCategory(t.Context())
 		if err != nil {
 			t.Fatalf("EnsureValueAdjustmentCategory() error = %v", err)
 		}
@@ -586,7 +586,7 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 
 		// The user's category must be left untouched (still non-system),
 		// and no second one created.
-		got, err := svc.GetByName(ValueAdjustmentCategoryName, nil)
+		got, err := svc.GetByName(t.Context(), ValueAdjustmentCategoryName, nil)
 		if err != nil {
 			t.Fatalf("GetByName error = %v", err)
 		}
@@ -604,7 +604,7 @@ func TestService_EnsureValueAdjustmentCategory(t *testing.T) {
 func createSystemCategory(t *testing.T, repo *Repository, name string) *Category {
 	t.Helper()
 	cat := NewSystemCategory(name, TypeExpense)
-	if err := repo.Create(cat); err != nil {
+	if err := repo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("create system category %q: %v", name, err)
 	}
 	return cat

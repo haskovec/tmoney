@@ -15,13 +15,13 @@ import (
 // migration text, and catches the drift wherever it comes from.
 func TestUUIDColumnDefaultsAreV7(t *testing.T) {
 	t.Parallel()
-	database, err := Create(filepath.Join(t.TempDir(), "defaults.tdb"))
+	database, err := Create(t.Context(), filepath.Join(t.TempDir(), "defaults.tdb"))
 	if err != nil {
 		t.Fatalf("create database: %v", err)
 	}
 	defer func() { _ = database.Close() }()
 
-	rows, err := database.Conn().Query(
+	rows, err := database.Conn().QueryContext(t.Context(),
 		`SELECT table_name, column_name, column_default
 		   FROM duckdb_columns()
 		  WHERE data_type = 'UUID' AND column_default IS NOT NULL

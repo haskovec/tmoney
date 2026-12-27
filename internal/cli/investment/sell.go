@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -122,12 +123,12 @@ func runInvestmentSell(opts *investmentSellOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ func runInvestmentSell(opts *investmentSellOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	txn, err := svc.Investment.Sell(acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
+	txn, err := svc.Investment.Sell(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
 	if err != nil {
 		return fmt.Errorf("failed to create sell transaction: %w", err)
 	}

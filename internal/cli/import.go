@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -113,7 +114,7 @@ func runImport(opts *importOptions, w, errW io.Writer) error {
 	defer database.Close()
 
 	// Resolve the target account
-	account, err := svc.Account.GetByName(opts.account)
+	account, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
@@ -165,7 +166,7 @@ func runImport(opts *importOptions, w, errW io.Writer) error {
 		Format:            format,
 		DuplicateHandling: dupHandling,
 	}
-	result, err := importSvc.PreviewRecords(parseResult, account.ID, importOpts)
+	result, err := importSvc.PreviewRecords(context.TODO(), parseResult, account.ID, importOpts)
 	if err != nil {
 		return fmt.Errorf("import preview failed: %w", err)
 	}
@@ -179,7 +180,7 @@ func runImport(opts *importOptions, w, errW io.Writer) error {
 	// Execute the import. A row that fails does not stop the next rows, so
 	// when rows fail the summary still prints what was written, and the
 	// command then fails with the number of rows that were not imported.
-	execErr := importSvc.Execute(result, account.ID)
+	execErr := importSvc.Execute(context.TODO(), result, account.ID)
 	if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](execErr); execErr != nil && !rowsFailed {
 		return fmt.Errorf("import execution failed: %w", execErr)
 	}

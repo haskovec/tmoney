@@ -24,7 +24,7 @@ func createTestPositionData(t *testing.T, accountRepo *account.Repository, secRe
 		types.MustNewQuantity("10"),
 		types.MustNewMoney("185.00"),
 	)
-	if err := posRepo.CreateOrUpdate(&pos); err != nil {
+	if err := posRepo.CreateOrUpdate(t.Context(), &pos); err != nil {
 		t.Fatalf("Failed to create position: %v", err)
 	}
 
@@ -53,13 +53,13 @@ func TestPositionRepository_CreateOrUpdate(t *testing.T) {
 			types.MustNewMoney("185.00"),
 		)
 
-		err := posRepo.CreateOrUpdate(&pos)
+		err := posRepo.CreateOrUpdate(t.Context(), &pos)
 		if err != nil {
 			t.Fatalf("CreateOrUpdate() error = %v", err)
 		}
 
 		// Verify by reading back
-		retrieved, err := posRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		retrieved, err := posRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -93,7 +93,7 @@ func TestPositionRepository_CreateOrUpdate(t *testing.T) {
 			types.MustNewQuantity("10"),
 			types.MustNewMoney("185.00"),
 		)
-		if err := posRepo.CreateOrUpdate(&pos); err != nil {
+		if err := posRepo.CreateOrUpdate(t.Context(), &pos); err != nil {
 			t.Fatalf("CreateOrUpdate() initial error = %v", err)
 		}
 
@@ -102,13 +102,13 @@ func TestPositionRepository_CreateOrUpdate(t *testing.T) {
 			t.Fatalf("AddShares() error = %v", err)
 		}
 
-		err := posRepo.CreateOrUpdate(&pos)
+		err := posRepo.CreateOrUpdate(t.Context(), &pos)
 		if err != nil {
 			t.Fatalf("CreateOrUpdate() upsert error = %v", err)
 		}
 
 		// Verify updated values
-		retrieved, err := posRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		retrieved, err := posRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -137,7 +137,7 @@ func TestPositionRepository_CreateOrUpdate(t *testing.T) {
 			types.MustNewMoney("185.00"),
 		)
 
-		err := posRepo.CreateOrUpdate(&pos)
+		err := posRepo.CreateOrUpdate(t.Context(), &pos)
 		if err == nil {
 			t.Fatal("Expected error for invalid account_id foreign key, got nil")
 		}
@@ -160,7 +160,7 @@ func TestPositionRepository_CreateOrUpdate(t *testing.T) {
 			types.MustNewMoney("185.00"),
 		)
 
-		err := posRepo.CreateOrUpdate(&pos)
+		err := posRepo.CreateOrUpdate(t.Context(), &pos)
 		if err != nil {
 			t.Fatalf("Expected insert to succeed (FK removed in migration 010), got error: %v", err)
 		}
@@ -181,7 +181,7 @@ func TestPositionRepository_GetByAccountAndSecurity(t *testing.T) {
 
 		acct, sec, original := createTestPositionData(t, accountRepo, secRepo, posRepo)
 
-		retrieved, err := posRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		retrieved, err := posRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -202,7 +202,7 @@ func TestPositionRepository_GetByAccountAndSecurity(t *testing.T) {
 		acct := createInvestmentAccountForTest(t, accountRepo)
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
-		retrieved, err := posRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		retrieved, err := posRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("Expected no error for missing position, got %v", err)
 		}
@@ -241,12 +241,12 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 		pos2 := NewPositionWithShares(acct.ID, msft.ID, types.MustNewQuantity("20"), types.MustNewMoney("350.00"))
 
 		for _, pos := range []*Position{&pos1, &pos2} {
-			if err := posRepo.CreateOrUpdate(pos); err != nil {
+			if err := posRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 				t.Fatalf("CreateOrUpdate() error = %v", err)
 			}
 		}
 
-		results, err := posRepo.ListByAccount(acct.ID, false)
+		results, err := posRepo.ListByAccount(t.Context(), acct.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -271,13 +271,13 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 		pos2 := NewPosition(acct.ID, msft.ID)
 
 		for _, pos := range []*Position{&pos1, &pos2} {
-			if err := posRepo.CreateOrUpdate(pos); err != nil {
+			if err := posRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 				t.Fatalf("CreateOrUpdate() error = %v", err)
 			}
 		}
 
 		// Exclude zero-share positions
-		results, err := posRepo.ListByAccount(acct.ID, true)
+		results, err := posRepo.ListByAccount(t.Context(), acct.ID, true)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -303,12 +303,12 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 		pos2 := NewPosition(acct.ID, msft.ID)
 
 		for _, pos := range []*Position{&pos1, &pos2} {
-			if err := posRepo.CreateOrUpdate(pos); err != nil {
+			if err := posRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 				t.Fatalf("CreateOrUpdate() error = %v", err)
 			}
 		}
 
-		results, err := posRepo.ListByAccount(acct.ID, false)
+		results, err := posRepo.ListByAccount(t.Context(), acct.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -324,7 +324,7 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 
 		acct := createInvestmentAccountForTest(t, accountRepo)
 
-		results, err := posRepo.ListByAccount(acct.ID, false)
+		results, err := posRepo.ListByAccount(t.Context(), acct.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -341,7 +341,7 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 
 		account1 := createInvestmentAccountForTest(t, accountRepo)
 		account2 := account.NewAccount("Roth IRA", account.TypeInvestment, "USD", types.MustNewMoney("0.00"), types.NewDate(2024, 1, 1))
-		if err := accountRepo.Create(account2); err != nil {
+		if err := accountRepo.Create(t.Context(), account2); err != nil {
 			t.Fatalf("Failed to create account2: %v", err)
 		}
 
@@ -351,12 +351,12 @@ func TestPositionRepository_ListByAccount(t *testing.T) {
 		pos2 := NewPositionWithShares(account2.ID, aapl.ID, types.MustNewQuantity("20"), types.MustNewMoney("190.00"))
 
 		for _, pos := range []*Position{&pos1, &pos2} {
-			if err := posRepo.CreateOrUpdate(pos); err != nil {
+			if err := posRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 				t.Fatalf("CreateOrUpdate() error = %v", err)
 			}
 		}
 
-		results, err := posRepo.ListByAccount(account1.ID, false)
+		results, err := posRepo.ListByAccount(t.Context(), account1.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -383,13 +383,13 @@ func TestPositionRepository_Delete(t *testing.T) {
 
 		acct, sec, _ := createTestPositionData(t, accountRepo, secRepo, posRepo)
 
-		err := posRepo.Delete(acct.ID, sec.ID)
+		err := posRepo.Delete(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
 		// Verify deleted -- should return zero-value position
-		retrieved, err := posRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		retrieved, err := posRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -407,7 +407,7 @@ func TestPositionRepository_Delete(t *testing.T) {
 		acct := createInvestmentAccountForTest(t, accountRepo)
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
-		err := posRepo.Delete(acct.ID, sec.ID)
+		err := posRepo.Delete(t.Context(), acct.ID, sec.ID)
 		if err == nil {
 			t.Fatal("Expected error, got nil")
 		}
@@ -432,7 +432,7 @@ func TestPositionRepository_HasOpenPositions(t *testing.T) {
 
 		_, sec, _ := createTestPositionData(t, accountRepo, secRepo, posRepo)
 
-		has, err := posRepo.HasOpenPositions(sec.ID)
+		has, err := posRepo.HasOpenPositions(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("HasOpenPositions() error = %v", err)
 		}
@@ -448,7 +448,7 @@ func TestPositionRepository_HasOpenPositions(t *testing.T) {
 
 		sec := createInvestmentSecurityForTest(t, secRepo, "AAPL", "Apple Inc.")
 
-		has, err := posRepo.HasOpenPositions(sec.ID)
+		has, err := posRepo.HasOpenPositions(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("HasOpenPositions() error = %v", err)
 		}
@@ -467,11 +467,11 @@ func TestPositionRepository_HasOpenPositions(t *testing.T) {
 		sec := createInvestmentSecurityForTest(t, secRepo, "MSFT", "Microsoft Corp.")
 
 		pos := NewPosition(acct.ID, sec.ID) // zero shares
-		if err := posRepo.CreateOrUpdate(&pos); err != nil {
+		if err := posRepo.CreateOrUpdate(t.Context(), &pos); err != nil {
 			t.Fatalf("CreateOrUpdate() error = %v", err)
 		}
 
-		has, err := posRepo.HasOpenPositions(sec.ID)
+		has, err := posRepo.HasOpenPositions(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("HasOpenPositions() error = %v", err)
 		}

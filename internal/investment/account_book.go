@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -30,8 +31,8 @@ type accountBook struct {
 }
 
 // openBook reads the ledger of the account.
-func (s *ValuationService) openBook(acct *account.Account) (*accountBook, error) {
-	txns, err := s.repo.ListByAccount(acct.ID, TransactionFilter{})
+func (s *ValuationService) openBook(ctx context.Context, acct *account.Account) (*accountBook, error) {
+	txns, err := s.repo.ListByAccount(ctx, acct.ID, TransactionFilter{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list transactions: %w", err)
 	}
@@ -52,9 +53,9 @@ func (s *ValuationService) openBook(acct *account.Account) (*accountBook, error)
 // actionsOf returns the corporate actions that a security is part of, as the
 // affected security or as the target, oldest first: the answer of
 // CorporateActionRepository.ListBySecurity.
-func (b *accountBook) actionsOf(securityID types.ID) ([]*CorporateAction, error) {
+func (b *accountBook) actionsOf(ctx context.Context, securityID types.ID) ([]*CorporateAction, error) {
 	if b.actions == nil {
-		all, err := b.svc.corporateActionRepo.ListAll()
+		all, err := b.svc.corporateActionRepo.ListAll(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -70,9 +71,9 @@ func (b *accountBook) actionsOf(securityID types.ID) ([]*CorporateAction, error)
 }
 
 // lotsTakenBy returns the lot junctions of one row of the ledger.
-func (b *accountBook) lotsTakenBy(txnID types.ID) ([]*TransactionLot, error) {
+func (b *accountBook) lotsTakenBy(ctx context.Context, txnID types.ID) ([]*TransactionLot, error) {
 	if b.junctions == nil {
-		all, err := b.svc.transactionLotRepo.ListByAccount(b.acct.ID)
+		all, err := b.svc.transactionLotRepo.ListByAccount(ctx, b.acct.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -87,8 +88,8 @@ func (b *accountBook) lotsTakenBy(txnID types.ID) ([]*TransactionLot, error) {
 // latestPrices returns the most recent price of each security on or before
 // asOf. A security with no price by then has a quote that is not ok, as
 // latestPrice gives it.
-func (b *accountBook) latestPrices(securityIDs []types.ID, asOf types.Date) (map[types.ID]priceQuote, error) {
-	prices, err := b.svc.priceRepo.GetCurrentPrices(securityIDs, asOf)
+func (b *accountBook) latestPrices(ctx context.Context, securityIDs []types.ID, asOf types.Date) (map[types.ID]priceQuote, error) {
+	prices, err := b.svc.priceRepo.GetCurrentPrices(ctx, securityIDs, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the prices of the holdings: %w", err)
 	}

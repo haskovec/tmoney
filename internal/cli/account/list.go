@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -48,12 +49,12 @@ func runAccountList(opts *accountListOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	accounts, err := svc.Account.List(!opts.includeClosed)
+	accounts, err := svc.Account.List(context.TODO(), !opts.includeClosed)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}
 
-	figs, err := svc.Report.AccountFigures(accounts)
+	figs, err := svc.Report.AccountFigures(context.TODO(), accounts)
 	if err != nil {
 		return fmt.Errorf("failed to get balances: %w", err)
 	}

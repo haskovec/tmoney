@@ -29,16 +29,16 @@ func newLoanShapeFixture(t *testing.T) loanShapeFixture {
 	loan := account.NewAccount("Mortgage", account.TypeLoan, "USD",
 		types.MustNewMoney("-250000.00"), types.NewDate(2024, time.January, 1))
 	loan.SetInterestRate(types.MustNewMoney("6.5"))
-	if err := accountRepo.Create(loan); err != nil {
+	if err := accountRepo.Create(t.Context(), loan); err != nil {
 		t.Fatalf("create loan account: %v", err)
 	}
 
 	interest := category.NewCategory("Interest", category.TypeExpense)
-	if err := categoryRepo.Create(interest); err != nil {
+	if err := categoryRepo.Create(t.Context(), interest); err != nil {
 		t.Fatalf("create interest category: %v", err)
 	}
 	escrow := category.NewCategory("Property Tax", category.TypeExpense)
-	if err := categoryRepo.Create(escrow); err != nil {
+	if err := categoryRepo.Create(t.Context(), escrow); err != nil {
 		t.Fatalf("create escrow category: %v", err)
 	}
 
@@ -71,7 +71,7 @@ func (f loanShapeFixture) buildLoanSchedule(t *testing.T) *Transaction {
 
 func TestIsLoanShaped(t *testing.T) {
 	f := newLoanShapeFixture(t)
-	lookup := f.svc.loanAccountLookup()
+	lookup := f.svc.loanAccountLookup(t.Context())
 
 	t.Run("well-formed loan schedule is loan-shaped", func(t *testing.T) {
 		st := f.buildLoanSchedule(t)
@@ -170,11 +170,11 @@ func TestIsLoanShaped(t *testing.T) {
 	t.Run("principal targeting a closed loan account disqualifies", func(t *testing.T) {
 		f2 := newLoanShapeFixture(t)
 		f2.loan.Close(types.NewDate(2026, time.July, 1))
-		if err := f2.accountRepo.Update(f2.loan); err != nil {
+		if err := f2.accountRepo.Update(t.Context(), f2.loan); err != nil {
 			t.Fatalf("close loan: %v", err)
 		}
 		st := f2.buildLoanSchedule(t)
-		if IsLoanShaped(st, f2.svc.loanAccountLookup()) {
+		if IsLoanShaped(st, f2.svc.loanAccountLookup(t.Context())) {
 			t.Error("a principal transfer to a closed loan account must disqualify")
 		}
 	})
@@ -200,7 +200,7 @@ func TestIsLoanShaped(t *testing.T) {
 
 func TestIsLoanAdoptable(t *testing.T) {
 	f := newLoanShapeFixture(t)
-	lookup := f.svc.loanAccountLookup()
+	lookup := f.svc.loanAccountLookup(t.Context())
 
 	t.Run("tagged loan schedule is adoptable", func(t *testing.T) {
 		st := f.buildLoanSchedule(t)

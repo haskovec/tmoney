@@ -17,12 +17,12 @@ import (
 func TestReplaceWithTransfer_WithdrawalBecomesTransfer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	wd, err := h.invSvc.Withdrawal(h.brokerage.ID, testDate(), types.MustNewMoney("400.00"), "to checking")
+	wd, err := h.invSvc.Withdrawal(t.Context(), h.brokerage.ID, testDate(), types.MustNewMoney("400.00"), "to checking")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := h.svc.ReplaceWithTransfer(wd.ID, Spec{
+	res, err := h.svc.ReplaceWithTransfer(t.Context(), wd.ID, Spec{
 		FromAccountID: h.brokerage.ID,
 		ToAccountID:   h.checking.ID,
 		Date:          testDate(),
@@ -33,10 +33,10 @@ func TestReplaceWithTransfer_WithdrawalBecomesTransfer(t *testing.T) {
 		t.Fatalf("ReplaceWithTransfer: %v", err)
 	}
 
-	if _, err := h.invRepo.GetByID(wd.ID); err == nil {
+	if _, err := h.invRepo.GetByID(t.Context(), wd.ID); err == nil {
 		t.Error("the withdrawal row should be gone")
 	}
-	tr, err := h.svc.Get(res.TransferID)
+	tr, err := h.svc.Get(t.Context(), res.TransferID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -51,12 +51,12 @@ func TestReplaceWithTransfer_WithdrawalBecomesTransfer(t *testing.T) {
 func TestReplaceWithTransfer_DepositBecomesTransfer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	dep, err := h.invSvc.Deposit(h.brokerage.ID, testDate(), types.MustNewMoney("250.00"), "")
+	dep, err := h.invSvc.Deposit(t.Context(), h.brokerage.ID, testDate(), types.MustNewMoney("250.00"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := h.svc.ReplaceWithTransfer(dep.ID, Spec{
+	if _, err := h.svc.ReplaceWithTransfer(t.Context(), dep.ID, Spec{
 		FromAccountID: h.checking.ID,
 		ToAccountID:   h.brokerage.ID,
 		Date:          testDate(),
@@ -64,7 +64,7 @@ func TestReplaceWithTransfer_DepositBecomesTransfer(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("ReplaceWithTransfer: %v", err)
 	}
-	if _, err := h.invRepo.GetByID(dep.ID); err == nil {
+	if _, err := h.invRepo.GetByID(t.Context(), dep.ID); err == nil {
 		t.Error("the deposit row should be gone")
 	}
 }
@@ -100,30 +100,30 @@ func (h *harness) makeReplaceRow(kind replaceRowKind, acct, other *account.Accou
 	var err error
 	switch kind {
 	case replaceDeposit:
-		row, err = h.invSvc.Deposit(acct.ID, testDate(), amount, "row memo")
+		row, err = h.invSvc.Deposit(h.t.Context(), acct.ID, testDate(), amount, "row memo")
 	case replaceWithdrawal:
-		row, err = h.invSvc.Withdrawal(acct.ID, testDate(), amount, "row memo")
+		row, err = h.invSvc.Withdrawal(h.t.Context(), acct.ID, testDate(), amount, "row memo")
 	case replaceFee:
-		row, err = h.invSvc.Fee(acct.ID, testDate(), amount, "row memo")
+		row, err = h.invSvc.Fee(h.t.Context(), acct.ID, testDate(), amount, "row memo")
 	case replaceInterest:
-		row, err = h.invSvc.Interest(acct.ID, testDate(), amount, "row memo")
+		row, err = h.invSvc.Interest(h.t.Context(), acct.ID, testDate(), amount, "row memo")
 	case replaceLeg:
 		var res *Result
-		res, err = h.svc.Create(Spec{FromAccountID: acct.ID, ToAccountID: other.ID, Date: testDate(), Amount: amount})
+		res, err = h.svc.Create(h.t.Context(), Spec{FromAccountID: acct.ID, ToAccountID: other.ID, Date: testDate(), Amount: amount})
 		if err == nil {
-			row, err = h.invRepo.GetByID(res.From.RowID)
+			row, err = h.invRepo.GetByID(h.t.Context(), res.From.RowID)
 		}
 	case replaceHalfLinked:
 		// No verb writes a transfer_account_id without a transfer_id, but a
 		// file can hold one, and checkLinkableRow refuses it too.
 		row = investment.NewTransaction(acct.ID, testDate(), investment.TransactionTypeDeposit, amount)
 		row.TransferAccountID = types.NullableID{ID: other.ID, Valid: true}
-		err = h.invRepo.Create(row)
+		err = h.invRepo.Create(h.t.Context(), row)
 	}
 	if err != nil {
 		h.t.Fatalf("setup: make %s row: %v", kind, err)
 	}
-	if err := h.invRepo.UpdateStatus(row.ID, status); err != nil {
+	if err := h.invRepo.UpdateStatus(h.t.Context(), row.ID, status); err != nil {
 		h.t.Fatalf("setup: set %s row status: %v", kind, err)
 	}
 	return row.ID
@@ -142,7 +142,7 @@ func (h *harness) dumpLedgers(skip ...types.ID) string {
 		`SELECT CAST(id AS VARCHAR), * FROM transactions ORDER BY id`,
 		`SELECT CAST(id AS VARCHAR), * FROM investment_transactions ORDER BY id`,
 	} {
-		rows, err := h.db.Conn().Query(query)
+		rows, err := h.db.Conn().QueryContext(h.t.Context(), query)
 		if err != nil {
 			h.t.Fatalf("dump ledgers: %v", err)
 		}
@@ -248,7 +248,7 @@ func TestReplaceWithTransfer_Property(t *testing.T) {
 									before := h.dumpLedgers()
 									others := h.dumpLedgers(rowID)
 
-									res, err := h.svc.ReplaceWithTransfer(rowID, spec)
+									res, err := h.svc.ReplaceWithTransfer(t.Context(), rowID, spec)
 
 									var wantReason string
 									switch {
@@ -298,7 +298,7 @@ func TestReplaceWithTransfer_Property(t *testing.T) {
 // it.
 func checkReplaced(t *testing.T, h *harness, res *Result, rowID, rowAcctID types.ID, spec Spec, rowStatus transaction.Status, others string) {
 	t.Helper()
-	if _, err := h.invRepo.GetByID(rowID); err == nil {
+	if _, err := h.invRepo.GetByID(t.Context(), rowID); err == nil {
 		t.Error("the replaced row is still there")
 	}
 	tr := getTransfer(t, h, res.TransferID)
@@ -327,12 +327,12 @@ func checkReplaced(t *testing.T, h *harness, res *Result, rowID, rowAcctID types
 func TestReplaceWithTransfer_FailedGuardKeepsRow(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	wd, err := h.invSvc.Withdrawal(h.brokerage.ID, testDate(), types.MustNewMoney("40.00"), "")
+	wd, err := h.invSvc.Withdrawal(t.Context(), h.brokerage.ID, testDate(), types.MustNewMoney("40.00"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = h.svc.ReplaceWithTransfer(wd.ID, Spec{
+	_, err = h.svc.ReplaceWithTransfer(t.Context(), wd.ID, Spec{
 		FromAccountID: h.brokerage.ID,
 		ToAccountID:   h.checking.ID,
 		Date:          testDate(),
@@ -341,7 +341,7 @@ func TestReplaceWithTransfer_FailedGuardKeepsRow(t *testing.T) {
 	if _, ok := errors.AsType[*InvalidAmountError](err); !ok {
 		t.Fatalf("err = %v, want InvalidAmountError", err)
 	}
-	row, err := h.invRepo.GetByID(wd.ID)
+	row, err := h.invRepo.GetByID(t.Context(), wd.ID)
 	if err != nil {
 		t.Fatalf("row was deleted: %v", err)
 	}

@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 	"sync"
 )
@@ -33,10 +34,10 @@ func NewManager() *Manager {
 
 // Execute runs a command and pushes it onto the undo stack.
 // Any pending redo operations are discarded.
-func (m *Manager) Execute(cmd Command) error {
+func (m *Manager) Execute(ctx context.Context, cmd Command) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := cmd.Execute(); err != nil {
+	if err := cmd.Execute(ctx); err != nil {
 		return err
 	}
 	m.undoStack = append(m.undoStack, cmd)
@@ -57,7 +58,7 @@ func (m *Manager) Push(cmd Command) {
 
 // Undo reverses the most recent operation. Returns the command description
 // on success.
-func (m *Manager) Undo() (string, error) {
+func (m *Manager) Undo(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.undoStack) == 0 {
@@ -65,7 +66,7 @@ func (m *Manager) Undo() (string, error) {
 	}
 	cmd := m.undoStack[len(m.undoStack)-1]
 	m.undoStack = m.undoStack[:len(m.undoStack)-1]
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(ctx); err != nil {
 		// Undo failed — push it back so the stack is not corrupted
 		m.undoStack = append(m.undoStack, cmd)
 		return "", err
@@ -76,7 +77,7 @@ func (m *Manager) Undo() (string, error) {
 
 // Redo re-applies the most recently undone operation. Returns the command
 // description on success.
-func (m *Manager) Redo() (string, error) {
+func (m *Manager) Redo(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.redoStack) == 0 {
@@ -84,7 +85,7 @@ func (m *Manager) Redo() (string, error) {
 	}
 	cmd := m.redoStack[len(m.redoStack)-1]
 	m.redoStack = m.redoStack[:len(m.redoStack)-1]
-	if err := cmd.Execute(); err != nil {
+	if err := cmd.Execute(ctx); err != nil {
 		// Redo failed — push it back so the stack is not corrupted
 		m.redoStack = append(m.redoStack, cmd)
 		return "", err

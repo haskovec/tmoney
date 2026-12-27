@@ -18,14 +18,14 @@ func TestSubmitSellDialog_NewSell_UsesLotsOpenOnTheDate(t *testing.T) {
 	a := NewApp(dbtest.New(t), nil)
 	svc := a.services
 	sec := security.NewSecurity("ACME", "Acme Index", security.TypeETF)
-	if err := svc.Security.Create(sec); err != nil {
+	if err := svc.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	newAccount := func(name string) *account.Account {
 		t.Helper()
 		acct := account.NewAccount(name, account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
 		acct.TrackLots = true
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 		return acct
@@ -33,7 +33,7 @@ func TestSubmitSellDialog_NewSell_UsesLotsOpenOnTheDate(t *testing.T) {
 	buy := func(acct *account.Account, date types.Date) types.ID {
 		t.Helper()
 		total := types.MustNewMoney("1000.00")
-		txn, err := svc.Investment.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
+		txn, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &total, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,11 +42,11 @@ func TestSubmitSellDialog_NewSell_UsesLotsOpenOnTheDate(t *testing.T) {
 	acct, other := newAccount("Maple Invest Brokerage"), newAccount("Cedar Retirement IRA")
 	buy(other, types.NewDate(2024, time.January, 5))
 	own := buy(acct, types.NewDate(2024, time.March, 1))
-	lots, err := svc.InvestmentValuation.ListOpenLots(other.ID, sec.ID)
+	lots, err := svc.InvestmentValuation.ListOpenLots(t.Context(), other.ID, sec.ID)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("lots = %d, %v; want 1", len(lots), err)
 	}
-	if _, err := svc.Investment.TransferShares(other.ID, acct.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity("10"), "",
+	if _, err := svc.Investment.TransferShares(t.Context(), other.ID, acct.ID, sec.ID, types.NewDate(2024, time.June, 3), types.MustNewQuantity("10"), "",
 		[]investment.SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("10")}}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestSubmitSellDialog_NewSell_UsesLotsOpenOnTheDate(t *testing.T) {
 	if msg, ok := savedReply(cmd()).(sellDialogSavedMsg); !ok {
 		t.Fatalf("message = %#v, want a sellDialogSavedMsg", msg)
 	}
-	lots, err = svc.InvestmentValuation.ListOpenLots(acct.ID, sec.ID)
+	lots, err = svc.InvestmentValuation.ListOpenLots(t.Context(), acct.ID, sec.ID)
 	if err != nil || len(lots) != 2 {
 		t.Fatalf("lots = %d, %v; want 2", len(lots), err)
 	}

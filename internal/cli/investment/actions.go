@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -78,16 +79,16 @@ func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) err
 
 	var actions []*investmentdom.CorporateAction
 	if opts.ticker != "" || opts.isin != "" || opts.name != "" {
-		sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+		sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 		if err != nil {
 			return err
 		}
-		actions, err = svc.CorporateAction.ListBySecurity(sec.ID)
+		actions, err = svc.CorporateAction.ListBySecurity(context.TODO(), sec.ID)
 		if err != nil {
 			return fmt.Errorf("failed to list corporate actions: %w", err)
 		}
 	} else {
-		actions, err = svc.CorporateAction.ListAll()
+		actions, err = svc.CorporateAction.ListAll(context.TODO())
 		if err != nil {
 			return fmt.Errorf("failed to list corporate actions: %w", err)
 		}
@@ -103,7 +104,7 @@ func runInvestmentActions(opts *investmentActionsOptions, w, errW io.Writer) err
 		actions = filtered
 	}
 
-	securities, err := svc.Security.List(security.Filter{})
+	securities, err := svc.Security.List(context.TODO(), security.Filter{})
 	if err != nil {
 		return fmt.Errorf("failed to list securities: %w", err)
 	}

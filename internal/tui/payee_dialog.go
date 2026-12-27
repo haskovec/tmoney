@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -132,11 +133,11 @@ func (a *App) loadPayeeDialogData() tea.Cmd {
 		if svc.Payee == nil || svc.Category == nil {
 			return errMsg{err: fmt.Errorf("payee service not available"), fileOf: file}
 		}
-		payees, err := svc.Payee.List()
+		payees, err := svc.Payee.List(context.TODO())
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load payees: %w", err), fileOf: file}
 		}
-		categories, err := svc.Category.List()
+		categories, err := svc.Category.List(context.TODO())
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load categories: %w", err), fileOf: file}
 		}
@@ -200,7 +201,7 @@ func (a *App) submitPayeeDialog() (tea.Model, tea.Cmd) {
 		if svc.Payee == nil || undoManager == nil {
 			return errMsg{err: fmt.Errorf("payee service not available")}
 		}
-		if err := undoManager.Execute(undo.NewSetPayeeDefaultCategoryCommand(svc.Payee, id, categoryID)); err != nil {
+		if err := undoManager.Execute(context.TODO(), undo.NewSetPayeeDefaultCategoryCommand(svc.Payee, id, categoryID)); err != nil {
 			return errMsg{err: fmt.Errorf("failed to update payee: %w", err)}
 		}
 		return payeeDialogSavedMsg{name: name, fileOf: file}

@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -132,7 +133,7 @@ func printPortfolioWithLots(w io.Writer, acct *account.Account, valuation *inves
 			)
 
 			// Get lot details
-			lots, err := svc.InvestmentValuation.GetLotDetail(acct.ID, h.SecurityID, asOf)
+			lots, err := svc.InvestmentValuation.GetLotDetail(context.TODO(), acct.ID, h.SecurityID, asOf)
 			if err != nil {
 				fmt.Fprintf(w, "  (could not retrieve lot details: %v)\n", err)
 			} else if len(lots) == 0 {

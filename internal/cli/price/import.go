@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -85,7 +86,7 @@ func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
 	tickerErrors := 0
 	hiddenSkipped := 0
 	for _, rec := range parseResult.Records {
-		sec, reason, err := imexport.PriceSecurity(svc.Security, rec)
+		sec, reason, err := imexport.PriceSecurity(context.TODO(), svc.Security, rec)
 		if err != nil {
 			return fmt.Errorf("line %d: failed to look up ticker %q: %w", rec.SourceLine, rec.Ticker, err)
 		}
@@ -109,7 +110,7 @@ func runPriceImport(opts *priceImportOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	result, err := svc.Price.BulkImport(prices, opts.overwrite)
+	result, err := svc.Price.BulkImport(context.TODO(), prices, opts.overwrite)
 	if err != nil {
 		return fmt.Errorf("failed to import prices: %w", err)
 	}

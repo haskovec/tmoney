@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -89,7 +90,7 @@ func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -125,7 +126,7 @@ func runPriceAdd(opts *priceAddOptions, w, errW io.Writer) error {
 	}
 
 	p := pricedom.NewPrice(sec.ID, priceDate, priceAmount, source)
-	if err := svc.Price.AddPrice(p); err != nil {
+	if err := svc.Price.AddPrice(context.TODO(), p); err != nil {
 		return fmt.Errorf("failed to add price: %w", err)
 	}
 

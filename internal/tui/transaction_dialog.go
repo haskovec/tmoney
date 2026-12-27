@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -346,7 +347,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 		}
 
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List()
+			payees, err := svc.Payee.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -357,7 +358,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 		}
 
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -365,7 +366,7 @@ func (a *App) loadTransactionDialogData() tea.Cmd {
 		}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(context.TODO(), true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -390,7 +391,7 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 		}
 
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List()
+			payees, err := svc.Payee.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -401,7 +402,7 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 		}
 
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -409,7 +410,7 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 		}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(false)
+			accounts, err := svc.Account.List(context.TODO(), false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -417,13 +418,13 @@ func (a *App) loadEditTransactionDialogData(txnID types.ID) tea.Cmd {
 		}
 
 		if svc.Transaction != nil {
-			txn, err := svc.Transaction.GetByID(txnID)
+			txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.existing = txn
 
-			splits, err := svc.Transaction.GetSplits(txnID)
+			splits, err := svc.Transaction.GetSplits(context.TODO(), txnID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -795,7 +796,7 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 					cmd = undo.NewEditTransactionCommand(svc.Transaction, &updated)
 				}
 				setPayee := func(id types.ID) { updated.PayeeID = types.NullableID{ID: id, Valid: true} }
-				if err := undoManager.Execute(withNewPayee(database, svc.Payee, payeeName, setPayee, cmd)); err != nil {
+				if err := undoManager.Execute(context.TODO(), withNewPayee(database, svc.Payee, payeeName, setPayee, cmd)); err != nil {
 					return errMsg{err: fmt.Errorf("failed to save transaction: %w", err)}
 				}
 			}
@@ -809,7 +810,7 @@ func (a *App) submitTransactionDialog() (tea.Model, tea.Cmd) {
 		// Save via undo manager
 		if svc.Transaction != nil && undoManager != nil {
 			cmd := withNewPayee(database, svc.Payee, payeeName, txn.SetPayee, undo.NewCreateTransactionCommand(svc.Transaction, txn))
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to save transaction: %w", err)}
 			}
 		}

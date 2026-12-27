@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -30,8 +31,8 @@ import (
 // open, its counterpart is not dated before the target's opening date, the
 // target keeps the parent account's currency, and its category, if any, is
 // not a system category (SystemCategoryTransferError).
-func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) error {
-	return s.createWithSplits(transaction, splits, nil, false)
+func (s *Service) CreateWithSplits(ctx context.Context, transaction *Transaction, splits []*Split) error {
+	return s.createWithSplits(ctx, transaction, splits, nil, false)
 }
 
 // RecreateWithSplits re-creates a deleted transaction and its splits, with the
@@ -51,8 +52,8 @@ func (s *Service) CreateWithSplits(transaction *Transaction, splits []*Split) er
 // that do not add up to the row's amount (see validateSplitLines): an edit
 // leaves such a state as it is, so a row can still hold it, and its delete
 // must come back (see checkSplitParentEdit).
-func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
-	return s.createWithSplits(transaction, splits, counterparts, true)
+func (s *Service) RecreateWithSplits(ctx context.Context, transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
+	return s.createWithSplits(ctx, transaction, splits, counterparts, true)
 }
 
 // createWithSplits is CreateWithSplits; counterparts gives the transfer-line
@@ -64,15 +65,15 @@ func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, 
 // It reads what it checks (the accounts, the categories) in the database
 // transaction that writes, so a check passes on the state that the write
 // changes: an account closed between the check and the write is refused.
-func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	return s.RunInTx(func(b *Service) error {
-		return b.createWithSplitsTx(transaction, splits, counterparts, restore)
+func (s *Service) createWithSplits(ctx context.Context, transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		return b.createWithSplitsTx(ctx, transaction, splits, counterparts, restore)
 	})
 }
 
 // createWithSplitsTx is createWithSplits on a bound service.
-func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	if err := s.checkSplitCreate(transaction, splits, restore); err != nil {
+func (s *Service) createWithSplitsTx(ctx context.Context, transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
+	if err := s.checkSplitCreate(ctx, transaction, splits, restore); err != nil {
 		return err
 	}
 
@@ -88,13 +89,13 @@ func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, 
 	// in the transaction of createWithSplits: a mid-flow failure rolls the
 	// whole thing back, so a parent never lands without its splits (or with
 	// only some counterparts).
-	if err := s.txnRepo.Create(transaction); err != nil {
+	if err := s.txnRepo.Create(ctx, transaction); err != nil {
 		return fmt.Errorf("failed to create transaction: %w", err)
 	}
 
 	for _, split := range splits {
 		split.TransactionID = transaction.ID
-		if err := s.splitRepo.Create(split); err != nil {
+		if err := s.splitRepo.Create(ctx, split); err != nil {
 			return fmt.Errorf("failed to create split: %w", err)
 		}
 
@@ -103,7 +104,7 @@ func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, 
 		}
 
 		saved := counterparts[split.TransferID.ID]
-		if err := s.createTransferLineCounterpart(transaction.AccountID, transaction.Date, split, saved); err != nil {
+		if err := s.createTransferLineCounterpart(ctx, transaction.AccountID, transaction.Date, split, saved); err != nil {
 			return err
 		}
 	}
@@ -115,15 +116,15 @@ func (s *Service) createWithSplitsTx(transaction *Transaction, splits []*Split, 
 // transaction and splits as the file is now, or nil. It only reads, so a
 // preview can ask it. CreateWithSplits makes the same checks in the
 // transaction that writes.
-func (s *Service) CheckCreateWithSplits(transaction *Transaction, splits []*Split) error {
-	if err := s.checkSplitCreate(transaction, splits, false); err != nil {
+func (s *Service) CheckCreateWithSplits(ctx context.Context, transaction *Transaction, splits []*Split) error {
+	if err := s.checkSplitCreate(ctx, transaction, splits, false); err != nil {
 		return err
 	}
 	for _, split := range splits {
 		if !split.TransferAccountID.Valid {
 			continue
 		}
-		if err := s.checkNewLineCounterpart(transaction.AccountID, transaction.Date, split); err != nil {
+		if err := s.checkNewLineCounterpart(ctx, transaction.AccountID, transaction.Date, split); err != nil {
 			return err
 		}
 	}
@@ -132,19 +133,19 @@ func (s *Service) CheckCreateWithSplits(transaction *Transaction, splits []*Spli
 
 // checkSplitCreate runs the checks of createWithSplits that come before its
 // first write. createTransferLineCounterpart checks each counterpart.
-func (s *Service) checkSplitCreate(transaction *Transaction, splits []*Split, restore bool) error {
+func (s *Service) checkSplitCreate(ctx context.Context, transaction *Transaction, splits []*Split, restore bool) error {
 	validate, checkSplits := s.validateTransaction, s.validateSplits
 	if restore {
 		validate, checkSplits = validateRestored, s.validateSplitLines
 	}
-	if err := validate(transaction); err != nil {
+	if err := validate(ctx, transaction); err != nil {
 		return err
 	}
 
 	if err := checkSplits(transaction, splits); err != nil {
 		return err
 	}
-	if err := s.ensureAccountOpen(transaction.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, transaction.AccountID); err != nil {
 		return err
 	}
 
@@ -157,10 +158,10 @@ func (s *Service) checkSplitCreate(transaction *Transaction, splits []*Split, re
 	}
 
 	if !restore {
-		if err := s.ensureLineCurrencies(transaction.AccountID, splits); err != nil {
+		if err := s.ensureLineCurrencies(ctx, transaction.AccountID, splits); err != nil {
 			return err
 		}
-		if err := s.ensureTransferLineCategories(splits); err != nil {
+		if err := s.ensureTransferLineCategories(ctx, splits); err != nil {
 			return err
 		}
 	}
@@ -168,8 +169,8 @@ func (s *Service) checkSplitCreate(transaction *Transaction, splits []*Split, re
 }
 
 // GetSplits returns all splits for a transaction.
-func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
-	return s.splitRepo.ListByTransaction(transactionID)
+func (s *Service) GetSplits(ctx context.Context, transactionID types.ID) ([]*Split, error) {
+	return s.splitRepo.ListByTransaction(ctx, transactionID)
 }
 
 // ReplaceSplits replaces all splits for a transaction with new ones.
@@ -210,8 +211,8 @@ func (s *Service) GetSplits(transactionID types.ID) ([]*Split, error) {
 // account, and, for a change, not void (see guardCounterpartWrite). A line
 // that the replacement adds, or a kept line whose category changes, follows
 // the rules of a new transfer line (see CreateWithSplits).
-func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
-	return s.replaceSplits(transactionID, splits, nil, false)
+func (s *Service) ReplaceSplits(ctx context.Context, transactionID types.ID, splits []*Split) error {
+	return s.replaceSplits(ctx, transactionID, splits, nil, false)
 }
 
 // replaceSplits is ReplaceSplits. counterparts gives the counterparts of the
@@ -227,16 +228,16 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 //
 // It reads the row and checks the replacement in the database transaction
 // that writes it, so a check passes on the state that the write changes.
-func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	return s.RunInTx(func(b *Service) error {
-		return b.replaceSplitsTx(transactionID, splits, counterparts, restore)
+func (s *Service) replaceSplits(ctx context.Context, transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		return b.replaceSplitsTx(ctx, transactionID, splits, counterparts, restore)
 	})
 }
 
 // replaceSplitsTx is replaceSplits on a bound service.
-func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
+func (s *Service) replaceSplitsTx(ctx context.Context, transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
 	// Get the transaction
-	txn, err := s.txnRepo.GetByID(transactionID)
+	txn, err := s.txnRepo.GetByID(ctx, transactionID)
 	if err != nil {
 		return err
 	}
@@ -251,12 +252,12 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 		return &IsReconciledError{ID: txn.ID.String()}
 	}
 
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, txn.AccountID); err != nil {
 		return err
 	}
 
 	if txn.IsTransfer() && len(splits) > 0 {
-		return s.transferRowError(txn)
+		return s.transferRowError(ctx, txn)
 	}
 
 	if !restore && txn.HasCategory() && len(splits) > 0 {
@@ -276,7 +277,7 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 	// Diff the new transfer lines against the current split set so retained
 	// counterparts survive the rewrite. Assigns transfer_ids onto the new
 	// splits in place (retained → existing id, added → fresh id).
-	oldSplits, err := s.splitRepo.ListByTransaction(transactionID)
+	oldSplits, err := s.splitRepo.ListByTransaction(ctx, transactionID)
 	if err != nil {
 		return fmt.Errorf("failed to list existing splits: %w", err)
 	}
@@ -287,21 +288,21 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 	// with no partial write. A retained line is not checked for currency: it
 	// is not a new transfer, and one saved between two currencies before that
 	// check existed must not stop an edit of the parent's other lines.
-	if err := s.preflightSplitReplacement(plan); err != nil {
+	if err := s.preflightSplitReplacement(ctx, plan); err != nil {
 		return err
 	}
 	if !restore {
-		if err := s.ensureLineCurrencies(txn.AccountID, plan.addedSplits); err != nil {
+		if err := s.ensureLineCurrencies(ctx, txn.AccountID, plan.addedSplits); err != nil {
 			return err
 		}
-		if err := s.ensureTransferLineCategories(plan.addedSplits); err != nil {
+		if err := s.ensureTransferLineCategories(ctx, plan.addedSplits); err != nil {
 			return err
 		}
 		for _, change := range plan.retainedChanged {
 			if !change.categoryChanged || !change.newCategory.Valid {
 				continue
 			}
-			if err := s.ensureTransferCategory(change.newCategory.ID); err != nil {
+			if err := s.ensureTransferCategory(ctx, change.newCategory.ID); err != nil {
 				return err
 			}
 		}
@@ -314,7 +315,7 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 	//
 	// Reconcile counterparts of removed and retained-changed transfer lines.
 	for _, line := range plan.removedLines {
-		if err := s.deletePairedCounterTransaction(line.TransferID.ID, line.TransferAccountID.ID); err != nil {
+		if err := s.deletePairedCounterTransaction(ctx, line.TransferID.ID, line.TransferAccountID.ID); err != nil {
 			return err
 		}
 	}
@@ -323,7 +324,7 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 		if restore {
 			saved = counterparts[change.transferID]
 		}
-		if err := s.mirrorToPairedCounterpart(change, saved); err != nil {
+		if err := s.mirrorToPairedCounterpart(ctx, change, saved); err != nil {
 			return err
 		}
 	}
@@ -331,12 +332,12 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 	// Rebuild the split rows. Retained transfer lines already carry their
 	// original transfer_id (linking them to the still-live counterpart), so a
 	// plain drop-and-recreate is safe.
-	if _, err := s.splitRepo.DeleteByTransaction(transactionID); err != nil {
+	if _, err := s.splitRepo.DeleteByTransaction(ctx, transactionID); err != nil {
 		return fmt.Errorf("failed to delete existing splits: %w", err)
 	}
 	for _, split := range splits {
 		split.TransactionID = transactionID
-		if err := s.splitRepo.Create(split); err != nil {
+		if err := s.splitRepo.Create(ctx, split); err != nil {
 			return fmt.Errorf("failed to create split: %w", err)
 		}
 	}
@@ -345,7 +346,7 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 	// ones that an undo kept.
 	for _, split := range plan.addedSplits {
 		saved := counterparts[split.TransferID.ID]
-		if err := s.createTransferLineCounterpart(txn.AccountID, txn.Date, split, saved); err != nil {
+		if err := s.createTransferLineCounterpart(ctx, txn.AccountID, txn.Date, split, saved); err != nil {
 			return err
 		}
 	}
@@ -363,8 +364,8 @@ func (s *Service) replaceSplitsTx(transactionID types.ID, splits []*Split, count
 // (HasSplitsError). A date edit moves the counterpart of each transfer line
 // that the edit keeps to the new date, as Update does; a line that it adds
 // gets a counterpart on the new date.
-func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) error {
-	return s.updateWithSplits(transaction, splits, nil, false)
+func (s *Service) UpdateWithSplits(ctx context.Context, transaction *Transaction, splits []*Split) error {
+	return s.updateWithSplits(ctx, transaction, splits, nil, false)
 }
 
 // RevertWithSplits writes back a transaction and its splits as they were
@@ -385,36 +386,36 @@ func (s *Service) UpdateWithSplits(transaction *Transaction, splits []*Split) er
 // counterparts, not the parent's date: a date edit of the parent moved it,
 // and it can have had a date of its own. It gets back its category from
 // counterparts too, when the line's amount or category changed.
-func (s *Service) RevertWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
-	return s.updateWithSplits(transaction, splits, counterparts, true)
+func (s *Service) RevertWithSplits(ctx context.Context, transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart) error {
+	return s.updateWithSplits(ctx, transaction, splits, counterparts, true)
 }
 
 // updateWithSplits is UpdateWithSplits, and with revert RevertWithSplits.
 // counterparts goes to replaceSplits, and dates the kept lines' counterparts
 // of a revert.
-func (s *Service) updateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, revert bool) error {
-	return s.RunInTx(func(b *Service) error {
+func (s *Service) updateWithSplits(ctx context.Context, transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, revert bool) error {
+	return s.RunInTx(ctx, func(b *Service) error {
 		write := rowEditWithSplits
 		if revert {
 			write = rowRestore
 		}
-		existing, _, err := b.updateRow(transaction, write)
+		existing, _, err := b.updateRow(ctx, transaction, write)
 		if err != nil {
 			return err
 		}
 		// replaceSplits reads the row that updateRow wrote, so it checks the
 		// new category against the new splits. It gives each line in splits
 		// its transfer_id, so the counterparts below are those of the new set.
-		if err := b.replaceSplits(transaction.ID, splits, counterparts, revert); err != nil {
+		if err := b.replaceSplits(ctx, transaction.ID, splits, counterparts, revert); err != nil {
 			return err
 		}
 		if revert {
-			return b.redateLineCounterparts(splits, keptDates(counterparts, transaction.Date), true)
+			return b.redateLineCounterparts(ctx, splits, keptDates(counterparts, transaction.Date), true)
 		}
 		if transaction.Date.Equal(existing.Date) {
 			return nil
 		}
-		return b.redateLineCounterparts(splits, func(types.ID) (types.Date, bool) {
+		return b.redateLineCounterparts(ctx, splits, func(types.ID) (types.Date, bool) {
 			return transaction.Date, true
 		}, false)
 	})

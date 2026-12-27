@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -106,13 +107,13 @@ func NewValuationService(
 	}
 }
 
-func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Date, opts ValuationOptions) (*AccountValuation, error) {
-	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
+func (s *ValuationService) GetAccountValuation(ctx context.Context, accountID types.ID, asOf types.Date, opts ValuationOptions) (*AccountValuation, error) {
+	acct, err := loadInvestmentAccount(ctx, s.accountRepo, accountID)
 	if err != nil {
 		return nil, err
 	}
 
-	book, err := s.openBook(acct)
+	book, err := s.openBook(ctx, acct)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +123,7 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 	// so closed positions contribute their realized gain and dividends to
 	// the account-level totals. Filter to open-only for the returned slice
 	// when the caller didn't ask for closed.
-	holdingsAll, err := book.getHoldings(asOf, ValuationOptions{IncludeClosed: true})
+	holdingsAll, err := book.getHoldings(ctx, asOf, ValuationOptions{IncludeClosed: true})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get holdings: %w", err)
 	}
@@ -186,7 +187,7 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 		totalReturnPct = &pct
 	}
 
-	perf, err := book.computeAccountPerformance(asOf)
+	perf, err := book.computeAccountPerformance(ctx, asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -224,47 +225,47 @@ func (s *ValuationService) GetAccountValuation(accountID types.ID, asOf types.Da
 // synthesized rows (Shares == 0, IsClosed = true) for securities the
 // account has ever held but no longer holds, with total-return components
 // populated from the ledger. Otherwise only open positions are returned.
-func (s *ValuationService) GetHoldings(accountID types.ID, asOf types.Date, opts ValuationOptions) ([]Holding, error) {
-	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
+func (s *ValuationService) GetHoldings(ctx context.Context, accountID types.ID, asOf types.Date, opts ValuationOptions) ([]Holding, error) {
+	acct, err := loadInvestmentAccount(ctx, s.accountRepo, accountID)
 	if err != nil {
 		return nil, err
 	}
 
-	book, err := s.openBook(acct)
+	book, err := s.openBook(ctx, acct)
 	if err != nil {
 		return nil, err
 	}
-	return book.getHoldings(asOf, opts)
+	return book.getHoldings(ctx, asOf, opts)
 }
 
 // GetTransaction returns one investment transaction by id, as stored. It is a
 // read with no rule of its own.
-func (s *ValuationService) GetTransaction(id types.ID) (*Transaction, error) {
-	return s.repo.GetByID(id)
+func (s *ValuationService) GetTransaction(ctx context.Context, id types.ID) (*Transaction, error) {
+	return s.repo.GetByID(ctx, id)
 }
 
 // ListTransactions returns an account's investment transactions that match
 // filter, as stored. It is a read with no rule of its own.
-func (s *ValuationService) ListTransactions(accountID types.ID, filter TransactionFilter) ([]*Transaction, error) {
-	return s.repo.ListByAccount(accountID, filter)
+func (s *ValuationService) ListTransactions(ctx context.Context, accountID types.ID, filter TransactionFilter) ([]*Transaction, error) {
+	return s.repo.ListByAccount(ctx, accountID, filter)
 }
 
 // ListOpenLots returns the account's open lots of a security, as stored. It
 // is a read with no rule of its own: the sell and share-transfer dialogs show
 // these lots.
-func (s *ValuationService) ListOpenLots(accountID, securityID types.ID) ([]*Lot, error) {
-	return s.lotRepo.ListByAccountAndSecurity(accountID, securityID, false)
+func (s *ValuationService) ListOpenLots(ctx context.Context, accountID, securityID types.ID) ([]*Lot, error) {
+	return s.lotRepo.ListByAccountAndSecurity(ctx, accountID, securityID, false)
 }
 
 // ListOpenLotsOn returns the open lots of a security that a row dated date can
 // take shares from, oldest purchase first. A new sell allocates across them.
-func (s *ValuationService) ListOpenLotsOn(accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
-	return s.lotRepo.ListOpenOn(accountID, securityID, date)
+func (s *ValuationService) ListOpenLotsOn(ctx context.Context, accountID, securityID types.ID, date types.Date) ([]*Lot, error) {
+	return s.lotRepo.ListOpenOn(ctx, accountID, securityID, date)
 }
 
 // GetLotDetail returns lot-level detail for a specific security in a lot-tracking account.
-func (s *ValuationService) GetLotDetail(accountID types.ID, securityID types.ID, asOf types.Date) ([]LotDetail, error) {
-	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
+func (s *ValuationService) GetLotDetail(ctx context.Context, accountID types.ID, securityID types.ID, asOf types.Date) ([]LotDetail, error) {
+	acct, err := loadInvestmentAccount(ctx, s.accountRepo, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -273,12 +274,12 @@ func (s *ValuationService) GetLotDetail(accountID types.ID, securityID types.ID,
 		return nil, fmt.Errorf("account %s does not use lot tracking", accountID)
 	}
 
-	lots, err := s.lotRepo.ListByAccountAndSecurity(accountID, securityID, false)
+	lots, err := s.lotRepo.ListByAccountAndSecurity(ctx, accountID, securityID, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list lots: %w", err)
 	}
 
-	quote, err := s.latestPrice(securityID, asOf)
+	quote, err := s.latestPrice(ctx, securityID, asOf)
 	if err != nil {
 		return nil, err
 	}

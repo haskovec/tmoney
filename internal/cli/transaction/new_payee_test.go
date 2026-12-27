@@ -35,7 +35,7 @@ func setupNewPayeeFile(t *testing.T) newPayeeFile {
 	svc := app.NewServices(database)
 	// The seed of the open (the paycheck and Value Adjustment categories)
 	// runs here, so the command's own open adds no category.
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(t.Context()); err != nil {
 		t.Fatalf("setup: prepare: %v", err)
 	}
 
@@ -43,18 +43,18 @@ func setupNewPayeeFile(t *testing.T) newPayeeFile {
 	closed := account.NewAccount("Old Card", account.TypeCreditCard, "USD", types.ZeroMoney, newPayeeOpening)
 	closed.Close(newPayeeOpening)
 	for _, a := range []*account.Account{checking, closed} {
-		if err := svc.Account.Create(a); err != nil {
+		if err := svc.Account.Create(t.Context(), a); err != nil {
 			t.Fatalf("setup: create account %s: %v", a.Name, err)
 		}
 	}
-	if err := svc.Category.Create(category.NewCategory("Food", category.TypeExpense)); err != nil {
+	if err := svc.Category.Create(t.Context(), category.NewCategory("Food", category.TypeExpense)); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
-	if _, _, err := svc.Payee.GetOrCreate("Corner Shop"); err != nil {
+	if _, _, err := svc.Payee.GetOrCreate(t.Context(), "Corner Shop"); err != nil {
 		t.Fatalf("setup: create payee: %v", err)
 	}
 	row := transactiondom.NewTransaction(checking.ID, types.NewDate(2026, 2, 1), types.MustNewMoney("-12.50"))
-	if err := svc.Transaction.Create(row); err != nil {
+	if err := svc.Transaction.Create(t.Context(), row); err != nil {
 		t.Fatalf("setup: create row: %v", err)
 	}
 	return newPayeeFile{path: path, rowID: row.ID}
@@ -68,7 +68,7 @@ type newPayeeState struct {
 
 func readNewPayeeState(t *testing.T, f newPayeeFile) newPayeeState {
 	t.Helper()
-	database, err := db.Open(f.path)
+	database, err := db.Open(t.Context(), f.path)
 	if err != nil {
 		t.Fatalf("open %s: %v", f.path, err)
 	}
@@ -78,11 +78,11 @@ func readNewPayeeState(t *testing.T, f newPayeeFile) newPayeeState {
 		dst   *int
 		table string
 	}{{&s.payees, "payees"}, {&s.categories, "categories"}, {&s.rows, "transactions"}, {&s.splits, "transaction_splits"}} {
-		if err := database.Conn().QueryRow("SELECT count(*) FROM " + c.table).Scan(c.dst); err != nil {
+		if err := database.Conn().QueryRowContext(t.Context(), "SELECT count(*) FROM "+c.table).Scan(c.dst); err != nil {
 			t.Fatalf("count %s: %v", c.table, err)
 		}
 	}
-	row, err := transactiondom.NewRepository(database).GetByID(f.rowID)
+	row, err := transactiondom.NewRepository(database).GetByID(t.Context(), f.rowID)
 	if err != nil {
 		t.Fatalf("read row: %v", err)
 	}
@@ -194,12 +194,12 @@ func TestNewPayee_RefusedWriteLeavesNothing_Property(t *testing.T) {
 // row for edit, else the one row that is not the fixture's.
 func assertRowsHavePayee(t *testing.T, f newPayeeFile, payeeName, verb string) {
 	t.Helper()
-	database, err := db.Open(f.path)
+	database, err := db.Open(t.Context(), f.path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	defer database.Close()
-	p, err := payee.NewRepository(database).GetByName(payeeName)
+	p, err := payee.NewRepository(database).GetByName(t.Context(), payeeName)
 	if err != nil {
 		t.Fatalf("payee %q: %v", payeeName, err)
 	}
@@ -208,7 +208,7 @@ func assertRowsHavePayee(t *testing.T, f newPayeeFile, payeeName, verb string) {
 	if verb == "edit" {
 		q = "SELECT count(*) FROM transactions WHERE payee_id = ? AND id = ?"
 	}
-	if err := database.Conn().QueryRow(q, p.ID.String(), f.rowID.String()).Scan(&n); err != nil {
+	if err := database.Conn().QueryRowContext(t.Context(), q, p.ID.String(), f.rowID.String()).Scan(&n); err != nil {
 		t.Fatalf("count rows: %v", err)
 	}
 	if n != 1 {

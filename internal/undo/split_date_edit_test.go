@@ -34,7 +34,7 @@ func newSplitDateFixture(t *testing.T) splitDateFixture {
 		transferLineSplit(parent.ID, f.brokerage, types.MustNewMoney("-50.00")),
 	}
 	parent.Amount = linesTotal(lines)
-	if err := env.txnSvc.CreateWithSplits(parent, lines); err != nil {
+	if err := env.txnSvc.CreateWithSplits(t.Context(), parent, lines); err != nil {
 		t.Fatalf("CreateWithSplits: %v", err)
 	}
 	return splitDateFixture{env: env, f: f, day: day, parent: parent}
@@ -44,11 +44,11 @@ func newSplitDateFixture(t *testing.T) splitDateFixture {
 // kept, with its transfer_id, and a new transfer line to the IRA.
 func (x splitDateFixture) edit(t *testing.T, date types.Date) *undo.EditTransactionWithSplitsCommand {
 	t.Helper()
-	after, err := x.env.txnSvc.GetByID(x.parent.ID)
+	after, err := x.env.txnSvc.GetByID(t.Context(), x.parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	lines, err := x.env.txnSvc.GetSplits(x.parent.ID)
+	lines, err := x.env.txnSvc.GetSplits(t.Context(), x.parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits: %v", err)
 	}
@@ -62,7 +62,7 @@ func (x splitDateFixture) edit(t *testing.T, date types.Date) *undo.EditTransact
 func (x splitDateFixture) counterpartDate(t *testing.T, acctID types.ID) types.Date {
 	t.Helper()
 	var date time.Time
-	if err := x.env.database.Conn().QueryRow(`
+	if err := x.env.database.Conn().QueryRowContext(t.Context(), `
 		SELECT date FROM transactions WHERE account_id = CAST(? AS UUID) AND transfer_id IS NOT NULL
 		UNION ALL
 		SELECT date FROM investment_transactions WHERE account_id = CAST(? AS UUID) AND transfer_id IS NOT NULL`,
@@ -89,14 +89,14 @@ func TestEditSplitDate_MovesCounterparts(t *testing.T) {
 	// parent's.
 	own := singleSavingsCounterpart(t, env.txnSvc, x.f.savings)
 	own.Date = x.day.AddDays(2)
-	if err := env.txnSvc.Update(own); err != nil {
+	if err := env.txnSvc.Update(t.Context(), own); err != nil {
 		t.Fatalf("give the counterpart a date of its own: %v", err)
 	}
 
 	before := ledgerTables(t, env.database)
 	newDate := x.day.AddDays(-3)
 	mgr := undo.NewManager()
-	if err := mgr.Execute(x.edit(t, newDate)); err != nil {
+	if err := mgr.Execute(t.Context(), x.edit(t, newDate)); err != nil {
 		t.Fatalf("Execute(edit) error = %v", err)
 	}
 	for name, acct := range map[string]types.ID{"Savings": x.f.savings, "Brokerage": x.f.brokerage, "IRA": x.f.ira} {
@@ -106,14 +106,14 @@ func TestEditSplitDate_MovesCounterparts(t *testing.T) {
 	}
 	after := ledgerTables(t, env.database)
 
-	if _, err := mgr.Undo(); err != nil {
+	if _, err := mgr.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
 	assertLedgerTables(t, env.database, before, "undo of the date edit")
 	if got := x.counterpartDate(t, x.f.savings); !got.Equal(x.day.AddDays(2)) {
 		t.Errorf("after the undo, the Savings counterpart is on %s, want its own date %s", got, x.day.AddDays(2))
 	}
-	if _, err := mgr.Redo(); err != nil {
+	if _, err := mgr.Redo(t.Context()); err != nil {
 		t.Fatalf("Redo() error = %v", err)
 	}
 	assertLedgerTables(t, env.database, after, "redo of the date edit")
@@ -141,11 +141,11 @@ func TestEditSplitDate_RefusedCounterpart(t *testing.T) {
 			name: "investment counterpart reconciled",
 			setup: func(t *testing.T, x splitDateFixture) {
 				repo := investment.NewRepository(x.env.database)
-				rows, err := repo.ListByAccount(x.f.brokerage, investment.TransactionFilter{})
+				rows, err := repo.ListByAccount(t.Context(), x.f.brokerage, investment.TransactionFilter{})
 				if err != nil || len(rows) != 1 {
 					t.Fatalf("read the Brokerage counterpart: %v (%d rows)", err, len(rows))
 				}
-				if err := repo.UpdateStatus(rows[0].ID, investment.TransactionStatusReconciled); err != nil {
+				if err := repo.UpdateStatus(t.Context(), rows[0].ID, investment.TransactionStatusReconciled); err != nil {
 					t.Fatalf("reconcile the Brokerage counterpart: %v", err)
 				}
 			},
@@ -181,7 +181,7 @@ func TestEditSplitDate_RefusedCounterpart(t *testing.T) {
 			x := newSplitDateFixture(t)
 			tt.setup(t, x)
 			before := ledgerTables(t, x.env.database)
-			err := undo.NewManager().Execute(x.edit(t, x.day.AddDays(-3)))
+			err := undo.NewManager().Execute(t.Context(), x.edit(t, x.day.AddDays(-3)))
 			if !tt.want(err) {
 				t.Fatalf("Execute(edit) error = %v, want the %s refusal", err, tt.name)
 			}
@@ -208,7 +208,7 @@ func TestUndo_WritesBackDateBeforeOpening(t *testing.T) {
 		{
 			name: "date edit",
 			cmd: func(t *testing.T, x splitDateFixture) undo.Command {
-				after, err := x.env.txnSvc.GetByID(x.parent.ID)
+				after, err := x.env.txnSvc.GetByID(t.Context(), x.parent.ID)
 				if err != nil {
 					t.Fatalf("GetByID: %v", err)
 				}
@@ -240,7 +240,7 @@ func TestUndo_WritesBackDateBeforeOpening(t *testing.T) {
 			x := newSplitDateFixture(t)
 			before := ledgerTables(t, x.env.database)
 			mgr := undo.NewManager()
-			if err := mgr.Execute(tt.cmd(t, x)); err != nil {
+			if err := mgr.Execute(t.Context(), tt.cmd(t, x)); err != nil {
 				t.Fatalf("Execute(%s) error = %v", tt.name, err)
 			}
 			after := ledgerTables(t, x.env.database)
@@ -251,11 +251,11 @@ func TestUndo_WritesBackDateBeforeOpening(t *testing.T) {
 				setOpeningDate(t, x.env.accountRepo, acct, x.day.AddDays(1))
 			}
 
-			if _, err := mgr.Undo(); err != nil {
+			if _, err := mgr.Undo(t.Context()); err != nil {
 				t.Fatalf("Undo() of the %s error = %v", tt.name, err)
 			}
 			assertLedgerTables(t, x.env.database, before, "undo of the "+tt.name)
-			if _, err := mgr.Redo(); err != nil {
+			if _, err := mgr.Redo(t.Context()); err != nil {
 				t.Fatalf("Redo() of the %s error = %v", tt.name, err)
 			}
 			assertLedgerTables(t, x.env.database, after, "redo of the "+tt.name)
@@ -270,24 +270,24 @@ func isErr[E error](err error) bool {
 
 func closeTestAccount(t *testing.T, repo *account.Repository, id types.ID) {
 	t.Helper()
-	acct, err := repo.GetByID(id)
+	acct, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("read account: %v", err)
 	}
 	acct.Active = false
-	if err := repo.Update(acct); err != nil {
+	if err := repo.Update(t.Context(), acct); err != nil {
 		t.Fatalf("close account: %v", err)
 	}
 }
 
 func setOpeningDate(t *testing.T, repo *account.Repository, id types.ID, date types.Date) {
 	t.Helper()
-	acct, err := repo.GetByID(id)
+	acct, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("read account: %v", err)
 	}
 	acct.OpeningDate = date
-	if err := repo.Update(acct); err != nil {
+	if err := repo.Update(t.Context(), acct); err != nil {
 		t.Fatalf("set opening date: %v", err)
 	}
 }

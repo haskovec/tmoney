@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -88,17 +89,17 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w, errW io.Writer) e
 	}
 	defer database.Close()
 
-	fromAcct, err := svc.Account.GetByName(opts.fromAccount)
+	fromAcct, err := svc.Account.GetByName(context.TODO(), opts.fromAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "source account %q", opts.fromAccount)
 	}
 
-	toAcct, err := svc.Account.GetByName(opts.toAccount)
+	toAcct, err := svc.Account.GetByName(context.TODO(), opts.toAccount)
 	if err != nil {
 		return cmdutil.LookupError(err, "destination account %q", opts.toAccount)
 	}
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -111,7 +112,7 @@ func runInvestmentTransfer(opts *investmentTransferOptions, w, errW io.Writer) e
 		return err
 	}
 
-	if _, err := svc.Investment.TransferShares(fromAcct.ID, toAcct.ID, sec.ID, date, shares, opts.memo, lotAllocations); err != nil {
+	if _, err := svc.Investment.TransferShares(context.TODO(), fromAcct.ID, toAcct.ID, sec.ID, date, shares, opts.memo, lotAllocations); err != nil {
 		return fmt.Errorf("failed to transfer shares: %w", err)
 	}
 

@@ -726,22 +726,22 @@ func TestPaycheckWizard_Save_CreatesMultiLineSchedule(t *testing.T) {
 	categorySvc := category.NewService(categoryRepo, database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, paycheckFixtureOpened)
-	if err := accountRepo.Create(checking); err != nil {
+	if err := accountRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
 	retire := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, paycheckFixtureOpened)
-	if err := accountRepo.Create(retire); err != nil {
+	if err := accountRepo.Create(t.Context(), retire); err != nil {
 		t.Fatalf("create 401k: %v", err)
 	}
-	if err := categorySvc.EnsurePaycheckCategories(); err != nil {
+	if err := categorySvc.EnsurePaycheckCategories(t.Context()); err != nil {
 		t.Fatalf("EnsurePaycheckCategories: %v", err)
 	}
 
-	accounts, err := accountSvc.List(true)
+	accounts, err := accountSvc.List(t.Context(), true)
 	if err != nil {
 		t.Fatalf("List accounts: %v", err)
 	}
-	cats, err := categorySvc.List()
+	cats, err := categorySvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("List categories: %v", err)
 	}
@@ -822,7 +822,7 @@ func TestPaycheckWizard_Save_CreatesMultiLineSchedule(t *testing.T) {
 		}
 	}
 
-	schedules, err := schedSvc.List()
+	schedules, err := schedSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("List schedules: %v", err)
 	}
@@ -1609,7 +1609,7 @@ func TestApp_PaycheckWizard_AddNew_AppliesToOriginatingLine(t *testing.T) {
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -1640,7 +1640,7 @@ func TestApp_PaycheckWizard_AddNew_AppliesToOriginatingLine(t *testing.T) {
 	app = model.(*App)
 
 	// Persisted.
-	got, err := svc.List()
+	got, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List after submit: %v", err)
 	}
@@ -1699,7 +1699,7 @@ func TestPaycheckWizard_AddNew_PreservesTransferLineSelections(t *testing.T) {
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -1855,27 +1855,27 @@ func newPaycheckEditEnv(t *testing.T) *paycheckEditEnv {
 	categorySvc := category.NewService(categoryRepo, database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, paycheckFixtureOpened)
-	if err := accountRepo.Create(checking); err != nil {
+	if err := accountRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("create checking: %v", err)
 	}
 	retire := account.NewAccount("401k", account.TypeInvestment, "USD", types.ZeroMoney, paycheckFixtureOpened)
-	if err := accountRepo.Create(retire); err != nil {
+	if err := accountRepo.Create(t.Context(), retire); err != nil {
 		t.Fatalf("create 401k: %v", err)
 	}
-	if err := categorySvc.EnsurePaycheckCategories(); err != nil {
+	if err := categorySvc.EnsurePaycheckCategories(t.Context()); err != nil {
 		t.Fatalf("EnsurePaycheckCategories: %v", err)
 	}
 
-	accounts, err := accountSvc.List(true)
+	accounts, err := accountSvc.List(t.Context(), true)
 	if err != nil {
 		t.Fatalf("list accounts: %v", err)
 	}
-	cats, err := categorySvc.List()
+	cats, err := categorySvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}
 	categoryOptions, categoryIDs := buildCategoryOptions(cats)
-	payees, err := payeeSvc.List()
+	payees, err := payeeSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list payees: %v", err)
 	}
@@ -1971,11 +1971,11 @@ func (env *paycheckEditEnv) seed(t *testing.T) *scheduled.Transaction {
 	st.SetAmount(total)
 	st.ClearCategory()
 	st.Splits = scheduled.SplitCollection(splits)
-	if err := env.schedSvc.Create(st); err != nil {
+	if err := env.schedSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("seed schedule: %v", err)
 	}
 	// Read back so the wizard sees exactly what the Edit Series dialog would.
-	stored, err := env.schedSvc.GetByID(st.ID)
+	stored, err := env.schedSvc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("reload seeded schedule: %v", err)
 	}
@@ -2028,7 +2028,7 @@ func lineFor(t *testing.T, w *PaycheckWizard, section PaycheckSection, display s
 
 func (env *paycheckEditEnv) only(t *testing.T) *scheduled.Transaction {
 	t.Helper()
-	all, err := env.schedSvc.List()
+	all, err := env.schedSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -2085,7 +2085,7 @@ func TestPaycheckWizard_EditSave_UpdatesInPlace(t *testing.T) {
 
 	// Undo restores the old amount and still leaves one schedule. A Create
 	// command would instead have deleted the copy and left the original edited.
-	if desc, err := env.app.undoManager.Undo(); err != nil {
+	if desc, err := env.app.undoManager.Undo(t.Context()); err != nil {
 		t.Fatalf("undo (%s): %v", desc, err)
 	}
 	restored := env.only(t)
@@ -2106,10 +2106,10 @@ func TestPaycheckWizard_EditSave_PreservesUnexposedFields(t *testing.T) {
 	seeded.SetPostLeadDays(3)
 	seeded.SetOccurrences(26)
 	seeded.SetAmountEstimateCount(4)
-	if err := env.schedSvc.Update(seeded); err != nil {
+	if err := env.schedSvc.Update(t.Context(), seeded); err != nil {
 		t.Fatalf("prime unexposed fields: %v", err)
 	}
-	seeded, err := env.schedSvc.GetByID(seeded.ID)
+	seeded, err := env.schedSvc.GetByID(t.Context(), seeded.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -2217,10 +2217,10 @@ func TestPaycheckWizard_EditSave_RoundTripsLinesAndMemos(t *testing.T) {
 	env := newPaycheckEditEnv(t)
 	seeded := env.seed(t)
 	seeded.SetMemo("Semi-monthly pay")
-	if err := env.schedSvc.Update(seeded); err != nil {
+	if err := env.schedSvc.Update(t.Context(), seeded); err != nil {
 		t.Fatalf("set memo: %v", err)
 	}
-	seeded, err := env.schedSvc.GetByID(seeded.ID)
+	seeded, err := env.schedSvc.GetByID(t.Context(), seeded.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

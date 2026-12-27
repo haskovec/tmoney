@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -132,7 +133,7 @@ func runInvestmentEdit(opts *investmentEditOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	old, err := svc.InvestmentValuation.GetTransaction(txnID)
+	old, err := svc.InvestmentValuation.GetTransaction(context.TODO(), txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "investment transaction %s", opts.txnID)
 	}
@@ -160,13 +161,13 @@ func runInvestmentEdit(opts *investmentEditOptions, w, errW io.Writer) error {
 
 	finalStatus := newTxn.Status
 	if opts.statusChanged {
-		if err := svc.Investment.SetClearedStatus(newTxn.ID, newStatus == investmentdom.TransactionStatusCleared); err != nil {
+		if err := svc.Investment.SetClearedStatus(context.TODO(), newTxn.ID, newStatus == investmentdom.TransactionStatusCleared); err != nil {
 			return fmt.Errorf("failed to update transaction status: %w", err)
 		}
 		finalStatus = newStatus
 	}
 
-	acct, err := svc.Account.GetByID(old.AccountID)
+	acct, err := svc.Account.GetByID(context.TODO(), old.AccountID)
 	currency := "USD"
 	if err == nil {
 		currency = acct.Currency
@@ -336,27 +337,27 @@ func dispatchUpdate(svc *investmentdom.EditService, old *investmentdom.Transacti
 
 	switch old.Type {
 	case investmentdom.TransactionTypeBuy:
-		return svc.UpdateBuy(old.ID, old.AccountID, securityID, vals.date, vals.shares,
+		return svc.UpdateBuy(context.TODO(), old.ID, old.AccountID, securityID, vals.date, vals.shares,
 			vals.totalAmount, vals.price, vals.commission, vals.memo)
 	case investmentdom.TransactionTypeSell:
-		return svc.UpdateSell(old.ID, old.AccountID, securityID, vals.date, vals.shares,
+		return svc.UpdateSell(context.TODO(), old.ID, old.AccountID, securityID, vals.date, vals.shares,
 			vals.totalAmount, vals.price, vals.commission, vals.memo, vals.lotAllocations)
 	case investmentdom.TransactionTypeFeeLiquidation:
-		return svc.UpdateFeeLiquidation(old.ID, old.AccountID, securityID, vals.date, vals.shares,
+		return svc.UpdateFeeLiquidation(context.TODO(), old.ID, old.AccountID, securityID, vals.date, vals.shares,
 			vals.totalAmount, vals.price, vals.commission, vals.memo, vals.lotAllocations)
 	case investmentdom.TransactionTypeReinvestDividend:
-		return svc.UpdateReinvestDividend(old.ID, old.AccountID, securityID, vals.date, vals.shares,
+		return svc.UpdateReinvestDividend(context.TODO(), old.ID, old.AccountID, securityID, vals.date, vals.shares,
 			vals.totalAmount, vals.price, vals.memo)
 	case investmentdom.TransactionTypeDividend:
-		return svc.UpdateDividend(old.ID, old.AccountID, securityID, vals.date, vals.amount, vals.memo)
+		return svc.UpdateDividend(context.TODO(), old.ID, old.AccountID, securityID, vals.date, vals.amount, vals.memo)
 	case investmentdom.TransactionTypeDeposit:
-		return svc.UpdateDeposit(old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
+		return svc.UpdateDeposit(context.TODO(), old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
 	case investmentdom.TransactionTypeWithdrawal:
-		return svc.UpdateWithdrawal(old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
+		return svc.UpdateWithdrawal(context.TODO(), old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
 	case investmentdom.TransactionTypeFee:
-		return svc.UpdateFee(old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
+		return svc.UpdateFee(context.TODO(), old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
 	case investmentdom.TransactionTypeInterest:
-		return svc.UpdateInterest(old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
+		return svc.UpdateInterest(context.TODO(), old.ID, old.AccountID, vals.date, vals.amount, vals.memo)
 	default:
 		return nil, fmt.Errorf("editing %s transactions is not supported", old.Type.DisplayName())
 	}

@@ -55,7 +55,7 @@ func createTestEnv(t *testing.T) *testEnv {
 // returns its transfer_id plus both leg row IDs.
 func seedTransfer(t *testing.T, env *testEnv, from, to *account.Account, amount types.Money) (types.ID, types.ID, types.ID) {
 	t.Helper()
-	res, err := env.transferSvc.Create(transfer.Spec{
+	res, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 		FromAccountID: from.ID,
 		ToAccountID:   to.ID,
 		Date:          types.Today(),
@@ -70,7 +70,7 @@ func seedTransfer(t *testing.T, env *testEnv, from, to *account.Account, amount 
 func createTestAccount(t *testing.T, repo *account.Repository, name string) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -81,7 +81,7 @@ func createTestAccount(t *testing.T, repo *account.Repository, name string) *acc
 func createTestAccountOfType(t *testing.T, repo *account.Repository, name string, at account.Type) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, at, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -90,7 +90,7 @@ func createTestAccountOfType(t *testing.T, repo *account.Repository, name string
 func createTestCategory(t *testing.T, repo *category.Repository, name string) *category.Category {
 	t.Helper()
 	cat := category.NewCategory(name, category.TypeExpense)
-	if err := repo.Create(cat); err != nil {
+	if err := repo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Failed to create test category: %v", err)
 	}
 	return cat
@@ -112,11 +112,11 @@ func TestCreateTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewCreateTransactionCommand(env.txnSvc, txn)
 
 		// Execute: transaction should exist
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		retrieved, err := env.txnSvc.GetByID(txn.ID)
+		retrieved, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -125,11 +125,11 @@ func TestCreateTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: transaction should be gone
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		_, err = env.txnSvc.GetByID(txn.ID)
+		_, err = env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("expected error after Undo (transaction should be deleted)")
 		}
@@ -161,11 +161,11 @@ func TestCreateTransactionCommand_WithSplits(t *testing.T) {
 		cmd := undo.NewCreateTransactionWithSplitsCommand(env.txnSvc, txn, []*transaction.Split{split1, split2})
 
 		// Execute
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		splits, err := env.txnSvc.GetSplits(txn.ID)
+		splits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() error = %v", err)
 		}
@@ -174,11 +174,11 @@ func TestCreateTransactionCommand_WithSplits(t *testing.T) {
 		}
 
 		// Undo: transaction and splits should be gone
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		_, err = env.txnSvc.GetByID(txn.ID)
+		_, err = env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("expected error after Undo (transaction should be deleted)")
 		}
@@ -197,7 +197,7 @@ func TestCreateTransactionCommand_WithManager(t *testing.T) {
 		mgr := undo.NewManager()
 		cmd := undo.NewCreateTransactionCommand(env.txnSvc, txn)
 
-		if err := mgr.Execute(cmd); err != nil {
+		if err := mgr.Execute(t.Context(), cmd); err != nil {
 			t.Fatalf("Manager.Execute() error = %v", err)
 		}
 
@@ -205,7 +205,7 @@ func TestCreateTransactionCommand_WithManager(t *testing.T) {
 			t.Error("should be able to undo after execute")
 		}
 
-		desc, err := mgr.Undo()
+		desc, err := mgr.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Undo() error = %v", err)
 		}
@@ -213,13 +213,13 @@ func TestCreateTransactionCommand_WithManager(t *testing.T) {
 			t.Errorf("undo desc = %q, want %q", desc, "Create transaction")
 		}
 
-		_, err = env.txnSvc.GetByID(txn.ID)
+		_, err = env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("transaction should not exist after undo")
 		}
 
 		// Redo should recreate
-		desc, err = mgr.Redo()
+		desc, err = mgr.Redo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Redo() error = %v", err)
 		}
@@ -227,7 +227,7 @@ func TestCreateTransactionCommand_WithManager(t *testing.T) {
 			t.Errorf("redo desc = %q, want %q", desc, "Create transaction")
 		}
 
-		retrieved, err := env.txnSvc.GetByID(txn.ID)
+		retrieved, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after redo error = %v", err)
 		}
@@ -250,12 +250,12 @@ func TestEditTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		originalAmount := types.MustNewMoney("-50.00")
 		txn := transaction.NewTransaction(acct.ID, types.Today(), originalAmount)
 		txn.SetMemo("Original memo")
-		if err := env.txnSvc.Create(txn); err != nil {
+		if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Build the edited version
-		edited, err := env.txnSvc.GetByID(txn.ID)
+		edited, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -266,11 +266,11 @@ func TestEditTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewEditTransactionCommand(env.txnSvc, edited)
 
 		// Execute: should be edited
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		retrieved, err := env.txnSvc.GetByID(txn.ID)
+		retrieved, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -282,11 +282,11 @@ func TestEditTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: should restore original
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.txnSvc.GetByID(txn.ID)
+		restored, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -320,28 +320,28 @@ func TestDeleteTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		amount := types.MustNewMoney("-50.00")
 		txn := transaction.NewTransaction(acct.ID, types.Today(), amount)
 		txn.SetMemo("Test memo")
-		if err := env.txnSvc.Create(txn); err != nil {
+		if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		cmd := undo.NewDeleteTransactionCommand(env.txnSvc, txn.ID)
 
 		// Execute: transaction should be gone
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		_, err := env.txnSvc.GetByID(txn.ID)
+		_, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("expected error after Execute (transaction should be deleted)")
 		}
 
 		// Undo: transaction should be back
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.txnSvc.GetByID(txn.ID)
+		restored, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -368,28 +368,28 @@ func TestDeleteTransactionCommand_WithSplits(t *testing.T) {
 		split1 := transaction.NewSplit(txn.ID, cat1.ID, types.MustNewMoney("-60.00"))
 		split2 := transaction.NewSplit(txn.ID, cat2.ID, types.MustNewMoney("-40.00"))
 
-		if err := env.txnSvc.CreateWithSplits(txn, []*transaction.Split{split1, split2}); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), txn, []*transaction.Split{split1, split2}); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
 		cmd := undo.NewDeleteTransactionCommand(env.txnSvc, txn.ID)
 
 		// Execute: transaction and splits gone
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		_, err := env.txnSvc.GetByID(txn.ID)
+		_, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err == nil {
 			t.Error("expected error after Execute (transaction should be deleted)")
 		}
 
 		// Undo: transaction and splits restored
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.txnSvc.GetByID(txn.ID)
+		restored, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -397,7 +397,7 @@ func TestDeleteTransactionCommand_WithSplits(t *testing.T) {
 			t.Errorf("amount = %s, want %s", restored.Amount.String(), amount.String())
 		}
 
-		splits, err := env.txnSvc.GetSplits(txn.ID)
+		splits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after Undo error = %v", err)
 		}
@@ -428,18 +428,18 @@ func TestVoidTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		originalAmount := types.MustNewMoney("-50.00")
 		txn := transaction.NewTransaction(acct.ID, types.Today(), originalAmount)
 		txn.SetMemo("Original memo")
-		if err := env.txnSvc.Create(txn); err != nil {
+		if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		cmd := undo.NewVoidTransactionCommand(env.txnSvc, txn.ID)
 
 		// Execute: transaction should be void
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		voided, err := env.txnSvc.GetByID(txn.ID)
+		voided, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after void error = %v", err)
 		}
@@ -454,11 +454,11 @@ func TestVoidTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: transaction should be restored
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.txnSvc.GetByID(txn.ID)
+		restored, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -485,24 +485,24 @@ func TestVoidTransactionCommand_ClearedTransaction(t *testing.T) {
 
 		amount := types.MustNewMoney("-30.00")
 		txn := transaction.NewTransaction(acct.ID, types.Today(), amount)
-		if err := env.txnSvc.Create(txn); err != nil {
+		if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := env.txnSvc.ClearTransaction(txn.ID); err != nil {
+		if err := env.txnSvc.ClearTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("ClearTransaction() error = %v", err)
 		}
 
 		cmd := undo.NewVoidTransactionCommand(env.txnSvc, txn.ID)
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.txnSvc.GetByID(txn.ID)
+		restored, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -526,18 +526,18 @@ func TestVoidTransactionCommand_WithSplits(t *testing.T) {
 		split1 := transaction.NewSplit(txn.ID, cat1.ID, types.MustNewMoney("-60.00"))
 		split2 := transaction.NewSplit(txn.ID, cat2.ID, types.MustNewMoney("-40.00"))
 
-		if err := env.txnSvc.CreateWithSplits(txn, []*transaction.Split{split1, split2}); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), txn, []*transaction.Split{split1, split2}); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
 		cmd := undo.NewVoidTransactionCommand(env.txnSvc, txn.ID)
 
 		// Execute: void removes splits
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		splits, err := env.txnSvc.GetSplits(txn.ID)
+		splits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after void error = %v", err)
 		}
@@ -546,11 +546,11 @@ func TestVoidTransactionCommand_WithSplits(t *testing.T) {
 		}
 
 		// Undo: splits should be restored
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restoredSplits, err := env.txnSvc.GetSplits(txn.ID)
+		restoredSplits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after undo error = %v", err)
 		}
@@ -591,7 +591,7 @@ func TestCreateTransferCommand_ExecuteAndUndo(t *testing.T) {
 			Amount:        amount,
 		})
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
@@ -600,7 +600,7 @@ func TestCreateTransferCommand_ExecuteAndUndo(t *testing.T) {
 			t.Fatal("Result() should not be nil after Execute")
 		}
 
-		fromTxn, err := env.txnSvc.GetByID(res.From.RowID)
+		fromTxn, err := env.txnSvc.GetByID(t.Context(), res.From.RowID)
 		if err != nil {
 			t.Fatalf("GetByID(from) error = %v", err)
 		}
@@ -608,7 +608,7 @@ func TestCreateTransferCommand_ExecuteAndUndo(t *testing.T) {
 			t.Errorf("from amount = %s, want %s", fromTxn.Amount.String(), amount.Neg().String())
 		}
 
-		toTxn, err := env.txnSvc.GetByID(res.To.RowID)
+		toTxn, err := env.txnSvc.GetByID(t.Context(), res.To.RowID)
 		if err != nil {
 			t.Fatalf("GetByID(to) error = %v", err)
 		}
@@ -616,14 +616,14 @@ func TestCreateTransferCommand_ExecuteAndUndo(t *testing.T) {
 			t.Errorf("to amount = %s, want %s", toTxn.Amount.String(), amount.String())
 		}
 
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		if _, err := env.txnSvc.GetByID(res.From.RowID); err == nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), res.From.RowID); err == nil {
 			t.Error("from transaction should not exist after undo")
 		}
-		if _, err := env.txnSvc.GetByID(res.To.RowID); err == nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), res.To.RowID); err == nil {
 			t.Error("to transaction should not exist after undo")
 		}
 	})
@@ -643,7 +643,7 @@ func TestCreateTransferCommand_ResultNilBeforeExecute(t *testing.T) {
 	if cmd.Result() != nil {
 		t.Error("Result() should be nil before Execute")
 	}
-	if err := cmd.Undo(); err == nil {
+	if err := cmd.Undo(t.Context()); err == nil {
 		t.Error("Undo() before Execute should error rather than panic")
 	}
 }
@@ -660,23 +660,23 @@ func TestDeleteTransferCommand_ExecuteAndUndo(t *testing.T) {
 
 		cmd := undo.NewDeleteTransferCommand(env.transferSvc, transferID)
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
-		if _, err := env.txnSvc.GetByID(fromLeg); err == nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), fromLeg); err == nil {
 			t.Error("from transaction should not exist after delete")
 		}
-		if _, err := env.txnSvc.GetByID(toLeg); err == nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), toLeg); err == nil {
 			t.Error("to transaction should not exist after delete")
 		}
 
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
 		// The recreated pair reuses the ORIGINAL transfer_id, so a second undo
 		// step still addresses the same transfer. The rows themselves are new.
-		restored, err := env.transferSvc.Get(transferID)
+		restored, err := env.transferSvc.Get(t.Context(), transferID)
 		if err != nil {
 			t.Fatalf("Get after undo error = %v", err)
 		}
@@ -710,11 +710,11 @@ func TestVoidTransferCommand_ExecuteAndUndo(t *testing.T) {
 
 		cmd := undo.NewVoidTransferCommand(env.transferSvc, transferID)
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		voidedFrom, err := env.txnSvc.GetByID(fromLeg)
+		voidedFrom, err := env.txnSvc.GetByID(t.Context(), fromLeg)
 		if err != nil {
 			t.Fatalf("GetByID(from) after void error = %v", err)
 		}
@@ -725,7 +725,7 @@ func TestVoidTransferCommand_ExecuteAndUndo(t *testing.T) {
 			t.Errorf("from amount should be zero, got %s", voidedFrom.Amount.String())
 		}
 
-		voidedTo, err := env.txnSvc.GetByID(toLeg)
+		voidedTo, err := env.txnSvc.GetByID(t.Context(), toLeg)
 		if err != nil {
 			t.Fatalf("GetByID(to) after void error = %v", err)
 		}
@@ -733,11 +733,11 @@ func TestVoidTransferCommand_ExecuteAndUndo(t *testing.T) {
 			t.Error("to transaction should be void")
 		}
 
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restoredFrom, err := env.txnSvc.GetByID(fromLeg)
+		restoredFrom, err := env.txnSvc.GetByID(t.Context(), fromLeg)
 		if err != nil {
 			t.Fatalf("GetByID(from) after undo error = %v", err)
 		}
@@ -748,7 +748,7 @@ func TestVoidTransferCommand_ExecuteAndUndo(t *testing.T) {
 			t.Errorf("from amount after undo = %s, want %s", restoredFrom.Amount.String(), amount.Neg().String())
 		}
 
-		restoredTo, err := env.txnSvc.GetByID(toLeg)
+		restoredTo, err := env.txnSvc.GetByID(t.Context(), toLeg)
 		if err != nil {
 			t.Fatalf("GetByID(to) after undo error = %v", err)
 		}
@@ -768,12 +768,12 @@ func TestVoidTransferCommand_NotATransfer(t *testing.T) {
 		acct := createTestAccount(t, env.accountRepo, "Checking")
 
 		txn := transaction.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-50.00"))
-		if err := env.txnSvc.Create(txn); err != nil {
+		if err := env.txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		cmd := undo.NewVoidTransferCommand(env.transferSvc, txn.ID)
-		if err := cmd.Execute(); err == nil {
+		if err := cmd.Execute(t.Context()); err == nil {
 			t.Error("Execute() should return error for a non-transfer id")
 		}
 	})
@@ -807,11 +807,11 @@ func TestEditTransferCommand_ExecuteAndUndo(t *testing.T) {
 			ToStatus:   transaction.StatusCleared,
 		})
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		edited, err := env.transferSvc.Get(transferID)
+		edited, err := env.transferSvc.Get(t.Context(), transferID)
 		if err != nil {
 			t.Fatalf("Get after edit error = %v", err)
 		}
@@ -833,11 +833,11 @@ func TestEditTransferCommand_ExecuteAndUndo(t *testing.T) {
 				fromLeg, toLeg, edited.From.RowID, edited.To.RowID)
 		}
 
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		reverted, err := env.transferSvc.Get(transferID)
+		reverted, err := env.transferSvc.Get(t.Context(), transferID)
 		if err != nil {
 			t.Fatalf("Get after undo error = %v", err)
 		}
@@ -856,7 +856,7 @@ func TestEditTransferCommand_ExecuteAndUndo(t *testing.T) {
 func TestEditTransferCommand_UndoBeforeExecute(t *testing.T) {
 	t.Parallel()
 	cmd := undo.NewEditTransferCommand(nil, types.NewID(), transfer.Edit{})
-	if err := cmd.Undo(); err == nil {
+	if err := cmd.Undo(t.Context()); err == nil {
 		t.Error("Undo() before Execute should error rather than panic")
 	}
 }
@@ -885,34 +885,34 @@ func TestCompoundCommand_VoidTransferWithManager(t *testing.T) {
 		mgr := undo.NewManager()
 		cmd := undo.NewVoidTransferCommand(env.transferSvc, transferID)
 
-		if err := mgr.Execute(cmd); err != nil {
+		if err := mgr.Execute(t.Context(), cmd); err != nil {
 			t.Fatalf("Manager.Execute() error = %v", err)
 		}
-		fromTxn, _ := env.txnSvc.GetByID(fromLeg)
+		fromTxn, _ := env.txnSvc.GetByID(t.Context(), fromLeg)
 		if !fromTxn.IsVoid() {
 			t.Error("from should be void after execute")
 		}
 
-		desc, err := mgr.Undo()
+		desc, err := mgr.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Undo() error = %v", err)
 		}
 		if desc != "Void transfer" {
 			t.Errorf("undo desc = %q, want %q", desc, "Void transfer")
 		}
-		fromTxn, _ = env.txnSvc.GetByID(fromLeg)
+		fromTxn, _ = env.txnSvc.GetByID(t.Context(), fromLeg)
 		if fromTxn.IsVoid() {
 			t.Error("from should not be void after undo")
 		}
 
-		desc, err = mgr.Redo()
+		desc, err = mgr.Redo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Redo() error = %v", err)
 		}
 		if desc != "Void transfer" {
 			t.Errorf("redo desc = %q, want %q", desc, "Void transfer")
 		}
-		fromTxn, _ = env.txnSvc.GetByID(fromLeg)
+		fromTxn, _ = env.txnSvc.GetByID(t.Context(), fromLeg)
 		if !fromTxn.IsVoid() {
 			t.Error("from should be void after redo")
 		}
@@ -949,12 +949,12 @@ func TestTransferCommands_AllFourShapes(t *testing.T) {
 				FromAccountID: from.ID, ToAccountID: to.ID,
 				Date: types.Today(), Amount: amount,
 			})
-			if err := mgr.Execute(create); err != nil {
+			if err := mgr.Execute(t.Context(), create); err != nil {
 				t.Fatalf("create: %v", err)
 			}
 			transferID := create.Result().TransferID
 
-			if _, err := env.transferSvc.Get(transferID); err != nil {
+			if _, err := env.transferSvc.Get(t.Context(), transferID); err != nil {
 				t.Fatalf("transfer missing after create: %v", err)
 			}
 
@@ -962,13 +962,13 @@ func TestTransferCommands_AllFourShapes(t *testing.T) {
 			edit := undo.NewEditTransferCommand(env.transferSvc, transferID, transfer.Edit{
 				Date: types.Today(), Amount: types.MustNewMoney("225.00"), Memo: "edited",
 			})
-			if err := mgr.Execute(edit); err != nil {
+			if err := mgr.Execute(t.Context(), edit); err != nil {
 				t.Fatalf("edit: %v", err)
 			}
-			if _, err := mgr.Undo(); err != nil {
+			if _, err := mgr.Undo(t.Context()); err != nil {
 				t.Fatalf("undo edit: %v", err)
 			}
-			afterUndo, err := env.transferSvc.Get(transferID)
+			afterUndo, err := env.transferSvc.Get(t.Context(), transferID)
 			if err != nil {
 				t.Fatalf("get after undo edit: %v", err)
 			}
@@ -978,16 +978,16 @@ func TestTransferCommands_AllFourShapes(t *testing.T) {
 
 			// Delete, then undo the delete.
 			del := undo.NewDeleteTransferCommand(env.transferSvc, transferID)
-			if err := mgr.Execute(del); err != nil {
+			if err := mgr.Execute(t.Context(), del); err != nil {
 				t.Fatalf("delete: %v", err)
 			}
-			if _, err := env.transferSvc.Get(transferID); err == nil {
+			if _, err := env.transferSvc.Get(t.Context(), transferID); err == nil {
 				t.Error("transfer should be gone after delete")
 			}
-			if _, err := mgr.Undo(); err != nil {
+			if _, err := mgr.Undo(t.Context()); err != nil {
 				t.Fatalf("undo delete: %v", err)
 			}
-			if _, err := env.transferSvc.Get(transferID); err != nil {
+			if _, err := env.transferSvc.Get(t.Context(), transferID); err != nil {
 				t.Errorf("transfer should be back after undoing delete: %v", err)
 			}
 		})
@@ -1015,12 +1015,12 @@ func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing
 			transaction.NewSplit(txn.ID, cat1.ID, types.MustNewMoney("-60.00")),
 			transaction.NewSplit(txn.ID, cat2.ID, types.MustNewMoney("-40.00")),
 		}
-		if err := env.txnSvc.CreateWithSplits(txn, origSplits); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), txn, origSplits); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
 		newAmount := types.MustNewMoney("-150.00")
-		updated, err := env.txnSvc.GetByID(txn.ID)
+		updated, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -1035,11 +1035,11 @@ func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing
 
 		cmd := undo.NewEditTransactionWithSplitsCommand(env.txnSvc, updated, newSplits)
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		got, err := env.txnSvc.GetByID(txn.ID)
+		got, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -1050,7 +1050,7 @@ func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing
 			t.Errorf("memo after edit = %q, want %q", got.Memo.String, "dinner")
 		}
 
-		gotSplits, err := env.txnSvc.GetSplits(txn.ID)
+		gotSplits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after Execute error = %v", err)
 		}
@@ -1066,11 +1066,11 @@ func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing
 			t.Errorf("split sum after edit = %s, want %s", sum.String(), newAmount.String())
 		}
 
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.txnSvc.GetByID(txn.ID)
+		restored, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -1081,7 +1081,7 @@ func TestEditTransactionWithSplitsCommand_ExecuteAndUndo_SplitToSplit(t *testing
 			t.Errorf("memo after undo = %q, want %q", restored.Memo.String, origMemo)
 		}
 
-		restoredSplits, err := env.txnSvc.GetSplits(txn.ID)
+		restoredSplits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after Undo error = %v", err)
 		}
@@ -1113,11 +1113,11 @@ func TestEditTransactionWithSplitsCommand_SplitToPlain(t *testing.T) {
 			transaction.NewSplit(txn.ID, cat1.ID, types.MustNewMoney("-30.00")),
 			transaction.NewSplit(txn.ID, cat2.ID, types.MustNewMoney("-20.00")),
 		}
-		if err := env.txnSvc.CreateWithSplits(txn, origSplits); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), txn, origSplits); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
-		updated, err := env.txnSvc.GetByID(txn.ID)
+		updated, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -1125,11 +1125,11 @@ func TestEditTransactionWithSplitsCommand_SplitToPlain(t *testing.T) {
 
 		cmd := undo.NewEditTransactionWithSplitsCommand(env.txnSvc, updated, nil)
 
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		gotSplits, err := env.txnSvc.GetSplits(txn.ID)
+		gotSplits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after Execute error = %v", err)
 		}
@@ -1137,7 +1137,7 @@ func TestEditTransactionWithSplitsCommand_SplitToPlain(t *testing.T) {
 			t.Errorf("expected 0 splits after split->plain, got %d", len(gotSplits))
 		}
 
-		got, err := env.txnSvc.GetByID(txn.ID)
+		got, err := env.txnSvc.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -1146,10 +1146,10 @@ func TestEditTransactionWithSplitsCommand_SplitToPlain(t *testing.T) {
 		}
 
 		// Undo restores splits.
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
-		restoredSplits, err := env.txnSvc.GetSplits(txn.ID)
+		restoredSplits, err := env.txnSvc.GetSplits(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetSplits() after Undo error = %v", err)
 		}

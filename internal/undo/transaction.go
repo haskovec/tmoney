@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -44,39 +45,39 @@ func NewCreateTransactionWithSplitsCommand(svc *transaction.Service, txn *transa
 	}
 }
 
-func (c *CreateTransactionCommand) Execute() error {
+func (c *CreateTransactionCommand) Execute(ctx context.Context) error {
 	if c.undone != nil {
-		if err := c.undone.Undo(); err != nil {
+		if err := c.undone.Undo(ctx); err != nil {
 			return err
 		}
 		c.undone = nil
 		return nil
 	}
-	return c.create(c.svc)
+	return c.create(ctx, c.svc)
 }
 
 // ExecuteIn creates the row in tx. It is the first Execute only: a Redo
 // writes back the rows that the Undo deleted, through Execute.
-func (c *CreateTransactionCommand) ExecuteIn(tx db.Queryer) error {
+func (c *CreateTransactionCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
 	if c.undone != nil {
 		return errors.New("CreateTransactionCommand: ExecuteIn after an Undo")
 	}
-	return c.create(c.svc.InTx(tx))
+	return c.create(ctx, c.svc.InTx(tx))
 }
 
 // create writes the row, with its splits when it has them, through svc.
-func (c *CreateTransactionCommand) create(svc *transaction.Service) error {
+func (c *CreateTransactionCommand) create(ctx context.Context, svc *transaction.Service) error {
 	if len(c.splits) > 0 {
-		return svc.CreateWithSplits(c.txn, c.splits)
+		return svc.CreateWithSplits(ctx, c.txn, c.splits)
 	}
-	return svc.Create(c.txn)
+	return svc.Create(ctx, c.txn)
 }
 
 // Undo deletes the row through a DeleteTransactionCommand, which keeps the
 // rows that it deletes for the redo.
-func (c *CreateTransactionCommand) Undo() error {
+func (c *CreateTransactionCommand) Undo(ctx context.Context) error {
 	del := NewDeleteTransactionCommand(c.svc, c.txn.ID)
-	if err := del.Execute(); err != nil {
+	if err := del.Execute(ctx); err != nil {
 		return err
 	}
 	c.undone = del
@@ -110,23 +111,23 @@ func NewEditTransactionCommand(svc *transaction.Service, after *transaction.Tran
 	}
 }
 
-func (c *EditTransactionCommand) Execute() error {
-	return c.svc.RunInTx(c.edit)
+func (c *EditTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *transaction.Service) error { return c.edit(ctx, svc) })
 }
 
 // ExecuteIn is Execute in tx.
-func (c *EditTransactionCommand) ExecuteIn(tx db.Queryer) error {
-	return c.edit(c.svc.InTx(tx))
+func (c *EditTransactionCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
+	return c.edit(ctx, c.svc.InTx(tx))
 }
 
 // edit reads the state that Undo writes back and writes the edit, through svc,
 // which is bound to one transaction: no other write can come between the two.
-func (c *EditTransactionCommand) edit(svc *transaction.Service) error {
-	before, err := readSplitState(svc, c.after.ID)
+func (c *EditTransactionCommand) edit(ctx context.Context, svc *transaction.Service) error {
+	before, err := readSplitState(ctx, svc, c.after.ID)
 	if err != nil {
 		return err
 	}
-	if err := svc.Update(c.after); err != nil {
+	if err := svc.Update(ctx, c.after); err != nil {
 		return err
 	}
 	c.before = before
@@ -136,11 +137,11 @@ func (c *EditTransactionCommand) edit(svc *transaction.Service) error {
 // Undo writes the row back through Revert, not Update: a date edit of a split
 // moved the counterpart of each transfer line to the new date, and each
 // counterpart gets back its own date, which can be another than the parent's.
-func (c *EditTransactionCommand) Undo() error {
+func (c *EditTransactionCommand) Undo(ctx context.Context) error {
 	if c.before == nil {
 		return fmt.Errorf("EditTransactionCommand: cannot undo before Execute")
 	}
-	return c.svc.Revert(c.before.txn, c.before.counterparts)
+	return c.svc.Revert(ctx, c.before.txn, c.before.counterparts)
 }
 
 func (c *EditTransactionCommand) Description() string {
@@ -174,13 +175,13 @@ func NewDeleteTransactionCommand(svc *transaction.Service, id types.ID) *DeleteT
 	}
 }
 
-func (c *DeleteTransactionCommand) Execute() error {
-	return c.svc.RunInTx(func(svc *transaction.Service) error {
-		before, err := readSplitState(svc, c.id)
+func (c *DeleteTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *transaction.Service) error {
+		before, err := readSplitState(ctx, svc, c.id)
 		if err != nil {
 			return err
 		}
-		if err := svc.Delete(c.id); err != nil {
+		if err := svc.Delete(ctx, c.id); err != nil {
 			return err
 		}
 		c.before = before
@@ -192,11 +193,11 @@ func (c *DeleteTransactionCommand) Execute() error {
 // would give an uncategorized row its payee's default category, and would give
 // each transfer line a new counterpart, so a later command on the stack that
 // names the counterpart would not find it.
-func (c *DeleteTransactionCommand) Undo() error {
+func (c *DeleteTransactionCommand) Undo(ctx context.Context) error {
 	if c.before == nil {
 		return fmt.Errorf("DeleteTransactionCommand: cannot undo before Execute")
 	}
-	return c.svc.RecreateWithSplits(c.before.txn, c.before.splits, c.before.counterparts)
+	return c.svc.RecreateWithSplits(ctx, c.before.txn, c.before.splits, c.before.counterparts)
 }
 
 func (c *DeleteTransactionCommand) Description() string {
@@ -227,13 +228,13 @@ func NewVoidTransactionCommand(svc *transaction.Service, id types.ID) *VoidTrans
 	}
 }
 
-func (c *VoidTransactionCommand) Execute() error {
-	return c.svc.RunInTx(func(svc *transaction.Service) error {
-		before, err := readSplitState(svc, c.id)
+func (c *VoidTransactionCommand) Execute(ctx context.Context) error {
+	return c.svc.RunInTx(ctx, func(svc *transaction.Service) error {
+		before, err := readSplitState(ctx, svc, c.id)
 		if err != nil {
 			return err
 		}
-		if err := svc.VoidTransaction(c.id); err != nil {
+		if err := svc.VoidTransaction(ctx, c.id); err != nil {
 			return err
 		}
 		c.before = before
@@ -241,14 +242,14 @@ func (c *VoidTransactionCommand) Execute() error {
 	})
 }
 
-func (c *VoidTransactionCommand) Undo() error {
+func (c *VoidTransactionCommand) Undo(ctx context.Context) error {
 	if c.before == nil {
 		return fmt.Errorf("VoidTransactionCommand: cannot undo before Execute")
 	}
 	// Restore the row (bypassing the void check in Update) and its removed splits
 	// in one transaction so the undo can't leave the row restored but split-less.
 	b := c.before
-	return c.svc.RestoreVoidedTransactionWithSplits(c.id, b.txn.Amount, b.txn.Memo, b.txn.Status, b.splits, b.counterparts)
+	return c.svc.RestoreVoidedTransactionWithSplits(ctx, c.id, b.txn.Amount, b.txn.Memo, b.txn.Status, b.splits, b.counterparts)
 }
 
 func (c *VoidTransactionCommand) Description() string {
@@ -294,8 +295,8 @@ func NewEditTransactionWithSplitsCommand(svc *transaction.Service, after *transa
 	}
 }
 
-func (c *EditTransactionWithSplitsCommand) Execute() error {
-	if err := c.svc.RunInTx(c.edit); err != nil {
+func (c *EditTransactionWithSplitsCommand) Execute(ctx context.Context) error {
+	if err := c.svc.RunInTx(ctx, func(svc *transaction.Service) error { return c.edit(ctx, svc) }); err != nil {
 		return err
 	}
 	// Dropped only after the commit: a redo that rolls back needs it again.
@@ -305,17 +306,17 @@ func (c *EditTransactionWithSplitsCommand) Execute() error {
 
 // ExecuteIn is Execute in tx. It is the first Execute only: a Redo writes back
 // what the Undo found, through Execute.
-func (c *EditTransactionWithSplitsCommand) ExecuteIn(tx db.Queryer) error {
+func (c *EditTransactionWithSplitsCommand) ExecuteIn(ctx context.Context, tx db.Queryer) error {
 	if c.redo != nil {
 		return errors.New("EditTransactionWithSplitsCommand: ExecuteIn after an Undo")
 	}
-	return c.edit(c.svc.InTx(tx))
+	return c.edit(ctx, c.svc.InTx(tx))
 }
 
 // edit reads the state that Undo writes back and writes the edit or its redo,
 // through svc, which is bound to one transaction.
-func (c *EditTransactionWithSplitsCommand) edit(svc *transaction.Service) error {
-	before, err := readSplitState(svc, c.after.ID)
+func (c *EditTransactionWithSplitsCommand) edit(ctx context.Context, svc *transaction.Service) error {
+	before, err := readSplitState(ctx, svc, c.after.ID)
 	if err != nil {
 		return err
 	}
@@ -327,9 +328,9 @@ func (c *EditTransactionWithSplitsCommand) edit(svc *transaction.Service) error 
 	// rows in place lets ReplaceSplits preserve each retained transfer line's
 	// counterpart instead of churning it through a clear-then-recreate cycle.
 	if c.redo != nil {
-		err = svc.RevertWithSplits(c.redo.txn, c.redo.splits, c.redo.counterparts)
+		err = svc.RevertWithSplits(ctx, c.redo.txn, c.redo.splits, c.redo.counterparts)
 	} else {
-		err = svc.UpdateWithSplits(c.after, c.afterSplits)
+		err = svc.UpdateWithSplits(ctx, c.after, c.afterSplits)
 	}
 	if err != nil {
 		return err
@@ -338,7 +339,7 @@ func (c *EditTransactionWithSplitsCommand) edit(svc *transaction.Service) error 
 	return nil
 }
 
-func (c *EditTransactionWithSplitsCommand) Undo() error {
+func (c *EditTransactionWithSplitsCommand) Undo(ctx context.Context) error {
 	if c.before == nil {
 		return fmt.Errorf("EditTransactionWithSplitsCommand: cannot undo before Execute")
 	}
@@ -350,12 +351,12 @@ func (c *EditTransactionWithSplitsCommand) Undo() error {
 	// comes back with its counterpart as it was, and without the currency
 	// check of a new line. The state for the redo is read in the same
 	// transaction.
-	if err := c.svc.RunInTx(func(svc *transaction.Service) error {
+	if err := c.svc.RunInTx(ctx, func(svc *transaction.Service) error {
 		var err error
-		if current, err = readSplitState(svc, c.after.ID); err != nil {
+		if current, err = readSplitState(ctx, svc, c.after.ID); err != nil {
 			return err
 		}
-		return svc.RevertWithSplits(c.before.txn, c.before.splits, c.before.counterparts)
+		return svc.RevertWithSplits(ctx, c.before.txn, c.before.splits, c.before.counterparts)
 	}); err != nil {
 		return err
 	}
@@ -377,16 +378,16 @@ type splitState struct {
 }
 
 // readSplitState reads the row id, its splits and their counterparts.
-func readSplitState(svc *transaction.Service, id types.ID) (*splitState, error) {
-	txn, err := svc.GetByID(id)
+func readSplitState(ctx context.Context, svc *transaction.Service, id types.ID) (*splitState, error) {
+	txn, err := svc.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	splits, err := svc.GetSplits(id)
+	splits, err := svc.GetSplits(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	counterparts, err := svc.TransferLineCounterparts(splits)
+	counterparts, err := svc.TransferLineCounterparts(ctx, splits)
 	if err != nil {
 		return nil, err
 	}

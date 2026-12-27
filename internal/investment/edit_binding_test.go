@@ -34,11 +34,11 @@ func seedEditableBuy(t *testing.T) (*testServiceEnv, types.ID, types.ID, *Transa
 	sec := createSec(t, env.secRepo, "VOO")
 	date := types.NewDate(2024, time.March, 15)
 
-	if _, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatalf("Deposit(): %v", err)
 	}
 	price := types.MustNewMoney("100.00")
-	orig, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
+	orig, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(): %v", err)
 	}
@@ -58,15 +58,15 @@ func TestEdit_BoundEditJoinsAndCommitsOnce(t *testing.T) {
 	buyType := TransactionTypeBuy
 
 	newPrice := types.MustNewMoney("105.00")
-	if err := env.db.WithTx(func(tx db.Queryer) error {
-		_, uerr := env.editSvc.InTx(tx).UpdateBuy(orig.ID, acctID, secID, date,
+	if err := env.db.WithTx(t.Context(), func(tx db.Queryer) error {
+		_, uerr := env.editSvc.InTx(tx).UpdateBuy(t.Context(), orig.ID, acctID, secID, date,
 			types.MustNewQuantity("10"), nil, &newPrice, types.ZeroMoney, "")
 		return uerr
 	}); err != nil {
 		t.Fatalf("bound UpdateBuy(): %v", err)
 	}
 
-	txns, err := env.invRepo.ListByAccount(acctID, TransactionFilter{Type: &buyType})
+	txns, err := env.invRepo.ListByAccount(t.Context(), acctID, TransactionFilter{Type: &buyType})
 	if err != nil {
 		t.Fatalf("ListByAccount(): %v", err)
 	}
@@ -92,8 +92,8 @@ func TestEdit_BoundEditIsUndoneByTheCallersRollback(t *testing.T) {
 
 	rollback := errors.New("rollback on purpose")
 	newPrice := types.MustNewMoney("105.00")
-	err := env.db.WithTx(func(tx db.Queryer) error {
-		if _, uerr := env.editSvc.InTx(tx).UpdateBuy(orig.ID, acctID, secID, date,
+	err := env.db.WithTx(t.Context(), func(tx db.Queryer) error {
+		if _, uerr := env.editSvc.InTx(tx).UpdateBuy(t.Context(), orig.ID, acctID, secID, date,
 			types.MustNewQuantity("10"), nil, &newPrice, types.ZeroMoney, ""); uerr != nil {
 			return uerr
 		}
@@ -104,7 +104,7 @@ func TestEdit_BoundEditIsUndoneByTheCallersRollback(t *testing.T) {
 	}
 
 	// The original row, which the edit deleted and re-created, must be back.
-	txns, lerr := env.invRepo.ListByAccount(acctID, TransactionFilter{Type: &buyType})
+	txns, lerr := env.invRepo.ListByAccount(t.Context(), acctID, TransactionFilter{Type: &buyType})
 	if lerr != nil {
 		t.Fatalf("ListByAccount(): %v", lerr)
 	}
@@ -121,7 +121,7 @@ func TestEdit_BoundEditIsUndoneByTheCallersRollback(t *testing.T) {
 	}
 
 	// And so must the lot the reversal removed.
-	lots, lotErr := env.lotRepo.ListByAccountAndSecurity(acctID, secID, true)
+	lots, lotErr := env.lotRepo.ListByAccountAndSecurity(t.Context(), acctID, secID, true)
 	if lotErr != nil {
 		t.Fatalf("ListByAccountAndSecurity(): %v", lotErr)
 	}

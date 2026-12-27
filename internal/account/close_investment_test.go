@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -18,7 +19,7 @@ type fakeLedger struct {
 	q     db.Queryer
 }
 
-func (f *fakeLedger) LedgerState(q db.Queryer, _ types.ID) (types.Money, bool, error) {
+func (f *fakeLedger) LedgerState(_ context.Context, q db.Queryer, _ types.ID) (types.Money, bool, error) {
 	f.calls++
 	f.q = q
 	return f.cash, f.held, f.err
@@ -34,7 +35,7 @@ func newCloseEnv(t *testing.T, typ Type, ledger InvestmentLedger) (*Service, *Ac
 	}
 	svc := NewService(repo, database, opts...)
 	acct := NewAccount("Northwind Brokerage", typ, "USD", types.ZeroMoney, types.MustParseDate("2024-01-01"))
-	if err := svc.Create(acct); err != nil {
+	if err := svc.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	return svc, acct
@@ -42,7 +43,7 @@ func newCloseEnv(t *testing.T, typ Type, ledger InvestmentLedger) (*Service, *Ac
 
 func assertStillOpen(t *testing.T, svc *Service, id types.ID) {
 	t.Helper()
-	acct, err := svc.GetByID(id)
+	acct, err := svc.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestService_Close_InvestmentAccount(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, acct := newCloseEnv(t, TypeInvestment, tc.ledger)
 
-			err := svc.Close(acct.ID, types.Today())
+			err := svc.Close(t.Context(), acct.ID, types.Today())
 			var balErr *HasBalanceError
 			if !errors.As(err, &balErr) {
 				t.Fatalf("Close() error = %v, want a HasBalanceError", err)
@@ -89,7 +90,7 @@ func TestService_Close_InvestmentAccount(t *testing.T) {
 	t.Run("empty closes", func(t *testing.T) {
 		ledger := &fakeLedger{cash: types.ZeroMoney}
 		svc, acct := newCloseEnv(t, TypeHSAInvestment, ledger)
-		if err := svc.Close(acct.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
 		if ledger.calls != 1 {
@@ -100,7 +101,7 @@ func TestService_Close_InvestmentAccount(t *testing.T) {
 	t.Run("ledger error is returned", func(t *testing.T) {
 		boom := errors.New("boom")
 		svc, acct := newCloseEnv(t, TypeInvestment, &fakeLedger{err: boom})
-		if err := svc.Close(acct.ID, types.Today()); !errors.Is(err, boom) {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); !errors.Is(err, boom) {
 			t.Fatalf("Close() error = %v, want %v", err, boom)
 		}
 		assertStillOpen(t, svc, acct.ID)
@@ -108,7 +109,7 @@ func TestService_Close_InvestmentAccount(t *testing.T) {
 
 	t.Run("no ledger wired fails closed", func(t *testing.T) {
 		svc, acct := newCloseEnv(t, TypeInvestment, nil)
-		if err := svc.Close(acct.ID, types.Today()); !errors.Is(err, ErrNoInvestmentLedger) {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); !errors.Is(err, ErrNoInvestmentLedger) {
 			t.Fatalf("Close() error = %v, want ErrNoInvestmentLedger", err)
 		}
 		assertStillOpen(t, svc, acct.ID)
@@ -119,7 +120,7 @@ func TestService_Close_InvestmentAccount(t *testing.T) {
 func TestService_Close_RegisterAccountSkipsLedger(t *testing.T) {
 	ledger := &fakeLedger{held: true}
 	svc, acct := newCloseEnv(t, TypeChecking, ledger)
-	if err := svc.Close(acct.ID, types.Today()); err != nil {
+	if err := svc.Close(t.Context(), acct.ID, types.Today()); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 	if ledger.calls != 0 {
@@ -153,7 +154,7 @@ func TestService_Close_ReadsTheLedgerInItsTransaction(t *testing.T) {
 	t.Run("own transaction", func(t *testing.T) {
 		ledger := &fakeLedger{cash: types.ZeroMoney}
 		svc, acct := newCloseEnv(t, TypeInvestment, ledger)
-		if err := svc.Close(acct.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); err != nil {
 			t.Fatal(err)
 		}
 		if ledger.q == nil {
@@ -164,9 +165,9 @@ func TestService_Close_ReadsTheLedgerInItsTransaction(t *testing.T) {
 		ledger := &fakeLedger{cash: types.ZeroMoney}
 		svc, acct := newCloseEnv(t, TypeInvestment, ledger)
 		var tx db.Queryer
-		if err := svc.db.WithTx(func(q db.Queryer) error {
+		if err := svc.db.WithTx(t.Context(), func(q db.Queryer) error {
 			tx = q
-			return svc.InTx(q).Close(acct.ID, types.Today())
+			return svc.InTx(q).Close(t.Context(), acct.ID, types.Today())
 		}); err != nil {
 			t.Fatal(err)
 		}

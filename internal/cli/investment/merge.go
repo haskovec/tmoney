@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -96,7 +97,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sourceSec, err := svc.Security.GetByTickerOrID(opts.source)
+	sourceSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.source)
 	if err != nil {
 		return cmdutil.LookupError(err, "source security %q", opts.source)
 	}
@@ -104,7 +105,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
 		return fmt.Errorf("source security %q is hidden; unhide it first to apply corporate actions", opts.source)
 	}
 
-	targetSec, err := svc.Security.GetByTickerOrID(opts.target)
+	targetSec, err := svc.Security.GetByTickerOrID(context.TODO(), opts.target)
 	if err != nil {
 		return cmdutil.LookupError(err, "target security %q", opts.target)
 	}
@@ -112,7 +113,7 @@ func runInvestmentMerge(opts *investmentMergeOptions, w, errW io.Writer) error {
 		return fmt.Errorf("target security %q is hidden; unhide it first to apply corporate actions", opts.target)
 	}
 
-	action, err := svc.CorporateAction.Merger(sourceSec.ID, targetSec.ID, date, params)
+	action, err := svc.CorporateAction.Merger(context.TODO(), sourceSec.ID, targetSec.ID, date, params)
 	if err != nil {
 		return fmt.Errorf("failed to apply merger: %w", err)
 	}

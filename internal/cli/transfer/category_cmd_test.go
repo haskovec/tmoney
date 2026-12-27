@@ -21,7 +21,7 @@ func seedTransferCategory(t *testing.T, dbPath, name string) types.ID {
 	func() {
 		svc := clitest.OpenSvc(t, dbPath)
 		cat := category.NewCategory(name, category.TypeExpense)
-		if err := svc.Category.Create(cat); err != nil {
+		if err := svc.Category.Create(t.Context(), cat); err != nil {
 			t.Fatalf("seed category %q: %v", name, err)
 		}
 		id = cat.ID
@@ -46,8 +46,8 @@ func TestTransferAdd_WithCategory_MirrorsToBothLegs(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	fromLegs, _ := svc.Transaction.ListByAccount(checking.ID)
-	toLegs, _ := svc.Transaction.ListByAccount(savings.ID)
+	fromLegs, _ := svc.Transaction.ListByAccount(t.Context(), checking.ID)
+	toLegs, _ := svc.Transaction.ListByAccount(t.Context(), savings.ID)
 	if len(fromLegs) != 1 || len(toLegs) != 1 {
 		t.Fatalf("expected one leg per account, got from=%d to=%d", len(fromLegs), len(toLegs))
 	}
@@ -65,11 +65,11 @@ func TestTransferAdd_WithSubcategoryPath(t *testing.T) {
 	func() {
 		svc := clitest.OpenSvc(t, dbPath)
 		parent := category.NewCategory("Bills", category.TypeExpense)
-		if err := svc.Category.Create(parent); err != nil {
+		if err := svc.Category.Create(t.Context(), parent); err != nil {
 			t.Fatalf("seed parent: %v", err)
 		}
 		child := category.NewSubcategory("Credit Card", parent.ID, category.TypeExpense)
-		if err := svc.Category.Create(child); err != nil {
+		if err := svc.Category.Create(t.Context(), child); err != nil {
 			t.Fatalf("seed child: %v", err)
 		}
 		childID = child.ID
@@ -85,7 +85,7 @@ func TestTransferAdd_WithSubcategoryPath(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	legs, _ := svc.Transaction.ListByAccount(checking.ID)
+	legs, _ := svc.Transaction.ListByAccount(t.Context(), checking.ID)
 	if len(legs) != 1 {
 		t.Fatalf("expected one leg, got %d", len(legs))
 	}
@@ -159,7 +159,7 @@ func TestTransferAdd_RegToInv_CategoryOnBankLeg(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	legs, _ := svc.Transaction.ListByAccount(checking.ID)
+	legs, _ := svc.Transaction.ListByAccount(t.Context(), checking.ID)
 	if len(legs) != 1 {
 		t.Fatalf("expected one regular leg on Checking, got %d", len(legs))
 	}
@@ -182,7 +182,7 @@ func TestTransferAdd_InvToReg_CategoryOnBankLeg(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	legs, _ := svc.Transaction.ListByAccount(checking.ID)
+	legs, _ := svc.Transaction.ListByAccount(t.Context(), checking.ID)
 	if len(legs) != 1 {
 		t.Fatalf("expected one regular leg on Checking, got %d", len(legs))
 	}

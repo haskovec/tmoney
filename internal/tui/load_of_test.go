@@ -52,24 +52,24 @@ func newRaceFixture(t *testing.T) *raceFixture {
 	opened := types.MustParseDate("2020-01-01")
 	for i, name := range []string{"Cedar Fictional", "Juniper Fictional"} {
 		f.checking[i] = account.NewAccount(name, account.TypeChecking, "USD", types.ZeroMoney, opened)
-		if err := a.services.Account.Create(f.checking[i]); err != nil {
+		if err := a.services.Account.Create(t.Context(), f.checking[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.invest = account.NewAccount("Aspen Fictional Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
 	f.invest.TrackLots = true
-	if err := a.services.Account.Create(f.invest); err != nil {
+	if err := a.services.Account.Create(t.Context(), f.invest); err != nil {
 		t.Fatal(err)
 	}
 	f.invest2 = account.NewAccount("Spruce Fictional Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, opened)
-	if err := a.services.Account.Create(f.invest2); err != nil {
+	if err := a.services.Account.Create(t.Context(), f.invest2); err != nil {
 		t.Fatal(err)
 	}
 	f.sec = security.NewSecurity("FICT", "Fictional Index Fund", security.TypeETF)
-	if err := security.NewRepository(a.db).Create(f.sec); err != nil {
+	if err := security.NewRepository(a.db).Create(t.Context(), f.sec); err != nil {
 		t.Fatal(err)
 	}
-	session, err := a.services.Reconciliation.StartReconciliation(f.checking[0].ID, types.Today(), types.ZeroMoney)
+	session, err := a.services.Reconciliation.StartReconciliation(t.Context(), f.checking[0].ID, types.Today(), types.ZeroMoney)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func loadRaces() []loadRace {
 				t.Helper()
 				acct := account.NewAccount(fmt.Sprintf("Birch Fictional %d-%d", time.Now().UnixNano(), i),
 					account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-				if err := f.app.services.Account.Create(acct); err != nil {
+				if err := f.app.services.Account.Create(t.Context(), acct); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -392,7 +392,7 @@ func openCreateCategory(a *App, name string) {
 // categoryNamed reports whether the file of svc has a category named name.
 func categoryNamed(t *testing.T, svc *category.Service, name string) int {
 	t.Helper()
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestANewCategorySubmittedTwiceIsMadeOnce(t *testing.T) {
 func importIntoAWithAFailedRow(t *testing.T, a *App) *importDialogState {
 	t.Helper()
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "bank.csv")
@@ -636,7 +636,7 @@ func TestAClearedTotalOfAnotherSessionChangesNothing(t *testing.T) {
 	a := f.app
 	a.Update(a.loadReconciliationData(f.session, f.checking[0])())
 	total := a.recalculateClearedTotal()
-	other, err := a.services.Reconciliation.StartReconciliation(f.checking[1].ID, types.Today(), types.ZeroMoney)
+	other, err := a.services.Reconciliation.StartReconciliation(t.Context(), f.checking[1].ID, types.Today(), types.ZeroMoney)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -660,7 +660,7 @@ func TestAStartShowsItsOwnSession(t *testing.T) {
 	f := newRaceFixture(t)
 	a := f.app
 	a.Update(a.loadReconciliationData(f.session, f.checking[0])())
-	other, err := a.services.Reconciliation.StartReconciliation(f.checking[1].ID, types.Today(), types.ZeroMoney)
+	other, err := a.services.Reconciliation.StartReconciliation(t.Context(), f.checking[1].ID, types.Today(), types.ZeroMoney)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -874,7 +874,7 @@ func TestARegisterWriteShowsAfterALoadMadeDuringIt(t *testing.T) {
 			a := f.app
 			acct := f.checking[1]
 			txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-12.34"))
-			if err := a.services.Transaction.Create(txn); err != nil {
+			if err := a.services.Transaction.Create(t.Context(), txn); err != nil {
 				t.Fatal(err)
 			}
 			a.Update(a.loadSidebarData()())
@@ -917,7 +917,7 @@ func TestARegisterWriteOfTheAccountLeftReloadsNothing(t *testing.T) {
 	a := f.app
 	x, y := f.checking[0], f.checking[1]
 	txn := transaction.NewTransaction(x.ID, types.MustParseDate("2024-03-01"), types.MustNewMoney("-12.34"))
-	if err := a.services.Transaction.Create(txn); err != nil {
+	if err := a.services.Transaction.Create(t.Context(), txn); err != nil {
 		t.Fatal(err)
 	}
 	a.Update(a.loadSidebarData()())
@@ -1051,7 +1051,7 @@ func TestAPriceChangeReloadsTheNewestRequest(t *testing.T) {
 	f := newRaceFixture(t)
 	a := f.app
 	other := security.NewSecurity("FAKE", "Fictional Bond Fund", security.TypeETF)
-	if err := security.NewRepository(a.db).Create(other); err != nil {
+	if err := security.NewRepository(a.db).Create(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct {

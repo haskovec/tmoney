@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -17,7 +18,7 @@ import (
 // For non-lot-tracking accounts, it updates the aggregate position.
 // For lot-tracking accounts, it creates a new lot.
 // At least shares + one of (totalAmount, pricePerShare) must be provided.
-func (s *Service) ReinvestDividend(
+func (s *Service) ReinvestDividend(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -26,12 +27,12 @@ func (s *Service) ReinvestDividend(
 	pricePerShare *types.Money,
 	memo string,
 ) (*Transaction, error) {
-	return s.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, types.Now())
+	return s.reinvestDividend(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, memo, types.Now())
 }
 
 // reinvestDividend is ReinvestDividend with the row's place in the ledger; see
 // buy.
-func (s *Service) reinvestDividend(
+func (s *Service) reinvestDividend(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -41,7 +42,7 @@ func (s *Service) reinvestDividend(
 	memo string,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -50,12 +51,12 @@ func (s *Service) reinvestDividend(
 	}
 
 	// Heal in its own committed tx before the trade tx; a bound service skips it.
-	if err := s.healInOwnTx(accountID, securityID); err != nil {
+	if err := s.healInOwnTx(ctx, accountID, securityID); err != nil {
 		return nil, err
 	}
 	if s.tx == nil {
-		return inOwnTx(s, func(b *Service) (*Transaction, error) {
-			return b.reinvestDividend(accountID, securityID, date, shares, totalAmount, pricePerShare, memo, placedAt)
+		return inOwnTx(ctx, s, func(b *Service) (*Transaction, error) {
+			return b.reinvestDividend(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, memo, placedAt)
 		})
 	}
 
@@ -76,26 +77,26 @@ func (s *Service) reinvestDividend(
 		txn.SetMemo(memo)
 	}
 
-	if err := s.validateTransaction(txn); err != nil {
+	if err := s.validateTransaction(ctx, txn); err != nil {
 		return nil, err
 	}
 
 	// Persist the row and the lot/position atomically, and move the basis of a
 	// later share transfer with the average (keepSentBases).
-	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
-		if err := s.repo.Create(txn); err != nil {
+	if err := s.keepSentBases(ctx, [][2]types.ID{{accountID, securityID}}, func() error {
+		if err := s.repo.Create(ctx, txn); err != nil {
 			return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
 		}
 
 		// Update position or create lot based on account tracking mode
 		if acct.TrackLots {
 			lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
-			if err := s.lotRepo.Create(&lot); err != nil {
+			if err := s.lotRepo.Create(ctx, &lot); err != nil {
 				return fmt.Errorf("failed to create lot: %w", err)
 			}
 			return nil
 		}
-		return s.addToPosition(acct, txn, computed.PricePerShare)
+		return s.addToPosition(ctx, acct, txn, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -111,7 +112,7 @@ func (s *Service) reinvestDividend(
 // For non-lot-tracking accounts, it reduces the aggregate position.
 // For lot-tracking accounts, lotAllocations specifies which lots to sell from.
 // At least shares + one of (totalAmount, pricePerShare) must be provided.
-func (s *Service) FeeLiquidation(
+func (s *Service) FeeLiquidation(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -122,13 +123,13 @@ func (s *Service) FeeLiquidation(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
+	return s.feeLiquidation(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
 }
 
 // feeLiquidation is FeeLiquidation with the row's place in the ledger; see
 // buy. taken is what the old row of an edit took from its lots (lotsOrFIFO),
 // nil for a new row.
-func (s *Service) feeLiquidation(
+func (s *Service) feeLiquidation(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -140,7 +141,7 @@ func (s *Service) feeLiquidation(
 	lotAllocations, taken []SellLotAllocation,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -149,12 +150,12 @@ func (s *Service) feeLiquidation(
 	}
 
 	// Heal in its own committed tx before the trade tx; a bound service skips it.
-	if err := s.healInOwnTx(accountID, securityID); err != nil {
+	if err := s.healInOwnTx(ctx, accountID, securityID); err != nil {
 		return nil, err
 	}
 	if s.tx == nil {
-		return inOwnTx(s, func(b *Service) (*Transaction, error) {
-			return b.feeLiquidation(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
+		return inOwnTx(ctx, s, func(b *Service) (*Transaction, error) {
+			return b.feeLiquidation(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
 		})
 	}
 
@@ -176,7 +177,7 @@ func (s *Service) feeLiquidation(
 		txn.SetMemo(memo)
 	}
 
-	if err := s.validateTransaction(txn); err != nil {
+	if err := s.validateTransaction(ctx, txn); err != nil {
 		return nil, err
 	}
 
@@ -185,17 +186,17 @@ func (s *Service) feeLiquidation(
 	// old row of an edit (lotsOrFIFO), as a sell and a share transfer do. An
 	// edit reverses the old row before it comes here, so it allocates against
 	// the post-reverse lots.
-	if lotAllocations, err = s.lotsOrFIFO(TransactionTypeFeeLiquidation, acct, securityID, date, shares, lotAllocations, taken); err != nil {
+	if lotAllocations, err = s.lotsOrFIFO(ctx, TransactionTypeFeeLiquidation, acct, securityID, date, shares, lotAllocations, taken); err != nil {
 		return nil, err
 	}
 
 	// Persist the row and the lot/position changes atomically, and move the
 	// basis of a later share transfer with the average (keepSentBases).
-	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+	if err := s.keepSentBases(ctx, [][2]types.ID{{accountID, securityID}}, func() error {
 		if acct.TrackLots {
-			return s.removeFromLots(txn, lotAllocations)
+			return s.removeFromLots(ctx, txn, lotAllocations)
 		}
-		return s.removeFromPosition(acct, txn)
+		return s.removeFromPosition(ctx, acct, txn)
 	}); err != nil {
 		return nil, err
 	}

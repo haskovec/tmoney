@@ -56,7 +56,7 @@ func TestResolve_RegToReg_FromEitherLeg(t *testing.T) {
 
 	for name, legID := range map[string]types.ID{"from leg": fromLeg, "to leg": toLeg} {
 		t.Run(name, func(t *testing.T) {
-			got, err := h.svc.Resolve(legID)
+			got, err := h.svc.Resolve(t.Context(), legID)
 			if err != nil {
 				t.Fatalf("Resolve(%s) error = %v", name, err)
 			}
@@ -82,7 +82,7 @@ func TestResolve_InvToReg_FromEitherLeg(t *testing.T) {
 
 	for name, legID := range map[string]types.ID{"investment leg": invLeg, "regular leg": regLeg} {
 		t.Run(name, func(t *testing.T) {
-			got, err := h.svc.Resolve(legID)
+			got, err := h.svc.Resolve(t.Context(), legID)
 			if err != nil {
 				t.Fatalf("Resolve(%s) error = %v", name, err)
 			}
@@ -109,7 +109,7 @@ func TestResolve_RegToInv_FromEitherLeg(t *testing.T) {
 
 	for name, legID := range map[string]types.ID{"investment leg": invLeg, "regular leg": regLeg} {
 		t.Run(name, func(t *testing.T) {
-			got, err := h.svc.Resolve(legID)
+			got, err := h.svc.Resolve(t.Context(), legID)
 			if err != nil {
 				t.Fatalf("Resolve(%s) error = %v", name, err)
 			}
@@ -133,7 +133,7 @@ func TestResolve_InvToInv_FromEitherLeg(t *testing.T) {
 
 	for name, legID := range map[string]types.ID{"source leg": srcLeg, "destination leg": dstLeg} {
 		t.Run(name, func(t *testing.T) {
-			got, err := h.svc.Resolve(legID)
+			got, err := h.svc.Resolve(t.Context(), legID)
 			if err != nil {
 				t.Fatalf("Resolve(%s) error = %v", name, err)
 			}
@@ -162,7 +162,7 @@ func TestResolve_CategoryReadFromRegularLeg(t *testing.T) {
 
 	for name, legID := range map[string]types.ID{"investment leg": invLeg, "regular leg": regLeg} {
 		t.Run(name, func(t *testing.T) {
-			got, err := h.svc.Resolve(legID)
+			got, err := h.svc.Resolve(t.Context(), legID)
 			if err != nil {
 				t.Fatalf("Resolve(%s) error = %v", name, err)
 			}
@@ -188,7 +188,7 @@ func TestResolve_ShareTransferIsClassifiedAsMovementShares(t *testing.T) {
 
 	for name, legID := range map[string]types.ID{"source leg": srcLeg, "destination leg": dstLeg} {
 		t.Run(name, func(t *testing.T) {
-			got, err := h.svc.Resolve(legID)
+			got, err := h.svc.Resolve(t.Context(), legID)
 			if err != nil {
 				t.Fatalf("Resolve(%s) error = %v", name, err)
 			}
@@ -201,7 +201,7 @@ func TestResolve_ShareTransferIsClassifiedAsMovementShares(t *testing.T) {
 		})
 	}
 
-	byID, err := h.svc.Get(transferID)
+	byID, err := h.svc.Get(t.Context(), transferID)
 	if err != nil {
 		t.Fatalf("Get(share transfer) error = %v", err)
 	}
@@ -218,7 +218,7 @@ func TestResolve_SplitTransferLineResolvesWithShapeSplitLine(t *testing.T) {
 	h := newHarness(t)
 	transferID, counterpartLeg, parentID := h.seedSplitTransferLine()
 
-	got, err := h.svc.Resolve(counterpartLeg)
+	got, err := h.svc.Resolve(t.Context(), counterpartLeg)
 	if err != nil {
 		t.Fatalf("Resolve(split line counterpart) error = %v; reads must succeed for split lines", err)
 	}
@@ -241,11 +241,11 @@ func TestResolve_NonTransferRowReturnsIsNotTransferError(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	plain := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-42.00"))
-	if err := h.txnRepo.Create(plain); err != nil {
+	if err := h.txnRepo.Create(t.Context(), plain); err != nil {
 		t.Fatalf("create plain transaction: %v", err)
 	}
 
-	_, err := h.svc.Resolve(plain.ID)
+	_, err := h.svc.Resolve(t.Context(), plain.ID)
 	if err == nil {
 		t.Fatal("Resolve(plain transaction) error = nil, want *transaction.IsNotTransferError")
 	}
@@ -260,7 +260,7 @@ func TestResolve_MissingRowReturnsNotFound(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 
-	_, err := h.svc.Resolve(types.NewID())
+	_, err := h.svc.Resolve(t.Context(), types.NewID())
 	if err == nil {
 		t.Fatal("Resolve(random ID) error = nil, want *dberrors.NotFoundError")
 	}
@@ -278,11 +278,11 @@ func TestGet_OrphanedSingleLegReturnsMalformedPairError(t *testing.T) {
 	transferID, fromLeg, toLeg := h.seedRegToReg("100.00", types.NullableID{})
 
 	// Orphan the pair by deleting one leg behind the service's back.
-	if err := h.txnRepo.Delete(toLeg); err != nil {
+	if err := h.txnRepo.Delete(t.Context(), toLeg); err != nil {
 		t.Fatalf("delete to-leg: %v", err)
 	}
 
-	_, err := h.svc.Get(transferID)
+	_, err := h.svc.Get(t.Context(), transferID)
 	if err == nil {
 		t.Fatal("Get(orphaned transfer) error = nil, want *MalformedPairError")
 	}
@@ -295,7 +295,7 @@ func TestGet_OrphanedSingleLegReturnsMalformedPairError(t *testing.T) {
 	}
 
 	// Resolving the surviving leg surfaces the same malformed-pair error.
-	if _, err := h.svc.Resolve(fromLeg); !errors.As(err, &target) {
+	if _, err := h.svc.Resolve(t.Context(), fromLeg); !errors.As(err, &target) {
 		t.Errorf("Resolve(surviving leg) error = %T (%v), want *MalformedPairError", err, err)
 	}
 }
@@ -306,7 +306,7 @@ func TestGet_UnknownTransferIDReturnsNotFound(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 
-	_, err := h.svc.Get(types.NewID())
+	_, err := h.svc.Get(t.Context(), types.NewID())
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Fatalf("Get(random transfer ID) error = %T (%v), want *dberrors.NotFoundError", err, err)
 	}
@@ -324,16 +324,16 @@ func TestResolve_VoidedPairIsStable(t *testing.T) {
 
 	// Voided through the owner. transaction.Service.VoidTransaction now refuses a
 	// whole-transfer leg outright — it writes one row, and a transfer is two.
-	if _, err := h.svc.Void(transferID); err != nil {
+	if _, err := h.svc.Void(t.Context(), transferID); err != nil {
 		t.Fatalf("Void: %v", err)
 	}
 
-	first, err := h.svc.Get(transferID)
+	first, err := h.svc.Get(t.Context(), transferID)
 	if err != nil {
 		t.Fatalf("Get(voided transfer) error = %v", err)
 	}
 	for i := range 5 {
-		again, err := h.svc.Get(transferID)
+		again, err := h.svc.Get(t.Context(), transferID)
 		if err != nil {
 			t.Fatalf("Get(voided transfer) repeat %d error = %v", i, err)
 		}
@@ -359,7 +359,7 @@ func TestLegForAccount(t *testing.T) {
 	h := newHarness(t)
 	_, invLeg, _ := h.seedInvToReg("125.00", types.NullableID{})
 
-	got, err := h.svc.Resolve(invLeg)
+	got, err := h.svc.Resolve(t.Context(), invLeg)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestResolve_StatusNormalizedAcrossLedgers(t *testing.T) {
 	h := newHarness(t)
 	_, invLeg, _ := h.seedInvToInv("900.00")
 
-	got, err := h.svc.Resolve(invLeg)
+	got, err := h.svc.Resolve(t.Context(), invLeg)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}

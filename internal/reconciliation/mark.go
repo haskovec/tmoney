@@ -1,6 +1,7 @@
 package reconciliation
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -54,27 +55,27 @@ type MarkResult struct {
 // Each status is written with the rules of the register's cleared toggle
 // (writeCleared). All the rows are written in one transaction, so a refusal
 // writes nothing.
-func (s *Service) MarkCleared(accountID types.ID, ids []types.ID) (*MarkResult, error) {
-	return s.mark(accountID, ids, transaction.StatusCleared)
+func (s *Service) MarkCleared(ctx context.Context, accountID types.ID, ids []types.ID) (*MarkResult, error) {
+	return s.mark(ctx, accountID, ids, transaction.StatusCleared)
 }
 
 // UnmarkCleared sets each cleared row back to uncleared, for the active
 // session of the account. It has the rules of MarkCleared, but it refuses a
 // reconciled row (transaction.IsReconciledError): a finished reconciliation
 // is not undone here. An uncleared row stays uncleared.
-func (s *Service) UnmarkCleared(accountID types.ID, ids []types.ID) (*MarkResult, error) {
-	return s.mark(accountID, ids, transaction.StatusUncleared)
+func (s *Service) UnmarkCleared(ctx context.Context, accountID types.ID, ids []types.ID) (*MarkResult, error) {
+	return s.mark(ctx, accountID, ids, transaction.StatusUncleared)
 }
 
-func (s *Service) mark(accountID types.ID, ids []types.ID, status transaction.Status) (*MarkResult, error) {
+func (s *Service) mark(ctx context.Context, accountID types.ID, ids []types.ID, status transaction.Status) (*MarkResult, error) {
 	var res *MarkResult
-	err := s.runInTx(func(b *Service) error {
-		session, acct, err := b.activeSession(accountID)
+	err := s.runInTx(ctx, func(b *Service) error {
+		session, acct, err := b.activeSession(ctx, accountID)
 		if err != nil {
 			return err
 		}
 		refuseReconciled := status == transaction.StatusUncleared
-		rows, reconciled, err := b.sessionRows(accountID, session, ids, refuseReconciled)
+		rows, reconciled, err := b.sessionRows(ctx, accountID, session, ids, refuseReconciled)
 		if err != nil {
 			return err
 		}
@@ -85,13 +86,13 @@ func (s *Service) mark(accountID types.ID, ids []types.ID, status transaction.St
 				r.Unchanged++
 				continue
 			}
-			if err := b.writeCleared(txn, status); err != nil {
+			if err := b.writeCleared(ctx, txn, status); err != nil {
 				return err
 			}
 			r.Changed++
 		}
 
-		r.Progress, err = b.progress(acct, session)
+		r.Progress, err = b.progress(ctx, acct, session)
 		if err != nil {
 			return err
 		}
@@ -111,15 +112,15 @@ func (s *Service) mark(accountID types.ID, ids []types.ID, status transaction.St
 // and refuses a transfer with a void leg. Any other row goes through
 // transaction.Service, which writes only the status column. Both refuse a
 // void row, a reconciled row and a row of a closed account.
-func (s *Service) writeCleared(txn *transaction.Transaction, status transaction.Status) error {
+func (s *Service) writeCleared(ctx context.Context, txn *transaction.Transaction, status transaction.Status) error {
 	if txn.IsTransfer() {
-		_, err := s.transferSvc.SetLegStatus(txn.ID, status)
+		_, err := s.transferSvc.SetLegStatus(ctx, txn.ID, status)
 		return err
 	}
 	if status == transaction.StatusCleared {
-		return s.txnSvc.ClearTransaction(txn.ID)
+		return s.txnSvc.ClearTransaction(ctx, txn.ID)
 	}
-	return s.txnSvc.MarkTransactionUncleared(txn.ID)
+	return s.txnSvc.MarkTransactionUncleared(ctx, txn.ID)
 }
 
 // FinishCleared finishes the active session of the account with the rows
@@ -130,20 +131,20 @@ func (s *Service) writeCleared(txn *transaction.Transaction, status transaction.
 // the rows that it reconciles are the rows that were cleared when it read
 // them. It returns the session as the finish left it (completed, with its
 // CompletedAt) and the number of rows that it reconciled.
-func (s *Service) FinishCleared(accountID types.ID, force bool) (*Session, int, error) {
+func (s *Service) FinishCleared(ctx context.Context, accountID types.ID, force bool) (*Session, int, error) {
 	var (
 		session    *Session
 		reconciled int
 	)
-	err := s.runInTx(func(b *Service) error {
-		sess, err := b.reconRepo.GetActiveByAccountID(accountID)
+	err := s.runInTx(ctx, func(b *Service) error {
+		sess, err := b.reconRepo.GetActiveByAccountID(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("failed to get active session: %w", err)
 		}
 		if sess == nil {
 			return &NoActiveError{AccountID: accountID.String()}
 		}
-		cleared, err := b.clearedCandidates(accountID, sess.StatementDate)
+		cleared, err := b.clearedCandidates(ctx, accountID, sess.StatementDate)
 		if err != nil {
 			return err
 		}
@@ -151,11 +152,11 @@ func (s *Service) FinishCleared(accountID types.ID, force bool) (*Session, int, 
 		for i, txn := range cleared {
 			ids[i] = txn.ID
 		}
-		if err := b.FinishReconciliation(accountID, ids, force); err != nil {
+		if err := b.FinishReconciliation(ctx, accountID, ids, force); err != nil {
 			return err
 		}
 		// Read the session again: the finish completed it in place.
-		done, err := b.reconRepo.GetByID(sess.ID)
+		done, err := b.reconRepo.GetByID(ctx, sess.ID)
 		if err != nil {
 			return fmt.Errorf("failed to read the completed session: %w", err)
 		}
@@ -170,15 +171,15 @@ func (s *Service) FinishCleared(accountID types.ID, force bool) (*Session, int, 
 
 // activeSession reads the active session of the account and the account, and
 // refuses an account that reconcile cannot change.
-func (s *Service) activeSession(accountID types.ID) (*Session, *account.Account, error) {
-	session, err := s.reconRepo.GetActiveByAccountID(accountID)
+func (s *Service) activeSession(ctx context.Context, accountID types.ID) (*Session, *account.Account, error) {
+	session, err := s.reconRepo.GetActiveByAccountID(ctx, accountID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get active session: %w", err)
 	}
 	if session == nil {
 		return nil, nil, &NoActiveError{AccountID: accountID.String()}
 	}
-	acct, err := s.accountRepo.GetByID(accountID)
+	acct, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -189,8 +190,8 @@ func (s *Service) activeSession(accountID types.ID) (*Session, *account.Account,
 }
 
 // clearedCandidates gives the cleared rows that the session offers.
-func (s *Service) clearedCandidates(accountID types.ID, statementDate types.Date) ([]*transaction.Transaction, error) {
-	candidates, err := s.GetCandidateTransactions(accountID, statementDate)
+func (s *Service) clearedCandidates(ctx context.Context, accountID types.ID, statementDate types.Date) ([]*transaction.Transaction, error) {
+	candidates, err := s.GetCandidateTransactions(ctx, accountID, statementDate)
 	if err != nil {
 		return nil, err
 	}
@@ -208,17 +209,17 @@ func onlyCleared(rows []*transaction.Transaction) []*transaction.Transaction {
 }
 
 // progress gives the Progress of the session from the rows on file.
-func (s *Service) progress(acct *account.Account, session *Session) (Progress, error) {
-	cleared, err := s.clearedCandidates(acct.ID, session.StatementDate)
+func (s *Service) progress(ctx context.Context, acct *account.Account, session *Session) (Progress, error) {
+	cleared, err := s.clearedCandidates(ctx, acct.ID, session.StatementDate)
 	if err != nil {
 		return Progress{}, err
 	}
-	return s.progressOf(acct, session, cleared)
+	return s.progressOf(ctx, acct, session, cleared)
 }
 
 // progressOf gives the Progress of the session with the given cleared rows.
-func (s *Service) progressOf(acct *account.Account, session *Session, cleared []*transaction.Transaction) (Progress, error) {
-	total, err := s.clearedTotal(acct, cleared)
+func (s *Service) progressOf(ctx context.Context, acct *account.Account, session *Session, cleared []*transaction.Transaction) (Progress, error) {
+	total, err := s.clearedTotal(ctx, acct, cleared)
 	if err != nil {
 		return Progress{}, err
 	}

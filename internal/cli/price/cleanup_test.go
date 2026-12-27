@@ -57,13 +57,13 @@ func seedCleanupDB(t *testing.T) string {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("VSIAX", "Vanguard Small Cap Value", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 
@@ -72,17 +72,17 @@ func seedCleanupDB(t *testing.T) string {
 	reinvestDate := types.NewDate(2023, time.June, 22)
 
 	buyTotal := types.MustNewMoney("710.00") // 10 sh @ 71.00 → justified transaction price
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, buyDate, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, buyDate, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, ""); err != nil {
 		t.Fatalf("buy: %v", err)
 	}
 	rTotal := types.MustNewMoney("0.24")
-	if _, err := svc.Investment.ReinvestDividend(acct.ID, sec.ID, reinvestDate, types.MustNewQuantity("0.004"), &rTotal, nil, ""); err != nil {
+	if _, err := svc.Investment.ReinvestDividend(t.Context(), acct.ID, sec.ID, reinvestDate, types.MustNewQuantity("0.004"), &rTotal, nil, ""); err != nil {
 		t.Fatalf("reinvest: %v", err)
 	}
 
 	// Legacy income-only price: 0.24 / 0.004 = $60, but the real NAV was ~$71.
 	priceRepo := pricedom.NewRepository(database)
-	if err := priceRepo.Create(pricedom.NewPrice(sec.ID, reinvestDate, types.MustNewMoney("60.00"), pricedom.SourceTransaction)); err != nil {
+	if err := priceRepo.Create(t.Context(), pricedom.NewPrice(sec.ID, reinvestDate, types.MustNewMoney("60.00"), pricedom.SourceTransaction)); err != nil {
 		t.Fatalf("seed legacy price: %v", err)
 	}
 
@@ -214,17 +214,17 @@ func TestPriceCleanup_TickerScoped(t *testing.T) {
 // openCleanup opens the file of seedCleanupDB and gives its one candidate.
 func openCleanup(t *testing.T) (*db.DB, *app.Services, cleanupCandidate) {
 	t.Helper()
-	database, err := db.Open(seedCleanupDB(t))
+	database, err := db.Open(t.Context(), seedCleanupDB(t))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	svc := app.NewServices(database)
-	sec, err := svc.Security.Resolve("VSIAX", "", "")
+	sec, err := svc.Security.Resolve(t.Context(), "VSIAX", "", "")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	items, err := svc.Investment.ListIncomeOnlyTransactionPrices(sec.ID)
+	items, err := svc.Investment.ListIncomeOnlyTransactionPrices(t.Context(), sec.ID)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("candidates = %d, error = %v, want 1", len(items), err)
 	}
@@ -253,7 +253,7 @@ func TestApplyCleanup_FailedWriteChangesNothing(t *testing.T) {
 			if out.Len() != 0 {
 				t.Errorf("output of a failed cleanup = %q, want none", out)
 			}
-			got, err := svc.Price.GetBySecurityAndDate(good.sec.ID, good.item.Price.Date)
+			got, err := svc.Price.GetBySecurityAndDate(t.Context(), good.sec.ID, good.item.Price.Date)
 			if err != nil {
 				t.Fatalf("the first row is gone: %v", err)
 			}
@@ -281,14 +281,14 @@ func TestPriceCleanup_RefetchKeepsWhatItCannotReplace(t *testing.T) {
 			if tc.hide {
 				// Only a security with no open position can be hidden.
 				total := types.MustNewMoney("700")
-				accounts, err := svc.Account.List(true)
+				accounts, err := svc.Account.List(t.Context(), true)
 				if err != nil || len(accounts) != 1 {
 					t.Fatalf("accounts = %d, error = %v, want 1", len(accounts), err)
 				}
-				if _, err := svc.Investment.Sell(accounts[0].ID, c.sec.ID, types.NewDate(2023, time.July, 3), types.MustNewQuantity("10.004"), &total, nil, types.ZeroMoney, "", nil); err != nil {
+				if _, err := svc.Investment.Sell(t.Context(), accounts[0].ID, c.sec.ID, types.NewDate(2023, time.July, 3), types.MustNewQuantity("10.004"), &total, nil, types.ZeroMoney, "", nil); err != nil {
 					t.Fatalf("sell: %v", err)
 				}
-				if err := svc.Security.Hide(c.sec.ID); err != nil {
+				if err := svc.Security.Hide(t.Context(), c.sec.ID); err != nil {
 					t.Fatalf("hide: %v", err)
 				}
 				c.sec.Hidden = true
@@ -331,7 +331,7 @@ func TestPriceCleanup_RefetchOfAnEarlierSession(t *testing.T) {
 			}
 			database, svc, c := openCleanup(t)
 			c.item.Price = pricedom.NewPrice(c.sec.ID, tc.date, types.MustNewMoney("60"), pricedom.SourceTransaction)
-			if err := pricedom.NewRepository(database).Create(c.item.Price); err != nil {
+			if err := pricedom.NewRepository(database).Create(t.Context(), c.item.Price); err != nil {
 				t.Fatalf("seed: %v", err)
 			}
 
@@ -363,12 +363,12 @@ func TestPriceCleanup_RefetchOfAnEarlierSession(t *testing.T) {
 			}
 
 			_ = database.Close() // the backup of a write closed it before
-			reopened, err := db.Open(path)
+			reopened, err := db.Open(t.Context(), path)
 			if err != nil {
 				t.Fatalf("reopen: %v", err)
 			}
 			defer reopened.Close()
-			got, err := app.NewServices(reopened).Price.GetBySecurityAndDate(c.sec.ID, tc.date)
+			got, err := app.NewServices(reopened).Price.GetBySecurityAndDate(t.Context(), c.sec.ID, tc.date)
 			if err != nil {
 				t.Fatalf("read the row: %v", err)
 			}

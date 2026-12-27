@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/transaction"
@@ -41,15 +42,15 @@ type Edit struct {
 // recreates them under a BRAND-NEW transfer_id, so anything referencing the old
 // id is silently orphaned, and the TUI's post-save cursor restore stashes a row
 // ID that the update just deleted.
-func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
+func (s *Service) Update(ctx context.Context, transferID types.ID, edit Edit) (*Result, error) {
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
+	if err := s.runInTx(ctx, func(b *Service) error {
 		// The read happens INSIDE the transaction. The reconciled and void
 		// guards this adds for investment-involving transfers have no backstop
 		// underneath them — UpdateTransferCash has none — so a read-then-write
 		// across the transaction boundary would be a genuine TOCTOU on a rule
 		// nothing else enforces.
-		before, err := b.Get(transferID)
+		before, err := b.Get(ctx, transferID)
 		if err != nil {
 			return err
 		}
@@ -73,7 +74,7 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 
 		// guardSpec checks the From leg's status as its last step; the To
 		// leg's status is checked here, after it.
-		from, to, err := b.guardSpec(spec, guardWrite)
+		from, to, err := b.guardSpec(ctx, spec, guardWrite)
 		if err != nil {
 			return err
 		}
@@ -85,10 +86,10 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 
 		// Plans are ordered (From, To) and so are the legs, so each plan lands
 		// on the leg it describes.
-		if err := b.updateLeg(before.From, plans[0]); err != nil {
+		if err := b.updateLeg(ctx, before.From, plans[0]); err != nil {
 			return err
 		}
-		if err := b.updateLeg(before.To, plans[1]); err != nil {
+		if err := b.updateLeg(ctx, before.To, plans[1]); err != nil {
 			return err
 		}
 
@@ -117,13 +118,13 @@ func (s *Service) Update(transferID types.ID, edit Edit) (*Result, error) {
 // It runs the checks of Update but those that guardRestore leaves out: the
 // transfer was as before says, so the undo must be able to write it back, or
 // it stays on top of the undo stack and stops every undo under it.
-func (s *Service) Revert(before *Transfer) (*Result, error) {
+func (s *Service) Revert(ctx context.Context, before *Transfer) (*Result, error) {
 	if before == nil {
 		return nil, &InvalidSnapshotError{Reason: "no snapshot was given"}
 	}
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		current, err := b.Get(before.TransferID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		current, err := b.Get(ctx, before.TransferID)
 		if err != nil {
 			return err
 		}
@@ -140,7 +141,7 @@ func (s *Service) Revert(before *Transfer) (*Result, error) {
 			return &InvalidSnapshotError{Reason: "the snapshot names other accounts than the transfer has"}
 		}
 		spec := restoreSpec(before)
-		from, to, err := b.guardSpec(spec, guardRestore)
+		from, to, err := b.guardSpec(ctx, spec, guardRestore)
 		if err != nil {
 			return err
 		}
@@ -149,7 +150,7 @@ func (s *Service) Revert(before *Transfer) (*Result, error) {
 			return err
 		}
 		for i, leg := range current.Legs() {
-			if err := b.updateLeg(leg, plans[i]); err != nil {
+			if err := b.updateLeg(ctx, leg, plans[i]); err != nil {
 				return err
 			}
 		}
@@ -186,14 +187,14 @@ func (s *Service) Revert(before *Transfer) (*Result, error) {
 // which only the parent's splits can do. A status write changes only the
 // counterpart's row. Before this, the register's cleared toggle refused the
 // counterpart, so the account that holds it could not mark it cleared.
-func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*Result, error) {
+func (s *Service) SetLegStatus(ctx context.Context, legRowID types.ID, status transaction.Status) (*Result, error) {
 	if err := checkLegStatus(status); err != nil {
 		return nil, err
 	}
 
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		before, err := b.Resolve(legRowID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		before, err := b.Resolve(ctx, legRowID)
 		if err != nil {
 			return err
 		}
@@ -228,7 +229,7 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 			return err
 		}
 
-		if err := b.setLegStatus(target, status); err != nil {
+		if err := b.setLegStatus(ctx, target, status); err != nil {
 			return err
 		}
 		res = resultFrom(before)
@@ -250,10 +251,10 @@ func (s *Service) SetLegStatus(legRowID types.ID, status transaction.Status) (*R
 // transactions for transfer, found 1" a user gets today when voiding the bank leg
 // of an inv↔reg transfer. A transfer with a closed account on either side is
 // refused (checkMutable), because the void changes both accounts' balances.
-func (s *Service) Void(transferID types.ID) (*Result, error) {
+func (s *Service) Void(ctx context.Context, transferID types.ID) (*Result, error) {
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		before, err := b.Get(transferID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		before, err := b.Get(ctx, transferID)
 		if err != nil {
 			return err
 		}
@@ -265,14 +266,14 @@ func (s *Service) Void(transferID types.ID) (*Result, error) {
 		}
 
 		for _, leg := range before.Legs() {
-			row, err := b.txnRepo.GetByID(leg.RowID)
+			row, err := b.txnRepo.GetByID(ctx, leg.RowID)
 			if err != nil {
 				return fmt.Errorf("failed to load leg %s for void: %w", leg.RowID.String(), err)
 			}
 			row.Amount = types.ZeroMoney
 			row.SetMemo(transaction.VoidMemo)
 			row.Status = transaction.StatusVoid
-			if err := b.txnRepo.Update(row); err != nil {
+			if err := b.txnRepo.Update(ctx, row); err != nil {
 				return fmt.Errorf("failed to void leg %s: %w", leg.RowID.String(), err)
 			}
 		}
@@ -299,14 +300,14 @@ func (s *Service) Void(transferID types.ID) (*Result, error) {
 // cleared or uncleared, because Void refuses a reconciled leg). Anything else
 // would overwrite a live or a reconciled leg, or write a pair that is not a
 // transfer. Both accounts must be open, as for Void.
-func (s *Service) Restore(transferID types.ID, legs []RestoreLeg) (*Result, error) {
+func (s *Service) Restore(ctx context.Context, transferID types.ID, legs []RestoreLeg) (*Result, error) {
 	if err := checkRestoreLegs(legs); err != nil {
 		return nil, err
 	}
 
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		before, err := b.Get(transferID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		before, err := b.Get(ctx, transferID)
 		if err != nil {
 			return err
 		}
@@ -337,14 +338,14 @@ func (s *Service) Restore(transferID types.ID, legs []RestoreLeg) (*Result, erro
 			}
 		}
 		for _, snap := range legs {
-			row, err := b.txnRepo.GetByID(snap.RowID)
+			row, err := b.txnRepo.GetByID(ctx, snap.RowID)
 			if err != nil {
 				return fmt.Errorf("failed to load leg %s for restore: %w", snap.RowID.String(), err)
 			}
 			row.Amount = snap.Amount
 			row.Memo = snap.Memo
 			row.Status = snap.Status
-			if err := b.txnRepo.Update(row); err != nil {
+			if err := b.txnRepo.Update(ctx, row); err != nil {
 				return fmt.Errorf("failed to restore leg %s: %w", snap.RowID.String(), err)
 			}
 		}
@@ -393,10 +394,10 @@ func checkRestoreLegs(legs []RestoreLeg) error {
 // Delete removes both legs of a transfer. checkMutable refuses a transfer with
 // a closed account on either side, because the delete changes both accounts'
 // balances, and a void transfer, because Recreate could not write it back.
-func (s *Service) Delete(transferID types.ID) (*Result, error) {
+func (s *Service) Delete(ctx context.Context, transferID types.ID) (*Result, error) {
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		before, err := b.Get(transferID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		before, err := b.Get(ctx, transferID)
 		if err != nil {
 			return err
 		}
@@ -404,10 +405,10 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 			return err
 		}
 		for _, leg := range []*Leg{&before.From, &before.To} {
-			if err := b.keepColumns(leg); err != nil {
+			if err := b.keepColumns(ctx, leg); err != nil {
 				return err
 			}
-			if err := b.deleteLeg(*leg); err != nil {
+			if err := b.deleteLeg(ctx, *leg); err != nil {
 				return err
 			}
 		}
@@ -451,7 +452,7 @@ func (s *Service) Delete(transferID types.ID) (*Result, error) {
 //
 // The checks read in the database transaction that writes, so the state that
 // they check is the state that the write changes.
-func (s *Service) Recreate(before *Transfer) (*Result, error) {
+func (s *Service) Recreate(ctx context.Context, before *Transfer) (*Result, error) {
 	if before == nil {
 		return nil, &InvalidSnapshotError{Reason: "no snapshot was given"}
 	}
@@ -468,8 +469,8 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 	spec := restoreSpec(before)
 
 	var res *Result
-	if err := s.runInTx(func(b *Service) error {
-		from, to, err := b.guardSpec(spec, guardRestore)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		from, to, err := b.guardSpec(ctx, spec, guardRestore)
 		if err != nil {
 			return err
 		}
@@ -477,15 +478,15 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 		if err != nil {
 			return err
 		}
-		if err := b.checkGone(transferID, before.Legs()); err != nil {
+		if err := b.checkGone(ctx, transferID, before.Legs()); err != nil {
 			return err
 		}
 
-		fromRef, err := b.insertLeg(transferID, plans[0])
+		fromRef, err := b.insertLeg(ctx, transferID, plans[0])
 		if err != nil {
 			return err
 		}
-		toRef, err := b.insertLeg(transferID, plans[1])
+		toRef, err := b.insertLeg(ctx, transferID, plans[1])
 		if err != nil {
 			return err
 		}
@@ -509,9 +510,9 @@ func (s *Service) Recreate(before *Transfer) (*Result, error) {
 // write back when any part of it is still there: a row of either ledger or a
 // split line with transferID, or a row of either ledger with the row ID of
 // one of legs.
-func (s *Service) checkGone(transferID types.ID, legs [2]Leg) error {
+func (s *Service) checkGone(ctx context.Context, transferID types.ID, legs [2]Leg) error {
 	var rows int
-	if err := s.q().QueryRow(
+	if err := s.q().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM (`+legSelect+`) legs WHERE legs.transfer_id = ?`, transferID.String(),
 	).Scan(&rows); err != nil {
 		return fmt.Errorf("failed to check whether transfer %s is still there: %w", transferID.String(), err)
@@ -519,7 +520,7 @@ func (s *Service) checkGone(transferID types.ID, legs [2]Leg) error {
 	if rows > 0 {
 		return &LiveTransferError{TransferID: transferID}
 	}
-	line, err := s.splitRepo.GetByTransferID(transferID)
+	line, err := s.splitRepo.GetByTransferID(ctx, transferID)
 	if err != nil {
 		return fmt.Errorf("failed to check whether transfer %s is a split line: %w", transferID.String(), err)
 	}
@@ -530,7 +531,7 @@ func (s *Service) checkGone(transferID types.ID, legs [2]Leg) error {
 		if leg.RowID.IsNil() {
 			continue
 		}
-		exists, err := s.rowExists(leg.RowID)
+		exists, err := s.rowExists(ctx, leg.RowID)
 		if err != nil {
 			return err
 		}
@@ -576,22 +577,22 @@ func (s *Service) checkGone(transferID types.ID, legs [2]Leg) error {
 // Both legs get one category (linkCategory): the outflow row's if it has one,
 // else the inflow row's. The sign of the amounts orients the pair, as Get reads
 // it, so the order of the two IDs does not matter.
-func (s *Service) LinkExisting(fromRowID, toRowID types.ID) (types.ID, error) {
+func (s *Service) LinkExisting(ctx context.Context, fromRowID, toRowID types.ID) (types.ID, error) {
 	if fromRowID == toRowID {
 		return types.NilID, fmt.Errorf("cannot link a transaction to itself")
 	}
 
 	transferID := types.NewID()
-	if err := s.runInTx(func(b *Service) error {
-		fromRow, err := b.txnRepo.GetByID(fromRowID)
+	if err := s.runInTx(ctx, func(b *Service) error {
+		fromRow, err := b.txnRepo.GetByID(ctx, fromRowID)
 		if err != nil {
 			return fmt.Errorf("failed to load transaction %s: %w", fromRowID.String(), err)
 		}
-		toRow, err := b.txnRepo.GetByID(toRowID)
+		toRow, err := b.txnRepo.GetByID(ctx, toRowID)
 		if err != nil {
 			return fmt.Errorf("failed to load transaction %s: %w", toRowID.String(), err)
 		}
-		shared, err := b.guardLink(fromRow, toRow)
+		shared, err := b.guardLink(ctx, fromRow, toRow)
 		if err != nil {
 			return err
 		}
@@ -603,10 +604,10 @@ func (s *Service) LinkExisting(fromRowID, toRowID types.ID) (types.ID, error) {
 			toRow.SetCategory(shared.ID)
 		}
 
-		if err := b.txnRepo.Update(fromRow); err != nil {
+		if err := b.txnRepo.Update(ctx, fromRow); err != nil {
 			return fmt.Errorf("failed to link transaction %s: %w", fromRowID.String(), err)
 		}
-		if err := b.txnRepo.Update(toRow); err != nil {
+		if err := b.txnRepo.Update(ctx, toRow); err != nil {
 			return fmt.Errorf("failed to link transaction %s: %w", toRowID.String(), err)
 		}
 		return nil

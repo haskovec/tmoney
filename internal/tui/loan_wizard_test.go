@@ -60,21 +60,21 @@ func newLoanWizardEnv(t *testing.T) *loanWizardEnv {
 
 	opened := types.NewDate(2020, time.January, 1)
 	funding := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, opened)
-	if err := accountRepo.Create(funding); err != nil {
+	if err := accountRepo.Create(t.Context(), funding); err != nil {
 		t.Fatalf("create funding: %v", err)
 	}
 
 	// Escrow categories to pick from.
 	housing := category.NewCategory("Housing", category.TypeExpense)
-	if err := categoryRepo.Create(housing); err != nil {
+	if err := categoryRepo.Create(t.Context(), housing); err != nil {
 		t.Fatalf("create housing: %v", err)
 	}
 	taxCat := category.NewSubcategory("Property Tax", housing.ID, category.TypeExpense)
-	if err := categoryRepo.Create(taxCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), taxCat); err != nil {
 		t.Fatalf("create tax cat: %v", err)
 	}
 	insCat := category.NewSubcategory("Home Insurance", housing.ID, category.TypeExpense)
-	if err := categoryRepo.Create(insCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), insCat); err != nil {
 		t.Fatalf("create ins cat: %v", err)
 	}
 
@@ -98,11 +98,11 @@ func newLoanWizardEnv(t *testing.T) *loanWizardEnv {
 		db:          database,
 	}
 
-	accounts, err := accountSvc.List(true)
+	accounts, err := accountSvc.List(t.Context(), true)
 	if err != nil {
 		t.Fatalf("list accounts: %v", err)
 	}
-	cats, err := categorySvc.List()
+	cats, err := categorySvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}
@@ -162,12 +162,12 @@ func loanFirstPayment(day int) string {
 // findLoanSchedule returns the single loan-shaped schedule, failing if none.
 func (env *loanWizardEnv) findLoanSchedule(t *testing.T) *scheduled.Transaction {
 	t.Helper()
-	all, err := env.schedSvc.List()
+	all, err := env.schedSvc.List(t.Context())
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
 	for _, st := range all {
-		if env.schedSvc.IsLoanShaped(st) {
+		if env.schedSvc.IsLoanShaped(t.Context(), st) {
 			return st
 		}
 	}
@@ -197,7 +197,7 @@ func TestLoanWizard_CreatesLoanAccountAndSchedule(t *testing.T) {
 	}
 
 	// Loan account created with negated opening balance + APR + institution.
-	loanAcct, err := env.accountSvc.GetByName("Mortgage")
+	loanAcct, err := env.accountSvc.GetByName(t.Context(), "Mortgage")
 	if err != nil {
 		t.Fatalf("loan account not created: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestLoanWizard_CreatesLoanAccountAndSchedule(t *testing.T) {
 	}
 
 	// Default interest category was get-or-created.
-	if _, err := env.categorySvc.GetOrCreateLoanInterestCategory(); err != nil {
+	if _, err := env.categorySvc.GetOrCreateLoanInterestCategory(t.Context()); err != nil {
 		t.Errorf("interest category lookup: %v", err)
 	}
 
@@ -267,13 +267,13 @@ func TestLoanWizard_CreatesLoanAccountAndSchedule(t *testing.T) {
 	if env.app.undoManager.UndoLen() != 1 {
 		t.Fatalf("undo stack = %d, want 1 (single atomic step)", env.app.undoManager.UndoLen())
 	}
-	if _, err := env.app.undoManager.Undo(); err != nil {
+	if _, err := env.app.undoManager.Undo(t.Context()); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	if _, err := env.accountSvc.GetByName("Mortgage"); err == nil {
+	if _, err := env.accountSvc.GetByName(t.Context(), "Mortgage"); err == nil {
 		t.Error("undo did not remove the loan account")
 	}
-	all, _ := env.schedSvc.List()
+	all, _ := env.schedSvc.List(t.Context())
 	if len(all) != 0 {
 		t.Errorf("undo left %d schedules, want 0", len(all))
 	}
@@ -297,7 +297,7 @@ func TestLoanWizard_WithAssetAccount(t *testing.T) {
 		t.Fatalf("submit msg = %T, want loanWizardSavedMsg", msg)
 	}
 
-	asset, err := env.accountSvc.GetByName("123 Main St")
+	asset, err := env.accountSvc.GetByName(t.Context(), "123 Main St")
 	if err != nil {
 		t.Fatalf("asset account not created: %v", err)
 	}
@@ -312,13 +312,13 @@ func TestLoanWizard_WithAssetAccount(t *testing.T) {
 	if env.app.undoManager.UndoLen() != 1 {
 		t.Fatalf("undo stack = %d, want 1", env.app.undoManager.UndoLen())
 	}
-	if _, err := env.app.undoManager.Undo(); err != nil {
+	if _, err := env.app.undoManager.Undo(t.Context()); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	if _, err := env.accountSvc.GetByName("123 Main St"); err == nil {
+	if _, err := env.accountSvc.GetByName(t.Context(), "123 Main St"); err == nil {
 		t.Error("undo did not remove the asset account")
 	}
-	if _, err := env.accountSvc.GetByName("Mortgage"); err == nil {
+	if _, err := env.accountSvc.GetByName(t.Context(), "Mortgage"); err == nil {
 		t.Error("undo did not remove the loan account")
 	}
 }
@@ -396,7 +396,7 @@ func TestLoanWizard_ValidationErrorsBlockSave(t *testing.T) {
 	if env.app.undoManager.UndoLen() != 0 {
 		t.Errorf("nothing should have been created: undo len = %d", env.app.undoManager.UndoLen())
 	}
-	if all, _ := env.schedSvc.List(); len(all) != 0 {
+	if all, _ := env.schedSvc.List(t.Context()); len(all) != 0 {
 		t.Errorf("no schedule should exist, got %d", len(all))
 	}
 }
@@ -435,7 +435,7 @@ func TestLoanWizard_MidLifeOpeningDateIsToday(t *testing.T) {
 	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 		t.Fatal("expected save")
 	}
-	loanAcct, err := env.accountSvc.GetByName("Mortgage")
+	loanAcct, err := env.accountSvc.GetByName(t.Context(), "Mortgage")
 	if err != nil {
 		t.Fatalf("loan account: %v", err)
 	}
@@ -459,7 +459,7 @@ func TestLoanWizard_OriginationOpeningDateUsesOpenDate(t *testing.T) {
 	if _, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 		t.Fatal("expected save")
 	}
-	loanAcct, err := env.accountSvc.GetByName("Car Loan")
+	loanAcct, err := env.accountSvc.GetByName(t.Context(), "Car Loan")
 	if err != nil {
 		t.Fatalf("loan account: %v", err)
 	}
@@ -475,7 +475,7 @@ func TestLoanWizard_AtomicRollbackOnAssetCollision(t *testing.T) {
 	// try to create second — forcing the second sub-command to fail after the
 	// loan account (first sub-command) already succeeded.
 	dup := account.NewAccount("123 Main St", account.TypeAsset, "USD", types.MustNewMoney("400000"), types.Today())
-	if err := env.accountSvc.Create(dup); err != nil {
+	if err := env.accountSvc.Create(t.Context(), dup); err != nil {
 		t.Fatalf("seed dup asset: %v", err)
 	}
 
@@ -496,10 +496,10 @@ func TestLoanWizard_AtomicRollbackOnAssetCollision(t *testing.T) {
 
 	// Rollback: the loan account and schedule must NOT persist, and there is no
 	// undo step (the compound's Execute failed and was rolled back).
-	if _, err := env.accountSvc.GetByName("Mortgage"); err == nil {
+	if _, err := env.accountSvc.GetByName(t.Context(), "Mortgage"); err == nil {
 		t.Error("loan account should have been rolled back")
 	}
-	if all, _ := env.schedSvc.List(); len(all) != 0 {
+	if all, _ := env.schedSvc.List(t.Context()); len(all) != 0 {
 		t.Errorf("schedule should have been rolled back, got %d", len(all))
 	}
 	if env.app.undoManager.UndoLen() != 0 {
@@ -515,7 +515,7 @@ func (env *loanWizardEnv) seedLoanAccount(t *testing.T, name, owed, apr string) 
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeLoan, "USD", types.MustNewMoney(owed).Neg(), types.NewDate(2020, time.January, 1))
 	acct.SetInterestRate(types.MustNewMoney(apr))
-	if err := env.accountSvc.Create(acct); err != nil {
+	if err := env.accountSvc.Create(t.Context(), acct); err != nil {
 		t.Fatalf("seed loan account: %v", err)
 	}
 	return acct
@@ -538,7 +538,7 @@ func (env *loanWizardEnv) seedLoanShapedSchedule(t *testing.T, loanAcct *account
 	st := scheduled.NewTransactionWithAmount(env.funding.ID, scheduled.FrequencyMonthly, next, parent)
 	st.SetDayOfMonth(next.Time().Day())
 	st.Splits = scheduled.SplitCollection(splits)
-	if err := env.schedSvc.Create(st); err != nil {
+	if err := env.schedSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("create loan-shaped schedule: %v", err)
 	}
 	return st
@@ -577,14 +577,14 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 	}
 
 	st := env.findLoanSchedule(t)
-	loanAcct, err := env.accountSvc.GetByName("Mortgage")
+	loanAcct, err := env.accountSvc.GetByName(t.Context(), "Mortgage")
 	if err != nil {
 		t.Fatalf("loan account: %v", err)
 	}
-	owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
+	owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
 
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
 	env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 
 	// Prefill: name / APR / P&I; balance and next-date hidden in edit mode.
@@ -614,7 +614,7 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 	}
 
 	// Account APR updated.
-	loanAcct2, _ := env.accountSvc.GetByName("Mortgage")
+	loanAcct2, _ := env.accountSvc.GetByName(t.Context(), "Mortgage")
 	if !loanAcct2.InterestRate.Money.Equal(types.MustNewMoney("7")) {
 		t.Errorf("APR after edit = %v, want 7", loanAcct2.InterestRate)
 	}
@@ -622,7 +622,7 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 	// Schedule still loan-shaped, interest recomputed at the new APR:
 	// round(380000 * 7 / 1200) = 2216.67.
 	st2 := env.findLoanSchedule(t)
-	if !env.schedSvc.IsLoanShaped(st2) {
+	if !env.schedSvc.IsLoanShaped(t.Context(), st2) {
 		t.Error("schedule should still be loan-shaped after edit")
 	}
 	interest := loanScheduleSplit(st2, scheduled.LoanSectionInterest)
@@ -634,10 +634,10 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 	if env.app.undoManager.UndoLen() != 2 {
 		t.Fatalf("undo len = %d, want 2 (create + edit)", env.app.undoManager.UndoLen())
 	}
-	if _, err := env.app.undoManager.Undo(); err != nil {
+	if _, err := env.app.undoManager.Undo(t.Context()); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	loanAcct3, _ := env.accountSvc.GetByName("Mortgage")
+	loanAcct3, _ := env.accountSvc.GetByName(t.Context(), "Mortgage")
 	if !loanAcct3.InterestRate.Money.Equal(types.MustNewMoney("6.5")) {
 		t.Errorf("undo did not restore APR: %v, want 6.5", loanAcct3.InterestRate)
 	}
@@ -646,7 +646,7 @@ func TestLoanWizard_EditRoundTrip(t *testing.T) {
 func TestLoanWizard_EditAdoptionTagsUntaggedSchedule(t *testing.T) {
 	env := newLoanWizardEnv(t)
 	loanAcct := env.seedLoanAccount(t, "Mortgage", "380000", "6.5")
-	interestCat, err := env.categorySvc.GetOrCreateLoanInterestCategory()
+	interestCat, err := env.categorySvc.GetOrCreateLoanInterestCategory(t.Context())
 	if err != nil {
 		t.Fatalf("interest cat: %v", err)
 	}
@@ -658,20 +658,20 @@ func TestLoanWizard_EditAdoptionTagsUntaggedSchedule(t *testing.T) {
 	st := scheduled.NewTransactionWithAmount(env.funding.ID, scheduled.FrequencyMonthly, types.NewDate(2026, time.August, 1), types.MustNewMoney("-2401.86"))
 	st.SetDayOfMonth(1)
 	st.Splits = scheduled.SplitCollection{interest, principal}
-	if err := env.schedSvc.Create(st); err != nil {
+	if err := env.schedSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("create untagged schedule: %v", err)
 	}
 
-	if env.schedSvc.IsLoanShaped(st) {
+	if env.schedSvc.IsLoanShaped(t.Context(), st) {
 		t.Fatal("untagged schedule should not be loan-shaped")
 	}
-	if !env.schedSvc.IsLoanAdoptable(st) {
+	if !env.schedSvc.IsLoanAdoptable(t.Context(), st) {
 		t.Fatal("untagged schedule should be loan-adoptable")
 	}
 
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
-	owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
+	owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
 	env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 
 	// P&I prefill = |principal| + |interest| = 343.53 + 2058.33 = 2401.86.
@@ -684,7 +684,7 @@ func TestLoanWizard_EditAdoptionTagsUntaggedSchedule(t *testing.T) {
 	}
 
 	st2 := env.findLoanSchedule(t)
-	if !env.schedSvc.IsLoanShaped(st2) {
+	if !env.schedSvc.IsLoanShaped(t.Context(), st2) {
 		t.Error("schedule should be loan-shaped (adopted) after save")
 	}
 	for _, sp := range st2.Splits {
@@ -697,7 +697,7 @@ func TestLoanWizard_EditAdoptionTagsUntaggedSchedule(t *testing.T) {
 func TestLoanWizard_EditAsLoanButtonAndDispatch(t *testing.T) {
 	env := newLoanWizardEnv(t)
 	loanAcct := env.seedLoanAccount(t, "Mortgage", "380000", "6.5")
-	interestCat, _ := env.categorySvc.GetOrCreateLoanInterestCategory()
+	interestCat, _ := env.categorySvc.GetOrCreateLoanInterestCategory(t.Context())
 	st := env.seedLoanShapedSchedule(t, loanAcct, "380000", "6.5", "2401.86", interestCat.ID, types.NewDate(2026, time.August, 1))
 
 	if !env.app.scheduleWantsLoanEdit(st) {
@@ -713,7 +713,7 @@ func TestLoanWizard_EditAsLoanButtonAndDispatch(t *testing.T) {
 	// A plain single-line schedule neither wants a loan edit nor gets the button.
 	plain := scheduled.NewTransactionWithAmount(env.funding.ID, scheduled.FrequencyMonthly, types.NewDate(2026, time.August, 1), types.MustNewMoney("-100"))
 	plain.SetCategory(interestCat.ID)
-	if err := env.schedSvc.Create(plain); err != nil {
+	if err := env.schedSvc.Create(t.Context(), plain); err != nil {
 		t.Fatalf("create plain schedule: %v", err)
 	}
 	if env.app.scheduleWantsLoanEdit(plain) {
@@ -724,11 +724,11 @@ func TestLoanWizard_EditAsLoanButtonAndDispatch(t *testing.T) {
 func TestLoanWizard_DemotionGuardOnGenericSplitEdit(t *testing.T) {
 	env := newLoanWizardEnv(t)
 	loanAcct := env.seedLoanAccount(t, "Mortgage", "380000", "6.5")
-	interestCat, _ := env.categorySvc.GetOrCreateLoanInterestCategory()
+	interestCat, _ := env.categorySvc.GetOrCreateLoanInterestCategory(t.Context())
 	st := env.seedLoanShapedSchedule(t, loanAcct, "380000", "6.5", "2401.86", interestCat.ID, types.NewDate(2026, time.August, 1))
 
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
 	catOptions, catIDs := buildCategoryOptions(cats)
 	accountOptions, accountIDs := buildSplitTransferAccountOptions(accounts)
 
@@ -753,7 +753,7 @@ func TestLoanWizard_DemotionGuardOnGenericSplitEdit(t *testing.T) {
 	if cmd != nil {
 		t.Error("save should be deferred behind the confirm dialog")
 	}
-	if reloaded, _ := env.schedSvc.GetByID(st.ID); !env.schedSvc.IsLoanShaped(reloaded) {
+	if reloaded, _ := env.schedSvc.GetByID(t.Context(), st.ID); !env.schedSvc.IsLoanShaped(t.Context(), reloaded) {
 		t.Error("schedule must stay loan-shaped until the user confirms")
 	}
 
@@ -765,8 +765,8 @@ func TestLoanWizard_DemotionGuardOnGenericSplitEdit(t *testing.T) {
 	if _, ok := fn().(scheduledDialogSavedMsg); !ok {
 		t.Fatal("deferred demoting save did not succeed")
 	}
-	reloaded, _ := env.schedSvc.GetByID(st.ID)
-	if env.schedSvc.IsLoanShaped(reloaded) {
+	reloaded, _ := env.schedSvc.GetByID(t.Context(), st.ID)
+	if env.schedSvc.IsLoanShaped(t.Context(), reloaded) {
 		t.Error("schedule should be demoted (loan_section tags stripped) after confirm")
 	}
 }
@@ -871,7 +871,7 @@ func TestLoanWizard_CreateCategoryFromEscrowSelectsAndReveals(t *testing.T) {
 		t.Errorf("escrow row 0 selection = %q, want PMI", got)
 	}
 	// The category was persisted.
-	if _, err := env.categorySvc.GetByName("PMI", nil); err != nil {
+	if _, err := env.categorySvc.GetByName(t.Context(), "PMI", nil); err != nil {
 		t.Errorf("PMI category not persisted: %v", err)
 	}
 	// Selecting a category on escrow row 0 reveals row 1.
@@ -939,7 +939,7 @@ func TestLoanWizard_CreateInterestCategoryFromInterestCombo(t *testing.T) {
 		t.Fatal("submit failed after inline interest-category creation")
 	}
 	st := env.findLoanSchedule(t)
-	interestCat, err := env.categorySvc.GetByName("Mortgage Interest", nil)
+	interestCat, err := env.categorySvc.GetByName(t.Context(), "Mortgage Interest", nil)
 	if err != nil {
 		t.Fatalf("interest category not found: %v", err)
 	}
@@ -979,10 +979,10 @@ func TestLoanWizard_EditPrefilledComboSurvivesTab(t *testing.T) {
 	// Reopen in Edit-as-loan mode: the interest combo is prefilled to the real
 	// Loan > Interest category (not at index 0 of the options).
 	st := env.findLoanSchedule(t)
-	loanAcct, _ := env.accountSvc.GetByName("Mortgage")
-	owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
+	loanAcct, _ := env.accountSvc.GetByName(t.Context(), "Mortgage")
+	owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
 	env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 
 	interest := env.app.loan.dlg.Fields()[loanFieldInterestCategory]
@@ -1037,7 +1037,7 @@ func TestLoanWizard_CreateLoanInterestFromEscrowKeepsDefault(t *testing.T) {
 	if idx < 0 || idx >= len(st.interestIDs) {
 		t.Fatalf("interest SelectedIndex %d out of range for interestIDs (len %d)", idx, len(st.interestIDs))
 	}
-	realCat, _ := env.categorySvc.GetByName("Interest", ptrParentID(t, env, "Loan"))
+	realCat, _ := env.categorySvc.GetByName(t.Context(), "Interest", ptrParentID(t, env, "Loan"))
 	if st.interestIDs[idx] != realCat.ID {
 		t.Errorf("interest resolves to ID %v, want the real Loan:Interest %v", st.interestIDs[idx], realCat.ID)
 	}
@@ -1047,7 +1047,7 @@ func TestLoanWizard_CreateLoanInterestFromEscrowKeepsDefault(t *testing.T) {
 // to its ID, for resolving a child via categorySvc.GetByName.
 func ptrParentID(t *testing.T, env *loanWizardEnv, parent string) *types.ID {
 	t.Helper()
-	p, err := env.categorySvc.GetByName(parent, nil)
+	p, err := env.categorySvc.GetByName(t.Context(), parent, nil)
 	if err != nil {
 		t.Fatalf("parent %q not found: %v", parent, err)
 	}
@@ -1075,11 +1075,11 @@ func TestLoanWizard_DefaultPrincipalCategoryOnCreate(t *testing.T) {
 	}
 
 	// Loan:Principal was get-or-created and the principal transfer line carries it.
-	loanParent, err := env.categorySvc.GetByName("Loan", nil)
+	loanParent, err := env.categorySvc.GetByName(t.Context(), "Loan", nil)
 	if err != nil {
 		t.Fatalf("Loan parent not created: %v", err)
 	}
-	principalCat, err := env.categorySvc.GetByName("Principal", &loanParent.ID)
+	principalCat, err := env.categorySvc.GetByName(t.Context(), "Principal", &loanParent.ID)
 	if err != nil {
 		t.Fatalf("Loan:Principal not created: %v", err)
 	}
@@ -1109,8 +1109,8 @@ func TestLoanWizard_PrincipalCategoryClearable(t *testing.T) {
 		t.Errorf("principal line category = %+v, want unset ((None) selected)", p)
 	}
 	// The Loan parent exists (interest default) but has no Principal child.
-	if loanParent, err := env.categorySvc.GetByName("Loan", nil); err == nil {
-		if _, err := env.categorySvc.GetByName("Principal", &loanParent.ID); err == nil {
+	if loanParent, err := env.categorySvc.GetByName(t.Context(), "Loan", nil); err == nil {
+		if _, err := env.categorySvc.GetByName(t.Context(), "Principal", &loanParent.ID); err == nil {
 			t.Error("Loan:Principal should not be created when principal is set to (None)")
 		}
 	}
@@ -1129,10 +1129,10 @@ func TestLoanWizard_EditRoundTripsPrincipalCategory(t *testing.T) {
 	}
 
 	st := env.findLoanSchedule(t)
-	loanAcct, _ := env.accountSvc.GetByName("Mortgage")
-	owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
+	loanAcct, _ := env.accountSvc.GetByName(t.Context(), "Mortgage")
+	owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
 	env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 
 	// The principal combo prefills to the real Loan > Principal category.
@@ -1144,8 +1144,8 @@ func TestLoanWizard_EditRoundTripsPrincipalCategory(t *testing.T) {
 		t.Fatal("edit save failed")
 	}
 	st2 := env.findLoanSchedule(t)
-	loanParent, _ := env.categorySvc.GetByName("Loan", nil)
-	principalCat, _ := env.categorySvc.GetByName("Principal", &loanParent.ID)
+	loanParent, _ := env.categorySvc.GetByName(t.Context(), "Loan", nil)
+	principalCat, _ := env.categorySvc.GetByName(t.Context(), "Principal", &loanParent.ID)
 	p := loanScheduleSplit(st2, scheduled.LoanSectionPrincipal)
 	if p == nil || !p.CategoryID.Valid || p.CategoryID.ID != principalCat.ID {
 		t.Errorf("principal line category after edit = %+v, want %v (round-tripped)", p, principalCat.ID)
@@ -1159,13 +1159,13 @@ func TestLoanWizard_EditRoundTripsPrincipalCategory(t *testing.T) {
 func TestLoanWizard_EditUncategorizedPrincipalStaysUnlabeled(t *testing.T) {
 	env := newLoanWizardEnv(t)
 	loanAcct := env.seedLoanAccount(t, "Mortgage", "380000", "6.5")
-	interestCat, _ := env.categorySvc.GetOrCreateLoanInterestCategory()
+	interestCat, _ := env.categorySvc.GetOrCreateLoanInterestCategory(t.Context())
 	// seedLoanShapedSchedule passes no PrincipalCatID → a bare principal line.
 	st := env.seedLoanShapedSchedule(t, loanAcct, "380000", "6.5", "2401.86", interestCat.ID, types.NewDate(2026, time.August, 1))
 
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
-	owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
+	owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
 	env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 
 	if got := env.selectedLabel(loanFieldPrincipalCategory); got != "(None)" {
@@ -1206,11 +1206,11 @@ func TestLoanWizard_CreatePrincipalCategoryFromPrincipalCombo(t *testing.T) {
 		t.Fatal("submit failed after inline principal-category creation")
 	}
 	st := env.findLoanSchedule(t)
-	debtParent, err := env.categorySvc.GetByName("Debt", nil)
+	debtParent, err := env.categorySvc.GetByName(t.Context(), "Debt", nil)
 	if err != nil {
 		t.Fatalf("Debt parent not found: %v", err)
 	}
-	principalCat, err := env.categorySvc.GetByName("Principal", &debtParent.ID)
+	principalCat, err := env.categorySvc.GetByName(t.Context(), "Principal", &debtParent.ID)
 	if err != nil {
 		t.Fatalf("Debt:Principal not found: %v", err)
 	}
@@ -1241,14 +1241,14 @@ func TestLoanWizard_EditPrefill_AnchorsCursor(t *testing.T) {
 	}
 
 	st := env.findLoanSchedule(t)
-	loanAcct, err := env.accountSvc.GetByName("Mortgage")
+	loanAcct, err := env.accountSvc.GetByName(t.Context(), "Mortgage")
 	if err != nil {
 		t.Fatalf("loan account: %v", err)
 	}
-	owed, _ := env.accountSvc.BalanceAsOf(loanAcct.ID, st.NextDate)
+	owed, _ := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, st.NextDate)
 
-	accounts, _ := env.accountSvc.List(true)
-	cats, _ := env.categorySvc.List()
+	accounts, _ := env.accountSvc.List(t.Context(), true)
+	cats, _ := env.categorySvc.List(t.Context())
 	env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, cats, st, owed.Neg()))
 
 	f := env.app.loan.dlg.Fields()

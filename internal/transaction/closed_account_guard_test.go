@@ -19,7 +19,7 @@ import (
 func closeTestAccount(t *testing.T, repo *account.Repository, acct *account.Account) {
 	t.Helper()
 	acct.Close(types.NewDate(2000, time.February, 1))
-	if err := repo.Update(acct); err != nil {
+	if err := repo.Update(t.Context(), acct); err != nil {
 		t.Fatalf("failed to close test account: %v", err)
 	}
 }
@@ -40,9 +40,9 @@ func TestTransactionService_Create_RejectsClosedAccount(t *testing.T) {
 	closeTestAccount(t, accountRepo, acct)
 
 	txn := NewTransaction(acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("-50.00"))
-	assertAccountClosed(t, svc.Create(txn))
+	assertAccountClosed(t, svc.Create(t.Context(), txn))
 
-	txns, lerr := svc.txnRepo.ListByAccount(acct.ID)
+	txns, lerr := svc.txnRepo.ListByAccount(t.Context(), acct.ID)
 	if lerr != nil {
 		t.Fatalf("ListByAccount() error = %v", lerr)
 	}
@@ -57,7 +57,7 @@ func TestTransactionService_MutationsRejectedOnClosedAccount(t *testing.T) {
 
 	// Create a transaction while the account is still open.
 	txn := NewTransaction(acct.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("-50.00"))
-	if err := svc.Create(txn); err != nil {
+	if err := svc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create (open) error = %v", err)
 	}
 
@@ -66,23 +66,23 @@ func TestTransactionService_MutationsRejectedOnClosedAccount(t *testing.T) {
 	t.Run("Update", func(t *testing.T) {
 		edited := NewTransaction(acct.ID, txn.Date, types.MustNewMoney("-60.00"))
 		edited.ID = txn.ID
-		assertAccountClosed(t, svc.Update(edited))
+		assertAccountClosed(t, svc.Update(t.Context(), edited))
 	})
 	t.Run("ClearTransaction", func(t *testing.T) {
-		assertAccountClosed(t, svc.ClearTransaction(txn.ID))
+		assertAccountClosed(t, svc.ClearTransaction(t.Context(), txn.ID))
 	})
 	t.Run("MarkTransactionUncleared", func(t *testing.T) {
-		assertAccountClosed(t, svc.MarkTransactionUncleared(txn.ID))
+		assertAccountClosed(t, svc.MarkTransactionUncleared(t.Context(), txn.ID))
 	})
 	t.Run("VoidTransaction", func(t *testing.T) {
-		assertAccountClosed(t, svc.VoidTransaction(txn.ID))
+		assertAccountClosed(t, svc.VoidTransaction(t.Context(), txn.ID))
 	})
 	t.Run("ReplaceSplits", func(t *testing.T) {
 		split := NewSplit(txn.ID, types.NewID(), types.MustNewMoney("-50.00"))
-		assertAccountClosed(t, svc.ReplaceSplits(txn.ID, []*Split{split}))
+		assertAccountClosed(t, svc.ReplaceSplits(t.Context(), txn.ID, []*Split{split}))
 	})
 	t.Run("Delete", func(t *testing.T) {
-		assertAccountClosed(t, svc.Delete(txn.ID))
+		assertAccountClosed(t, svc.Delete(t.Context(), txn.ID))
 	})
 }
 
@@ -99,7 +99,7 @@ func TestTransactionService_Create_AllowsOpenAccountWhenAnotherClosed(t *testing
 	closeTestAccount(t, accountRepo, closed)
 
 	txn := NewTransaction(open.ID, types.NewDate(2000, time.March, 1), types.MustNewMoney("-50.00"))
-	if err := svc.Create(txn); err != nil {
+	if err := svc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create on an open account should succeed even when another account is closed, got %v", err)
 	}
 }

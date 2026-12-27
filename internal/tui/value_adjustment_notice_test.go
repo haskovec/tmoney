@@ -15,7 +15,7 @@ func TestNewApp_ValueAdjustmentCollisionSurfacesNotice(t *testing.T) {
 
 	database := dbtest.New(t)
 	catSvc := category.NewService(category.NewRepository(database), database)
-	if err := catSvc.Create(category.NewCategory(category.ValueAdjustmentCategoryName, category.TypeExpense)); err != nil {
+	if err := catSvc.Create(t.Context(), category.NewCategory(category.ValueAdjustmentCategoryName, category.TypeExpense)); err != nil {
 		t.Fatalf("setup: create user category: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestNewApp_CollisionNoticeSuppressedWhenAlreadyShown(t *testing.T) {
 
 	database := dbtest.New(t)
 	catSvc := category.NewService(category.NewRepository(database), database)
-	if err := catSvc.Create(category.NewCategory(category.ValueAdjustmentCategoryName, category.TypeExpense)); err != nil {
+	if err := catSvc.Create(t.Context(), category.NewCategory(category.ValueAdjustmentCategoryName, category.TypeExpense)); err != nil {
 		t.Fatalf("setup: create user category: %v", err)
 	}
 

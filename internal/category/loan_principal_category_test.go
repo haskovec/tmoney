@@ -8,7 +8,7 @@ func TestGetOrCreateLoanPrincipalCategory_FreshDB(t *testing.T) {
 	database := createTestDB(t)
 	svc := NewService(NewRepository(database), database)
 
-	child, err := svc.GetOrCreateLoanPrincipalCategory()
+	child, err := svc.GetOrCreateLoanPrincipalCategory(t.Context())
 	if err != nil {
 		t.Fatalf("GetOrCreateLoanPrincipalCategory: %v", err)
 	}
@@ -26,7 +26,7 @@ func TestGetOrCreateLoanPrincipalCategory_FreshDB(t *testing.T) {
 	}
 
 	// Parent must exist, be named Loan, and be top-level.
-	parent, err := svc.repo.GetByName(LoanCategoryName, nil)
+	parent, err := svc.repo.GetByName(t.Context(), LoanCategoryName, nil)
 	if err != nil {
 		t.Fatalf("parent lookup: %v", err)
 	}
@@ -42,11 +42,11 @@ func TestGetOrCreateLoanPrincipalCategory_Idempotent(t *testing.T) {
 	database := createTestDB(t)
 	svc := NewService(NewRepository(database), database)
 
-	first, err := svc.GetOrCreateLoanPrincipalCategory()
+	first, err := svc.GetOrCreateLoanPrincipalCategory(t.Context())
 	if err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	second, err := svc.GetOrCreateLoanPrincipalCategory()
+	second, err := svc.GetOrCreateLoanPrincipalCategory(t.Context())
 	if err != nil {
 		t.Fatalf("second: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestGetOrCreateLoanPrincipalCategory_Idempotent(t *testing.T) {
 	}
 
 	// No duplicate Loan parents or Principal children created.
-	cats, err := svc.repo.List()
+	cats, err := svc.repo.List(t.Context())
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -83,11 +83,11 @@ func TestGetOrCreateLoanPrincipalCategory_SharesParentWithInterest(t *testing.T)
 	database := createTestDB(t)
 	svc := NewService(NewRepository(database), database)
 
-	interest, err := svc.GetOrCreateLoanInterestCategory()
+	interest, err := svc.GetOrCreateLoanInterestCategory(t.Context())
 	if err != nil {
 		t.Fatalf("interest: %v", err)
 	}
-	principal, err := svc.GetOrCreateLoanPrincipalCategory()
+	principal, err := svc.GetOrCreateLoanPrincipalCategory(t.Context())
 	if err != nil {
 		t.Fatalf("principal: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestGetOrCreateLoanPrincipalCategory_SharesParentWithInterest(t *testing.T)
 		t.Errorf("interest parent %v != principal parent %v", interest.ParentID.ID, principal.ParentID.ID)
 	}
 
-	cats, _ := svc.repo.List()
+	cats, _ := svc.repo.List(t.Context())
 	var loanParents int
 	for _, c := range cats {
 		if c.IsTopLevel() && c.Name == LoanCategoryName {
@@ -113,11 +113,11 @@ func TestGetOrCreateLoanPrincipalCategory_ReusesExistingParent(t *testing.T) {
 
 	// A pre-existing user "Loan" parent (one that the user made).
 	existingParent := NewCategory(LoanCategoryName, TypeExpense)
-	if err := svc.repo.Create(existingParent); err != nil {
+	if err := svc.repo.Create(t.Context(), existingParent); err != nil {
 		t.Fatalf("seed parent: %v", err)
 	}
 
-	child, err := svc.GetOrCreateLoanPrincipalCategory()
+	child, err := svc.GetOrCreateLoanPrincipalCategory(t.Context())
 	if err != nil {
 		t.Fatalf("GetOrCreateLoanPrincipalCategory: %v", err)
 	}

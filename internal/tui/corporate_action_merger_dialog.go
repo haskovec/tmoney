@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -79,7 +80,7 @@ func (a *App) loadMergerDialogData() tea.Cmd {
 
 		if svc.Security != nil {
 			excludeHidden := true
-			securities, err := svc.Security.List(security.Filter{ExcludeHidden: &excludeHidden})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{ExcludeHidden: &excludeHidden})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}

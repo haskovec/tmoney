@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -106,7 +107,7 @@ func (a *App) loadSecurityViewData() tea.Cmd {
 			return errMsg{err: fmt.Errorf("security service not available"), fileOf: file}
 		}
 
-		securities, err := svc.Security.List(security.Filter{})
+		securities, err := svc.Security.List(context.TODO(), security.Filter{})
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load securities: %w", err), fileOf: file}
 		}
@@ -364,7 +365,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					if svc.Security == nil {
 						return errMsg{err: fmt.Errorf("security service not available")}
 					}
-					if err := svc.Security.Delete(secID); err != nil {
+					if err := svc.Security.Delete(context.TODO(), secID); err != nil {
 						return errMsg{err: err}
 					}
 					return securityDeletedMsg{fileOf: file}
@@ -463,9 +464,9 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 		}
 		var err error
 		if hidden {
-			err = svc.Security.Unhide(secID)
+			err = svc.Security.Unhide(context.TODO(), secID)
 		} else {
-			err = svc.Security.Hide(secID)
+			err = svc.Security.Hide(context.TODO(), secID)
 		}
 		if err != nil {
 			return errMsg{err: err}
@@ -677,7 +678,7 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 		sec.SetExchange(exchange)
 		sec.SetISIN(isin)
 
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(context.TODO(), sec); err != nil {
 			return errMsg{err: err}
 		}
 		return securityAddedMsg{id: sec.ID, fileOf: file}
@@ -693,7 +694,7 @@ func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType sec
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
 
-		sec, err := svc.Security.GetByID(id)
+		sec, err := svc.Security.GetByID(context.TODO(), id)
 		if err != nil {
 			return errMsg{err: err}
 		}
@@ -706,7 +707,7 @@ func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType sec
 		sec.SetExchange(exchange)
 		sec.SetISIN(isin)
 
-		if err := svc.Security.Update(sec); err != nil {
+		if err := svc.Security.Update(context.TODO(), sec); err != nil {
 			return errMsg{err: err}
 		}
 		return securityUpdatedMsg{fileOf: file}

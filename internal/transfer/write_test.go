@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -91,7 +92,7 @@ func TestCreate_AllFourShapes(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			res, err := h.svc.Create(sc.spec(h, "400.00"))
+			res, err := h.svc.Create(t.Context(), sc.spec(h, "400.00"))
 			if err != nil {
 				t.Fatalf("Create(%s) error = %v", sc.name, err)
 			}
@@ -110,7 +111,7 @@ func TestCreate_AllFourShapes(t *testing.T) {
 			}
 
 			// Read it back through the read model and check the invariants.
-			got, err := h.svc.Get(res.TransferID)
+			got, err := h.svc.Get(t.Context(), res.TransferID)
 			if err != nil {
 				t.Fatalf("Get after Create: %v", err)
 			}
@@ -137,7 +138,7 @@ func TestCreate_InvestmentLegsAreTypedTransferCash(t *testing.T) {
 		}
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			res, err := h.svc.Create(sc.spec(h, "250.00"))
+			res, err := h.svc.Create(t.Context(), sc.spec(h, "250.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
@@ -146,7 +147,7 @@ func TestCreate_InvestmentLegsAreTypedTransferCash(t *testing.T) {
 				if ref.Ledger != LedgerInvestment {
 					continue
 				}
-				row, err := h.invRepo.GetByID(ref.RowID)
+				row, err := h.invRepo.GetByID(t.Context(), ref.RowID)
 				if err != nil {
 					t.Fatalf("load investment leg: %v", err)
 				}
@@ -169,16 +170,16 @@ func TestCreate_MovesCashBalanceOnBothSides(t *testing.T) {
 	h := newHarness(t)
 	amount := types.MustNewMoney("321.00")
 
-	beforeBrokerage, err := h.invSvc.GetCashBalance(h.brokerage.ID)
+	beforeBrokerage, err := h.invSvc.GetCashBalance(t.Context(), h.brokerage.ID)
 	if err != nil {
 		t.Fatalf("GetCashBalance(brokerage) before: %v", err)
 	}
-	beforeIRA, err := h.invSvc.GetCashBalance(h.ira.ID)
+	beforeIRA, err := h.invSvc.GetCashBalance(t.Context(), h.ira.ID)
 	if err != nil {
 		t.Fatalf("GetCashBalance(ira) before: %v", err)
 	}
 
-	if _, err := h.svc.Create(Spec{
+	if _, err := h.svc.Create(t.Context(), Spec{
 		FromAccountID: h.brokerage.ID,
 		ToAccountID:   h.ira.ID,
 		Date:          testDate(),
@@ -187,11 +188,11 @@ func TestCreate_MovesCashBalanceOnBothSides(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	afterBrokerage, err := h.invSvc.GetCashBalance(h.brokerage.ID)
+	afterBrokerage, err := h.invSvc.GetCashBalance(t.Context(), h.brokerage.ID)
 	if err != nil {
 		t.Fatalf("GetCashBalance(brokerage) after: %v", err)
 	}
-	afterIRA, err := h.invSvc.GetCashBalance(h.ira.ID)
+	afterIRA, err := h.invSvc.GetCashBalance(t.Context(), h.ira.ID)
 	if err != nil {
 		t.Fatalf("GetCashBalance(ira) after: %v", err)
 	}
@@ -217,12 +218,12 @@ func TestCreate_CategoryLandsOnRegularLegsOnly(t *testing.T) {
 
 			spec := sc.spec(h, "150.00")
 			spec.CategoryID = types.NullableID{ID: cat.ID, Valid: true}
-			res, err := h.svc.Create(spec)
+			res, err := h.svc.Create(t.Context(), spec)
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 
-			got, err := h.svc.Get(res.TransferID)
+			got, err := h.svc.Get(t.Context(), res.TransferID)
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
@@ -248,7 +249,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 		h := newHarness(t)
 		for _, amt := range []string{"0.00", "-5.00"} {
 			spec := Spec{FromAccountID: h.checking.ID, ToAccountID: h.savings.ID, Date: testDate(), Amount: types.MustNewMoney(amt)}
-			_, err := h.svc.Create(spec)
+			_, err := h.svc.Create(t.Context(), spec)
 			if _, ok := errors.AsType[*InvalidAmountError](err); !ok {
 				t.Errorf("Create(amount=%s) error = %T (%v), want *InvalidAmountError", amt, err, err)
 			}
@@ -258,7 +259,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 	t.Run("same account", func(t *testing.T) {
 		h := newHarness(t)
 		spec := Spec{FromAccountID: h.checking.ID, ToAccountID: h.checking.ID, Date: testDate(), Amount: types.MustNewMoney("10.00")}
-		_, err := h.svc.Create(spec)
+		_, err := h.svc.Create(t.Context(), spec)
 		if _, ok := errors.AsType[*SameAccountError](err); !ok {
 			t.Fatalf("error = %T (%v), want *SameAccountError", err, err)
 		}
@@ -267,7 +268,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 	t.Run("missing account", func(t *testing.T) {
 		h := newHarness(t)
 		spec := Spec{FromAccountID: types.NewID(), ToAccountID: h.savings.ID, Date: testDate(), Amount: types.MustNewMoney("10.00")}
-		if _, err := h.svc.Create(spec); err == nil {
+		if _, err := h.svc.Create(t.Context(), spec); err == nil {
 			t.Fatal("expected an error for a missing from-account")
 		}
 	})
@@ -285,11 +286,11 @@ func TestCreate_GuardMatrix(t *testing.T) {
 						victim = sc.toOf(h)
 					}
 					victim.Active = false
-					if err := h.accountRepo.Update(victim); err != nil {
+					if err := h.accountRepo.Update(t.Context(), victim); err != nil {
 						t.Fatalf("close account: %v", err)
 					}
 
-					_, err := h.svc.Create(sc.spec(h, "10.00"))
+					_, err := h.svc.Create(t.Context(), sc.spec(h, "10.00"))
 					if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 						t.Fatalf("error = %T (%v), want *account.AccountClosedError", err, err)
 					}
@@ -304,7 +305,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 				h := newHarness(t)
 				spec := sc.spec(h, "10.00")
 				spec.Date = types.NewDate(1999, time.January, 1) // before every fixture's opening date
-				if _, err := h.svc.Create(spec); err == nil {
+				if _, err := h.svc.Create(t.Context(), spec); err == nil {
 					t.Fatal("expected an opening-date error")
 				}
 			})
@@ -315,7 +316,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 		h := newHarness(t)
 		spec := sc0(h, "10.00")
 		spec.CategoryID = types.NullableID{ID: types.NewID(), Valid: true}
-		if _, err := h.svc.Create(spec); err == nil {
+		if _, err := h.svc.Create(t.Context(), spec); err == nil {
 			t.Fatal("expected a not-found error for an unknown category")
 		}
 	})
@@ -331,13 +332,13 @@ func TestCreate_GuardMatrix(t *testing.T) {
 				h := newHarness(t)
 				sys := category.NewCategory("Transfer", category.TypeExpense)
 				sys.IsSystem = true
-				if err := h.categoryRepo.Create(sys); err != nil {
+				if err := h.categoryRepo.Create(t.Context(), sys); err != nil {
 					t.Fatalf("create system category: %v", err)
 				}
 
 				spec := sc.spec(h, "10.00")
 				spec.CategoryID = types.NullableID{ID: sys.ID, Valid: true}
-				_, err := h.svc.Create(spec)
+				_, err := h.svc.Create(t.Context(), spec)
 				if _, ok := errors.AsType[*transaction.SystemCategoryTransferError](err); !ok {
 					t.Fatalf("error = %T (%v), want *transaction.SystemCategoryTransferError", err, err)
 				}
@@ -355,7 +356,7 @@ func TestCreate_GuardMatrix(t *testing.T) {
 			Date: testDate(), Amount: types.MustNewMoney("10.00"),
 			CategoryID: types.NullableID{ID: cat.ID, Valid: true},
 		}
-		_, err := h.svc.Create(spec)
+		_, err := h.svc.Create(t.Context(), spec)
 		var target *CategoryNotSupportedError
 		if !errors.As(err, &target) {
 			t.Fatalf("error = %T (%v), want *CategoryNotSupportedError", err, err)
@@ -383,13 +384,13 @@ func TestUpdate_AllFourShapes_EditsInPlace(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "100.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "100.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 
 			newDate := types.NewDate(2024, time.July, 4)
-			res, err := h.svc.Update(created.TransferID, Edit{
+			res, err := h.svc.Update(t.Context(), created.TransferID, Edit{
 				Date:       newDate,
 				Amount:     types.MustNewMoney("175.50"),
 				Memo:       "edited",
@@ -415,7 +416,7 @@ func TestUpdate_AllFourShapes_EditsInPlace(t *testing.T) {
 				t.Errorf("Before.Amount = %s, want 100.00", res.Before.Amount)
 			}
 
-			got, err := h.svc.Get(created.TransferID)
+			got, err := h.svc.Get(t.Context(), created.TransferID)
 			if err != nil {
 				t.Fatalf("Get after Update: %v", err)
 			}
@@ -445,16 +446,16 @@ func TestSetLegStatus_TouchesOneLegOnly(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "30.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "30.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 
-			if _, err := h.svc.SetLegStatus(created.From.RowID, transaction.StatusCleared); err != nil {
+			if _, err := h.svc.SetLegStatus(t.Context(), created.From.RowID, transaction.StatusCleared); err != nil {
 				t.Fatalf("SetLegStatus: %v", err)
 			}
 
-			got, err := h.svc.Get(created.TransferID)
+			got, err := h.svc.Get(t.Context(), created.TransferID)
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
@@ -478,13 +479,13 @@ func TestSetLegStatus_TouchesOneLegOnly(t *testing.T) {
 func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	created, err := h.svc.Create(sc0(h, "500.00"))
+	created, err := h.svc.Create(t.Context(), sc0(h, "500.00"))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
 	// Snapshot before the void, RowID-addressed.
-	before, err := h.svc.Get(created.TransferID)
+	before, err := h.svc.Get(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Get before void: %v", err)
 	}
@@ -498,11 +499,11 @@ func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
 		})
 	}
 
-	if _, err := h.svc.Void(created.TransferID); err != nil {
+	if _, err := h.svc.Void(t.Context(), created.TransferID); err != nil {
 		t.Fatalf("Void: %v", err)
 	}
 
-	voided, err := h.svc.Get(created.TransferID)
+	voided, err := h.svc.Get(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Get after void: %v", err)
 	}
@@ -518,10 +519,10 @@ func TestVoid_RegToReg_ZeroesBothLegsAndRestoreBringsThemBack(t *testing.T) {
 		}
 	}
 
-	if _, err := h.svc.Restore(created.TransferID, snaps); err != nil {
+	if _, err := h.svc.Restore(t.Context(), created.TransferID, snaps); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	restored, err := h.svc.Get(created.TransferID)
+	restored, err := h.svc.Get(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Get after restore: %v", err)
 	}
@@ -544,11 +545,11 @@ func TestVoid_InvestmentInvolvingIsRefusedByName(t *testing.T) {
 		}
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "40.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "40.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
-			_, err = h.svc.Void(created.TransferID)
+			_, err = h.svc.Void(t.Context(), created.TransferID)
 			if _, ok := errors.AsType[*VoidNotSupportedError](err); !ok {
 				t.Fatalf("error = %T (%v), want *VoidNotSupportedError", err, err)
 			}
@@ -565,14 +566,14 @@ func TestDelete_AllFourShapes(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "80.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "80.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
-			if _, err := h.svc.Delete(created.TransferID); err != nil {
+			if _, err := h.svc.Delete(t.Context(), created.TransferID); err != nil {
 				t.Fatalf("Delete: %v", err)
 			}
-			if _, err := h.svc.Get(created.TransferID); err == nil {
+			if _, err := h.svc.Get(t.Context(), created.TransferID); err == nil {
 				t.Fatal("Get after Delete returned no error; both legs should be gone")
 			}
 		})
@@ -588,20 +589,20 @@ func TestRecreate_ReusesTheTransferIDAndRows(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "90.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "90.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 			transferID := created.TransferID
-			if _, err := h.svc.SetLegStatus(created.To.RowID, transaction.StatusCleared); err != nil {
+			if _, err := h.svc.SetLegStatus(t.Context(), created.To.RowID, transaction.StatusCleared); err != nil {
 				t.Fatalf("SetLegStatus: %v", err)
 			}
-			deleted, err := h.svc.Delete(transferID)
+			deleted, err := h.svc.Delete(t.Context(), transferID)
 			if err != nil {
 				t.Fatalf("Delete: %v", err)
 			}
 
-			res, err := h.svc.Recreate(deleted.Before)
+			res, err := h.svc.Recreate(t.Context(), deleted.Before)
 			if err != nil {
 				t.Fatalf("Recreate: %v", err)
 			}
@@ -612,7 +613,7 @@ func TestRecreate_ReusesTheTransferIDAndRows(t *testing.T) {
 				t.Errorf("Recreate wrote legs %s and %s, want the deleted rows %s and %s",
 					res.From.RowID, res.To.RowID, created.From.RowID, created.To.RowID)
 			}
-			got, err := h.svc.Get(transferID)
+			got, err := h.svc.Get(t.Context(), transferID)
 			if err != nil {
 				t.Fatalf("Get after Recreate: %v", err)
 			}
@@ -634,20 +635,20 @@ func TestLinkExisting_LinksTwoUnrelatedRows(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	out := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-200.00"))
-	if err := h.txnRepo.Create(out); err != nil {
+	if err := h.txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("create out row: %v", err)
 	}
 	in := transaction.NewTransaction(h.savings.ID, testDate(), types.MustNewMoney("200.00"))
-	if err := h.txnRepo.Create(in); err != nil {
+	if err := h.txnRepo.Create(t.Context(), in); err != nil {
 		t.Fatalf("create in row: %v", err)
 	}
 
-	transferID, err := h.svc.LinkExisting(out.ID, in.ID)
+	transferID, err := h.svc.LinkExisting(t.Context(), out.ID, in.ID)
 	if err != nil {
 		t.Fatalf("LinkExisting: %v", err)
 	}
 
-	got, err := h.svc.Get(transferID)
+	got, err := h.svc.Get(t.Context(), transferID)
 	if err != nil {
 		t.Fatalf("Get after LinkExisting: %v", err)
 	}
@@ -663,16 +664,16 @@ func TestLinkExisting_KeepsTodaysPermissiveSemantics(t *testing.T) {
 	h := newHarness(t)
 	out := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-75.00"))
 	out.Status = transaction.StatusReconciled
-	if err := h.txnRepo.Create(out); err != nil {
+	if err := h.txnRepo.Create(t.Context(), out); err != nil {
 		t.Fatalf("create reconciled out row: %v", err)
 	}
 	in := transaction.NewTransaction(h.savings.ID, testDate(), types.MustNewMoney("75.00"))
 	in.Status = transaction.StatusReconciled
-	if err := h.txnRepo.Create(in); err != nil {
+	if err := h.txnRepo.Create(t.Context(), in); err != nil {
 		t.Fatalf("create reconciled in row: %v", err)
 	}
 
-	if _, err := h.svc.LinkExisting(out.ID, in.ID); err != nil {
+	if _, err := h.svc.LinkExisting(t.Context(), out.ID, in.ID); err != nil {
 		t.Fatalf("LinkExisting refused reconciled rows: %v (transferlink links them today)", err)
 	}
 }
@@ -681,18 +682,18 @@ func TestLinkExisting_RefusesSameAccountAndSelf(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	a := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-10.00"))
-	if err := h.txnRepo.Create(a); err != nil {
+	if err := h.txnRepo.Create(t.Context(), a); err != nil {
 		t.Fatalf("create a: %v", err)
 	}
 	b := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("10.00"))
-	if err := h.txnRepo.Create(b); err != nil {
+	if err := h.txnRepo.Create(t.Context(), b); err != nil {
 		t.Fatalf("create b: %v", err)
 	}
 
-	if _, err := h.svc.LinkExisting(a.ID, a.ID); err == nil {
+	if _, err := h.svc.LinkExisting(t.Context(), a.ID, a.ID); err == nil {
 		t.Error("linking a row to itself should fail")
 	}
-	_, err := h.svc.LinkExisting(a.ID, b.ID)
+	_, err := h.svc.LinkExisting(t.Context(), a.ID, b.ID)
 	if _, ok := errors.AsType[*SameAccountError](err); !ok {
 		t.Errorf("same-account link error = %T (%v), want *SameAccountError", err, err)
 	}
@@ -721,13 +722,13 @@ func TestVerbs_RefuseSplitLines(t *testing.T) {
 		}
 	}
 
-	_, err := h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
+	_, err := h.svc.Update(t.Context(), transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
 	assertSplitRefusal(t, "Update", err)
 
-	_, err = h.svc.Delete(transferID)
+	_, err = h.svc.Delete(t.Context(), transferID)
 	assertSplitRefusal(t, "Delete", err)
 
-	_, err = h.svc.Void(transferID)
+	_, err = h.svc.Void(t.Context(), transferID)
 	assertSplitRefusal(t, "Void", err)
 
 	// SetLegStatus changes only the counterpart's own row, so it does not
@@ -747,7 +748,7 @@ func TestSetLegStatus_SplitLineCounterpart(t *testing.T) {
 
 	status := func(h *harness, id types.ID) transaction.Status {
 		t.Helper()
-		row, err := h.txnRepo.GetByID(id)
+		row, err := h.txnRepo.GetByID(h.t.Context(), id)
 		if err != nil {
 			t.Fatalf("read row %s: %v", id, err)
 		}
@@ -755,7 +756,7 @@ func TestSetLegStatus_SplitLineCounterpart(t *testing.T) {
 	}
 	splitsOf := func(h *harness, parentID types.ID) string {
 		t.Helper()
-		splits, err := h.txnSvc.GetSplits(parentID)
+		splits, err := h.txnSvc.GetSplits(h.t.Context(), parentID)
 		if err != nil {
 			t.Fatalf("GetSplits: %v", err)
 		}
@@ -775,7 +776,7 @@ func TestSetLegStatus_SplitLineCounterpart(t *testing.T) {
 		splitsBefore := splitsOf(h, parentID)
 
 		for _, want := range []transaction.Status{transaction.StatusCleared, transaction.StatusUncleared} {
-			if _, err := h.svc.SetLegStatus(counterpart, want); err != nil {
+			if _, err := h.svc.SetLegStatus(t.Context(), counterpart, want); err != nil {
 				t.Fatalf("SetLegStatus(%s): %v", want, err)
 			}
 			if got := status(h, counterpart); got != want {
@@ -795,7 +796,7 @@ func TestSetLegStatus_SplitLineCounterpart(t *testing.T) {
 		h := newHarness(t)
 		_, counterpart, _ := h.seedSplitTransferLine()
 		h.forceLegStatus(LedgerRegular, counterpart, transaction.StatusReconciled)
-		_, err := h.svc.SetLegStatus(counterpart, transaction.StatusCleared)
+		_, err := h.svc.SetLegStatus(t.Context(), counterpart, transaction.StatusCleared)
 		if _, ok := errors.AsType[*ReconciledLegError](err); !ok {
 			t.Fatalf("SetLegStatus error = %T (%v), want *ReconciledLegError", err, err)
 		}
@@ -809,7 +810,7 @@ func TestSetLegStatus_SplitLineCounterpart(t *testing.T) {
 		h := newHarness(t)
 		_, counterpart, _ := h.seedSplitTransferLine()
 		h.closeAccount(h.savings) // the counterpart's account
-		_, err := h.svc.SetLegStatus(counterpart, transaction.StatusCleared)
+		_, err := h.svc.SetLegStatus(t.Context(), counterpart, transaction.StatusCleared)
 		if _, ok := errors.AsType[*account.AccountClosedError](err); !ok {
 			t.Fatalf("SetLegStatus error = %T (%v), want *account.AccountClosedError", err, err)
 		}
@@ -836,24 +837,24 @@ func TestVerbs_RefuseShareTransfers(t *testing.T) {
 		}
 	}
 
-	_, err := h.svc.Void(transferID)
+	_, err := h.svc.Void(t.Context(), transferID)
 	assertShareRefusal(t, "Void", err)
 
 	// Valid snapshots, so the refusal comes from the transfer and not from
 	// checkRestoreLegs.
-	_, err = h.svc.Restore(transferID, []RestoreLeg{
+	_, err = h.svc.Restore(t.Context(), transferID, []RestoreLeg{
 		{RowID: srcLeg, Amount: types.MustNewMoney("-1500.00"), Status: transaction.StatusUncleared},
 		{RowID: dstLeg, Amount: types.MustNewMoney("1500.00"), Status: transaction.StatusUncleared},
 	})
 	assertShareRefusal(t, "Restore", err)
 
-	_, err = h.svc.Update(transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
+	_, err = h.svc.Update(t.Context(), transferID, Edit{Date: testDate(), Amount: types.MustNewMoney("50.00")})
 	assertShareRefusal(t, "Update", err)
 
-	_, err = h.svc.Delete(transferID)
+	_, err = h.svc.Delete(t.Context(), transferID)
 	assertShareRefusal(t, "Delete", err)
 
-	_, err = h.svc.SetLegStatus(srcLeg, transaction.StatusCleared)
+	_, err = h.svc.SetLegStatus(t.Context(), srcLeg, transaction.StatusCleared)
 	assertShareRefusal(t, "SetLegStatus", err)
 
 	if after := legStates(t, h, transferID); after != before {
@@ -874,7 +875,7 @@ func TestVerbs_RefuseReconciledLegs(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "55.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "55.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
@@ -882,8 +883,8 @@ func TestVerbs_RefuseReconciledLegs(t *testing.T) {
 			h.forceLegStatus(created.From.Ledger, created.From.RowID, transaction.StatusReconciled)
 
 			for name, err := range map[string]error{
-				"Update": errOf(h.svc.Update(created.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("1.00")})),
-				"Delete": errOf(h.svc.Delete(created.TransferID)),
+				"Update": errOf(h.svc.Update(t.Context(), created.TransferID, Edit{Date: testDate(), Amount: types.MustNewMoney("1.00")})),
+				"Delete": errOf(h.svc.Delete(t.Context(), created.TransferID)),
 			} {
 				if _, ok := errors.AsType[*ReconciledLegError](err); !ok {
 					t.Errorf("%s error = %T (%v), want *ReconciledLegError", name, err, err)
@@ -908,20 +909,20 @@ type failingQueryer struct {
 	execN  int
 }
 
-func (f *failingQueryer) Exec(query string, args ...any) (sql.Result, error) {
+func (f *failingQueryer) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	f.execN++
 	if f.failOn != 0 && f.execN == f.failOn {
 		return nil, fmt.Errorf("injected fault on exec #%d", f.execN)
 	}
-	return f.inner.Exec(query, args...)
+	return f.inner.ExecContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) Query(query string, args ...any) (*sql.Rows, error) {
-	return f.inner.Query(query, args...)
+func (f *failingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return f.inner.QueryContext(ctx, query, args...)
 }
 
-func (f *failingQueryer) QueryRow(query string, args ...any) *sql.Row {
-	return f.inner.QueryRow(query, args...)
+func (f *failingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return f.inner.QueryRowContext(ctx, query, args...)
 }
 
 // TestCreate_FaultRollsBackBothLegs runs the injection across all four shapes.
@@ -935,11 +936,11 @@ func TestCreate_FaultRollsBackBothLegs(t *testing.T) {
 			h := newHarness(t)
 			spec := sc.spec(h, "123.00")
 
-			err := h.db.WithTx(func(tx db.Queryer) error {
+			err := h.db.WithTx(t.Context(), func(tx db.Queryer) error {
 				// Fail the second Exec: the from leg lands, the to leg errors,
 				// so the whole transaction must roll back.
 				fw := &failingQueryer{inner: tx, failOn: 2}
-				_, e := h.svc.InTx(fw).Create(spec)
+				_, e := h.svc.InTx(fw).Create(t.Context(), spec)
 				return e
 			})
 			if err == nil {
@@ -947,7 +948,7 @@ func TestCreate_FaultRollsBackBothLegs(t *testing.T) {
 			}
 
 			// Neither ledger may hold a leg.
-			regRows, err := h.txnRepo.ListByAccount(sc.fromOf(h).ID)
+			regRows, err := h.txnRepo.ListByAccount(t.Context(), sc.fromOf(h).ID)
 			if err != nil {
 				t.Fatalf("list regular rows: %v", err)
 			}
@@ -957,7 +958,7 @@ func TestCreate_FaultRollsBackBothLegs(t *testing.T) {
 				}
 			}
 			for _, acctID := range []types.ID{sc.fromOf(h).ID, sc.toOf(h).ID} {
-				invRows, err := h.invRepo.ListByAccount(acctID, investment.TransactionFilter{})
+				invRows, err := h.invRepo.ListByAccount(t.Context(), acctID, investment.TransactionFilter{})
 				if err != nil {
 					t.Fatalf("list investment rows: %v", err)
 				}
@@ -996,7 +997,7 @@ func TestCreate_MirrorsCategoryToBothRegularLegs(t *testing.T) {
 	h := newHarness(t)
 	cat := h.newCategory("Bills", category.TypeExpense)
 
-	res, err := h.svc.Create(Spec{
+	res, err := h.svc.Create(t.Context(), Spec{
 		FromAccountID: h.checking.ID,
 		ToAccountID:   h.savings.ID,
 		Date:          testDate(),
@@ -1008,7 +1009,7 @@ func TestCreate_MirrorsCategoryToBothRegularLegs(t *testing.T) {
 	}
 
 	for label, rowID := range map[string]types.ID{"from": res.From.RowID, "to": res.To.RowID} {
-		row, err := h.txnRepo.GetByID(rowID)
+		row, err := h.txnRepo.GetByID(t.Context(), rowID)
 		if err != nil {
 			t.Fatalf("load %s leg: %v", label, err)
 		}
@@ -1032,7 +1033,7 @@ func TestUpdate_HealsDivergentLegCategories(t *testing.T) {
 	catA := h.newCategory("Bills", category.TypeExpense)
 	catB := h.newCategory("Groceries", category.TypeExpense)
 
-	res, err := h.svc.Create(Spec{
+	res, err := h.svc.Create(t.Context(), Spec{
 		FromAccountID: h.checking.ID,
 		ToAccountID:   h.savings.ID,
 		Date:          testDate(),
@@ -1044,17 +1045,17 @@ func TestUpdate_HealsDivergentLegCategories(t *testing.T) {
 	}
 
 	// Force divergence behind the service's back: give the To leg catB.
-	toRow, err := h.txnRepo.GetByID(res.To.RowID)
+	toRow, err := h.txnRepo.GetByID(t.Context(), res.To.RowID)
 	if err != nil {
 		t.Fatalf("load to leg: %v", err)
 	}
 	toRow.SetCategory(catB.ID)
-	if err := h.txnRepo.Update(toRow); err != nil {
+	if err := h.txnRepo.Update(t.Context(), toRow); err != nil {
 		t.Fatalf("force divergence: %v", err)
 	}
 
 	// Any edit converges both legs onto the supplied category.
-	if _, err := h.svc.Update(res.TransferID, Edit{
+	if _, err := h.svc.Update(t.Context(), res.TransferID, Edit{
 		Date:       testDate(),
 		Amount:     types.MustNewMoney("64.00"),
 		CategoryID: types.NullableID{ID: catA.ID, Valid: true},
@@ -1063,7 +1064,7 @@ func TestUpdate_HealsDivergentLegCategories(t *testing.T) {
 	}
 
 	for label, rowID := range map[string]types.ID{"from": res.From.RowID, "to": res.To.RowID} {
-		row, err := h.txnRepo.GetByID(rowID)
+		row, err := h.txnRepo.GetByID(t.Context(), rowID)
 		if err != nil {
 			t.Fatalf("reload %s leg: %v", label, err)
 		}

@@ -2,6 +2,7 @@ package imexport
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"errors"
 	"testing"
@@ -24,11 +25,11 @@ type failingAccounts struct {
 	fail types.ID
 }
 
-func (f *failingAccounts) GetByID(id types.ID) (*account.Account, error) {
+func (f *failingAccounts) GetByID(ctx context.Context, id types.ID) (*account.Account, error) {
 	if id == f.fail {
 		return nil, errDiskRead
 	}
-	return f.mockAccountProvider.GetByID(id)
+	return f.mockAccountProvider.GetByID(ctx, id)
 }
 
 type failingPayees struct {
@@ -36,11 +37,11 @@ type failingPayees struct {
 	fail types.ID
 }
 
-func (f *failingPayees) GetByID(id types.ID) (*payee.Payee, error) {
+func (f *failingPayees) GetByID(ctx context.Context, id types.ID) (*payee.Payee, error) {
 	if id == f.fail {
 		return nil, errDiskRead
 	}
-	return f.mockPayeeProvider.GetByID(id)
+	return f.mockPayeeProvider.GetByID(ctx, id)
 }
 
 type failingCategories struct {
@@ -48,11 +49,11 @@ type failingCategories struct {
 	fail types.ID
 }
 
-func (f *failingCategories) GetWithParent(id types.ID) (*category.Category, *category.Category, error) {
+func (f *failingCategories) GetWithParent(ctx context.Context, id types.ID) (*category.Category, *category.Category, error) {
 	if id == f.fail {
 		return nil, nil, errDiskRead
 	}
-	return f.mockCategoryProvider.GetWithParent(id)
+	return f.mockCategoryProvider.GetWithParent(ctx, id)
 }
 
 // TestExport_LookupErrors: an export writes the name of the payee, the
@@ -143,7 +144,7 @@ func TestExport_LookupErrors(t *testing.T) {
 				)
 
 				var buf bytes.Buffer
-				_, err := svc.Export(&buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID})
+				_, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID})
 				if state == "read fails" {
 					if !errors.Is(err, errDiskRead) {
 						t.Fatalf("Export() error = %v, want the failed read", err)

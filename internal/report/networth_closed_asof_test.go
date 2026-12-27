@@ -17,17 +17,17 @@ func TestService_NetWorthAsOf_AccountClosedAfterAsOfDate(t *testing.T) {
 	opened := types.NewDate(2024, time.January, 1)
 	acct := account.NewAccount("Old Savings", account.TypeSavings, "USD", types.MustNewMoney("1000.00"), opened)
 	// Emptied on May 31 and closed on Jun 1.
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	txnRepo.createTransaction(t, acct.ID, types.NewDate(2024, time.May, 31), types.MustNewMoney("-1000.00"))
 	acct.Close(types.NewDate(2024, time.June, 1))
-	if err := accountRepo.Update(acct); err != nil {
+	if err := accountRepo.Update(t.Context(), acct); err != nil {
 		t.Fatalf("close account: %v", err)
 	}
 
 	// As of March 1 the account was open with 1000.
-	rpt, err := svc.NetWorthAsOf(types.NewDate(2024, time.March, 1))
+	rpt, err := svc.NetWorthAsOf(t.Context(), types.NewDate(2024, time.March, 1))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf(March) error = %v", err)
 	}
@@ -39,7 +39,7 @@ func TestService_NetWorthAsOf_AccountClosedAfterAsOfDate(t *testing.T) {
 	}
 
 	// As of July 1 it was closed and is excluded.
-	rpt, err = svc.NetWorthAsOf(types.NewDate(2024, time.July, 1))
+	rpt, err = svc.NetWorthAsOf(t.Context(), types.NewDate(2024, time.July, 1))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf(July) error = %v", err)
 	}
@@ -59,11 +59,11 @@ func TestService_NetWorthAsOf_ClosedOnTheDayIsExcluded(t *testing.T) {
 	closeDay := types.NewDate(2024, time.March, 15)
 	acct := account.NewAccount("Closed Today", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
 	acct.Close(closeDay)
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 
-	rpt, err := svc.NetWorthAsOf(closeDay)
+	rpt, err := svc.NetWorthAsOf(t.Context(), closeDay)
 	if err != nil {
 		t.Fatalf("NetWorthAsOf() error = %v", err)
 	}
@@ -79,12 +79,12 @@ func TestService_NetWorthAsOf_IncludesTransactionsDatedAsOfDay(t *testing.T) {
 	svc, accountRepo, txnRepo := createTestReportService(t)
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	txnRepo.createTransaction(t, acct.ID, types.NewDate(2024, time.March, 15), types.MustNewMoney("250.00"))
 
-	rpt, err := svc.NetWorthAsOf(types.NewDate(2024, time.March, 15))
+	rpt, err := svc.NetWorthAsOf(t.Context(), types.NewDate(2024, time.March, 15))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf() error = %v", err)
 	}
@@ -101,11 +101,11 @@ func TestService_NetWorthAsOf_ClosedWithoutDateStaysExcluded(t *testing.T) {
 
 	acct := account.NewAccount("Legacy Closed", account.TypeChecking, "USD", types.MustNewMoney("500.00"), types.NewDate(2020, time.January, 1))
 	acct.Active = false // closed, date unknown
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 
-	rpt, err := svc.NetWorthAsOf(types.NewDate(2021, time.January, 1))
+	rpt, err := svc.NetWorthAsOf(t.Context(), types.NewDate(2021, time.January, 1))
 	if err != nil {
 		t.Fatalf("NetWorthAsOf() error = %v", err)
 	}

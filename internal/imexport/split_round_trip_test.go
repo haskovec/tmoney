@@ -88,7 +88,7 @@ func TestExportImportRoundTrip_Property(t *testing.T) {
 		svc, accounts, model := randomRoundTripLedger(rng, &seen)
 
 		var buf bytes.Buffer
-		if _, err := svc.Export(&buf, ExportOptions{Format: FormatCSV}); err != nil {
+		if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV}); err != nil {
 			if len(model.csv) == 0 {
 				continue // no live transaction: the export refuses
 			}
@@ -110,7 +110,7 @@ func TestExportImportRoundTrip_Property(t *testing.T) {
 			want := model.qif[acct.ID.String()]
 			buf.Reset()
 			id := acct.ID
-			if _, err := svc.Export(&buf, ExportOptions{Format: FormatQIF, AccountID: &id}); err != nil {
+			if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatQIF, AccountID: &id}); err != nil {
 				if len(want) == 0 {
 					continue
 				}
@@ -747,7 +747,7 @@ func TestExport_SplitTransferLines(t *testing.T) {
 		nil, map[string]*category.Category{salary.ID.String(): salary})
 
 	var buf bytes.Buffer
-	if _, err := svc.Export(&buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatCSV, AccountID: &checking.ID}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := csv.NewReader(&buf).ReadAll()
@@ -765,7 +765,7 @@ func TestExport_SplitTransferLines(t *testing.T) {
 	}
 
 	buf.Reset()
-	if _, err := svc.Export(&buf, ExportOptions{Format: FormatQIF, AccountID: &checking.ID}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, ExportOptions{Format: FormatQIF, AccountID: &checking.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "SSalary\n$1000.00\nS[Brokerage]\n$-300.00\n^\n"; !strings.HasSuffix(buf.String(), want) {

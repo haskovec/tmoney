@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -188,13 +189,13 @@ func (a *App) startReconciliation(accountID types.ID, statementDate types.Date, 
 			return errMsg{err: fmt.Errorf("reconciliation service not available"), fileOf: file}
 		}
 
-		session, err := svc.Reconciliation.StartReconciliation(accountID, statementDate, statementBalance)
+		session, err := svc.Reconciliation.StartReconciliation(context.TODO(), accountID, statementDate, statementBalance)
 		if err != nil {
 			// A write failed: show it also after a switch (no tag).
 			return errMsg{err: fmt.Errorf("failed to start reconciliation: %w", err)}
 		}
 
-		acct, err := svc.Account.GetByID(accountID)
+		acct, err := svc.Account.GetByID(context.TODO(), accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to get account: %w", err), fileOf: file}
 		}
@@ -219,7 +220,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 	svc := a.services
 	file, load := a.fileOfOpen(), a.reconciliation.loads.tag()
 	return load.failing(func() tea.Msg {
-		candidates, err := svc.Reconciliation.GetCandidateTransactions(
+		candidates, err := svc.Reconciliation.GetCandidateTransactions(context.TODO(),
 			session.AccountID, session.StatementDate,
 		)
 		if err != nil {
@@ -229,7 +230,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		// Load payee names
 		payeeNames := make(map[types.ID]string)
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List()
+			payees, err := svc.Payee.List(context.TODO())
 			if err == nil {
 				for _, p := range payees {
 					payeeNames[p.ID] = p.Name
@@ -240,7 +241,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		// Load category names
 		categoryNames := make(map[types.ID]string)
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err == nil {
 				for _, c := range categories {
 					categoryNames[c.ID] = c.Name
@@ -252,7 +253,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		// transfer keeps its other account when that closes.
 		accountNames := make(map[types.ID]string)
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(false)
+			accounts, err := svc.Account.List(context.TODO(), false)
 			if err == nil {
 				for _, acct := range accounts {
 					accountNames[acct.ID] = acct.Name
@@ -261,7 +262,7 @@ func (a *App) loadReconciliationData(session *reconciliation.Session, account *a
 		}
 
 		// Calculate initial cleared total (no checked transactions)
-		clearedTotal, err := svc.Reconciliation.CalculateClearedTotal(session.AccountID, nil)
+		clearedTotal, err := svc.Reconciliation.CalculateClearedTotal(context.TODO(), session.AccountID, nil)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to calculate cleared total: %w", err), fileOf: file}
 		}
@@ -331,7 +332,7 @@ func (a *App) recalculateClearedTotal() tea.Cmd {
 	svc := a.services
 	file, load := a.fileOfOpen(), a.reconciliation.totals.tag()
 	return func() tea.Msg {
-		total, err := svc.Reconciliation.CalculateClearedTotal(accountID, checkedIDs)
+		total, err := svc.Reconciliation.CalculateClearedTotal(context.TODO(), accountID, checkedIDs)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to recalculate cleared total: %w", err), fileOf: file}
 		}
@@ -689,7 +690,7 @@ func (a *App) finishReconciliation() (tea.Model, tea.Cmd) {
 	file := a.fileOfOpen()
 	return a, asWrite(file, func() tea.Msg {
 		cmd := undo.NewFinishReconciliationCommand(svc.Reconciliation, accountID, txnIDs)
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to finish reconciliation: %w", err)}
 		}
 		return reconciliationFinishedMsg{fileOf: file}
@@ -707,7 +708,7 @@ func (a *App) cancelReconciliation() (tea.Model, tea.Cmd) {
 	svc := a.services
 	file := a.fileOfOpen()
 	return a, asWrite(file, func() tea.Msg {
-		err := svc.Reconciliation.CancelReconciliation(accountID)
+		err := svc.Reconciliation.CancelReconciliation(context.TODO(), accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to cancel reconciliation: %w", err)}
 		}

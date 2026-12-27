@@ -31,12 +31,12 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		sec := createSec(t, env.secRepo, "AAPL")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1000.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 
 		// Confirm position exists
-		positions, err := env.positionRepo.ListByAccount(acct.ID, false)
+		positions, err := env.positionRepo.ListByAccount(t.Context(), acct.ID, false)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -46,13 +46,13 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 
 		// Sell all shares
 		sellTotal := types.MustNewMoney("1200.00")
-		_, err = env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", nil)
+		_, err = env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Position should be deleted — listing excluding zero should return empty
-		positions, err = env.positionRepo.ListByAccount(acct.ID, true)
+		positions, err = env.positionRepo.ListByAccount(t.Context(), acct.ID, true)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -61,7 +61,7 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		}
 
 		// GetByAccountAndSecurity returns zero-initialized position (not from DB)
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -76,11 +76,11 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		sec := createSec(t, env.secRepo, "MSFT")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1000.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(lots) != 1 {
 			t.Fatalf("Expected 1 open lot, got %d", len(lots))
 		}
@@ -88,19 +88,19 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		// Sell all shares from the lot
 		sellTotal := types.MustNewMoney("1500.00")
 		allocs := []SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("10")}}
-		_, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", allocs)
+		_, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", allocs)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// No open lots
-		openLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		openLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 		if len(openLots) != 0 {
 			t.Errorf("Expected 0 open lots after full sell, got %d", len(openLots))
 		}
 
 		// Closed lot still exists with zero shares
-		allLots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, true)
+		allLots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, true)
 		if len(allLots) != 1 {
 			t.Fatalf("Expected 1 total lot (closed), got %d", len(allLots))
 		}
@@ -118,13 +118,13 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		sec := createSec(t, env.secRepo, "GOOG")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1000.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 
 		// Holdings should contain the security
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -134,13 +134,13 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 
 		// Sell all shares
 		sellTotal := types.MustNewMoney("1200.00")
-		_, err = env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", nil)
+		_, err = env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Holdings view should exclude zero-share positions
-		holdings, err = holdingsRepo.ListByAccount(acct.ID)
+		holdings, err = holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -155,23 +155,23 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		sec := createSec(t, env.secRepo, "TSLA")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("2000.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 
-		lots, _ := env.lotRepo.ListByAccountAndSecurity(acct.ID, sec.ID, false)
+		lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct.ID, sec.ID, false)
 
 		// Sell all shares
 		sellTotal := types.MustNewMoney("2500.00")
 		allocs := []SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("10")}}
-		_, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", allocs)
+		_, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &sellTotal, nil, types.ZeroMoney, "", allocs)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Holdings view should return empty
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -186,19 +186,19 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		sec := createSec(t, env.secRepo, "NVDA")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1000.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 
 		// Sell half
 		sellTotal := types.MustNewMoney("600.00")
-		_, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &sellTotal, nil, types.ZeroMoney, "", nil)
+		_, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &sellTotal, nil, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell() error = %v", err)
 		}
 
 		// Position should still exist with 5 shares
-		pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+		pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 		if err != nil {
 			t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 		}
@@ -208,7 +208,7 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 
 		// Holdings view should show the position
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -224,22 +224,22 @@ func TestSM178_ZeroPositionCleanup(t *testing.T) {
 		secB := createSec(t, env.secRepo, "GOOG")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("20000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("20000.00"), "")
 		buyA := types.MustNewMoney("1000.00")
 		buyB := types.MustNewMoney("2000.00")
-		_, _ = env.svc.Buy(acct.ID, secA.ID, date, types.MustNewQuantity("10"), &buyA, nil, types.ZeroMoney, "")
-		_, _ = env.svc.Buy(acct.ID, secB.ID, date, types.MustNewQuantity("5"), &buyB, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, secA.ID, date, types.MustNewQuantity("10"), &buyA, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, secB.ID, date, types.MustNewQuantity("5"), &buyB, nil, types.ZeroMoney, "")
 
 		// Sell all AAPL shares
 		sellA := types.MustNewMoney("1200.00")
-		_, err := env.svc.Sell(acct.ID, secA.ID, date, types.MustNewQuantity("10"), &sellA, nil, types.ZeroMoney, "", nil)
+		_, err := env.svc.Sell(t.Context(), acct.ID, secA.ID, date, types.MustNewQuantity("10"), &sellA, nil, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell AAPL() error = %v", err)
 		}
 
 		// Holdings view should show only GOOG
 		holdingsRepo := NewHoldingsRepository(env.svc.db)
-		holdings, err := holdingsRepo.ListByAccount(acct.ID)
+		holdings, err := holdingsRepo.ListByAccount(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -264,19 +264,19 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 		// Create RY in USD
 		ryUSD := security.NewSecurity("RY", "Royal Bank of Canada (USD)", security.TypeStock)
 		ryUSD.Currency = "USD"
-		if err := env.secRepo.Create(ryUSD); err != nil {
+		if err := env.secRepo.Create(t.Context(), ryUSD); err != nil {
 			t.Fatalf("Create RY USD error = %v", err)
 		}
 
 		// Create RY in CAD — should succeed since ticker+currency is unique
 		ryCAD := security.NewSecurity("RY", "Royal Bank of Canada (CAD)", security.TypeStock)
 		ryCAD.Currency = "CAD"
-		if err := env.secRepo.Create(ryCAD); err != nil {
+		if err := env.secRepo.Create(t.Context(), ryCAD); err != nil {
 			t.Fatalf("Create RY CAD error = %v", err)
 		}
 
 		// Both should be retrievable
-		gotUSD, err := security.NewService(env.secRepo, nil).GetByTicker("RY", "USD")
+		gotUSD, err := security.NewService(env.secRepo, nil).GetByTicker(t.Context(), "RY", "USD")
 		if err != nil {
 			t.Fatalf("GetByTicker(RY, USD) error = %v", err)
 		}
@@ -284,7 +284,7 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 			t.Error("Expected USD security ID to match")
 		}
 
-		gotCAD, err := security.NewService(env.secRepo, nil).GetByTicker("RY", "CAD")
+		gotCAD, err := security.NewService(env.secRepo, nil).GetByTicker(t.Context(), "RY", "CAD")
 		if err != nil {
 			t.Fatalf("GetByTicker(RY, CAD) error = %v", err)
 		}
@@ -298,14 +298,14 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 
 		sec1 := security.NewSecurity("SHOP", "Shopify USD", security.TypeStock)
 		sec1.Currency = "USD"
-		if err := env.secRepo.Create(sec1); err != nil {
+		if err := env.secRepo.Create(t.Context(), sec1); err != nil {
 			t.Fatalf("Create SHOP USD error = %v", err)
 		}
 
 		// Same ticker + same currency should fail
 		sec2 := security.NewSecurity("SHOP", "Shopify USD Duplicate", security.TypeStock)
 		sec2.Currency = "USD"
-		err := env.secRepo.Create(sec2)
+		err := env.secRepo.Create(t.Context(), sec2)
 		if err == nil {
 			t.Fatal("Expected error for duplicate ticker+currency")
 		}
@@ -318,32 +318,32 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 
 		ryUSD := security.NewSecurity("RY", "Royal Bank USD", security.TypeStock)
 		ryUSD.Currency = "USD"
-		if err := env.secRepo.Create(ryUSD); err != nil {
+		if err := env.secRepo.Create(t.Context(), ryUSD); err != nil {
 			t.Fatalf("Create RY USD error = %v", err)
 		}
 
 		ryCAD := security.NewSecurity("RY", "Royal Bank CAD", security.TypeStock)
 		ryCAD.Currency = "CAD"
-		if err := env.secRepo.Create(ryCAD); err != nil {
+		if err := env.secRepo.Create(t.Context(), ryCAD); err != nil {
 			t.Fatalf("Create RY CAD error = %v", err)
 		}
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("50000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("50000.00"), "")
 
 		// Buy 10 shares of RY-USD and 20 shares of RY-CAD
 		usdTotal := types.MustNewMoney("1000.00")
 		cadTotal := types.MustNewMoney("2000.00")
-		_, err := env.svc.Buy(acct.ID, ryUSD.ID, date, types.MustNewQuantity("10"), &usdTotal, nil, types.ZeroMoney, "")
+		_, err := env.svc.Buy(t.Context(), acct.ID, ryUSD.ID, date, types.MustNewQuantity("10"), &usdTotal, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy RY USD error = %v", err)
 		}
-		_, err = env.svc.Buy(acct.ID, ryCAD.ID, date, types.MustNewQuantity("20"), &cadTotal, nil, types.ZeroMoney, "")
+		_, err = env.svc.Buy(t.Context(), acct.ID, ryCAD.ID, date, types.MustNewQuantity("20"), &cadTotal, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy RY CAD error = %v", err)
 		}
 
 		// Each should have its own position
-		posUSD, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, ryUSD.ID)
+		posUSD, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, ryUSD.ID)
 		if err != nil {
 			t.Fatalf("GetPosition RY USD error = %v", err)
 		}
@@ -351,7 +351,7 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 			t.Errorf("Expected 10 shares for RY-USD, got %s", posUSD.Shares)
 		}
 
-		posCAD, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, ryCAD.ID)
+		posCAD, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, ryCAD.ID)
 		if err != nil {
 			t.Fatalf("GetPosition RY CAD error = %v", err)
 		}
@@ -366,29 +366,29 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 
 		ryUSD := security.NewSecurity("RY", "Royal Bank USD", security.TypeStock)
 		ryUSD.Currency = "USD"
-		if err := env.secRepo.Create(ryUSD); err != nil {
+		if err := env.secRepo.Create(t.Context(), ryUSD); err != nil {
 			t.Fatalf("Create RY USD error = %v", err)
 		}
 
 		ryCAD := security.NewSecurity("RY", "Royal Bank CAD", security.TypeStock)
 		ryCAD.Currency = "CAD"
-		if err := env.secRepo.Create(ryCAD); err != nil {
+		if err := env.secRepo.Create(t.Context(), ryCAD); err != nil {
 			t.Fatalf("Create RY CAD error = %v", err)
 		}
 
 		// Add different prices for each
 		pUSD := price.NewPrice(ryUSD.ID, date, types.MustNewMoney("120.00"), price.SourceManual)
-		if err := env.priceRepo.Create(pUSD); err != nil {
+		if err := env.priceRepo.Create(t.Context(), pUSD); err != nil {
 			t.Fatalf("Create USD price error = %v", err)
 		}
 
 		pCAD := price.NewPrice(ryCAD.ID, date, types.MustNewMoney("160.00"), price.SourceManual)
-		if err := env.priceRepo.Create(pCAD); err != nil {
+		if err := env.priceRepo.Create(t.Context(), pCAD); err != nil {
 			t.Fatalf("Create CAD price error = %v", err)
 		}
 
 		// Each should return its own price
-		gotUSD, err := env.priceRepo.GetBySecurityAndDate(ryUSD.ID, date)
+		gotUSD, err := env.priceRepo.GetBySecurityAndDate(t.Context(), ryUSD.ID, date)
 		if err != nil {
 			t.Fatalf("Get USD price error = %v", err)
 		}
@@ -396,7 +396,7 @@ func TestSM179_MultiCurrencySecurities(t *testing.T) {
 			t.Errorf("Expected USD price 120, got %s", gotUSD.Price)
 		}
 
-		gotCAD, err := env.priceRepo.GetBySecurityAndDate(ryCAD.ID, date)
+		gotCAD, err := env.priceRepo.GetBySecurityAndDate(t.Context(), ryCAD.ID, date)
 		if err != nil {
 			t.Fatalf("Get CAD price error = %v", err)
 		}
@@ -517,11 +517,11 @@ func TestSM180_PriceDateValidation(t *testing.T) {
 		sec := createSec(t, env.secRepo, "AAPL")
 		today := types.Today()
 
-		_, _ = env.svc.Deposit(acct.ID, today, types.MustNewMoney("50000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, today, types.MustNewMoney("50000.00"), "")
 
 		futureDate := types.Today().AddYears(1)
 		buyTotal := types.MustNewMoney("1000.00")
-		_, err := env.svc.Buy(acct.ID, sec.ID, futureDate, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, futureDate, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 		if err == nil {
 			t.Fatal("Expected error for buy with future date")
 		}
@@ -532,7 +532,7 @@ func TestSM180_PriceDateValidation(t *testing.T) {
 		acct := createInvAccount(t, env.accountRepo, "FutureDeposit")
 
 		futureDate := types.Today().AddYears(1)
-		_, err := env.svc.Deposit(acct.ID, futureDate, types.MustNewMoney("1000.00"), "")
+		_, err := env.svc.Deposit(t.Context(), acct.ID, futureDate, types.MustNewMoney("1000.00"), "")
 		if err != nil {
 			t.Fatalf("deposit with future date should succeed, got: %v", err)
 		}
@@ -551,9 +551,9 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		sec := createSec(t, env.secRepo, "AAPL")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1000.00")
-		txn, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		txn, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy with zero commission error = %v", err)
 		}
@@ -575,12 +575,12 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		sec := createSec(t, env.secRepo, "GOOG")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 		buyTotal := types.MustNewMoney("1000.00")
-		_, _ = env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
+		_, _ = env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, types.ZeroMoney, "")
 
 		sellTotal := types.MustNewMoney("1200.00")
-		txn, err := env.svc.Sell(acct.ID, sec.ID, date, types.MustNewQuantity("5"), &sellTotal, nil, types.ZeroMoney, "", nil)
+		txn, err := env.svc.Sell(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("5"), &sellTotal, nil, types.ZeroMoney, "", nil)
 		if err != nil {
 			t.Fatalf("Sell with zero commission error = %v", err)
 		}
@@ -601,12 +601,12 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		sec := createSec(t, env.secRepo, "TSLA")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 
 		// Buy with commission > total
 		buyTotal := types.MustNewMoney("100.00")
 		commission := types.MustNewMoney("200.00") // commission > total
-		_, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, commission, "")
+		_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, commission, "")
 		if err == nil {
 			t.Fatal("Expected error when commission exceeds total amount")
 		}
@@ -618,12 +618,12 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		sec := createSec(t, env.secRepo, "MSFT")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 
 		// Commission equals total — net amount is zero, price per share would be zero
 		buyTotal := types.MustNewMoney("100.00")
 		commission := types.MustNewMoney("100.00")
-		_, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, commission, "")
+		_, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, commission, "")
 		if err == nil {
 			t.Fatal("Expected error when commission equals total amount (zero net)")
 		}
@@ -635,13 +635,13 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		sec := createSec(t, env.secRepo, "AMD")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("10000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("10000.00"), "")
 
 		// Buy 10 shares, total $1004.95, commission $4.95
 		// Net = 1004.95 - 4.95 = 1000.00, price per share = 100.00
 		buyTotal := types.MustNewMoney("1004.95")
 		commission := types.MustNewMoney("4.95")
-		txn, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, commission, "")
+		txn, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), &buyTotal, nil, commission, "")
 		if err != nil {
 			t.Fatalf("Buy with commission error = %v", err)
 		}
@@ -689,12 +689,12 @@ func TestSM181_CommissionEdgeCases(t *testing.T) {
 		sec := createSec(t, env.secRepo, "NFLX")
 		date := types.NewDate(2024, time.March, 15)
 
-		_, _ = env.svc.Deposit(acct.ID, date, types.MustNewMoney("50000.00"), "")
+		_, _ = env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("50000.00"), "")
 
 		// Buy 10 shares at $100 each, $9.95 commission → total should be $1009.95
 		price := types.MustNewMoney("100.00")
 		commission := types.MustNewMoney("9.95")
-		txn, err := env.svc.Buy(acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, commission, "")
+		txn, err := env.svc.Buy(t.Context(), acct.ID, sec.ID, date, types.MustNewQuantity("10"), nil, &price, commission, "")
 		if err != nil {
 			t.Fatalf("Buy error = %v", err)
 		}

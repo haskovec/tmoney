@@ -40,10 +40,10 @@ func restoreGuardApp(t *testing.T) (*App, *account.Account) {
 	}
 	gamma := account.NewAccount("Gamma Fictional", account.TypeChecking, "USD", types.ZeroMoney,
 		types.MustParseDate("2020-01-01"))
-	if err := a.undoManager.Execute(undo.NewCreateAccountCommand(a.services.Account, gamma)); err != nil {
+	if err := a.undoManager.Execute(t.Context(), undo.NewCreateAccountCommand(a.services.Account, gamma)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.undoManager.Undo(); err != nil {
+	if _, err := a.undoManager.Undo(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return a, gamma
@@ -75,7 +75,7 @@ func landed(msg tea.Msg) tea.Cmd { return func() tea.Msg { return msg } }
 // rows before the restore had.
 func wantNoGamma(t *testing.T, a *App, gamma *account.Account) {
 	t.Helper()
-	if got, err := a.services.Account.GetByID(gamma.ID); err == nil && got != nil {
+	if got, err := a.services.Account.GetByID(t.Context(), gamma.ID); err == nil && got != nil {
 		t.Errorf("the restored rows have account %q, which a write of the rows before the restore put there", got.Name)
 	}
 }
@@ -144,8 +144,8 @@ func TestAWriteThatARestoreStoppedSaysSo(t *testing.T) {
 	a, _ := restoreGuardApp(t)
 	database := a.db
 	write := asWrite(a.fileOfOpen(), func() tea.Msg {
-		err := database.WithTx(func(tx db.Queryer) error {
-			_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('fictional_late', 'present')`)
+		err := database.WithTx(t.Context(), func(tx db.Queryer) error {
+			_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('fictional_late', 'present')`)
 			return err
 		})
 		if err != nil {
@@ -169,7 +169,7 @@ func TestAWriteThatARestoreStoppedSaysSo(t *testing.T) {
 	if !errors.Is(a.err, db.ErrFileReplaced) {
 		t.Errorf("a.err = %v, want it to wrap db.ErrFileReplaced", a.err)
 	}
-	if _, err := a.db.GetMetadata("fictional_late"); err == nil {
+	if _, err := a.db.GetMetadata(t.Context(), "fictional_late"); err == nil {
 		t.Error("the write that the restore stopped is in the restored file")
 	}
 }
@@ -263,10 +263,10 @@ func TestARestoreDropsTheLoadsInFlightOfItsViews(t *testing.T) {
 	a, _ := restoreGuardApp(t)
 	acct := account.NewAccount("Fictional Loads Checking", account.TypeChecking, "USD", types.ZeroMoney,
 		types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
-	session, err := a.services.Reconciliation.StartReconciliation(acct.ID, types.Today(), types.ZeroMoney)
+	session, err := a.services.Reconciliation.StartReconciliation(t.Context(), acct.ID, types.Today(), types.ZeroMoney)
 	if err != nil {
 		t.Fatal(err)
 	}

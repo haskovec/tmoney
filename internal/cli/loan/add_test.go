@@ -22,7 +22,7 @@ func setupLoanDB(t *testing.T) string {
 	repo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("50000.00"), types.NewDate(2000, time.January, 1))
-	if err := repo.Create(checking); err != nil {
+	if err := repo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	if err := database.Close(); err != nil {
@@ -86,7 +86,7 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	// Loan account: liability stored negative, APR + institution set.
-	loanAcct, err := svc.Account.GetByName("Mortgage")
+	loanAcct, err := svc.Account.GetByName(t.Context(), "Mortgage")
 	if err != nil {
 		t.Fatalf("loan account not created: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 	}
 
 	// Asset account.
-	assetAcct, err := svc.Account.GetByName("123 Main St")
+	assetAcct, err := svc.Account.GetByName(t.Context(), "123 Main St")
 	if err != nil {
 		t.Fatalf("asset account not created: %v", err)
 	}
@@ -116,13 +116,13 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 	}
 
 	// Payee auto-created.
-	if p, err := svc.Payee.ResolvePayee("Fabrikam Mortgage"); err != nil || p == nil {
+	if p, err := svc.Payee.ResolvePayee(t.Context(), "Fabrikam Mortgage"); err != nil || p == nil {
 		t.Errorf("payee Fabrikam Mortgage not created: %v, %v", p, err)
 	}
 
 	// Schedule: loan-shaped, monthly, day-of-month 1, indefinite, auto-post off.
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, err := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, err := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 		t.Fatalf("got %d schedules, want 1", len(scheds))
 	}
 	st := scheds[0]
-	if !svc.Scheduled.IsLoanShaped(st) {
+	if !svc.Scheduled.IsLoanShaped(t.Context(), st) {
 		t.Error("created schedule is not loan-shaped")
 	}
 	if st.Frequency != scheduled.FrequencyMonthly {
@@ -178,11 +178,11 @@ func TestLoanAdd_CreatesLoanScheduleAndAsset(t *testing.T) {
 	}
 
 	// Default Loan:Interest category get-or-created.
-	parent, err := svc.Category.GetByName("Loan", nil)
+	parent, err := svc.Category.GetByName(t.Context(), "Loan", nil)
 	if err != nil {
 		t.Fatalf("Loan parent category not created: %v", err)
 	}
-	if _, err := svc.Category.GetByName("Interest", &parent.ID); err != nil {
+	if _, err := svc.Category.GetByName(t.Context(), "Interest", &parent.ID); err != nil {
 		t.Errorf("Loan:Interest child not created: %v", err)
 	}
 }
@@ -210,18 +210,18 @@ func TestLoanAdd_DefaultPrincipalCategory(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	// Default Loan:Principal category get-or-created.
-	loanParent, err := svc.Category.GetByName("Loan", nil)
+	loanParent, err := svc.Category.GetByName(t.Context(), "Loan", nil)
 	if err != nil {
 		t.Fatalf("Loan parent not created: %v", err)
 	}
-	principalCat, err := svc.Category.GetByName("Principal", &loanParent.ID)
+	principalCat, err := svc.Category.GetByName(t.Context(), "Principal", &loanParent.ID)
 	if err != nil {
 		t.Fatalf("Loan:Principal child not created: %v", err)
 	}
 
 	// Principal transfer line labeled with it.
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, _ := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, _ := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	if len(scheds) != 1 {
 		t.Fatalf("got %d schedules, want 1", len(scheds))
 	}
@@ -242,16 +242,16 @@ func TestLoanAdd_ExplicitPrincipalCategory(t *testing.T) {
 	svc := clitest.OpenSvc(t, dbPath)
 
 	// The explicit path is created…
-	housing, err := svc.Category.GetByName("Housing", nil)
+	housing, err := svc.Category.GetByName(t.Context(), "Housing", nil)
 	if err != nil {
 		t.Fatalf("Housing parent not created: %v", err)
 	}
-	principalCat, err := svc.Category.GetByName("Principal", &housing.ID)
+	principalCat, err := svc.Category.GetByName(t.Context(), "Principal", &housing.ID)
 	if err != nil {
 		t.Fatalf("Housing:Principal not created: %v", err)
 	}
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, _ := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, _ := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	p := principalSplit(t, scheds[0])
 	if !p.CategoryID.Valid || p.CategoryID.ID != principalCat.ID {
 		t.Errorf("principal category = %v, want Housing:Principal %v", p.CategoryID, principalCat.ID)
@@ -259,8 +259,8 @@ func TestLoanAdd_ExplicitPrincipalCategory(t *testing.T) {
 
 	// …and the default Loan:Principal is NOT created (the Loan parent still
 	// exists from the interest default, but has no Principal child).
-	if loanParent, err := svc.Category.GetByName("Loan", nil); err == nil {
-		if _, err := svc.Category.GetByName("Principal", &loanParent.ID); err == nil {
+	if loanParent, err := svc.Category.GetByName(t.Context(), "Loan", nil); err == nil {
+		if _, err := svc.Category.GetByName(t.Context(), "Principal", &loanParent.ID); err == nil {
 			t.Error("Loan:Principal should not be created when --principal-category is explicit")
 		}
 	}
@@ -274,7 +274,7 @@ func TestLoanAdd_CategoryByID(t *testing.T) {
 		t.Fatalf("category add: %v", err)
 	}
 	svc, database := clitest.OpenSvcDB(t, dbPath)
-	housing, err := svc.Category.GetByName("Housing", nil)
+	housing, err := svc.Category.GetByName(t.Context(), "Housing", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +297,11 @@ func TestLoanAdd_CategoryByID(t *testing.T) {
 		t.Fatalf("loan add: %v", err)
 	}
 	svc = clitest.OpenSvc(t, dbPath)
-	checking, err := svc.Account.GetByName("Checking")
+	checking, err := svc.Account.GetByName(t.Context(), "Checking")
 	if err != nil {
 		t.Fatal(err)
 	}
-	scheds, err := svc.Scheduled.ListByAccount(checking.ID)
+	scheds, err := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	if err != nil || len(scheds) != 1 {
 		t.Fatalf("%d schedules, error %v; want 1", len(scheds), err)
 	}
@@ -309,7 +309,7 @@ func TestLoanAdd_CategoryByID(t *testing.T) {
 		t.Errorf("principal category = %v, want Housing %v", p.CategoryID, housing.ID)
 	}
 	for _, name := range []string{unknown, housing.ID.String()} {
-		if _, err := svc.Category.GetByName(name, nil); err == nil {
+		if _, err := svc.Category.GetByName(t.Context(), name, nil); err == nil {
 			t.Errorf("a category named %s was created", name)
 		}
 	}
@@ -325,16 +325,16 @@ func TestLoanAdd_EmptyPrincipalCategoryUnlabeled(t *testing.T) {
 	}
 	svc := clitest.OpenSvc(t, dbPath)
 
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, _ := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, _ := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	p := principalSplit(t, scheds[0])
 	if p.CategoryID.Valid {
 		t.Errorf(`principal category = %v, want unset (--principal-category "")`, p.CategoryID)
 	}
 
 	// No Loan:Principal was created.
-	if loanParent, err := svc.Category.GetByName("Loan", nil); err == nil {
-		if _, err := svc.Category.GetByName("Principal", &loanParent.ID); err == nil {
+	if loanParent, err := svc.Category.GetByName(t.Context(), "Loan", nil); err == nil {
+		if _, err := svc.Category.GetByName(t.Context(), "Principal", &loanParent.ID); err == nil {
 			t.Error(`Loan:Principal should not be created for --principal-category ""`)
 		}
 	}
@@ -358,8 +358,8 @@ func TestLoanAdd_ComputedPayment(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, _ := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, _ := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	if len(scheds) != 1 {
 		t.Fatalf("got %d schedules, want 1", len(scheds))
 	}
@@ -368,7 +368,7 @@ func TestLoanAdd_ComputedPayment(t *testing.T) {
 	}
 
 	// Origination opening-date rule: balance == principal → open date recorded.
-	loanAcct, _ := svc.Account.GetByName("Car Loan")
+	loanAcct, _ := svc.Account.GetByName(t.Context(), "Car Loan")
 	if !loanAcct.OpeningDate.Equal(types.NewDate(2026, time.July, 1)) {
 		t.Errorf("opening date = %s, want 2026-07-01 (origination)", loanAcct.OpeningDate)
 	}
@@ -385,8 +385,8 @@ func TestLoanAdd_ZeroRateOmitsInterestLine(t *testing.T) {
 	}
 
 	svc := clitest.OpenSvc(t, dbPath)
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, _ := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, _ := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	if len(scheds) != 1 {
 		t.Fatalf("got %d schedules, want 1", len(scheds))
 	}
@@ -399,14 +399,14 @@ func TestLoanAdd_ZeroRateOmitsInterestLine(t *testing.T) {
 	// the principal line is still labeled Loan:Principal by default, so the Loan
 	// parent + Principal child do exist (spec: "0% loans, principal still
 	// labeled").
-	loanParent, err := svc.Category.GetByName("Loan", nil)
+	loanParent, err := svc.Category.GetByName(t.Context(), "Loan", nil)
 	if err != nil {
 		t.Fatalf("Loan parent should exist for the default Loan:Principal: %v", err)
 	}
-	if _, err := svc.Category.GetByName("Interest", &loanParent.ID); err == nil {
+	if _, err := svc.Category.GetByName(t.Context(), "Interest", &loanParent.ID); err == nil {
 		t.Error("0% loan should not create the Loan:Interest category")
 	}
-	if _, err := svc.Category.GetByName("Principal", &loanParent.ID); err != nil {
+	if _, err := svc.Category.GetByName(t.Context(), "Principal", &loanParent.ID); err != nil {
 		t.Errorf("0%% loan should label its principal line Loan:Principal: %v", err)
 	}
 }
@@ -425,7 +425,7 @@ func TestLoanAdd_NegativeAmortizationRejected(t *testing.T) {
 	}
 	// Nothing created.
 	svc := clitest.OpenSvc(t, dbPath)
-	if _, err := svc.Account.GetByName("Bad"); err == nil {
+	if _, err := svc.Account.GetByName(t.Context(), "Bad"); err == nil {
 		t.Error("loan account should not exist after a rejected add")
 	}
 }
@@ -466,7 +466,7 @@ func TestLoanAdd_FundingAccountErrors(t *testing.T) {
 		repo := account.NewRepository(database)
 		brokerage := account.NewAccount("Brokerage", account.TypeInvestment, "USD",
 			types.ZeroMoney, types.NewDate(2000, time.January, 1))
-		if err := repo.Create(brokerage); err != nil {
+		if err := repo.Create(t.Context(), brokerage); err != nil {
 			t.Fatalf("create brokerage: %v", err)
 		}
 		database.Close()
@@ -484,13 +484,13 @@ func TestLoanAdd_FundingAccountErrors(t *testing.T) {
 		repo := account.NewRepository(database)
 		empty := account.NewAccount("Empty", account.TypeChecking, "USD",
 			types.ZeroMoney, types.NewDate(2000, time.January, 1))
-		if err := repo.Create(empty); err != nil {
+		if err := repo.Create(t.Context(), empty); err != nil {
 			t.Fatalf("create empty: %v", err)
 		}
 		database.Close()
 
 		svc := clitest.OpenSvc(t, dbPath)
-		if err := svc.Account.Close(empty.ID, types.Today()); err != nil {
+		if err := svc.Account.Close(t.Context(), empty.ID, types.Today()); err != nil {
 			t.Fatalf("close account: %v", err)
 		}
 		_, err := runLoan(t, "loan", "add", "--file", dbPath, "--name", "M",
@@ -524,7 +524,7 @@ func TestLoanAdd_MidLifeOpeningDateIsToday(t *testing.T) {
 		t.Fatalf("loan add: %v", err)
 	}
 	svc := clitest.OpenSvc(t, dbPath)
-	loanAcct, _ := svc.Account.GetByName("Mortgage")
+	loanAcct, _ := svc.Account.GetByName(t.Context(), "Mortgage")
 	if loanAcct.OpeningDate.Equal(types.NewDate(2020, time.January, 1)) {
 		t.Error("mid-life loan should not record the origination open date")
 	}
@@ -550,8 +550,8 @@ func TestLoanAdd_PostRecomputesSplits(t *testing.T) {
 
 	// Locate the schedule's full ID and post it through the CLI.
 	svc := clitest.OpenSvc(t, dbPath)
-	checking, _ := svc.Account.GetByName("Checking")
-	scheds, _ := svc.Scheduled.ListByAccount(checking.ID)
+	checking, _ := svc.Account.GetByName(t.Context(), "Checking")
+	scheds, _ := svc.Scheduled.ListByAccount(t.Context(), checking.ID)
 	if len(scheds) != 1 {
 		t.Fatalf("got %d schedules, want 1", len(scheds))
 	}
@@ -564,8 +564,8 @@ func TestLoanAdd_PostRecomputesSplits(t *testing.T) {
 	// Reopen: loan balance moved by the computed month-1 principal 459.83
 	// (interest = round(32000 * 5.9 / 1200) = 157.33; principal = 617.16 - 157.33).
 	svc2 := clitest.OpenSvc(t, dbPath)
-	loanAcct, _ := svc2.Account.GetByName("Car Loan")
-	bal, err := svc2.Account.GetBalance(loanAcct.ID)
+	loanAcct, _ := svc2.Account.GetByName(t.Context(), "Car Loan")
+	bal, err := svc2.Account.GetBalance(t.Context(), loanAcct.ID)
 	if err != nil {
 		t.Fatalf("get balance: %v", err)
 	}

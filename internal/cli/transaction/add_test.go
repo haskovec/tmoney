@@ -73,7 +73,7 @@ func TestTransactionAdd_InvalidDate(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -106,7 +106,7 @@ func TestTransactionAdd_CategoryNotFound(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -125,7 +125,7 @@ func TestTransactionAdd_Basic(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -147,13 +147,13 @@ func TestTransactionAdd_Basic(t *testing.T) {
 		t.Errorf("expected amount in output, got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	txnRepo := transactiondom.NewRepository(database)
-	transactions, err := txnRepo.ListByAccount(acct.ID)
+	transactions, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestTransactionAdd_PayeeAutoCreate(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -188,13 +188,13 @@ func TestTransactionAdd_PayeeAutoCreate(t *testing.T) {
 		t.Errorf("expected '(new)' marker for auto-created payee, got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	payeeRepo := payee.NewRepository(database)
-	p, err := payeeRepo.GetByName("Coffee Shop")
+	p, err := payeeRepo.GetByName(t.Context(), "Coffee Shop")
 	if err != nil {
 		t.Errorf("expected payee to be created: %v", err)
 	}
@@ -207,12 +207,12 @@ func TestTransactionAdd_ExistingPayee(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	payeeRepo := payee.NewRepository(database)
 	existing := payee.NewPayee("Coffee Shop")
-	if err := payeeRepo.Create(existing); err != nil {
+	if err := payeeRepo.Create(t.Context(), existing); err != nil {
 		t.Fatalf("setup: create payee: %v", err)
 	}
 	database.Close()
@@ -236,12 +236,12 @@ func TestTransactionAdd_WithCategory(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Food", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	database.Close()
@@ -257,13 +257,13 @@ func TestTransactionAdd_WithCategory(t *testing.T) {
 		t.Errorf("expected category in output, got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	txnRepo := transactiondom.NewRepository(database)
-	transactions, err := txnRepo.ListByAccount(acct.ID)
+	transactions, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestTransactionAdd_ValueAdjustmentCategory(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("House", account.TypeAsset, "USD", types.MustNewMoney("450000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create asset account: %v", err)
 	}
 	database.Close()
@@ -301,13 +301,13 @@ func TestTransactionAdd_ValueAdjustmentCategory(t *testing.T) {
 		t.Errorf("expected Value Adjustment in output, got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	txnRepo := transactiondom.NewRepository(database)
-	transactions, err := txnRepo.ListByAccount(acct.ID)
+	transactions, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestTransactionAdd_ValueAdjustmentCategory(t *testing.T) {
 
 	// The resolved category must be the system one.
 	catSvc := category.NewService(category.NewRepository(database), database)
-	va, err := catSvc.GetByName(category.ValueAdjustmentCategoryName, nil)
+	va, err := catSvc.GetByName(t.Context(), category.ValueAdjustmentCategoryName, nil)
 	if err != nil {
 		t.Fatalf("GetByName(Value Adjustment): %v", err)
 	}
@@ -336,7 +336,7 @@ func TestTransactionAdd_WithDateAndMemo(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.NewDate(2000, time.January, 1))
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -355,13 +355,13 @@ func TestTransactionAdd_WithDateAndMemo(t *testing.T) {
 		t.Errorf("expected memo in output, got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	txnRepo := transactiondom.NewRepository(database)
-	transactions, err := txnRepo.ListByAccount(acct.ID)
+	transactions, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}
@@ -380,12 +380,12 @@ func TestTransactionAdd_FullExample(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.NewDate(2000, time.January, 1))
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Dining", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	database.Close()

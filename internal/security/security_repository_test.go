@@ -28,13 +28,13 @@ func TestRepository_Create(t *testing.T) {
 		sec.AssetClass = AssetClassLargeCapStock
 		sec.SetExchange("NASDAQ")
 
-		err := repo.Create(sec)
+		err := repo.Create(t.Context(), sec)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify it was persisted by reading it back
-		retrieved, err := repo.GetByID(sec.ID)
+		retrieved, err := repo.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -68,12 +68,12 @@ func TestRepository_Create(t *testing.T) {
 		sec := NewSecurity("BTC", "Bitcoin", TypeOther)
 		sec.AssetClass = AssetClassCrypto
 
-		err := repo.Create(sec)
+		err := repo.Create(t.Context(), sec)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(sec.ID)
+		retrieved, err := repo.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -87,12 +87,12 @@ func TestRepository_Create(t *testing.T) {
 		repo := NewRepository(database)
 
 		sec1 := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := repo.Create(sec1); err != nil {
+		if err := repo.Create(t.Context(), sec1); err != nil {
 			t.Fatalf("Create first security error = %v", err)
 		}
 
 		sec2 := NewSecurity("AAPL", "Apple Different", TypeETF)
-		err := repo.Create(sec2)
+		err := repo.Create(t.Context(), sec2)
 		if err == nil {
 			t.Error("Create() expected error for duplicate ticker+currency")
 		}
@@ -107,13 +107,13 @@ func TestRepository_Create(t *testing.T) {
 
 		sec1 := NewSecurity("VOD", "Vodafone USD", TypeStock)
 		sec1.Currency = "USD"
-		if err := repo.Create(sec1); err != nil {
+		if err := repo.Create(t.Context(), sec1); err != nil {
 			t.Fatalf("Create first security error = %v", err)
 		}
 
 		sec2 := NewSecurity("VOD", "Vodafone GBP", TypeStock)
 		sec2.Currency = "GBP"
-		err := repo.Create(sec2)
+		err := repo.Create(t.Context(), sec2)
 		if err != nil {
 			t.Fatalf("Create second security with different currency error = %v", err)
 		}
@@ -126,11 +126,11 @@ func TestRepository_GetByID(t *testing.T) {
 		repo := NewRepository(database)
 
 		sec := NewSecurity("MSFT", "Microsoft Corp.", TypeStock)
-		if err := repo.Create(sec); err != nil {
+		if err := repo.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(sec.ID)
+		retrieved, err := repo.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -143,7 +143,7 @@ func TestRepository_GetByID(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		_, err := repo.GetByID(types.NewID())
+		_, err := repo.GetByID(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("GetByID() expected error for non-existent ID")
 		}
@@ -164,12 +164,12 @@ func TestRepository_List(t *testing.T) {
 		sec3.Hidden = true
 
 		for _, s := range []*Security{sec1, sec2, sec3} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
-		results, err := repo.List(Filter{})
+		results, err := repo.List(t.Context(), Filter{})
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -187,13 +187,13 @@ func TestRepository_List(t *testing.T) {
 		sec2.Hidden = true
 
 		for _, s := range []*Security{sec1, sec2} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
 		excludeHidden := true
-		results, err := repo.List(Filter{ExcludeHidden: &excludeHidden})
+		results, err := repo.List(t.Context(), Filter{ExcludeHidden: &excludeHidden})
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -214,13 +214,13 @@ func TestRepository_List(t *testing.T) {
 		sec3 := NewSecurity("MSFT", "Microsoft", TypeStock)
 
 		for _, s := range []*Security{sec1, sec2, sec3} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
 		st := TypeStock
-		results, err := repo.List(Filter{SecurityType: &st})
+		results, err := repo.List(t.Context(), Filter{SecurityType: &st})
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -239,13 +239,13 @@ func TestRepository_List(t *testing.T) {
 		sec2.AssetClass = AssetClassCrypto
 
 		for _, s := range []*Security{sec1, sec2} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
 		ac := AssetClassCrypto
-		results, err := repo.List(Filter{AssetClass: &ac})
+		results, err := repo.List(t.Context(), Filter{AssetClass: &ac})
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -270,14 +270,14 @@ func TestRepository_List(t *testing.T) {
 		sec3.AssetClass = AssetClassInternationalStock
 
 		for _, s := range []*Security{sec1, sec2, sec3} {
-			if err := repo.Create(s); err != nil {
+			if err := repo.Create(t.Context(), s); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 		}
 
 		st := TypeStock
 		excludeHidden := true
-		results, err := repo.List(Filter{SecurityType: &st, ExcludeHidden: &excludeHidden})
+		results, err := repo.List(t.Context(), Filter{SecurityType: &st, ExcludeHidden: &excludeHidden})
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -290,7 +290,7 @@ func TestRepository_List(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		results, err := repo.List(Filter{})
+		results, err := repo.List(t.Context(), Filter{})
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -309,7 +309,7 @@ func TestRepository_Update(t *testing.T) {
 		repo := NewRepository(database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := repo.Create(sec); err != nil {
+		if err := repo.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
@@ -323,12 +323,12 @@ func TestRepository_Update(t *testing.T) {
 		sec.SetExchange("NYSE")
 		sec.Hidden = true
 
-		err := repo.Update(sec)
+		err := repo.Update(t.Context(), sec)
 		if err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, err := repo.GetByID(sec.ID)
+		retrieved, err := repo.GetByID(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -363,7 +363,7 @@ func TestRepository_Update(t *testing.T) {
 		repo := NewRepository(database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		err := repo.Update(sec)
+		err := repo.Update(t.Context(), sec)
 		if err == nil {
 			t.Error("Update() expected error for non-existent ID")
 		}
@@ -378,15 +378,15 @@ func TestRepository_Update(t *testing.T) {
 
 		sec1 := NewSecurity("AAPL", "Apple Inc.", TypeStock)
 		sec2 := NewSecurity("MSFT", "Microsoft", TypeStock)
-		if err := repo.Create(sec1); err != nil {
+		if err := repo.Create(t.Context(), sec1); err != nil {
 			t.Fatalf("Create first error = %v", err)
 		}
-		if err := repo.Create(sec2); err != nil {
+		if err := repo.Create(t.Context(), sec2); err != nil {
 			t.Fatalf("Create second error = %v", err)
 		}
 
 		sec2.Ticker = "AAPL" // conflict with sec1
-		err := repo.Update(sec2)
+		err := repo.Update(t.Context(), sec2)
 		if err == nil {
 			t.Error("Update() expected error for duplicate ticker+currency")
 		}
@@ -402,16 +402,16 @@ func TestRepository_Delete(t *testing.T) {
 		repo := NewRepository(database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := repo.Create(sec); err != nil {
+		if err := repo.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		err := repo.Delete(sec.ID)
+		err := repo.Delete(t.Context(), sec.ID)
 		if err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err = repo.GetByID(sec.ID)
+		_, err = repo.GetByID(t.Context(), sec.ID)
 		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 			t.Errorf("Expected NotFoundError after delete, got %T: %v", err, err)
 		}
@@ -422,12 +422,12 @@ func TestRepository_Delete(t *testing.T) {
 		repo := NewRepository(database)
 
 		sec := NewSecurity("AAPL", "Apple Inc.", TypeStock)
-		if err := repo.Create(sec); err != nil {
+		if err := repo.Create(t.Context(), sec); err != nil {
 			t.Fatalf("Create security error = %v", err)
 		}
 
 		// Insert a price directly
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO security_prices (id, security_id, date, price, source, created_at)
 			VALUES (gen_random_uuid(), CAST(? AS UUID), '2024-01-15', 185.50, 'manual', CURRENT_TIMESTAMP)
 		`, sec.ID.String())
@@ -435,7 +435,7 @@ func TestRepository_Delete(t *testing.T) {
 			t.Fatalf("Insert price error = %v", err)
 		}
 
-		err = repo.Delete(sec.ID)
+		err = repo.Delete(t.Context(), sec.ID)
 		if err == nil {
 			t.Error("Delete() expected error when security has prices")
 		}
@@ -448,7 +448,7 @@ func TestRepository_Delete(t *testing.T) {
 		database := createTestDB(t)
 		repo := NewRepository(database)
 
-		err := repo.Delete(types.NewID())
+		err := repo.Delete(t.Context(), types.NewID())
 		if err == nil {
 			t.Error("Delete() expected error for non-existent ID")
 		}

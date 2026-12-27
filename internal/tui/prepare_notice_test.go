@@ -12,7 +12,7 @@ import (
 
 func openDamaged(t *testing.T) *db.DB {
 	t.Helper()
-	database, err := db.Open(clitest.DamagedHealFile(t))
+	database, err := db.Open(t.Context(), clitest.DamagedHealFile(t))
 	if err != nil {
 		t.Fatal(err)
 	}

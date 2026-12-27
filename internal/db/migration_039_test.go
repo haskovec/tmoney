@@ -40,7 +40,7 @@ func TestMigration039(t *testing.T) {
 		 VALUES ('` + schedID + `', '` + acct + `', '` + usedPayee + `', -12.50, 'monthly', '2025-01-01', '2025-03-01')`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -88,11 +88,11 @@ func TestMigration039(t *testing.T) {
 	})
 
 	t.Run("one transaction deletes a payee's aliases and then the payee", func(t *testing.T) {
-		err := database.WithTx(func(tx Queryer) error {
-			if _, err := tx.Exec(`DELETE FROM payee_aliases WHERE payee_id = CAST(? AS UUID)`, freePayee); err != nil {
+		err := database.WithTx(t.Context(), func(tx Queryer) error {
+			if _, err := tx.ExecContext(t.Context(), `DELETE FROM payee_aliases WHERE payee_id = CAST(? AS UUID)`, freePayee); err != nil {
 				return err
 			}
-			_, err := tx.Exec(`DELETE FROM payees WHERE id = CAST(? AS UUID)`, freePayee)
+			_, err := tx.ExecContext(t.Context(), `DELETE FROM payees WHERE id = CAST(? AS UUID)`, freePayee)
 			return err
 		})
 		if err != nil {
@@ -101,23 +101,23 @@ func TestMigration039(t *testing.T) {
 	})
 
 	t.Run("inbound FKs from transactions and scheduled_transactions stay enforced", func(t *testing.T) {
-		if _, err := database.Conn().Exec(`DELETE FROM payee_aliases WHERE payee_id = CAST(? AS UUID)`, usedPayee); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM payee_aliases WHERE payee_id = CAST(? AS UUID)`, usedPayee); err != nil {
 			t.Fatalf("delete aliases: %v", err)
 		}
-		if _, err := database.Conn().Exec(`DELETE FROM payees WHERE id = CAST(? AS UUID)`, usedPayee); err == nil {
+		if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM payees WHERE id = CAST(? AS UUID)`, usedPayee); err == nil {
 			t.Error("expected FK error deleting payee referenced by transactions and schedules")
 		}
-		if _, err := database.Conn().Exec(`DELETE FROM transactions WHERE id = CAST(? AS UUID)`, txnID); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM transactions WHERE id = CAST(? AS UUID)`, txnID); err != nil {
 			t.Fatalf("delete transaction: %v", err)
 		}
-		if _, err := database.Conn().Exec(`DELETE FROM payees WHERE id = CAST(? AS UUID)`, usedPayee); err == nil {
+		if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM payees WHERE id = CAST(? AS UUID)`, usedPayee); err == nil {
 			t.Error("expected FK error deleting payee referenced by a scheduled transaction")
 		}
 	})
 
 	t.Run("uuidv7 default remains on payee_aliases and fills new rows", func(t *testing.T) {
 		var def string
-		if err := database.Conn().QueryRow(
+		if err := database.Conn().QueryRowContext(t.Context(),
 			`SELECT column_default FROM duckdb_columns() WHERE table_name = 'payee_aliases' AND column_name = 'id'`,
 		).Scan(&def); err != nil {
 			t.Fatalf("read default: %v", err)
@@ -125,7 +125,7 @@ func TestMigration039(t *testing.T) {
 		if def != "uuidv7()" {
 			t.Errorf("payee_aliases.id default = %q, want uuidv7()", def)
 		}
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO payee_aliases (payee_id, pattern, match_type) VALUES (CAST(? AS UUID), 'CORNER', 'contains')`,
 			usedPayee,
 		); err != nil {
@@ -137,7 +137,7 @@ func TestMigration039(t *testing.T) {
 // aliasSnapshot returns every payee_aliases row as text, ordered by id.
 func aliasSnapshot(t *testing.T, database *DB) []string {
 	t.Helper()
-	rows, err := database.Conn().Query(`
+	rows, err := database.Conn().QueryContext(t.Context(), `
 		SELECT CAST(id AS VARCHAR), CAST(payee_id AS VARCHAR), pattern, match_type, CAST(created_at AS VARCHAR)
 		FROM payee_aliases ORDER BY id
 	`)

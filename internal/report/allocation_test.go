@@ -15,7 +15,7 @@ func (e *holdingsEnv) classed(t *testing.T, ticker, name string, class security.
 	t.Helper()
 	sec := security.NewSecurity(ticker, name, security.TypeETF)
 	sec.AssetClass = class
-	if err := e.secs.Create(sec); err != nil {
+	if err := e.secs.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	return sec
@@ -23,7 +23,7 @@ func (e *holdingsEnv) classed(t *testing.T, ticker, name string, class security.
 
 func (e *holdingsEnv) allocation(t *testing.T) *Allocation {
 	t.Helper()
-	rpt, err := e.svc.Allocation()
+	rpt, err := e.svc.Allocation(t.Context())
 	if err != nil {
 		t.Fatalf("Allocation() error = %v", err)
 	}

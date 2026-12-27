@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -71,13 +72,13 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 
 	var targets []*account.Account
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
 		targets = []*account.Account{acct}
 	} else {
-		accts, err := svc.Account.List(false)
+		accts, err := svc.Account.List(context.TODO(), false)
 		if err != nil {
 			return fmt.Errorf("failed to list accounts: %w", err)
 		}
@@ -95,7 +96,7 @@ func runInvestmentDisableLots(opts *investmentDisableLotsOptions, w, errW io.Wri
 	anyApplied := false
 	failed := false
 	for _, acct := range targets {
-		res, err := svc.Investment.DisableLots(acct.ID, opts.confirm)
+		res, err := svc.Investment.DisableLots(context.TODO(), acct.ID, opts.confirm)
 		if err != nil {
 			if blocked, ok := errors.AsType[*investmentdom.DisableLotsBlockedError](err); ok {
 				printDisableLotsBlocked(w, svc, blocked)

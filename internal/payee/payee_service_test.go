@@ -25,14 +25,14 @@ func TestService_List(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		if err := repo.Create(NewPayee("Payee1")); err != nil {
+		if err := repo.Create(t.Context(), NewPayee("Payee1")); err != nil {
 			t.Fatalf("Create error = %v", err)
 		}
-		if err := repo.Create(NewPayee("Payee2")); err != nil {
+		if err := repo.Create(t.Context(), NewPayee("Payee2")); err != nil {
 			t.Fatalf("Create error = %v", err)
 		}
 
-		payees, err := svc.List()
+		payees, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -49,11 +49,11 @@ func TestService_GetOrCreate(t *testing.T) {
 		svc := NewService(repo, database)
 
 		existing := NewPayee("Existing")
-		if err := repo.Create(existing); err != nil {
+		if err := repo.Create(t.Context(), existing); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		p, created, err := svc.GetOrCreate("Existing")
+		p, created, err := svc.GetOrCreate(t.Context(), "Existing")
 		if err != nil {
 			t.Fatalf("GetOrCreate() error = %v", err)
 		}
@@ -70,7 +70,7 @@ func TestService_GetOrCreate(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		p, created, err := svc.GetOrCreate("New Payee")
+		p, created, err := svc.GetOrCreate(t.Context(), "New Payee")
 		if err != nil {
 			t.Fatalf("GetOrCreate() error = %v", err)
 		}
@@ -82,7 +82,7 @@ func TestService_GetOrCreate(t *testing.T) {
 		}
 
 		// Verify it was persisted
-		retrieved, err := repo.GetByName("New Payee")
+		retrieved, err := repo.GetByName(t.Context(), "New Payee")
 		if err != nil {
 			t.Fatalf("GetByName() error = %v", err)
 		}
@@ -96,7 +96,7 @@ func TestService_GetOrCreate(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		p1, created1, err := svc.GetOrCreate("Test")
+		p1, created1, err := svc.GetOrCreate(t.Context(), "Test")
 		if err != nil {
 			t.Fatalf("First GetOrCreate() error = %v", err)
 		}
@@ -104,7 +104,7 @@ func TestService_GetOrCreate(t *testing.T) {
 			t.Error("First call should create")
 		}
 
-		p2, created2, err := svc.GetOrCreate("Test")
+		p2, created2, err := svc.GetOrCreate(t.Context(), "Test")
 		if err != nil {
 			t.Fatalf("Second GetOrCreate() error = %v", err)
 		}
@@ -124,11 +124,11 @@ func TestService_ResolvePayee(t *testing.T) {
 		svc := NewService(repo, database)
 
 		p := NewPayee("Coffee Shop")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		resolved, err := svc.ResolvePayee("Coffee Shop")
+		resolved, err := svc.ResolvePayee(t.Context(), "Coffee Shop")
 		if err != nil {
 			t.Fatalf("ResolvePayee() error = %v", err)
 		}
@@ -146,14 +146,14 @@ func TestService_ResolvePayee(t *testing.T) {
 		svc := NewService(repo, database)
 
 		p := NewPayee("Amazon")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		alias := testAlias(p.ID, "AMZN", MatchTypeContains)
 		insertAlias(t, repo, alias)
 
-		resolved, err := svc.ResolvePayee("AMZN MARKETPLACE")
+		resolved, err := svc.ResolvePayee(t.Context(), "AMZN MARKETPLACE")
 		if err != nil {
 			t.Fatalf("ResolvePayee() error = %v", err)
 		}
@@ -170,7 +170,7 @@ func TestService_ResolvePayee(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		resolved, err := svc.ResolvePayee("Unknown")
+		resolved, err := svc.ResolvePayee(t.Context(), "Unknown")
 		if err != nil {
 			t.Fatalf("ResolvePayee() error = %v", err)
 		}
@@ -187,11 +187,11 @@ func TestService_ResolveOrCreate(t *testing.T) {
 		svc := NewService(repo, database)
 
 		existing := NewPayee("Existing")
-		if err := repo.Create(existing); err != nil {
+		if err := repo.Create(t.Context(), existing); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		p, created, err := svc.ResolveOrCreate("Existing")
+		p, created, err := svc.ResolveOrCreate(t.Context(), "Existing")
 		if err != nil {
 			t.Fatalf("ResolveOrCreate() error = %v", err)
 		}
@@ -209,14 +209,14 @@ func TestService_ResolveOrCreate(t *testing.T) {
 		svc := NewService(repo, database)
 
 		p := NewPayee("Netflix")
-		if err := repo.Create(p); err != nil {
+		if err := repo.Create(t.Context(), p); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		alias := testAlias(p.ID, "NETFLIX.COM", MatchTypeStartsWith)
 		insertAlias(t, repo, alias)
 
-		resolved, created, err := svc.ResolveOrCreate("NETFLIX.COM PAYMENT")
+		resolved, created, err := svc.ResolveOrCreate(t.Context(), "NETFLIX.COM PAYMENT")
 		if err != nil {
 			t.Fatalf("ResolveOrCreate() error = %v", err)
 		}
@@ -233,7 +233,7 @@ func TestService_ResolveOrCreate(t *testing.T) {
 		repo := NewRepository(database)
 		svc := NewService(repo, database)
 
-		p, created, err := svc.ResolveOrCreate("New Store")
+		p, created, err := svc.ResolveOrCreate(t.Context(), "New Store")
 		if err != nil {
 			t.Fatalf("ResolveOrCreate() error = %v", err)
 		}

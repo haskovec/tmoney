@@ -28,24 +28,24 @@ func TestBalanceCalculation_VoidExcludedFromCurrentBalance(t *testing.T) {
 
 		account := accountpkg.NewAccount("Checking", accountpkg.TypeChecking, "USD",
 			types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-		if err := accountSvc.Create(account); err != nil {
+		if err := accountSvc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		// Add a -100 transaction (will stay)
 		txn1 := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-100.00"))
-		if err := txnSvc.Create(txn1); err != nil {
+		if err := txnSvc.Create(t.Context(), txn1); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Add a -200 transaction (will be voided)
 		txn2 := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-200.00"))
-		if err := txnSvc.Create(txn2); err != nil {
+		if err := txnSvc.Create(t.Context(), txn2); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify balance before void: 1000 - 100 - 200 = 700
-		balBefore, err := accountSvc.GetBalance(account.ID)
+		balBefore, err := accountSvc.GetBalance(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetBalance() error = %v", err)
 		}
@@ -54,12 +54,12 @@ func TestBalanceCalculation_VoidExcludedFromCurrentBalance(t *testing.T) {
 		}
 
 		// Void txn2
-		if err := txnSvc.VoidTransaction(txn2.ID); err != nil {
+		if err := txnSvc.VoidTransaction(t.Context(), txn2.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
 		// Verify balance after void: 1000 - 100 = 900 (void excluded)
-		balAfter, err := accountSvc.GetBalance(account.ID)
+		balAfter, err := accountSvc.GetBalance(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetBalance() error = %v", err)
 		}
@@ -81,44 +81,44 @@ func TestBalanceCalculation_ClearedBalanceIncludesOnlyClearedAndReconciled(t *te
 
 		account := accountpkg.NewAccount("Checking", accountpkg.TypeChecking, "USD",
 			types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-		if err := accountSvc.Create(account); err != nil {
+		if err := accountSvc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		// txn1: -100, uncleared (NOT in cleared balance)
 		txn1 := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-100.00"))
-		if err := txnSvc.Create(txn1); err != nil {
+		if err := txnSvc.Create(t.Context(), txn1); err != nil {
 			t.Fatalf("Create txn1 error = %v", err)
 		}
 
 		// txn2: -200, cleared (IN cleared balance)
 		txn2 := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-200.00"))
-		if err := txnSvc.Create(txn2); err != nil {
+		if err := txnSvc.Create(t.Context(), txn2); err != nil {
 			t.Fatalf("Create txn2 error = %v", err)
 		}
-		if err := txnSvc.ClearTransaction(txn2.ID); err != nil {
+		if err := txnSvc.ClearTransaction(t.Context(), txn2.ID); err != nil {
 			t.Fatalf("ClearTransaction() error = %v", err)
 		}
 
 		// txn3: -300, reconciled (IN cleared balance)
 		txn3 := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-300.00"))
-		if err := txnSvc.Create(txn3); err != nil {
+		if err := txnSvc.Create(t.Context(), txn3); err != nil {
 			t.Fatalf("Create txn3 error = %v", err)
 		}
-		if err := txnRepo.UpdateStatus(txn3.ID, StatusReconciled); err != nil {
+		if err := txnRepo.UpdateStatus(t.Context(), txn3.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
 		// txn4: -400, void (NOT in any balance)
 		txn4 := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-400.00"))
-		if err := txnSvc.Create(txn4); err != nil {
+		if err := txnSvc.Create(t.Context(), txn4); err != nil {
 			t.Fatalf("Create txn4 error = %v", err)
 		}
-		if err := txnSvc.VoidTransaction(txn4.ID); err != nil {
+		if err := txnSvc.VoidTransaction(t.Context(), txn4.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
-		balance, err := accountSvc.GetBalance(account.ID)
+		balance, err := accountSvc.GetBalance(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("GetBalance() error = %v", err)
 		}
@@ -151,20 +151,20 @@ func TestBalanceCalculation_ReconciledInClearedBalance(t *testing.T) {
 
 		account := accountpkg.NewAccount("Checking", accountpkg.TypeChecking, "USD",
 			types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-		if err := accountSvc.Create(account); err != nil {
+		if err := accountSvc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		// Only reconciled transaction: -150
 		txn := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-150.00"))
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
-		balance, _ := accountSvc.GetBalance(account.ID)
+		balance, _ := accountSvc.GetBalance(t.Context(), account.ID)
 
 		// Both balances should include the reconciled transaction
 		// current = 1000 - 150 = 850, cleared = 1000 - 150 = 850
@@ -189,26 +189,26 @@ func TestBalanceCalculation_UnReconciledRemainsInClearedBalance(t *testing.T) {
 
 		account := accountpkg.NewAccount("Checking", accountpkg.TypeChecking, "USD",
 			types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-		if err := accountSvc.Create(account); err != nil {
+		if err := accountSvc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		txn := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-250.00"))
-		if err := txnSvc.Create(txn); err != nil {
+		if err := txnSvc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Reconcile then un-reconcile -> cleared, written the way production writes
 		// it: reconciliation.Service marks reconciled (reconciliation_service.go:282)
 		// and UndoFinish restores the prior status (:391), both through UpdateStatus.
-		if err := txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
-		if err := txnRepo.UpdateStatus(txn.ID, StatusCleared); err != nil {
+		if err := txnRepo.UpdateStatus(t.Context(), txn.ID, StatusCleared); err != nil {
 			t.Fatalf("UpdateStatus(cleared) error = %v", err)
 		}
 
-		balance, _ := accountSvc.GetBalance(account.ID)
+		balance, _ := accountSvc.GetBalance(t.Context(), account.ID)
 
 		// current = 1000 - 250 = 750
 		if !balance.CurrentBalance.Equal(types.MustNewMoney("750.00")) {
@@ -236,30 +236,30 @@ func TestStatusLifecycle_UnclearedToClearedToVoid(t *testing.T) {
 		account := createTestAccount(t, accountRepo, "Checking")
 
 		txn := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-50.00"))
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// 1. Starts uncleared
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		if retrieved.Status != StatusUncleared {
 			t.Errorf("Step 1: expected uncleared, got %s", retrieved.Status)
 		}
 
 		// 2. Clear
-		if err := svc.ClearTransaction(txn.ID); err != nil {
+		if err := svc.ClearTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("ClearTransaction() error = %v", err)
 		}
-		retrieved, _ = svc.GetByID(txn.ID)
+		retrieved, _ = svc.GetByID(t.Context(), txn.ID)
 		if retrieved.Status != StatusCleared {
 			t.Errorf("Step 2: expected cleared, got %s", retrieved.Status)
 		}
 
 		// 3. Void from cleared state
-		if err := svc.VoidTransaction(txn.ID); err != nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
-		retrieved, _ = svc.GetByID(txn.ID)
+		retrieved, _ = svc.GetByID(t.Context(), txn.ID)
 		if retrieved.Status != StatusVoid {
 			t.Errorf("Step 3: expected void, got %s", retrieved.Status)
 		}
@@ -275,31 +275,31 @@ func TestStatusLifecycle_VoidIsTerminal(t *testing.T) {
 		account := createTestAccount(t, accountRepo, "Checking")
 
 		txn := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-50.00"))
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.VoidTransaction(txn.ID); err != nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
 		// All status transitions should fail
-		if err := svc.ClearTransaction(txn.ID); err == nil {
+		if err := svc.ClearTransaction(t.Context(), txn.ID); err == nil {
 			t.Error("ClearTransaction on void should fail")
 		}
-		if err := svc.MarkTransactionUncleared(txn.ID); err == nil {
+		if err := svc.MarkTransactionUncleared(t.Context(), txn.ID); err == nil {
 			t.Error("MarkTransactionUncleared on void should fail")
 		}
-		if err := svc.VoidTransaction(txn.ID); err == nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err == nil {
 			t.Error("VoidTransaction on void should fail")
 		}
 
 		// Edit and delete should also fail
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		retrieved.Amount = types.MustNewMoney("-99.00")
-		if err := svc.Update(retrieved); err == nil {
+		if err := svc.Update(t.Context(), retrieved); err == nil {
 			t.Error("Update on void should fail")
 		}
-		if err := svc.Delete(txn.ID); err == nil {
+		if err := svc.Delete(t.Context(), txn.ID); err == nil {
 			t.Error("Delete on void should fail")
 		}
 	})
@@ -311,33 +311,33 @@ func TestStatusLifecycle_ReconciledIsLocked(t *testing.T) {
 		account := createTestAccount(t, accountRepo, "Checking")
 
 		txn := NewTransaction(account.ID, types.Today(), types.MustNewMoney("-50.00"))
-		if err := svc.Create(txn); err != nil {
+		if err := svc.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		// Reconciled is reached the way production reaches it: reconciliation.Service
 		// writes the status column directly (reconciliation_service.go:282).
-		if err := svc.txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := svc.txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus(reconciled) error = %v", err)
 		}
 
 		// Status transitions should fail
-		if err := svc.ClearTransaction(txn.ID); err == nil {
+		if err := svc.ClearTransaction(t.Context(), txn.ID); err == nil {
 			t.Error("ClearTransaction on reconciled should fail")
 		}
-		if err := svc.MarkTransactionUncleared(txn.ID); err == nil {
+		if err := svc.MarkTransactionUncleared(t.Context(), txn.ID); err == nil {
 			t.Error("MarkTransactionUncleared on reconciled should fail")
 		}
-		if err := svc.VoidTransaction(txn.ID); err == nil {
+		if err := svc.VoidTransaction(t.Context(), txn.ID); err == nil {
 			t.Error("VoidTransaction on reconciled should fail")
 		}
 
 		// Edit and delete should fail
-		retrieved, _ := svc.GetByID(txn.ID)
+		retrieved, _ := svc.GetByID(t.Context(), txn.ID)
 		retrieved.Amount = types.MustNewMoney("-99.00")
-		if err := svc.Update(retrieved); err == nil {
+		if err := svc.Update(t.Context(), retrieved); err == nil {
 			t.Error("Update on reconciled should fail")
 		}
-		if err := svc.Delete(txn.ID); err == nil {
+		if err := svc.Delete(t.Context(), txn.ID); err == nil {
 			t.Error("Delete on reconciled should fail")
 		}
 	})
@@ -357,16 +357,16 @@ func TestStatusLifecycle_SplitVoidWithBalanceImpact(t *testing.T) {
 
 		account := accountpkg.NewAccount("Checking", accountpkg.TypeChecking, "USD",
 			types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-		if err := accountSvc.Create(account); err != nil {
+		if err := accountSvc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		cat1 := category.NewCategory("Food", category.TypeExpense)
 		cat2 := category.NewCategory("Transport", category.TypeExpense)
-		if err := categoryRepo.Create(cat1); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
-		if err := categoryRepo.Create(cat2); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -376,29 +376,29 @@ func TestStatusLifecycle_SplitVoidWithBalanceImpact(t *testing.T) {
 			NewSplit(txn.ID, cat1.ID, types.MustNewMoney("-100.00")),
 			NewSplit(txn.ID, cat2.ID, types.MustNewMoney("-50.00")),
 		}
-		if err := txnSvc.CreateWithSplits(txn, splits); err != nil {
+		if err := txnSvc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 			t.Fatalf("CreateWithSplits() error = %v", err)
 		}
 
 		// Balance before: 1000 - 150 = 850
-		balBefore, _ := accountSvc.GetBalance(account.ID)
+		balBefore, _ := accountSvc.GetBalance(t.Context(), account.ID)
 		if !balBefore.CurrentBalance.Equal(types.MustNewMoney("850.00")) {
 			t.Errorf("Expected balance 850 before void, got %s", balBefore.CurrentBalance.String())
 		}
 
 		// Void the split transaction
-		if err := txnSvc.VoidTransaction(txn.ID); err != nil {
+		if err := txnSvc.VoidTransaction(t.Context(), txn.ID); err != nil {
 			t.Fatalf("VoidTransaction() error = %v", err)
 		}
 
 		// Balance after: 1000 (void excluded, splits removed)
-		balAfter, _ := accountSvc.GetBalance(account.ID)
+		balAfter, _ := accountSvc.GetBalance(t.Context(), account.ID)
 		if !balAfter.CurrentBalance.Equal(types.MustNewMoney("1000.00")) {
 			t.Errorf("Expected balance 1000 after void, got %s", balAfter.CurrentBalance.String())
 		}
 
 		// Verify splits are removed
-		remainingSplits, _ := txnSvc.GetSplits(txn.ID)
+		remainingSplits, _ := txnSvc.GetSplits(t.Context(), txn.ID)
 		if len(remainingSplits) != 0 {
 			t.Errorf("Expected 0 splits after void, got %d", len(remainingSplits))
 		}
@@ -417,7 +417,7 @@ func TestStatusLifecycle_MultipleVoidsWithBalance(t *testing.T) {
 
 		account := accountpkg.NewAccount("Checking", accountpkg.TypeChecking, "USD",
 			types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-		if err := accountSvc.Create(account); err != nil {
+		if err := accountSvc.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
@@ -426,14 +426,14 @@ func TestStatusLifecycle_MultipleVoidsWithBalance(t *testing.T) {
 		var txnIDs []types.ID
 		for _, amt := range amounts {
 			txn := NewTransaction(account.ID, types.Today(), types.MustNewMoney(amt))
-			if err := txnSvc.Create(txn); err != nil {
+			if err := txnSvc.Create(t.Context(), txn); err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
 			txnIDs = append(txnIDs, txn.ID)
 		}
 
 		// Balance before any voids: 1000 - 100 - 200 - 300 = 400
-		bal, _ := accountSvc.GetBalance(account.ID)
+		bal, _ := accountSvc.GetBalance(t.Context(), account.ID)
 		if !bal.CurrentBalance.Equal(types.MustNewMoney("400.00")) {
 			t.Errorf("Expected 400 before voids, got %s", bal.CurrentBalance.String())
 		}
@@ -441,10 +441,10 @@ func TestStatusLifecycle_MultipleVoidsWithBalance(t *testing.T) {
 		// Void each one and verify balance
 		expectedBalances := []string{"500.00", "700.00", "1000.00"}
 		for i, id := range txnIDs {
-			if err := txnSvc.VoidTransaction(id); err != nil {
+			if err := txnSvc.VoidTransaction(t.Context(), id); err != nil {
 				t.Fatalf("VoidTransaction(%d) error = %v", i, err)
 			}
-			bal, _ := accountSvc.GetBalance(account.ID)
+			bal, _ := accountSvc.GetBalance(t.Context(), account.ID)
 			expected := types.MustNewMoney(expectedBalances[i])
 			if !bal.CurrentBalance.Equal(expected) {
 				t.Errorf("After voiding %d txns: expected %s, got %s",

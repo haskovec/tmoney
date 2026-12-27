@@ -40,7 +40,7 @@ func TestCorporateActions_PageKeysOnAShortTerminal(t *testing.T) {
 func addTestAccount(t *testing.T, a *App, name string, typ account.Type) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, typ, "USD", types.MustNewMoney("100.00"), types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	runCmd(t, a, a.loadSidebarData(), 1)
@@ -103,12 +103,12 @@ func TestAccountSave_ReloadsTheViewOnScreen(t *testing.T) {
 			a.switchView(tc.view)
 			runCmd(t, a, tc.open(a, acct.ID), 1)
 
-			fresh, err := a.services.Account.GetByID(acct.ID)
+			fresh, err := a.services.Account.GetByID(t.Context(), acct.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			fresh.Name = "Contoso Brokerage"
-			if err := a.services.Account.Update(fresh); err != nil {
+			if err := a.services.Account.Update(t.Context(), fresh); err != nil {
 				t.Fatal(err)
 			}
 			_, cmd := a.Update(accountDialogSavedMsg{fileOf: a.fileOfOpen()})
@@ -200,7 +200,7 @@ func TestSecurities_AddedSecurityShowsUnderASearch(t *testing.T) {
 		press(a, append(typed("/tw"), tea.KeyPressMsg{Code: tea.KeyEnter})...)
 
 		sec := security.NewSecurity(ticker, "Fictional "+ticker, security.TypeStock)
-		if err := a.services.Security.Create(sec); err != nil {
+		if err := a.services.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		_, cmd := a.Update(securityAddedMsg{id: sec.ID, fileOf: a.fileOfOpen()})
@@ -232,7 +232,7 @@ func TestPrices_ReloadKeepsTheSearchBeingTyped(t *testing.T) {
 // stores nothing; before, the error gave only the security's ID.
 func TestPriceImport_NamesTheHiddenSecurity(t *testing.T) {
 	a, secs := newAppWithSecurities(t, "ONE", "TWO")
-	if err := a.services.Security.Hide(secs[1].ID); err != nil {
+	if err := a.services.Security.Hide(t.Context(), secs[1].ID); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "prices.csv")
@@ -243,7 +243,7 @@ func TestPriceImport_NamesTheHiddenSecurity(t *testing.T) {
 	if !ok || !strings.Contains(failed.err.Error(), `line 3: security "TWO" is hidden`) {
 		t.Errorf("the import gave %v", failed.err)
 	}
-	if prices, err := a.services.Price.GetPriceHistory(secs[0].ID, nil, nil); err != nil || len(prices) != 0 {
+	if prices, err := a.services.Price.GetPriceHistory(t.Context(), secs[0].ID, nil, nil); err != nil || len(prices) != 0 {
 		t.Errorf("%d prices were stored (%v), want none", len(prices), err)
 	}
 }

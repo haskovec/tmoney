@@ -25,7 +25,7 @@ func TestImport_TooLongPayeeRefusesItsRowOnly(t *testing.T) {
 		"2024-02-03, Fourth Coffee ,-6.50\n" +
 		"2024-02-04,   ,-7.50\n"
 	before := dumpTables(t, e.db)
-	result, err := e.importer.Preview(strings.NewReader(csv), imexport.FormatCSV, e.acct.ID, imexport.ImportOptions{})
+	result, err := e.importer.Preview(t.Context(), strings.NewReader(csv), imexport.FormatCSV, e.acct.ID, imexport.ImportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestImport_TooLongPayeeRefusesItsRowOnly(t *testing.T) {
 	if got := result.NewPayees(); !slices.Equal(got, []string{"Fourth Coffee"}) {
 		t.Errorf("NewPayees = %q, want only Fourth Coffee", got)
 	}
-	if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, 1) {
+	if err := e.importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, 1) {
 		t.Fatalf("Execute: %v, want 1 row refused", err)
 	}
 	want := "row 3: failed to create transaction: invalid payee: name: must be at most 255 characters"
@@ -45,7 +45,7 @@ func TestImport_TooLongPayeeRefusesItsRowOnly(t *testing.T) {
 	if got := e.payeeNames(t); !slices.Equal(got, []string{"Fourth Coffee"}) {
 		t.Errorf("payees = %q, want only Fourth Coffee", got)
 	}
-	rows, err := e.svc.Transaction.ListByAccount(e.acct.ID)
+	rows, err := e.svc.Transaction.ListByAccount(t.Context(), e.acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,13 +110,13 @@ func TestImport_NewPayeesAreThePayeesThatExecuteCreates_Property(t *testing.T) {
 				}
 			}
 			before := e.payeeNames(t)
-			result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
+			result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID, imexport.ImportOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := append(before, result.NewPayees()...)
 			slices.Sort(want)
-			if err := e.importer.Execute(result, e.acct.ID); !isRowsFailed(err, refused) {
+			if err := e.importer.Execute(t.Context(), result, e.acct.ID); !isRowsFailed(err, refused) {
 				t.Fatalf("Execute: %v (%q), want %d rows refused", err, result.Errors, refused)
 			}
 			if got := e.payeeNames(t); !slices.Equal(got, want) {
@@ -130,11 +130,11 @@ func TestImport_NewPayeesAreThePayeesThatExecuteCreates_Property(t *testing.T) {
 // payee for the duplicate check too.
 func TestImport_BlankPayeeMatchesARowWithNoPayee(t *testing.T) {
 	e := newImportEnv(t)
-	if err := e.svc.Transaction.Create(transaction.NewTransaction(e.acct.ID, openDate, types.MustNewMoney("-5.00"))); err != nil {
+	if err := e.svc.Transaction.Create(t.Context(), transaction.NewTransaction(e.acct.ID, openDate, types.MustNewMoney("-5.00"))); err != nil {
 		t.Fatal(err)
 	}
 	records := []imexport.ImportRecord{{Date: openDate, Payee: "  ", Amount: types.MustNewMoney("-5.00")}}
-	result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+	result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 		imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingSkip})
 	if err != nil {
 		t.Fatal(err)

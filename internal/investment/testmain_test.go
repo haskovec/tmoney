@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,7 +24,7 @@ func TestMain(m *testing.M) {
 
 	// Create the template database with all migrations applied
 	templatePath := filepath.Join(tmpDir, "template.tdb")
-	database, err := db.Create(templatePath)
+	database, err := db.Create(context.Background(), templatePath)
 	if err != nil {
 		panic("failed to create template database: " + err.Error())
 	}
@@ -51,7 +52,7 @@ func createTestDBFromTemplate(t *testing.T) *db.DB {
 		t.Fatalf("Failed to write test DB: %v", err)
 	}
 
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}

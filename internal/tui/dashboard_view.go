@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -100,7 +101,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load net worth report
 		if reports := d.reports(); reports != nil {
-			report, err := reports.NetWorthReport()
+			report, err := reports.NetWorthReport(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -109,13 +110,13 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load due scheduled transactions
 		if schedules := d.schedules(); schedules != nil {
-			due, err := schedules.ListDue(types.Today())
+			due, err := schedules.ListDue(context.TODO(), types.Today())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.dueTxns = due
 
-			upcoming, err := schedules.ListUpcoming(30)
+			upcoming, err := schedules.ListUpcoming(context.TODO(), 30)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -135,7 +136,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 
 		// Load payee names for scheduled transactions
 		if payeeSvc := d.payees(); payeeSvc != nil {
-			payees, err := payeeSvc.List()
+			payees, err := payeeSvc.List(context.TODO())
 			if err == nil {
 				for _, p := range payees {
 					data.payeeNames[p.ID] = p.Name
@@ -146,7 +147,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 		// Load account currencies, closed accounts included: a closed
 		// account keeps its schedules until they are redirected.
 		if accountSvc := d.accounts(); accountSvc != nil {
-			accounts, err := accountSvc.List(false)
+			accounts, err := accountSvc.List(context.TODO(), false)
 			if err == nil {
 				for _, acc := range accounts {
 					data.accountCurrencies[acc.ID] = acc.Currency
@@ -163,7 +164,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 				if !account.Type(acct.Type).IsInvestmentType() {
 					continue
 				}
-				val, err := valuations.GetAccountValuation(acct.AccountID, types.Today(), valuationOptionsFor(d.config()))
+				val, err := valuations.GetAccountValuation(context.TODO(), acct.AccountID, types.Today(), valuationOptionsFor(d.config()))
 				if err == nil {
 					data.investmentHoldings[acct.AccountID] = val
 				}
@@ -178,7 +179,7 @@ func (s *dashboardViewState) load(d dashboardDeps) tea.Cmd {
 					}
 				}
 				for secID := range securityIDs {
-					sec, err := secSvc.GetByID(secID)
+					sec, err := secSvc.GetByID(context.TODO(), secID)
 					if err == nil {
 						data.securityTickers[secID] = sec.Ticker
 					}

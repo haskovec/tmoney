@@ -57,7 +57,7 @@ func TestScheduleEdit_KeepsCadence_Property(t *testing.T) {
 			for _, was := range cadences {
 				st := form.seed(t, env)
 				was.onto(st)
-				if err := env.schedSvc.Create(st); err != nil {
+				if err := env.schedSvc.Create(t.Context(), st); err != nil {
 					t.Fatalf("seed %+v: %v", was, err)
 				}
 				start, next := st.StartDate, st.NextDate
@@ -79,7 +79,7 @@ func TestScheduleEdit_KeepsCadence_Property(t *testing.T) {
 							memo, was, start, next, cadenceOf(got), got.StartDate, got.NextDate, got.Memo.String)
 					}
 				}
-				if err := env.schedSvc.Delete(st.ID); err != nil {
+				if err := env.schedSvc.Delete(t.Context(), st.ID); err != nil {
 					t.Fatalf("delete: %v", err)
 				}
 			}
@@ -94,7 +94,7 @@ func TestLoanWizard_EditKeepsCadence(t *testing.T) {
 		t.Run(fmt.Sprintf("day %d", day), func(t *testing.T) {
 			env := newLoanWizardEnv(t)
 			loanAcct := env.seedLoanAccount(t, "Mortgage", "380000", "6.5")
-			interest, err := env.categorySvc.GetOrCreateLoanInterestCategory()
+			interest, err := env.categorySvc.GetOrCreateLoanInterestCategory(t.Context())
 			if err != nil {
 				t.Fatalf("interest category: %v", err)
 			}
@@ -103,19 +103,19 @@ func TestLoanWizard_EditKeepsCadence(t *testing.T) {
 			if day != 0 {
 				st.SetDayOfMonth(day)
 			}
-			if err := env.schedSvc.Update(st); err != nil {
+			if err := env.schedSvc.Update(t.Context(), st); err != nil {
 				t.Fatalf("set the day: %v", err)
 			}
 			was, next := cadenceOf(st), st.NextDate
 
-			accounts, _ := env.accountSvc.List(true)
-			categories, _ := env.categorySvc.List()
+			accounts, _ := env.accountSvc.List(t.Context(), true)
+			categories, _ := env.categorySvc.List(t.Context())
 			env.app.loan = newLoanSurface(buildEditLoanWizard(accounts, categories, st, types.MustNewMoney("380000")))
 			env.set(loanFieldAPR, "7")
 			if msg, ok := env.submit(t).(loanWizardSavedMsg); !ok {
 				t.Fatalf("save gave %v", msg)
 			}
-			got, err := env.schedSvc.GetByID(st.ID)
+			got, err := env.schedSvc.GetByID(t.Context(), st.ID)
 			if err != nil {
 				t.Fatalf("GetByID: %v", err)
 			}
@@ -149,7 +149,7 @@ func TestPaycheckWizard_StoredCadence(t *testing.T) {
 			env := newPaycheckEditEnv(t)
 			st := env.seed(t)
 			tc.was.onto(st)
-			if err := env.schedSvc.Update(st); err != nil {
+			if err := env.schedSvc.Update(t.Context(), st); err != nil {
 				t.Fatalf("setup: %v", err)
 			}
 

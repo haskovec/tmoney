@@ -31,18 +31,18 @@ func newCategoryPathFixture(t *testing.T) categoryPathFixture {
 
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD",
 		types.MustNewMoney("1000.00"), types.MustParseDate("2026-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	f := categoryPathFixture{dbPath: dbPath, acctID: acct.ID}
 	for parentName, id := range map[string]*types.ID{"Food": &f.foodGroceries, "Shopping": &f.shoppingGroceries} {
 		parent := category.NewCategory(parentName, category.TypeExpense)
-		if err := catRepo.Create(parent); err != nil {
+		if err := catRepo.Create(t.Context(), parent); err != nil {
 			t.Fatalf("create %s: %v", parentName, err)
 		}
 		child := category.NewSubcategory("Groceries", parent.ID, category.TypeExpense)
-		if err := catRepo.Create(child); err != nil {
+		if err := catRepo.Create(t.Context(), child); err != nil {
 			t.Fatalf("create %s:Groceries: %v", parentName, err)
 		}
 		*id = child.ID
@@ -55,19 +55,19 @@ func newCategoryPathFixture(t *testing.T) categoryPathFixture {
 // open the file.
 func (f categoryPathFixture) rows(t *testing.T) ([]*transactiondom.Transaction, map[types.ID][]*transactiondom.Split) {
 	t.Helper()
-	database, err := db.Open(f.dbPath)
+	database, err := db.Open(t.Context(), f.dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer database.Close()
 	svc := app.NewServices(database)
-	rows, err := svc.Transaction.ListByAccount(f.acctID)
+	rows, err := svc.Transaction.ListByAccount(t.Context(), f.acctID)
 	if err != nil {
 		t.Fatalf("list transactions: %v", err)
 	}
 	splits := map[types.ID][]*transactiondom.Split{}
 	for _, r := range rows {
-		if splits[r.ID], err = svc.Transaction.GetSplits(r.ID); err != nil {
+		if splits[r.ID], err = svc.Transaction.GetSplits(t.Context(), r.ID); err != nil {
 			t.Fatalf("GetSplits: %v", err)
 		}
 	}

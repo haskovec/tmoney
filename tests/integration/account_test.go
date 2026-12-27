@@ -19,7 +19,7 @@ func TestAccountLifecycle(t *testing.T) {
 	defer database.Close()
 
 	// Verify schema version is correct
-	version, err := database.SchemaVersion()
+	version, err := database.SchemaVersion(t.Context())
 	if err != nil {
 		t.Fatalf("Failed to get schema version: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestAccountLifecycle(t *testing.T) {
 		account.SetInstitution("Cedar Bank")
 		account.SetAccountNumber("1234")
 
-		err = repo.Create(account)
+		err = repo.Create(t.Context(), account)
 		if err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
@@ -49,7 +49,7 @@ func TestAccountLifecycle(t *testing.T) {
 
 	// Step 3: List all accounts
 	t.Run("List accounts", func(t *testing.T) {
-		accounts, err := repo.List(false)
+		accounts, err := repo.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("Failed to list accounts: %v", err)
 		}
@@ -86,7 +86,7 @@ func TestAccountLifecycle(t *testing.T) {
 	// Step 4: Retrieve by ID and by name
 	t.Run("Get account by ID and name", func(t *testing.T) {
 		// Get by name
-		account, err := repo.GetByName("Cedar Checking")
+		account, err := repo.GetByName(t.Context(), "Cedar Checking")
 		if err != nil {
 			t.Fatalf("Failed to get account by name: %v", err)
 		}
@@ -95,7 +95,7 @@ func TestAccountLifecycle(t *testing.T) {
 		}
 
 		// Get by ID
-		accountByID, err := repo.GetByID(account.ID)
+		accountByID, err := repo.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to get account by ID: %v", err)
 		}
@@ -106,7 +106,7 @@ func TestAccountLifecycle(t *testing.T) {
 
 	// Step 5: Update the account
 	t.Run("Update account", func(t *testing.T) {
-		account, err := repo.GetByName("Cedar Checking")
+		account, err := repo.GetByName(t.Context(), "Cedar Checking")
 		if err != nil {
 			t.Fatalf("Failed to get account: %v", err)
 		}
@@ -115,13 +115,13 @@ func TestAccountLifecycle(t *testing.T) {
 		account.Name = "Cedar Primary Checking"
 		account.SetNotes("Main checking account")
 
-		err = repo.Update(account)
+		err = repo.Update(t.Context(), account)
 		if err != nil {
 			t.Fatalf("Failed to update account: %v", err)
 		}
 
 		// Verify the update
-		updated, err := repo.GetByID(account.ID)
+		updated, err := repo.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to get updated account: %v", err)
 		}
@@ -135,18 +135,18 @@ func TestAccountLifecycle(t *testing.T) {
 
 	// Step 6: Delete the account
 	t.Run("Delete account", func(t *testing.T) {
-		account, err := repo.GetByName("Cedar Primary Checking")
+		account, err := repo.GetByName(t.Context(), "Cedar Primary Checking")
 		if err != nil {
 			t.Fatalf("Failed to get account: %v", err)
 		}
 
-		err = repo.Delete(account.ID)
+		err = repo.Delete(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to delete account: %v", err)
 		}
 
 		// Verify deletion
-		accounts, err := repo.List(false)
+		accounts, err := repo.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("Failed to list accounts: %v", err)
 		}
@@ -187,11 +187,11 @@ func TestAlphanumericAccountNumber(t *testing.T) {
 		)
 		account.SetAccountNumber(tc.accountNumber)
 
-		if err := repo.Create(account); err != nil {
+		if err := repo.Create(t.Context(), account); err != nil {
 			t.Fatalf("Failed to create account %q: %v", tc.name, err)
 		}
 
-		retrieved, err := repo.GetByID(account.ID)
+		retrieved, err := repo.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve account %q: %v", tc.name, err)
 		}
@@ -223,13 +223,13 @@ func TestMultipleAccounts(t *testing.T) {
 	accounts[2].SetCreditLimit(types.MustNewMoney("10000"))
 
 	for _, acc := range accounts {
-		if err := repo.Create(acc); err != nil {
+		if err := repo.Create(t.Context(), acc); err != nil {
 			t.Fatalf("Failed to create account %q: %v", acc.Name, err)
 		}
 	}
 
 	// List all accounts
-	listed, err := repo.List(false)
+	listed, err := repo.List(t.Context(), false)
 	if err != nil {
 		t.Fatalf("Failed to list accounts: %v", err)
 	}
@@ -268,15 +268,15 @@ func TestAccountActiveFilter(t *testing.T) {
 	closedAcc := account.NewAccount("Closed Account", account.TypeSavings, "USD", types.ZeroMoney, types.Today())
 	closedAcc.Close(types.Today())
 
-	if err := repo.Create(activeAcc); err != nil {
+	if err := repo.Create(t.Context(), activeAcc); err != nil {
 		t.Fatalf("Failed to create active account: %v", err)
 	}
-	if err := repo.Create(closedAcc); err != nil {
+	if err := repo.Create(t.Context(), closedAcc); err != nil {
 		t.Fatalf("Failed to create closed account: %v", err)
 	}
 
 	// The closed account's close date must round-trip through INSERT/SELECT.
-	gotClosed, err := repo.GetByID(closedAcc.ID)
+	gotClosed, err := repo.GetByID(t.Context(), closedAcc.ID)
 	if err != nil {
 		t.Fatalf("Failed to get closed account: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestAccountActiveFilter(t *testing.T) {
 	}
 
 	// List all accounts
-	allAccounts, err := repo.List(false)
+	allAccounts, err := repo.List(t.Context(), false)
 	if err != nil {
 		t.Fatalf("Failed to list all accounts: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestAccountActiveFilter(t *testing.T) {
 	}
 
 	// List active accounts only
-	activeAccounts, err := repo.List(true)
+	activeAccounts, err := repo.List(t.Context(), true)
 	if err != nil {
 		t.Fatalf("Failed to list active accounts: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestAccountNotFound(t *testing.T) {
 	repo := account.NewRepository(database)
 
 	// Try to get non-existent account by ID
-	_, err := repo.GetByID(types.NewID())
+	_, err := repo.GetByID(t.Context(), types.NewID())
 	if err == nil {
 		t.Error("Expected error for non-existent account")
 	}
@@ -322,7 +322,7 @@ func TestAccountNotFound(t *testing.T) {
 	}
 
 	// Try to get non-existent account by name
-	_, err = repo.GetByName("Does Not Exist")
+	_, err = repo.GetByName(t.Context(), "Does Not Exist")
 	if err == nil {
 		t.Error("Expected error for non-existent account")
 	}
@@ -331,7 +331,7 @@ func TestAccountNotFound(t *testing.T) {
 	}
 
 	// Try to delete non-existent account
-	err = repo.Delete(types.NewID())
+	err = repo.Delete(t.Context(), types.NewID())
 	if err == nil {
 		t.Error("Expected error for deleting non-existent account")
 	}
@@ -347,7 +347,7 @@ func TestAccountTrackLots(t *testing.T) {
 	database := dbtest.New(t)
 
 	// Verify schema version includes the track_lots migration
-	version, err := database.SchemaVersion()
+	version, err := database.SchemaVersion(t.Context())
 	if err != nil {
 		t.Fatalf("Failed to get schema version: %v", err)
 	}
@@ -360,11 +360,11 @@ func TestAccountTrackLots(t *testing.T) {
 	// Test 1: Non-investment account defaults to track_lots=false
 	t.Run("non-investment account defaults to track_lots false", func(t *testing.T) {
 		checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-		if err := repo.Create(checking); err != nil {
+		if err := repo.Create(t.Context(), checking); err != nil {
 			t.Fatalf("Failed to create checking account: %v", err)
 		}
 
-		retrieved, err := repo.GetByID(checking.ID)
+		retrieved, err := repo.GetByID(t.Context(), checking.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve checking account: %v", err)
 		}
@@ -376,11 +376,11 @@ func TestAccountTrackLots(t *testing.T) {
 	// Test 2: Investment account with track_lots=false (default)
 	t.Run("investment account defaults to track_lots false", func(t *testing.T) {
 		investment := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-		if err := repo.Create(investment); err != nil {
+		if err := repo.Create(t.Context(), investment); err != nil {
 			t.Fatalf("Failed to create investment account: %v", err)
 		}
 
-		retrieved, err := repo.GetByID(investment.ID)
+		retrieved, err := repo.GetByID(t.Context(), investment.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve investment account: %v", err)
 		}
@@ -393,12 +393,12 @@ func TestAccountTrackLots(t *testing.T) {
 	t.Run("investment account with track_lots true", func(t *testing.T) {
 		lotTracked := account.NewAccount("IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
 		lotTracked.TrackLots = true
-		if err := repo.Create(lotTracked); err != nil {
+		if err := repo.Create(t.Context(), lotTracked); err != nil {
 			t.Fatalf("Failed to create lot-tracked investment account: %v", err)
 		}
 
 		// Verify via GetByID
-		retrieved, err := repo.GetByID(lotTracked.ID)
+		retrieved, err := repo.GetByID(t.Context(), lotTracked.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve lot-tracked account: %v", err)
 		}
@@ -407,7 +407,7 @@ func TestAccountTrackLots(t *testing.T) {
 		}
 
 		// Verify via GetByName
-		byName, err := repo.GetByName("IRA")
+		byName, err := repo.GetByName(t.Context(), "IRA")
 		if err != nil {
 			t.Fatalf("Failed to retrieve by name: %v", err)
 		}
@@ -418,7 +418,7 @@ func TestAccountTrackLots(t *testing.T) {
 
 	// Test 4: List returns track_lots correctly
 	t.Run("list returns track_lots correctly", func(t *testing.T) {
-		accounts, err := repo.List(false)
+		accounts, err := repo.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("Failed to list accounts: %v", err)
 		}
@@ -439,7 +439,7 @@ func TestAccountTrackLots(t *testing.T) {
 
 	// Test 5: Update track_lots from false to true
 	t.Run("update track_lots from false to true", func(t *testing.T) {
-		account, err := repo.GetByName("Brokerage")
+		account, err := repo.GetByName(t.Context(), "Brokerage")
 		if err != nil {
 			t.Fatalf("Failed to get account: %v", err)
 		}
@@ -448,11 +448,11 @@ func TestAccountTrackLots(t *testing.T) {
 		}
 
 		account.TrackLots = true
-		if err := repo.Update(account); err != nil {
+		if err := repo.Update(t.Context(), account); err != nil {
 			t.Fatalf("Failed to update account: %v", err)
 		}
 
-		updated, err := repo.GetByID(account.ID)
+		updated, err := repo.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve updated account: %v", err)
 		}
@@ -463,7 +463,7 @@ func TestAccountTrackLots(t *testing.T) {
 
 	// Test 6: Update track_lots from true to false
 	t.Run("update track_lots from true to false", func(t *testing.T) {
-		account, err := repo.GetByName("Brokerage")
+		account, err := repo.GetByName(t.Context(), "Brokerage")
 		if err != nil {
 			t.Fatalf("Failed to get account: %v", err)
 		}
@@ -472,11 +472,11 @@ func TestAccountTrackLots(t *testing.T) {
 		}
 
 		account.TrackLots = false
-		if err := repo.Update(account); err != nil {
+		if err := repo.Update(t.Context(), account); err != nil {
 			t.Fatalf("Failed to update account: %v", err)
 		}
 
-		updated, err := repo.GetByID(account.ID)
+		updated, err := repo.GetByID(t.Context(), account.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve updated account: %v", err)
 		}
@@ -491,7 +491,7 @@ func TestAccountTrackLotsColumnExists(t *testing.T) {
 	database := dbtest.New(t)
 
 	var colName string
-	err := database.Conn().QueryRow(
+	err := database.Conn().QueryRowContext(t.Context(),
 		`SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'track_lots'`,
 	).Scan(&colName)
 	if err != nil {
@@ -506,7 +506,7 @@ func TestCheckSchema(t *testing.T) {
 	database := dbtest.New(t)
 
 	// Check if UNIQUE constraint exists
-	rows, err := database.Conn().Query(`SELECT constraint_type FROM information_schema.table_constraints WHERE table_name = 'accounts'`)
+	rows, err := database.Conn().QueryContext(t.Context(), `SELECT constraint_type FROM information_schema.table_constraints WHERE table_name = 'accounts'`)
 	if err != nil {
 		t.Fatalf("Failed to query constraints: %v", err)
 	}

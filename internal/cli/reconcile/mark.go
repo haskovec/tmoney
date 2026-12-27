@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -95,11 +96,11 @@ func runReconcileMark(opts *reconcileMarkOptions, w, errW io.Writer, mark bool) 
 	}
 	defer database.Close()
 
-	firstTxn, err := svc.Transaction.GetByID(txnIDs[0])
+	firstTxn, err := svc.Transaction.GetByID(context.TODO(), txnIDs[0])
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.ids[0])
 	}
-	account, err := svc.Account.GetByID(firstTxn.AccountID)
+	account, err := svc.Account.GetByID(context.TODO(), firstTxn.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the transaction's account: %w", err)
 	}
@@ -138,7 +139,7 @@ func typedID(args []string, ids []types.ID, id string) string {
 
 func markRows(svc *app.Services, accountID types.ID, ids []types.ID, mark bool) (*reconciliation.MarkResult, error) {
 	if mark {
-		return svc.Reconciliation.MarkCleared(accountID, ids)
+		return svc.Reconciliation.MarkCleared(context.TODO(), accountID, ids)
 	}
-	return svc.Reconciliation.UnmarkCleared(accountID, ids)
+	return svc.Reconciliation.UnmarkCleared(context.TODO(), accountID, ids)
 }

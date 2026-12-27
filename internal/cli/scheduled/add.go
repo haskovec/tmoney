@@ -119,7 +119,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(cmd.Context(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
@@ -130,7 +130,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 	// whether this is a transfer schedule.
 	var transferToName string
 	if opts.transferTo != "" {
-		dest, err := svc.Account.GetByName(opts.transferTo)
+		dest, err := svc.Account.GetByName(cmd.Context(), opts.transferTo)
 		if err != nil {
 			return cmdutil.LookupError(err, "transfer destination account %q", opts.transferTo)
 		}
@@ -210,7 +210,7 @@ func runScheduledAdd(cmd *cobra.Command, opts *scheduledAddOptions, w, errW io.W
 	// each check of the command, so a command that is refused leaves no new
 	// payee.
 	payeeName, err := writeWithPayee(database, svc, opts.payee, st, func(b *scheduleddom.Service) error {
-		if err := b.Create(st); err != nil {
+		if err := b.Create(cmd.Context(), st); err != nil {
 			return fmt.Errorf("failed to create scheduled transaction: %w", err)
 		}
 		return nil

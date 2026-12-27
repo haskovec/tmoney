@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -77,17 +78,17 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 
 		// Resolve source and target tickers
 		if svc.Security != nil {
-			if src, err := svc.Security.GetByID(sourceID); err == nil {
+			if src, err := svc.Security.GetByID(context.TODO(), sourceID); err == nil {
 				data.sourceTicker = src.Ticker
 			}
-			if tgt, err := svc.Security.GetByID(targetID); err == nil {
+			if tgt, err := svc.Security.GetByID(context.TODO(), targetID); err == nil {
 				data.targetTicker = tgt.Ticker
 			}
 		}
 
 		// The holdings the merger will change, by the merger's own rules.
 		if svc.CorporateAction != nil {
-			holdings, err := svc.CorporateAction.MergerHoldings(sourceID)
+			holdings, err := svc.CorporateAction.MergerHoldings(context.TODO(), sourceID)
 			if err != nil {
 				return dialogStepFailedMsg{err: err}
 			}
@@ -109,7 +110,7 @@ func (a *App) loadMergerConfirmData() tea.Cmd {
 // resolveAccountName looks up an account name by ID, returning a fallback if not found.
 func resolveAccountName(accounts *account.Service, accountID types.ID) string {
 	if accounts != nil {
-		if acct, err := accounts.GetByID(accountID); err == nil {
+		if acct, err := accounts.GetByID(context.TODO(), accountID); err == nil {
 			return acct.Name
 		}
 	}
@@ -268,7 +269,7 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
 
-		_, err := svc.CorporateAction.Merger(sourceID, targetID, mergerDate, mergerParams)
+		_, err := svc.CorporateAction.Merger(context.TODO(), sourceID, targetID, mergerDate, mergerParams)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute merger: %w", err)}
 		}

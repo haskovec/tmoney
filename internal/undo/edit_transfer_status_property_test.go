@@ -50,7 +50,7 @@ func TestEditTransferCommand_LegStatus_Property(t *testing.T) {
 						for _, askTo := range asked {
 							name := fmt.Sprintf("%s+%s/ask %q+%q", fromStatus, toStatus, askFrom, askTo)
 							t.Run(name, func(t *testing.T) {
-								res, err := env.transferSvc.Create(transfer.Spec{
+								res, err := env.transferSvc.Create(t.Context(), transfer.Spec{
 									FromAccountID: from.ID, ToAccountID: to.ID,
 									Date: types.Today(), Amount: types.MustNewMoney("60.00"), Memo: "before",
 								})
@@ -66,10 +66,10 @@ func TestEditTransferCommand_LegStatus_Property(t *testing.T) {
 									Date: types.Today(), Amount: types.MustNewMoney("75.00"), Memo: "after",
 									FromStatus: askFrom, ToStatus: askTo,
 								})
-								if err := mgr.Execute(cmd); err != nil {
+								if err := mgr.Execute(t.Context(), cmd); err != nil {
 									t.Fatalf("Execute: %v", err)
 								}
-								edited, err := env.transferSvc.Get(res.TransferID)
+								edited, err := env.transferSvc.Get(t.Context(), res.TransferID)
 								if err != nil {
 									t.Fatalf("Get after edit: %v", err)
 								}
@@ -81,14 +81,14 @@ func TestEditTransferCommand_LegStatus_Property(t *testing.T) {
 								}
 								after := renderLegs(edited)
 
-								if _, err := mgr.Undo(); err != nil {
+								if _, err := mgr.Undo(t.Context()); err != nil {
 									t.Fatalf("Undo: %v", err)
 								}
 								if got := legsOf(t, env, res.TransferID); got != before {
 									t.Errorf("Undo did not give back the transfer:\nwant %s\n got %s", before, got)
 								}
 
-								if _, err := mgr.Redo(); err != nil {
+								if _, err := mgr.Redo(t.Context()); err != nil {
 									t.Fatalf("Redo: %v", err)
 								}
 								if got := legsOf(t, env, res.TransferID); got != after {
@@ -106,7 +106,7 @@ func TestEditTransferCommand_LegStatus_Property(t *testing.T) {
 // setLeg sets one leg's status, as the register's cleared toggle does.
 func setLeg(t *testing.T, env *testEnv, rowID types.ID, status transaction.Status) {
 	t.Helper()
-	if _, err := env.transferSvc.SetLegStatus(rowID, status); err != nil {
+	if _, err := env.transferSvc.SetLegStatus(t.Context(), rowID, status); err != nil {
 		t.Fatalf("setup: SetLegStatus(%s, %s): %v", rowID, status, err)
 	}
 }
@@ -114,7 +114,7 @@ func setLeg(t *testing.T, env *testEnv, rowID types.ID, status transaction.Statu
 // legsOf reads a transfer and renders both its legs.
 func legsOf(t *testing.T, env *testEnv, transferID types.ID) string {
 	t.Helper()
-	tr, err := env.transferSvc.Get(transferID)
+	tr, err := env.transferSvc.Get(t.Context(), transferID)
 	if err != nil {
 		t.Fatalf("Get(%s): %v", transferID, err)
 	}

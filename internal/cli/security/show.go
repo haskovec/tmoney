@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"io"
 
 	"github.com/haskovec/tmoney/internal/cli/cmdutil"
@@ -55,7 +56,7 @@ func runSecurityShow(opts *securityShowOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}

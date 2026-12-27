@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -76,7 +77,7 @@ func runSecurityList(opts *securityListOptions, w, errW io.Writer) error {
 		filter.AssetClass = &ac
 	}
 
-	securities, err := svc.Security.List(filter)
+	securities, err := svc.Security.List(context.TODO(), filter)
 	if err != nil {
 		return fmt.Errorf("failed to list securities: %w", err)
 	}

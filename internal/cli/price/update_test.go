@@ -65,7 +65,7 @@ func setupUpdatePricesDB(t *testing.T, tickers ...string) string {
 	secRepo := security.NewRepository(database)
 	for _, tk := range tickers {
 		sec := security.NewSecurity(tk, tk+" Inc.", security.TypeStock)
-		if err := secRepo.Create(sec); err != nil {
+		if err := secRepo.Create(t.Context(), sec); err != nil {
 			t.Fatalf("create %s: %v", tk, err)
 		}
 	}
@@ -133,17 +133,17 @@ func TestPriceUpdate_HappyPath(t *testing.T) {
 	}
 
 	// Verify the price was actually persisted.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
 	defer database.Close()
 	svc := app.NewServices(database)
-	sec, err := svc.Security.GetByTicker("AAPL", "")
+	sec, err := svc.Security.GetByTicker(t.Context(), "AAPL", "")
 	if err != nil {
 		t.Fatalf("get security: %v", err)
 	}
-	stored, err := svc.Price.GetCurrentPrice(sec.ID, types.Today())
+	stored, err := svc.Price.GetCurrentPrice(t.Context(), sec.ID, types.Today())
 	if err != nil {
 		t.Fatalf("get current price: %v", err)
 	}

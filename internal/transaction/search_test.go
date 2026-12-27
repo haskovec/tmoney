@@ -39,19 +39,19 @@ func newSearchFixture(t *testing.T) searchFixture {
 		acct:     account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1)),
 		cats:     map[string]types.ID{},
 	}
-	if err := account.NewRepository(database).Create(f.acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), f.acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	for _, name := range []string{"Food", "Travel", "100% Fun"} {
 		c := category.NewCategory(name, category.TypeExpense)
-		if err := category.NewRepository(database).Create(c); err != nil {
+		if err := category.NewRepository(database).Create(t.Context(), c); err != nil {
 			t.Fatalf("create category %s: %v", name, err)
 		}
 		f.cats[name] = c.ID
 	}
 	for _, parent := range []string{"Food", "Travel"} {
 		c := category.NewSubcategory("Groceries", f.cats[parent], category.TypeExpense)
-		if err := category.NewRepository(database).Create(c); err != nil {
+		if err := category.NewRepository(database).Create(t.Context(), c); err != nil {
 			t.Fatalf("create category %s:Groceries: %v", parent, err)
 		}
 		f.cats[parent+":Groceries"] = c.ID
@@ -66,7 +66,7 @@ func (f searchFixture) add(t *testing.T, day int, amount, memo string) *transact
 	if memo != "" {
 		txn.SetMemo(memo)
 	}
-	if err := f.txns.Create(txn); err != nil {
+	if err := f.txns.Create(t.Context(), txn); err != nil {
 		t.Fatalf("create transaction: %v", err)
 	}
 	return txn
@@ -76,7 +76,7 @@ func (f searchFixture) add(t *testing.T, day int, amount, memo string) *transact
 func (f searchFixture) addLine(t *testing.T, txn *transaction.Transaction, cat, amount, memo string) {
 	t.Helper()
 	line := transaction.NewSplitWithMemo(txn.ID, f.cats[cat], types.MustNewMoney(amount), memo)
-	if err := f.splits.Create(line); err != nil {
+	if err := f.splits.Create(t.Context(), line); err != nil {
 		t.Fatalf("create split line: %v", err)
 	}
 }
@@ -84,7 +84,7 @@ func (f searchFixture) addLine(t *testing.T, txn *transaction.Transaction, cat, 
 // search returns the IDs that Search finds, in its order.
 func (f searchFixture) search(t *testing.T, c transaction.SearchCriteria) []types.ID {
 	t.Helper()
-	found, err := f.txns.Search(c)
+	found, err := f.txns.Search(t.Context(), c)
 	if err != nil {
 		t.Fatalf("Search(%+v): %v", c, err)
 	}
@@ -128,7 +128,7 @@ func TestSearch_CategoryPath(t *testing.T) {
 	f := newSearchFixture(t)
 	own := f.add(t, 3, "-1.00", "")
 	own.SetCategory(f.cats["Food:Groceries"])
-	if err := f.txns.Update(own); err != nil {
+	if err := f.txns.Update(t.Context(), own); err != nil {
 		t.Fatalf("set category: %v", err)
 	}
 	split := f.add(t, 2, "-2.00", "")
@@ -245,7 +245,7 @@ func TestSearch_EqualsFilterInMemory_Property(t *testing.T) {
 	payees := map[string]types.ID{}
 	for _, name := range []string{"Corner Shop", "Bus Co"} {
 		p := payee.NewPayee(name)
-		if err := payee.NewRepository(f.database).Create(p); err != nil {
+		if err := payee.NewRepository(f.database).Create(t.Context(), p); err != nil {
 			t.Fatalf("create payee: %v", err)
 		}
 		payees[name] = p.ID
@@ -267,7 +267,7 @@ func TestSearch_EqualsFilterInMemory_Property(t *testing.T) {
 			txn.SetCategory(f.cats[cat])
 			row.categories = append(row.categories, cat)
 		}
-		if err := f.txns.Create(txn); err != nil {
+		if err := f.txns.Create(t.Context(), txn); err != nil {
 			t.Fatalf("create transaction: %v", err)
 		}
 		for range lines {

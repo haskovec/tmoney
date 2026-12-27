@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,12 +66,12 @@ func runPriceDelete(opts *priceDeleteOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
-	p, err := svc.Price.GetBySecurityAndDate(sec.ID, priceDate)
+	p, err := svc.Price.GetBySecurityAndDate(context.TODO(), sec.ID, priceDate)
 	if err != nil {
 		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return fmt.Errorf("no price recorded for %s on %s", cmdutil.SecurityRef(sec.Ticker, sec.Name), priceDate.String())
@@ -78,7 +79,7 @@ func runPriceDelete(opts *priceDeleteOptions, w, errW io.Writer) error {
 		return fmt.Errorf("failed to look up price: %w", err)
 	}
 
-	if err := svc.Price.DeletePrice(p.ID); err != nil {
+	if err := svc.Price.DeletePrice(context.TODO(), p.ID); err != nil {
 		return fmt.Errorf("failed to delete price: %w", err)
 	}
 

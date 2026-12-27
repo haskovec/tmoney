@@ -51,7 +51,7 @@ func TestReconcileFinish_NoActiveSession(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -81,7 +81,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
@@ -94,7 +94,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 	txn1.SetStatus(transaction.StatusCleared)
 	txn2.SetStatus(transaction.StatusCleared)
 	for _, txn := range []*transaction.Transaction{txn1, txn2, open} {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("failed to create transaction: %v", err)
 		}
 	}
@@ -105,7 +105,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 		types.MustParseDate("2024-01-31"),
 		types.MustNewMoney("850.00"),
 	)
-	if err := reconRepo.Create(session); err != nil {
+	if err := reconRepo.Create(t.Context(), session); err != nil {
 		t.Fatalf("failed to create reconciliation session: %v", err)
 	}
 
@@ -133,7 +133,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 		}
 	}
 
-	database2, err := db.Open(dbPath)
+	database2, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 
 	txnRepo2 := transaction.NewRepository(database2)
 	for _, want := range []*transaction.Transaction{txn1, txn2} {
-		got, err := txnRepo2.GetByID(want.ID)
+		got, err := txnRepo2.GetByID(t.Context(), want.ID)
 		if err != nil {
 			t.Fatalf("failed to get transaction %s: %v", want.ID, err)
 		}
@@ -149,7 +149,7 @@ func TestReconcileFinish_Success(t *testing.T) {
 			t.Errorf("transaction %s should be reconciled, got %q", want.ID, got.Status)
 		}
 	}
-	if got, err := txnRepo2.GetByID(open.ID); err != nil {
+	if got, err := txnRepo2.GetByID(t.Context(), open.ID); err != nil {
 		t.Fatalf("failed to get transaction %s: %v", open.ID, err)
 	} else if got.Status != transaction.StatusUncleared {
 		t.Errorf("uncleared transaction %s: status %q, want uncleared", open.ID, got.Status)
@@ -167,13 +167,13 @@ func TestReconcileFinish_WithDifference(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-50.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -183,7 +183,7 @@ func TestReconcileFinish_WithDifference(t *testing.T) {
 		types.MustParseDate("2024-01-31"),
 		types.MustNewMoney("5000.00"),
 	)
-	if err := reconRepo.Create(session); err != nil {
+	if err := reconRepo.Create(t.Context(), session); err != nil {
 		t.Fatalf("failed to create reconciliation session: %v", err)
 	}
 
@@ -214,13 +214,13 @@ func TestReconcileFinish_WithForce(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transaction.NewRepository(database)
 	txn := transaction.NewTransaction(acct.ID, types.MustParseDate("2024-01-05"), types.MustNewMoney("-50.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -230,7 +230,7 @@ func TestReconcileFinish_WithForce(t *testing.T) {
 		types.MustParseDate("2024-01-31"),
 		types.MustNewMoney("5000.00"),
 	)
-	if err := reconRepo.Create(session); err != nil {
+	if err := reconRepo.Create(t.Context(), session); err != nil {
 		t.Fatalf("failed to create reconciliation session: %v", err)
 	}
 

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -36,22 +37,35 @@ var ErrTxAborted = errors.New("a statement in the transaction failed and its err
 // error loses every write and sees success. Before the commit, WithTx runs a
 // probe statement, which fails only in an aborted transaction; then it rolls
 // back and returns ErrTxAborted with the first statement error that fn saw.
-func (db *DB) WithTx(fn func(tx Queryer) error) error {
+//
+// A cancel of ctx before the commit rolls back all of fn and returns the error
+// of ctx, also when fn returned nil. The commit itself cannot be cancelled. So
+// after nil, everything is saved, and work that must follow the commit uses
+// context.WithoutCancel.
+func (db *DB) WithTx(ctx context.Context, fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
-	return db.withTxLocked(fn)
+	return db.withTxLocked(ctx, fn)
 }
 
 // withTxLocked is WithTx for a caller that holds txMu, such as Reindex, which
 // keeps other writes out until it has also reconnected.
-func (db *DB) withTxLocked(fn func(tx Queryer) error) error {
+func (db *DB) withTxLocked(ctx context.Context, fn func(tx Queryer) error) error {
 	// A restore replaced the file while this write waited (ReplaceFile): the
 	// write belongs to the rows before, so it does not run.
 	if db.replaced.Load() {
 		return ErrFileReplaced
 	}
 
-	tx, err := db.live().Begin() // fresh pool each call — safe across reconnect()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// WithoutCancel: at a cancel, database/sql would roll back a transaction
+	// that has ctx by itself, and the Rollback below would then fail as if the
+	// database were broken. The statements of fn have ctx, so a cancel still
+	// stops them.
+	tx, err := db.live().BeginTx(context.WithoutCancel(ctx), nil) // fresh pool each call — safe across reconnect()
 	if err != nil {
 		return db.healAfterFatal(&DatabaseError{Op: "begin transaction", Err: err})
 	}
@@ -69,12 +83,25 @@ func (db *DB) withTxLocked(fn func(tx Queryer) error) error {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return db.healAfterFatal(&DatabaseError{Op: "rollback", Err: errors.Join(err, rbErr)})
 		}
+		// DuckDB can report a cancel only as "INTERRUPT Error": add the error
+		// of ctx, so that the caller can see what it is.
+		if stopped := ctx.Err(); stopped != nil && !errors.Is(err, stopped) {
+			return fmt.Errorf("%w (%w)", stopped, err)
+		}
 		return err
 	}
 
 	done = true
+	// A cancel between two statements does not abort the transaction, so the
+	// probe below does not see it.
+	if err := ctx.Err(); err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil {
+			return db.healAfterFatal(&DatabaseError{Op: "rollback", Err: errors.Join(err, rbErr)})
+		}
+		return err
+	}
 	var probe int
-	if err := tx.QueryRow(`SELECT 1`).Scan(&probe); err != nil {
+	if err := tx.QueryRowContext(context.WithoutCancel(ctx), `SELECT 1`).Scan(&probe); err != nil {
 		cause := rec.firstErr()
 		if cause == nil {
 			cause = err
@@ -118,24 +145,24 @@ func (r *stmtRecorder) firstErr() error {
 	return r.first
 }
 
-// Exec runs query in the transaction and records its error.
-func (r *stmtRecorder) Exec(query string, args ...any) (sql.Result, error) {
-	res, err := r.tx.Exec(query, args...)
+// ExecContext runs query in the transaction and records its error.
+func (r *stmtRecorder) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	res, err := r.tx.ExecContext(ctx, query, args...)
 	r.note(err)
 	return res, err
 }
 
-// Query runs query in the transaction and records its error.
-func (r *stmtRecorder) Query(query string, args ...any) (*sql.Rows, error) {
-	rows, err := r.tx.Query(query, args...)
+// QueryContext runs query in the transaction and records its error.
+func (r *stmtRecorder) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := r.tx.QueryContext(ctx, query, args...)
 	r.note(err)
 	return rows, err
 }
 
-// QueryRow runs query in the transaction and records its error. Row.Err does
+// QueryRowContext runs query in the transaction and records its error. Row.Err does
 // not report sql.ErrNoRows, so a lookup that finds nothing is not recorded.
-func (r *stmtRecorder) QueryRow(query string, args ...any) *sql.Row {
-	row := r.tx.QueryRow(query, args...)
+func (r *stmtRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	row := r.tx.QueryRowContext(ctx, query, args...)
 	r.note(row.Err())
 	return row
 }
@@ -186,7 +213,7 @@ func (db *DB) healAfterFatal(cause error) error {
 		return cause // closed on purpose (backup, restore, quit); never reopen
 	}
 	var probe int
-	if err := db.live().QueryRow(`SELECT 1`).Scan(&probe); err == nil {
+	if err := db.live().QueryRowContext(detached(), `SELECT 1`).Scan(&probe); err == nil {
 		return cause // the handle still works; nothing to heal
 	}
 	if !db.healing.CompareAndSwap(false, true) {

@@ -103,7 +103,7 @@ func TestACommandWaitsWhileAnotherTmoneyHoldsTheGate(t *testing.T) {
 // and that it runs when the gate is free.
 func waitsForTheGate(t *testing.T, path string, args ...string) {
 	t.Helper()
-	release, err := db.HoldGate(path, 0, nil)
+	release, err := db.HoldGate(t.Context(), path, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

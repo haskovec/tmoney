@@ -2,6 +2,7 @@ package investment_test
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -46,16 +47,16 @@ func TestInvestmentBuy_CatchUpSplits_LotTracked(t *testing.T) {
 		t.Errorf("output should report 1 catch-up split; got:\n%s", stdout.String())
 	}
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
 	defer database.Close()
 	svc := app.NewServices(database)
-	sec, _ := svc.Security.GetByTicker("AAPL", "")
+	sec, _ := svc.Security.GetByTicker(t.Context(), "AAPL", "")
 
 	// Both lots are now 20 shares (10 → 20 each); position is 40.
-	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
+	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(t.Context(), sec.ID)
 	if len(lots) != 2 {
 		t.Fatalf("expected 2 lots, got %d", len(lots))
 	}
@@ -98,7 +99,7 @@ func TestInvestmentBuy_CatchUpSplits_NonLotNoop(t *testing.T) {
 // SharesBySecurity gives them: the open lots of an account that tracks lots,
 // and the stored position of one that does not.
 func totalShares(svc *investmentdom.Service, securityID types.ID) (types.Quantity, error) {
-	held, err := svc.SharesBySecurity(securityID)
+	held, err := svc.SharesBySecurity(context.Background(), securityID)
 	total := types.ZeroQuantity
 	for _, h := range held {
 		total = total.Add(h.Shares)

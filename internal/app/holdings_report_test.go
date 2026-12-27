@@ -19,7 +19,7 @@ func TestHoldingsReport_TotalIsNetWorthInvestmentValue(t *testing.T) {
 	mkAcct := func(name string, typ account.Type, opening string) *account.Account {
 		t.Helper()
 		acct := account.NewAccount(name, typ, "USD", types.MustNewMoney(opening), types.NewDate(2024, 1, 1))
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 		return acct
@@ -31,14 +31,14 @@ func TestHoldingsReport_TotalIsNetWorthInvestmentValue(t *testing.T) {
 	acme := security.NewSecurity("ACME", "Acme Total Market Index", security.TypeETF)
 	strk := security.NewSecurity("STRK", "Stark Industries", security.TypeStock)
 	for _, sec := range []*security.Security{acme, strk} {
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 	}
 	buy := func(acct *account.Account, sec *security.Security, shares, total string) {
 		t.Helper()
 		amount := types.MustNewMoney(total)
-		if _, err := svc.Investment.Buy(acct.ID, sec.ID, types.NewDate(2024, 1, 3),
+		if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.NewDate(2024, 1, 3),
 			types.MustNewQuantity(shares), &amount, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy: %v", err)
 		}
@@ -46,12 +46,12 @@ func TestHoldingsReport_TotalIsNetWorthInvestmentValue(t *testing.T) {
 	buy(brokerage, acme, "30", "3000.00")
 	buy(hsa, acme, "10", "1000.00")
 	buy(brokerage, strk, "5", "500.00")
-	if err := svc.Price.AddPrice(price.NewPrice(acme.ID, types.NewDate(2024, 2, 1),
+	if err := svc.Price.AddPrice(t.Context(), price.NewPrice(acme.ID, types.NewDate(2024, 2, 1),
 		types.MustNewMoney("120.00"), price.SourceManual)); err != nil {
 		t.Fatal(err)
 	}
 
-	rpt, err := svc.Report.Holdings()
+	rpt, err := svc.Report.Holdings(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestHoldingsReport_TotalIsNetWorthInvestmentValue(t *testing.T) {
 	}
 	sec := rpt.Sections[0]
 
-	nw, err := svc.Report.NetWorthReport()
+	nw, err := svc.Report.NetWorthReport(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

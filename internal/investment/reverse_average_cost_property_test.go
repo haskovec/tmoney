@@ -44,7 +44,7 @@ func TestAverageCostLedger_Property(t *testing.T) {
 			m.run()
 		})
 	}
-	if _, err := env.svc.RebuildPositions(acct.ID); err != nil {
+	if _, err := env.svc.RebuildPositions(t.Context(), acct.ID); err != nil {
 		t.Errorf("RebuildPositions() error = %v: a change left a ledger that does not replay", err)
 	}
 }
@@ -136,7 +136,7 @@ func (m *ledgerModel) run() {
 		if m.rng.IntN(3) == 0 {
 			next := slices.Delete(slices.Clone(m.rows), i, i+1)
 			m.apply("delete "+old.String(), next, -1, func() (*Transaction, error) {
-				return nil, m.env.svc.DeleteTransaction(old.id)
+				return nil, m.env.svc.DeleteTransaction(m.t.Context(), old.id)
 			})
 			continue
 		}
@@ -217,13 +217,13 @@ func (m *ledgerModel) create(r modelRow) (*Transaction, error) {
 	q, p := types.MustNewQuantity(r.shares.String()), types.MustNewMoney(r.price.StringFixed(2))
 	switch r.typ {
 	case TransactionTypeBuy:
-		return m.env.svc.Buy(m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "")
+		return m.env.svc.Buy(m.t.Context(), m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "")
 	case TransactionTypeReinvestDividend:
-		return m.env.svc.ReinvestDividend(m.acct, m.sec, r.date, q, nil, &p, "")
+		return m.env.svc.ReinvestDividend(m.t.Context(), m.acct, m.sec, r.date, q, nil, &p, "")
 	case TransactionTypeSell:
-		return m.env.svc.Sell(m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
+		return m.env.svc.Sell(m.t.Context(), m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
 	default:
-		return m.env.svc.FeeLiquidation(m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
+		return m.env.svc.FeeLiquidation(m.t.Context(), m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
 	}
 }
 
@@ -231,13 +231,13 @@ func (m *ledgerModel) update(old, r modelRow) (*Transaction, error) {
 	q, p := types.MustNewQuantity(r.shares.String()), types.MustNewMoney(r.price.StringFixed(2))
 	switch old.typ {
 	case TransactionTypeBuy:
-		return m.env.editSvc.UpdateBuy(old.id, m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "")
+		return m.env.editSvc.UpdateBuy(m.t.Context(), old.id, m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "")
 	case TransactionTypeReinvestDividend:
-		return m.env.editSvc.UpdateReinvestDividend(old.id, m.acct, m.sec, r.date, q, nil, &p, "")
+		return m.env.editSvc.UpdateReinvestDividend(m.t.Context(), old.id, m.acct, m.sec, r.date, q, nil, &p, "")
 	case TransactionTypeSell:
-		return m.env.editSvc.UpdateSell(old.id, m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
+		return m.env.editSvc.UpdateSell(m.t.Context(), old.id, m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
 	default:
-		return m.env.editSvc.UpdateFeeLiquidation(old.id, m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
+		return m.env.editSvc.UpdateFeeLiquidation(m.t.Context(), old.id, m.acct, m.sec, r.date, q, nil, &p, types.ZeroMoney, "", nil)
 	}
 }
 
@@ -265,7 +265,7 @@ func (m *ledgerModel) apply(what string, next []modelRow, written int, change fu
 // check compares the service's ledger and stored position with the model's.
 func (m *ledgerModel) check(what string) {
 	m.t.Helper()
-	txns, err := m.env.invRepo.ListByAccount(m.acct, TransactionFilter{SecurityID: &m.sec})
+	txns, err := m.env.invRepo.ListByAccount(m.t.Context(), m.acct, TransactionFilter{SecurityID: &m.sec})
 	if err != nil {
 		m.t.Fatalf("%s: ListByAccount() error = %v", what, err)
 	}
@@ -286,7 +286,7 @@ func (m *ledgerModel) check(what string) {
 	if !valid {
 		m.t.Fatalf("%s: the model ledger is short of shares\n%s", what, dumpModelLedger(m.rows))
 	}
-	pos, err := m.env.positionRepo.GetByAccountAndSecurity(m.acct, m.sec)
+	pos, err := m.env.positionRepo.GetByAccountAndSecurity(m.t.Context(), m.acct, m.sec)
 	if err != nil {
 		m.t.Fatalf("%s: GetByAccountAndSecurity() error = %v", what, err)
 	}

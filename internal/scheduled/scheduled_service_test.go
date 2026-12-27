@@ -36,7 +36,7 @@ func createTestScheduledTransactionService(t *testing.T) (*Service, *account.Rep
 func createTestAccountForScheduled(t *testing.T, repo *account.Repository, name string) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -59,13 +59,13 @@ func TestService_Create(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
 
-		err := svc.Create(st)
+		err := svc.Create(t.Context(), st)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Verify it was created
-		retrieved, err := svc.GetByID(st.ID)
+		retrieved, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -81,7 +81,7 @@ func TestService_Create(t *testing.T) {
 		// Invalid frequency
 		st := NewTransaction(acct.ID, Frequency("invalid"), types.Today())
 
-		err := svc.Create(st)
+		err := svc.Create(t.Context(), st)
 		if err == nil {
 			t.Error("Create() expected error for invalid frequency")
 		}
@@ -95,24 +95,24 @@ func TestService_Create(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		py := payee.NewPayee("Electric Company")
-		if err := payeeRepo.Create(py); err != nil {
+		if err := payeeRepo.Create(t.Context(), py); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 
 		cat := category.NewCategory("Utilities", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
 		amount, _ := types.NewMoney("-150.00")
 		st := NewTransactionFull(acct.ID, FrequencyMonthly, types.Today(), amount, py.ID, cat.ID, "Electric bill")
 
-		err := svc.Create(st)
+		err := svc.Create(t.Context(), st)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(st.ID)
+		retrieved, _ := svc.GetByID(t.Context(), st.ID)
 		if !retrieved.HasPayee() {
 			t.Error("Expected payee to be set")
 		}
@@ -129,18 +129,18 @@ func TestService_Update(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Update the amount
 		newAmount, _ := types.NewMoney("-75.00")
 		st.SetAmount(newAmount)
-		if err := svc.Update(st); err != nil {
+		if err := svc.Update(t.Context(), st); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(st.ID)
+		retrieved, _ := svc.GetByID(t.Context(), st.ID)
 		if !retrieved.Amount.Money.Equal(newAmount) {
 			t.Errorf("Expected amount %s, got %s", newAmount.String(), retrieved.Amount.Money.String())
 		}
@@ -152,13 +152,13 @@ func TestService_Update(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Invalid update: bad interval
 		st.Interval = 0
-		err := svc.Update(st)
+		err := svc.Update(t.Context(), st)
 		if err == nil {
 			t.Error("Update() expected error for zero interval")
 		}
@@ -175,7 +175,7 @@ func TestService_Update(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		original := types.MustParseDate("2026-05-01")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, original, amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		// Sanity: NewTransactionWithAmount seeds NextDate=StartDate.
@@ -186,11 +186,11 @@ func TestService_Update(t *testing.T) {
 		later := types.MustParseDate("2026-06-15")
 		st.StartDate = later
 
-		if err := svc.Update(st); err != nil {
+		if err := svc.Update(t.Context(), st); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(st.ID)
+		retrieved, _ := svc.GetByID(t.Context(), st.ID)
 		if !retrieved.StartDate.Equal(later) {
 			t.Errorf("StartDate=%s, want %s", retrieved.StartDate, later)
 		}
@@ -209,25 +209,25 @@ func TestService_Update(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		startDate := types.MustParseDate("2026-05-01")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, startDate, amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		// Simulate an in-progress schedule whose NextDate has been advanced by
 		// posts beyond StartDate.
 		advanced := types.MustParseDate("2026-07-01")
 		st.NextDate = advanced
-		if err := svc.Update(st); err != nil {
+		if err := svc.Update(t.Context(), st); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
 		// Now the user shifts StartDate backward.
 		earlier := types.MustParseDate("2026-04-15")
 		st.StartDate = earlier
-		if err := svc.Update(st); err != nil {
+		if err := svc.Update(t.Context(), st); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 
-		retrieved, _ := svc.GetByID(st.ID)
+		retrieved, _ := svc.GetByID(t.Context(), st.ID)
 		if !retrieved.NextDate.Equal(advanced) {
 			t.Errorf("NextDate=%s, want %s (NextDate should be preserved when StartDate moves backward)", retrieved.NextDate, advanced)
 		}
@@ -245,17 +245,17 @@ func TestService_HealNextDates(t *testing.T) {
 		// going through the repo directly.
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.MustParseDate("2026-05-01"), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		// Directly poison the row: StartDate forward, NextDate stale.
 		st.StartDate = types.MustParseDate("2026-06-15")
 		st.NextDate = types.MustParseDate("2026-05-01")
-		if err := svc.repo.Update(st); err != nil {
+		if err := svc.repo.Update(t.Context(), st); err != nil {
 			t.Fatalf("repo.Update() error = %v", err)
 		}
 
-		healed, err := svc.HealNextDates()
+		healed, err := svc.HealNextDates(t.Context())
 		if err != nil {
 			t.Fatalf("HealNextDates() error = %v", err)
 		}
@@ -263,7 +263,7 @@ func TestService_HealNextDates(t *testing.T) {
 			t.Errorf("healed = %d, want 1", healed)
 		}
 
-		retrieved, _ := svc.GetByID(st.ID)
+		retrieved, _ := svc.GetByID(t.Context(), st.ID)
 		if !retrieved.NextDate.Equal(retrieved.StartDate) {
 			t.Errorf("after heal: NextDate=%s, StartDate=%s (want equal)", retrieved.NextDate, retrieved.StartDate)
 		}
@@ -275,11 +275,11 @@ func TestService_HealNextDates(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.MustParseDate("2026-05-01"), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		healed, err := svc.HealNextDates()
+		healed, err := svc.HealNextDates(t.Context())
 		if err != nil {
 			t.Fatalf("HealNextDates() error = %v", err)
 		}
@@ -296,23 +296,23 @@ func TestService_HealNextDates(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.MustParseDate("2026-05-01"), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 		advanced := types.MustParseDate("2026-07-01")
 		st.NextDate = advanced
-		if err := svc.repo.Update(st); err != nil {
+		if err := svc.repo.Update(t.Context(), st); err != nil {
 			t.Fatalf("repo.Update() error = %v", err)
 		}
 
-		healed, err := svc.HealNextDates()
+		healed, err := svc.HealNextDates(t.Context())
 		if err != nil {
 			t.Fatalf("HealNextDates() error = %v", err)
 		}
 		if healed != 0 {
 			t.Errorf("healed = %d, want 0 (NextDate ahead of StartDate is valid)", healed)
 		}
-		retrieved, _ := svc.GetByID(st.ID)
+		retrieved, _ := svc.GetByID(t.Context(), st.ID)
 		if !retrieved.NextDate.Equal(advanced) {
 			t.Errorf("after heal: NextDate=%s, want %s (must not touch healthy rows)", retrieved.NextDate, advanced)
 		}
@@ -326,15 +326,15 @@ func TestService_Delete(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		if err := svc.Delete(st.ID); err != nil {
+		if err := svc.Delete(t.Context(), st.ID); err != nil {
 			t.Fatalf("Delete() error = %v", err)
 		}
 
-		_, err := svc.GetByID(st.ID)
+		_, err := svc.GetByID(t.Context(), st.ID)
 		if err == nil {
 			t.Error("GetByID() expected error after delete")
 		}
@@ -349,14 +349,14 @@ func TestService_List(t *testing.T) {
 		amount1, _ := types.NewMoney("-50.00")
 		amount2, _ := types.NewMoney("-75.00")
 
-		if err := svc.Create(NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount1)); err != nil {
+		if err := svc.Create(t.Context(), NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount1)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Create(NewTransactionWithAmount(acct.ID, FrequencyWeekly, types.Today(), amount2)); err != nil {
+		if err := svc.Create(t.Context(), NewTransactionWithAmount(acct.ID, FrequencyWeekly, types.Today(), amount2)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		sts, err := svc.List()
+		sts, err := svc.List(t.Context())
 		if err != nil {
 			t.Fatalf("List() error = %v", err)
 		}
@@ -372,14 +372,14 @@ func TestService_List(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 
-		if err := svc.Create(NewTransactionWithAmount(acct1.ID, FrequencyMonthly, types.Today(), amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransactionWithAmount(acct1.ID, FrequencyMonthly, types.Today(), amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
-		if err := svc.Create(NewTransactionWithAmount(acct2.ID, FrequencyMonthly, types.Today(), amount)); err != nil {
+		if err := svc.Create(t.Context(), NewTransactionWithAmount(acct2.ID, FrequencyMonthly, types.Today(), amount)); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		sts, err := svc.ListByAccount(acct1.ID)
+		sts, err := svc.ListByAccount(t.Context(), acct1.ID)
 		if err != nil {
 			t.Fatalf("ListByAccount() error = %v", err)
 		}
@@ -396,13 +396,13 @@ func TestService_Post(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		originalNextDate := st.NextDate
 
-		txn, err := svc.Post(st.ID, nil)
+		txn, err := svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Post() error = %v", err)
 		}
@@ -419,7 +419,7 @@ func TestService_Post(t *testing.T) {
 		}
 
 		// Verify schedule was advanced
-		updated, _ := svc.GetByID(st.ID)
+		updated, _ := svc.GetByID(t.Context(), st.ID)
 		if updated.NextDate == originalNextDate {
 			t.Error("Schedule should have advanced to next date")
 		}
@@ -431,13 +431,13 @@ func TestService_Post(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Post with a different amount
 		overrideAmount, _ := types.NewMoney("-75.00")
-		txn, err := svc.Post(st.ID, &overrideAmount)
+		txn, err := svc.Post(t.Context(), st.ID, &overrideAmount)
 		if err != nil {
 			t.Fatalf("Post() error = %v", err)
 		}
@@ -454,18 +454,18 @@ func TestService_Post(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
 		st.SetOccurrences(1)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Post the first (and only) occurrence
-		_, err := svc.Post(st.ID, nil)
+		_, err := svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("First Post() error = %v", err)
 		}
 
 		// Try to post again
-		_, err = svc.Post(st.ID, nil)
+		_, err = svc.Post(t.Context(), st.ID, nil)
 		if err == nil {
 			t.Error("Post() expected error for completed schedule")
 		}
@@ -480,11 +480,11 @@ func TestService_Post(t *testing.T) {
 
 		// Create scheduled transaction without amount (variable)
 		st := NewTransaction(acct.ID, FrequencyMonthly, types.Today())
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		_, err := svc.Post(st.ID, nil)
+		_, err := svc.Post(t.Context(), st.ID, nil)
 		if err == nil {
 			t.Error("Post() expected error for variable amount without estimate")
 		}
@@ -501,12 +501,12 @@ func TestService_PostWithDate(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		customDate := types.Today().AddDays(-5)
-		txn, err := svc.PostWithDate(st.ID, customDate, nil)
+		txn, err := svc.PostWithDate(t.Context(), st.ID, customDate, nil)
 		if err != nil {
 			t.Fatalf("PostWithDate() error = %v", err)
 		}
@@ -524,19 +524,19 @@ func TestService_Skip(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		originalNextDate := st.NextDate
 
-		err := svc.Skip(st.ID)
+		err := svc.Skip(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("Skip() error = %v", err)
 		}
 
 		// Verify schedule was advanced
-		updated, _ := svc.GetByID(st.ID)
+		updated, _ := svc.GetByID(t.Context(), st.ID)
 		if updated.NextDate == originalNextDate {
 			t.Error("Schedule should have advanced to next date")
 		}
@@ -549,18 +549,18 @@ func TestService_Skip(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
 		st.SetOccurrences(1)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Skip the first (and only) occurrence
-		err := svc.Skip(st.ID)
+		err := svc.Skip(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("First Skip() error = %v", err)
 		}
 
 		// Try to skip again
-		err = svc.Skip(st.ID)
+		err = svc.Skip(t.Context(), st.ID)
 		if err == nil {
 			t.Error("Skip() expected error for completed schedule")
 		}
@@ -576,16 +576,16 @@ func TestService_Skip(t *testing.T) {
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
 		st.SetOccurrences(3)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Skip once
-		if err := svc.Skip(st.ID); err != nil {
+		if err := svc.Skip(t.Context(), st.ID); err != nil {
 			t.Fatalf("Skip() error = %v", err)
 		}
 
-		updated, _ := svc.GetByID(st.ID)
+		updated, _ := svc.GetByID(t.Context(), st.ID)
 		if !updated.OccurrencesRemaining.Valid || updated.OccurrencesRemaining.Int64 != 2 {
 			t.Errorf("Expected 2 occurrences remaining, got %d", updated.OccurrencesRemaining.Int64)
 		}
@@ -599,11 +599,11 @@ func TestService_EstimateAmount(t *testing.T) {
 
 		amount, _ := types.NewMoney("-50.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		estimated, err := svc.EstimateAmount(st.ID)
+		estimated, err := svc.EstimateAmount(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("EstimateAmount() error = %v", err)
 		}
@@ -620,11 +620,11 @@ func TestService_EstimateAmount(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		st := NewTransaction(acct.ID, FrequencyMonthly, types.Today())
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		estimated, err := svc.EstimateAmount(st.ID)
+		estimated, err := svc.EstimateAmount(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("EstimateAmount() error = %v", err)
 		}
@@ -650,7 +650,7 @@ func TestService_EstimateAmount(t *testing.T) {
 
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 		py := payee.NewPayee("Electric Company")
-		if err := payeeRepo.Create(py); err != nil {
+		if err := payeeRepo.Create(t.Context(), py); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 
@@ -667,13 +667,13 @@ func TestService_EstimateAmount(t *testing.T) {
 		txn2 := transaction.NewTransactionWithPayee(acct.ID, date2, amount2, py.ID)
 		txn3 := transaction.NewTransactionWithPayee(acct.ID, date3, amount3, py.ID)
 
-		if err := txnRepo.Create(txn1); err != nil {
+		if err := txnRepo.Create(t.Context(), txn1); err != nil {
 			t.Fatalf("Failed to create txn1: %v", err)
 		}
-		if err := txnRepo.Create(txn2); err != nil {
+		if err := txnRepo.Create(t.Context(), txn2); err != nil {
 			t.Fatalf("Failed to create txn2: %v", err)
 		}
-		if err := txnRepo.Create(txn3); err != nil {
+		if err := txnRepo.Create(t.Context(), txn3); err != nil {
 			t.Fatalf("Failed to create txn3: %v", err)
 		}
 
@@ -681,11 +681,11 @@ func TestService_EstimateAmount(t *testing.T) {
 		st := NewTransaction(acct.ID, FrequencyMonthly, types.Today())
 		st.SetPayee(py.ID)
 		st.SetAmountEstimateCount(3)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		estimated, err := svc.EstimateAmount(st.ID)
+		estimated, err := svc.EstimateAmount(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("EstimateAmount() error = %v", err)
 		}
@@ -707,11 +707,11 @@ func TestService_AutoPost(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		py := payee.NewPayee("Landlord")
-		if err := payeeRepo.Create(py); err != nil {
+		if err := payeeRepo.Create(t.Context(), py); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 		cat := category.NewCategory("Housing", category.TypeExpense)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 
@@ -722,11 +722,11 @@ func TestService_AutoPost(t *testing.T) {
 		)
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
-		summary, err := svc.AutoPost()
+		summary, err := svc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
@@ -755,7 +755,7 @@ func TestService_AutoPost(t *testing.T) {
 	t.Run("returns empty summary when nothing to auto-post", func(t *testing.T) {
 		svc, _, _, _ := createTestScheduledTransactionService(t)
 
-		summary, err := svc.AutoPost()
+		summary, err := svc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost() error = %v", err)
 		}
@@ -777,7 +777,7 @@ func TestService_AutoPost(t *testing.T) {
 		retirement := createTestAccountForScheduled(t, accountRepo, "401k")
 
 		incCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(incCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), incCat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 
@@ -791,11 +791,11 @@ func TestService_AutoPost(t *testing.T) {
 		}
 		st.SetAutoPost(true)
 		st.SetPostLeadDays(0)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create multi-line: %v", err)
 		}
 
-		summary, err := svc.AutoPost()
+		summary, err := svc.AutoPost(t.Context())
 		if err != nil {
 			t.Fatalf("AutoPost: %v", err)
 		}
@@ -811,7 +811,7 @@ func TestService_AutoPost(t *testing.T) {
 		}
 
 		splitRepo := transaction.NewSplitRepository(svc.db)
-		gotSplits, err := splitRepo.ListByTransaction(txn.ID)
+		gotSplits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction: %v", err)
 		}
@@ -830,7 +830,7 @@ func TestService_AutoPost(t *testing.T) {
 			t.Fatal("transfer-line split has no TransferID")
 		}
 		txnRepo := transaction.NewRepository(svc.db)
-		paired, err := txnRepo.ListByTransferID(transferID.ID)
+		paired, err := txnRepo.ListByTransferID(t.Context(), transferID.ID)
 		if err != nil {
 			t.Fatalf("ListByTransferID: %v", err)
 		}
@@ -839,7 +839,7 @@ func TestService_AutoPost(t *testing.T) {
 		}
 
 		// Schedule next_date must have advanced.
-		updated, err := svc.GetByID(st.ID)
+		updated, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -874,15 +874,15 @@ func TestAutoPost_MultiLineSchedule_BypassesPreview(t *testing.T) {
 	retirement := createTestAccountForScheduled(t, accountRepo, "401k")
 
 	salaryCat := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salaryCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), salaryCat); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 	federalCat := category.NewCategory("Federal Tax", category.TypeExpense)
-	if err := categoryRepo.Create(federalCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), federalCat); err != nil {
 		t.Fatalf("Create federal category: %v", err)
 	}
 	ficaCat := category.NewCategory("FICA", category.TypeExpense)
-	if err := categoryRepo.Create(ficaCat); err != nil {
+	if err := categoryRepo.Create(t.Context(), ficaCat); err != nil {
 		t.Fatalf("Create FICA category: %v", err)
 	}
 
@@ -903,7 +903,7 @@ func TestAutoPost_MultiLineSchedule_BypassesPreview(t *testing.T) {
 	}
 	st.SetAutoPost(true)
 	st.SetPostLeadDays(0)
-	if err := svc.Create(st); err != nil {
+	if err := svc.Create(t.Context(), st); err != nil {
 		t.Fatalf("Create multi-line schedule: %v", err)
 	}
 
@@ -919,7 +919,7 @@ func TestAutoPost_MultiLineSchedule_BypassesPreview(t *testing.T) {
 		retirement.ID: retire,
 	}
 
-	summary, err := svc.AutoPost()
+	summary, err := svc.AutoPost(t.Context())
 	if err != nil {
 		t.Fatalf("AutoPost: %v", err)
 	}
@@ -950,7 +950,7 @@ func TestAutoPost_MultiLineSchedule_BypassesPreview(t *testing.T) {
 	}
 
 	splitRepo := transaction.NewSplitRepository(svc.db)
-	gotSplits, err := splitRepo.ListByTransaction(posted.ID)
+	gotSplits, err := splitRepo.ListByTransaction(t.Context(), posted.ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction: %v", err)
 	}
@@ -1011,7 +1011,7 @@ func TestAutoPost_MultiLineSchedule_BypassesPreview(t *testing.T) {
 		t.Fatal("no transfer-line TransferID captured")
 	}
 	txnRepo := transaction.NewRepository(svc.db)
-	paired, err := txnRepo.ListByTransferID(transferID.ID)
+	paired, err := txnRepo.ListByTransferID(t.Context(), transferID.ID)
 	if err != nil {
 		t.Fatalf("ListByTransferID: %v", err)
 	}
@@ -1029,7 +1029,7 @@ func TestAutoPost_MultiLineSchedule_BypassesPreview(t *testing.T) {
 	// Schedule must have advanced exactly one cadence from the template's
 	// original next_date — auto-post never uses an edited posting date,
 	// since it never goes through preview.
-	updated, err := svc.GetByID(st.ID)
+	updated, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("GetByID after auto-post: %v", err)
 	}
@@ -1076,11 +1076,11 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		retirement := createTestAccountForScheduled(t, accountRepo, "401k")
 
 		salaryCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(salaryCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), salaryCat); err != nil {
 			t.Fatalf("Create salary category: %v", err)
 		}
 		federalCat := category.NewCategory("Federal Tax", category.TypeExpense)
-		if err := categoryRepo.Create(federalCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), federalCat); err != nil {
 			t.Fatalf("Create federal category: %v", err)
 		}
 
@@ -1097,11 +1097,11 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 			NewTransferSplit(st.ID, retirement.ID, retire),
 		}
 
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create multi-line: %v", err)
 		}
 
-		got, err := svc.GetByID(st.ID)
+		got, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -1143,11 +1143,11 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		incCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(incCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), incCat); err != nil {
 			t.Fatalf("Create income category: %v", err)
 		}
 		expCat := category.NewCategory("Federal Tax", category.TypeExpense)
-		if err := categoryRepo.Create(expCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), expCat); err != nil {
 			t.Fatalf("Create expense category: %v", err)
 		}
 
@@ -1159,7 +1159,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 			NewCategorizedSplit(st.ID, incCat.ID, gross),
 			NewCategorizedSplit(st.ID, expCat.ID, tax),
 		}
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
@@ -1172,11 +1172,11 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 			NewCategorizedSplit(st.ID, incCat.ID, newGross),
 			NewCategorizedSplit(st.ID, expCat.ID, newTax),
 		}
-		if err := svc.Update(st); err != nil {
+		if err := svc.Update(t.Context(), st); err != nil {
 			t.Fatalf("Update: %v", err)
 		}
 
-		got, err := svc.GetByID(st.ID)
+		got, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID after update: %v", err)
 		}
@@ -1194,7 +1194,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		cat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 
@@ -1206,7 +1206,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 			NewCategorizedSplit(st.ID, cat.ID, off),
 		}
 
-		err := svc.Create(st)
+		err := svc.Create(t.Context(), st)
 		if err == nil {
 			t.Fatal("expected validation error for imbalanced split, got nil")
 		}
@@ -1215,7 +1215,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		}
 
 		// Parent should not have been persisted on validation failure.
-		_, getErr := svc.GetByID(st.ID)
+		_, getErr := svc.GetByID(t.Context(), st.ID)
 		if getErr == nil {
 			t.Error("imbalanced create should not persist the parent")
 		}
@@ -1226,7 +1226,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		cat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 
@@ -1240,7 +1240,7 @@ func TestScheduledService_CreateMultiLine_RoundTrip(t *testing.T) {
 			NewTransferSplit(st.ID, acct.ID, selfXfer),
 		}
 
-		err := svc.Create(st)
+		err := svc.Create(t.Context(), st)
 		if err == nil {
 			t.Fatal("expected error for self-transfer line, got nil")
 		}
@@ -1257,11 +1257,11 @@ func TestScheduledService_PostMultiLine_CreatesTransactionWithSplits(t *testing.
 		retirement := createTestAccountForScheduled(t, accountRepo, "401k")
 
 		salaryCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(salaryCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), salaryCat); err != nil {
 			t.Fatalf("Create salary category: %v", err)
 		}
 		federalCat := category.NewCategory("Federal Tax", category.TypeExpense)
-		if err := categoryRepo.Create(federalCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), federalCat); err != nil {
 			t.Fatalf("Create federal category: %v", err)
 		}
 
@@ -1277,11 +1277,11 @@ func TestScheduledService_PostMultiLine_CreatesTransactionWithSplits(t *testing.
 			NewCategorizedSplit(st.ID, federalCat.ID, federal),
 			NewTransferSplit(st.ID, retirement.ID, retire),
 		}
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create multi-line schedule: %v", err)
 		}
 
-		txn, err := svc.Post(st.ID, nil)
+		txn, err := svc.Post(t.Context(), st.ID, nil)
 		if err != nil {
 			t.Fatalf("Post multi-line: %v", err)
 		}
@@ -1300,7 +1300,7 @@ func TestScheduledService_PostMultiLine_CreatesTransactionWithSplits(t *testing.
 
 		// Reload splits from the repository to mirror what the UI sees.
 		splitRepo := transaction.NewSplitRepository(svc.db)
-		gotSplits, err := splitRepo.ListByTransaction(txn.ID)
+		gotSplits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction: %v", err)
 		}
@@ -1341,7 +1341,7 @@ func TestScheduledService_PostMultiLine_CreatesTransactionWithSplits(t *testing.
 
 		// Paired counter-transaction should exist in the retirement account.
 		txnRepo := transaction.NewRepository(svc.db)
-		paired, err := txnRepo.ListByTransferID(transferSplit.TransferID.ID)
+		paired, err := txnRepo.ListByTransferID(t.Context(), transferSplit.TransferID.ID)
 		if err != nil {
 			t.Fatalf("ListByTransferID: %v", err)
 		}
@@ -1366,11 +1366,11 @@ func TestScheduledService_PostMultiLine_CreatesTransactionWithSplits(t *testing.
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		incCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(incCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), incCat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 		expCat := category.NewCategory("Tax", category.TypeExpense)
-		if err := categoryRepo.Create(expCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), expCat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 
@@ -1382,12 +1382,12 @@ func TestScheduledService_PostMultiLine_CreatesTransactionWithSplits(t *testing.
 			NewCategorizedSplit(st.ID, incCat.ID, gross),
 			NewCategorizedSplit(st.ID, expCat.ID, tax),
 		}
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		override, _ := types.NewMoney("999.00")
-		if _, err := svc.Post(st.ID, &override); err == nil {
+		if _, err := svc.Post(t.Context(), st.ID, &override); err == nil {
 			t.Fatal("expected amount-override on multi-line Post to be rejected, got nil")
 		}
 	})
@@ -1399,11 +1399,11 @@ func TestScheduledService_PostMultiLine_AdvancesSchedule(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		incCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(incCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), incCat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 		expCat := category.NewCategory("Tax", category.TypeExpense)
-		if err := categoryRepo.Create(expCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), expCat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 
@@ -1415,17 +1415,17 @@ func TestScheduledService_PostMultiLine_AdvancesSchedule(t *testing.T) {
 			NewCategorizedSplit(st.ID, incCat.ID, gross),
 			NewCategorizedSplit(st.ID, expCat.ID, tax),
 		}
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 		original := st.NextDate
 		expectedNext := st.CalculateNextDate()
 
-		if _, err := svc.Post(st.ID, nil); err != nil {
+		if _, err := svc.Post(t.Context(), st.ID, nil); err != nil {
 			t.Fatalf("Post: %v", err)
 		}
 
-		updated, err := svc.GetByID(st.ID)
+		updated, err := svc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID: %v", err)
 		}
@@ -1449,7 +1449,7 @@ func TestScheduledService_PostMultiLine_AdvancesSchedule(t *testing.T) {
 		retirement := createTestAccountForScheduled(t, accountRepo, "401k")
 
 		incCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(incCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), incCat); err != nil {
 			t.Fatalf("Create category: %v", err)
 		}
 
@@ -1461,12 +1461,12 @@ func TestScheduledService_PostMultiLine_AdvancesSchedule(t *testing.T) {
 			NewCategorizedSplit(st.ID, incCat.ID, gross),
 			NewTransferSplit(st.ID, retirement.ID, retire),
 		}
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 
 		customDate := types.Today().AddDays(-5)
-		txn, err := svc.PostWithDate(st.ID, customDate, nil)
+		txn, err := svc.PostWithDate(t.Context(), st.ID, customDate, nil)
 		if err != nil {
 			t.Fatalf("PostWithDate: %v", err)
 		}
@@ -1476,7 +1476,7 @@ func TestScheduledService_PostMultiLine_AdvancesSchedule(t *testing.T) {
 
 		// Paired counterpart inherits the parent's date.
 		splitRepo := transaction.NewSplitRepository(svc.db)
-		gotSplits, err := splitRepo.ListByTransaction(txn.ID)
+		gotSplits, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("ListByTransaction: %v", err)
 		}
@@ -1490,7 +1490,7 @@ func TestScheduledService_PostMultiLine_AdvancesSchedule(t *testing.T) {
 			t.Fatal("transfer-line split has no transfer_id")
 		}
 		txnRepo := transaction.NewRepository(svc.db)
-		paired, err := txnRepo.ListByTransferID(transferID.ID)
+		paired, err := txnRepo.ListByTransferID(t.Context(), transferID.ID)
 		if err != nil {
 			t.Fatalf("ListByTransferID: %v", err)
 		}
@@ -1510,11 +1510,11 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		parentCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(parentCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), parentCat); err != nil {
 			t.Fatalf("Create parent category: %v", err)
 		}
 		lineCat := category.NewCategory("Bonus", category.TypeIncome)
-		if err := categoryRepo.Create(lineCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), lineCat); err != nil {
 			t.Fatalf("Create line category: %v", err)
 		}
 
@@ -1526,7 +1526,7 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 			NewCategorizedSplit(st.ID, lineCat.ID, amount),
 		}
 
-		err := svc.Create(st)
+		err := svc.Create(t.Context(), st)
 		if err == nil {
 			t.Fatal("expected mixed-shape validation error, got nil")
 		}
@@ -1535,7 +1535,7 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 		}
 
 		// Parent must not have been persisted.
-		_, getErr := svc.GetByID(st.ID)
+		_, getErr := svc.GetByID(t.Context(), st.ID)
 		if getErr == nil {
 			t.Error("mixed-shape create should not persist the parent")
 		}
@@ -1546,18 +1546,18 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 		acct := createTestAccountForScheduled(t, accountRepo, "Checking")
 
 		parentCat := category.NewCategory("Salary", category.TypeIncome)
-		if err := categoryRepo.Create(parentCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), parentCat); err != nil {
 			t.Fatalf("Create parent category: %v", err)
 		}
 		lineCat := category.NewCategory("Bonus", category.TypeIncome)
-		if err := categoryRepo.Create(lineCat); err != nil {
+		if err := categoryRepo.Create(t.Context(), lineCat); err != nil {
 			t.Fatalf("Create line category: %v", err)
 		}
 
 		amount, _ := types.NewMoney("100.00")
 		st := NewTransactionWithAmount(acct.ID, FrequencyMonthly, types.Today(), amount)
 		st.SetCategory(parentCat.ID)
-		if err := svc.Create(st); err != nil {
+		if err := svc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create single-line: %v", err)
 		}
 
@@ -1565,7 +1565,7 @@ func TestScheduledService_ValidateMultiLine_RejectsBothShapes(t *testing.T) {
 		st.Splits = SplitCollection{
 			NewCategorizedSplit(st.ID, lineCat.ID, amount),
 		}
-		err := svc.Update(st)
+		err := svc.Update(t.Context(), st)
 		if err == nil {
 			t.Fatal("expected mixed-shape validation error on update, got nil")
 		}

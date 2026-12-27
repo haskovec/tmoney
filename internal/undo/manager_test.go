@@ -1,6 +1,7 @@
 package undo
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -22,7 +23,7 @@ func newMockCommand(desc string) *mockCommand {
 	return &mockCommand{desc: desc}
 }
 
-func (c *mockCommand) Execute() error {
+func (c *mockCommand) Execute(_ context.Context) error {
 	c.executed++
 	if c.onExecute != nil {
 		c.onExecute()
@@ -30,7 +31,7 @@ func (c *mockCommand) Execute() error {
 	return c.execErr
 }
 
-func (c *mockCommand) Undo() error {
+func (c *mockCommand) Undo(_ context.Context) error {
 	c.undone++
 	if c.onUndo != nil {
 		c.onUndo()
@@ -67,7 +68,7 @@ func TestManager_Execute(t *testing.T) {
 	m := NewManager()
 	cmd := newMockCommand("Create transaction")
 
-	if err := m.Execute(cmd); err != nil {
+	if err := m.Execute(t.Context(), cmd); err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
 
@@ -94,7 +95,7 @@ func TestManager_ExecuteError(t *testing.T) {
 	cmd := newMockCommand("Fail")
 	cmd.execErr = errors.New("execution failed")
 
-	err := m.Execute(cmd)
+	err := m.Execute(t.Context(), cmd)
 	if err == nil {
 		t.Fatal("Execute() should return error")
 	}
@@ -107,9 +108,9 @@ func TestManager_Undo(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Create transaction")
-	_ = m.Execute(cmd)
+	_ = m.Execute(t.Context(), cmd)
 
-	desc, err := m.Undo()
+	desc, err := m.Undo(t.Context())
 	if err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
@@ -134,7 +135,7 @@ func TestManager_UndoEmpty(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 
-	_, err := m.Undo()
+	_, err := m.Undo(t.Context())
 	if !errors.Is(err, ErrNothingToUndo) {
 		t.Errorf("Undo() error = %v, want ErrNothingToUndo", err)
 	}
@@ -145,9 +146,9 @@ func TestManager_UndoError(t *testing.T) {
 	m := NewManager()
 	cmd := newMockCommand("Fail undo")
 	cmd.undoErr = errors.New("undo failed")
-	_ = m.Execute(cmd)
+	_ = m.Execute(t.Context(), cmd)
 
-	_, err := m.Undo()
+	_, err := m.Undo(t.Context())
 	if err == nil {
 		t.Fatal("Undo() should return error when undo fails")
 	}
@@ -164,10 +165,10 @@ func TestManager_Redo(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Create transaction")
-	_ = m.Execute(cmd)
-	_, _ = m.Undo()
+	_ = m.Execute(t.Context(), cmd)
+	_, _ = m.Undo(t.Context())
 
-	desc, err := m.Redo()
+	desc, err := m.Redo(t.Context())
 	if err != nil {
 		t.Fatalf("Redo() error = %v", err)
 	}
@@ -189,7 +190,7 @@ func TestManager_RedoEmpty(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 
-	_, err := m.Redo()
+	_, err := m.Redo(t.Context())
 	if !errors.Is(err, ErrNothingToRedo) {
 		t.Errorf("Redo() error = %v, want ErrNothingToRedo", err)
 	}
@@ -199,12 +200,12 @@ func TestManager_RedoError(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 	cmd := newMockCommand("Fail redo")
-	_ = m.Execute(cmd)
+	_ = m.Execute(t.Context(), cmd)
 	// Reset the error to nil for undo, then set for redo
-	_, _ = m.Undo()
+	_, _ = m.Undo(t.Context())
 	cmd.execErr = errors.New("redo failed")
 
-	_, err := m.Redo()
+	_, err := m.Redo(t.Context())
 	if err == nil {
 		t.Fatal("Redo() should return error when re-execute fails")
 	}
@@ -222,14 +223,14 @@ func TestManager_NewOperationClearsRedoStack(t *testing.T) {
 	m := NewManager()
 	cmd1 := newMockCommand("First")
 	cmd2 := newMockCommand("Second")
-	_ = m.Execute(cmd1)
-	_, _ = m.Undo()
+	_ = m.Execute(t.Context(), cmd1)
+	_, _ = m.Undo(t.Context())
 
 	if !m.CanRedo() {
 		t.Fatal("should be able to redo before new operation")
 	}
 
-	_ = m.Execute(cmd2)
+	_ = m.Execute(t.Context(), cmd2)
 
 	if m.CanRedo() {
 		t.Error("new operation should clear redo stack")
@@ -248,24 +249,24 @@ func TestManager_MultipleUndoRedo(t *testing.T) {
 	cmd1 := newMockCommand("First")
 	cmd2 := newMockCommand("Second")
 	cmd3 := newMockCommand("Third")
-	_ = m.Execute(cmd1)
-	_ = m.Execute(cmd2)
-	_ = m.Execute(cmd3)
+	_ = m.Execute(t.Context(), cmd1)
+	_ = m.Execute(t.Context(), cmd2)
+	_ = m.Execute(t.Context(), cmd3)
 
 	if m.UndoLen() != 3 {
 		t.Fatalf("undo stack length = %d, want 3", m.UndoLen())
 	}
 
 	// Undo all three
-	desc, _ := m.Undo()
+	desc, _ := m.Undo(t.Context())
 	if desc != "Third" {
 		t.Errorf("first undo desc = %q, want %q", desc, "Third")
 	}
-	desc, _ = m.Undo()
+	desc, _ = m.Undo(t.Context())
 	if desc != "Second" {
 		t.Errorf("second undo desc = %q, want %q", desc, "Second")
 	}
-	desc, _ = m.Undo()
+	desc, _ = m.Undo(t.Context())
 	if desc != "First" {
 		t.Errorf("third undo desc = %q, want %q", desc, "First")
 	}
@@ -278,15 +279,15 @@ func TestManager_MultipleUndoRedo(t *testing.T) {
 	}
 
 	// Redo all three
-	desc, _ = m.Redo()
+	desc, _ = m.Redo(t.Context())
 	if desc != "First" {
 		t.Errorf("first redo desc = %q, want %q", desc, "First")
 	}
-	desc, _ = m.Redo()
+	desc, _ = m.Redo(t.Context())
 	if desc != "Second" {
 		t.Errorf("second redo desc = %q, want %q", desc, "Second")
 	}
-	desc, _ = m.Redo()
+	desc, _ = m.Redo(t.Context())
 	if desc != "Third" {
 		t.Errorf("third redo desc = %q, want %q", desc, "Third")
 	}
@@ -302,9 +303,9 @@ func TestManager_MultipleUndoRedo(t *testing.T) {
 func TestManager_Clear(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
-	_ = m.Execute(newMockCommand("A"))
-	_ = m.Execute(newMockCommand("B"))
-	_, _ = m.Undo()
+	_ = m.Execute(t.Context(), newMockCommand("A"))
+	_ = m.Execute(t.Context(), newMockCommand("B"))
+	_, _ = m.Undo(t.Context())
 
 	m.Clear()
 
@@ -348,8 +349,8 @@ func TestManager_PushClearsRedoStack(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 	cmd1 := newMockCommand("First")
-	_ = m.Execute(cmd1)
-	_, _ = m.Undo()
+	_ = m.Execute(t.Context(), cmd1)
+	_, _ = m.Undo(t.Context())
 
 	if !m.CanRedo() {
 		t.Fatal("should be able to redo before Push")
@@ -369,7 +370,7 @@ func TestManager_PushThenUndo(t *testing.T) {
 	cmd := newMockCommand("Pushed command")
 	m.Push(cmd)
 
-	desc, err := m.Undo()
+	desc, err := m.Undo(t.Context())
 	if err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
@@ -406,7 +407,7 @@ func TestManager_ConcurrentExecute(t *testing.T) {
 	for range writers {
 		wg.Go(func() {
 			for range each {
-				if err := m.Execute(newMockCommand("Fictional write")); err != nil {
+				if err := m.Execute(t.Context(), newMockCommand("Fictional write")); err != nil {
 					t.Error(err)
 				}
 			}
@@ -442,17 +443,17 @@ func TestManager_AWriteWaitsForAnUndoInProgress(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 	first := newMockCommand("First")
-	if err := m.Execute(first); err != nil {
+	if err := m.Execute(t.Context(), first); err != nil {
 		t.Fatal(err)
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
 	first.onUndo = func() { close(entered); <-release }
 
 	undone := make(chan error, 1)
-	go func() { _, err := m.Undo(); undone <- err }()
+	go func() { _, err := m.Undo(t.Context()); undone <- err }()
 	<-entered
 	wrote := make(chan error, 1)
-	go func() { wrote <- m.Execute(newMockCommand("Second")) }()
+	go func() { wrote <- m.Execute(t.Context(), newMockCommand("Second")) }()
 	select {
 	case err := <-wrote: // the write did not wait
 		wrote <- err

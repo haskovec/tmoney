@@ -22,7 +22,7 @@ func TestResolve_ReadErrorIsNotNotFound(t *testing.T) {
 		{"by name", "", "", "Example Index Fund"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Resolve(tc.ticker, tc.isin, tc.secName)
+			_, err := svc.Resolve(t.Context(), tc.ticker, tc.isin, tc.secName)
 			if err == nil {
 				t.Fatal("Resolve() error = nil, want the read error")
 			}
@@ -48,7 +48,7 @@ func TestResolve_MissingIsNotFound(t *testing.T) {
 		{"by name", "", "", "No Such Fund", `security with name "No Such Fund" not found`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Resolve(tc.ticker, tc.isin, tc.secName)
+			_, err := svc.Resolve(t.Context(), tc.ticker, tc.isin, tc.secName)
 			if err == nil || err.Error() != tc.want {
 				t.Errorf("Resolve() error = %v, want %q", err, tc.want)
 			}

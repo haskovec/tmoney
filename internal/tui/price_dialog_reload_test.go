@@ -46,11 +46,11 @@ func newPriceReloadEnv(t *testing.T) *priceReloadEnv {
 	a.services.Price.SetRefreshSleep(0)
 
 	sec := security.NewSecurity("FICT", "Fictional Growth Fund", security.TypeMutualFund)
-	if err := a.services.Security.Create(sec); err != nil {
+	if err := a.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	stored := price.NewPrice(sec.ID, types.MustParseDate("2026-03-02"), types.MustNewMoney("20.00"), price.SourceManual)
-	if err := a.services.Price.AddPrice(stored); err != nil {
+	if err := a.services.Price.AddPrice(t.Context(), stored); err != nil {
 		t.Fatalf("add price: %v", err)
 	}
 
@@ -103,7 +103,7 @@ func (e *priceReloadEnv) save(t *testing.T) {
 // priceOn returns the stored price of the security on date, or nil.
 func (e *priceReloadEnv) priceOn(t *testing.T, date types.Date) *price.Price {
 	t.Helper()
-	p, err := e.a.services.Price.GetBySecurityAndDate(e.sec.ID, date)
+	p, err := e.a.services.Price.GetBySecurityAndDate(t.Context(), e.sec.ID, date)
 	if err != nil {
 		return nil
 	}
@@ -242,7 +242,7 @@ func TestPriceRefresh_KeepsThePriceHistoryOpen(t *testing.T) {
 func TestPriceImport_NamesEachSecurityOfTheFile(t *testing.T) {
 	e := newPriceReloadEnv(t)
 	other := security.NewSecurity("FAKE", "Fictional Bond Fund", security.TypeMutualFund)
-	if err := e.a.services.Security.Create(other); err != nil {
+	if err := e.a.services.Security.Create(t.Context(), other); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "prices.csv")
@@ -348,7 +348,7 @@ func TestPriceHistory_StaysOpenAfterAnUndo(t *testing.T) {
 			e := newPriceReloadEnv(t)
 			e.a.prices.data.historyCache.Put(e.sec.ID, []*price.Price{e.stored})
 			later := price.NewPrice(e.sec.ID, types.MustParseDate("2026-03-03"), types.MustNewMoney("20.50"), price.SourceManual)
-			if err := e.a.services.Price.AddPrice(later); err != nil {
+			if err := e.a.services.Price.AddPrice(t.Context(), later); err != nil {
 				t.Fatal(err)
 			}
 
@@ -372,7 +372,7 @@ func TestPriceHistory_ReloadsAfterACorporateAction(t *testing.T) {
 	e := newPriceReloadEnv(t)
 	e.a.prices.data.historyCache.Put(e.sec.ID, []*price.Price{e.stored})
 	later := price.NewPrice(e.sec.ID, types.MustParseDate("2026-03-03"), types.MustNewMoney("20.50"), price.SourceManual)
-	if err := e.a.services.Price.AddPrice(later); err != nil {
+	if err := e.a.services.Price.AddPrice(t.Context(), later); err != nil {
 		t.Fatal(err)
 	}
 

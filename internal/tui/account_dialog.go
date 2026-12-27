@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -291,7 +292,7 @@ func (a *App) loadEditAccountDialogData() tea.Cmd {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
 
-		account, err := svc.Account.GetByID(accountID)
+		account, err := svc.Account.GetByID(context.TODO(), accountID)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to load account: %w", err), fileOf: file}
 		}
@@ -496,7 +497,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 	// be undone (specs/design-hsa-split.md §5.5).
 	if mode == accountDialogModeEdit && existingAccount != nil &&
 		accountType != existingAccount.Type && a.services.Transfer != nil {
-		plan, err := a.services.Transfer.PlanAccountTypeChange(existingAccount.ID, accountType)
+		plan, err := a.services.Transfer.PlanAccountTypeChange(context.TODO(), existingAccount.ID, accountType)
 		if err != nil {
 			fields[acctFieldType].Error = err.Error()
 			return a, nil
@@ -511,7 +512,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 			if a.services.Account != nil {
-				if other, err := a.services.Account.GetByName(edited.Name); err == nil && other.ID != edited.ID {
+				if other, err := a.services.Account.GetByName(context.TODO(), edited.Name); err == nil && other.ID != edited.ID {
 					fields[acctFieldName].Error = "An account with this name already exists"
 					return a, nil
 				}
@@ -529,7 +530,7 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 					}
 					// The move and every other field edit commit in one
 					// transaction, so a failure here changes nothing.
-					if err := transferSvc.ChangeAccountType(plan, &edited); err != nil {
+					if err := transferSvc.ChangeAccountType(context.TODO(), plan, &edited); err != nil {
 						return errMsg{err: fmt.Errorf("failed to change the account; nothing was moved: %w", err)}
 					}
 					return ledgerMoveSavedMsg{backupPath: backupPath, fileOf: file}
@@ -561,12 +562,12 @@ func (a *App) submitAccountDialog() (tea.Model, tea.Cmd) {
 
 		if mode == accountDialogModeEdit {
 			cmd := undo.NewEditAccountCommand(svc.Account, acct)
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update account: %w", err)}
 			}
 		} else {
 			cmd := undo.NewCreateAccountCommand(svc.Account, acct)
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to create account: %w", err)}
 			}
 		}
@@ -628,7 +629,7 @@ func (a *App) deleteSelectedAccount() tea.Cmd {
 		}
 
 		cmd := undo.NewDeleteAccountCommand(svc.Account, accountID)
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to delete account: %w", err)}
 		}
 

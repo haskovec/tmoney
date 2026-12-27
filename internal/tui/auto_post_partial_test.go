@@ -27,11 +27,11 @@ import (
 func TestAutoPostOnFileOpen_PartialFailure(t *testing.T) {
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Cedar Checking", account.TypeChecking, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	groceries := category.NewCategory("Groceries", category.TypeExpense)
-	if err := category.NewRepository(a.db).Create(groceries); err != nil {
+	if err := category.NewRepository(a.db).Create(t.Context(), groceries); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,11 +45,11 @@ func TestAutoPostOnFileOpen_PartialFailure(t *testing.T) {
 	broken.SetOccurrences(1)
 	broken.SetAutoPost(true)
 	repo := scheduled.NewRepository(a.db)
-	if err := repo.Create(broken); err != nil {
+	if err := repo.Create(t.Context(), broken); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range broken.Splits {
-		if err := repo.SplitRepo().Create(line); err != nil {
+		if err := repo.SplitRepo().Create(t.Context(), line); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestAutoPostOnFileOpen_PartialFailure(t *testing.T) {
 	rent := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, types.Today(), types.MustNewMoney("-12.34"))
 	rent.SetOccurrences(1)
 	rent.SetAutoPost(true)
-	if err := a.services.Scheduled.Create(rent); err != nil {
+	if err := a.services.Scheduled.Create(t.Context(), rent); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,7 +98,7 @@ func TestAutoPostOnFileOpen_PartialFailure(t *testing.T) {
 	}
 
 	txns := transaction.NewRepository(a.db)
-	rows, err := txns.ListByAccount(acct.ID)
+	rows, err := txns.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,17 +110,17 @@ func TestAutoPostOnFileOpen_PartialFailure(t *testing.T) {
 	if !a.undoManager.CanUndo() {
 		t.Fatal("no undo step for the schedule that posted")
 	}
-	if _, err := a.undoManager.Undo(); err != nil {
+	if _, err := a.undoManager.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() error = %v", err)
 	}
-	rows, err = txns.ListByAccount(acct.ID)
+	rows, err = txns.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 0 {
 		t.Errorf("after the undo Cedar Checking holds %d rows, want 0", len(rows))
 	}
-	after, err := a.services.Scheduled.GetByID(rent.ID)
+	after, err := a.services.Scheduled.GetByID(t.Context(), rent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

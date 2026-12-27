@@ -23,7 +23,7 @@ func TestSpinOffDialog_PriceLookupFillsChildPrice(t *testing.T) {
 	priceSvc.ProviderRegistry().Register(fp)
 
 	child := security.NewSecurity("BTC", "Grayscale Bitcoin Mini Trust", security.TypeETF)
-	if err := secRepo.Create(child); err != nil {
+	if err := secRepo.Create(t.Context(), child); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	fp.quotes["BTC"] = &price.Quote{
@@ -75,7 +75,7 @@ func TestSpinOffDialog_LookupPrefill_AnchorsPriceCursor(t *testing.T) {
 	priceSvc.ProviderRegistry().Register(fp)
 
 	child := security.NewSecurity("BTC", "Grayscale Bitcoin Mini Trust", security.TypeETF)
-	if err := secRepo.Create(child); err != nil {
+	if err := secRepo.Create(t.Context(), child); err != nil {
 		t.Fatalf("create security: %v", err)
 	}
 	fp.quotes["BTC"] = &price.Quote{

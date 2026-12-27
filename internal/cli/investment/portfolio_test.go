@@ -671,39 +671,39 @@ func createPortfolioCmdTestDB(t *testing.T, trackLots bool) string {
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
 	acct.TrackLots = trackLots
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	aapl := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(aapl); err != nil {
+	if err := secRepo.Create(t.Context(), aapl); err != nil {
 		t.Fatalf("failed to create AAPL: %v", err)
 	}
 	msft := security.NewSecurity("MSFT", "Microsoft Corp.", security.TypeStock)
-	if err := secRepo.Create(msft); err != nil {
+	if err := secRepo.Create(t.Context(), msft); err != nil {
 		t.Fatalf("failed to create MSFT: %v", err)
 	}
 
 	priceRepo := price.NewRepository(database)
 	p1 := price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("175.00"), price.SourceManual)
-	if err := priceRepo.Create(p1); err != nil {
+	if err := priceRepo.Create(t.Context(), p1); err != nil {
 		t.Fatalf("failed to create AAPL price: %v", err)
 	}
 	p2 := price.NewPrice(msft.ID, types.Today(), types.MustNewMoney("420.00"), price.SourceManual)
-	if err := priceRepo.Create(p2); err != nil {
+	if err := priceRepo.Create(t.Context(), p2); err != nil {
 		t.Fatalf("failed to create MSFT price: %v", err)
 	}
 
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
 
-	if _, err := svc.Investment.Buy(acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy AAPL: %v", err)
 	}
-	if _, err := svc.Investment.Buy(acct.ID, msft.ID, types.Today(), types.MustNewQuantity("5"), nil, clitest.PtrMoney("400"), types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, msft.ID, types.Today(), types.MustNewQuantity("5"), nil, clitest.PtrMoney("400"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy MSFT: %v", err)
 	}
 
@@ -720,41 +720,41 @@ func createPortfolioCmdTestDBWithClosed(t *testing.T) string {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	aapl := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(aapl); err != nil {
+	if err := secRepo.Create(t.Context(), aapl); err != nil {
 		t.Fatalf("failed to create AAPL: %v", err)
 	}
 	msft := security.NewSecurity("MSFT", "Microsoft Corp.", security.TypeStock)
-	if err := secRepo.Create(msft); err != nil {
+	if err := secRepo.Create(t.Context(), msft); err != nil {
 		t.Fatalf("failed to create MSFT: %v", err)
 	}
 
 	priceRepo := price.NewRepository(database)
-	if err := priceRepo.Create(price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("175.00"), price.SourceManual)); err != nil {
+	if err := priceRepo.Create(t.Context(), price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("175.00"), price.SourceManual)); err != nil {
 		t.Fatalf("failed to create AAPL price: %v", err)
 	}
-	if err := priceRepo.Create(price.NewPrice(msft.ID, types.Today(), types.MustNewMoney("420.00"), price.SourceManual)); err != nil {
+	if err := priceRepo.Create(t.Context(), price.NewPrice(msft.ID, types.Today(), types.MustNewMoney("420.00"), price.SourceManual)); err != nil {
 		t.Fatalf("failed to create MSFT price: %v", err)
 	}
 
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
 
-	if _, err := svc.Investment.Buy(acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy AAPL: %v", err)
 	}
 
-	if _, err := svc.Investment.Buy(acct.ID, msft.ID, types.Today(), types.MustNewQuantity("5"), nil, clitest.PtrMoney("400"), types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, msft.ID, types.Today(), types.MustNewQuantity("5"), nil, clitest.PtrMoney("400"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy MSFT: %v", err)
 	}
-	if _, err := svc.Investment.Sell(acct.ID, msft.ID, types.Today(), types.MustNewQuantity("5"), nil, clitest.PtrMoney("450"), types.ZeroMoney, "", nil); err != nil {
+	if _, err := svc.Investment.Sell(t.Context(), acct.ID, msft.ID, types.Today(), types.MustNewQuantity("5"), nil, clitest.PtrMoney("450"), types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("failed to sell MSFT: %v", err)
 	}
 
@@ -772,32 +772,32 @@ func createPortfolioCmdTestDBWithTotalReturn(t *testing.T) string {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	aapl := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(aapl); err != nil {
+	if err := secRepo.Create(t.Context(), aapl); err != nil {
 		t.Fatalf("failed to create AAPL: %v", err)
 	}
 
 	priceRepo := price.NewRepository(database)
-	if err := priceRepo.Create(price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("175.00"), price.SourceManual)); err != nil {
+	if err := priceRepo.Create(t.Context(), price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("175.00"), price.SourceManual)); err != nil {
 		t.Fatalf("failed to create AAPL price: %v", err)
 	}
 
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("100000"), "initial deposit"); err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
-	if _, err := svc.Investment.Buy(acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.MustNewMoney("5"), ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.MustNewMoney("5"), ""); err != nil {
 		t.Fatalf("failed to buy AAPL: %v", err)
 	}
-	if _, err := svc.Investment.Sell(acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("3"), nil, clitest.PtrMoney("160"), types.MustNewMoney("2"), "", nil); err != nil {
+	if _, err := svc.Investment.Sell(t.Context(), acct.ID, aapl.ID, types.Today(), types.MustNewQuantity("3"), nil, clitest.PtrMoney("160"), types.MustNewMoney("2"), "", nil); err != nil {
 		t.Fatalf("failed to sell AAPL: %v", err)
 	}
-	if _, err := svc.Investment.Dividend(acct.ID, aapl.ID, types.Today(), types.MustNewMoney("50"), ""); err != nil {
+	if _, err := svc.Investment.Dividend(t.Context(), acct.ID, aapl.ID, types.Today(), types.MustNewMoney("50"), ""); err != nil {
 		t.Fatalf("failed to record AAPL dividend: %v", err)
 	}
 
@@ -816,22 +816,22 @@ func createPortfolioCmdTestDBWithCorporateAction(t *testing.T) string {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create investment account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	aapl := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(aapl); err != nil {
+	if err := secRepo.Create(t.Context(), aapl); err != nil {
 		t.Fatalf("failed to create AAPL: %v", err)
 	}
 	spinco := security.NewSecurity("SPIN", "SpinCo", security.TypeStock)
-	if err := secRepo.Create(spinco); err != nil {
+	if err := secRepo.Create(t.Context(), spinco); err != nil {
 		t.Fatalf("failed to create SPIN: %v", err)
 	}
 
 	priceRepo := price.NewRepository(database)
-	if err := priceRepo.Create(price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("30.00"), price.SourceManual)); err != nil {
+	if err := priceRepo.Create(t.Context(), price.NewPrice(aapl.ID, types.Today(), types.MustNewMoney("30.00"), price.SourceManual)); err != nil {
 		t.Fatalf("failed to create AAPL price: %v", err)
 	}
 
@@ -841,21 +841,21 @@ func createPortfolioCmdTestDBWithCorporateAction(t *testing.T) string {
 	dSpin := types.NewDate(2024, time.June, 1)
 	d2 := types.NewDate(2024, time.July, 1)
 
-	if _, err := svc.Investment.Deposit(acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatalf("failed to deposit cash: %v", err)
 	}
-	if _, err := svc.Investment.Buy(acct.ID, aapl.ID, d1, types.MustNewQuantity("10"), nil, clitest.PtrMoney("100"), types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, aapl.ID, d1, types.MustNewQuantity("10"), nil, clitest.PtrMoney("100"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy AAPL: %v", err)
 	}
-	if _, err := svc.Investment.Dividend(acct.ID, aapl.ID, d1, types.MustNewMoney("50"), ""); err != nil {
+	if _, err := svc.Investment.Dividend(t.Context(), acct.ID, aapl.ID, d1, types.MustNewMoney("50"), ""); err != nil {
 		t.Fatalf("failed to record AAPL dividend: %v", err)
 	}
 	// A spin-off reallocates cost basis across securities — not reconstructable
 	// by a per-security ledger replay, so realized gain stays unavailable.
-	if _, err := svc.CorporateAction.SpinOff(aapl.ID, spinco.ID, dSpin, investmentdom.SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("25")); err != nil {
+	if _, err := svc.CorporateAction.SpinOff(t.Context(), aapl.ID, spinco.ID, dSpin, investmentdom.SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("25")); err != nil {
 		t.Fatalf("failed to spin off SPIN from AAPL: %v", err)
 	}
-	if _, err := svc.Investment.Sell(acct.ID, aapl.ID, d2, types.MustNewQuantity("5"), nil, clitest.PtrMoney("30"), types.ZeroMoney, "", nil); err != nil {
+	if _, err := svc.Investment.Sell(t.Context(), acct.ID, aapl.ID, d2, types.MustNewQuantity("5"), nil, clitest.PtrMoney("30"), types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("failed to sell AAPL: %v", err)
 	}
 

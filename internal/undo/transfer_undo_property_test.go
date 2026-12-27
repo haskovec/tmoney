@@ -63,7 +63,7 @@ func runTransferUndoRedo(t *testing.T, seed uint64) {
 			if i > 0 {
 				name, cmd = g.next()
 			}
-			if err := mgr.Execute(cmd); err != nil {
+			if err := mgr.Execute(t.Context(), cmd); err != nil {
 				t.Fatalf("round %d, %s: Execute() error = %v", round, name, err)
 			}
 			names = append(names, name)
@@ -72,14 +72,14 @@ func runTransferUndoRedo(t *testing.T, seed uint64) {
 		for cycle := range 1 + rng.IntN(3) {
 			for i := len(names); i > 0; i-- {
 				when := fmt.Sprintf("round %d, cycle %d, undo of %s (step %d of %v)", round, cycle, names[i-1], i, names)
-				if _, err := mgr.Undo(); err != nil {
+				if _, err := mgr.Undo(t.Context()); err != nil {
 					t.Fatalf("%s: Undo() error = %v", when, err)
 				}
 				assertTransferTables(t, env.database, states[i-1], when)
 			}
 			for i := 1; i <= len(names); i++ {
 				when := fmt.Sprintf("round %d, cycle %d, redo of %s (step %d of %v)", round, cycle, names[i-1], i, names)
-				if _, err := mgr.Redo(); err != nil {
+				if _, err := mgr.Redo(t.Context()); err != nil {
 					t.Fatalf("%s: Redo() error = %v", when, err)
 				}
 				assertTransferTables(t, env.database, states[i], when)
@@ -123,7 +123,7 @@ func (g transferCommandGen) linkPair() {
 	g.t.Helper()
 	acct := account.NewAccount(fmt.Sprintf("Linked %s", types.NewID()), account.TypeSavings, "USD",
 		types.ZeroMoney, types.Today().AddDays(-5))
-	if err := g.env.accountRepo.Create(acct); err != nil {
+	if err := g.env.accountRepo.Create(g.t.Context(), acct); err != nil {
 		g.t.Fatalf("setup: create account: %v", err)
 	}
 	amount := randomOutflow(g.rng)
@@ -142,13 +142,13 @@ func (g transferCommandGen) linkPair() {
 		if g.rng.IntN(4) > 0 {
 			r.BankReferenceID = types.NullableString{String: r.ID.String(), Valid: true}
 		}
-		if err := repo.Create(r); err != nil {
+		if err := repo.Create(g.t.Context(), r); err != nil {
 			g.t.Fatalf("setup: create row to link: %v", err)
 		}
 		return r.ID
 	}
 	from, to := row(g.f.checking, amount), row(acct.ID, amount.Neg())
-	if _, err := g.env.transferSvc.LinkExisting(from, to); err != nil {
+	if _, err := g.env.transferSvc.LinkExisting(g.t.Context(), from, to); err != nil {
 		g.t.Fatalf("setup: LinkExisting: %v", err)
 	}
 }
@@ -225,7 +225,7 @@ func (g transferCommandGen) category() types.NullableID {
 // live returns the transfers that are not void.
 func (g transferCommandGen) live() []*transfer.Transfer {
 	t := g.t
-	rows, err := g.env.database.Conn().Query(`
+	rows, err := g.env.database.Conn().QueryContext(g.t.Context(), `
 		SELECT DISTINCT CAST(transfer_id AS VARCHAR) AS id FROM (
 			SELECT transfer_id FROM transactions WHERE status <> 'void'
 			UNION ALL SELECT transfer_id FROM investment_transactions
@@ -246,7 +246,7 @@ func (g transferCommandGen) live() []*transfer.Transfer {
 	}
 	var live []*transfer.Transfer
 	for _, id := range ids {
-		tr, err := g.env.transferSvc.Get(id)
+		tr, err := g.env.transferSvc.Get(g.t.Context(), id)
 		if err != nil {
 			t.Fatalf("Get(%s): %v", id, err)
 		}

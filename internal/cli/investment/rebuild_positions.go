@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -62,11 +63,11 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, e
 	defer database.Close()
 
 	if opts.account != "" {
-		acct, err := svc.Account.GetByName(opts.account)
+		acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 		if err != nil {
 			return cmdutil.LookupError(err, "account %q", opts.account)
 		}
-		res, err := svc.Investment.RebuildPositions(acct.ID)
+		res, err := svc.Investment.RebuildPositions(context.TODO(), acct.ID)
 		if err != nil {
 			return fmt.Errorf("rebuild failed: %w", err)
 		}
@@ -75,7 +76,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, e
 		return nil
 	}
 
-	accounts, err := svc.Account.List(false)
+	accounts, err := svc.Account.List(context.TODO(), false)
 	if err != nil {
 		return fmt.Errorf("failed to list accounts: %w", err)
 	}
@@ -84,7 +85,7 @@ func runInvestmentRebuildPositions(opts *investmentRebuildPositionsOptions, w, e
 		if !acct.Type.IsInvestmentType() {
 			continue
 		}
-		res, err := svc.Investment.RebuildPositions(acct.ID)
+		res, err := svc.Investment.RebuildPositions(context.TODO(), acct.ID)
 		if err != nil {
 			return fmt.Errorf("rebuild for %q failed: %w", acct.Name, err)
 		}

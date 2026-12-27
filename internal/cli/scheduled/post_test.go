@@ -73,20 +73,20 @@ func TestScheduledPost_Success(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Netflix")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-15.99"))
 	st.SetPayee(py.ID)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()
@@ -106,14 +106,14 @@ func TestScheduledPost_Success(t *testing.T) {
 		}
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database.Close()
 
 	txnRepo := transaction.NewRepository(database)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("failed to list transactions: %v", err)
 	}
@@ -127,13 +127,13 @@ func TestScheduledPost_WithCustomAmount(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransaction(acct.ID, scheduleddom.FrequencyMonthly, types.Today())
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()
@@ -159,13 +159,13 @@ func TestScheduledPost_WithCustomDate(t *testing.T) {
 	// before its account's opening date (TestScheduledPost_DateBeforeOpening).
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.MustParseDate("2025-01-01"))
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-100.00"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()
@@ -178,14 +178,14 @@ func TestScheduledPost_WithCustomDate(t *testing.T) {
 		t.Fatalf("cli.ExecuteWith(scheduled post --date): %v\nstderr=%s", err, stderr)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database.Close()
 
 	txnRepo := transaction.NewRepository(database)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("failed to list transactions: %v", err)
 	}
@@ -206,14 +206,14 @@ func TestScheduledPost_DateBeforeOpening(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.MustParseDate("2025-07-01"))
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	next := types.MustParseDate("2025-08-01")
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, next, types.MustNewMoney("-100.00"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()
@@ -226,20 +226,20 @@ func TestScheduledPost_DateBeforeOpening(t *testing.T) {
 		t.Fatalf("cli.ExecuteWith(scheduled post --date before opening) error = %v, want an opening-date refusal", err)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database.Close()
 
-	txns, err := transaction.NewRepository(database).ListByAccount(acct.ID)
+	txns, err := transaction.NewRepository(database).ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("failed to list transactions: %v", err)
 	}
 	if len(txns) != 0 {
 		t.Errorf("refused post wrote %d transaction(s), want 0", len(txns))
 	}
-	stored, err := scheduleddom.NewRepository(database).GetByID(st.ID)
+	stored, err := scheduleddom.NewRepository(database).GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("failed to read schedule: %v", err)
 	}
@@ -253,13 +253,13 @@ func TestScheduledPost_InvalidDate(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()
@@ -281,13 +281,13 @@ func TestScheduledPost_InvalidAmount(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-50.00"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()

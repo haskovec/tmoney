@@ -305,25 +305,25 @@ func TestInvestmentSell_WithLotAllocation(t *testing.T) {
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
 	acct.TrackLots = true
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create account: %v", err)
 	}
 
 	secRepo := security.NewRepository(database)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := secRepo.Create(sec); err != nil {
+	if err := secRepo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("failed to create security: %v", err)
 	}
 
 	svc := app.NewServices(database)
-	if _, err := svc.Investment.Deposit(acct.ID, types.Today(), types.MustNewMoney("50000"), ""); err != nil {
+	if _, err := svc.Investment.Deposit(t.Context(), acct.ID, types.Today(), types.MustNewMoney("50000"), ""); err != nil {
 		t.Fatalf("failed to deposit: %v", err)
 	}
-	if _, err := svc.Investment.Buy(acct.ID, sec.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.ZeroMoney, ""); err != nil {
+	if _, err := svc.Investment.Buy(t.Context(), acct.ID, sec.ID, types.Today(), types.MustNewQuantity("10"), nil, clitest.PtrMoney("150"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("failed to buy: %v", err)
 	}
 
-	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
+	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(t.Context(), sec.ID)
 	if len(lots) == 0 {
 		t.Fatal("no lots found after buy")
 	}

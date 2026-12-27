@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -81,13 +82,13 @@ func (s *Service) SetRefreshSleep(d time.Duration) {
 // Per-security failures are recorded in the result and do not abort the
 // run. The only fatal errors are unknown providers and database listing
 // failures.
-func (s *Service) RefreshPrices(providerName string, tickers []string) (*RefreshResult, error) {
+func (s *Service) RefreshPrices(ctx context.Context, providerName string, tickers []string) (*RefreshResult, error) {
 	provider, err := s.registry.Get(providerName)
 	if err != nil {
 		return nil, err
 	}
 
-	securities, err := s.secRepo.List(security.Filter{})
+	securities, err := s.secRepo.List(ctx, security.Filter{})
 	if err != nil {
 		return nil, fmt.Errorf("list securities: %w", err)
 	}
@@ -143,7 +144,7 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 		// date itself: the newest price on file can be dated after the quote
 		// (a trade today, while the quote is yesterday's close), and the
 		// write below goes to the quote's date.
-		if existing, err := s.repo.GetBySecurityAndDate(sec.ID, quote.Date); err == nil {
+		if existing, err := s.repo.GetBySecurityAndDate(ctx, sec.ID, quote.Date); err == nil {
 			result.Entries = append(result.Entries, RefreshEntry{
 				Ticker:  sec.Ticker,
 				Outcome: OutcomeUpToDate,
@@ -172,7 +173,7 @@ func (s *Service) RefreshPrices(providerName string, tickers []string) (*Refresh
 		// Create, not CreateOrUpdate: a price that another writer stores on
 		// this date after the check above is refused as a duplicate, and is
 		// never written over.
-		if err := s.repo.Create(priceRecord); err != nil {
+		if err := s.repo.Create(ctx, priceRecord); err != nil {
 			result.Entries = append(result.Entries, RefreshEntry{
 				Ticker:  sec.Ticker,
 				Outcome: OutcomeFailed,

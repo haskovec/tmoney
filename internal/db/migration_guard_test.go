@@ -13,13 +13,13 @@ import (
 func TestMigrate_VerifiesEmbeddedFilesOnUpToDateFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	database, err := Create(filepath.Join(dir, "test.tdb"))
+	database, err := Create(t.Context(), filepath.Join(dir, "test.tdb"))
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	defer database.Close()
 
-	v, err := database.SchemaVersion()
+	v, err := database.SchemaVersion(t.Context())
 	if err != nil {
 		t.Fatalf("SchemaVersion() error = %v", err)
 	}
@@ -28,7 +28,7 @@ func TestMigrate_VerifiesEmbeddedFilesOnUpToDateFile(t *testing.T) {
 	}
 
 	// Up to date: must succeed, and must have gone through the guard.
-	if err := database.Migrate(); err != nil {
+	if err := database.Migrate(t.Context()); err != nil {
 		t.Fatalf("Migrate() on an up-to-date file error = %v", err)
 	}
 

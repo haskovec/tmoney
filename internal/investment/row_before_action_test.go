@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -27,13 +28,13 @@ type rowCase struct {
 
 func buyRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 	p := bm("90")
-	_, err := e.env.invSvc.Buy(e.accounts[acct].ID, sec, date, bq("5"), nil, &p, types.ZeroMoney, "")
+	_, err := e.env.invSvc.Buy(context.Background(), e.accounts[acct].ID, sec, date, bq("5"), nil, &p, types.ZeroMoney, "")
 	return err
 }
 
 func reinvestRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 	p := bm("90")
-	_, err := e.env.invSvc.ReinvestDividend(e.accounts[acct].ID, sec, date, bq("2"), nil, &p, "")
+	_, err := e.env.invSvc.ReinvestDividend(context.Background(), e.accounts[acct].ID, sec, date, bq("2"), nil, &p, "")
 	return err
 }
 
@@ -43,9 +44,9 @@ func reinvestRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 func sellRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 	var allocs []SellLotAllocation
 	if dsAccounts[acct].trackLots {
-		lots, err := e.env.lotRepo.ListOpenOn(e.accounts[acct].ID, sec, date)
+		lots, err := e.env.lotRepo.ListOpenOn(context.Background(), e.accounts[acct].ID, sec, date)
 		if err == nil && len(lots) == 0 {
-			lots, err = e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, sec, true)
+			lots, err = e.env.lotRepo.ListByAccountAndSecurity(context.Background(), e.accounts[acct].ID, sec, true)
 		}
 		if err != nil || len(lots) == 0 {
 			return fmt.Errorf("no lot to sell from: %w", err)
@@ -53,14 +54,14 @@ func sellRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 		allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("1")}}
 	}
 	p := bm("95")
-	_, err := e.env.invSvc.Sell(e.accounts[acct].ID, sec, date, bq("1"), nil, &p, types.ZeroMoney, "", allocs)
+	_, err := e.env.invSvc.Sell(context.Background(), e.accounts[acct].ID, sec, date, bq("1"), nil, &p, types.ZeroMoney, "", allocs)
 	return err
 }
 
 // transferInRow sends 2 shares into acct from Average Two, which bought them
 // on January 10 (newRowEnv).
 func transferInRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
-	_, err := e.env.invSvc.TransferShares(e.accounts[3].ID, e.accounts[acct].ID, sec, date, bq("2"), "", nil)
+	_, err := e.env.invSvc.TransferShares(context.Background(), e.accounts[3].ID, e.accounts[acct].ID, sec, date, bq("2"), "", nil)
 	return err
 }
 
@@ -70,16 +71,16 @@ func transferInRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 func transferOutRow(e mergerEnv, sec types.ID, acct int, date types.Date) error {
 	var allocs []SellLotAllocation
 	if dsAccounts[acct].trackLots {
-		lots, err := e.env.lotRepo.ListOpenOn(e.accounts[acct].ID, sec, date)
+		lots, err := e.env.lotRepo.ListOpenOn(context.Background(), e.accounts[acct].ID, sec, date)
 		if err == nil && len(lots) == 0 {
-			lots, err = e.env.lotRepo.ListByAccountAndSecurity(e.accounts[acct].ID, sec, true)
+			lots, err = e.env.lotRepo.ListByAccountAndSecurity(context.Background(), e.accounts[acct].ID, sec, true)
 		}
 		if err != nil || len(lots) == 0 {
 			return fmt.Errorf("no lot to send from: %w", err)
 		}
 		allocs = []SellLotAllocation{{LotID: lots[0].ID, Shares: bq("1")}}
 	}
-	_, err := e.env.invSvc.TransferShares(e.accounts[acct].ID, e.accounts[acct+1].ID, sec, date, bq("1"), "", allocs)
+	_, err := e.env.invSvc.TransferShares(context.Background(), e.accounts[acct].ID, e.accounts[acct+1].ID, sec, date, bq("1"), "", allocs)
 	return err
 }
 
@@ -165,12 +166,12 @@ func TestBuyBeforeRecordedSpinOff_KeepsNothingWrong(t *testing.T) {
 	}
 	for _, acct := range []int{0, 2} {
 		p := bm("100")
-		if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.parent, day(time.February, 1), bq("10"), nil, &p, types.ZeroMoney, ""); err == nil {
+		if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, e.parent, day(time.February, 1), bq("10"), nil, &p, types.ZeroMoney, ""); err == nil {
 			t.Errorf("%s: a buy dated before the spin-off was accepted", dsAccounts[acct].name)
 		}
 	}
 	assertLotCost(t, e.env, e.lots[0][0], "80")
-	pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.parent)
+	pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, e.parent)
 	if err != nil || !pos.Shares.Equal(bq("10")) || !pos.AverageCostPerShare.Equal(bm("80")) {
 		t.Errorf("position after the refused buy = %v, %v; want 10 @ 80", pos, err)
 	}
@@ -302,12 +303,12 @@ func TestTargetRowBeforeAction_Refused(t *testing.T) {
 		e := newMergerEnv(t)
 		for _, acct := range []int{0, 2, 3} {
 			p := bm("40")
-			if _, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.target, day(time.January, 20), bq("6"), nil, &p, types.ZeroMoney, ""); err != nil {
+			if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, e.target, day(time.January, 20), bq("6"), nil, &p, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("Buy(target) error = %v", err)
 			}
 		}
 		p := bm("45")
-		if _, err := e.env.invSvc.Buy(e.accounts[2].ID, e.target, day(time.February, 10), bq("2"), nil, &p, types.ZeroMoney, ""); err != nil {
+		if _, err := e.env.invSvc.Buy(t.Context(), e.accounts[2].ID, e.target, day(time.February, 10), bq("2"), nil, &p, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("Buy(target) error = %v", err)
 		}
 		other := createSec(t, e.env.secRepo, "KID2").ID
@@ -362,15 +363,15 @@ func TestEditToBeforeRecordedSpinOff_Refused(t *testing.T) {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
 			p := bm("90")
-			buy, err := e.env.invSvc.Buy(e.accounts[acct].ID, e.parent, day(time.April, 1), bq("5"), nil, &p, types.ZeroMoney, "")
+			buy, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, e.parent, day(time.April, 1), bq("5"), nil, &p, types.ZeroMoney, "")
 			if err != nil {
 				t.Fatalf("Buy() error = %v", err)
 			}
 			before := investmentTables(t, e.env)
-			_, err = e.env.editSvc.UpdateBuy(buy.ID, e.accounts[acct].ID, e.parent, day(time.February, 1), bq("5"), nil, &p, types.ZeroMoney, "")
+			_, err = e.env.editSvc.UpdateBuy(t.Context(), buy.ID, e.accounts[acct].ID, e.parent, day(time.February, 1), bq("5"), nil, &p, types.ZeroMoney, "")
 			assertRowRefused[*RowBlockedByCorporateActionError](t, e, "an edit to before the spin-off", err, before)
 			// An edit that keeps the date is accepted.
-			if _, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[acct].ID, e.parent, day(time.April, 1), bq("5"), nil, &p, types.ZeroMoney, "new memo"); err != nil {
+			if _, err := e.env.editSvc.UpdateBuy(t.Context(), buy.ID, e.accounts[acct].ID, e.parent, day(time.April, 1), bq("5"), nil, &p, types.ZeroMoney, "new memo"); err != nil {
 				t.Errorf("an edit after the spin-off: error = %v", err)
 			}
 		})
@@ -392,7 +393,7 @@ func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
 	otherBuy := func(t *testing.T, e mergerEnv, acct int) *Transaction {
 		t.Helper()
 		other := createSec(t, e.env.secRepo, "OTHR").ID
-		buy, err := e.env.invSvc.Buy(e.accounts[acct].ID, other, april, bq("5"), nil, &p, types.ZeroMoney, "")
+		buy, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, other, april, bq("5"), nil, &p, types.ZeroMoney, "")
 		if err != nil {
 			t.Fatalf("Buy(OTHR) error = %v", err)
 		}
@@ -410,12 +411,12 @@ func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
 			e := newMergerEnv(t)
 			buy := otherBuy(t, e, acct)
 			spinOff(t, e)
-			if _, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[acct].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, ""); err != nil {
+			if _, err := e.env.editSvc.UpdateBuy(t.Context(), buy.ID, e.accounts[acct].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, ""); err != nil {
 				t.Fatalf("UpdateBuy() error = %v, want it accepted", err)
 			}
 			if acct == 2 {
 				// 10 @ 80 after the spin-off, and 5 @ 90.
-				pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[acct].ID, e.parent)
+				pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[acct].ID, e.parent)
 				if err != nil || !pos.Shares.Equal(bq("15")) || !pos.AverageCostPerShare.Decimal().Round(4).Equal(bm("83.3333").Decimal()) {
 					t.Errorf("position = %v, %v; want 15 @ 83.3333", pos, err)
 				}
@@ -427,11 +428,11 @@ func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
 		e := newMergerEnv(t)
 		buy := otherBuy(t, e, 2)
 		spinOff(t, e)
-		if _, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[2].ID, e.child, april, bq("5"), nil, &p, types.ZeroMoney, ""); err != nil {
+		if _, err := e.env.editSvc.UpdateBuy(t.Context(), buy.ID, e.accounts[2].ID, e.child, april, bq("5"), nil, &p, types.ZeroMoney, ""); err != nil {
 			t.Fatalf("UpdateBuy() error = %v, want it accepted", err)
 		}
 		// 10 @ 20 from the spin-off, and 5 @ 90.
-		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.child)
+		pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, e.child)
 		if err != nil || !pos.Shares.Equal(bq("15")) || !pos.AverageCostPerShare.Decimal().Round(4).Equal(bm("43.3333").Decimal()) {
 			t.Errorf("position = %v, %v; want 15 @ 43.3333", pos, err)
 		}
@@ -446,7 +447,7 @@ func TestEditKeepingTheDate_RowEnteredBeforeTheAction(t *testing.T) {
 			t.Fatalf("Merger() error = %v", err)
 		}
 		before := investmentTables(t, e.env)
-		_, err := e.env.editSvc.UpdateBuy(buy.ID, e.accounts[0].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, "")
+		_, err := e.env.editSvc.UpdateBuy(t.Context(), buy.ID, e.accounts[0].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, "")
 		assertRowRefused[*RowBlockedByCorporateActionError](t, e, "an edit into a buy of the merged source", err, before)
 		if err != nil && !strings.Contains(err.Error(), "has no shares after that date") {
 			t.Errorf("error = %q, want it to say that the source has no shares after the merger", err)

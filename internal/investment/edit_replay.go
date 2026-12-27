@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -40,11 +41,11 @@ func buysShares(t TransactionType) bool {
 // an edit that keeps them. It refuses a row that a spin-off or a merger applies
 // to, as the reversal of the row does, and gives a closed lot the splits that
 // ran while it was closed, because the edit can open it again.
-func (s *Service) lotsToReplayOnto(old *Transaction) ([]*Lot, error) {
-	if err := s.refuseLotRowBeforeAction(old); err != nil {
+func (s *Service) lotsToReplayOnto(ctx context.Context, old *Transaction) ([]*Lot, error) {
+	if err := s.refuseLotRowBeforeAction(ctx, old); err != nil {
 		return nil, err
 	}
-	lots, err := s.lotRepo.ListBySourceTransaction(old.ID)
+	lots, err := s.lotRepo.ListBySourceTransaction(ctx, old.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,10 +53,10 @@ func (s *Service) lotsToReplayOnto(old *Transaction) ([]*Lot, error) {
 		if !lot.Closed {
 			continue
 		}
-		if _, err := s.catchUpClosedLot(lot, old); err != nil {
+		if _, err := s.catchUpClosedLot(ctx, lot, old); err != nil {
 			return nil, err
 		}
-		if lots[i], err = s.lotRepo.GetByID(lot.ID); err != nil {
+		if lots[i], err = s.lotRepo.GetByID(ctx, lot.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -69,13 +70,13 @@ func (s *Service) lotsToReplayOnto(old *Transaction) ([]*Lot, error) {
 // the one from the same lot of the sending account. A lot that the new row
 // does not open any more is deleted, and refused when a later row took shares
 // from it.
-func (s *Service) replayOntoLots(kept []*Lot, row *Transaction) error {
-	opened, err := s.lotRepo.ListBySourceTransaction(row.ID)
+func (s *Service) replayOntoLots(ctx context.Context, kept []*Lot, row *Transaction) error {
+	opened, err := s.lotRepo.ListBySourceTransaction(ctx, row.ID)
 	if err != nil {
 		return err
 	}
 	if len(kept) == 1 && len(opened) == 1 {
-		return s.replayOntoLot(kept[0], opened[0], row)
+		return s.replayOntoLot(ctx, kept[0], opened[0], row)
 	}
 	same := func(lot *Lot) func(*Lot) bool {
 		return func(l *Lot) bool {
@@ -83,12 +84,12 @@ func (s *Service) replayOntoLots(kept []*Lot, row *Transaction) error {
 		}
 	}
 	for _, lot := range kept {
-		junctions, err := s.transactionLotRepo.ListByLot(lot.ID)
+		junctions, err := s.transactionLotRepo.ListByLot(ctx, lot.ID)
 		if err != nil {
 			return err
 		}
 		if len(junctions) == 0 {
-			if err := s.lotRepo.Delete(lot.ID); err != nil {
+			if err := s.lotRepo.Delete(ctx, lot.ID); err != nil {
 				return err
 			}
 			continue // the new lot, if there is one, takes its place
@@ -100,7 +101,7 @@ func (s *Service) replayOntoLots(kept []*Lot, row *Transaction) error {
 		if slices.ContainsFunc(opened[i+1:], same(lot)) || slices.ContainsFunc(kept, func(l *Lot) bool { return l != lot && same(lot)(l) }) {
 			return &LotSoldAgainstError{LotID: lot.ID.String(), Reason: "the row opened another lot with its purchase date and cost, so it is not known which one the later rows took shares from"}
 		}
-		if err := s.replayOntoLot(lot, opened[i], row); err != nil {
+		if err := s.replayOntoLot(ctx, lot, opened[i], row); err != nil {
 			return err
 		}
 	}
@@ -111,18 +112,18 @@ func (s *Service) replayOntoLots(kept []*Lot, row *Transaction) error {
 // cost and the purchase date of opened, the lot that row opened in its place,
 // and deletes opened. The rows that took shares from lot keep them. It must
 // run inside keepSentBases.
-func (s *Service) replayOntoLot(lot, opened *Lot, row *Transaction) error {
+func (s *Service) replayOntoLot(ctx context.Context, lot, opened *Lot, row *Transaction) error {
 	refuse := func(reason string) error {
 		return &LotSoldAgainstError{LotID: lot.ID.String(), Reason: reason}
 	}
-	junctions, err := s.transactionLotRepo.ListByLot(lot.ID)
+	junctions, err := s.transactionLotRepo.ListByLot(ctx, lot.ID)
 	if err != nil {
 		return err
 	}
 	taken := types.ZeroQuantity
 	for _, j := range junctions {
 		taken = taken.Add(j.LotShares)
-		taker, err := s.repo.GetByID(j.TransactionID)
+		taker, err := s.repo.GetByID(ctx, j.TransactionID)
 		if err != nil {
 			return fmt.Errorf("failed to read the row that took shares from lot %s: %w", lot.ID, err)
 		}
@@ -137,13 +138,13 @@ func (s *Service) replayOntoLot(lot, opened *Lot, row *Transaction) error {
 	if left.IsNegative() {
 		return refuse(fmt.Sprintf("later rows took %s shares from it, so it cannot have only %s", taken, opened.OriginalShares))
 	}
-	if err := s.lotRepo.Delete(opened.ID); err != nil {
+	if err := s.lotRepo.Delete(ctx, opened.ID); err != nil {
 		return fmt.Errorf("failed to replace the lot of the edited row: %w", err)
 	}
 
 	sameDate := opened.PurchaseDate.Time().Equal(lot.PurchaseDate.Time())
 	if len(junctions) > 0 && (!sameDate || !opened.CostPerShare.Equal(lot.CostPerShare)) {
-		acct, err := s.getInvestmentAccount(lot.AccountID)
+		acct, err := s.getInvestmentAccount(ctx, lot.AccountID)
 		if err != nil {
 			return err
 		}
@@ -151,21 +152,21 @@ func (s *Service) replayOntoLot(lot, opened *Lot, row *Transaction) error {
 		if !sameDate {
 			mv.date = &opened.PurchaseDate
 		}
-		if err := s.sentBases.moveLot(lot, mv, acct, refuse); err != nil {
+		if err := s.sentBases.moveLot(ctx, lot, mv, acct, refuse); err != nil {
 			return err
 		}
 	}
 
 	lot.Shares, lot.OriginalShares, lot.CostPerShare = left, opened.OriginalShares, opened.CostPerShare
 	lot.PurchaseDate, lot.SourceTransactionID, lot.Closed = opened.PurchaseDate, row.ID, left.IsZero()
-	if err := s.lotRepo.Update(lot); err != nil {
+	if err := s.lotRepo.Update(ctx, lot); err != nil {
 		return err
 	}
 	if lot.Closed && len(junctions) > 0 {
 		// The lot has every split until now. catchUpClosedLot reads from the
 		// newest junction when the lot closed, and an older time would give
 		// the lot those splits again.
-		return s.transactionLotRepo.UpdateCreatedAt(junctions[len(junctions)-1].ID, types.Now())
+		return s.transactionLotRepo.UpdateCreatedAt(ctx, junctions[len(junctions)-1].ID, types.Now())
 	}
 	return nil
 }

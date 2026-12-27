@@ -24,7 +24,7 @@ func newOneInvestmentAccountApp(t *testing.T) (*App, *account.Account) {
 	a.width, a.height = 120, 40
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.MustParseDate("2020-01-01"))
 	acct.TrackLots = true
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	return a, acct

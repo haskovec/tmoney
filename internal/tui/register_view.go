@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -134,14 +135,14 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 
 		// Load account
 		if svc.Account != nil {
-			acct, err := svc.Account.GetByID(accountID)
+			acct, err := svc.Account.GetByID(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.account = acct
 
 			// Load balance
-			bal, err := svc.Account.GetBalance(accountID)
+			bal, err := svc.Account.GetBalance(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -149,7 +150,7 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 
 			// Load account names for transfer display, closed accounts
 			// included: a transfer keeps its other account when that closes.
-			accounts, err := svc.Account.List(false)
+			accounts, err := svc.Account.List(context.TODO(), false)
 			if err == nil {
 				for _, acc := range accounts {
 					data.accountNames[acc.ID] = acc.Name
@@ -159,13 +160,13 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 
 		// Load transactions
 		if svc.Transaction != nil {
-			txns, err := svc.Transaction.ListByAccount(accountID)
+			txns, err := svc.Transaction.ListByAccount(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.transactions = txns
 
-			parents, err := svc.Transaction.SplitLineParents(accountID)
+			parents, err := svc.Transaction.SplitLineParents(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -174,7 +175,7 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 
 		// Load payee names
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List()
+			payees, err := svc.Payee.List(context.TODO())
 			if err == nil {
 				for _, p := range payees {
 					data.payeeNames[p.ID] = p.Name
@@ -184,7 +185,7 @@ func (a *App) loadRegisterData(accountID types.ID) tea.Cmd {
 
 		// Load category names
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err == nil {
 				for _, c := range categories {
 					data.categoryNames[c.ID] = c.Name
@@ -381,7 +382,7 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 			}
 			cmd = undo.NewSetTransferLegStatusCommand(svc.Transfer, txnID, nextStatus)
 		} else {
-			current, err := svc.Transaction.GetByID(txnID)
+			current, err := svc.Transaction.GetByID(context.TODO(), txnID)
 			if err != nil {
 				return errMsg{err: err}
 			}
@@ -394,7 +395,7 @@ func (a *App) toggleTransactionStatus() (tea.Model, tea.Cmd) {
 			cmd = undo.NewEditTransactionCommand(svc.Transaction, &updated)
 		}
 
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: err}
 		}
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
@@ -461,7 +462,7 @@ func (a *App) showVoidConfirmation() (tea.Model, tea.Cmd) {
 		} else {
 			cmd = undo.NewVoidTransactionCommand(svc.Transaction, txnID)
 		}
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: err}
 		}
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}
@@ -525,7 +526,7 @@ func (a *App) showDeleteConfirmation() (tea.Model, tea.Cmd) {
 		} else {
 			cmd = undo.NewDeleteTransactionCommand(svc.Transaction, txnID)
 		}
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: err}
 		}
 		return registerRowChangedMsg{accountID: accountID, fileOf: file}

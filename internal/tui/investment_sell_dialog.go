@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -150,7 +151,7 @@ func (a *App) loadSellDialogData() tea.Cmd {
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(security.Filter{})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -347,7 +348,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 		var saved *investment.Transaction
 		var err error
 		if editTxnID != types.NilID {
-			saved, err = svc.InvestmentEdit.UpdateSell(
+			saved, err = svc.InvestmentEdit.UpdateSell(context.TODO(),
 				editTxnID,
 				accountID,
 				securityID,
@@ -360,7 +361,7 @@ func (a *App) submitSellDialog() (tea.Model, tea.Cmd) {
 				lotAllocations,
 			)
 		} else {
-			saved, err = svc.Investment.Sell(
+			saved, err = svc.Investment.Sell(context.TODO(),
 				accountID,
 				securityID,
 				date,

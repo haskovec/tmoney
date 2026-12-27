@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,7 +26,7 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 		data := &scheduledDialogData{mode: scheduledDialogModeNew}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(context.TODO(), true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -33,14 +34,14 @@ func (a *App) loadNewScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List()
+			payees, err := svc.Payee.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.payees = payees
 		}
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -73,12 +74,14 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(false)
+			accounts, err := svc.Account.List(context.TODO(), false)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			accounts, data.closedAccounts = partitionClosed(accounts)
-			accounts, err = withScheduleAccounts(accounts, st, svc.Account.GetByID)
+			accounts, err = withScheduleAccounts(accounts, st, func(id types.ID) (*account.Account, error) {
+				return svc.Account.GetByID(context.TODO(), id)
+			})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -86,14 +89,14 @@ func (a *App) loadEditScheduledDialogData() tea.Cmd {
 		}
 
 		if svc.Payee != nil {
-			payees, err := svc.Payee.List()
+			payees, err := svc.Payee.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.payees = payees
 		}
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -386,10 +389,10 @@ func (a *App) scheduleWantsLoanEdit(st *scheduled.Transaction) bool {
 	if a.services.Scheduled == nil || st == nil {
 		return false
 	}
-	if a.services.Scheduled.IsLoanShaped(st) {
+	if a.services.Scheduled.IsLoanShaped(context.TODO(), st) {
 		return true
 	}
-	return a.services.Scheduled.IsLoanAdoptable(st) && !looksLikePaycheck(st)
+	return a.services.Scheduled.IsLoanAdoptable(context.TODO(), st) && !looksLikePaycheck(st)
 }
 
 // maybeAddEditAsLoanButton replaces the Edit Series dialog's buttons with an

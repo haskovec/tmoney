@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -119,7 +120,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 
 		// Load account
 		if accounts := d.accounts(); accounts != nil {
-			acct, err := accounts.GetByID(accountID)
+			acct, err := accounts.GetByID(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -129,7 +130,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		// Load account valuation
 		if valuations := d.valuations(); valuations != nil {
 			asOf := types.Today()
-			val, err := valuations.GetAccountValuation(accountID, asOf, valuationOptionsFor(d.config()))
+			val, err := valuations.GetAccountValuation(context.TODO(), accountID, asOf, valuationOptionsFor(d.config()))
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -138,7 +139,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 
 		// Load security names for display
 		if secSvc := d.securities(); secSvc != nil {
-			securities, err := secSvc.List(security.Filter{})
+			securities, err := secSvc.List(context.TODO(), security.Filter{})
 			if err == nil {
 				for _, sec := range securities {
 					data.securityNames[sec.ID] = securityLabel(sec)
@@ -174,7 +175,7 @@ func (s *portfolioViewState) loadLotDetail(d portfolioDeps, accountID, securityI
 		}
 
 		asOf := types.Today()
-		lots, err := valuations.GetLotDetail(accountID, securityID, asOf)
+		lots, err := valuations.GetLotDetail(context.TODO(), accountID, securityID, asOf)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}

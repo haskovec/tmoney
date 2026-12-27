@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"math/rand/v2"
@@ -43,20 +44,20 @@ func randomValuationLedger(t *testing.T, env *testServiceEnv, rng *rand.Rand) (a
 		var err error
 		switch rng.IntN(12) {
 		case 0, 1, 2, 3:
-			_, err = env.svc.Buy(acct, sec, date, shares, nil, &px, money(5), "")
+			_, err = env.svc.Buy(t.Context(), acct, sec, date, shares, nil, &px, money(5), "")
 		case 4, 5, 6:
-			_, err = env.svc.Sell(acct, sec, date, shares, nil, &px, money(5), "", nil)
+			_, err = env.svc.Sell(t.Context(), acct, sec, date, shares, nil, &px, money(5), "", nil)
 		case 7:
-			_, err = env.svc.Dividend(acct, sec, date, money(50), "")
+			_, err = env.svc.Dividend(t.Context(), acct, sec, date, money(50), "")
 		case 8:
-			_, err = env.svc.Interest(acct, date, money(50), "")
+			_, err = env.svc.Interest(t.Context(), acct, date, money(50), "")
 		case 9:
-			_, err = env.svc.Fee(acct, date, money(10), "")
+			_, err = env.svc.Fee(t.Context(), acct, date, money(10), "")
 		case 10:
-			_, err = ca.Split(sec, date, SplitParams{Numerator: 2, Denominator: 1})
+			_, err = ca.Split(t.Context(), sec, date, SplitParams{Numerator: 2, Denominator: 1})
 		case 11:
 			other := secs[rng.IntN(len(secs)-1)]
-			_, err = ca.Merger(sec, other, date, MergerParams{ExchangeRatio: paramDec("1"), CashPerShare: paramDec("3")})
+			_, err = ca.Merger(t.Context(), sec, other, date, MergerParams{ExchangeRatio: paramDec("1"), CashPerShare: paramDec("3")})
 		}
 		if err == nil {
 			written++
@@ -88,28 +89,28 @@ func TestAccountBook_Reference_Property(t *testing.T) {
 			}
 
 			for _, acct := range accts {
-				book, err := env.valSvc.openBook(acct)
+				book, err := env.valSvc.openBook(t.Context(), acct)
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, asOf := range []types.Date{
 					types.NewDate(2023, time.January, 1), types.NewDate(2023, time.July, 1), types.NewDate(2025, time.January, 1),
 				} {
-					quotes, err := book.latestPrices(secs, asOf)
+					quotes, err := book.latestPrices(t.Context(), secs, asOf)
 					if err != nil {
 						t.Fatal(err)
 					}
-					histories, err := env.priceRepo.GetPriceHistories(secs, asOf)
+					histories, err := env.priceRepo.GetPriceHistories(t.Context(), secs, asOf)
 					if err != nil {
 						t.Fatal(err)
 					}
 					for _, sec := range secs {
-						quote, err := env.valSvc.latestPrice(sec, asOf)
+						quote, err := env.valSvc.latestPrice(t.Context(), sec, asOf)
 						if err != nil {
 							t.Fatal(err)
 						}
 						same("quote", quotes[sec], quote)
-						hist, err := env.priceRepo.GetPriceHistory(sec, nil, &asOf)
+						hist, err := env.priceRepo.GetPriceHistory(t.Context(), sec, nil, &asOf)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -118,7 +119,7 @@ func TestAccountBook_Reference_Property(t *testing.T) {
 					}
 				}
 
-				val, err := env.valSvc.GetAccountValuation(acct.ID, types.NewDate(2025, time.January, 1), ValuationOptions{IncludeClosed: true})
+				val, err := env.valSvc.GetAccountValuation(t.Context(), acct.ID, types.NewDate(2025, time.January, 1), ValuationOptions{IncludeClosed: true})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -127,16 +128,16 @@ func TestAccountBook_Reference_Property(t *testing.T) {
 					holdings[h.SecurityID] = h
 				}
 				for _, sec := range secs {
-					rows, err := env.invRepo.ListByAccount(acct.ID, TransactionFilter{SecurityID: &sec})
+					rows, err := env.invRepo.ListByAccount(t.Context(), acct.ID, TransactionFilter{SecurityID: &sec})
 					if err != nil {
 						t.Fatal(err)
 					}
 					same("rows of the security", append(rows[:0:0], book.bySecurity[sec]...), append(rows[:0:0], rows...))
-					actions, err := book.actionsOf(sec)
+					actions, err := book.actionsOf(t.Context(), sec)
 					if err != nil {
 						t.Fatal(err)
 					}
-					wantActions, err := env.caRepo.ListBySecurity(sec)
+					wantActions, err := env.caRepo.ListBySecurity(t.Context(), sec)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -144,11 +145,11 @@ func TestAccountBook_Reference_Property(t *testing.T) {
 
 					dividends, fees, bought := types.ZeroMoney, types.ZeroMoney, types.ZeroMoney
 					for _, row := range rows {
-						taken, err := book.lotsTakenBy(row.ID)
+						taken, err := book.lotsTakenBy(t.Context(), row.ID)
 						if err != nil {
 							t.Fatal(err)
 						}
-						wantTaken, err := env.transactionLotRepo.GetByTransaction(row.ID)
+						wantTaken, err := env.transactionLotRepo.GetByTransaction(t.Context(), row.ID)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -181,14 +182,14 @@ type countingQueryer struct {
 	reads int
 }
 
-func (q *countingQueryer) Query(query string, args ...any) (*sql.Rows, error) {
+func (q *countingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	q.reads++
-	return q.Queryer.Query(query, args...)
+	return q.Queryer.QueryContext(ctx, query, args...)
 }
 
-func (q *countingQueryer) QueryRow(query string, args ...any) *sql.Row {
+func (q *countingQueryer) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	q.reads++
-	return q.Queryer.QueryRow(query, args...)
+	return q.Queryer.QueryRowContext(ctx, query, args...)
 }
 
 // TestGetAccountValuation_ReadsDoNotGrow pins that a valuation costs the same
@@ -212,7 +213,7 @@ func TestGetAccountValuation_ReadsDoNotGrow(t *testing.T) {
 					sec := createSec(t, env.secRepo, fmt.Sprintf("S%dN%d", i, securities)).ID
 					buy(t, env, acct.ID, sec, date, "10", "100")
 					for range 2 {
-						if _, err := env.svc.Sell(acct.ID, sec, date, types.MustNewQuantity("1"), nil, &px, types.ZeroMoney, "", nil); err != nil {
+						if _, err := env.svc.Sell(t.Context(), acct.ID, sec, date, types.MustNewQuantity("1"), nil, &px, types.ZeroMoney, "", nil); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -228,7 +229,7 @@ func TestGetAccountValuation_ReadsDoNotGrow(t *testing.T) {
 					corporateActionRepo: env.caRepo.WithTx(q),
 					holdingsRepo:        NewHoldingsRepository(env.db).WithTx(q),
 				}
-				got, err := val.GetAccountValuation(acct.ID, date, ValuationOptions{})
+				got, err := val.GetAccountValuation(t.Context(), acct.ID, date, ValuationOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}

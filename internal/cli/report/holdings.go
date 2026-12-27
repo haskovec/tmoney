@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -74,11 +75,11 @@ func reportHoldings(w io.Writer, svc *app.Services, opts *reportHoldingsOptions)
 	var sec *security.Security
 	if opts.selected() {
 		var err error
-		if sec, err = svc.Security.Resolve(opts.ticker, opts.isin, opts.name); err != nil {
+		if sec, err = svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name); err != nil {
 			return err
 		}
 	}
-	rpt, err := svc.Report.Holdings()
+	rpt, err := svc.Report.Holdings(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to generate holdings report: %w", err)
 	}

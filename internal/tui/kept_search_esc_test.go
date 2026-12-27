@@ -28,7 +28,7 @@ func newEscSecuritiesApp(t *testing.T) (*App, map[string]*security.Security) {
 		{"LRCH", "Larch Fictional Fund"},
 	} {
 		sec := security.NewSecurity(s.ticker, s.name, security.TypeETF)
-		if err := a.services.Security.Create(sec); err != nil {
+		if err := a.services.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		secs[s.ticker] = sec
@@ -106,7 +106,7 @@ func escCorporateActionsApp(t *testing.T) (*App, map[string]*security.Security) 
 	t.Helper()
 	a, secs := newEscSecuritiesApp(t)
 	for i, ticker := range []string{"LRCH", "BRCH"} {
-		if _, err := a.services.CorporateAction.Split(secs[ticker].ID, types.NewDate(2024, time.June, 1+i),
+		if _, err := a.services.CorporateAction.Split(t.Context(), secs[ticker].ID, types.NewDate(2024, time.June, 1+i),
 			investment.SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 			t.Fatal(err)
 		}

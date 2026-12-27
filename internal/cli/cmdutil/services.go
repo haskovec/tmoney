@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,7 +66,7 @@ func OpenForScheduleWrite(file string, id types.ID, errW io.Writer) (*db.DB, *ap
 	if err != nil {
 		return nil, nil, err
 	}
-	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(id) }, errW)
+	autoPost(database, func() (*scheduled.AutoPostSummary, error) { return svc.Scheduled.AutoPostExcept(context.TODO(), id) }, errW)
 	return database, svc, nil
 }
 
@@ -81,7 +82,7 @@ func OpenForDecision(file string, errW io.Writer) (*db.DB, *app.Services, error)
 // auto-post: the figures of a command that only reads do not count them yet. A
 // failure to count them is a warning, and the command still runs.
 func NoticeAutoPostDue(svc *app.Services, errW io.Writer) {
-	count, err := svc.Scheduled.CountAutoPostDue()
+	count, err := svc.Scheduled.CountAutoPostDue(context.TODO())
 	switch {
 	case count == 1:
 		fmt.Fprintln(errW, "1 schedule is due to auto-post")
@@ -98,7 +99,9 @@ func NoticeAutoPostDue(svc *app.Services, errW io.Writer) {
 // schedules fail prints both the summary of the others and a warning, and the
 // command still runs.
 func AutoPost(database *db.DB, svc *app.Services, errW io.Writer) {
-	autoPost(database, svc.Scheduled.AutoPost, errW)
+	autoPost(database, func() (*scheduled.AutoPostSummary, error) {
+		return svc.Scheduled.AutoPost(context.TODO())
+	}, errW)
 }
 
 // autoPost runs post, shows its result, and records that the database needs an
@@ -125,7 +128,7 @@ func autoPost(database *db.DB, post func() (*scheduled.AutoPostSummary, error), 
 // the open waits up to db.GateWait for it (see db.OpenWaiting), and says so
 // once on errW. A tmoney that has the file open fails the open at once.
 func openPrepared(file string, errW io.Writer) (*db.DB, *app.Services, error) {
-	database, err := db.OpenWaiting(file, db.GateWait, WaitNotice(file, errW))
+	database, err := db.OpenWaiting(context.TODO(), file, db.GateWait, WaitNotice(file, errW))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -143,7 +146,7 @@ func openPrepared(file string, errW io.Writer) (*db.DB, *app.Services, error) {
 	// would also lock the user out of the commands that fix it
 	// (`investment rebuild-positions`, backup, export), and writes do not
 	// depend on these repairs. Printing it means no command hides it.
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(context.TODO()); err != nil {
 		fmt.Fprintf(errW, "warning: startup repair failed: %v\n", err)
 	}
 

@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func createScheduledTestEnv(t *testing.T) *scheduledTestEnv {
 func createScheduledTestAccount(t *testing.T, repo *account.Repository, name string) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2000, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create test account: %v", err)
 	}
 	return acct
@@ -93,11 +94,11 @@ func TestCreateScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewCreateScheduledTransactionCommand(env.scheduledSvc, st)
 
 		// Execute: scheduled transaction should exist
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		retrieved, err := env.scheduledSvc.GetByID(st.ID)
+		retrieved, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -106,11 +107,11 @@ func TestCreateScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: scheduled transaction should be gone
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		_, err = env.scheduledSvc.GetByID(st.ID)
+		_, err = env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err == nil {
 			t.Error("expected error after Undo (scheduled transaction should be deleted)")
 		}
@@ -137,7 +138,7 @@ func TestCreateScheduledTransactionCommand_WithManager(t *testing.T) {
 		mgr := undo.NewManager()
 		cmd := undo.NewCreateScheduledTransactionCommand(env.scheduledSvc, st)
 
-		if err := mgr.Execute(cmd); err != nil {
+		if err := mgr.Execute(t.Context(), cmd); err != nil {
 			t.Fatalf("Manager.Execute() error = %v", err)
 		}
 
@@ -145,7 +146,7 @@ func TestCreateScheduledTransactionCommand_WithManager(t *testing.T) {
 			t.Error("should be able to undo after execute")
 		}
 
-		desc, err := mgr.Undo()
+		desc, err := mgr.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Undo() error = %v", err)
 		}
@@ -153,13 +154,13 @@ func TestCreateScheduledTransactionCommand_WithManager(t *testing.T) {
 			t.Errorf("undo desc = %q, want %q", desc, "Create scheduled transaction")
 		}
 
-		_, err = env.scheduledSvc.GetByID(st.ID)
+		_, err = env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err == nil {
 			t.Error("scheduled transaction should not exist after undo")
 		}
 
 		// Redo should recreate
-		desc, err = mgr.Redo()
+		desc, err = mgr.Redo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Redo() error = %v", err)
 		}
@@ -167,7 +168,7 @@ func TestCreateScheduledTransactionCommand_WithManager(t *testing.T) {
 			t.Errorf("redo desc = %q, want %q", desc, "Create scheduled transaction")
 		}
 
-		retrieved, err := env.scheduledSvc.GetByID(st.ID)
+		retrieved, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after redo error = %v", err)
 		}
@@ -190,12 +191,12 @@ func TestEditScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		amount := types.MustNewMoney("-100.00")
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, pastDate(), amount)
 		st.SetMemo("Original memo")
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		// Build the edited version
-		edited, err := env.scheduledSvc.GetByID(st.ID)
+		edited, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -206,11 +207,11 @@ func TestEditScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewEditScheduledTransactionCommand(env.scheduledSvc, edited)
 
 		// Execute: should be edited
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		retrieved, err := env.scheduledSvc.GetByID(st.ID)
+		retrieved, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -222,11 +223,11 @@ func TestEditScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: should restore original
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.scheduledSvc.GetByID(st.ID)
+		restored, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -260,28 +261,28 @@ func TestDeleteScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		amount := types.MustNewMoney("-75.00")
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, pastDate(), amount)
 		st.SetMemo("Test memo")
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
 		cmd := undo.NewDeleteScheduledTransactionCommand(env.scheduledSvc, st.ID)
 
 		// Execute: scheduled transaction should be gone
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		_, err := env.scheduledSvc.GetByID(st.ID)
+		_, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err == nil {
 			t.Error("expected error after Execute (scheduled transaction should be deleted)")
 		}
 
 		// Undo: scheduled transaction should be back
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restored, err := env.scheduledSvc.GetByID(st.ID)
+		restored, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -314,7 +315,7 @@ func TestSkipScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 
 		amount := types.MustNewMoney("-100.00")
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, pastDate(), amount)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
@@ -323,11 +324,11 @@ func TestSkipScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		cmd := undo.NewSkipScheduledTransactionCommand(env.scheduledSvc, st.ID)
 
 		// Execute: schedule should advance
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		skippedST, err := env.scheduledSvc.GetByID(st.ID)
+		skippedST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -336,11 +337,11 @@ func TestSkipScheduledTransactionCommand_ExecuteAndUndo(t *testing.T) {
 		}
 
 		// Undo: schedule should be restored
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restoredST, err := env.scheduledSvc.GetByID(st.ID)
+		restoredST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -359,7 +360,7 @@ func TestSkipScheduledTransactionCommand_WithOccurrences(t *testing.T) {
 		amount := types.MustNewMoney("-50.00")
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, pastDate(), amount)
 		st.SetOccurrences(3)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
@@ -368,11 +369,11 @@ func TestSkipScheduledTransactionCommand_WithOccurrences(t *testing.T) {
 		cmd := undo.NewSkipScheduledTransactionCommand(env.scheduledSvc, st.ID)
 
 		// Execute: occurrences should decrement
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 
-		skippedST, err := env.scheduledSvc.GetByID(st.ID)
+		skippedST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Execute error = %v", err)
 		}
@@ -381,11 +382,11 @@ func TestSkipScheduledTransactionCommand_WithOccurrences(t *testing.T) {
 		}
 
 		// Undo: occurrences should be restored
-		if err := cmd.Undo(); err != nil {
+		if err := cmd.Undo(t.Context()); err != nil {
 			t.Fatalf("Undo() error = %v", err)
 		}
 
-		restoredST, err := env.scheduledSvc.GetByID(st.ID)
+		restoredST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after Undo error = %v", err)
 		}
@@ -411,7 +412,7 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 
 		amount := types.MustNewMoney("-60.00")
 		st := scheduled.NewTransactionWithAmount(acct.ID, scheduled.FrequencyMonthly, pastDate(), amount)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 
@@ -420,12 +421,12 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 		mgr := undo.NewManager()
 		cmd := undo.NewSkipScheduledTransactionCommand(env.scheduledSvc, st.ID)
 
-		if err := mgr.Execute(cmd); err != nil {
+		if err := mgr.Execute(t.Context(), cmd); err != nil {
 			t.Fatalf("Manager.Execute() error = %v", err)
 		}
 
 		// Verify skip
-		skippedST, err := env.scheduledSvc.GetByID(st.ID)
+		skippedST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after execute error = %v", err)
 		}
@@ -434,7 +435,7 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 		}
 
 		// Undo
-		desc, err := mgr.Undo()
+		desc, err := mgr.Undo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Undo() error = %v", err)
 		}
@@ -442,7 +443,7 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 			t.Errorf("undo desc = %q, want %q", desc, "Skip scheduled transaction")
 		}
 
-		restoredST, err := env.scheduledSvc.GetByID(st.ID)
+		restoredST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after undo error = %v", err)
 		}
@@ -451,7 +452,7 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 		}
 
 		// Redo
-		desc, err = mgr.Redo()
+		desc, err = mgr.Redo(t.Context())
 		if err != nil {
 			t.Fatalf("Manager.Redo() error = %v", err)
 		}
@@ -459,7 +460,7 @@ func TestSkipScheduledTransactionCommand_WithManager(t *testing.T) {
 			t.Errorf("redo desc = %q, want %q", desc, "Skip scheduled transaction")
 		}
 
-		redoST, err := env.scheduledSvc.GetByID(st.ID)
+		redoST, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID() after redo error = %v", err)
 		}
@@ -485,7 +486,7 @@ func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing
 		st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly,
 			types.Today(), types.MustNewMoney("-200.00"))
 		st.SetTransfer(savings.ID)
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create(): %v", err)
 		}
 
@@ -493,7 +494,7 @@ func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing
 			env.database, env.scheduledSvc, nil, env.transferSvc, st.ID, types.Today(),
 			types.MustNewMoney("200.00"), "one-off memo", false, types.NullableID{},
 		)
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute(): %v", err)
 		}
 		leg := cmd.CreatedTransaction()
@@ -503,17 +504,17 @@ func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing
 
 		for _, step := range []struct {
 			name   string
-			run    func() error
+			run    func(context.Context) error
 			exists bool
 		}{
 			{"Undo", cmd.Undo, false},
 			{"Redo", cmd.Execute, true},
 			{"second Undo", cmd.Undo, false},
 		} {
-			if err := step.run(); err != nil {
+			if err := step.run(t.Context()); err != nil {
 				t.Fatalf("%s with no transaction service: %v", step.name, err)
 			}
-			_, err := env.txnSvc.GetByID(leg.ID)
+			_, err := env.txnSvc.GetByID(t.Context(), leg.ID)
 			if exists := err == nil; exists != step.exists {
 				t.Errorf("after %s: posted leg exists = %v, want %v", step.name, exists, step.exists)
 			}
@@ -526,7 +527,7 @@ func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing
 
 		st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly,
 			types.Today(), types.MustNewMoney("-45.00"))
-		if err := env.scheduledSvc.Create(st); err != nil {
+		if err := env.scheduledSvc.Create(t.Context(), st); err != nil {
 			t.Fatalf("Create(): %v", err)
 		}
 
@@ -534,25 +535,25 @@ func TestPostScheduledTransferCommand_TransactionServiceOnlyWhereUsed(t *testing
 			env.database, env.scheduledSvc, nil, env.transferSvc, st.ID, types.Today(),
 			types.MustNewMoney("45.00"), "", false, types.NullableID{},
 		)
-		if err := cmd.Execute(); err != nil {
+		if err := cmd.Execute(t.Context()); err != nil {
 			t.Fatalf("Execute(): %v", err)
 		}
 		posted := cmd.CreatedTransaction()
 		if posted == nil {
 			t.Fatal("CreatedTransaction() = nil after a post")
 		}
-		advanced, err := env.scheduledSvc.GetByID(st.ID)
+		advanced, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID(): %v", err)
 		}
 
-		if err := cmd.Undo(); err == nil {
+		if err := cmd.Undo(t.Context()); err == nil {
 			t.Fatal("Undo() with no transaction service = nil, want an error")
 		}
-		if _, err := env.txnSvc.GetByID(posted.ID); err != nil {
+		if _, err := env.txnSvc.GetByID(t.Context(), posted.ID); err != nil {
 			t.Errorf("posted row is gone after a refused undo: %v", err)
 		}
-		after, err := env.scheduledSvc.GetByID(st.ID)
+		after, err := env.scheduledSvc.GetByID(t.Context(), st.ID)
 		if err != nil {
 			t.Fatalf("GetByID(): %v", err)
 		}

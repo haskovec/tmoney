@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -82,7 +83,7 @@ func runInvestmentSplit(opts *investmentSplitOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -90,7 +91,7 @@ func runInvestmentSplit(opts *investmentSplitOptions, w, errW io.Writer) error {
 		return fmt.Errorf("security %q is hidden; unhide it first to apply corporate actions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	action, err := svc.CorporateAction.Split(sec.ID, date, *params)
+	action, err := svc.CorporateAction.Split(context.TODO(), sec.ID, date, *params)
 	if err != nil {
 		return fmt.Errorf("failed to apply stock split: %w", err)
 	}

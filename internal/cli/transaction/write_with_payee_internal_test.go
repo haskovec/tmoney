@@ -18,11 +18,11 @@ func TestWriteWithPayee_RefusesNilInputs(t *testing.T) {
 	database := dbtest.New(t)
 	svc := app.NewServices(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	row := transactiondom.NewTransaction(acct.ID, types.NewDate(2024, 2, 1), types.MustNewMoney("-5"))
-	write := func(b *transactiondom.Service) error { return b.Create(row) }
+	write := func(b *transactiondom.Service) error { return b.Create(t.Context(), row) }
 	noPayees, noTxns := *svc, *svc
 	noPayees.Payee, noTxns.Transaction = nil, nil
 
@@ -46,7 +46,7 @@ func TestWriteWithPayee_RefusesNilInputs(t *testing.T) {
 				t.Fatalf("writeWithPayee() = %v, want an error with %q", err, tc.want)
 			}
 			var payees, rows int
-			if err := database.Conn().QueryRow(`SELECT (SELECT count(*) FROM payees), (SELECT count(*) FROM transactions)`).Scan(&payees, &rows); err != nil {
+			if err := database.Conn().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM payees), (SELECT count(*) FROM transactions)`).Scan(&payees, &rows); err != nil {
 				t.Fatalf("count: %v", err)
 			}
 			if payees != 0 || rows != 0 {

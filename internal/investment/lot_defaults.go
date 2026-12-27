@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -35,20 +36,20 @@ import (
 // A bound service reads the lots in its transaction, so an edit, which
 // reverses the old row before it writes the new row, sees the shares that the
 // old row took given back.
-func (s *Service) lotsOrFIFO(txnType TransactionType, acct *account.Account, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations, taken []SellLotAllocation) ([]SellLotAllocation, error) {
+func (s *Service) lotsOrFIFO(ctx context.Context, txnType TransactionType, acct *account.Account, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations, taken []SellLotAllocation) ([]SellLotAllocation, error) {
 	if !acct.TrackLots {
 		return lotAllocations, nil
 	}
 	if len(lotAllocations) > 0 {
 		return storableAllocations(lotAllocations)
 	}
-	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txnType, securityID, date); err != nil {
+	if err := refuseLotSaleBeforeAction(ctx, s.corporateActionRepo, txnType, securityID, date); err != nil {
 		return nil, err
 	}
 	if len(taken) > 0 {
-		return s.keptLotAllocations(taken, acct.ID, securityID, date, shares)
+		return s.keptLotAllocations(ctx, taken, acct.ID, securityID, date, shares)
 	}
-	open, err := s.lotRepo.ListOpenOn(acct.ID, securityID, date)
+	open, err := s.lotRepo.ListOpenOn(ctx, acct.ID, securityID, date)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the open lots for a FIFO allocation: %w", err)
 	}
@@ -90,12 +91,12 @@ func storableAllocations(allocs []SellLotAllocation) ([]SellLotAllocation, error
 // edit's transaction, after the reversal of the old row, so that the lots
 // have the shares that the old row took back. taken has one entry for each
 // lot (takenFromLots).
-func (s *Service) keptLotAllocations(taken []SellLotAllocation, accountID, securityID types.ID, date types.Date, shares types.Quantity) ([]SellLotAllocation, error) {
+func (s *Service) keptLotAllocations(ctx context.Context, taken []SellLotAllocation, accountID, securityID types.ID, date types.Date, shares types.Quantity) ([]SellLotAllocation, error) {
 	tookFrom := make(map[types.ID]types.Quantity, len(taken))
 	for _, t := range taken {
 		tookFrom[t.LotID] = t.Shares
 	}
-	open, err := s.lotRepo.ListOpenOn(accountID, securityID, date)
+	open, err := s.lotRepo.ListOpenOn(ctx, accountID, securityID, date)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the open lots for a FIFO allocation: %w", err)
 	}

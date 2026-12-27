@@ -18,7 +18,7 @@ import (
 // verifying a command's persisted effect.
 func reopenScheduled(t *testing.T, path string) (*db.DB, *scheduleddom.Repository) {
 	t.Helper()
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)
 	}
@@ -33,13 +33,13 @@ func seedScheduled(t *testing.T, amount string) (string, types.ID) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney(amount))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create scheduled transaction: %v", err)
 	}
 	id := st.ID
@@ -99,7 +99,7 @@ func TestScheduledEdit_Amount(t *testing.T) {
 
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	st, err := repo.GetByID(id)
+	st, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestScheduledEdit_ClearAmount(t *testing.T) {
 
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	st, err := repo.GetByID(id)
+	st, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestScheduledEdit_Frequency(t *testing.T) {
 
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	st, err := repo.GetByID(id)
+	st, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestScheduledEdit_Payee(t *testing.T) {
 
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	st, err := repo.GetByID(id)
+	st, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -221,17 +221,17 @@ func TestScheduledEdit_Category(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Utilities", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-15.99"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create scheduled transaction: %v", err)
 	}
 	id := st.ID
@@ -246,7 +246,7 @@ func TestScheduledEdit_Category(t *testing.T) {
 
 	reDB, repo := reopenScheduled(t, dbPath)
 	defer reDB.Close()
-	got, err := repo.GetByID(id)
+	got, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -259,16 +259,16 @@ func TestScheduledEdit_MoveAccount(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(checking.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-15.99"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create scheduled transaction: %v", err)
 	}
 	id := st.ID
@@ -283,7 +283,7 @@ func TestScheduledEdit_MoveAccount(t *testing.T) {
 
 	reDB, repo := reopenScheduled(t, dbPath)
 	defer reDB.Close()
-	got, err := repo.GetByID(id)
+	got, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestScheduledEdit_AutoPostToggle(t *testing.T) {
 	func() {
 		database, repo := reopenScheduled(t, dbPath)
 		defer database.Close()
-		st, err := repo.GetByID(id)
+		st, err := repo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("reload: %v", err)
 		}
@@ -323,7 +323,7 @@ func TestScheduledEdit_AutoPostToggle(t *testing.T) {
 	}
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	st, err := repo.GetByID(id)
+	st, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -336,24 +336,24 @@ func TestScheduledEdit_MultiLineRefused(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Groceries", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("setup: create category: %v", err)
 	}
 
 	// Build a multi-line template (two split lines summing to the parent amount).
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-100.00"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create multi-line scheduled transaction: %v", err)
 	}
 	for _, amt := range []string{"-60.00", "-40.00"} {
 		sp := scheduleddom.NewCategorizedSplit(st.ID, cat.ID, types.MustNewMoney(amt))
-		if err := stRepo.SplitRepo().Create(sp); err != nil {
+		if err := stRepo.SplitRepo().Create(t.Context(), sp); err != nil {
 			t.Fatalf("setup: create split: %v", err)
 		}
 	}
@@ -376,18 +376,18 @@ func TestScheduledEdit_ClosedAccountRefused(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	closed := account.NewAccount("Old Savings", account.TypeSavings, "USD", types.MustNewMoney("0.00"), types.Today())
 	closed.Close(types.Today())
-	if err := acctRepo.Create(closed); err != nil {
+	if err := acctRepo.Create(t.Context(), closed); err != nil {
 		t.Fatalf("setup: create closed account: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-15.99"))
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("setup: create scheduled transaction: %v", err)
 	}
 	id := st.ID
@@ -407,7 +407,7 @@ func TestScheduledEdit_ClosedAccountRefused(t *testing.T) {
 	// The schedule must still live on the original account.
 	database, repo := reopenScheduled(t, dbPath)
 	defer database.Close()
-	got, err := repo.GetByID(id)
+	got, err := repo.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -193,7 +194,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 			if txnSvc != nil && undoMgr != nil {
 				setPayee := func(id types.ID) { updated.PayeeID = types.NullableID{ID: id, Valid: true} }
 				cmd := withNewPayee(database, payees, pending.payeeName, setPayee, undo.NewEditTransactionWithSplitsCommand(txnSvc, &updated, splits))
-				if err := undoMgr.Execute(cmd); err != nil {
+				if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
 					return errMsg{err: fmt.Errorf("failed to save split transaction: %w", err)}
 				}
 			}
@@ -214,7 +215,7 @@ func (s *splitSurface) submit(deps splitDeps) tea.Cmd {
 		// Save with splits via undo manager
 		if txnSvc != nil && undoMgr != nil {
 			cmd := withNewPayee(database, payees, pending.payeeName, txn.SetPayee, undo.NewCreateTransactionWithSplitsCommand(txnSvc, txn, splits))
-			if err := undoMgr.Execute(cmd); err != nil {
+			if err := undoMgr.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to save split transaction: %w", err)}
 			}
 		}

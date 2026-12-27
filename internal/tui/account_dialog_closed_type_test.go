@@ -65,7 +65,7 @@ func TestSubmitAccountDialog_ClosedAccountKeepsType(t *testing.T) {
 		invRow(investment.TransactionTypeWithdrawal, "-250.00"),
 	)
 	acct.Close(types.MustParseDate("2024-06-30"))
-	if err := account.NewRepository(a.db).Update(acct); err != nil {
+	if err := account.NewRepository(a.db).Update(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	// newLedgerMoveApp put Hsa in the Type field.
@@ -82,15 +82,15 @@ func TestSubmitAccountDialog_ClosedAccountKeepsType(t *testing.T) {
 		t.Fatalf("save: %v", msg.err)
 	}
 
-	got, err := a.services.Account.GetByID(acct.ID)
+	got, err := a.services.Account.GetByID(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Type != account.TypeHSAInvestment || got.Notes.String != "archived" || got.Active {
 		t.Errorf("account = type %s, notes %q, active %v; want hsa_investment, archived, closed", got.Type, got.Notes.String, got.Active)
 	}
-	rows, _ := invRepo.ListByAccount(acct.ID, investment.TransactionFilter{})
-	reg, _ := txnRepo.CountByAccount(acct.ID)
+	rows, _ := invRepo.ListByAccount(t.Context(), acct.ID, investment.TransactionFilter{})
+	reg, _ := txnRepo.CountByAccount(t.Context(), acct.ID)
 	if len(rows) != 2 || reg != 0 {
 		t.Errorf("rows: inv %d reg %d, want 2 and 0", len(rows), reg)
 	}

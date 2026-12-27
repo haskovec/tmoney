@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -18,22 +19,22 @@ import (
 //
 // q is the transaction to read in (account.Service.Close gives the one that
 // writes the close), and nil reads on the connection.
-func (s *ValuationService) LedgerState(q db.Queryer, accountID types.ID) (types.Money, bool, error) {
+func (s *ValuationService) LedgerState(ctx context.Context, q db.Queryer, accountID types.ID) (types.Money, bool, error) {
 	accountRepo, repo, lotRepo, positionRepo := s.accountRepo, s.repo, s.lotRepo, s.positionRepo
 	if q != nil {
 		accountRepo, repo, lotRepo, positionRepo = accountRepo.WithTx(q), repo.WithTx(q), lotRepo.WithTx(q), positionRepo.WithTx(q)
 	}
-	acct, err := loadInvestmentAccount(accountRepo, accountID)
+	acct, err := loadInvestmentAccount(ctx, accountRepo, accountID)
 	if err != nil {
 		return types.ZeroMoney, false, err
 	}
-	cash, err := cashBalanceOf(repo, acct)
+	cash, err := cashBalanceOf(ctx, repo, acct)
 	if err != nil {
 		return types.ZeroMoney, false, fmt.Errorf("failed to get cash balance: %w", err)
 	}
 
 	if acct.TrackLots {
-		lots, err := lotRepo.ListAllByAccount(accountID)
+		lots, err := lotRepo.ListAllByAccount(ctx, accountID)
 		if err != nil {
 			return types.ZeroMoney, false, fmt.Errorf("failed to list lots: %w", err)
 		}
@@ -47,7 +48,7 @@ func (s *ValuationService) LedgerState(q db.Queryer, accountID types.ID) (types.
 
 	// Not excludeZeroShares: that filter keeps shares > 0, and a negative
 	// count is not an empty account either.
-	positions, err := positionRepo.ListByAccount(accountID, false)
+	positions, err := positionRepo.ListByAccount(ctx, accountID, false)
 	if err != nil {
 		return types.ZeroMoney, false, fmt.Errorf("failed to list positions: %w", err)
 	}

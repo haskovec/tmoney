@@ -2,6 +2,7 @@ package investment
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,8 +49,8 @@ func byRun(a, b *CorporateAction) int {
 }
 
 // splitsRun returns the recorded splits of the security in the order they ran.
-func splitsRun(caRepo *CorporateActionRepository, securityID types.ID) ([]ranSplit, error) {
-	actions, err := caRepo.ListBySecurity(securityID)
+func splitsRun(ctx context.Context, caRepo *CorporateActionRepository, securityID types.ID) ([]ranSplit, error) {
+	actions, err := caRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the splits of the security: %w", err)
 	}
@@ -85,8 +86,8 @@ func splitsOver(splits []ranSplit, date types.Date) []ranSplit {
 // and divided by each
 // recorded split dated on or after date, as adjustPrices divides a price that
 // is already stored.
-func priceAcrossSplits(caRepo *CorporateActionRepository, securityID types.ID, date types.Date, perShare types.Money) (types.Money, error) {
-	splits, err := splitsRun(caRepo, securityID)
+func priceAcrossSplits(ctx context.Context, caRepo *CorporateActionRepository, securityID types.ID, date types.Date, perShare types.Money) (types.Money, error) {
+	splits, err := splitsRun(ctx, caRepo, securityID)
 	if err != nil {
 		return types.ZeroMoney, err
 	}
@@ -139,8 +140,8 @@ func absDiff(a, b alpacadecimal.Decimal) alpacadecimal.Decimal { return a.Sub(b)
 // or more than one. Only a transfer between two accounts that track lots opens
 // more: one for each lot it sent. Those are in the units of today, because no
 // such transfer can be written on or before a split (refuseLotSaleBeforeAction).
-func (s *Service) lotOpenedBy(row *Transaction) (*Lot, error) {
-	lots, err := s.lotRepo.ListBySourceTransaction(row.ID)
+func (s *Service) lotOpenedBy(ctx context.Context, row *Transaction) (*Lot, error) {
+	lots, err := s.lotRepo.ListBySourceTransaction(ctx, row.ID)
 	if err != nil || len(lots) != 1 {
 		return nil, err
 	}
@@ -160,15 +161,15 @@ func (s *Service) lotOpenedBy(row *Transaction) (*Lot, error) {
 // shares as entered, and split-lot scales a lot by any ratio. When the same
 // splits apply to both rows, the edit did not change that, so the new lot
 // keeps the ratio that the old lot had.
-func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) error {
+func (s *Service) carrySplits(ctx context.Context, old *Transaction, oldLot *Lot, row *Transaction) error {
 	if !row.SecurityID.Valid {
 		return nil
 	}
-	lot, err := s.lotOpenedBy(row)
+	lot, err := s.lotOpenedBy(ctx, row)
 	if err != nil || lot == nil {
 		return err
 	}
-	splits, err := splitsRun(s.corporateActionRepo, row.SecurityID.ID)
+	splits, err := splitsRun(ctx, s.corporateActionRepo, row.SecurityID.ID)
 	if err != nil || len(splits) == 0 {
 		return err
 	}
@@ -213,7 +214,7 @@ func (s *Service) carrySplits(old *Transaction, oldLot *Lot, row *Transaction) e
 		return nil
 	}
 	lot.Shares, lot.OriginalShares, lot.CostPerShare = shares, shares, cost
-	if err := s.lotRepo.Update(lot); err != nil {
+	if err := s.lotRepo.Update(ctx, lot); err != nil {
 		return fmt.Errorf("failed to give the edited lot its splits: %w", err)
 	}
 	return nil

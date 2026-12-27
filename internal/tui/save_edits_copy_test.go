@@ -67,12 +67,12 @@ func newSchedEditCopyEnv(t *testing.T) *schedEditCopyEnv {
 		water:    category.NewCategory("Water", category.TypeExpense),
 	}
 	for _, acct := range []*account.Account{env.checking, env.savings} {
-		if err := a.services.Account.Create(acct); err != nil {
+		if err := a.services.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, cat := range []*category.Category{env.power, env.water} {
-		if err := a.services.Category.Create(cat); err != nil {
+		if err := a.services.Category.Create(t.Context(), cat); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,7 +99,7 @@ func (env *schedEditCopyEnv) seed(t *testing.T, shape string) *scheduled.Transac
 	default:
 		t.Fatalf("unknown shape %q", shape)
 	}
-	if err := env.app.services.Scheduled.Create(st); err != nil {
+	if err := env.app.services.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatalf("create %s schedule: %v", shape, err)
 	}
 	return st
@@ -167,7 +167,7 @@ func TestScheduledEdit_SaveEditsACopy(t *testing.T) {
 				}
 				if fail {
 					// The schedule is gone, so the edit command cannot load it.
-					if err := a.services.Scheduled.Delete(id); err != nil {
+					if err := a.services.Scheduled.Delete(t.Context(), id); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -206,7 +206,7 @@ func TestScheduledEdit_SaveEditsACopy(t *testing.T) {
 				if _, ok := msg.(scheduledDialogSavedMsg); !ok {
 					t.Fatalf("the save gave %T (%v), want scheduledDialogSavedMsg", msg, msg)
 				}
-				saved, err := a.services.Scheduled.GetByID(id)
+				saved, err := a.services.Scheduled.GetByID(t.Context(), id)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -246,7 +246,7 @@ func TestPaycheckEdit_SaveEditsACopy(t *testing.T) {
 			w := env.openEditor(live)
 			w.memoField.Value = "After"
 			if fail {
-				if err := env.schedSvc.Delete(live.ID); err != nil {
+				if err := env.schedSvc.Delete(t.Context(), live.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -301,19 +301,19 @@ func TestLoanEdit_SaveEditsACopy(t *testing.T) {
 
 			live := env.findLoanSchedule(t)
 			want := live.Clone()
-			loanAcct, err := env.accountSvc.GetByName("Mortgage")
+			loanAcct, err := env.accountSvc.GetByName(t.Context(), "Mortgage")
 			if err != nil {
 				t.Fatal(err)
 			}
-			owed, err := env.accountSvc.BalanceAsOf(loanAcct.ID, live.NextDate)
+			owed, err := env.accountSvc.BalanceAsOf(t.Context(), loanAcct.ID, live.NextDate)
 			if err != nil {
 				t.Fatal(err)
 			}
-			accounts, err := env.accountSvc.List(true)
+			accounts, err := env.accountSvc.List(t.Context(), true)
 			if err != nil {
 				t.Fatal(err)
 			}
-			cats, err := env.categorySvc.List()
+			cats, err := env.categorySvc.List(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -321,7 +321,7 @@ func TestLoanEdit_SaveEditsACopy(t *testing.T) {
 			env.set(loanFieldAPR, "7")
 			env.set(loanFieldPayment, "2500")
 			if fail {
-				if err := env.schedSvc.Delete(live.ID); err != nil {
+				if err := env.schedSvc.Delete(t.Context(), live.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -345,7 +345,7 @@ func TestLoanEdit_SaveEditsACopy(t *testing.T) {
 			if _, ok := msg.(loanWizardSavedMsg); !ok {
 				t.Fatalf("the save gave %T (%v), want loanWizardSavedMsg", msg, msg)
 			}
-			saved, err := env.schedSvc.GetByID(live.ID)
+			saved, err := env.schedSvc.GetByID(t.Context(), live.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -362,7 +362,7 @@ func importCopyEnv(t *testing.T) *App {
 	t.Helper()
 	a := NewApp(dbtest.New(t), &config.Config{})
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 1))
-	if err := a.services.Account.Create(acct); err != nil {
+	if err := a.services.Account.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	a.Update(importDialogOpenMsg{accounts: []*account.Account{acct}, defaultAccountID: acct.ID, fileOf: a.fileOfOpen()})

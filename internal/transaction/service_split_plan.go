@@ -1,6 +1,8 @@
 package transaction
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -162,19 +164,19 @@ func planSplitReplacement(oldSplits, newSplits []*Split) splitReplacementPlan {
 // target a routable account. The currency and the category of the lines are
 // checked by replaceSplits, which knows whether the replacement is a new edit
 // or an undo.
-func (s *Service) preflightSplitReplacement(plan splitReplacementPlan) error {
+func (s *Service) preflightSplitReplacement(ctx context.Context, plan splitReplacementPlan) error {
 	for _, line := range plan.removedLines {
-		if _, err := s.guardCounterpartWrite(line.TransferID.ID, line.TransferAccountID.ID, deleteCounterpart); err != nil {
+		if _, err := s.guardCounterpartWrite(ctx, line.TransferID.ID, line.TransferAccountID.ID, deleteCounterpart); err != nil {
 			return err
 		}
 	}
 	for _, change := range plan.retainedChanged {
-		if _, err := s.guardCounterpartWrite(change.transferID, change.targetAcctID, change.write()); err != nil {
+		if _, err := s.guardCounterpartWrite(ctx, change.transferID, change.targetAcctID, change.write()); err != nil {
 			return err
 		}
 	}
 	for _, split := range plan.addedSplits {
-		if _, err := s.ensureTransferTargetRoutable(split.TransferAccountID.ID); err != nil {
+		if _, err := s.ensureTransferTargetRoutable(ctx, split.TransferAccountID.ID); err != nil {
 			return err
 		}
 	}

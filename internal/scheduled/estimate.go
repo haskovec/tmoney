@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -15,12 +16,12 @@ import (
 // EstimateAmount gives the amount that a post of the schedule writes: its own
 // amount when it has one, else the estimate of estimateAmountForSchedule from
 // the schedule as stored. It returns nil when no estimate can be made.
-func (s *Service) EstimateAmount(id types.ID) (*types.Money, error) {
-	st, err := s.repo.GetByID(id)
+func (s *Service) EstimateAmount(ctx context.Context, id types.ID) (*types.Money, error) {
+	st, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return s.estimateAmountForSchedule(st)
+	return s.estimateAmountForSchedule(ctx, st)
 }
 
 // estimateAmountForSchedule is the one estimate rule, for the manual post
@@ -34,7 +35,7 @@ func (s *Service) EstimateAmount(id types.ID) (*types.Money, error) {
 // not a charge: counted, it pulled the average toward zero. It returns nil
 // when the schedule has no estimate count or no payee, when no such row
 // exists, or when the average rounds to $0.00.
-func (s *Service) estimateAmountForSchedule(st *Transaction) (*types.Money, error) {
+func (s *Service) estimateAmountForSchedule(ctx context.Context, st *Transaction) (*types.Money, error) {
 	if st.HasAmount() {
 		return &st.Amount.Money, nil
 	}
@@ -45,7 +46,7 @@ func (s *Service) estimateAmountForSchedule(st *Transaction) (*types.Money, erro
 		return nil, nil
 	}
 
-	amounts, err := s.recentPayeeAmounts(st.AccountID, st.PayeeID.ID, int(st.AmountEstimateCount.Int64))
+	amounts, err := s.recentPayeeAmounts(ctx, st.AccountID, st.PayeeID.ID, int(st.AmountEstimateCount.Int64))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get recent transactions: %w", err)
 	}
@@ -81,7 +82,7 @@ func averageToCents(amounts []types.Money) *types.Money {
 
 // recentPayeeAmounts reads the amounts of the newest limit rows of a payee in
 // an account that are not void, newest first.
-func (s *Service) recentPayeeAmounts(accountID, payeeID types.ID, limit int) ([]types.Money, error) {
+func (s *Service) recentPayeeAmounts(ctx context.Context, accountID, payeeID types.ID, limit int) ([]types.Money, error) {
 	query := `
 		SELECT amount
 		FROM transactions
@@ -92,7 +93,7 @@ func (s *Service) recentPayeeAmounts(accountID, payeeID types.ID, limit int) ([]
 		LIMIT ?
 	`
 
-	rows, err := s.q().Query(query, accountID.String(), payeeID.String(), string(transaction.StatusVoid), limit)
+	rows, err := s.q().QueryContext(ctx, query, accountID.String(), payeeID.String(), string(transaction.StatusVoid), limit)
 	if err != nil {
 		return nil, err
 	}

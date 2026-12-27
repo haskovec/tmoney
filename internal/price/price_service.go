@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -45,18 +46,18 @@ func (s *Service) ProviderRegistry() *ProviderRegistry {
 // =============================================================================
 
 // AddPrice validates and creates a new security price.
-func (s *Service) AddPrice(price *Price) error {
+func (s *Service) AddPrice(ctx context.Context, price *Price) error {
 	if err := s.validatePrice(price); err != nil {
 		return err
 	}
 
 	// The check of the security runs in the transaction that writes, so a
 	// security hidden or deleted just before gets no price.
-	err := s.db.WithTx(func(tx db.Queryer) error {
-		if err := s.checkPriceable(tx, price.SecurityID); err != nil {
+	err := s.db.WithTx(ctx, func(tx db.Queryer) error {
+		if err := s.checkPriceable(ctx, tx, price.SecurityID); err != nil {
 			return err
 		}
-		return s.repo.WithTx(tx).Create(price)
+		return s.repo.WithTx(tx).Create(ctx, price)
 	})
 	if err != nil {
 		if dupErr, ok := errors.AsType[*dberrors.DuplicateError](err); ok {
@@ -80,16 +81,16 @@ func (s *Service) AddPrice(price *Price) error {
 // An edit must not use CreateOrUpdate: that upsert finds its row by the security
 // and the date, so an edit to a new date wrote a second row with the edited
 // row's ID (a duplicate key), or the price of the row already on that date.
-func (s *Service) EditPrice(p *Price) error {
+func (s *Service) EditPrice(ctx context.Context, p *Price) error {
 	if err := s.validatePrice(p); err != nil {
 		return err
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
-		if err := s.checkPriceable(tx, p.SecurityID); err != nil {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
+		if err := s.checkPriceable(ctx, tx, p.SecurityID); err != nil {
 			return err
 		}
 		repo := s.repo.WithTx(tx)
-		stored, err := repo.GetByID(p.ID)
+		stored, err := repo.GetByID(ctx, p.ID)
 		if err != nil {
 			return err
 		}
@@ -97,7 +98,7 @@ func (s *Service) EditPrice(p *Price) error {
 			return fmt.Errorf("price %s is a price of another security", p.ID)
 		}
 		if !stored.Date.Equal(p.Date) {
-			_, err := repo.GetBySecurityAndDate(p.SecurityID, p.Date)
+			_, err := repo.GetBySecurityAndDate(ctx, p.SecurityID, p.Date)
 			if err == nil {
 				return &AlreadyExistsError{
 					SecurityID: p.SecurityID.String(),
@@ -109,46 +110,46 @@ func (s *Service) EditPrice(p *Price) error {
 				return err
 			}
 		}
-		return repo.Update(p)
+		return repo.Update(ctx, p)
 	})
 }
 
 // GetCurrentPrice returns the most recent price on or before the given date.
-func (s *Service) GetCurrentPrice(securityID types.ID, asOf types.Date) (*Price, error) {
-	return s.repo.GetCurrentPrice(securityID, asOf)
+func (s *Service) GetCurrentPrice(ctx context.Context, securityID types.ID, asOf types.Date) (*Price, error) {
+	return s.repo.GetCurrentPrice(ctx, securityID, asOf)
 }
 
 // GetBySecurityAndDate returns the price for a security on an exact date, or a
 // dberrors.NotFoundError if none exists. `price delete` uses it to resolve the
 // row a (security, date) pair names.
-func (s *Service) GetBySecurityAndDate(securityID types.ID, date types.Date) (*Price, error) {
-	return s.repo.GetBySecurityAndDate(securityID, date)
+func (s *Service) GetBySecurityAndDate(ctx context.Context, securityID types.ID, date types.Date) (*Price, error) {
+	return s.repo.GetBySecurityAndDate(ctx, securityID, date)
 }
 
 // GetPriceHistory returns prices for a security within an optional date range.
-func (s *Service) GetPriceHistory(securityID types.ID, from *types.Date, to *types.Date) ([]*Price, error) {
-	return s.repo.GetPriceHistory(securityID, from, to)
+func (s *Service) GetPriceHistory(ctx context.Context, securityID types.ID, from *types.Date, to *types.Date) ([]*Price, error) {
+	return s.repo.GetPriceHistory(ctx, securityID, from, to)
 }
 
 // GetLatestPrices returns the most recent price per non-hidden security
 // that has any prices, sorted by ticker. Used by the prices view's top-
 // level list.
-func (s *Service) GetLatestPrices() ([]*LatestPrice, error) {
-	return s.repo.GetLatestPrices()
+func (s *Service) GetLatestPrices(ctx context.Context) ([]*LatestPrice, error) {
+	return s.repo.GetLatestPrices(ctx)
 }
 
 // DeletePrice removes a security price by its ID.
-func (s *Service) DeletePrice(id types.ID) error {
-	return s.repo.Delete(id)
+func (s *Service) DeletePrice(ctx context.Context, id types.ID) error {
+	return s.repo.Delete(ctx, id)
 }
 
 // DeletePrices removes the prices with the given IDs, in one transaction: when
 // one of them is not stored or cannot be deleted, none is.
-func (s *Service) DeletePrices(ids []types.ID) error {
-	return s.db.WithTx(func(tx db.Queryer) error {
+func (s *Service) DeletePrices(ctx context.Context, ids []types.ID) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		repo := s.repo.WithTx(tx)
 		for _, id := range ids {
-			if err := repo.Delete(id); err != nil {
+			if err := repo.Delete(ctx, id); err != nil {
 				return err
 			}
 		}
@@ -158,7 +159,7 @@ func (s *Service) DeletePrices(ids []types.ID) error {
 
 // BulkImport imports multiple prices with optional overwrite behavior, in one
 // transaction: when one price is refused or cannot be stored, none is.
-func (s *Service) BulkImport(prices []*Price, overwrite bool) (*BulkImportResult, error) {
+func (s *Service) BulkImport(ctx context.Context, prices []*Price, overwrite bool) (*BulkImportResult, error) {
 	for _, p := range prices {
 		if err := s.validatePrice(p); err != nil {
 			return nil, err
@@ -166,14 +167,14 @@ func (s *Service) BulkImport(prices []*Price, overwrite bool) (*BulkImportResult
 	}
 
 	var result *BulkImportResult
-	err := s.db.WithTx(func(tx db.Queryer) error {
+	err := s.db.WithTx(ctx, func(tx db.Queryer) error {
 		for _, p := range prices {
-			if err := s.checkPriceable(tx, p.SecurityID); err != nil {
+			if err := s.checkPriceable(ctx, tx, p.SecurityID); err != nil {
 				return err
 			}
 		}
 		var err error
-		result, err = s.repo.WithTx(tx).BulkCreate(prices, overwrite)
+		result, err = s.repo.WithTx(tx).BulkCreate(ctx, prices, overwrite)
 		return err
 	})
 	if err != nil {
@@ -188,8 +189,8 @@ func (s *Service) BulkImport(prices []*Price, overwrite bool) (*BulkImportResult
 
 // checkPriceable refuses a price of a security that is not on file, or that is
 // hidden. It reads the security in tx, the transaction that writes the price.
-func (s *Service) checkPriceable(tx db.Queryer, securityID types.ID) error {
-	sec, err := s.secRepo.WithTx(tx).GetByID(securityID)
+func (s *Service) checkPriceable(ctx context.Context, tx db.Queryer, securityID types.ID) error {
+	sec, err := s.secRepo.WithTx(tx).GetByID(ctx, securityID)
 	if err != nil {
 		return err
 	}

@@ -17,12 +17,12 @@ import (
 // the row is gone while still using the services handle.
 func reloadOptional(t *testing.T, dbPath string, txnID types.ID) (*transactiondom.Transaction, *app.Services, func()) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	svc := app.NewServices(database)
-	txn, err := svc.Transaction.GetByID(txnID)
+	txn, err := svc.Transaction.GetByID(t.Context(), txnID)
 	if err != nil {
 		txn = nil
 	}
@@ -78,7 +78,7 @@ func TestTransactionDelete_Deletes_BalanceReflects(t *testing.T) {
 	if txn != nil {
 		t.Error("transaction should be deleted")
 	}
-	bal, err := svc.Account.GetBalance(acctID)
+	bal, err := svc.Account.GetBalance(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("GetBalance: %v", err)
 	}

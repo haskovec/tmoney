@@ -126,7 +126,7 @@ func TestAddPriceOpenedDuringAnOpenDoesNotCrash(t *testing.T) {
 	a := NewApp(first, &config.Config{})
 	closeAll(t, a)
 	sec := security.NewSecurity("FABR", "Fabrikam Inc.", security.TypeStock)
-	if err := a.services.Security.Create(sec); err != nil {
+	if err := a.services.Security.Create(t.Context(), sec); err != nil {
 		t.Fatal(err)
 	}
 	oldPrices := a.services.Price
@@ -154,7 +154,7 @@ func TestAddPriceOpenedDuringAnOpenDoesNotCrash(t *testing.T) {
 	if a.price.IsVisible() {
 		t.Error("the Add Price dialog of the old file is still open after the switch")
 	}
-	if p, err := oldPrices.GetBySecurityAndDate(sec.ID, types.Today()); err == nil && p != nil {
+	if p, err := oldPrices.GetBySecurityAndDate(t.Context(), sec.ID, types.Today()); err == nil && p != nil {
 		t.Errorf("the closed dialog saved a price in the old file: %+v", p)
 	}
 }

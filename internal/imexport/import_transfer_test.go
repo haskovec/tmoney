@@ -36,14 +36,14 @@ func newTransferEnv(t *testing.T) *transferEnv {
 		"Savings": account.TypeSavings, "Card": account.TypeCreditCard, "Brokerage": account.TypeInvestment,
 	} {
 		acct := account.NewAccount(name, typ, "USD", types.ZeroMoney, openDate)
-		if err := e.svc.Account.Create(acct); err != nil {
+		if err := e.svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
 		e.accounts[name] = acct
 	}
 	for _, name := range []string{"Dining", "Moving", "Gifts"} {
 		c := category.NewCategory(name, category.TypeExpense)
-		if err := e.svc.Category.Create(c); err != nil {
+		if err := e.svc.Category.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 		e.cats[name] = c.ID
@@ -71,7 +71,7 @@ func (e *transferEnv) flatLedger(t *testing.T, keepTransferCategory bool) []stri
 	var out []string
 	for name, a := range e.accounts {
 		if a.Type.IsInvestmentType() {
-			rows, err := investment.NewRepository(e.db).ListByAccount(a.ID, investment.TransactionFilter{})
+			rows, err := investment.NewRepository(e.db).ListByAccount(t.Context(), a.ID, investment.TransactionFilter{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ func (e *transferEnv) flatLedger(t *testing.T, keepTransferCategory bool) []stri
 			}
 			continue
 		}
-		rows, err := e.svc.Transaction.ListByAccount(a.ID)
+		rows, err := e.svc.Transaction.ListByAccount(t.Context(), a.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func (e *transferEnv) flatLedger(t *testing.T, keepTransferCategory bool) []stri
 			}
 			payeeName := ""
 			if r.HasPayee() {
-				p, err := e.svc.Payee.GetByID(r.PayeeID.ID)
+				p, err := e.svc.Payee.GetByID(t.Context(), r.PayeeID.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -103,7 +103,7 @@ func (e *transferEnv) flatLedger(t *testing.T, keepTransferCategory bool) []stri
 			}
 			line := fmt.Sprintf("%s %s %s payee=%q cat=%s memo=%q check=%s %s other=%s",
 				name, r.Date, r.Amount, payeeName, cat, r.Memo.String, r.CheckNumber.String, r.Status, acctName[r.TransferAccountID.ID])
-			splits, err := e.svc.Transaction.GetSplits(r.ID)
+			splits, err := e.svc.Transaction.GetSplits(t.Context(), r.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,7 @@ func (e *transferEnv) export(t *testing.T, format imexport.Format) string {
 	t.Helper()
 	svc := imexport.NewExportService(e.svc.Account, e.svc.Transaction, e.svc.Transaction, e.svc.Payee, e.svc.Category)
 	var buf bytes.Buffer
-	if _, err := svc.Export(&buf, imexport.ExportOptions{Format: format}); err != nil {
+	if _, err := svc.Export(t.Context(), &buf, imexport.ExportOptions{Format: format}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	return buf.String()
@@ -149,11 +149,11 @@ func (e *transferEnv) importInto(t *testing.T, source, file string, format imexp
 	if len(parsed.Records) == 0 {
 		return &imexport.ImportResult{}, nil
 	}
-	result, err := e.importer.PreviewRecords(parsed, e.id(source), imexport.ImportOptions{DuplicateHandling: handling})
+	result, err := e.importer.PreviewRecords(t.Context(), parsed, e.id(source), imexport.ImportOptions{DuplicateHandling: handling})
 	if err != nil {
 		t.Fatalf("preview of %s: %v", source, err)
 	}
-	return result, e.importer.Execute(result, e.id(source))
+	return result, e.importer.Execute(t.Context(), result, e.id(source))
 }
 
 // importRecords imports records into Checking with no duplicate detection.
@@ -162,12 +162,12 @@ func (e *transferEnv) importRecords(t *testing.T, records ...imexport.ImportReco
 	for i := range records {
 		records[i].SourceLine = i + 1
 	}
-	result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: records}, e.acct.ID,
+	result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: records}, e.acct.ID,
 		imexport.ImportOptions{DuplicateHandling: imexport.DuplicateHandlingNone})
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	return result, e.importer.Execute(result, e.acct.ID)
+	return result, e.importer.Execute(t.Context(), result, e.acct.ID)
 }
 
 func money(s string) types.Money { return types.MustNewMoney(s) }
@@ -175,7 +175,7 @@ func money(s string) types.Money { return types.MustNewMoney(s) }
 func (e *transferEnv) addRow(t *testing.T, acct string, day int, amount string) *transaction.Transaction {
 	t.Helper()
 	txn := transaction.NewTransaction(e.id(acct), openDate.AddDays(day), money(amount))
-	if err := e.svc.Transaction.Create(txn); err != nil {
+	if err := e.svc.Transaction.Create(t.Context(), txn); err != nil {
 		t.Fatal(err)
 	}
 	return txn
@@ -183,7 +183,7 @@ func (e *transferEnv) addRow(t *testing.T, acct string, day int, amount string) 
 
 func (e *transferEnv) addTransfer(t *testing.T, from, to string, day int, amount, memo string) *transfer.Result {
 	t.Helper()
-	res, err := e.svc.Transfer.Create(transfer.Spec{
+	res, err := e.svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: e.id(from), ToAccountID: e.id(to), Date: openDate.AddDays(day), Amount: money(amount), Memo: memo,
 	})
 	if err != nil {
@@ -199,7 +199,7 @@ func (e *transferEnv) addSplit(t *testing.T, acct, other string, day int, amount
 	parent := transaction.NewTransaction(e.id(acct), openDate.AddDays(day), money(amount))
 	line := transaction.NewSplit(parent.ID, types.NilID, parent.Amount.Sub(money("-1.25")))
 	line.TransferAccountID = types.NullableID{ID: e.id(other), Valid: true}
-	if err := e.svc.Transaction.CreateWithSplits(parent, []*transaction.Split{
+	if err := e.svc.Transaction.CreateWithSplits(t.Context(), parent, []*transaction.Split{
 		transaction.NewSplit(parent.ID, e.cats["Dining"], money("-1.25")), line,
 	}); err != nil {
 		t.Fatal(err)
@@ -242,7 +242,7 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 			txn := transaction.NewTransaction(e.id(pick(banks...)), openDate.AddDays(day), money(pick("", "-")+amount))
 			txn.CategoryID = category()
 			txn.Memo = types.NullableString{String: "plain", Valid: true}
-			if err := e.svc.Transaction.Create(txn); err != nil {
+			if err := e.svc.Transaction.Create(t.Context(), txn); err != nil {
 				t.Fatal(err)
 			}
 		case 1, 2: // a transfer, maybe two equal ones on one day
@@ -253,7 +253,7 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 			}
 			memo, cat := pick("", "rent"), category()
 			for range 1 + r.IntN(2) {
-				if _, err := e.svc.Transfer.Create(transfer.Spec{
+				if _, err := e.svc.Transfer.Create(t.Context(), transfer.Spec{
 					FromAccountID: e.id(from), ToAccountID: e.id(to), Date: openDate.AddDays(day),
 					Amount: money(amount), Memo: memo, CategoryID: cat,
 				}); err != nil {
@@ -271,17 +271,17 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 			for i, name := range []string{from, to} {
 				txn := transaction.NewTransaction(e.id(name), openDate.AddDays(day), money([]string{"-", ""}[i]+amount))
 				txn.SetCheckNumber(fmt.Sprint(100 + r.IntN(900)))
-				if err := e.svc.Transaction.Create(txn); err != nil {
+				if err := e.svc.Transaction.Create(t.Context(), txn); err != nil {
 					t.Fatal(err)
 				}
-				p, _, err := e.svc.Payee.ResolveOrCreate(pick("Bank With Default", "Transfer Out", "Transfer In"))
+				p, _, err := e.svc.Payee.ResolveOrCreate(t.Context(), pick("Bank With Default", "Transfer Out", "Transfer In"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				setRowField(t, e.importEnv, txn.ID, "payee_id", p.ID.String())
 				ids = append(ids, txn.ID)
 			}
-			if _, err := e.svc.Transfer.LinkExisting(ids[0], ids[1]); err != nil {
+			if _, err := e.svc.Transfer.LinkExisting(t.Context(), ids[0], ids[1]); err != nil {
 				t.Fatal(err)
 			}
 			saw["a linked pair"]++
@@ -301,13 +301,13 @@ func randomTransferLedger(t *testing.T, e *transferEnv, r *rand.Rand, saw map[st
 				}
 			}
 			line.SetMemo("line")
-			if err := e.svc.Transaction.CreateWithSplits(parent, append(lines, line)); err != nil {
+			if err := e.svc.Transaction.CreateWithSplits(t.Context(), parent, append(lines, line)); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	for _, name := range banks {
-		rows, err := e.svc.Transaction.ListByAccount(e.id(name))
+		rows, err := e.svc.Transaction.ListByAccount(t.Context(), e.id(name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,7 +452,7 @@ func TestImport_TransferOnFile(t *testing.T) {
 			if !slices.Equal(got, wantLedger) {
 				t.Errorf("ledger\n got %q\nwant %q", got, wantLedger)
 			}
-			if _, err := e.svc.Transfer.Get(res.TransferID); err != nil {
+			if _, err := e.svc.Transfer.Get(t.Context(), res.TransferID); err != nil {
 				t.Errorf("the transfer on file is gone: %v", err)
 			}
 		})
@@ -501,7 +501,7 @@ func TestImport_TransferIsNotADuplicateOfAnother(t *testing.T) {
 				line.TransferAccountID = types.NullableID{ID: e.id(name), Valid: true}
 				lines = append(lines, line)
 			}
-			if err := e.svc.Transaction.CreateWithSplits(parent, lines); err != nil {
+			if err := e.svc.Transaction.CreateWithSplits(t.Context(), parent, lines); err != nil {
 				t.Fatal(err)
 			}
 		}, row("Brokerage"), created},
@@ -521,12 +521,12 @@ func TestImport_TransferIsNotADuplicateOfAnother(t *testing.T) {
 				e := newTransferEnv(t)
 				tt.onFile(t, e)
 				before := e.flatLedger(t, true)
-				result, err := e.importer.PreviewRecords(&imexport.ParseResult{Records: []imexport.ImportRecord{tt.rec}}, e.acct.ID,
+				result, err := e.importer.PreviewRecords(t.Context(), &imexport.ParseResult{Records: []imexport.ImportRecord{tt.rec}}, e.acct.ID,
 					imexport.ImportOptions{DuplicateHandling: handling})
 				if err != nil {
 					t.Fatal(err)
 				}
-				err = e.importer.Execute(result, e.acct.ID)
+				err = e.importer.Execute(t.Context(), result, e.acct.ID)
 				got := duplicate
 				switch {
 				case err != nil:
@@ -612,12 +612,12 @@ func TestImport_TransferOtherSideOnFile(t *testing.T) {
 			e.addRow(t, "Card", 10, "50.00")     // another account
 			e.addTransfer(t, "Card", "Savings", 10, "50.00", "")
 			void := e.addRow(t, "Savings", 10, "50.00")
-			if err := e.svc.Transaction.VoidTransaction(void.ID); err != nil {
+			if err := e.svc.Transaction.VoidTransaction(t.Context(), void.ID); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		"an investment deposit": {rec: transferRow("Brokerage"), refused: true, setup: func(t *testing.T, e *transferEnv) {
-			if _, err := e.svc.Investment.Deposit(e.id("Brokerage"), openDate.AddDays(12), money("50.00"), ""); err != nil {
+			if _, err := e.svc.Investment.Deposit(t.Context(), e.id("Brokerage"), openDate.AddDays(12), money("50.00"), ""); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -708,11 +708,11 @@ func TestImport_SplitLineAfterItsOtherSide(t *testing.T) {
 		t.Fatalf("the refused split changed the ledger: %q", after)
 	}
 
-	legs, err := e.svc.Transaction.ListByAccount(e.id("Savings"))
+	legs, err := e.svc.Transaction.ListByAccount(t.Context(), e.id("Savings"))
 	if err != nil || len(legs) != 1 {
 		t.Fatalf("rows of Savings = %v, %v", legs, err)
 	}
-	if _, err := e.svc.Transfer.Delete(legs[0].TransferID.ID); err != nil {
+	if _, err := e.svc.Transfer.Delete(t.Context(), legs[0].TransferID.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Checking", "Savings"} {
@@ -729,7 +729,7 @@ func TestImport_SplitLineAfterItsOtherSide(t *testing.T) {
 // transfer: a closed account on the other side refuses it.
 func TestImport_TransferRules(t *testing.T) {
 	e := newTransferEnv(t)
-	if err := e.svc.Account.Close(e.id("Savings"), openDate.AddDays(1)); err != nil {
+	if err := e.svc.Account.Close(t.Context(), e.id("Savings"), openDate.AddDays(1)); err != nil {
 		t.Fatal(err)
 	}
 	result, err := e.importRecords(t, imexport.ImportRecord{Date: openDate.AddDays(10), Amount: money("-50.00"), TransferAccount: "Savings"})

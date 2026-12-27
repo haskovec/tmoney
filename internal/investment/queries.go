@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -12,12 +13,12 @@ import (
 
 // GetCashBalance computes the cash balance for an investment account: its
 // opening balance plus every cash-affecting transaction.
-func (s *Service) GetCashBalance(accountID types.ID) (types.Money, error) {
-	acct, err := s.accountRepo.GetByID(accountID)
+func (s *Service) GetCashBalance(ctx context.Context, accountID types.ID) (types.Money, error) {
+	acct, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return types.ZeroMoney, fmt.Errorf("failed to get account: %w", err)
 	}
-	return cashBalanceOf(s.repo, acct)
+	return cashBalanceOf(ctx, s.repo, acct)
 }
 
 // cashBalanceOf is the shared body: ValuationService needs the same figure to
@@ -28,8 +29,8 @@ func (s *Service) GetCashBalance(accountID types.ID) (types.Money, error) {
 // worth — the same rule a register account follows. Money- and time-weighted
 // return (performance.go) replay only the ledger and leave it out on both
 // sides, so they measure the ledger's own flows.
-func cashBalanceOf(repo *Repository, acct *account.Account) (types.Money, error) {
-	txns, err := repo.ListByAccount(acct.ID, TransactionFilter{})
+func cashBalanceOf(ctx context.Context, repo *Repository, acct *account.Account) (types.Money, error) {
+	txns, err := repo.ListByAccount(ctx, acct.ID, TransactionFilter{})
 	if err != nil {
 		return types.ZeroMoney, fmt.Errorf("failed to list transactions: %w", err)
 	}
@@ -64,12 +65,12 @@ func ledgerCash(acct *account.Account, txns []*Transaction) types.Money {
 // written (Transaction.Validate), so as of today or a later date the figure is
 // exact. As of an earlier date the holdings are those of today: see
 // report.NetWorth.InvestmentAsOfApproximate.
-func (s *ValuationService) CashBalanceAsOf(accountID types.ID, asOf types.Date) (types.Money, error) {
-	acct, err := loadInvestmentAccount(s.accountRepo, accountID)
+func (s *ValuationService) CashBalanceAsOf(ctx context.Context, accountID types.ID, asOf types.Date) (types.Money, error) {
+	acct, err := loadInvestmentAccount(ctx, s.accountRepo, accountID)
 	if err != nil {
 		return types.ZeroMoney, err
 	}
-	txns, err := s.repo.ListByAccount(acct.ID, TransactionFilter{})
+	txns, err := s.repo.ListByAccount(ctx, acct.ID, TransactionFilter{})
 	if err != nil {
 		return types.ZeroMoney, fmt.Errorf("failed to list transactions: %w", err)
 	}
@@ -96,10 +97,10 @@ type AccountShares struct {
 // their open lot shares; non-lot-tracking accounts contribute their
 // stored position shares. Accounts with zero shares are omitted. Results
 // are sorted by account name.
-func (s *Service) SharesBySecurity(securityID types.ID) ([]AccountShares, error) {
+func (s *Service) SharesBySecurity(ctx context.Context, securityID types.ID) ([]AccountShares, error) {
 	totals := make(map[types.ID]types.Quantity)
 
-	lots, err := s.lotRepo.GetOpenLotsBySecurity(securityID)
+	lots, err := s.lotRepo.GetOpenLotsBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load lots: %w", err)
 	}
@@ -109,7 +110,7 @@ func (s *Service) SharesBySecurity(securityID types.ID) ([]AccountShares, error)
 		lotAccounts[lot.AccountID] = true
 	}
 
-	positions, err := s.positionRepo.GetPositionsBySecurity(securityID)
+	positions, err := s.positionRepo.GetPositionsBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load positions: %w", err)
 	}
@@ -127,7 +128,7 @@ func (s *Service) SharesBySecurity(securityID types.ID) ([]AccountShares, error)
 		if shares.IsZero() {
 			continue
 		}
-		acct, err := s.accountRepo.GetByID(acctID)
+		acct, err := s.accountRepo.GetByID(ctx, acctID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load account %s: %w", acctID.String(), err)
 		}
@@ -152,10 +153,10 @@ func (s *Service) SharesBySecurity(securityID types.ID) ([]AccountShares, error)
 // 1) to each account. Accounts holding nothing as of that date are omitted.
 // Used by the stock-split preview so it reflects the date-scoped engine
 // rather than naively scaling everything.
-func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]AccountShares, error) {
+func (s *Service) SharesBySecurityAsOf(ctx context.Context, securityID types.ID, asOf types.Date) ([]AccountShares, error) {
 	totals := make(map[types.ID]types.Quantity)
 
-	lots, err := s.lotRepo.ListOpenOnBySecurity(securityID, asOf)
+	lots, err := s.lotRepo.ListOpenOnBySecurity(ctx, securityID, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load lots: %w", err)
 	}
@@ -165,19 +166,19 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 
 	// Each account with a row of the security, also one that holds none now:
 	// a split dated before its last sale gives it shares again (Split).
-	accounts, err := accountsWithRows(s.repo, securityID)
+	accounts, err := accountsWithRows(ctx, s.repo, securityID)
 	if err != nil {
 		return nil, err
 	}
 	for _, id := range accounts {
-		acct, err := s.accountRepo.GetByID(id)
+		acct, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load account %s: %w", id.String(), err)
 		}
 		if acct.TrackLots {
 			continue // handled via lots above
 		}
-		held, err := sharesHeldOn(s.repo, s.corporateActionRepo, id, securityID, asOf)
+		held, err := sharesHeldOn(ctx, s.repo, s.corporateActionRepo, id, securityID, asOf)
 		if err != nil {
 			return nil, err
 		}
@@ -191,7 +192,7 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 		if shares.IsZero() {
 			continue
 		}
-		acct, err := s.accountRepo.GetByID(acctID)
+		acct, err := s.accountRepo.GetByID(ctx, acctID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load account %s: %w", acctID.String(), err)
 		}
@@ -205,8 +206,8 @@ func (s *Service) SharesBySecurityAsOf(securityID types.ID, asOf types.Date) ([]
 
 // accountsWithRows returns the accounts that have a row of the security, in
 // the order of their first row.
-func accountsWithRows(repo *Repository, securityID types.ID) ([]types.ID, error) {
-	txns, err := repo.ListBySecurity(securityID)
+func accountsWithRows(ctx context.Context, repo *Repository, securityID types.ID) ([]types.ID, error) {
+	txns, err := repo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the rows of security %s: %w", securityID, err)
 	}
@@ -234,12 +235,12 @@ func accountsWithRows(repo *Repository, securityID types.ID) ([]types.ID, error)
 // shares held after its date are only those of the rows after it. They were
 // counted as still held (HIGH-17), so the split preview listed an account
 // whose shares a merger had exchanged.
-func sharesHeldOn(repo *Repository, caRepo *CorporateActionRepository, accountID, securityID types.ID, on types.Date) (types.Quantity, error) {
-	events, err := holdingEventsFor(caRepo, securityID)
+func sharesHeldOn(ctx context.Context, repo *Repository, caRepo *CorporateActionRepository, accountID, securityID types.ID, on types.Date) (types.Quantity, error) {
+	events, err := holdingEventsFor(ctx, caRepo, securityID)
 	if err != nil {
 		return types.ZeroQuantity, err
 	}
-	txns, err := repo.ListByAccount(accountID, TransactionFilter{SecurityID: &securityID, ToDate: &on})
+	txns, err := repo.ListByAccount(ctx, accountID, TransactionFilter{SecurityID: &securityID, ToDate: &on})
 	if err != nil {
 		return types.ZeroQuantity, err
 	}
@@ -290,8 +291,8 @@ func (e holdingEvent) apply(pos *Position) {
 // holdingEventsFor returns the splits of the security and the mergers that
 // exchanged it, by date. Two on one date keep the order that ListBySecurity
 // gives them, which is the order they ran in.
-func holdingEventsFor(caRepo *CorporateActionRepository, securityID types.ID) ([]holdingEvent, error) {
-	actions, err := caRepo.ListBySecurity(securityID)
+func holdingEventsFor(ctx context.Context, caRepo *CorporateActionRepository, securityID types.ID) ([]holdingEvent, error) {
+	actions, err := caRepo.ListBySecurity(ctx, securityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the corporate actions of the security: %w", err)
 	}

@@ -62,13 +62,13 @@ func TestTransactionVoid_Voids(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-50.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -88,14 +88,14 @@ func TestTransactionVoid_Voids(t *testing.T) {
 		}
 	}
 
-	database2, err := db.Open(dbPath)
+	database2, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database2.Close()
 
 	txnRepo2 := transactiondom.NewRepository(database2)
-	voidedTxn, err := txnRepo2.GetByID(txn.ID)
+	voidedTxn, err := txnRepo2.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("failed to get voided transaction: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestTransactionVoid_AlreadyVoid(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
@@ -127,7 +127,7 @@ func TestTransactionVoid_AlreadyVoid(t *testing.T) {
 	txn.Void()
 	txn.Amount = types.ZeroMoney
 	txn.SetMemo("**VOID**")
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -184,13 +184,13 @@ func TestTransactionVoid_TransferLeg(t *testing.T) {
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD",
 		types.MustNewMoney("500.00"), types.Today())
 	for _, a := range []*account.Account{checking, savings} {
-		if err := acctRepo.Create(a); err != nil {
+		if err := acctRepo.Create(t.Context(), a); err != nil {
 			t.Fatalf("create account: %v", err)
 		}
 	}
 
 	svc := app.NewServices(database)
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID,
 		ToAccountID:   savings.ID,
 		Date:          types.Today(),
@@ -212,7 +212,7 @@ func TestTransactionVoid_TransferLeg(t *testing.T) {
 		t.Errorf("expected the counterpart note in output, got:\n%s", out)
 	}
 
-	database2, err := db.Open(dbPath)
+	database2, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestTransactionVoid_TransferLeg(t *testing.T) {
 	// BOTH legs are voided and zeroed, not just the named one.
 	repo := transactiondom.NewRepository(database2)
 	for label, id := range map[string]types.ID{"from": fromLeg, "to": toLeg} {
-		leg, err := repo.GetByID(id)
+		leg, err := repo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("load %s leg: %v", label, err)
 		}
@@ -250,13 +250,13 @@ func TestTransactionVoid_InvestmentInvolvingTransferIsNamed(t *testing.T) {
 	brokerage := account.NewAccount("Brokerage", account.TypeInvestment, "USD",
 		types.ZeroMoney, types.Today())
 	for _, a := range []*account.Account{checking, brokerage} {
-		if err := acctRepo.Create(a); err != nil {
+		if err := acctRepo.Create(t.Context(), a); err != nil {
 			t.Fatalf("create account: %v", err)
 		}
 	}
 
 	svc := app.NewServices(database)
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID,
 		ToAccountID:   brokerage.ID,
 		Date:          types.Today(),

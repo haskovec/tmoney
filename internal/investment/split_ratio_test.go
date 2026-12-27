@@ -105,11 +105,11 @@ func TestSplit_ExactHalfRoundsUp(t *testing.T) {
 		f.buy(t, plain, d, "100.00000005", "10")
 		f.split(t, on, 1, 6)
 		assertLotOf(t, f.env, row, "16.66666668 of 33.33333335 @ 60.0000")
-		lot, err := f.env.lotRepo.GetBySourceTransaction(row.ID)
+		lot, err := f.env.lotRepo.GetBySourceTransaction(t.Context(), row.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sum, err := f.env.transactionLotRepo.SumSharesByLot([]types.ID{lot.ID})
+		sum, err := f.env.transactionLotRepo.SumSharesByLot(t.Context(), []types.ID{lot.ID})
 		if err != nil || sum[lot.ID].String() != "16.66666667" { // the original less what is left
 			t.Errorf("SumSharesByLot() = %s, %v; want 16.66666667", sum[lot.ID], err)
 		}
@@ -127,7 +127,7 @@ func TestSplit_NonLot_WholeSharesOfAThirdsRatioCanBeSold(t *testing.T) {
 		f.buy(t, acct, day(time.March, 1), types.NewQuantityFromFloat(float64(r[1]*7)).String(), "70")
 		f.split(t, day(time.June, 3), r[0], r[1])
 		want := types.NewQuantityFromFloat(float64(r[0] * 7))
-		held, err := sharesHeldOn(f.env.invRepo, f.env.caRepo, acct.ID, f.sec, day(time.July, 1))
+		held, err := sharesHeldOn(t.Context(), f.env.invRepo, f.env.caRepo, acct.ID, f.sec, day(time.July, 1))
 		if err != nil || !held.Equal(want) {
 			t.Errorf("%d:%d: sharesHeldOn() = %s, %v; want %s", r[0], r[1], held, err, want)
 		}
@@ -149,7 +149,7 @@ func TestReversal_GivesBackTheExactValues(t *testing.T) {
 		f.buy(t, plain, d, "42", "49")
 		ca := f.split(t, on, 7, 6)
 		assertLotOf(t, f.env, row, "49 of 49 @ 42.0000")
-		if err := f.env.caSvc.DeleteAction(ca.ID); err != nil {
+		if err := f.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 			t.Fatalf("DeleteAction() error = %v", err)
 		}
 		assertLotOf(t, f.env, row, "42 of 42 @ 49.0000")
@@ -163,13 +163,13 @@ func TestReversal_GivesBackTheExactValues(t *testing.T) {
 		child := createSec(t, f.env.secRepo, "CHLD")
 		lots := f.account(t, "Lots", true)
 		row := enterBuy(t, f.env, lots.ID, f.sec, d, "10", "89.28571438")
-		ca, err := f.env.caSvc.SpinOff(f.sec, child.ID, on, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 56}, bm("10"))
+		ca, err := f.env.caSvc.SpinOff(t.Context(), f.sec, child.ID, on, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 56}, bm("10"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
 		// 50.00000005 ÷ 0.56 = 89.285714375, an exact half.
 		assertLotOf(t, f.env, row, "10 of 10 @ 50.00000005")
-		if err := f.env.caSvc.DeleteAction(ca.ID); err != nil {
+		if err := f.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 			t.Fatalf("DeleteAction() error = %v", err)
 		}
 		assertLotOf(t, f.env, row, "10 of 10 @ 89.28571438")
@@ -214,12 +214,12 @@ func TestEdit_LotOfASplitRoundedTheOldWay(t *testing.T) {
 			sec := createSec(t, env.secRepo, "OLDR")
 			row := enterBuy(t, env, acct.ID, sec.ID, d, tc.shares, tc.price)
 			runSplit(t, env, sec.ID, on, tc.n, tc.d)
-			lot, err := env.lotRepo.GetBySourceTransaction(row.ID)
+			lot, err := env.lotRepo.GetBySourceTransaction(t.Context(), row.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			lot.Shares, lot.OriginalShares, lot.CostPerShare = bq(tc.oldShares), bq(tc.oldShares), bm(tc.oldCost)
-			if err := env.lotRepo.Update(lot); err != nil {
+			if err := env.lotRepo.Update(t.Context(), lot); err != nil {
 				t.Fatal(err)
 			}
 			row = editBuy(t, env, row, acct.ID, sec.ID, d, tc.shares, tc.price)
@@ -227,12 +227,12 @@ func TestEdit_LotOfASplitRoundedTheOldWay(t *testing.T) {
 			row = editBuy(t, env, row, acct.ID, sec.ID, d, tc.shares, "6000000")
 			assertLotOf(t, env, row, tc.newPrice)
 			row = editBuy(t, env, row, acct.ID, sec.ID, d, tc.shares, tc.price)
-			lot, err = env.lotRepo.GetBySourceTransaction(row.ID)
+			lot, err = env.lotRepo.GetBySourceTransaction(t.Context(), row.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			lot.CostPerShare = bm(tc.oldCost)
-			if err := env.lotRepo.Update(lot); err != nil {
+			if err := env.lotRepo.Update(t.Context(), lot); err != nil {
 				t.Fatal(err)
 			}
 			row = editBuy(t, env, row, acct.ID, sec.ID, d, "6000000", tc.price)
@@ -290,7 +290,7 @@ func TestGetHoldings_AverageCostOfManyShares(t *testing.T) {
 		acct := f.account(t, map[bool]string{true: "Lots", false: "Plain"}[trackLots], trackLots)
 		f.buy(t, acct, day(time.March, 1), "3000001", "1234.5678")
 		for _, on := range []types.Date{day(time.March, 2), types.Today()} {
-			holdings, err := f.env.valSvc.GetHoldings(acct.ID, on, ValuationOptions{})
+			holdings, err := f.env.valSvc.GetHoldings(t.Context(), acct.ID, on, ValuationOptions{})
 			if err != nil || len(holdings) != 1 {
 				t.Fatalf("GetHoldings() = %v, %v; want one", holdings, err)
 			}

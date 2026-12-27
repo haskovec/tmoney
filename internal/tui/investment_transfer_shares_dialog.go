@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -153,7 +154,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 		if svc.Security != nil {
 			// Hidden securities too: the form keeps the hidden security of a
 			// row in edit (securityOptionsKeeping).
-			securities, err := svc.Security.List(security.Filter{})
+			securities, err := svc.Security.List(context.TODO(), security.Filter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -162,7 +163,7 @@ func (a *App) loadTransferSharesDialogData() tea.Cmd {
 
 		// Load investment accounts (excluding current)
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(context.TODO(), true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -349,7 +350,7 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 		var result *investment.ShareTransferResult
 		var txnErr error
 		if editTxnID != types.NilID {
-			result, txnErr = svc.InvestmentEdit.UpdateTransferShares(
+			result, txnErr = svc.InvestmentEdit.UpdateTransferShares(context.TODO(),
 				editTxnID,
 				sourceAccountID,
 				destAccountID,
@@ -360,7 +361,7 @@ func (a *App) submitTransferSharesDialog() (tea.Model, tea.Cmd) {
 				lotAllocations,
 			)
 		} else {
-			result, txnErr = svc.Investment.TransferShares(
+			result, txnErr = svc.Investment.TransferShares(context.TODO(),
 				sourceAccountID,
 				destAccountID,
 				securityID,

@@ -33,7 +33,7 @@ func TestTransferDelete_RefusesTransferLineSplit(t *testing.T) {
 		parent := transaction.NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-200.00"))
 		line := transaction.NewSplit(parent.ID, types.NilID, types.MustNewMoney("-200.00"))
 		line.TransferAccountID = types.NullableID{ID: brokerage.ID, Valid: true}
-		if err := svc.Transaction.CreateWithSplits(parent, []*transaction.Split{line}); err != nil {
+		if err := svc.Transaction.CreateWithSplits(t.Context(), parent, []*transaction.Split{line}); err != nil {
 			t.Fatalf("CreateWithSplits: %v", err)
 		}
 		invLegID = clitest.FindInvestmentLegForTest(t, svc, brokerage.ID)

@@ -56,24 +56,24 @@ func (r *ledgerRun) apply(t *testing.T, env *testCAServiceEnv, acct, dest types.
 	case "sell":
 		r.rows[i] = basisSell(t, env, acct, r.sec, e.date, r.lots[e.buy], e.shares, e.price)
 	case "fee":
-		txn, err := env.invSvc.FeeLiquidation(acct, r.sec, e.date, e.shares, nil, &e.price, types.ZeroMoney, "", alloc)
+		txn, err := env.invSvc.FeeLiquidation(t.Context(), acct, r.sec, e.date, e.shares, nil, &e.price, types.ZeroMoney, "", alloc)
 		if err != nil {
 			t.Fatalf("%s: FeeLiquidation() error = %v", e, err)
 		}
 		r.rows[i] = txn
 	case "transfer":
-		res, err := env.invSvc.TransferShares(acct, dest, r.sec, e.date, e.shares, "", alloc)
+		res, err := env.invSvc.TransferShares(t.Context(), acct, dest, r.sec, e.date, e.shares, "", alloc)
 		if err != nil {
 			t.Fatalf("%s: TransferShares() error = %v", e, err)
 		}
 		r.rows[i] = res.SourceTransaction
 		r.dests[i] = res.DestinationTransaction
 	case "split":
-		if _, err := env.caSvc.Split(r.sec, e.date, e.split); err != nil {
+		if _, err := env.caSvc.Split(t.Context(), r.sec, e.date, e.split); err != nil {
 			t.Fatalf("%s: Split() error = %v", e, err)
 		}
 	case "spin-off":
-		if _, err := env.caSvc.SpinOff(r.sec, r.child, e.date, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: e.pct}, bm("10")); err != nil {
+		if _, err := env.caSvc.SpinOff(t.Context(), r.sec, r.child, e.date, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: e.pct}, bm("10")); err != nil {
 			t.Fatalf("%s: SpinOff() error = %v", e, err)
 		}
 	}
@@ -101,7 +101,7 @@ func TestLotSaleDelete_Property(t *testing.T) {
 	env := createCATestEnv(t)
 	acct := createLotTrackingAccount(t, env.accountRepo, "Property Brokerage").ID
 	dest := createLotTrackingAccount(t, env.accountRepo, "Property IRA").ID
-	if _, err := env.invSvc.Deposit(acct, types.NewDate(2020, time.January, 2), types.MustNewMoney("100000000.00"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct, types.NewDate(2020, time.January, 2), types.MustNewMoney("100000000.00"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
 	cases := uint64(24)
@@ -146,7 +146,7 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 	// the cases can have one.
 	splits, spunOff := 0, rng.IntN(2) == 0
 	for range 10 + rng.IntN(10) {
-		open, err := env.lotRepo.ListByAccountAndSecurity(acct, orig.sec, false)
+		open, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), acct, orig.sec, false)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -203,7 +203,7 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 	}
 	var missed []int
 	for _, i := range sales {
-		lot, err := env.lotRepo.GetByID(orig.lots[events[i].buy])
+		lot, err := env.lotRepo.GetByID(t.Context(), orig.lots[events[i].buy])
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -232,7 +232,7 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 
 	if refused {
 		before := investmentTables(t, env)
-		assertRefusedUnchanged[*RowBeforeCorporateActionError](t, env, "delete", env.invSvc.DeleteTransaction(del), before)
+		assertRefusedUnchanged[*RowBeforeCorporateActionError](t, env, "delete", env.invSvc.DeleteTransaction(t.Context(), del), before)
 		return
 	}
 
@@ -242,7 +242,7 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 			twin.apply(t, env, acct, dest, i, e)
 		}
 	}
-	if err := env.invSvc.DeleteTransaction(del); err != nil {
+	if err := env.invSvc.DeleteTransaction(t.Context(), del); err != nil {
 		t.Fatalf("DeleteTransaction() error = %v", err)
 	}
 
@@ -259,11 +259,11 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 			continue
 		}
 		if e.kind == "transfer" {
-			o, err := env.lotRepo.ListBySourceTransaction(orig.dests[i].ID)
+			o, err := env.lotRepo.ListBySourceTransaction(t.Context(), orig.dests[i].ID)
 			if err != nil {
 				t.Fatalf("ListBySourceTransaction() error = %v", err)
 			}
-			w, err := env.lotRepo.ListBySourceTransaction(twin.dests[i].ID)
+			w, err := env.lotRepo.ListBySourceTransaction(t.Context(), twin.dests[i].ID)
 			if err != nil {
 				t.Fatalf("ListBySourceTransaction() error = %v", err)
 			}
@@ -275,17 +275,17 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 		compareJunctions(t, env, i, orig.rows[i].ID, twin.rows[i].ID)
 	}
 	if events[gone].kind == "transfer" {
-		if lots, err := env.lotRepo.ListBySourceTransaction(orig.dests[gone].ID); err != nil || len(lots) != 0 {
+		if lots, err := env.lotRepo.ListBySourceTransaction(t.Context(), orig.dests[gone].ID); err != nil || len(lots) != 0 {
 			t.Errorf("the deleted transfer keeps %d destination lots (error %v)", len(lots), err)
 		}
 	}
 	// The new security's lots, when there was a spin-off before the sale.
 	for _, a := range []types.ID{acct, dest} {
-		o, err := env.lotRepo.ListByAccountAndSecurity(a, orig.child, true)
+		o, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), a, orig.child, true)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
-		w, err := env.lotRepo.ListByAccountAndSecurity(a, twin.child, true)
+		w, err := env.lotRepo.ListByAccountAndSecurity(t.Context(), a, twin.child, true)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -313,11 +313,11 @@ func runLotSaleDelete(t *testing.T, env *testCAServiceEnv, acct, dest types.ID, 
 // compareLots checks that a lot and its twin agree.
 func compareLots(t *testing.T, env *testCAServiceEnv, what string, origID, twinID types.ID) {
 	t.Helper()
-	o, err := env.lotRepo.GetByID(origID)
+	o, err := env.lotRepo.GetByID(t.Context(), origID)
 	if err != nil {
 		t.Fatalf("%s: GetByID() error = %v", what, err)
 	}
-	w, err := env.lotRepo.GetByID(twinID)
+	w, err := env.lotRepo.GetByID(t.Context(), twinID)
 	if err != nil {
 		t.Fatalf("%s: twin GetByID() error = %v", what, err)
 	}
@@ -332,11 +332,11 @@ func compareLots(t *testing.T, env *testCAServiceEnv, what string, origID, twinI
 // compareJunctions checks that a sale's junctions and its twin's agree.
 func compareJunctions(t *testing.T, env *testCAServiceEnv, i int, origID, twinID types.ID) {
 	t.Helper()
-	o, err := env.transactionLotRepo.GetByTransaction(origID)
+	o, err := env.transactionLotRepo.GetByTransaction(t.Context(), origID)
 	if err != nil {
 		t.Fatalf("GetByTransaction() error = %v", err)
 	}
-	w, err := env.transactionLotRepo.GetByTransaction(twinID)
+	w, err := env.transactionLotRepo.GetByTransaction(t.Context(), twinID)
 	if err != nil {
 		t.Fatalf("GetByTransaction() error = %v", err)
 	}

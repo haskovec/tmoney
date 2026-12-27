@@ -65,7 +65,7 @@ func submitNewCategory(t *testing.T, a *App) *App {
 
 func findCategory(t *testing.T, a *App, name string) *category.Category {
 	t.Helper()
-	cats, err := a.services.Category.List()
+	cats, err := a.services.Category.List(t.Context())
 	if err != nil {
 		t.Fatalf("List categories: %v", err)
 	}
@@ -160,11 +160,11 @@ func TestSchedPreviewLine_AddNew_AppliesToTheLineAndPosts(t *testing.T) {
 	if msg, ok := savedReply(cmd()).(errMsg); ok {
 		t.Fatalf("post failed: %v", msg.err)
 	}
-	txns, err := env.txnRepo.ListByAccount(env.acct.ID)
+	txns, err := env.txnRepo.ListByAccount(t.Context(), env.acct.ID)
 	if err != nil || len(txns) != 1 {
 		t.Fatalf("posted transactions = %d (err %v), want 1", len(txns), err)
 	}
-	splits, err := env.splitRepo.ListByTransaction(txns[0].ID)
+	splits, err := env.splitRepo.ListByTransaction(t.Context(), txns[0].ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction: %v", err)
 	}
@@ -229,11 +229,11 @@ func TestSchedPreviewLine_AddNew_LoanLineKeepsTheCategory(t *testing.T) {
 			if msg, ok := savedReply(cmd()).(errMsg); ok {
 				t.Fatalf("post failed: %v", msg.err)
 			}
-			txns, err := env.txnRepo.ListByAccount(env.funding.ID)
+			txns, err := env.txnRepo.ListByAccount(t.Context(), env.funding.ID)
 			if err != nil || len(txns) != 1 {
 				t.Fatalf("posted transactions = %d (err %v), want 1", len(txns), err)
 			}
-			splits, err := env.splitRepo.ListByTransaction(txns[0].ID)
+			splits, err := env.splitRepo.ListByTransaction(t.Context(), txns[0].ID)
 			if err != nil {
 				t.Fatalf("ListByTransaction: %v", err)
 			}

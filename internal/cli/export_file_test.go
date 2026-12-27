@@ -258,12 +258,12 @@ func newExportDB(t *testing.T, dir string) string {
 	t.Helper()
 	database, dbPath := dbtest.NewFileIn(t, dir, "test.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000"), types.MustParseDate("2024-01-01"))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	txnRepo := transaction.NewRepository(database)
 	for _, d := range []string{"2024-03-01", "2024-03-15"} {
-		if err := txnRepo.Create(transaction.NewTransaction(acct.ID, types.MustParseDate(d), types.MustNewMoney("-50.00"))); err != nil {
+		if err := txnRepo.Create(t.Context(), transaction.NewTransaction(acct.ID, types.MustParseDate(d), types.MustNewMoney("-50.00"))); err != nil {
 			t.Fatal(err)
 		}
 	}

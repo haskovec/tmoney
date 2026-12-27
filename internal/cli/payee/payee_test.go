@@ -21,12 +21,12 @@ func payeeFile(t *testing.T) (path, id string) {
 	cats := categorydom.NewRepository(database)
 	food := categorydom.NewCategory("Food", categorydom.TypeExpense)
 	for _, c := range []*categorydom.Category{food, categorydom.NewSubcategory("Groceries", food.ID, categorydom.TypeExpense)} {
-		if err := cats.Create(c); err != nil {
+		if err := cats.Create(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	p := payeedom.NewPayee("Corner Market")
-	if err := payeedom.NewRepository(database).Create(p); err != nil {
+	if err := payeedom.NewRepository(database).Create(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	return path, p.ID.String()
@@ -114,11 +114,11 @@ func TestPayeeEdit_ClearsAStoredSystemCategory(t *testing.T) {
 	if _, err := run(path, "edit", "--name", "Corner Market", "--default-category", "Food:Groceries"); err != nil {
 		t.Fatal(err)
 	}
-	database, err := db.Open(path)
+	database, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = database.Conn().Exec("UPDATE categories SET system_category = true WHERE name = 'Groceries'")
+	_, err = database.Conn().ExecContext(t.Context(), "UPDATE categories SET system_category = true WHERE name = 'Groceries'")
 	database.Close()
 	if err != nil {
 		t.Fatal(err)

@@ -23,19 +23,19 @@ func TestListDue_ExcludesCompleted(t *testing.T) {
 	oneShot := NewTransactionWithAmount(acct.ID, FrequencyMonthly, pastDue, types.MustNewMoney("-50.00"))
 	oneShot.SetDayOfMonth(1)
 	oneShot.SetOccurrences(1)
-	if err := svc.Create(oneShot); err != nil {
+	if err := svc.Create(t.Context(), oneShot); err != nil {
 		t.Fatalf("create one-shot schedule: %v", err)
 	}
 
 	// An ordinary indefinite schedule that is also past-due.
 	ongoing := NewTransactionWithAmount(acct.ID, FrequencyMonthly, pastDue, types.MustNewMoney("-25.00"))
 	ongoing.SetDayOfMonth(1)
-	if err := svc.Create(ongoing); err != nil {
+	if err := svc.Create(t.Context(), ongoing); err != nil {
 		t.Fatalf("create ongoing schedule: %v", err)
 	}
 
 	// Before posting, both are due.
-	due, err := svc.ListDue(today)
+	due, err := svc.ListDue(t.Context(), today)
 	if err != nil {
 		t.Fatalf("ListDue: %v", err)
 	}
@@ -45,11 +45,11 @@ func TestListDue_ExcludesCompleted(t *testing.T) {
 
 	// Post the one-shot: it exhausts (occurrences_remaining -> 0) but its
 	// next_date stays in the past.
-	if _, err := svc.Post(oneShot.ID, nil); err != nil {
+	if _, err := svc.Post(t.Context(), oneShot.ID, nil); err != nil {
 		t.Fatalf("post one-shot: %v", err)
 	}
 
-	completed, err := svc.GetByID(oneShot.ID)
+	completed, err := svc.GetByID(t.Context(), oneShot.ID)
 	if err != nil {
 		t.Fatalf("reload one-shot: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestListDue_ExcludesCompleted(t *testing.T) {
 		t.Fatal("one-shot schedule should be completed after its single post")
 	}
 
-	due, err = svc.ListDue(today)
+	due, err = svc.ListDue(t.Context(), today)
 	if err != nil {
 		t.Fatalf("ListDue after post: %v", err)
 	}
@@ -88,11 +88,11 @@ func TestListDue_ExcludesEndDatePassed(t *testing.T) {
 	st.EndDate = types.NullableDate{Date: types.NewDate(2026, time.June, 15), Valid: true}
 	// next_date already past the end date — the terminal end_date state.
 	st.NextDate = types.NewDate(2026, time.July, 1)
-	if err := svc.repo.Create(st); err != nil {
+	if err := svc.repo.Create(t.Context(), st); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	got, err := svc.GetByID(st.ID)
+	got, err := svc.GetByID(t.Context(), st.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestListDue_ExcludesEndDatePassed(t *testing.T) {
 	}
 
 	// A today after the next date: only the end-date clause keeps it out.
-	due, err := svc.ListDue(types.NewDate(2026, time.August, 1))
+	due, err := svc.ListDue(t.Context(), types.NewDate(2026, time.August, 1))
 	if err != nil {
 		t.Fatalf("ListDue: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestListDue_Property(t *testing.T) {
 			}
 			// The repository writes the state as it is, so a completed
 			// schedule can be written directly.
-			if err := svc.repo.Create(st); err != nil {
+			if err := svc.repo.Create(t.Context(), st); err != nil {
 				t.Fatalf("case %d: create: %v", c, err)
 			}
 			switch {
@@ -158,7 +158,7 @@ func TestListDue_Property(t *testing.T) {
 			}
 		}
 
-		list, err := svc.ListDue(today)
+		list, err := svc.ListDue(t.Context(), today)
 		if err != nil {
 			t.Fatalf("case %d: ListDue(%s): %v", c, today, err)
 		}

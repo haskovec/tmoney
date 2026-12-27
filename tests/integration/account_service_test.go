@@ -38,13 +38,13 @@ func TestAccountServiceCreate(t *testing.T) {
 			types.NewDate(2024, 1, 15),
 		)
 
-		err := svc.Create(acct)
+		err := svc.Create(t.Context(), acct)
 		if err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		// Verify account was created
-		retrieved, err := svc.GetByID(acct.ID)
+		retrieved, err := svc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve account: %v", err)
 		}
@@ -62,7 +62,7 @@ func TestAccountServiceCreate(t *testing.T) {
 			types.NewDate(2024, 1, 15),
 		)
 
-		err := svc.Create(acct)
+		err := svc.Create(t.Context(), acct)
 		if err == nil {
 			t.Error("Expected validation error for empty name")
 		}
@@ -79,7 +79,7 @@ func TestAccountServiceCreate(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		err := svc.Create(acct1)
+		err := svc.Create(t.Context(), acct1)
 		if err != nil {
 			t.Fatalf("Failed to create first account: %v", err)
 		}
@@ -91,7 +91,7 @@ func TestAccountServiceCreate(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		err = svc.Create(acct2)
+		err = svc.Create(t.Context(), acct2)
 		if err == nil {
 			t.Error("Expected error for duplicate account name")
 		}
@@ -113,17 +113,17 @@ func TestAccountServiceUpdate(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		acct.Name = "Updated Name"
 		acct.SetNotes("Some notes")
-		if err := svc.Update(acct); err != nil {
+		if err := svc.Update(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to update account: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(acct.ID)
+		retrieved, err := svc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve account: %v", err)
 		}
@@ -143,12 +143,12 @@ func TestAccountServiceUpdate(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		acct.Name = "" // Invalid
-		err := svc.Update(acct)
+		err := svc.Update(t.Context(), acct)
 		if err == nil {
 			t.Error("Expected validation error for empty name")
 		}
@@ -170,11 +170,11 @@ func TestAccountServiceGetBalance(t *testing.T) {
 			types.MustNewMoney("500.00"),
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		balance, err := svc.GetBalance(acct.ID)
+		balance, err := svc.GetBalance(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to get balance: %v", err)
 		}
@@ -195,12 +195,12 @@ func TestAccountServiceGetBalance(t *testing.T) {
 			types.MustNewMoney("1000.00"),
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
 		// Insert transactions directly for testing
-		_, err := database.Conn().Exec(`
+		_, err := database.Conn().ExecContext(t.Context(), `
 			INSERT INTO transactions (id, account_id, date, amount, status)
 			VALUES
 				(gen_random_uuid(), ?, CURRENT_DATE, -100.00, 'cleared'),
@@ -210,7 +210,7 @@ func TestAccountServiceGetBalance(t *testing.T) {
 			t.Fatalf("Failed to insert transactions: %v", err)
 		}
 
-		balance, err := svc.GetBalance(acct.ID)
+		balance, err := svc.GetBalance(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to get balance: %v", err)
 		}
@@ -239,15 +239,15 @@ func TestAccountServiceClose(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		if err := svc.Close(acct.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); err != nil {
 			t.Fatalf("Failed to close account: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(acct.ID)
+		retrieved, err := svc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve account: %v", err)
 		}
@@ -264,11 +264,11 @@ func TestAccountServiceClose(t *testing.T) {
 			types.MustNewMoney("100.00"),
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		err := svc.Close(acct.ID, types.Today())
+		err := svc.Close(t.Context(), acct.ID, types.Today())
 		if err == nil {
 			t.Error("Expected error when closing account with balance")
 		}
@@ -277,7 +277,7 @@ func TestAccountServiceClose(t *testing.T) {
 		}
 
 		// Verify account is still active
-		retrieved, err := svc.GetByID(acct.ID)
+		retrieved, err := svc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve account: %v", err)
 		}
@@ -294,15 +294,15 @@ func TestAccountServiceClose(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		if err := svc.Close(acct.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); err != nil {
 			t.Fatalf("Failed to close account: %v", err)
 		}
 
-		err := svc.Close(acct.ID, types.Today())
+		err := svc.Close(t.Context(), acct.ID, types.Today())
 		if err == nil {
 			t.Error("Expected error when closing already closed account")
 		}
@@ -324,19 +324,19 @@ func TestAccountServiceReopen(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		if err := svc.Close(acct.ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), acct.ID, types.Today()); err != nil {
 			t.Fatalf("Failed to close account: %v", err)
 		}
 
-		if err := svc.Reopen(acct.ID); err != nil {
+		if err := svc.Reopen(t.Context(), acct.ID); err != nil {
 			t.Fatalf("Failed to reopen account: %v", err)
 		}
 
-		retrieved, err := svc.GetByID(acct.ID)
+		retrieved, err := svc.GetByID(t.Context(), acct.ID)
 		if err != nil {
 			t.Fatalf("Failed to retrieve account: %v", err)
 		}
@@ -353,11 +353,11 @@ func TestAccountServiceReopen(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		err := svc.Reopen(acct.ID)
+		err := svc.Reopen(t.Context(), acct.ID)
 		if err == nil {
 			t.Error("Expected error when reopening active account")
 		}
@@ -379,18 +379,18 @@ func TestAccountServiceList(t *testing.T) {
 		}
 
 		for _, acc := range accounts {
-			if err := svc.Create(acc); err != nil {
+			if err := svc.Create(t.Context(), acc); err != nil {
 				t.Fatalf("Failed to create account: %v", err)
 			}
 		}
 
 		// Close one account
-		if err := svc.Close(accounts[2].ID, types.Today()); err != nil {
+		if err := svc.Close(t.Context(), accounts[2].ID, types.Today()); err != nil {
 			t.Fatalf("Failed to close account: %v", err)
 		}
 
 		// List all
-		all, err := svc.List(false)
+		all, err := svc.List(t.Context(), false)
 		if err != nil {
 			t.Fatalf("Failed to list accounts: %v", err)
 		}
@@ -399,7 +399,7 @@ func TestAccountServiceList(t *testing.T) {
 		}
 
 		// List active only
-		active, err := svc.List(true)
+		active, err := svc.List(t.Context(), true)
 		if err != nil {
 			t.Fatalf("Failed to list active accounts: %v", err)
 		}
@@ -421,15 +421,15 @@ func TestAccountServiceDelete(t *testing.T) {
 			types.ZeroMoney,
 			types.Today(),
 		)
-		if err := svc.Create(acct); err != nil {
+		if err := svc.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 
-		if err := svc.Delete(acct.ID); err != nil {
+		if err := svc.Delete(t.Context(), acct.ID); err != nil {
 			t.Fatalf("Failed to delete account: %v", err)
 		}
 
-		_, err := svc.GetByID(acct.ID)
+		_, err := svc.GetByID(t.Context(), acct.ID)
 		if err == nil {
 			t.Error("Expected error when getting deleted account")
 		}

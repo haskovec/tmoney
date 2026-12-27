@@ -28,7 +28,7 @@ func newClosedSchedEnv(t *testing.T) *closedSchedEnv {
 	t.Helper()
 	env := &closedSchedEnv{paycheckEditEnv: newPaycheckEditEnv(t)}
 	env.oldBank = account.NewAccount("Old Bank", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := env.accountSvc.Create(env.oldBank); err != nil {
+	if err := env.accountSvc.Create(t.Context(), env.oldBank); err != nil {
 		t.Fatalf("create Old Bank: %v", err)
 	}
 	return env
@@ -38,10 +38,10 @@ func newClosedSchedEnv(t *testing.T) *closedSchedEnv {
 // schedule cannot be created against a closed account.
 func (env *closedSchedEnv) save(t *testing.T, st *scheduled.Transaction) {
 	t.Helper()
-	if err := env.schedSvc.Create(st); err != nil {
+	if err := env.schedSvc.Create(t.Context(), st); err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}
-	if err := env.accountSvc.Close(env.oldBank.ID, types.Today()); err != nil {
+	if err := env.accountSvc.Close(t.Context(), env.oldBank.ID, types.Today()); err != nil {
 		t.Fatalf("close Old Bank: %v", err)
 	}
 }
@@ -74,7 +74,7 @@ func (env *closedSchedEnv) submit(t *testing.T) {
 
 func (env *closedSchedEnv) reload(t *testing.T, id types.ID) *scheduled.Transaction {
 	t.Helper()
-	st, err := env.schedSvc.GetByID(id)
+	st, err := env.schedSvc.GetByID(t.Context(), id)
 	if err != nil {
 		t.Fatalf("reload schedule: %v", err)
 	}

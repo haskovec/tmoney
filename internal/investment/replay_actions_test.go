@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -23,7 +24,7 @@ import (
 // places.
 func assertPosition(t *testing.T, e mergerEnv, what string, acct int, sec types.ID, shares, avg string) {
 	t.Helper()
-	pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[acct].ID, sec)
+	pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[acct].ID, sec)
 	if err != nil {
 		t.Fatalf("%s: GetByAccountAndSecurity() error = %v", what, err)
 	}
@@ -35,7 +36,7 @@ func assertPosition(t *testing.T, e mergerEnv, what string, acct int, sec types.
 func replayBuy(t *testing.T, e mergerEnv, acct int, sec types.ID, date types.Date, shares, price string) *Transaction {
 	t.Helper()
 	p := bm(price)
-	txn, err := e.env.invSvc.Buy(e.accounts[acct].ID, sec, date, bq(shares), nil, &p, types.ZeroMoney, "")
+	txn, err := e.env.invSvc.Buy(t.Context(), e.accounts[acct].ID, sec, date, bq(shares), nil, &p, types.ZeroMoney, "")
 	if err != nil {
 		t.Fatalf("Buy(%s @ %s on %s) error = %v", shares, price, date, err)
 	}
@@ -45,7 +46,7 @@ func replayBuy(t *testing.T, e mergerEnv, acct int, sec types.ID, date types.Dat
 func replaySell(t *testing.T, e mergerEnv, acct int, sec types.ID, date types.Date, shares, price string) *Transaction {
 	t.Helper()
 	p := bm(price)
-	txn, err := e.env.invSvc.Sell(e.accounts[acct].ID, sec, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
+	txn, err := e.env.invSvc.Sell(t.Context(), e.accounts[acct].ID, sec, date, bq(shares), nil, &p, types.ZeroMoney, "", nil)
 	if err != nil {
 		t.Fatalf("Sell(%s on %s) error = %v", shares, date, err)
 	}
@@ -146,7 +147,7 @@ func TestDeleteOrEditRowBeforeLaterRow_AfterAction_AverageCost(t *testing.T) {
 			e, sec := newReplayCase(t, c)
 			sale := replaySell(t, e, 2, sec, april, "5", "1")
 			replayBuy(t, e, 2, sec, june, "10", c.price)
-			if err := e.env.invSvc.DeleteTransaction(sale.ID); err != nil {
+			if err := e.env.invSvc.DeleteTransaction(t.Context(), sale.ID); err != nil {
 				t.Fatalf("DeleteTransaction() error = %v", err)
 			}
 			assertPosition(t, e, "after the delete", 2, sec, n(10), c.noSale)
@@ -156,7 +157,7 @@ func TestDeleteOrEditRowBeforeLaterRow_AfterAction_AverageCost(t *testing.T) {
 			sale := replaySell(t, e, 2, sec, april, "5", "1")
 			replayBuy(t, e, 2, sec, june, "10", c.price)
 			p := bm("1")
-			if _, err := e.env.editSvc.UpdateSell(sale.ID, e.accounts[2].ID, sec, april, bq("3"), nil, &p, types.ZeroMoney, "", nil); err != nil {
+			if _, err := e.env.editSvc.UpdateSell(t.Context(), sale.ID, e.accounts[2].ID, sec, april, bq("3"), nil, &p, types.ZeroMoney, "", nil); err != nil {
 				t.Fatalf("UpdateSell() error = %v", err)
 			}
 			assertPosition(t, e, "after the edit", 2, sec, n(7), c.saleOf3)
@@ -171,16 +172,16 @@ func TestRebuildPositions_ReplaysAPositionWithAMergerOrSpinOff(t *testing.T) {
 	for _, c := range replayCases {
 		t.Run(c.name, func(t *testing.T) {
 			e, sec := newReplayCase(t, c)
-			pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, sec)
+			pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, sec)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := pos.AverageCostPerShare.String()
 			pos.AverageCostPerShare = bm("1")
-			if err := e.env.positionRepo.CreateOrUpdate(pos); err != nil {
+			if err := e.env.positionRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 				t.Fatal(err)
 			}
-			res, err := e.env.invSvc.RebuildPositions(e.accounts[2].ID)
+			res, err := e.env.invSvc.RebuildPositions(t.Context(), e.accounts[2].ID)
 			if err != nil {
 				t.Fatalf("RebuildPositions() error = %v", err)
 			}
@@ -252,9 +253,9 @@ func TestReplayedRowBeforeAction_Refused(t *testing.T) {
 				t.Fatalf("action error = %v", err)
 			}
 			before := investmentTables(t, e.env)
-			assertRefusedUnchanged[*RowBeforeCorporateActionError](t, e.env, "delete", e.env.invSvc.DeleteTransaction(sale.ID), before)
+			assertRefusedUnchanged[*RowBeforeCorporateActionError](t, e.env, "delete", e.env.invSvc.DeleteTransaction(t.Context(), sale.ID), before)
 			p := bm("110")
-			_, err := e.env.editSvc.UpdateSell(sale.ID, e.accounts[2].ID, e.parent, day(time.February, 1), bq("2"), nil, &p, types.ZeroMoney, "a memo", nil)
+			_, err := e.env.editSvc.UpdateSell(t.Context(), sale.ID, e.accounts[2].ID, e.parent, day(time.February, 1), bq("2"), nil, &p, types.ZeroMoney, "a memo", nil)
 			assertRefusedUnchanged[*RowBeforeCorporateActionError](t, e.env, "edit", err, before)
 		})
 	}
@@ -264,7 +265,7 @@ func TestReplayedRowBeforeAction_Refused(t *testing.T) {
 			t.Fatal(err)
 		}
 		sale := replaySell(t, e, 2, e.parent, day(time.April, 1), "2", "110")
-		if err := e.env.invSvc.DeleteTransaction(sale.ID); err != nil {
+		if err := e.env.invSvc.DeleteTransaction(t.Context(), sale.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		assertPosition(t, e, "after the delete", 2, e.parent, "10", "80")
@@ -282,20 +283,20 @@ func legacyRowBeforeSpinOff(t *testing.T, e mergerEnv, acct int, createdBefore b
 	t.Helper()
 	buy := NewTransactionWithSecurity(e.accounts[acct].ID, day(time.February, 1), TransactionTypeBuy, bm("-450"), e.parent, bq("5"))
 	buy.SetPricePerShare(bm("90"))
-	if err := e.env.invRepo.Create(buy); err != nil {
+	if err := e.env.invRepo.Create(t.Context(), buy); err != nil {
 		t.Fatal(err)
 	}
 	if createdBefore {
 		backdate(t, e, buy)
 	}
-	pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[acct].ID, e.parent)
+	pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[acct].ID, e.parent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := pos.AddShares(bq("5"), bm("90")); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.env.positionRepo.CreateOrUpdate(pos); err != nil {
+	if err := e.env.positionRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -303,11 +304,11 @@ func legacyRowBeforeSpinOff(t *testing.T, e mergerEnv, acct int, createdBefore b
 // backdate gives row a created_at a second before the spin-off of the parent.
 func backdate(t *testing.T, e mergerEnv, row *Transaction) {
 	t.Helper()
-	cas, err := e.env.caRepo.ListBySecurity(e.parent)
+	cas, err := e.env.caRepo.ListBySecurity(t.Context(), e.parent)
 	if err != nil || len(cas) != 1 {
 		t.Fatalf("ListBySecurity() = %v, %v", cas, err)
 	}
-	if _, err := e.env.db.Conn().Exec(`UPDATE investment_transactions SET created_at = ? WHERE CAST(id AS VARCHAR) = ?`,
+	if _, err := e.env.db.Conn().ExecContext(t.Context(), `UPDATE investment_transactions SET created_at = ? WHERE CAST(id AS VARCHAR) = ?`,
 		cas[0].CreatedAt.Time().Add(-time.Second), row.ID.String()); err != nil {
 		t.Fatal(err)
 	}
@@ -340,12 +341,12 @@ func TestRebuildPositions_KeepsAPositionThatDisagreesWithTheAction(t *testing.T)
 		{"a row after the spin-off that was there when it ran", 2, func(t *testing.T, e mergerEnv) {
 			buy := replayBuy(t, e, 2, e.parent, day(time.April, 1), "10", "120")
 			backdate(t, e, buy)
-			pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, e.parent)
+			pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, e.parent)
 			if err != nil {
 				t.Fatal(err)
 			}
 			pos.AverageCostPerShare = bm("88")
-			if err := e.env.positionRepo.CreateOrUpdate(pos); err != nil {
+			if err := e.env.positionRepo.CreateOrUpdate(t.Context(), pos); err != nil {
 				t.Fatal(err)
 			}
 		}, [2]string{"20", "88"}},
@@ -357,7 +358,7 @@ func TestRebuildPositions_KeepsAPositionThatDisagreesWithTheAction(t *testing.T)
 				t.Fatal(err)
 			}
 			c.write(t, e)
-			res, err := e.env.invSvc.RebuildPositions(e.accounts[c.acct].ID)
+			res, err := e.env.invSvc.RebuildPositions(t.Context(), e.accounts[c.acct].ID)
 			if err != nil {
 				t.Fatalf("RebuildPositions() error = %v", err)
 			}
@@ -387,9 +388,9 @@ func (op replayOp) write(e mergerEnv) (*Transaction, error) {
 	}
 	p := types.NewMoneyFromInt(int64(op.price))
 	if op.buy {
-		return e.env.invSvc.Buy(e.accounts[op.acct].ID, sec, op.date, bq(fmt.Sprint(op.shares)), nil, &p, types.ZeroMoney, "")
+		return e.env.invSvc.Buy(context.Background(), e.accounts[op.acct].ID, sec, op.date, bq(fmt.Sprint(op.shares)), nil, &p, types.ZeroMoney, "")
 	}
-	return e.env.invSvc.Sell(e.accounts[op.acct].ID, sec, op.date, bq(fmt.Sprint(op.shares)), nil, &p, types.ZeroMoney, "", nil)
+	return e.env.invSvc.Sell(context.Background(), e.accounts[op.acct].ID, sec, op.date, bq(fmt.Sprint(op.shares)), nil, &p, types.ZeroMoney, "", nil)
 }
 
 // A ledger entered in any order, after a spin-off, leaves the positions of
@@ -483,15 +484,15 @@ func TestReplayedPosition_EntryOrder_Property(t *testing.T) {
 			comparePositions(t, e, twin, "after the rows")
 
 			for _, acct := range []int{2, 3} {
-				if _, err := e.env.invSvc.RebuildPositions(e.accounts[acct].ID); err != nil {
+				if _, err := e.env.invSvc.RebuildPositions(t.Context(), e.accounts[acct].ID); err != nil {
 					t.Fatalf("RebuildPositions() error = %v", err)
 				}
 			}
 			comparePositions(t, e, twin, "after the heal")
 
 			i := r.IntN(len(ledger))
-			errE := e.env.invSvc.DeleteTransaction(rows[i].ID)
-			errT := twin.env.invSvc.DeleteTransaction(twinRows[i].ID)
+			errE := e.env.invSvc.DeleteTransaction(t.Context(), rows[i].ID)
+			errT := twin.env.invSvc.DeleteTransaction(t.Context(), twinRows[i].ID)
 			if (errE == nil) != (errT == nil) {
 				t.Fatalf("delete of row %d %+v: error = %v, twin error = %v", i, ledger[i], errE, errT)
 			}
@@ -512,11 +513,11 @@ func comparePositions(t *testing.T, e, twin mergerEnv, what string) {
 			name   string
 			e, twn types.ID
 		}{{"parent", e.parent, twin.parent}, {"new security", e.child, twin.child}} {
-			got, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[acct].ID, sec.e)
+			got, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[acct].ID, sec.e)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := twin.env.positionRepo.GetByAccountAndSecurity(twin.accounts[acct].ID, sec.twn)
+			want, err := twin.env.positionRepo.GetByAccountAndSecurity(t.Context(), twin.accounts[acct].ID, sec.twn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -544,7 +545,7 @@ func TestSplit_PositionThatDisagreesWithASpinOff(t *testing.T) {
 
 	replaySell(t, e, 2, e.parent, day(time.June, 1), "30", "50")
 	before := investmentTables(t, e.env)
-	_, err := e.env.caSvc.Split(e.parent, day(time.May, 15), SplitParams{Numerator: 2, Denominator: 1})
+	_, err := e.env.caSvc.Split(t.Context(), e.parent, day(time.May, 15), SplitParams{Numerator: 2, Denominator: 1})
 	assertRefusedUnchanged[*SplitBeforeLaterRowError](t, e.env, "a split before the sale", err, before)
 }
 
@@ -564,8 +565,8 @@ func TestReverse_PositionThatDisagreesWithASpinOff(t *testing.T) {
 
 	before := investmentTables(t, e.env)
 	assertRefusedUnchanged[*UnreplayableReversalError](t, e.env, "delete of a sale before the split",
-		e.env.invSvc.DeleteTransaction(sale.ID), before)
-	if err := e.env.invSvc.DeleteTransaction(late.ID); err != nil {
+		e.env.invSvc.DeleteTransaction(t.Context(), sale.ID), before)
+	if err := e.env.invSvc.DeleteTransaction(t.Context(), late.ID); err != nil {
 		t.Fatalf("DeleteTransaction(after the split) error = %v", err)
 	}
 	assertPosition(t, e, "after the delete", 2, e.parent, "20", "41.6667")
@@ -584,7 +585,7 @@ func TestActionReplaysThePositionsItChanges(t *testing.T) {
 		action func(e mergerEnv) error
 	}{
 		{"merger", func(e mergerEnv) error {
-			_, err := e.env.caSvc.Merger(e.parent, e.target, dsDate, MergerParams{ExchangeRatio: paramDec("1")})
+			_, err := e.env.caSvc.Merger(t.Context(), e.parent, e.target, dsDate, MergerParams{ExchangeRatio: paramDec("1")})
 			return err
 		}},
 		{"spin-off", func(e mergerEnv) error { return e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}) }},
@@ -599,7 +600,7 @@ func TestActionReplaysThePositionsItChanges(t *testing.T) {
 				t.Fatalf("action error = %v", err)
 			}
 			assertPosition(t, e, "after the action", 3, e.target, "4", "10")
-			if _, err := e.env.invSvc.RebuildPositions(e.accounts[3].ID); err != nil {
+			if _, err := e.env.invSvc.RebuildPositions(t.Context(), e.accounts[3].ID); err != nil {
 				t.Fatal(err)
 			}
 			assertPosition(t, e, "after the heal", 3, e.target, "4", "10")
@@ -615,12 +616,12 @@ func TestReverseSpinOff_ReplaysTheParent(t *testing.T) {
 	e := newDSEnv(t)
 	m := mergerEnv{dsEnv: e, target: e.child}
 	replayBuy(t, m, 2, e.parent, day(time.January, 10), "10", "1.2345")
-	ca, err := e.env.caSvc.SpinOff(e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 10}, bm("1"))
+	ca, err := e.env.caSvc.SpinOff(t.Context(), e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 10}, bm("1"))
 	if err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 	assertPosition(t, m, "after the spin-off", 2, e.parent, "10", "0.1235")
-	if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+	if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 		t.Fatalf("DeleteAction() error = %v", err)
 	}
 	assertPosition(t, m, "after the reversal", 2, e.parent, "10", "1.2345")
@@ -643,7 +644,7 @@ func TestSpinOffReplay_RoundsTheParentAsTheSpinOff(t *testing.T) {
 	// assertPosition compares at 4 places; this rounding is in the 8th.
 	exact := func(what string) {
 		t.Helper()
-		pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[3].ID, e.parent)
+		pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[3].ID, e.parent)
 		if err != nil {
 			t.Fatalf("%s: GetByAccountAndSecurity() error = %v", what, err)
 		}
@@ -652,7 +653,7 @@ func TestSpinOffReplay_RoundsTheParentAsTheSpinOff(t *testing.T) {
 		}
 	}
 	exact("after the spin-off")
-	if _, err := e.env.invSvc.RebuildPositions(e.accounts[3].ID); err != nil {
+	if _, err := e.env.invSvc.RebuildPositions(t.Context(), e.accounts[3].ID); err != nil {
 		t.Fatal(err)
 	}
 	exact("after the heal")

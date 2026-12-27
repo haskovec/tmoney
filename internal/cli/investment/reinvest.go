@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -108,12 +109,12 @@ func runInvestmentReinvest(opts *investmentReinvestOptions, w, errW io.Writer) e
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -121,7 +122,7 @@ func runInvestmentReinvest(opts *investmentReinvestOptions, w, errW io.Writer) e
 		return fmt.Errorf("security %q is hidden; unhide it first to create transactions", cmdutil.SecurityRef(sec.Ticker, sec.Name))
 	}
 
-	txn, err := svc.Investment.ReinvestDividend(acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, opts.memo)
+	txn, err := svc.Investment.ReinvestDividend(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, opts.memo)
 	if err != nil {
 		return fmt.Errorf("failed to create reinvest dividend transaction: %w", err)
 	}

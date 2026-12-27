@@ -53,7 +53,7 @@ func TestAccountShow_ValidAccount(t *testing.T) {
 	acct := accountdom.NewAccount("Test Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
 	acct.SetInstitution("Cedar Bank")
 	acct.SetAccountNumber("1234567890")
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -76,7 +76,7 @@ func TestAccountShow_ClosedAccountShowsDate(t *testing.T) {
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Old Savings", accountdom.TypeSavings, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
 	acct.Close(types.MustParseDate("2024-03-14"))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create closed account: %v", err)
 	}
 	database.Close()
@@ -96,7 +96,7 @@ func TestAccountShow_ClosedAccountUnknownDate(t *testing.T) {
 	// Simulate a pre-existing closed account backfilled with a NULL close date.
 	acct := accountdom.NewAccount("Legacy", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.MustParseDate("2020-01-01"))
 	acct.Active = false
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create legacy closed account: %v", err)
 	}
 	database.Close()
@@ -114,7 +114,7 @@ func TestAccountShow_ShortFileFlag(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Quick", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()

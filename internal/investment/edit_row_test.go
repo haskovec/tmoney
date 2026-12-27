@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -42,23 +43,23 @@ func addRow(env *testServiceEnv, acct, sec types.ID, v rowValues) (*Transaction,
 	q, p, amount := types.MustNewQuantity(v.shares), types.MustNewMoney(v.price), v.amount()
 	switch v.typ {
 	case TransactionTypeBuy:
-		return env.svc.Buy(acct, sec, v.date, q, nil, &p, types.ZeroMoney, "")
+		return env.svc.Buy(context.Background(), acct, sec, v.date, q, nil, &p, types.ZeroMoney, "")
 	case TransactionTypeSell:
-		return env.svc.Sell(acct, sec, v.date, q, nil, &p, types.ZeroMoney, "", v.lots)
+		return env.svc.Sell(context.Background(), acct, sec, v.date, q, nil, &p, types.ZeroMoney, "", v.lots)
 	case TransactionTypeReinvestDividend:
-		return env.svc.ReinvestDividend(acct, sec, v.date, q, nil, &p, "")
+		return env.svc.ReinvestDividend(context.Background(), acct, sec, v.date, q, nil, &p, "")
 	case TransactionTypeFeeLiquidation:
-		return env.svc.FeeLiquidation(acct, sec, v.date, q, nil, &p, types.ZeroMoney, "", v.lots)
+		return env.svc.FeeLiquidation(context.Background(), acct, sec, v.date, q, nil, &p, types.ZeroMoney, "", v.lots)
 	case TransactionTypeDividend:
-		return env.svc.Dividend(acct, sec, v.date, amount, "")
+		return env.svc.Dividend(context.Background(), acct, sec, v.date, amount, "")
 	case TransactionTypeDeposit:
-		return env.svc.Deposit(acct, v.date, amount, "")
+		return env.svc.Deposit(context.Background(), acct, v.date, amount, "")
 	case TransactionTypeWithdrawal:
-		return env.svc.Withdrawal(acct, v.date, amount, "")
+		return env.svc.Withdrawal(context.Background(), acct, v.date, amount, "")
 	case TransactionTypeFee:
-		return env.svc.Fee(acct, v.date, amount, "")
+		return env.svc.Fee(context.Background(), acct, v.date, amount, "")
 	case TransactionTypeInterest:
-		return env.svc.Interest(acct, v.date, amount, "")
+		return env.svc.Interest(context.Background(), acct, v.date, amount, "")
 	}
 	return nil, fmt.Errorf("addRow: type %s", v.typ)
 }
@@ -67,30 +68,30 @@ func editRow(env *testServiceEnv, old, acct, sec types.ID, v rowValues) (*Transa
 	q, p, amount := types.MustNewQuantity(v.shares), types.MustNewMoney(v.price), v.amount()
 	switch v.typ {
 	case TransactionTypeBuy:
-		return env.editSvc.UpdateBuy(old, acct, sec, v.date, q, nil, &p, types.ZeroMoney, "edited")
+		return env.editSvc.UpdateBuy(context.Background(), old, acct, sec, v.date, q, nil, &p, types.ZeroMoney, "edited")
 	case TransactionTypeSell:
-		return env.editSvc.UpdateSell(old, acct, sec, v.date, q, nil, &p, types.ZeroMoney, "edited", v.lots)
+		return env.editSvc.UpdateSell(context.Background(), old, acct, sec, v.date, q, nil, &p, types.ZeroMoney, "edited", v.lots)
 	case TransactionTypeReinvestDividend:
-		return env.editSvc.UpdateReinvestDividend(old, acct, sec, v.date, q, nil, &p, "edited")
+		return env.editSvc.UpdateReinvestDividend(context.Background(), old, acct, sec, v.date, q, nil, &p, "edited")
 	case TransactionTypeFeeLiquidation:
-		return env.editSvc.UpdateFeeLiquidation(old, acct, sec, v.date, q, nil, &p, types.ZeroMoney, "edited", v.lots)
+		return env.editSvc.UpdateFeeLiquidation(context.Background(), old, acct, sec, v.date, q, nil, &p, types.ZeroMoney, "edited", v.lots)
 	case TransactionTypeDividend:
-		return env.editSvc.UpdateDividend(old, acct, sec, v.date, amount, "edited")
+		return env.editSvc.UpdateDividend(context.Background(), old, acct, sec, v.date, amount, "edited")
 	case TransactionTypeDeposit:
-		return env.editSvc.UpdateDeposit(old, acct, v.date, amount, "edited")
+		return env.editSvc.UpdateDeposit(context.Background(), old, acct, v.date, amount, "edited")
 	case TransactionTypeWithdrawal:
-		return env.editSvc.UpdateWithdrawal(old, acct, v.date, amount, "edited")
+		return env.editSvc.UpdateWithdrawal(context.Background(), old, acct, v.date, amount, "edited")
 	case TransactionTypeFee:
-		return env.editSvc.UpdateFee(old, acct, v.date, amount, "edited")
+		return env.editSvc.UpdateFee(context.Background(), old, acct, v.date, amount, "edited")
 	case TransactionTypeInterest:
-		return env.editSvc.UpdateInterest(old, acct, v.date, amount, "edited")
+		return env.editSvc.UpdateInterest(context.Background(), old, acct, v.date, amount, "edited")
 	}
 	return nil, fmt.Errorf("editRow: type %s", v.typ)
 }
 
 func wantStored(t *testing.T, env *testServiceEnv, txn *Transaction) *Transaction {
 	t.Helper()
-	stored, err := env.invRepo.GetByID(txn.ID)
+	stored, err := env.invRepo.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
@@ -118,11 +119,11 @@ func TestEdit_KeepsStatusAndPlace(t *testing.T) {
 				want := TransactionStatusPending
 				if cleared {
 					want = TransactionStatusCleared
-					if err := f.env.svc.SetClearedStatus(old.ID, true); err != nil {
+					if err := f.env.svc.SetClearedStatus(t.Context(), old.ID, true); err != nil {
 						t.Fatalf("SetClearedStatus() error = %v", err)
 					}
 				}
-				stored, err := f.env.invRepo.GetByID(old.ID)
+				stored, err := f.env.invRepo.GetByID(t.Context(), old.ID)
 				if err != nil {
 					t.Fatalf("GetByID() error = %v", err)
 				}
@@ -150,7 +151,7 @@ func TestEdit_RowMovedToAnotherAccountStartsPending(t *testing.T) {
 	a := createInvAccount(t, f.env.accountRepo, "From")
 	b := createInvAccount(t, f.env.accountRepo, "To")
 	old := f.buy(t, a, basisDay(time.January, 2), "5", "10.00")
-	if err := f.env.svc.SetClearedStatus(old.ID, true); err != nil {
+	if err := f.env.svc.SetClearedStatus(t.Context(), old.ID, true); err != nil {
 		t.Fatalf("SetClearedStatus() error = %v", err)
 	}
 	edited, err := editRow(f.env, old.ID, b.ID, f.sec, rowValues{typ: TransactionTypeBuy, date: old.Date, shares: "5", price: "10.00"})
@@ -177,7 +178,7 @@ func TestUpdateTransferShares_EachLegKeepsItsStatus(t *testing.T) {
 
 	edit := func(res *ShareTransferResult, dst *account.Account) *ShareTransferResult {
 		t.Helper()
-		out, err := f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, dst.ID, day, f.sec, types.MustNewQuantity("5"), "edited", nil)
+		out, err := f.env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, a.ID, dst.ID, day, f.sec, types.MustNewQuantity("5"), "edited", nil)
 		if err != nil {
 			t.Fatalf("UpdateTransferShares() error = %v", err)
 		}
@@ -193,13 +194,13 @@ func TestUpdateTransferShares_EachLegKeepsItsStatus(t *testing.T) {
 		}
 	}
 
-	if err := f.env.svc.SetClearedStatus(res.DestinationTransaction.ID, true); err != nil {
+	if err := f.env.svc.SetClearedStatus(t.Context(), res.DestinationTransaction.ID, true); err != nil {
 		t.Fatalf("SetClearedStatus() error = %v", err)
 	}
 	res = edit(res, b)
 	want(res, TransactionStatusPending, TransactionStatusCleared)
 
-	if err := f.env.svc.SetClearedStatus(res.SourceTransaction.ID, true); err != nil {
+	if err := f.env.svc.SetClearedStatus(t.Context(), res.SourceTransaction.ID, true); err != nil {
 		t.Fatalf("SetClearedStatus() error = %v", err)
 	}
 	res = edit(res, b)
@@ -248,7 +249,7 @@ func TestEdit_TypeChangeReversesTheOldRow(t *testing.T) {
 
 					// Only the first buy is left to hold shares.
 					if lots {
-						open, err := f.env.lotRepo.ListByAccountAndSecurity(a.ID, f.sec, true)
+						open, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), a.ID, f.sec, true)
 						if err != nil {
 							t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 						}
@@ -258,7 +259,7 @@ func TestEdit_TypeChangeReversesTheOldRow(t *testing.T) {
 					} else {
 						f.wantPosition(t, a, "20", "10")
 					}
-					if _, err := f.env.priceRepo.GetBySecurityAndDate(f.sec, day); !isNotFound(err) {
+					if _, err := f.env.priceRepo.GetBySecurityAndDate(t.Context(), f.sec, day); !isNotFound(err) {
 						t.Errorf("the price that the %s seeded is still there (error = %v)", from, err)
 					}
 				})
@@ -280,7 +281,7 @@ func TestEdit_TypeChangeIsRefusedWhenALaterSellNeedsTheShares(t *testing.T) {
 	if _, err := addRow(f.env, a.ID, f.sec, rowValues{typ: TransactionTypeSell, date: basisDay(time.June, 3), shares: "5", price: "12.00"}); err != nil {
 		t.Fatalf("addRow() error = %v", err)
 	}
-	_, err := f.env.editSvc.UpdateDeposit(buy.ID, a.ID, buy.Date, types.MustNewMoney("200"), "")
+	_, err := f.env.editSvc.UpdateDeposit(t.Context(), buy.ID, a.ID, buy.Date, types.MustNewMoney("200"), "")
 	if _, ok := errors.AsType[*LedgerShortOfSharesError](err); !ok {
 		t.Fatalf("UpdateDeposit(a buy that a sell needs) error = %v, want a LedgerShortOfSharesError", err)
 	}
@@ -300,7 +301,7 @@ func TestEdit_RefusesRowsItCannotReplace(t *testing.T) {
 	reconciled := NewTransaction(a.ID, day, TransactionTypeDeposit, types.MustNewMoney("60"))
 	reconciled.Reconcile()
 	for _, txn := range []*Transaction{exchange, reconciled} {
-		if err := f.env.invRepo.Create(txn); err != nil {
+		if err := f.env.invRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
 	}
@@ -317,7 +318,7 @@ func TestEdit_RefusesRowsItCannotReplace(t *testing.T) {
 		}
 	}
 	for _, txn := range []*Transaction{exchange, reconciled} {
-		if _, err := f.env.invRepo.GetByID(txn.ID); err != nil {
+		if _, err := f.env.invRepo.GetByID(t.Context(), txn.ID); err != nil {
 			t.Errorf("the refused edits removed the %s row: %v", txn.Type, err)
 		}
 	}
@@ -330,10 +331,10 @@ func TestUpdateTransferShares_RefusesAReconciledLeg(t *testing.T) {
 	b := createInvAccount(t, f.env.accountRepo, "To")
 	f.buy(t, a, basisDay(time.January, 2), "20", "10.00")
 	res := f.transfer(t, a, b, basisDay(time.June, 3), "5")
-	if err := f.env.invRepo.UpdateStatus(res.DestinationTransaction.ID, TransactionStatusReconciled); err != nil {
+	if err := f.env.invRepo.UpdateStatus(t.Context(), res.DestinationTransaction.ID, TransactionStatusReconciled); err != nil {
 		t.Fatalf("UpdateStatus() error = %v", err)
 	}
-	_, err := f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, b.ID, basisDay(time.June, 3), f.sec, types.MustNewQuantity("6"), "", nil)
+	_, err := f.env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, a.ID, b.ID, basisDay(time.June, 3), f.sec, types.MustNewQuantity("6"), "", nil)
 	if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 		t.Fatalf("UpdateTransferShares() error = %v, want a ReconciledRowError", err)
 	}
@@ -352,25 +353,25 @@ func TestReconciledRow_IsLocked(t *testing.T) {
 				a = createLotTrackingAccount(t, f.env.accountRepo, "Lot account")
 			}
 			buy := f.buy(t, a, basisDay(time.January, 2), "10", "10.00")
-			deposit, err := f.env.svc.Deposit(a.ID, basisDay(time.January, 3), types.MustNewMoney("60"), "")
+			deposit, err := f.env.svc.Deposit(t.Context(), a.ID, basisDay(time.January, 3), types.MustNewMoney("60"), "")
 			if err != nil {
 				t.Fatalf("Deposit() error = %v", err)
 			}
 			for _, txn := range []*Transaction{buy, deposit} {
-				if err := f.env.invRepo.UpdateStatus(txn.ID, TransactionStatusReconciled); err != nil {
+				if err := f.env.invRepo.UpdateStatus(t.Context(), txn.ID, TransactionStatusReconciled); err != nil {
 					t.Fatalf("UpdateStatus() error = %v", err)
 				}
-				err := f.env.svc.DeleteTransaction(txn.ID)
+				err := f.env.svc.DeleteTransaction(t.Context(), txn.ID)
 				if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 					t.Errorf("DeleteTransaction(%s) error = %v, want a ReconciledRowError", txn.Type, err)
 				}
 				for _, cleared := range []bool{true, false} {
-					err := f.env.svc.SetClearedStatus(txn.ID, cleared)
+					err := f.env.svc.SetClearedStatus(t.Context(), txn.ID, cleared)
 					if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 						t.Errorf("SetClearedStatus(%s, %v) error = %v, want a ReconciledRowError", txn.Type, cleared, err)
 					}
 				}
-				stored, err := f.env.invRepo.GetByID(txn.ID)
+				stored, err := f.env.invRepo.GetByID(t.Context(), txn.ID)
 				if err != nil {
 					t.Fatalf("the %s is gone: %v", txn.Type, err)
 				}
@@ -397,22 +398,22 @@ func TestDeleteShareTransfer_RefusesAReconciledLeg(t *testing.T) {
 	res := f.transfer(t, a, b, basisDay(time.June, 3), "5")
 	legs := []*Transaction{res.SourceTransaction, res.DestinationTransaction}
 	for _, reconciled := range legs {
-		if err := f.env.invRepo.UpdateStatus(reconciled.ID, TransactionStatusReconciled); err != nil {
+		if err := f.env.invRepo.UpdateStatus(t.Context(), reconciled.ID, TransactionStatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
 		for _, leg := range legs {
-			err := f.env.svc.DeleteTransaction(leg.ID)
+			err := f.env.svc.DeleteTransaction(t.Context(), leg.ID)
 			if _, ok := errors.AsType[*ReconciledRowError](err); !ok {
 				t.Errorf("DeleteTransaction() error = %v, want a ReconciledRowError", err)
 			}
 		}
-		if err := f.env.invRepo.UpdateStatus(reconciled.ID, TransactionStatusPending); err != nil {
+		if err := f.env.invRepo.UpdateStatus(t.Context(), reconciled.ID, TransactionStatusPending); err != nil {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
 	}
 	f.wantLegs(t, res, "50")
 	f.wantPosition(t, a, "15", "10")
-	lots, err := f.env.lotRepo.ListByAccountAndSecurity(b.ID, f.sec, false)
+	lots, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), b.ID, f.sec, false)
 	if err != nil || len(lots) != 1 || lots[0].Shares.String() != "5" {
 		t.Errorf("lots of the receiving account = %+v, %v; want one of 5 shares", lots, err)
 	}
@@ -429,7 +430,7 @@ func shortLedger(t *testing.T, ticker string) (f basisFixture, a, b *account.Acc
 	sent = f.transfer(t, a, b, basisDay(time.February, 1), "4")
 	bad = NewTransactionWithSecurity(a.ID, basisDay(time.March, 1), TransactionTypeSell, types.MustNewMoney("720"), f.sec, types.MustNewQuantity("8"))
 	bad.SetPricePerShare(types.MustNewMoney("90"))
-	if err := f.env.invRepo.Create(bad); err != nil {
+	if err := f.env.invRepo.Create(t.Context(), bad); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	return f, a, b, buy, bad, sent
@@ -441,7 +442,7 @@ func TestShortLedger_CanBeRepaired(t *testing.T) {
 	t.Parallel()
 	t.Run("delete of the sell", func(t *testing.T) {
 		f, a, _, _, bad, sent := shortLedger(t, "SHDS")
-		if err := f.env.svc.DeleteTransaction(bad.ID); err != nil {
+		if err := f.env.svc.DeleteTransaction(t.Context(), bad.ID); err != nil {
 			t.Fatalf("DeleteTransaction() error = %v", err)
 		}
 		f.wantLegs(t, sent, "300")
@@ -474,7 +475,7 @@ func TestShortLedger_CanBeRepaired(t *testing.T) {
 			t.Fatalf("UpdateSell() error = %v, want a refusal for shares", err)
 		}
 		f.wantLegs(t, sent, "300")
-		if _, err := f.env.invRepo.GetByID(bad.ID); err != nil {
+		if _, err := f.env.invRepo.GetByID(t.Context(), bad.ID); err != nil {
 			t.Errorf("the refused edit removed the row: %v", err)
 		}
 	})
@@ -490,14 +491,14 @@ func TestEdit_MovedRowHealsTheLotsItLeaves(t *testing.T) {
 	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
 	buy := f.buy(t, a, basisDay(time.January, 2), "10", "75.00")
 	lot := openedLot(t, f.env, buy)
-	if err := f.env.lotRepo.UpdateSharesAndClosed(lot.ID, types.MustNewQuantity("7"), false); err != nil {
+	if err := f.env.lotRepo.UpdateSharesAndClosed(t.Context(), lot.ID, types.MustNewQuantity("7"), false); err != nil {
 		t.Fatalf("UpdateSharesAndClosed() error = %v", err)
 	}
 	if _, err := editRow(f.env, buy.ID, a.ID, other, rowValues{typ: TransactionTypeBuy, date: buy.Date, shares: "10", price: "75.00"}); err != nil {
 		t.Fatalf("UpdateBuy(to another security) error = %v", err)
 	}
 	for sec, want := range map[types.ID]int{f.sec: 0, other: 1} {
-		lots, err := f.env.lotRepo.ListByAccountAndSecurity(a.ID, sec, true)
+		lots, err := f.env.lotRepo.ListByAccountAndSecurity(t.Context(), a.ID, sec, true)
 		if err != nil {
 			t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -564,7 +565,7 @@ func (m *editModel) values() rowValues {
 		v.typ = TransactionTypeBuy
 	}
 	if m.acct.TrackLots && (v.typ == TransactionTypeSell || v.typ == TransactionTypeFeeLiquidation) {
-		open, err := m.env.lotRepo.ListByAccountAndSecurity(m.acct.ID, m.sec, false)
+		open, err := m.env.lotRepo.ListByAccountAndSecurity(m.t.Context(), m.acct.ID, m.sec, false)
 		if err != nil {
 			m.t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 		}
@@ -606,7 +607,7 @@ func (m *editModel) step() {
 	case k < 5:
 		cleared := old.Status != TransactionStatusCleared
 		what = fmt.Sprintf("set cleared=%v on the %s of %s", cleared, old.Type, old.Date)
-		if err = m.env.svc.SetClearedStatus(old.ID, cleared); err == nil {
+		if err = m.env.svc.SetClearedStatus(m.t.Context(), old.ID, cleared); err == nil {
 			old.Status = TransactionStatusPending
 			if cleared {
 				old.Status = TransactionStatusCleared
@@ -627,7 +628,7 @@ func (m *editModel) step() {
 		}
 	default:
 		what = fmt.Sprintf("delete the %s of %s", old.Type, old.Date)
-		if err = m.env.svc.DeleteTransaction(old.ID); err == nil {
+		if err = m.env.svc.DeleteTransaction(m.t.Context(), old.ID); err == nil {
 			delete(m.rows, old.ID)
 		}
 	}
@@ -639,7 +640,7 @@ func (m *editModel) step() {
 
 func (m *editModel) check(what string) {
 	m.t.Helper()
-	stored, err := m.env.invRepo.ListByAccount(m.acct.ID, TransactionFilter{})
+	stored, err := m.env.invRepo.ListByAccount(m.t.Context(), m.acct.ID, TransactionFilter{})
 	if err != nil {
 		m.t.Fatalf("ListByAccount() error = %v", err)
 	}
@@ -677,7 +678,7 @@ func (m *editModel) check(what string) {
 // shares left in each lot.
 func (m *editModel) checkLots(what string) {
 	m.t.Helper()
-	lots, err := m.env.lotRepo.ListByAccountAndSecurity(m.acct.ID, m.sec, true)
+	lots, err := m.env.lotRepo.ListByAccountAndSecurity(m.t.Context(), m.acct.ID, m.sec, true)
 	if err != nil {
 		m.t.Fatalf("ListByAccountAndSecurity() error = %v", err)
 	}
@@ -696,7 +697,7 @@ func (m *editModel) checkLots(what string) {
 				m.t.Fatalf("%s: the %s of %s shares on %s has the lot %+v", what, row.Type, row.Shares.Quantity, row.Date, lot)
 			}
 		case TransactionTypeSell, TransactionTypeFeeLiquidation:
-			junctions, err := m.env.transactionLotRepo.GetByTransaction(row.ID)
+			junctions, err := m.env.transactionLotRepo.GetByTransaction(m.t.Context(), row.ID)
 			if err != nil {
 				m.t.Fatalf("GetByTransaction() error = %v", err)
 			}
@@ -730,7 +731,7 @@ func (m *editModel) checkPrices(what string) {
 	}
 	for d := range 25 {
 		day := basisDay(time.January, 1+d)
-		p, err := m.env.priceRepo.GetBySecurityAndDate(m.sec, day)
+		p, err := m.env.priceRepo.GetBySecurityAndDate(m.t.Context(), m.sec, day)
 		if isNotFound(err) {
 			continue
 		}

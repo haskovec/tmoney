@@ -44,10 +44,10 @@ func saveCategories(t *testing.T, a *App) [2]*category.Category {
 	t.Helper()
 	var out [2]*category.Category
 	for i, name := range []string{"Fictional Power", "Fictional Water"} {
-		cat, err := a.services.Category.GetByName(name, nil)
+		cat, err := a.services.Category.GetByName(t.Context(), name, nil)
 		if err != nil {
 			cat = category.NewCategory(name, category.TypeExpense)
-			if err := a.services.Category.Create(cat); err != nil {
+			if err := a.services.Category.Create(t.Context(), cat); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -85,7 +85,7 @@ func scheduleWithLines(t *testing.T, f *raceFixture, paycheck bool) *scheduled.T
 func openOnSchedule(t *testing.T, f *raceFixture, st *scheduled.Transaction, name string) {
 	t.Helper()
 	a := f.app
-	if err := a.services.Scheduled.Create(st); err != nil {
+	if err := a.services.Scheduled.Create(t.Context(), st); err != nil {
 		t.Fatal(err)
 	}
 	runCmd(t, a, a.loadScheduledViewData(), 1)
@@ -118,7 +118,7 @@ func fillLines(t *testing.T, f *raceFixture, amounts [2]string) {
 // transfer.
 func setSecondLegStatus(t *testing.T, f *raceFixture, status string) {
 	t.Helper()
-	if _, err := f.app.db.Conn().Exec("UPDATE transactions SET status = ? WHERE account_id = ? AND transfer_id IS NOT NULL",
+	if _, err := f.app.db.Conn().ExecContext(t.Context(), "UPDATE transactions SET status = ? WHERE account_id = ? AND transfer_id IS NOT NULL",
 		status, f.checking[1].ID.String()); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func openLoanForm(t *testing.T, f *raceFixture) {
 	openLoaded("loan wizard")(t, f)
 	a := f.app
 	fields := a.loan.dlg.Fields()
-	accounts, err := a.services.Account.List(false)
+	accounts, err := a.services.Account.List(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func savedDialogs() []savedDialog {
 		d.refuse = func(t *testing.T, f *raceFixture) { t.Helper(); closeInFile(t, f.app.db, acct(f)) }
 		d.accept = func(t *testing.T, f *raceFixture) {
 			t.Helper()
-			if err := account.NewRepository(f.app.db).Update(acct(f)); err != nil {
+			if err := account.NewRepository(f.app.db).Update(t.Context(), acct(f)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -218,7 +218,7 @@ func savedDialogs() []savedDialog {
 			accept: func(t *testing.T, f *raceFixture) { t.Helper(); setSecondLegStatus(t, f, "uncleared") },
 			open: func(t *testing.T, f *raceFixture) {
 				a := f.app
-				res, err := a.services.Transfer.Create(transfer.Spec{
+				res, err := a.services.Transfer.Create(t.Context(), transfer.Spec{
 					FromAccountID: f.checking[0].ID, ToAccountID: f.checking[1].ID,
 					Date: types.Today(), Amount: types.MustNewMoney("30.00"),
 				})
@@ -241,7 +241,7 @@ func savedDialogs() []savedDialog {
 			name: "new account", want: "account", view: ViewRegister, text: acctInstitution, adds: 1,
 			open: func(t *testing.T, f *raceFixture) {
 				openLoaded("new account")(t, f)
-				accounts, err := f.app.services.Account.List(false)
+				accounts, err := f.app.services.Account.List(t.Context(), false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -369,7 +369,7 @@ func savedDialogs() []savedDialog {
 				if reload == nil {
 					t.Fatal("the loan was not made")
 				}
-				acct, err := a.services.Account.GetByName(name)
+				acct, err := a.services.Account.GetByName(t.Context(), name)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -398,12 +398,12 @@ func TestDialogSave_LedgerMove(t *testing.T) {
 	f := newOpeningFixture(t, ViewRegister)
 	a := f.app
 	hsa := account.NewAccount("Fictional HSA", account.TypeHSAInvestment, "USD", types.MustNewMoney("10.00"), types.MustParseDate("2020-01-01"))
-	if err := a.services.Account.Create(hsa); err != nil {
+	if err := a.services.Account.Create(t.Context(), hsa); err != nil {
 		t.Fatal(err)
 	}
 	move := func() {
 		t.Helper()
-		if _, err := a.services.Transfer.Create(transfer.Spec{
+		if _, err := a.services.Transfer.Create(t.Context(), transfer.Spec{
 			FromAccountID: f.checking[0].ID, ToAccountID: hsa.ID,
 			Date: types.Today(), Amount: types.MustNewMoney("5.00"),
 		}); err != nil {
@@ -453,7 +453,7 @@ func TestDialogSave_LedgerMove(t *testing.T) {
 	if got := frontName(a); got != "" {
 		t.Errorf("the %s dialog is open after the move", got)
 	}
-	got, err := a.services.Account.GetByID(hsa.ID)
+	got, err := a.services.Account.GetByID(t.Context(), hsa.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

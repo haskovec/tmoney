@@ -28,7 +28,7 @@ var gateActions = []struct {
 // assertReplayed checks that a replay still rebuilds the position.
 func assertReplayed(t *testing.T, e mergerEnv, acct int, sec types.ID) {
 	t.Helper()
-	ok, err := e.env.invSvc.replaysAverageCost(e.accounts[acct], sec)
+	ok, err := e.env.invSvc.replaysAverageCost(t.Context(), e.accounts[acct], sec)
 	if err != nil || !ok {
 		t.Errorf("replaysAverageCost(%s) = %t, %v; want true", e.accounts[acct].Name, ok, err)
 	}
@@ -61,7 +61,7 @@ func TestSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 					t.Fatalf("action error = %v", err)
 				}
 				before := investmentTables(t, e.env)
-				_, err := e.env.caSvc.Split(e.parent, sp.date, SplitParams{Numerator: sp.num, Denominator: sp.den})
+				_, err := e.env.caSvc.Split(t.Context(), e.parent, sp.date, SplitParams{Numerator: sp.num, Denominator: sp.den})
 				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "split", err, before)
 				if err == nil || !strings.Contains(err.Error(), c.remedy) {
 					t.Errorf("error = %v, want the remedy %q", err, c.remedy)
@@ -77,7 +77,7 @@ func TestSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 		if err := gateActions[0].action(e); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.env.caSvc.Split(e.parent, dsDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+		if _, err := e.env.caSvc.Split(t.Context(), e.parent, dsDate, SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 			t.Fatalf("Split() error = %v", err)
 		}
 		// 5 @ 80 after the spin-off, then the split.
@@ -95,7 +95,7 @@ func TestReverseSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 	for _, c := range gateActions {
 		t.Run(c.name, func(t *testing.T) {
 			e := newMergerEnv(t)
-			split, err := e.env.caSvc.Split(e.parent, day(time.February, 1), SplitParams{Numerator: 2, Denominator: 1})
+			split, err := e.env.caSvc.Split(t.Context(), e.parent, day(time.February, 1), SplitParams{Numerator: 2, Denominator: 1})
 			if err != nil {
 				t.Fatalf("Split() error = %v", err)
 			}
@@ -103,7 +103,7 @@ func TestReverseSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 				t.Fatalf("action error = %v", err)
 			}
 			before := investmentTables(t, e.env)
-			err = e.env.caSvc.DeleteAction(split.ID)
+			err = e.env.caSvc.DeleteAction(t.Context(), split.ID)
 			assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "reversal", err, before)
 			if err == nil || !strings.Contains(err.Error(), "cannot reverse a stock split") || !strings.Contains(err.Error(), c.remedy) {
 				t.Errorf("error = %v, want a refused reversal with the remedy %q", err, c.remedy)
@@ -111,18 +111,18 @@ func TestReverseSplit_BeforeARecordedMergerOrSpinOff_Refused(t *testing.T) {
 			if c.name != "spin-off" {
 				return
 			}
-			cas, err := e.env.caRepo.ListBySecurity(e.parent)
+			cas, err := e.env.caRepo.ListBySecurity(t.Context(), e.parent)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, ca := range cas {
 				if ca.ActionType == ActionTypeSpinOff {
-					if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+					if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 						t.Fatalf("DeleteAction(spin-off) error = %v", err)
 					}
 				}
 			}
-			if err := e.env.caSvc.DeleteAction(split.ID); err != nil {
+			if err := e.env.caSvc.DeleteAction(t.Context(), split.ID); err != nil {
 				t.Fatalf("DeleteAction(split) after the spin-off error = %v", err)
 			}
 			assertPosition(t, e, "after both reversals", 2, e.parent, "10", "100")
@@ -147,7 +147,7 @@ func TestEditIntoARowOfAReplayedPosition(t *testing.T) {
 		row  func(t *testing.T, e mergerEnv) *Transaction
 	}{
 		{"a dividend of the parent", func(t *testing.T, e mergerEnv) *Transaction {
-			txn, err := e.env.invSvc.Dividend(e.accounts[2].ID, e.parent, april, bm("12"), "")
+			txn, err := e.env.invSvc.Dividend(t.Context(), e.accounts[2].ID, e.parent, april, bm("12"), "")
 			if err != nil {
 				t.Fatalf("Dividend() error = %v", err)
 			}
@@ -166,11 +166,11 @@ func TestEditIntoARowOfAReplayedPosition(t *testing.T) {
 		shares, avgs string
 	}{
 		{"into a sale", func(e mergerEnv, old *Transaction) error {
-			_, err := e.env.editSvc.UpdateSell(old.ID, e.accounts[2].ID, e.parent, april, bq("4"), nil, &p, types.ZeroMoney, "", nil)
+			_, err := e.env.editSvc.UpdateSell(t.Context(), old.ID, e.accounts[2].ID, e.parent, april, bq("4"), nil, &p, types.ZeroMoney, "", nil)
 			return err
 		}, "6", "80"},
 		{"into a buy", func(e mergerEnv, old *Transaction) error {
-			_, err := e.env.editSvc.UpdateBuy(old.ID, e.accounts[2].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, "")
+			_, err := e.env.editSvc.UpdateBuy(t.Context(), old.ID, e.accounts[2].ID, e.parent, april, bq("5"), nil, &p, types.ZeroMoney, "")
 			return err
 		}, "15", "83.3333"},
 	}
@@ -196,18 +196,18 @@ func TestEditIntoARowOfAReplayedPosition(t *testing.T) {
 	t.Run("a share transfer to another account", func(t *testing.T) {
 		e := newMergerEnv(t)
 		third := account.NewAccount("Average Three", account.TypeInvestment, "USD", types.MustNewMoney("100000"), types.NewDate(2000, time.January, 1))
-		if err := e.env.accountRepo.Create(third); err != nil {
+		if err := e.env.accountRepo.Create(t.Context(), third); err != nil {
 			t.Fatal(err)
 		}
 		replayBuy(t, e, 3, e.parent, day(time.March, 15), "5", "100")
-		res, err := e.env.invSvc.TransferShares(e.accounts[3].ID, third.ID, e.parent, april, bq("5"), "", nil)
+		res, err := e.env.invSvc.TransferShares(t.Context(), e.accounts[3].ID, third.ID, e.parent, april, bq("5"), "", nil)
 		if err != nil {
 			t.Fatalf("TransferShares() error = %v", err)
 		}
 		if err := gateActions[0].action(e); err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
-		if _, err := e.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, e.accounts[3].ID, e.accounts[2].ID, april, e.parent, bq("5"), "", nil); err != nil {
+		if _, err := e.env.editSvc.UpdateTransferShares(t.Context(), res.SourceTransaction.ID, e.accounts[3].ID, e.accounts[2].ID, april, e.parent, bq("5"), "", nil); err != nil {
 			t.Fatalf("UpdateTransferShares() error = %v", err)
 		}
 		// 10 @ 80 after the spin-off, and 5 @ 100.
@@ -232,24 +232,24 @@ func TestReplayKept_RefusesAChangeThatStopsTheReplay(t *testing.T) {
 		change func(e mergerEnv, at types.Timestamp) error
 	}{
 		{"a sale", func(e mergerEnv, at types.Timestamp) error {
-			_, err := e.env.invSvc.sell(e.accounts[2].ID, e.parent, april, bq("4"), nil, &p, types.ZeroMoney, "", nil, nil, at)
+			_, err := e.env.invSvc.sell(t.Context(), e.accounts[2].ID, e.parent, april, bq("4"), nil, &p, types.ZeroMoney, "", nil, nil, at)
 			return err
 		}},
 		{"a share transfer out", func(e mergerEnv, at types.Timestamp) error {
-			_, err := e.env.invSvc.transferShares(e.accounts[2].ID, e.accounts[3].ID, e.parent, april, bq("4"), "", nil, nil, at, nil, nil)
+			_, err := e.env.invSvc.transferShares(t.Context(), e.accounts[2].ID, e.accounts[3].ID, e.parent, april, bq("4"), "", nil, nil, at, nil, nil)
 			return err
 		}},
 		{"a share transfer in", func(e mergerEnv, at types.Timestamp) error {
-			_, err := e.env.invSvc.transferShares(e.accounts[3].ID, e.accounts[2].ID, e.parent, april, bq("4"), "", nil, nil, at, nil, nil)
+			_, err := e.env.invSvc.transferShares(t.Context(), e.accounts[3].ID, e.accounts[2].ID, e.parent, april, bq("4"), "", nil, nil, at, nil, nil)
 			return err
 		}},
 		{"a split", func(e mergerEnv, at types.Timestamp) error {
-			return e.env.caSvc.runInTx(func(b *CorporateActionService) error {
-				return b.splitPositions(e.parent, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}, func() error {
+			return e.env.caSvc.runInTx(t.Context(), func(b *CorporateActionService) error {
+				return b.splitPositions(t.Context(), e.parent, day(time.May, 1), SplitParams{Numerator: 2, Denominator: 1}, func() error {
 					row := NewTransactionWithSecurity(e.accounts[2].ID, april, TransactionTypeSell, bm("440"), e.parent, bq("4"))
 					row.SetPricePerShare(p)
 					row.CreatedAt = at
-					return b.invRepo.Create(row)
+					return b.invRepo.Create(t.Context(), row)
 				})
 			})
 		}},
@@ -261,7 +261,7 @@ func TestReplayKept_RefusesAChangeThatStopsTheReplay(t *testing.T) {
 			if err := gateActions[0].action(e); err != nil {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
-			cas, err := e.env.caRepo.ListBySecurity(e.parent)
+			cas, err := e.env.caRepo.ListBySecurity(t.Context(), e.parent)
 			if err != nil || len(cas) != 1 {
 				t.Fatalf("ListBySecurity() = %v, %v", cas, err)
 			}

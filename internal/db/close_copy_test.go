@@ -28,8 +28,8 @@ func copyFileTo(t *testing.T, src, dst string) {
 
 func insertProbe(t *testing.T, database *DB, key string) {
 	t.Helper()
-	if err := database.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES (?, 'present')`, key)
+	if err := database.WithTx(t.Context(), func(tx Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES (?, 'present')`, key)
 		return err
 	}); err != nil {
 		t.Fatalf("WithTx() error = %v", err)
@@ -38,12 +38,12 @@ func insertProbe(t *testing.T, database *DB, key string) {
 
 func assertProbe(t *testing.T, path, key string) {
 	t.Helper()
-	copied, err := Open(path)
+	copied, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Open(%s) error = %v", path, err)
 	}
 	defer copied.Close()
-	got, err := copied.GetMetadata(key)
+	got, err := copied.GetMetadata(t.Context(), key)
 	if err != nil {
 		t.Fatalf("%s is missing the committed row %q: %v", path, key, err)
 	}
@@ -60,7 +60,7 @@ func TestClose_FileCopyIncludesCommittedWrites(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.tdb")
 
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -80,7 +80,7 @@ func TestClose_FileCopyIncludesCommittedWrites(t *testing.T) {
 // or restore that closed the handle.
 func TestClose_IsTerminal(t *testing.T) {
 	dir := t.TempDir()
-	database, err := Create(filepath.Join(dir, "test.tdb"))
+	database, err := Create(t.Context(), filepath.Join(dir, "test.tdb"))
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -89,8 +89,8 @@ func TestClose_IsTerminal(t *testing.T) {
 	}
 	closedPool := database.Conn()
 
-	err = database.WithTx(func(tx Queryer) error {
-		_, err := tx.Exec(`UPDATE _metadata SET value = 'x' WHERE key = 'default_currency'`)
+	err = database.WithTx(t.Context(), func(tx Queryer) error {
+		_, err := tx.ExecContext(t.Context(), `UPDATE _metadata SET value = 'x' WHERE key = 'default_currency'`)
 		return err
 	})
 	if err == nil {
@@ -112,7 +112,7 @@ func TestClose_IsTerminal(t *testing.T) {
 func TestWithFileClosed(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.tdb")
-	database, err := Create(path)
+	database, err := Create(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}

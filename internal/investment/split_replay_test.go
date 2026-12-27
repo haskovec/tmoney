@@ -20,27 +20,27 @@ func TestRebuildPositions_SplitAware_HealsNonLotPosition(t *testing.T) {
 	d1 := types.NewDate(2024, time.March, 1)
 	dSplit := types.NewDate(2024, time.June, 1)
 
-	if _, err := env.invSvc.Deposit(acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, d1, types.MustNewQuantity("10"), nil, ptrMoney("100"), types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, d1, types.MustNewQuantity("10"), nil, ptrMoney("100"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := env.caSvc.Split(sec.ID, dSplit, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec.ID, dSplit, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 
 	// Corrupt the stored position to simulate desync, then heal.
 	zero := NewPositionWithShares(acct.ID, sec.ID, types.ZeroQuantity, types.ZeroMoney)
-	if err := env.positionRepo.CreateOrUpdate(&zero); err != nil {
+	if err := env.positionRepo.CreateOrUpdate(t.Context(), &zero); err != nil {
 		t.Fatalf("CreateOrUpdate(corrupt) error = %v", err)
 	}
 
-	if _, err := env.invSvc.RebuildPositions(acct.ID); err != nil {
+	if _, err := env.invSvc.RebuildPositions(t.Context(), acct.ID); err != nil {
 		t.Fatalf("RebuildPositions() error = %v", err)
 	}
 
-	pos, err := env.positionRepo.GetByAccountAndSecurity(acct.ID, sec.ID)
+	pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acct.ID, sec.ID)
 	if err != nil {
 		t.Fatalf("GetByAccountAndSecurity() error = %v", err)
 	}
@@ -62,17 +62,17 @@ func TestRealizedGain_SplitAware_NonLotAvailableAcrossSplit(t *testing.T) {
 	dSplit := types.NewDate(2024, time.June, 1)
 	d2 := types.NewDate(2024, time.July, 1)
 
-	if _, err := env.invSvc.Deposit(acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
-	if _, err := env.invSvc.Buy(acct.ID, sec.ID, d1, types.MustNewQuantity("10"), nil, ptrMoney("100"), types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, sec.ID, d1, types.MustNewQuantity("10"), nil, ptrMoney("100"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := env.caSvc.Split(sec.ID, dSplit, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
+	if _, err := env.caSvc.Split(t.Context(), sec.ID, dSplit, SplitParams{Numerator: 4, Denominator: 1}); err != nil {
 		t.Fatalf("Split() error = %v", err)
 	}
 	// Post-split: 40 sh @ $25. Sell 20 @ $30.
-	if _, err := env.invSvc.Sell(acct.ID, sec.ID, d2, types.MustNewQuantity("20"), nil, ptrMoney("30"), types.ZeroMoney, "", nil); err != nil {
+	if _, err := env.invSvc.Sell(t.Context(), acct.ID, sec.ID, d2, types.MustNewQuantity("20"), nil, ptrMoney("30"), types.ZeroMoney, "", nil); err != nil {
 		t.Fatalf("Sell() error = %v", err)
 	}
 
@@ -98,13 +98,13 @@ func TestRealizedGain_SpinOffKeepsNonLotUnavailable(t *testing.T) {
 	d1 := types.NewDate(2024, time.March, 1)
 	dSpin := types.NewDate(2024, time.June, 1)
 
-	if _, err := env.invSvc.Deposit(acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
+	if _, err := env.invSvc.Deposit(t.Context(), acct.ID, d1, types.MustNewMoney("10000"), ""); err != nil {
 		t.Fatalf("Deposit() error = %v", err)
 	}
-	if _, err := env.invSvc.Buy(acct.ID, parent.ID, d1, types.MustNewQuantity("10"), nil, ptrMoney("100"), types.ZeroMoney, ""); err != nil {
+	if _, err := env.invSvc.Buy(t.Context(), acct.ID, parent.ID, d1, types.MustNewQuantity("10"), nil, ptrMoney("100"), types.ZeroMoney, ""); err != nil {
 		t.Fatalf("Buy() error = %v", err)
 	}
-	if _, err := env.caSvc.SpinOff(parent.ID, child.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("25")); err != nil {
+	if _, err := env.caSvc.SpinOff(t.Context(), parent.ID, child.ID, dSpin, SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("25")); err != nil {
 		t.Fatalf("SpinOff() error = %v", err)
 	}
 

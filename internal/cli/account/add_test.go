@@ -97,7 +97,7 @@ func TestAccountAdd_DuplicateName(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acctRepo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Checking", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()
@@ -164,13 +164,13 @@ func TestAccountAdd_Basic(t *testing.T) {
 		t.Errorf("expected default opening balance, got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	acctRepo := accountdom.NewRepository(database)
-	acct, err := acctRepo.GetByName("My Checking")
+	acct, err := acctRepo.GetByName(t.Context(), "My Checking")
 	if err != nil {
 		t.Fatalf("expected account to be created: %v", err)
 	}
@@ -210,13 +210,13 @@ func TestAccountAdd_WithAllOptions(t *testing.T) {
 		}
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	acctRepo := accountdom.NewRepository(database)
-	acct, err := acctRepo.GetByName("Primary Checking")
+	acct, err := acctRepo.GetByName(t.Context(), "Primary Checking")
 	if err != nil {
 		t.Fatalf("expected account to be created: %v", err)
 	}
@@ -261,13 +261,13 @@ func TestAccountAdd_CreditCard(t *testing.T) {
 		t.Errorf("expected '$5000.00', got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	acctRepo := accountdom.NewRepository(database)
-	acct, err := acctRepo.GetByName("Visa Card")
+	acct, err := acctRepo.GetByName(t.Context(), "Visa Card")
 	if err != nil {
 		t.Fatalf("expected account to be created: %v", err)
 	}
@@ -304,13 +304,13 @@ func TestAccountAdd_Loan(t *testing.T) {
 		t.Errorf("expected '5.5%%', got: %s", out)
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("post: db.Open: %v", err)
 	}
 	defer database.Close()
 	acctRepo := accountdom.NewRepository(database)
-	acct, err := acctRepo.GetByName("Car Loan")
+	acct, err := acctRepo.GetByName(t.Context(), "Car Loan")
 	if err != nil {
 		t.Fatalf("expected account to be created: %v", err)
 	}

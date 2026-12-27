@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -18,7 +19,7 @@ import (
 func buildSplitCounts(svc *app.Services, transactions []*transactiondom.Transaction) (map[types.ID]int, error) {
 	counts := make(map[types.ID]int)
 	for _, txn := range transactions {
-		splits, err := svc.Transaction.GetSplits(txn.ID)
+		splits, err := svc.Transaction.GetSplits(context.TODO(), txn.ID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the splits of transaction %s: %w", txn.ID, err)
 		}

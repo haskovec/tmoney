@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -24,14 +25,14 @@ import (
 // investment register.
 //
 // Non-transfer transactions are simply forwarded to repo.Delete.
-func (s *Service) DeleteTransaction(id types.ID) error {
-	return s.runInTx(func(b *Service) error { return b.deleteTransaction(id) })
+func (s *Service) DeleteTransaction(ctx context.Context, id types.ID) error {
+	return s.runInTx(ctx, func(b *Service) error { return b.deleteTransaction(ctx, id) })
 }
 
 // deleteTransaction is the body of DeleteTransaction, on the service bound to
 // its transaction.
-func (s *Service) deleteTransaction(id types.ID) error {
-	txn, err := s.repo.GetByID(id)
+func (s *Service) deleteTransaction(ctx context.Context, id types.ID) error {
+	txn, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return fmt.Errorf("failed to load transaction for delete: %w", err)
 	}
@@ -46,11 +47,11 @@ func (s *Service) deleteTransaction(id types.ID) error {
 
 	// A closed account is frozen — refuse the delete BEFORE any destructive
 	// reversal runs. For transfers, block if either leg is a closed account.
-	if err := s.ensureAccountOpen(txn.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, txn.AccountID); err != nil {
 		return err
 	}
 	if txn.TransferAccountID.Valid {
-		if err := s.ensureAccountOpen(txn.TransferAccountID.ID); err != nil {
+		if err := s.ensureAccountOpen(ctx, txn.TransferAccountID.ID); err != nil {
 			return err
 		}
 	}
@@ -83,24 +84,24 @@ func (s *Service) deleteTransaction(id types.ID) error {
 	// rebuilds it, reversed in steps). Cash-only types reverse to a
 	// no-op. The reversal, the counterpart cascade, the row delete and the
 	// replay commit atomically.
-	pairs, err := s.deletePairs(txn)
+	pairs, err := s.deletePairs(ctx, txn)
 	if err != nil {
 		return err
 	}
-	return s.keepSentBases(pairs, func() error { return s.deleteInTx(id, txn) })
+	return s.keepSentBases(ctx, pairs, func() error { return s.deleteInTx(ctx, id, txn) })
 }
 
 // deletePairs returns the (account, security) pairs whose share rows a delete
 // of txn changes: its own, and for a share transfer the pair of each other
 // leg. A delete moves the averages after the row, and with them the basis of
 // later share transfers (keepSentBases).
-func (s *Service) deletePairs(txn *Transaction) ([][2]types.ID, error) {
+func (s *Service) deletePairs(ctx context.Context, txn *Transaction) ([][2]types.ID, error) {
 	if !txn.Type.RequiresShares() || !txn.SecurityID.Valid {
 		return nil, nil
 	}
 	pairs := [][2]types.ID{{txn.AccountID, txn.SecurityID.ID}}
 	if txn.TransferID.Valid && txn.Type == TransactionTypeTransferShares {
-		legs, err := s.repo.ListByTransferID(txn.TransferID.ID)
+		legs, err := s.repo.ListByTransferID(ctx, txn.TransferID.ID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list share-transfer legs: %w", err)
 		}
@@ -115,8 +116,8 @@ func (s *Service) deletePairs(txn *Transaction) ([][2]types.ID, error) {
 
 // deleteInTx reverses and deletes txn and the other leg of its share transfer,
 // inside keepSentBases.
-func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
-	if err := s.reverseTxnEffects(txn); err != nil {
+func (s *Service) deleteInTx(ctx context.Context, id types.ID, txn *Transaction) error {
+	if err := s.reverseTxnEffects(ctx, txn); err != nil {
 		return fmt.Errorf("failed to reverse transaction effects before delete: %w", err)
 	}
 	// The (account, security) pairs whose shares this delete changes.
@@ -134,7 +135,7 @@ func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 			// would otherwise delete alone and strand the other leg's shares.
 			// A leg with no counterpart still deletes, so a broken pair can
 			// be cleaned up.
-			others, lerr := s.repo.ListByTransferID(txn.TransferID.ID)
+			others, lerr := s.repo.ListByTransferID(ctx, txn.TransferID.ID)
 			if lerr != nil {
 				return fmt.Errorf("failed to list share-transfer legs: %w", lerr)
 			}
@@ -144,7 +145,7 @@ func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 					// names, which is the pointer this lookup no longer
 					// trusts. Check the leg's own account; an error rolls
 					// back the reversal of this leg with the rest.
-					if err := s.ensureAccountOpen(o.AccountID); err != nil {
+					if err := s.ensureAccountOpen(ctx, o.AccountID); err != nil {
 						return err
 					}
 					if err := refuseReconciled(o); err != nil {
@@ -153,10 +154,10 @@ func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 					// Reverse the counterpart's share effect (restore source
 					// lots / remove the dest lot) before its row + junctions are
 					// cascaded away.
-					if err := s.reverseTxnEffects(o); err != nil {
+					if err := s.reverseTxnEffects(ctx, o); err != nil {
 						return fmt.Errorf("failed to reverse paired share-transfer effects: %w", err)
 					}
-					if err := s.repo.Delete(o.ID); err != nil {
+					if err := s.repo.Delete(ctx, o.ID); err != nil {
 						return fmt.Errorf("failed to delete paired share-transfer row: %w", err)
 					}
 					if o.SecurityID.Valid {
@@ -167,14 +168,14 @@ func (s *Service) deleteInTx(id types.ID, txn *Transaction) error {
 		}
 	}
 
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete investment transaction: %w", err)
 	}
 	// The reversal above left each average-cost position that a replay can
 	// rebuild alone: replay them without the deleted rows. A later row
 	// that needed the deleted shares refuses the delete.
-	if err := s.resyncAverageCostPositions(pairs...); err != nil {
+	if err := s.resyncAverageCostPositions(ctx, pairs...); err != nil {
 		return fmt.Errorf("failed to replay positions after delete: %w", err)
 	}
-	return s.cleanupAutoPriceOf(txn)
+	return s.cleanupAutoPriceOf(ctx, txn)
 }

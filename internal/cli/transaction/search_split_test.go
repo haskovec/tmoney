@@ -20,15 +20,15 @@ import (
 func TestTransactionSearch_SplitLinesAndOrder(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := account.NewRepository(database).Create(acct); err != nil {
+	if err := account.NewRepository(database).Create(t.Context(), acct); err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 	food := category.NewCategory("Food", category.TypeExpense)
-	if err := category.NewRepository(database).Create(food); err != nil {
+	if err := category.NewRepository(database).Create(t.Context(), food); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 	shop := payee.NewPayee("Bread Shop")
-	if err := payee.NewRepository(database).Create(shop); err != nil {
+	if err := payee.NewRepository(database).Create(t.Context(), shop); err != nil {
 		t.Fatalf("create payee: %v", err)
 	}
 	txns := transactiondom.NewRepository(database)
@@ -41,13 +41,13 @@ func TestTransactionSearch_SplitLinesAndOrder(t *testing.T) {
 		if memo != "" {
 			txn.SetMemo(memo)
 		}
-		if err := txns.Create(txn); err != nil {
+		if err := txns.Create(t.Context(), txn); err != nil {
 			t.Fatalf("create transaction: %v", err)
 		}
 		if withLines {
 			for range 2 {
 				line := transactiondom.NewSplitWithMemo(txn.ID, food.ID, types.MustNewMoney("-10.00"), "rye bread")
-				if err := transactiondom.NewSplitRepository(database).Create(line); err != nil {
+				if err := transactiondom.NewSplitRepository(database).Create(t.Context(), line); err != nil {
 					t.Fatalf("create split line: %v", err)
 				}
 			}

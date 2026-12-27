@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 
 	"charm.land/bubbles/v2/key"
@@ -135,7 +136,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load account
 		if accounts := d.accounts(); accounts != nil {
-			acct, err := accounts.GetByID(accountID)
+			acct, err := accounts.GetByID(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -144,13 +145,13 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load the transactions and the valuation through the read model
 		if valuations := d.valuations(); valuations != nil {
-			txns, err := valuations.ListTransactions(accountID, investment.TransactionFilter{})
+			txns, err := valuations.ListTransactions(context.TODO(), accountID, investment.TransactionFilter{})
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.transactions = txns
 
-			val, err := valuations.GetAccountValuation(accountID, types.Today(), valuationOptionsFor(d.config()))
+			val, err := valuations.GetAccountValuation(context.TODO(), accountID, types.Today(), valuationOptionsFor(d.config()))
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -159,7 +160,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load cash balance via service
 		if investments := d.investments(); investments != nil {
-			cash, err := investments.GetCashBalance(accountID)
+			cash, err := investments.GetCashBalance(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -168,7 +169,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load the split-line counterparts, which delete refuses
 		if transactions := d.transactions(); transactions != nil {
-			parents, err := transactions.SplitLineParents(accountID)
+			parents, err := transactions.SplitLineParents(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -177,7 +178,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 
 		// Load security names for display
 		if secSvc := d.securities(); secSvc != nil {
-			securities, err := secSvc.List(security.Filter{})
+			securities, err := secSvc.List(context.TODO(), security.Filter{})
 			if err == nil {
 				for _, sec := range securities {
 					data.securityNames[sec.ID] = securityLabel(sec)
@@ -377,12 +378,12 @@ func (a *App) confirmDeleteInvestmentTransaction() (tea.Model, tea.Cmd) {
 						return errMsg{err: fmt.Errorf("transfer service not available")}
 					}
 					cmd := undo.NewDeleteTransferCommand(svc.Transfer, transferID)
-					if err := undoManager.Execute(cmd); err != nil {
+					if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 						return errMsg{err: err}
 					}
 					return investmentTransactionDeletedMsg{fileOf: file}
 				}
-				if err := svc.Investment.DeleteTransaction(txnID); err != nil {
+				if err := svc.Investment.DeleteTransaction(context.TODO(), txnID); err != nil {
 					return errMsg{err: err}
 				}
 				return investmentTransactionDeletedMsg{fileOf: file}
@@ -460,14 +461,14 @@ func (a *App) toggleInvestmentTransactionStatus() (tea.Model, tea.Cmd) {
 				status = transaction.StatusUncleared
 			}
 			cmd := undo.NewSetTransferLegStatusCommand(svc.Transfer, txnID, status)
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: err}
 			}
 			return investmentTransactionClearedMsg{fileOf: file}
 		}
 
 		// Route through the service so the closed-account freeze gate applies.
-		if err := svc.Investment.SetClearedStatus(txnID, cleared); err != nil {
+		if err := svc.Investment.SetClearedStatus(context.TODO(), txnID, cleared); err != nil {
 			return errMsg{err: err}
 		}
 		return investmentTransactionClearedMsg{fileOf: file}
@@ -533,7 +534,7 @@ func (s *investmentRegisterViewState) shareTransferEditRefusal(d investmentRegis
 	other := "its other account"
 	var otherAcct *account.Account
 	if accounts := d.accounts(); txn.TransferAccountID.Valid && accounts != nil {
-		if acct, err := accounts.GetByID(txn.TransferAccountID.ID); err == nil {
+		if acct, err := accounts.GetByID(context.TODO(), txn.TransferAccountID.ID); err == nil {
 			other, otherAcct = acct.Name, acct
 		}
 	}

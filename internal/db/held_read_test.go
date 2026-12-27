@@ -21,22 +21,22 @@ const heldMarker = "held_read_marker"
 // _metadata, is only in <path>.wal, and a read that holds a connection.
 func walOnlyRow(t *testing.T) (*DB, *sql.Rows) {
 	t.Helper()
-	database, err := Create(filepath.Join(t.TempDir(), "held.tdb"))
+	database, err := Create(t.Context(), filepath.Join(t.TempDir(), "held.tdb"))
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if _, err := database.Conn().Exec(`CREATE TABLE filler AS SELECT range AS id FROM range(1000)`); err != nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `CREATE TABLE filler AS SELECT range AS id FROM range(1000)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Conn().Exec(`CHECKPOINT`); err != nil {
+	if _, err := database.Conn().ExecContext(t.Context(), `CHECKPOINT`); err != nil {
 		t.Fatal(err)
 	}
 	insertProbe(t, database, heldMarker)
 	if _, err := os.Stat(database.Path() + ".wal"); err != nil {
 		t.Fatalf("the marker row is not in a WAL: %v", err)
 	}
-	rows, err := database.Conn().Query(`SELECT id FROM filler`)
+	rows, err := database.Conn().QueryContext(t.Context(), `SELECT id FROM filler`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,8 +223,8 @@ func healsWithin(t *testing.T, use func() error) {
 func TestFailedBackgroundReopenHealsOnAWrite(t *testing.T) {
 	database := failedBackgroundReopen(t)
 	healsWithin(t, func() error {
-		return database.WithTx(func(tx Queryer) error {
-			_, err := tx.Exec(`INSERT INTO _metadata (key, value) VALUES ('healed', 'present') ON CONFLICT DO NOTHING`)
+		return database.WithTx(t.Context(), func(tx Queryer) error {
+			_, err := tx.ExecContext(t.Context(), `INSERT INTO _metadata (key, value) VALUES ('healed', 'present') ON CONFLICT DO NOTHING`)
 			return err
 		})
 	})
@@ -236,7 +236,7 @@ func TestFailedBackgroundReopenHealsOnAWrite(t *testing.T) {
 func TestFailedBackgroundReopenHealsOnARead(t *testing.T) {
 	database := failedBackgroundReopen(t)
 	healsWithin(t, func() error {
-		_, err := database.GetMetadata("app_identifier")
+		_, err := database.GetMetadata(t.Context(), "app_identifier")
 		return err
 	})
 }
@@ -285,13 +285,13 @@ func TestQuitAfterABlockedHealKeepsTheWALRows(t *testing.T) {
 	}
 	copyPath := filepath.Join(t.TempDir(), "quit-copy.tdb")
 	copyFileTo(t, database.Path(), copyPath) // what the quit backup copies
-	copied, err := Open(copyPath)
+	copied, err := Open(t.Context(), copyPath)
 	if err != nil {
 		t.Fatalf("Open(copy) = %v", err)
 	}
 	defer func() { _ = copied.Close() }()
 	var n int
-	if err := copied.Conn().QueryRow(`SELECT COUNT(*) FROM ` + healTable).Scan(&n); err != nil {
+	if err := copied.Conn().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+healTable).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 200 {
@@ -303,7 +303,7 @@ func TestQuitAfterABlockedHealKeepsTheWALRows(t *testing.T) {
 // handle while a backup holds reopenMu. The backup's reopen gives the handle a
 // healthy pool, so the heal must not close that pool and open the file again.
 func TestStaleHealQueuedBehindAFileOperation(t *testing.T) {
-	database, err := Create(filepath.Join(t.TempDir(), "stale.tdb"))
+	database, err := Create(t.Context(), filepath.Join(t.TempDir(), "stale.tdb"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestReopenNeverCreatesAMissingFile(t *testing.T) {
 	}
 
 	t.Run("reopen after fn", func(t *testing.T) {
-		database, err := Create(filepath.Join(t.TempDir(), "gone.tdb"))
+		database, err := Create(t.Context(), filepath.Join(t.TempDir(), "gone.tdb"))
 		if err != nil {
 			t.Fatal(err)
 		}

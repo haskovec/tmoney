@@ -1,6 +1,8 @@
 package transaction
 
 import (
+	"context"
+
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/payee"
@@ -52,7 +54,7 @@ type InvestmentCounterpartPort interface {
 	// and zero mints one. An undo passes the status and the ID of the row that
 	// it writes back, and then the date is not checked against the account's
 	// opening date (see validateRestored). Returns the new row's ID.
-	CreateCounterpart(
+	CreateCounterpart(ctx context.Context,
 		q db.Queryer,
 		invAcctID, otherAcctID types.ID,
 		date types.Date,
@@ -66,34 +68,34 @@ type InvestmentCounterpartPort interface {
 	// new row (no rowID) with these values, or nil. It reads only accounts,
 	// from accounts: a ReadOnce service gives a repository that reads them one
 	// time.
-	CheckCounterpart(accounts *account.Repository, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error
+	CheckCounterpart(ctx context.Context, accounts *account.Repository, invAcctID, otherAcctID types.ID, date types.Date, amount types.Money) error
 
 	// FindCounterpart returns the investment row linked to transferID.
 	// found=false means no investment-side row exists for it (the counterpart
 	// may be on the regular table, or none was ever minted).
-	FindCounterpart(q db.Queryer, transferID types.ID) (rowID types.ID, reconciled bool, found bool, err error)
+	FindCounterpart(ctx context.Context, q db.Queryer, transferID types.ID) (rowID types.ID, reconciled bool, found bool, err error)
 
 	// ReadCounterpart returns the date, the memo and the status of the
 	// investment row rowID, read on q: the values of the row that its transfer
 	// line does not give. An undo keeps them, so that the row it writes back is
 	// the row that was removed.
-	ReadCounterpart(q db.Queryer, rowID types.ID) (date types.Date, memo, status string, err error)
+	ReadCounterpart(ctx context.Context, q db.Queryer, rowID types.ID) (date types.Date, memo, status string, err error)
 
 	// DeleteCounterpart removes the investment row by ID. It refuses a row in
 	// a closed account.
-	DeleteCounterpart(q db.Queryer, rowID types.ID) error
+	DeleteCounterpart(ctx context.Context, q db.Queryer, rowID types.ID) error
 
 	// UpdateCounterpartAmount mirrors a transfer-line amount edit onto the
 	// investment row. newAmount is in the destination frame. It refuses a row
 	// in a closed account.
-	UpdateCounterpartAmount(q db.Queryer, rowID types.ID, newAmount types.Money) error
+	UpdateCounterpartAmount(ctx context.Context, q db.Queryer, rowID types.ID, newAmount types.Money) error
 
 	// UpdateCounterpartDate moves the investment row to date: the parent of
 	// its transfer line moved to that date, or, with restore, an undo writes
 	// back the row's own date. It refuses a row in a closed account, or,
 	// without restore, a date before the account's opening date (see
 	// validateRestored). The caller refuses a reconciled row first.
-	UpdateCounterpartDate(q db.Queryer, rowID types.ID, date types.Date, restore bool) error
+	UpdateCounterpartDate(ctx context.Context, q db.Queryer, rowID types.ID, date types.Date, restore bool) error
 }
 
 // Service provides business logic for transaction operations.
@@ -183,11 +185,11 @@ func (s *Service) q() db.Queryer {
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) RunInTx(fn func(b *Service) error) error {
+func (s *Service) RunInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }

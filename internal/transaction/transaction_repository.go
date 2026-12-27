@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -41,10 +42,10 @@ func (r *Repository) WithTx(tx db.Queryer) *Repository {
 }
 
 // Create inserts a new transaction into the database.
-func (r *Repository) Create(transaction *Transaction) error {
+func (r *Repository) Create(ctx context.Context, transaction *Transaction) error {
 	// Verify account exists
 	var accountExists bool
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		transaction.AccountID.String(),
 	).Scan(&accountExists)
@@ -58,7 +59,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	// Verify payee exists if specified
 	if transaction.PayeeID.Valid {
 		var payeeExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM payees WHERE id = CAST(? AS UUID))`,
 			transaction.PayeeID.ID.String(),
 		).Scan(&payeeExists)
@@ -73,7 +74,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	// Verify category exists if specified
 	if transaction.CategoryID.Valid {
 		var categoryExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			transaction.CategoryID.ID.String(),
 		).Scan(&categoryExists)
@@ -88,7 +89,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	// Verify transfer account exists if specified
 	if transaction.TransferAccountID.Valid {
 		var transferAccountExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			transaction.TransferAccountID.ID.String(),
 		).Scan(&transferAccountExists)
@@ -108,7 +109,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
-	_, err = r.q().Exec(query,
+	_, err = r.q().ExecContext(ctx, query,
 		transaction.ID,
 		transaction.AccountID,
 		transaction.Date,
@@ -132,7 +133,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 }
 
 // GetByID retrieves a transaction by its ID.
-func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Transaction, error) {
 	query := `
 		SELECT id, account_id, date, amount, payee_id, category_id,
 			memo, check_number, status, transfer_id, transfer_account_id,
@@ -142,7 +143,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 	`
 
 	transaction := &Transaction{}
-	err := r.q().QueryRow(query, id.String()).Scan(
+	err := r.q().QueryRowContext(ctx, query, id.String()).Scan(
 		&transaction.ID,
 		&transaction.AccountID,
 		&transaction.Date,
@@ -169,7 +170,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 }
 
 // List retrieves all transactions ordered by date descending.
-func (r *Repository) List() ([]*Transaction, error) {
+func (r *Repository) List(ctx context.Context) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, date, amount, payee_id, category_id,
 			memo, check_number, status, transfer_id, transfer_account_id,
@@ -178,11 +179,11 @@ func (r *Repository) List() ([]*Transaction, error) {
 		ORDER BY date DESC, created_at DESC
 	`
 
-	return r.queryTransactions(query)
+	return r.queryTransactions(ctx, query)
 }
 
 // ListByAccount retrieves all transactions for a specific account.
-func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
+func (r *Repository) ListByAccount(ctx context.Context, accountID types.ID) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, date, amount, payee_id, category_id,
 			memo, check_number, status, transfer_id, transfer_account_id,
@@ -192,14 +193,14 @@ func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
 		ORDER BY date DESC, created_at DESC
 	`
 
-	return r.queryTransactionsWithArgs(query, accountID.String())
+	return r.queryTransactionsWithArgs(ctx, query, accountID.String())
 }
 
 // ListByIDs retrieves the transactions with the given IDs, in one query. An ID
 // that names no row gives no row, and an ID given twice gives its row once;
 // the order of the result is not defined. Reconcile reads the rows that the
 // user checked with it, on each check mark.
-func (r *Repository) ListByIDs(ids []types.ID) ([]*Transaction, error) {
+func (r *Repository) ListByIDs(ctx context.Context, ids []types.ID) ([]*Transaction, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -217,12 +218,12 @@ func (r *Repository) ListByIDs(ids []types.ID) ([]*Transaction, error) {
 		WHERE id IN (%s)
 	`, strings.Join(placeholders, ", "))
 
-	return r.queryTransactionsWithArgs(query, args...)
+	return r.queryTransactionsWithArgs(ctx, query, args...)
 }
 
 // ListByTransferID retrieves all transactions sharing a transfer_id.
 // Used to find both sides of a transfer pair.
-func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, error) {
+func (r *Repository) ListByTransferID(ctx context.Context, transferID types.ID) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, date, amount, payee_id, category_id,
 			memo, check_number, status, transfer_id, transfer_account_id,
@@ -232,11 +233,11 @@ func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, erro
 		ORDER BY created_at ASC
 	`
 
-	return r.queryTransactionsWithArgs(query, transferID.String())
+	return r.queryTransactionsWithArgs(ctx, query, transferID.String())
 }
 
 // ListByAccountAndDateRange retrieves transactions for an account within a date range.
-func (r *Repository) ListByAccountAndDateRange(accountID types.ID, startDate, endDate types.Date) ([]*Transaction, error) {
+func (r *Repository) ListByAccountAndDateRange(ctx context.Context, accountID types.ID, startDate, endDate types.Date) ([]*Transaction, error) {
 	query := `
 		SELECT id, account_id, date, amount, payee_id, category_id,
 			memo, check_number, status, transfer_id, transfer_account_id,
@@ -246,18 +247,18 @@ func (r *Repository) ListByAccountAndDateRange(accountID types.ID, startDate, en
 		ORDER BY date DESC, created_at DESC
 	`
 
-	return r.queryTransactionsWithArgs(query, accountID.String(), startDate.Time(), endDate.Time())
+	return r.queryTransactionsWithArgs(ctx, query, accountID.String(), startDate.Time(), endDate.Time())
 }
 
 // Update updates an existing transaction in the database.
 // Uses an in-place UPDATE (not DELETE+INSERT) so it is safe for transactions
 // that have child transaction_splits rows; see migration 026.
-func (r *Repository) Update(transaction *Transaction) error {
+func (r *Repository) Update(ctx context.Context, transaction *Transaction) error {
 	transaction.Touch()
 
 	// Check if transaction exists
 	var count int
-	err := r.q().QueryRow(
+	err := r.q().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM transactions WHERE id = CAST(? AS UUID)`,
 		transaction.ID.String(),
 	).Scan(&count)
@@ -270,7 +271,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 
 	// Verify account exists
 	var accountExists bool
-	err = r.q().QueryRow(
+	err = r.q().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		transaction.AccountID.String(),
 	).Scan(&accountExists)
@@ -284,7 +285,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	// Verify payee exists if specified
 	if transaction.PayeeID.Valid {
 		var payeeExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM payees WHERE id = CAST(? AS UUID))`,
 			transaction.PayeeID.ID.String(),
 		).Scan(&payeeExists)
@@ -299,7 +300,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	// Verify category exists if specified
 	if transaction.CategoryID.Valid {
 		var categoryExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			transaction.CategoryID.ID.String(),
 		).Scan(&categoryExists)
@@ -314,7 +315,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	// Verify transfer account exists if specified
 	if transaction.TransferAccountID.Valid {
 		var transferAccountExists bool
-		err := r.q().QueryRow(
+		err := r.q().QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			transaction.TransferAccountID.ID.String(),
 		).Scan(&transferAccountExists)
@@ -335,7 +336,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	// and split-transaction header edits. Migration 026 drops that inbound FK
 	// (app-level code maintains split integrity), so the row can be rewritten
 	// safely; the in-place UPDATE also avoids needlessly rewriting created_at.
-	result, err := r.q().Exec(`
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE transactions SET
 			account_id = CAST(? AS UUID), date = ?, amount = ?, payee_id = ?,
 			category_id = ?, memo = ?, check_number = ?, status = ?,
@@ -385,8 +386,8 @@ func (r *Repository) Update(transaction *Transaction) error {
 // UPDATE touches no index at all: DuckDB performs a genuine in-place update, so
 // it never rewrites the row and is immune to a desynced index on any other
 // column. (The full-row Update stays for header/amount/transfer edits.)
-func (r *Repository) UpdateStatus(id types.ID, status Status) error {
-	result, err := r.q().Exec(`
+func (r *Repository) UpdateStatus(ctx context.Context, id types.ID, status Status) error {
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE transactions SET status = ?, updated_at = ?
 		WHERE id = CAST(? AS UUID)
 	`, status.String(), types.Now().Time(), id.String())
@@ -405,10 +406,10 @@ func (r *Repository) UpdateStatus(id types.ID, status Status) error {
 
 // Delete removes a transaction from the database.
 // This will fail if the transaction has any splits.
-func (r *Repository) Delete(id types.ID) error {
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
 	// Check for splits
 	var splitCount int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = CAST(? AS UUID)
 	`, id.String()).Scan(&splitCount)
 	if err != nil {
@@ -423,7 +424,7 @@ func (r *Repository) Delete(id types.ID) error {
 		}
 	}
 
-	result, err := r.q().Exec(
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM transactions WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
@@ -443,9 +444,9 @@ func (r *Repository) Delete(id types.ID) error {
 }
 
 // CountByAccount returns the number of transactions for an account.
-func (r *Repository) CountByAccount(accountID types.ID) (int, error) {
+func (r *Repository) CountByAccount(ctx context.Context, accountID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transactions WHERE account_id = CAST(? AS UUID)
 	`, accountID.String()).Scan(&count)
 	if err != nil {
@@ -455,9 +456,9 @@ func (r *Repository) CountByAccount(accountID types.ID) (int, error) {
 }
 
 // CountByCategory returns the number of transactions for a category.
-func (r *Repository) CountByCategory(categoryID types.ID) (int, error) {
+func (r *Repository) CountByCategory(ctx context.Context, categoryID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transactions WHERE category_id = CAST(? AS UUID)
 	`, categoryID.String()).Scan(&count)
 	if err != nil {
@@ -467,9 +468,9 @@ func (r *Repository) CountByCategory(categoryID types.ID) (int, error) {
 }
 
 // CountByPayee returns the number of transactions for a payee.
-func (r *Repository) CountByPayee(payeeID types.ID) (int, error) {
+func (r *Repository) CountByPayee(ctx context.Context, payeeID types.ID) (int, error) {
 	var count int
-	err := r.q().QueryRow(`
+	err := r.q().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM transactions WHERE payee_id = CAST(? AS UUID)
 	`, payeeID.String()).Scan(&count)
 	if err != nil {
@@ -479,8 +480,8 @@ func (r *Repository) CountByPayee(payeeID types.ID) (int, error) {
 }
 
 // queryTransactions executes a query and returns a slice of transactions.
-func (r *Repository) queryTransactions(query string) ([]*Transaction, error) {
-	rows, err := r.q().Query(query)
+func (r *Repository) queryTransactions(ctx context.Context, query string) ([]*Transaction, error) {
+	rows, err := r.q().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query transactions: %w", err)
 	}
@@ -490,8 +491,8 @@ func (r *Repository) queryTransactions(query string) ([]*Transaction, error) {
 }
 
 // queryTransactionsWithArgs executes a query with arguments and returns a slice of transactions.
-func (r *Repository) queryTransactionsWithArgs(query string, args ...any) ([]*Transaction, error) {
-	rows, err := r.q().Query(query, args...)
+func (r *Repository) queryTransactionsWithArgs(ctx context.Context, query string, args ...any) ([]*Transaction, error) {
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query transactions: %w", err)
 	}
@@ -538,7 +539,7 @@ func (r *Repository) scanTransactions(rows *sql.Rows) ([]*Transaction, error) {
 // Multiple criteria are combined with AND logic. A memo and a category may
 // match on two different split lines of the transaction.
 // Results are ordered by date descending.
-func (r *Repository) Search(criteria SearchCriteria) ([]*Transaction, error) {
+func (r *Repository) Search(ctx context.Context, criteria SearchCriteria) ([]*Transaction, error) {
 	// Each filter that reads another table is an EXISTS, not a join, so a
 	// transaction with two matching split lines is still one row.
 	var conditions []string
@@ -610,5 +611,5 @@ func (r *Repository) Search(criteria SearchCriteria) ([]*Transaction, error) {
 	}
 	query.WriteString(" ORDER BY t.date DESC, t.created_at DESC")
 
-	return r.queryTransactionsWithArgs(query.String(), args...)
+	return r.queryTransactionsWithArgs(ctx, query.String(), args...)
 }

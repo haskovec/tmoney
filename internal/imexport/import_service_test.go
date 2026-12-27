@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ type mockCategoryResolver struct {
 	categories map[string]types.ID
 }
 
-func (m *mockCategoryResolver) ResolveCategoryByName(name string) (types.ID, error) {
+func (m *mockCategoryResolver) ResolveCategoryByName(_ context.Context, name string) (types.ID, error) {
 	if id, ok := m.categories[name]; ok {
 		return id, nil
 	}
@@ -30,7 +31,7 @@ type mockPayeeFinder struct {
 	}
 }
 
-func (m *mockPayeeFinder) FindPayee(name string) (types.ID, types.NullableID, error) {
+func (m *mockPayeeFinder) FindPayee(_ context.Context, name string) (types.ID, types.NullableID, error) {
 	if p, ok := m.payees[name]; ok {
 		return p.id, p.defaultCat, nil
 	}
@@ -44,18 +45,18 @@ type mockTransactionStore struct {
 	bankRefs     map[string]string // txnID string -> bank ref
 }
 
-func (m *mockTransactionStore) ListByAccount(_ types.ID) ([]*transaction.Transaction, error) {
+func (m *mockTransactionStore) ListByAccount(_ context.Context, _ types.ID) ([]*transaction.Transaction, error) {
 	return m.transactions, nil
 }
 
-func (m *mockTransactionStore) GetPayeeName(payeeID types.ID) (string, error) {
+func (m *mockTransactionStore) GetPayeeName(_ context.Context, payeeID types.ID) (string, error) {
 	if m.payeeErr != nil {
 		return "", m.payeeErr
 	}
 	return m.payeeNames[payeeID.String()], nil
 }
 
-func (m *mockTransactionStore) GetSplits(types.ID) ([]*transaction.Split, error) {
+func (m *mockTransactionStore) GetSplits(context.Context, types.ID) ([]*transaction.Split, error) {
 	return nil, nil
 }
 
@@ -86,7 +87,7 @@ type markCall struct {
 	bankReferenceID string
 }
 
-func (m *mockTransactionCreator) CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
+func (m *mockTransactionCreator) CreateTransaction(_ context.Context, txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error {
 	m.createN++
 	if m.failOn > 0 && m.createN == m.failOn {
 		return &types.ValidationError{Field: "test", Message: "deliberate failure"}
@@ -108,31 +109,31 @@ func (m *mockTransactionCreator) CreateTransaction(txn *transaction.Transaction,
 }
 
 // The mock service has no account resolver, so no row is a transfer.
-func (m *mockTransactionCreator) CreateTransferRow(*transaction.Transaction, types.ID, string) error {
+func (m *mockTransactionCreator) CreateTransferRow(context.Context, *transaction.Transaction, types.ID, string) error {
 	return errors.New("unexpected CreateTransferRow")
 }
 
-func (m *mockTransactionCreator) FillTransferRow(types.ID, *transaction.Transaction, string) (bool, error) {
+func (m *mockTransactionCreator) FillTransferRow(context.Context, types.ID, *transaction.Transaction, string) (bool, error) {
 	return false, errors.New("unexpected FillTransferRow")
 }
 
-func (m *mockTransactionCreator) CheckTransaction(*transaction.Transaction, []*transaction.Split, string, map[types.ID]bool) error {
+func (m *mockTransactionCreator) CheckTransaction(context.Context, *transaction.Transaction, []*transaction.Split, string, map[types.ID]bool) error {
 	return nil
 }
 
-func (m *mockTransactionCreator) CheckTransferRow(*transaction.Transaction, types.ID, string, map[types.ID]bool) (types.ID, error) {
+func (m *mockTransactionCreator) CheckTransferRow(context.Context, *transaction.Transaction, types.ID, string, map[types.ID]bool) (types.ID, error) {
 	return types.NilID, errors.New("unexpected CheckTransferRow")
 }
 
-func (m *mockTransactionCreator) CheckFillTransferRow(_, _ *transaction.Transaction, _ string) (bool, error) {
+func (m *mockTransactionCreator) CheckFillTransferRow(_ context.Context, _, _ *transaction.Transaction, _ string) (bool, error) {
 	return false, errors.New("unexpected CheckFillTransferRow")
 }
 
-func (m *mockTransactionCreator) CheckMarkMatched(matched *transaction.Transaction, _ string) error {
+func (m *mockTransactionCreator) CheckMarkMatched(_ context.Context, matched *transaction.Transaction, _ string) error {
 	return m.markErr[matched.ID]
 }
 
-func (m *mockTransactionCreator) MarkMatched(id types.ID, bankReferenceID string) (bool, error) {
+func (m *mockTransactionCreator) MarkMatched(_ context.Context, id types.ID, bankReferenceID string) (bool, error) {
 	if err := m.markErr[id]; err != nil {
 		return false, err
 	}
@@ -221,7 +222,7 @@ func TestImportService_Preview_NewTransactions(t *testing.T) {
 	svc, _ := makeTestImportService(nil, nil, nil, nil, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n2024-01-16,-25.00,Grocery Store\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingNone},
 	)
@@ -251,7 +252,7 @@ func TestImportService_Preview_WithMatching(t *testing.T) {
 	svc, _ := makeTestImportService(nil, nil, []*transaction.Transaction{existingTxn}, payeeNames, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n2024-01-20,-75.00,Restaurant\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingUpdate},
 	)
@@ -284,7 +285,7 @@ func TestImportService_Preview_SkipDuplicates(t *testing.T) {
 	svc, _ := makeTestImportService(nil, nil, []*transaction.Transaction{existingTxn}, payeeNames, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingSkip},
 	)
@@ -311,7 +312,7 @@ func TestImportService_Preview_PayeeReadErrorIsReturned(t *testing.T) {
 	svc := NewImportService(nil, &mockCategoryResolver{}, &mockPayeeFinder{}, store, &mockTransactionCreator{})
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingSkip},
 	)
@@ -343,7 +344,7 @@ func TestImportService_Preview_AutoCategorize(t *testing.T) {
 
 	// No explicit category - should get payee's default
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingNone},
 	)
@@ -387,7 +388,7 @@ func TestImportService_Preview_ExplicitCategoryOverridesDefault(t *testing.T) {
 	svc, _ := makeTestImportService(categories, payees, nil, nil, nil)
 
 	csv := "Date,Amount,Payee,Category\n2024-01-15,-50.00,Coffee Shop,Transport\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingNone},
 	)
@@ -406,7 +407,7 @@ func TestImportService_Preview_DateRange(t *testing.T) {
 	svc, _ := makeTestImportService(nil, nil, nil, nil, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-10,-10.00,A\n2024-01-20,-20.00,B\n2024-01-05,-5.00,C\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingNone},
 	)
@@ -427,7 +428,7 @@ func TestImportService_Preview_EmptyFile(t *testing.T) {
 	svc, _ := makeTestImportService(nil, nil, nil, nil, nil)
 
 	csv := "Date,Amount,Payee\n"
-	_, err := svc.Preview(
+	_, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingNone},
 	)
@@ -479,7 +480,7 @@ func TestImportService_Execute_CreateNew(t *testing.T) {
 	svc, creator := makeTestImportService(nil, nil, nil, nil, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n2024-01-16,-25.00,Grocery Store\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingNone},
 	)
@@ -487,7 +488,7 @@ func TestImportService_Execute_CreateNew(t *testing.T) {
 		t.Fatalf("Preview() error = %v", err)
 	}
 
-	err = svc.Execute(result, accountID)
+	err = svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -516,7 +517,7 @@ func TestImportService_Execute_UpdateMatched(t *testing.T) {
 	svc, creator := makeTestImportService(nil, nil, []*transaction.Transaction{existingTxn}, payeeNames, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingUpdate},
 	)
@@ -524,7 +525,7 @@ func TestImportService_Execute_UpdateMatched(t *testing.T) {
 		t.Fatalf("Preview() error = %v", err)
 	}
 
-	err = svc.Execute(result, accountID)
+	err = svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -558,7 +559,7 @@ func TestImportService_Execute_SkipDuplicates(t *testing.T) {
 	svc, creator := makeTestImportService(nil, nil, []*transaction.Transaction{existingTxn}, payeeNames, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingSkip},
 	)
@@ -566,7 +567,7 @@ func TestImportService_Execute_SkipDuplicates(t *testing.T) {
 		t.Fatalf("Preview() error = %v", err)
 	}
 
-	err = svc.Execute(result, accountID)
+	err = svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -603,7 +604,7 @@ func TestImportService_Execute_WithBankRefID(t *testing.T) {
 		},
 	}
 
-	err := svc.Execute(result, accountID)
+	err := svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -652,7 +653,7 @@ func TestImportService_Execute_WithSplits(t *testing.T) {
 		},
 	}
 
-	err := svc.Execute(result, accountID)
+	err := svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -707,7 +708,7 @@ func TestImportService_Execute_CreateFailureContinues(t *testing.T) {
 	}
 
 	// The failed row does not stop the next row, and Execute reports it.
-	err := svc.Execute(result, accountID)
+	err := svc.Execute(t.Context(), result, accountID)
 	failed, ok := errors.AsType[*RowsFailedError](err)
 	if !ok || failed.Failed != 1 || failed.Total != 2 {
 		t.Fatalf("Execute() error = %v, want 1 of 2 rows failed", err)
@@ -733,7 +734,7 @@ func TestImportService_Execute_MatchWithBankRefUpdate(t *testing.T) {
 	svc, creator := makeTestImportService(nil, nil, []*transaction.Transaction{existingTxn}, payeeNames, nil)
 
 	csv := "Date,Amount,Payee\n2024-01-15,-50.00,Coffee Shop\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingUpdate},
 	)
@@ -744,7 +745,7 @@ func TestImportService_Execute_MatchWithBankRefUpdate(t *testing.T) {
 	// Simulate having bank ref from OFX
 	result.Rows[0].Record.BankReferenceID = "FITID456"
 
-	err = svc.Execute(result, accountID)
+	err = svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -769,7 +770,7 @@ func TestImportService_Preview_LowConfidenceReview(t *testing.T) {
 
 	// Import with same amount but different date (6 days apart) and different payee
 	csv := "Date,Amount,Payee\n2024-01-07,-50.00,Totally Different\n"
-	result, err := svc.Preview(
+	result, err := svc.Preview(t.Context(),
 		strings.NewReader(csv), FormatCSV, accountID,
 		ImportOptions{DuplicateHandling: DuplicateHandlingUpdate},
 	)
@@ -861,7 +862,7 @@ func TestImportService_Execute_StatusFromImport(t *testing.T) {
 		},
 	}
 
-	err := svc.Execute(result, accountID)
+	err := svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -895,7 +896,7 @@ func TestImportService_Execute_MemoAndCheckNumber(t *testing.T) {
 		},
 	}
 
-	err := svc.Execute(result, accountID)
+	err := svc.Execute(t.Context(), result, accountID)
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -935,7 +936,7 @@ func TestImportService_Execute_MatchCounts(t *testing.T) {
 		{Record: &ImportRecord{SourceLine: 6}, Action: ImportActionSkip},
 		{Record: &ImportRecord{SourceLine: 7}, Action: "bogus"}, // counts as failed, not as nothing
 	}}
-	err := svc.Execute(result, accountID)
+	err := svc.Execute(t.Context(), result, accountID)
 	failed, ok := errors.AsType[*RowsFailedError](err)
 	if !ok || failed.Failed != 3 || failed.Total != 5 {
 		t.Fatalf("Execute() error = %v, want 3 of 5 rows failed", err)
@@ -952,7 +953,7 @@ func TestImportService_Execute_MatchCounts(t *testing.T) {
 	// A second Execute of the same result counts again from zero.
 	creator.markErr = nil
 	result.Errors = nil
-	if err := svc.Execute(result, accountID); err == nil {
+	if err := svc.Execute(t.Context(), result, accountID); err == nil {
 		t.Fatal("second Execute() gave no error for the rows that cannot be written")
 	}
 	if result.Updated != 2 || result.Unchanged != 1 || result.Failed != 2 || result.Skipped != 1 {
@@ -983,7 +984,7 @@ func TestImportService_Execute_SplitLineCategoryNotOnFile(t *testing.T) {
 				rec.Splits = append(rec.Splits, ImportSplit{Category: cat, Amount: makeMoney("-5.00")})
 			}
 			result := &ImportResult{Rows: []ImportRow{{Record: rec, Action: ImportActionNew}}}
-			err := svc.Execute(result, accountID)
+			err := svc.Execute(t.Context(), result, accountID)
 			if _, ok := errors.AsType[*RowsFailedError](err); !ok {
 				t.Fatalf("Execute() error = %v, want a RowsFailedError", err)
 			}
@@ -1002,7 +1003,7 @@ func TestImportService_Execute_SplitLineCategoryNotOnFile(t *testing.T) {
 	rec := &ImportRecord{Date: makeDate("2024-01-15"), Amount: makeMoney("-10.00"), SourceLine: 3,
 		Splits: []ImportSplit{{Category: "Food", Amount: makeMoney("-10.00")}}}
 	result := &ImportResult{Rows: []ImportRow{{Record: rec, Action: ImportActionNew}}}
-	if err := svc.Execute(result, accountID); err == nil || len(creator.created) != 0 {
+	if err := svc.Execute(t.Context(), result, accountID); err == nil || len(creator.created) != 0 {
 		t.Errorf("Execute() with no category resolver = %v, created %d rows; want the row refused", err, len(creator.created))
 	}
 }
@@ -1023,7 +1024,7 @@ func TestImportService_Execute_TransferSplitLineRefused(t *testing.T) {
 			rec := &ImportRecord{Date: makeDate("2024-01-15"), Amount: makeMoney("-10.00"), SourceLine: 4,
 				Splits: []ImportSplit{{Category: "Food", Amount: makeMoney("-5.00")}, line}}
 			result := &ImportResult{Rows: []ImportRow{{Record: rec, Action: ImportActionNew}}}
-			if _, ok := errors.AsType[*RowsFailedError](svc.Execute(result, accountID)); !ok {
+			if _, ok := errors.AsType[*RowsFailedError](svc.Execute(t.Context(), result, accountID)); !ok {
 				t.Fatal("Execute() gave no RowsFailedError")
 			}
 			if len(creator.created) != 0 || result.Failed != 1 {

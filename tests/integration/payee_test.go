@@ -29,12 +29,12 @@ func TestPayeeServiceList(t *testing.T) {
 
 	names := []string{"Alpha Payee", "Beta Payee", "Gamma Payee"}
 	for _, name := range names {
-		if err := repo.Create(payee.NewPayee(name)); err != nil {
+		if err := repo.Create(t.Context(), payee.NewPayee(name)); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 	}
 
-	payees, err := svc.List()
+	payees, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("Failed to list payees: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestPayeeServiceGetOrCreate(t *testing.T) {
 	defer cleanup()
 
 	t.Run("creates new payee when not found", func(t *testing.T) {
-		py, created, err := svc.GetOrCreate("New Payee")
+		py, created, err := svc.GetOrCreate(t.Context(), "New Payee")
 		if err != nil {
 			t.Fatalf("Failed to get or create: %v", err)
 		}
@@ -70,7 +70,7 @@ func TestPayeeServiceGetOrCreate(t *testing.T) {
 
 	t.Run("returns existing payee when found", func(t *testing.T) {
 		// The payee "New Payee" was created in the previous sub-test
-		py, created, err := svc.GetOrCreate("New Payee")
+		py, created, err := svc.GetOrCreate(t.Context(), "New Payee")
 		if err != nil {
 			t.Fatalf("Failed to get or create: %v", err)
 		}
@@ -95,7 +95,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	// aliases that a file has, so the test writes them.
 	insertAlias := func(payeeID types.ID, pattern string, mt payee.MatchType) {
 		t.Helper()
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`INSERT INTO payee_aliases (id, payee_id, pattern, match_type) VALUES (?, ?, ?, ?)`,
 			types.NewID(), payeeID, pattern, mt,
 		); err != nil {
@@ -105,20 +105,20 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 
 	// Create payees with aliases
 	amazon := payee.NewPayee("Amazon")
-	if err := repo.Create(amazon); err != nil {
+	if err := repo.Create(t.Context(), amazon); err != nil {
 		t.Fatalf("Failed to create payee: %v", err)
 	}
 	insertAlias(amazon.ID, "AMZN", payee.MatchTypeContains)
 	insertAlias(amazon.ID, "Amazon", payee.MatchTypeStartsWith)
 
 	starbucks := payee.NewPayee("Starbucks")
-	if err := repo.Create(starbucks); err != nil {
+	if err := repo.Create(t.Context(), starbucks); err != nil {
 		t.Fatalf("Failed to create payee: %v", err)
 	}
 	insertAlias(starbucks.ID, "SBUX", payee.MatchTypeContains)
 
 	t.Run("ResolvePayee by alias, with contains match", func(t *testing.T) {
-		found, err := svc.ResolvePayee("Payment AMZN Marketplace")
+		found, err := svc.ResolvePayee(t.Context(), "Payment AMZN Marketplace")
 		if err != nil {
 			t.Fatalf("Failed to find by pattern: %v", err)
 		}
@@ -131,7 +131,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolvePayee by alias, with starts_with match", func(t *testing.T) {
-		found, err := svc.ResolvePayee("Amazon Prime")
+		found, err := svc.ResolvePayee(t.Context(), "Amazon Prime")
 		if err != nil {
 			t.Fatalf("Failed to find by pattern: %v", err)
 		}
@@ -144,7 +144,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolvePayee by alias, case-insensitive", func(t *testing.T) {
-		found, err := svc.ResolvePayee("payment amzn marketplace")
+		found, err := svc.ResolvePayee(t.Context(), "payment amzn marketplace")
 		if err != nil {
 			t.Fatalf("Failed to find by pattern: %v", err)
 		}
@@ -157,7 +157,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolvePayee by alias, no match returns nil", func(t *testing.T) {
-		found, err := svc.ResolvePayee("Walmart Purchase")
+		found, err := svc.ResolvePayee(t.Context(), "Walmart Purchase")
 		if err != nil {
 			t.Fatalf("Failed to find by pattern: %v", err)
 		}
@@ -167,7 +167,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolvePayee by exact name", func(t *testing.T) {
-		found, err := svc.ResolvePayee("Starbucks")
+		found, err := svc.ResolvePayee(t.Context(), "Starbucks")
 		if err != nil {
 			t.Fatalf("Failed to resolve: %v", err)
 		}
@@ -180,7 +180,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolvePayee by alias", func(t *testing.T) {
-		found, err := svc.ResolvePayee("SBUX Store #1234")
+		found, err := svc.ResolvePayee(t.Context(), "SBUX Store #1234")
 		if err != nil {
 			t.Fatalf("Failed to resolve: %v", err)
 		}
@@ -193,7 +193,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolvePayee returns nil when not found", func(t *testing.T) {
-		found, err := svc.ResolvePayee("Unknown Store")
+		found, err := svc.ResolvePayee(t.Context(), "Unknown Store")
 		if err != nil {
 			t.Fatalf("Failed to resolve: %v", err)
 		}
@@ -203,7 +203,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolveOrCreate creates when not found", func(t *testing.T) {
-		py, created, err := svc.ResolveOrCreate("Brand New Store")
+		py, created, err := svc.ResolveOrCreate(t.Context(), "Brand New Store")
 		if err != nil {
 			t.Fatalf("Failed to resolve or create: %v", err)
 		}
@@ -216,7 +216,7 @@ func TestPayeeServicePatternMatching(t *testing.T) {
 	})
 
 	t.Run("ResolveOrCreate finds existing by alias", func(t *testing.T) {
-		py, created, err := svc.ResolveOrCreate("SBUX Downtown")
+		py, created, err := svc.ResolveOrCreate(t.Context(), "SBUX Downtown")
 		if err != nil {
 			t.Fatalf("Failed to resolve or create: %v", err)
 		}

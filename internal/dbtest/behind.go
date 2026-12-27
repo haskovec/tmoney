@@ -16,7 +16,7 @@ func holdOpenTx(t *testing.T, database *db.DB, work func(tx db.Queryer) error) (
 	proceed := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- database.WithTx(func(tx db.Queryer) error {
+		done <- database.WithTx(t.Context(), func(tx db.Queryer) error {
 			err := work(tx)
 			started <- err
 			if err != nil {

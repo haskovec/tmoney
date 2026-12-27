@@ -49,7 +49,7 @@ func TestReconcileStatus_NoSession(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 	database.Close()
@@ -87,7 +87,7 @@ func TestReconcileStatus_WithActiveSession(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2024-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
@@ -97,7 +97,7 @@ func TestReconcileStatus_WithActiveSession(t *testing.T) {
 		types.MustParseDate("2024-01-31"),
 		types.MustNewMoney("5000.00"),
 	)
-	if err := reconRepo.Create(session); err != nil {
+	if err := reconRepo.Create(t.Context(), session); err != nil {
 		t.Fatalf("failed to create reconciliation session: %v", err)
 	}
 

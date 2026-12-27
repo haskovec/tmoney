@@ -23,12 +23,12 @@ func TestRepository_UpdateStatus(t *testing.T) {
 		now := time.Now()
 		date := types.NewDate(now.Year(), now.Month(), now.Day())
 		acct := account.NewAccount("Test Account", account.TypeChecking, "USD", types.ZeroMoney, date)
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Create account error = %v", err)
 		}
 
 		txn := NewTransactionFull(acct.ID, date, types.MustNewMoney("-42.50"), types.ID{}, types.ID{}, "grocery run")
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 		return txnRepo, txn
@@ -37,11 +37,11 @@ func TestRepository_UpdateStatus(t *testing.T) {
 	t.Run("changes status and leaves other fields intact", func(t *testing.T) {
 		txnRepo, txn := newTxn(t)
 
-		if err := txnRepo.UpdateStatus(txn.ID, StatusReconciled); err != nil {
+		if err := txnRepo.UpdateStatus(t.Context(), txn.ID, StatusReconciled); err != nil {
 			t.Fatalf("UpdateStatus() error = %v", err)
 		}
 
-		got, err := txnRepo.GetByID(txn.ID)
+		got, err := txnRepo.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatalf("GetByID() error = %v", err)
 		}
@@ -68,10 +68,10 @@ func TestRepository_UpdateStatus(t *testing.T) {
 	t.Run("round-trips through every status", func(t *testing.T) {
 		txnRepo, txn := newTxn(t)
 		for _, st := range []Status{StatusCleared, StatusReconciled, StatusUncleared} {
-			if err := txnRepo.UpdateStatus(txn.ID, st); err != nil {
+			if err := txnRepo.UpdateStatus(t.Context(), txn.ID, st); err != nil {
 				t.Fatalf("UpdateStatus(%q) error = %v", st, err)
 			}
-			got, err := txnRepo.GetByID(txn.ID)
+			got, err := txnRepo.GetByID(t.Context(), txn.ID)
 			if err != nil {
 				t.Fatalf("GetByID() error = %v", err)
 			}
@@ -83,7 +83,7 @@ func TestRepository_UpdateStatus(t *testing.T) {
 
 	t.Run("missing transaction returns NotFoundError", func(t *testing.T) {
 		txnRepo, _ := newTxn(t)
-		err := txnRepo.UpdateStatus(types.NewID(), StatusReconciled)
+		err := txnRepo.UpdateStatus(t.Context(), types.NewID(), StatusReconciled)
 		if err == nil {
 			t.Fatal("UpdateStatus() on missing id should error")
 		}
@@ -103,19 +103,19 @@ func TestRepository_ListByIDs(t *testing.T) {
 
 	date := types.NewDate(2024, 1, 10)
 	acct := account.NewAccount("Contoso Checking", account.TypeChecking, "USD", types.ZeroMoney, date)
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Create account error = %v", err)
 	}
 	var ids []types.ID
 	for _, amount := range []string{"-10.00", "-20.00", "30.00"} {
 		txn := NewTransaction(acct.ID, date, types.MustNewMoney(amount))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Create transaction error = %v", err)
 		}
 		ids = append(ids, txn.ID)
 	}
 
-	got, err := txnRepo.ListByIDs([]types.ID{ids[2], types.NewID(), ids[0], ids[2]})
+	got, err := txnRepo.ListByIDs(t.Context(), []types.ID{ids[2], types.NewID(), ids[0], ids[2]})
 	if err != nil {
 		t.Fatalf("ListByIDs() error = %v", err)
 	}
@@ -127,7 +127,7 @@ func TestRepository_ListByIDs(t *testing.T) {
 		t.Errorf("ListByIDs() = %v rows %v, want rows %s and %s once each", len(got), gotIDs, ids[0], ids[2])
 	}
 
-	none, err := txnRepo.ListByIDs(nil)
+	none, err := txnRepo.ListByIDs(t.Context(), nil)
 	if err != nil || len(none) != 0 {
 		t.Errorf("ListByIDs(nil) = %v, %v; want no rows and no error", none, err)
 	}

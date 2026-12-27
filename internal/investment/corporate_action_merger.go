@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -31,7 +32,7 @@ import (
 // row of the target on or after the date that removed shares from a position
 // that gets target shares. With no row of the source after the date, every open
 // lot and position is the holding on the date.
-func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, params MergerParams) (*CorporateAction, error) {
+func (s *CorporateActionService) Merger(ctx context.Context, sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, params MergerParams) (*CorporateAction, error) {
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid merger parameters: %s", errs.Error())
 	}
@@ -50,18 +51,18 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 	// The entire merger — exchanged lots/positions, minted exchange and cash
 	// consideration rows, source-security hide, and the audit row — commits
 	// atomically. Every refusal comes before the first write.
-	if err := s.runInTx(func(b *CorporateActionService) error {
-		if err := b.checkActionSecurities(ActionTypeMerger, sourceSecurityID, targetSecurityID); err != nil {
+	if err := s.runInTx(ctx, func(b *CorporateActionService) error {
+		if err := b.checkActionSecurities(ctx, ActionTypeMerger, sourceSecurityID, targetSecurityID); err != nil {
 			return err
 		}
-		if err := b.refuseMergerDate(sourceSecurityID, targetSecurityID, mergerDate); err != nil {
+		if err := b.refuseMergerDate(ctx, sourceSecurityID, targetSecurityID, mergerDate); err != nil {
 			return err
 		}
-		holdings, err := b.MergerHoldings(sourceSecurityID)
+		holdings, err := b.MergerHoldings(ctx, sourceSecurityID)
 		if err != nil {
 			return err
 		}
-		if err := b.applyMerger(ca, exchangeRatio, params); err != nil {
+		if err := b.applyMerger(ctx, ca, exchangeRatio, params); err != nil {
 			return err
 		}
 		var accounts []types.ID
@@ -70,7 +71,7 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 				accounts = append(accounts, h.AccountID)
 			}
 		}
-		return b.replayActionPositions(accounts, sourceSecurityID, targetSecurityID)
+		return b.replayActionPositions(ctx, accounts, sourceSecurityID, targetSecurityID)
 	}); err != nil {
 		return nil, err
 	}
@@ -80,14 +81,14 @@ func (s *CorporateActionService) Merger(sourceSecurityID, targetSecurityID types
 
 // refuseMergerDate refuses a merger dated before what tmoney cannot give it
 // (corporate_action_datescope.go). It writes nothing.
-func (s *CorporateActionService) refuseMergerDate(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date) error {
-	if err := s.refuseActionBeforeLaterAction(ActionTypeMerger, sourceSecurityID, targetSecurityID, mergerDate); err != nil {
+func (s *CorporateActionService) refuseMergerDate(ctx context.Context, sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date) error {
+	if err := s.refuseActionBeforeLaterAction(ctx, ActionTypeMerger, sourceSecurityID, targetSecurityID, mergerDate); err != nil {
 		return err
 	}
-	if err := s.refuseMergerBeforeLaterRow(sourceSecurityID, mergerDate); err != nil {
+	if err := s.refuseMergerBeforeLaterRow(ctx, sourceSecurityID, mergerDate); err != nil {
 		return err
 	}
-	holdings, err := s.MergerHoldings(sourceSecurityID)
+	holdings, err := s.MergerHoldings(ctx, sourceSecurityID)
 	if err != nil {
 		return err
 	}
@@ -95,7 +96,7 @@ func (s *CorporateActionService) refuseMergerDate(sourceSecurityID, targetSecuri
 		if h.TrackLots {
 			continue // the target's shares go into new lots
 		}
-		if err := s.refuseTargetRemovalAfter(ActionTypeMerger, mergerDate, h.AccountID, targetSecurityID); err != nil {
+		if err := s.refuseTargetRemovalAfter(ctx, ActionTypeMerger, mergerDate, h.AccountID, targetSecurityID); err != nil {
 			return err
 		}
 	}
@@ -104,25 +105,25 @@ func (s *CorporateActionService) refuseMergerDate(sourceSecurityID, targetSecuri
 
 // applyMerger writes the merger ca of every open lot and position of its
 // source: what Merger writes once refuseMergerDate accepts the date.
-func (s *CorporateActionService) applyMerger(ca *CorporateAction, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
+func (s *CorporateActionService) applyMerger(ctx context.Context, ca *CorporateAction, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
 	sourceSecurityID, targetSecurityID, mergerDate := ca.SecurityID, ca.TargetSecurityID.ID, ca.ActionDate
 
 	// Process lot-tracking accounts
-	if err := s.mergerProcessLots(sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
+	if err := s.mergerProcessLots(ctx, sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
 		return fmt.Errorf("failed to process lots for merger: %w", err)
 	}
 
 	// Process non-lot-tracking accounts (positions)
-	if err := s.mergerProcessPositions(sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
+	if err := s.mergerProcessPositions(ctx, sourceSecurityID, targetSecurityID, mergerDate, exchangeRatio, params); err != nil {
 		return fmt.Errorf("failed to process positions for merger: %w", err)
 	}
 
 	// Hide source security
-	if err := s.mergerHideSource(sourceSecurityID); err != nil {
+	if err := s.mergerHideSource(ctx, sourceSecurityID); err != nil {
 		return fmt.Errorf("failed to hide source security: %w", err)
 	}
 
-	if err := s.caRepo.Create(ca); err != nil {
+	if err := s.caRepo.Create(ctx, ca); err != nil {
 		return fmt.Errorf("failed to create corporate action record: %w", err)
 	}
 	return nil
@@ -142,8 +143,8 @@ type MergerHolding struct {
 // the rules Merger applies: every open lot, grouped by account in the order
 // the lots come, then every position whose account has never held the
 // security in lots.
-func (s *CorporateActionService) MergerHoldings(sourceSecurityID types.ID) ([]MergerHolding, error) {
-	lots, err := s.lotRepo.GetOpenLotsBySecurity(sourceSecurityID)
+func (s *CorporateActionService) MergerHoldings(ctx context.Context, sourceSecurityID types.ID) ([]MergerHolding, error) {
+	lots, err := s.lotRepo.GetOpenLotsBySecurity(ctx, sourceSecurityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load lots: %w", err)
 	}
@@ -159,12 +160,12 @@ func (s *CorporateActionService) MergerHoldings(sourceSecurityID types.ID) ([]Me
 		out[i].Lots = append(out[i].Lots, lot)
 	}
 
-	positions, err := s.positionRepo.GetPositionsBySecurity(sourceSecurityID)
+	positions, err := s.positionRepo.GetPositionsBySecurity(ctx, sourceSecurityID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load positions: %w", err)
 	}
 	for _, pos := range positions {
-		usesLots, err := s.accountUsesLotsFor(pos.AccountID, sourceSecurityID)
+		usesLots, err := s.accountUsesLotsFor(ctx, pos.AccountID, sourceSecurityID)
 		if err != nil {
 			return nil, err
 		}
@@ -179,8 +180,8 @@ func (s *CorporateActionService) MergerHoldings(sourceSecurityID types.ID) ([]Me
 // mergerProcessLots handles the merger for lot-tracking accounts.
 // For each open lot of the source security: close the lot, create a new lot for
 // the target security with adjusted shares and cost basis, and create an exchange transaction.
-func (s *CorporateActionService) mergerProcessLots(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
-	lots, err := s.lotRepo.GetOpenLotsBySecurity(sourceSecurityID)
+func (s *CorporateActionService) mergerProcessLots(ctx context.Context, sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
+	lots, err := s.lotRepo.GetOpenLotsBySecurity(ctx, sourceSecurityID)
 	if err != nil {
 		return err
 	}
@@ -208,13 +209,13 @@ func (s *CorporateActionService) mergerProcessLots(sourceSecurityID, targetSecur
 		txn := NewTransactionWithSecurity(lot.AccountID, mergerDate, TransactionTypeExchange, totalAmount, targetSecurityID, newShares)
 		txn.SetPricePerShare(newCostPerShare)
 		txn.SetMemo(fmt.Sprintf("Merger: %s shares exchanged", oldShares.String()))
-		if err := s.invRepo.Create(txn); err != nil {
+		if err := s.invRepo.Create(ctx, txn); err != nil {
 			return fmt.Errorf("failed to create exchange transaction: %w", err)
 		}
 
 		// Create new lot for target security
 		newLot := NewLot(lot.AccountID, targetSecurityID, newShares, newCostPerShare, lot.PurchaseDate, txn.ID)
-		if err := s.lotRepo.Create(&newLot); err != nil {
+		if err := s.lotRepo.Create(ctx, &newLot); err != nil {
 			return fmt.Errorf("failed to create target lot: %w", err)
 		}
 
@@ -222,7 +223,7 @@ func (s *CorporateActionService) mergerProcessLots(sourceSecurityID, targetSecur
 		if err := lot.Reduce(oldShares); err != nil {
 			return fmt.Errorf("failed to close source lot: %w", err)
 		}
-		if err := s.lotRepo.Update(lot); err != nil {
+		if err := s.lotRepo.Update(ctx, lot); err != nil {
 			return fmt.Errorf("failed to update source lot: %w", err)
 		}
 	}
@@ -234,7 +235,7 @@ func (s *CorporateActionService) mergerProcessLots(sourceSecurityID, targetSecur
 			cashAmount := cashPerShareMoney.Mul(totalShares.Decimal())
 			cashTxn := NewTransaction(accountID, mergerDate, TransactionTypeDeposit, cashAmount)
 			cashTxn.SetMemo(MemoMergerCashConsideration)
-			if err := s.invRepo.Create(cashTxn); err != nil {
+			if err := s.invRepo.Create(ctx, cashTxn); err != nil {
 				return fmt.Errorf("failed to create cash consideration transaction: %w", err)
 			}
 		}
@@ -246,15 +247,15 @@ func (s *CorporateActionService) mergerProcessLots(sourceSecurityID, targetSecur
 // mergerProcessPositions handles the merger for non-lot-tracking accounts.
 // For each position of the source security: remove the position, create/update
 // a position for the target security with adjusted shares and cost basis.
-func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
-	positions, err := s.positionRepo.GetPositionsBySecurity(sourceSecurityID)
+func (s *CorporateActionService) mergerProcessPositions(ctx context.Context, sourceSecurityID, targetSecurityID types.ID, mergerDate types.Date, exchangeRatio alpacadecimal.Decimal, params MergerParams) error {
+	positions, err := s.positionRepo.GetPositionsBySecurity(ctx, sourceSecurityID)
 	if err != nil {
 		return err
 	}
 
 	for _, pos := range positions {
 		// mergerProcessLots did the accounts that hold the security in lots.
-		if usesLots, err := s.accountUsesLotsFor(pos.AccountID, sourceSecurityID); err != nil {
+		if usesLots, err := s.accountUsesLotsFor(ctx, pos.AccountID, sourceSecurityID); err != nil {
 			return err
 		} else if usesLots {
 			continue
@@ -269,26 +270,26 @@ func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, target
 		txn := NewTransactionWithSecurity(pos.AccountID, mergerDate, TransactionTypeExchange, totalAmount, targetSecurityID, newShares)
 		txn.SetPricePerShare(newCostPerShare)
 		txn.SetMemo(fmt.Sprintf("Merger: %s shares exchanged", oldShares.String()))
-		if err := s.invRepo.Create(txn); err != nil {
+		if err := s.invRepo.Create(ctx, txn); err != nil {
 			return fmt.Errorf("failed to create exchange transaction: %w", err)
 		}
 
 		// Get or create target position and add shares
-		targetPos, err := s.positionRepo.GetByAccountAndSecurity(pos.AccountID, targetSecurityID)
+		targetPos, err := s.positionRepo.GetByAccountAndSecurity(ctx, pos.AccountID, targetSecurityID)
 		if err != nil {
 			return fmt.Errorf("failed to get target position: %w", err)
 		}
 		if err := targetPos.AddShares(newShares, newCostPerShare); err != nil {
 			return fmt.Errorf("failed to add shares to target position: %w", err)
 		}
-		if err := s.positionRepo.CreateOrUpdate(targetPos); err != nil {
+		if err := s.positionRepo.CreateOrUpdate(ctx, targetPos); err != nil {
 			return fmt.Errorf("failed to save target position: %w", err)
 		}
 
 		// Zero source position
 		pos.Shares = types.ZeroQuantity
 		pos.AverageCostPerShare = types.ZeroMoney
-		if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+		if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 			return fmt.Errorf("failed to zero source position: %w", err)
 		}
 
@@ -298,7 +299,7 @@ func (s *CorporateActionService) mergerProcessPositions(sourceSecurityID, target
 			cashAmount := cashPerShareMoney.Mul(oldShares.Decimal())
 			cashTxn := NewTransaction(pos.AccountID, mergerDate, TransactionTypeDeposit, cashAmount)
 			cashTxn.SetMemo(MemoMergerCashConsideration)
-			if err := s.invRepo.Create(cashTxn); err != nil {
+			if err := s.invRepo.Create(ctx, cashTxn); err != nil {
 				return fmt.Errorf("failed to create cash consideration transaction: %w", err)
 			}
 		}
@@ -346,8 +347,8 @@ func mergerCostPerShare(sourceCost types.Money, exchangeRatio alpacadecimal.Deci
 }
 
 // mergerHideSource marks the source security as hidden after all positions are exchanged.
-func (s *CorporateActionService) mergerHideSource(securityID types.ID) error {
-	sec, err := s.secRepo.GetByID(securityID)
+func (s *CorporateActionService) mergerHideSource(ctx context.Context, securityID types.ID) error {
+	sec, err := s.secRepo.GetByID(ctx, securityID)
 	if err != nil {
 		return fmt.Errorf("failed to get source security: %w", err)
 	}
@@ -357,7 +358,7 @@ func (s *CorporateActionService) mergerHideSource(securityID types.ID) error {
 	}
 
 	sec.Hide()
-	if err := s.secRepo.Update(sec); err != nil {
+	if err := s.secRepo.Update(ctx, sec); err != nil {
 		return fmt.Errorf("failed to hide source security: %w", err)
 	}
 

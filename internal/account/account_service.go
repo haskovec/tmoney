@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -40,7 +41,7 @@ type Service struct {
 // gives it the transaction that writes the close, so the ledger read sees the
 // rows that a caller wrote earlier in that transaction.
 type InvestmentLedger interface {
-	LedgerState(q db.Queryer, accountID types.ID) (cash types.Money, hasHoldings bool, err error)
+	LedgerState(ctx context.Context, q db.Queryer, accountID types.ID) (cash types.Money, hasHoldings bool, err error)
 }
 
 // ServiceOption configures optional dependencies for the Service.
@@ -84,11 +85,11 @@ func (s *Service) InTx(tx db.Queryer) *Service {
 // runs its reads and its write in it, so no other write can come between the
 // checks and the write. An undo command uses it to read the state that its
 // undo writes back in the transaction of the write.
-func (s *Service) RunInTx(fn func(b *Service) error) error {
+func (s *Service) RunInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound: join the caller's transaction
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
@@ -98,23 +99,23 @@ func (s *Service) RunInTx(fn func(b *Service) error) error {
 var errBoundDelete = errors.New("the delete of an account with completed reconciliations cannot join a caller's transaction")
 
 // Create validates and creates a new account.
-func (s *Service) Create(account *Account) error {
+func (s *Service) Create(ctx context.Context, account *Account) error {
 	if err := s.validateAccount(account); err != nil {
 		return err
 	}
-	return s.RunInTx(func(b *Service) error {
-		return b.repo.Create(account)
+	return s.RunInTx(ctx, func(b *Service) error {
+		return b.repo.Create(ctx, account)
 	})
 }
 
 // GetByID retrieves an account by its ID.
-func (s *Service) GetByID(id types.ID) (*Account, error) {
-	return s.repo.GetByID(id)
+func (s *Service) GetByID(ctx context.Context, id types.ID) (*Account, error) {
+	return s.repo.GetByID(ctx, id)
 }
 
 // GetByName retrieves an account by its name.
-func (s *Service) GetByName(name string) (*Account, error) {
-	return s.repo.GetByName(name)
+func (s *Service) GetByName(ctx context.Context, name string) (*Account, error) {
+	return s.repo.GetByName(ctx, name)
 }
 
 // Update validates and updates an existing account.
@@ -136,8 +137,8 @@ func (s *Service) GetByName(name string) (*Account, error) {
 //
 // The checks read the stored account and the ledger in the transaction that
 // writes the edit.
-func (s *Service) Update(account *Account) error {
-	return s.update(account, true)
+func (s *Service) Update(ctx context.Context, account *Account) error {
+	return s.update(ctx, account, true)
 }
 
 // Revert writes back an account as it was before an edit: the undo of Update.
@@ -149,43 +150,43 @@ func (s *Service) Update(account *Account) error {
 // account; a change of the USD side to EUR makes it right and is allowed,
 // and the undo of that change must write back what was there, or the undo
 // stays on top of the undo stack and stops every undo under it.
-func (s *Service) Revert(account *Account) error {
-	return s.update(account, false)
+func (s *Service) Revert(ctx context.Context, account *Account) error {
+	return s.update(ctx, account, false)
 }
 
 // update is Update; checkCurrency runs Repository.CheckCurrencyChange.
-func (s *Service) update(account *Account, checkCurrency bool) error {
+func (s *Service) update(ctx context.Context, account *Account, checkCurrency bool) error {
 	if err := s.validateAccount(account); err != nil {
 		return err
 	}
-	return s.RunInTx(func(b *Service) error {
-		before, err := b.repo.GetByID(account.ID)
+	return s.RunInTx(ctx, func(b *Service) error {
+		before, err := b.repo.GetByID(ctx, account.ID)
 		if err != nil {
 			return err
 		}
 		if err := CheckEdit(before, account); err != nil {
 			return err
 		}
-		if err := b.guardLedgerChange(before, account); err != nil {
+		if err := b.guardLedgerChange(ctx, before, account); err != nil {
 			return err
 		}
 		if checkCurrency {
-			if err := b.repo.CheckCurrencyChange(before, account.Currency); err != nil {
+			if err := b.repo.CheckCurrencyChange(ctx, before, account.Currency); err != nil {
 				return err
 			}
 		}
-		return b.repo.Update(account)
+		return b.repo.Update(ctx, account)
 	})
 }
 
 // guardLedgerChange compares the stored type's ledger with the requested one
 // and refuses when the departing ledger is not empty.
-func (s *Service) guardLedgerChange(before, account *Account) error {
+func (s *Service) guardLedgerChange(ctx context.Context, before, account *Account) error {
 	fromInv := before.Type.IsInvestmentType()
 	if fromInv == account.Type.IsInvestmentType() {
 		return nil
 	}
-	rows, err := s.repo.CountLedgerRows(account.ID, fromInv)
+	rows, err := s.repo.CountLedgerRows(ctx, account.ID, fromInv)
 	if err != nil {
 		return err
 	}
@@ -213,36 +214,38 @@ func (s *Service) guardLedgerChange(before, account *Account) error {
 //
 // A copy that InTx made has the caller's transaction only, so it refuses an
 // account that has completed sessions, before it writes.
-func (s *Service) Delete(id types.ID) error {
-	_, err := s.DeleteUndoable(id)
+func (s *Service) Delete(ctx context.Context, id types.ID) error {
+	_, err := s.DeleteUndoable(ctx, id)
 	return err
 }
 
 // DeleteUndoable is Delete, and it also returns the account that it deleted,
 // for the undo of the delete. It reads the account in the transaction that
 // deletes it, so an edit that came just before the delete is in it.
-func (s *Service) DeleteUndoable(id types.ID) (*Account, error) {
+func (s *Service) DeleteUndoable(ctx context.Context, id types.ID) (*Account, error) {
 	if s.tx != nil {
-		sessions, err := s.repo.CountCompletedSessions(id)
+		sessions, err := s.repo.CountCompletedSessions(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		if sessions > 0 {
 			return nil, errBoundDelete
 		}
-	} else if err := s.db.WithTx(func(tx db.Queryer) error {
-		return s.repo.WithTx(tx).DeleteCompletedSessions(id)
+	} else if err := s.db.WithTx(ctx, func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).DeleteCompletedSessions(ctx, id)
 	}); err != nil {
 		return nil, err
 	}
 
+	// The first step is saved, so a cancel must not stop the second.
+	ctx = context.WithoutCancel(ctx)
 	var deleted *Account
-	if err := s.RunInTx(func(b *Service) error {
+	if err := s.RunInTx(ctx, func(b *Service) error {
 		var err error
-		if deleted, err = b.repo.GetByID(id); err != nil {
+		if deleted, err = b.repo.GetByID(ctx, id); err != nil {
 			return err
 		}
-		return b.repo.Delete(id)
+		return b.repo.Delete(ctx, id)
 	}); err != nil {
 		return nil, err
 	}
@@ -252,8 +255,8 @@ func (s *Service) DeleteUndoable(id types.ID) (*Account, error) {
 // DeleteBlocker returns the HasDependentsError that Delete would return, or
 // nil when the account can be deleted. It writes nothing, so a preview can
 // warn before the user confirms.
-func (s *Service) DeleteBlocker(id types.ID) error {
-	blocker, err := s.repo.DeleteBlocker(id)
+func (s *Service) DeleteBlocker(ctx context.Context, id types.ID) error {
+	blocker, err := s.repo.DeleteBlocker(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -264,8 +267,8 @@ func (s *Service) DeleteBlocker(id types.ID) error {
 }
 
 // List returns all accounts, optionally filtered to active accounts only.
-func (s *Service) List(activeOnly bool) ([]*Account, error) {
-	return s.repo.List(activeOnly)
+func (s *Service) List(ctx context.Context, activeOnly bool) ([]*Account, error) {
+	return s.repo.List(ctx, activeOnly)
 }
 
 // BalanceAsOf returns the account's signed balance as of the given date
@@ -273,14 +276,14 @@ func (s *Service) List(activeOnly bool) ([]*Account, error) {
 // amounts only). Liabilities are negative. It is the single-account form of the
 // net-worth as-of formula; the loan wizard's Edit-as-loan flow uses it to read
 // the loan's live balance when it rebuilds the month-one snapshot.
-func (s *Service) BalanceAsOf(id types.ID, asOf types.Date) (types.Money, error) {
-	return s.repo.BalanceAsOf(id, asOf)
+func (s *Service) BalanceAsOf(ctx context.Context, id types.ID, asOf types.Date) (types.Money, error) {
+	return s.repo.BalanceAsOf(ctx, id, asOf)
 }
 
 // GetBalance calculates and returns the balance information for an account.
 // An ID with no account gives a *dberrors.NotFoundError, as GetByID does.
-func (s *Service) GetBalance(id types.ID) (*Balance, error) {
-	return s.repo.GetBalance(id)
+func (s *Service) GetBalance(ctx context.Context, id types.ID) (*Balance, error) {
+	return s.repo.GetBalance(ctx, id)
 }
 
 // Close closes an account after validating it can be closed.
@@ -293,9 +296,9 @@ func (s *Service) GetBalance(id types.ID) (*Balance, error) {
 // in the transaction that writes the close, so no row can come between them
 // and the close, and a close in a caller's transaction sees the rows that the
 // caller wrote in it.
-func (s *Service) Close(id types.ID, closedDate types.Date) error {
-	return s.RunInTx(func(b *Service) error {
-		account, err := b.repo.GetByID(id)
+func (s *Service) Close(ctx context.Context, id types.ID, closedDate types.Date) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		account, err := b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -304,25 +307,25 @@ func (s *Service) Close(id types.ID, closedDate types.Date) error {
 			return &AlreadyClosedError{ID: id.String()}
 		}
 
-		if err := b.requireEmpty(account); err != nil {
+		if err := b.requireEmpty(ctx, account); err != nil {
 			return err
 		}
 
-		if err := b.validateCloseDate(account, closedDate); err != nil {
+		if err := b.validateCloseDate(ctx, account, closedDate); err != nil {
 			return err
 		}
 
 		account.Close(closedDate)
-		return b.repo.Update(account)
+		return b.repo.Update(ctx, account)
 	})
 }
 
 // requireEmpty returns a HasBalanceError unless the account holds nothing.
 // A closed account is frozen, so closing one that still holds cash or shares
 // strands them until it is reopened.
-func (s *Service) requireEmpty(account *Account) error {
+func (s *Service) requireEmpty(ctx context.Context, account *Account) error {
 	if !account.Type.IsInvestmentType() {
-		balance, err := s.GetBalance(account.ID)
+		balance, err := s.GetBalance(ctx, account.ID)
 		if err != nil {
 			return err
 		}
@@ -337,7 +340,7 @@ func (s *Service) requireEmpty(account *Account) error {
 	// transaction.Service refuses such a row now), and a close would freeze
 	// them. Their total excludes the opening balance, which the investment
 	// cash below counts.
-	registerRows, err := s.repo.RegisterRowsTotal(account.ID)
+	registerRows, err := s.repo.RegisterRowsTotal(ctx, account.ID)
 	if err != nil {
 		return err
 	}
@@ -348,7 +351,7 @@ func (s *Service) requireEmpty(account *Account) error {
 	if s.invLedger == nil {
 		return fmt.Errorf("cannot close investment account %s: %w", account.ID, ErrNoInvestmentLedger)
 	}
-	cash, held, err := s.invLedger.LedgerState(s.tx, account.ID)
+	cash, held, err := s.invLedger.LedgerState(ctx, s.tx, account.ID)
 	if err != nil {
 		return fmt.Errorf("failed to read investment ledger for close: %w", err)
 	}
@@ -359,11 +362,11 @@ func (s *Service) requireEmpty(account *Account) error {
 }
 
 // validateCloseDate enforces max(opening_date, latest_txn_date) <= closedDate <= today.
-func (s *Service) validateCloseDate(account *Account, closedDate types.Date) error {
+func (s *Service) validateCloseDate(ctx context.Context, account *Account, closedDate types.Date) error {
 	today := types.Today()
 	earliest := account.OpeningDate
 
-	latest, err := s.repo.LatestTransactionDate(account.ID)
+	latest, err := s.repo.LatestTransactionDate(ctx, account.ID)
 	if err != nil {
 		return err
 	}
@@ -384,9 +387,9 @@ func (s *Service) validateCloseDate(account *Account, closedDate types.Date) err
 
 // Reopen reopens a closed account, clearing its close date. It reads and
 // writes the account in one transaction.
-func (s *Service) Reopen(id types.ID) error {
-	return s.RunInTx(func(b *Service) error {
-		account, err := b.repo.GetByID(id)
+func (s *Service) Reopen(ctx context.Context, id types.ID) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		account, err := b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -396,7 +399,7 @@ func (s *Service) Reopen(id types.ID) error {
 		}
 
 		account.Reopen()
-		return b.repo.Update(account)
+		return b.repo.Update(ctx, account)
 	})
 }
 
@@ -408,15 +411,15 @@ func (s *Service) Reopen(id types.ID) error {
 //
 // It reads and writes the account in one transaction, so it writes back the
 // other fields as they are stored when it writes.
-func (s *Service) RestoreClosed(id types.ID, closedDate types.NullableDate) error {
-	return s.RunInTx(func(b *Service) error {
-		account, err := b.repo.GetByID(id)
+func (s *Service) RestoreClosed(ctx context.Context, id types.ID, closedDate types.NullableDate) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		account, err := b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
 		account.Active = false
 		account.ClosedDate = closedDate
-		return b.repo.Update(account)
+		return b.repo.Update(ctx, account)
 	})
 }
 

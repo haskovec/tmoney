@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -40,7 +41,7 @@ func newFakeInvCounterpart() *fakeInvCounterpart {
 	return &fakeInvCounterpart{rows: map[types.ID]*fakeInvRow{}}
 }
 
-func (f *fakeInvCounterpart) CreateCounterpart(
+func (f *fakeInvCounterpart) CreateCounterpart(_ context.Context,
 	_ db.Queryer,
 	invAcctID, otherAcctID types.ID,
 	date types.Date,
@@ -70,11 +71,11 @@ func (f *fakeInvCounterpart) CreateCounterpart(
 	return id, nil
 }
 
-func (f *fakeInvCounterpart) CheckCounterpart(*account.Repository, types.ID, types.ID, types.Date, types.Money) error {
+func (f *fakeInvCounterpart) CheckCounterpart(context.Context, *account.Repository, types.ID, types.ID, types.Date, types.Money) error {
 	return f.createErr
 }
 
-func (f *fakeInvCounterpart) FindCounterpart(_ db.Queryer, transferID types.ID) (types.ID, bool, bool, error) {
+func (f *fakeInvCounterpart) FindCounterpart(_ context.Context, _ db.Queryer, transferID types.ID) (types.ID, bool, bool, error) {
 	for _, r := range f.rows {
 		if r.transferID == transferID {
 			return r.id, r.reconciled, true, nil
@@ -83,7 +84,7 @@ func (f *fakeInvCounterpart) FindCounterpart(_ db.Queryer, transferID types.ID) 
 	return types.ID{}, false, false, nil
 }
 
-func (f *fakeInvCounterpart) ReadCounterpart(_ db.Queryer, rowID types.ID) (types.Date, string, string, error) {
+func (f *fakeInvCounterpart) ReadCounterpart(_ context.Context, _ db.Queryer, rowID types.ID) (types.Date, string, string, error) {
 	r, ok := f.rows[rowID]
 	if !ok {
 		return types.Date{}, "", "", fmt.Errorf("no investment counterpart %s", rowID)
@@ -91,7 +92,7 @@ func (f *fakeInvCounterpart) ReadCounterpart(_ db.Queryer, rowID types.ID) (type
 	return r.date, r.memo, r.status, nil
 }
 
-func (f *fakeInvCounterpart) DeleteCounterpart(_ db.Queryer, rowID types.ID) error {
+func (f *fakeInvCounterpart) DeleteCounterpart(_ context.Context, _ db.Queryer, rowID types.ID) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
@@ -99,7 +100,7 @@ func (f *fakeInvCounterpart) DeleteCounterpart(_ db.Queryer, rowID types.ID) err
 	return nil
 }
 
-func (f *fakeInvCounterpart) UpdateCounterpartAmount(_ db.Queryer, rowID types.ID, newAmount types.Money) error {
+func (f *fakeInvCounterpart) UpdateCounterpartAmount(_ context.Context, _ db.Queryer, rowID types.ID, newAmount types.Money) error {
 	if f.updateErr != nil {
 		return f.updateErr
 	}
@@ -111,7 +112,7 @@ func (f *fakeInvCounterpart) UpdateCounterpartAmount(_ db.Queryer, rowID types.I
 	return nil
 }
 
-func (f *fakeInvCounterpart) UpdateCounterpartDate(_ db.Queryer, rowID types.ID, date types.Date, _ bool) error {
+func (f *fakeInvCounterpart) UpdateCounterpartDate(_ context.Context, _ db.Queryer, rowID types.ID, date types.Date, _ bool) error {
 	if f.updateErr != nil {
 		return f.updateErr
 	}
@@ -160,7 +161,7 @@ func TestCreateWithSplits_InvestmentTargetSplit_DispatchesToAdapter(t *testing.T
 	ira := createTestAccountOfType(t, accountRepo, "Rollover IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -176,7 +177,7 @@ func TestCreateWithSplits_InvestmentTargetSplit_DispatchesToAdapter(t *testing.T
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
 
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
@@ -184,7 +185,7 @@ func TestCreateWithSplits_InvestmentTargetSplit_DispatchesToAdapter(t *testing.T
 		t.Fatalf("expected 1 investment-side counterpart, got %d", len(adapter.rows))
 	}
 
-	splits, err := svc.GetSplits(parent.ID)
+	splits, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits() error = %v", err)
 	}
@@ -217,7 +218,7 @@ func TestCreateWithSplits_InvestmentTargetSplit_DispatchesToAdapter(t *testing.T
 
 	// No regular-side counterpart was created in the IRA. ListByAccount
 	// on the IRA should yield no rows on the regular transactions table.
-	iraRegRows, err := svc.ListByAccount(ira.ID)
+	iraRegRows, err := svc.ListByAccount(t.Context(), ira.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(IRA) error = %v", err)
 	}
@@ -235,7 +236,7 @@ func TestCreateWithSplits_HSATargetSplit_DispatchesToAdapter(t *testing.T) {
 	hsa := createTestAccountOfType(t, accountRepo, "HSA", account.TypeHSAInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -249,7 +250,7 @@ func TestCreateWithSplits_HSATargetSplit_DispatchesToAdapter(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: hsa.ID, Valid: true},
 	}
 
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 	if len(adapter.rows) != 1 {
@@ -274,12 +275,12 @@ func TestCreateWithSplits_InvestmentTargetSplit_NoAdapterWired_ReturnsError(t *t
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
 
-	err := svc.CreateWithSplits(parent, []*Split{contribLine})
+	err := svc.CreateWithSplits(t.Context(), parent, []*Split{contribLine})
 	if err == nil {
 		t.Fatal("CreateWithSplits() expected error when adapter is missing, got nil")
 	}
 	// Parent must not have been persisted.
-	list, lerr := svc.ListByAccount(checking.ID)
+	list, lerr := svc.ListByAccount(t.Context(), checking.ID)
 	if lerr != nil {
 		t.Fatalf("ListByAccount() error = %v", lerr)
 	}
@@ -297,7 +298,7 @@ func TestCreateWithSplits_InvestmentCounterpartRollback(t *testing.T) {
 	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -321,7 +322,7 @@ func TestCreateWithSplits_InvestmentCounterpartRollback(t *testing.T) {
 		TransferAccountID: types.NullableID{ID: bogusID, Valid: true},
 	}
 
-	err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine, bogusLine})
+	err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine, bogusLine})
 	if err == nil {
 		t.Fatal("CreateWithSplits() expected error on bogus target account, got nil")
 	}
@@ -341,7 +342,7 @@ func TestReplaceSplits_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -354,13 +355,13 @@ func TestReplaceSplits_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: savings.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Confirm pre-state: 1 paired row in Savings (regular table), no
 	// investment-side counterparts.
-	savingsBefore, err := svc.ListByAccount(savings.ID)
+	savingsBefore, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) before move: %v", err)
 	}
@@ -372,7 +373,7 @@ func TestReplaceSplits_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 	}
 
 	// Move target from Savings to IRA, shaped as the TUI split dialog sends it.
-	if err := svc.ReplaceSplits(parent.ID, []*Split{
+	if err := svc.ReplaceSplits(t.Context(), parent.ID, []*Split{
 		NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00")),
 		makeTransferLineSplit(parent.ID, ira.ID, types.MustNewMoney("-200.00")),
 	}); err != nil {
@@ -380,7 +381,7 @@ func TestReplaceSplits_MoveFromBankToInvestment_RoutesCorrectly(t *testing.T) {
 	}
 
 	// Post-state: 0 paired rows in Savings; 1 investment counterpart on IRA.
-	savingsAfter, err := svc.ListByAccount(savings.ID)
+	savingsAfter, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) after move: %v", err)
 	}
@@ -410,7 +411,7 @@ func TestReplaceSplits_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
 	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -423,7 +424,7 @@ func TestReplaceSplits_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 	if len(adapter.rows) != 1 {
@@ -431,7 +432,7 @@ func TestReplaceSplits_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
 	}
 
 	// Move target from IRA to Savings, shaped as the TUI split dialog sends it.
-	if err := svc.ReplaceSplits(parent.ID, []*Split{
+	if err := svc.ReplaceSplits(t.Context(), parent.ID, []*Split{
 		NewSplit(parent.ID, salary.ID, types.MustNewMoney("1000.00")),
 		makeTransferLineSplit(parent.ID, savings.ID, types.MustNewMoney("-200.00")),
 	}); err != nil {
@@ -441,7 +442,7 @@ func TestReplaceSplits_MoveFromInvestmentToBank_RoutesCorrectly(t *testing.T) {
 	if len(adapter.rows) != 0 {
 		t.Errorf("expected 0 investment counterparts after move-away, got %d (leak)", len(adapter.rows))
 	}
-	savingsRows, err := svc.ListByAccount(savings.ID)
+	savingsRows, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) after move: %v", err)
 	}
@@ -458,7 +459,7 @@ func TestDelete_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *testing.T
 	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -471,14 +472,14 @@ func TestDelete_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *testing.T
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 	if len(adapter.rows) != 1 {
 		t.Fatalf("expected 1 investment counterpart pre-delete, got %d", len(adapter.rows))
 	}
 
-	if err := svc.Delete(parent.ID); err != nil {
+	if err := svc.Delete(t.Context(), parent.ID); err != nil {
 		t.Fatalf("Delete(parent) error = %v", err)
 	}
 
@@ -497,7 +498,7 @@ func TestCreateTransferLineCounterpart_RegularStillUsesRegularRepo(t *testing.T)
 	savings := createTestAccount(t, accountRepo, "Savings")
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -510,14 +511,14 @@ func TestCreateTransferLineCounterpart_RegularStillUsesRegularRepo(t *testing.T)
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: savings.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, transferLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, transferLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	if len(adapter.rows) != 0 {
 		t.Errorf("adapter unexpectedly called for bank-target split (got %d rows)", len(adapter.rows))
 	}
-	savingsRows, err := svc.ListByAccount(savings.ID)
+	savingsRows, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) error = %v", err)
 	}
@@ -536,7 +537,7 @@ func TestVoidTransaction_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *
 	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -549,14 +550,14 @@ func TestVoidTransaction_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 	if len(adapter.rows) != 1 {
 		t.Fatalf("expected 1 investment counterpart pre-void, got %d", len(adapter.rows))
 	}
 
-	if err := svc.VoidTransaction(parent.ID); err != nil {
+	if err := svc.VoidTransaction(t.Context(), parent.ID); err != nil {
 		t.Fatalf("VoidTransaction(parent) error = %v", err)
 	}
 
@@ -564,7 +565,7 @@ func TestVoidTransaction_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *
 		t.Errorf("expected 0 investment counterparts after parent void, got %d (cascade missed)", len(adapter.rows))
 	}
 
-	got, err := svc.GetByID(parent.ID)
+	got, err := svc.GetByID(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetByID(parent) error = %v", err)
 	}
@@ -574,7 +575,7 @@ func TestVoidTransaction_OfParentWithInvestmentSplit_CascadesToInvestmentRow(t *
 	if !got.Amount.IsZero() {
 		t.Errorf("parent.Amount = %s, want 0", got.Amount.String())
 	}
-	remaining, err := svc.GetSplits(parent.ID)
+	remaining, err := svc.GetSplits(t.Context(), parent.ID)
 	if err != nil {
 		t.Fatalf("GetSplits(parent) error = %v", err)
 	}
@@ -593,7 +594,7 @@ func TestVoidTransaction_OfParentWithMixedCounterparts_CascadesBoth(t *testing.T
 	ira := createTestAccountOfType(t, accountRepo, "IRA", account.TypeInvestment)
 
 	salary := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(salary); err != nil {
+	if err := categoryRepo.Create(t.Context(), salary); err != nil {
 		t.Fatalf("Create salary category: %v", err)
 	}
 
@@ -613,12 +614,12 @@ func TestVoidTransaction_OfParentWithMixedCounterparts_CascadesBoth(t *testing.T
 		Amount:            types.MustNewMoney("-200.00"),
 		TransferAccountID: types.NullableID{ID: ira.ID, Valid: true},
 	}
-	if err := svc.CreateWithSplits(parent, []*Split{salaryLine, savingsLine, contribLine}); err != nil {
+	if err := svc.CreateWithSplits(t.Context(), parent, []*Split{salaryLine, savingsLine, contribLine}); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Pre-state: 1 paired regular row in Savings, 1 adapter row for IRA.
-	savingsBefore, err := svc.ListByAccount(savings.ID)
+	savingsBefore, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) pre-void: %v", err)
 	}
@@ -629,11 +630,11 @@ func TestVoidTransaction_OfParentWithMixedCounterparts_CascadesBoth(t *testing.T
 		t.Fatalf("expected 1 investment counterpart pre-void, got %d", len(adapter.rows))
 	}
 
-	if err := svc.VoidTransaction(parent.ID); err != nil {
+	if err := svc.VoidTransaction(t.Context(), parent.ID); err != nil {
 		t.Fatalf("VoidTransaction(parent) error = %v", err)
 	}
 
-	savingsAfter, err := svc.ListByAccount(savings.ID)
+	savingsAfter, err := svc.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("ListByAccount(savings) post-void: %v", err)
 	}

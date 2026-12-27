@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/types"
@@ -16,42 +17,42 @@ import (
 // ordering-sensitive.
 
 // Deposit creates a deposit transaction that increases the cash position in an investment account.
-func (s *Service) Deposit(accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	return s.cashOp(TransactionTypeDeposit, accountID, types.NullableID{}, date, amount, memo, types.Now())
+func (s *Service) Deposit(ctx context.Context, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
+	return s.cashOp(ctx, TransactionTypeDeposit, accountID, types.NullableID{}, date, amount, memo, types.Now())
 }
 
 // Withdrawal creates a withdrawal transaction that decreases the cash position in an investment account.
-func (s *Service) Withdrawal(accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	return s.cashOp(TransactionTypeWithdrawal, accountID, types.NullableID{}, date, amount, memo, types.Now())
+func (s *Service) Withdrawal(ctx context.Context, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
+	return s.cashOp(ctx, TransactionTypeWithdrawal, accountID, types.NullableID{}, date, amount, memo, types.Now())
 }
 
 // Interest creates an interest transaction that increases the cash position in an investment account.
-func (s *Service) Interest(accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	return s.cashOp(TransactionTypeInterest, accountID, types.NullableID{}, date, amount, memo, types.Now())
+func (s *Service) Interest(ctx context.Context, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
+	return s.cashOp(ctx, TransactionTypeInterest, accountID, types.NullableID{}, date, amount, memo, types.Now())
 }
 
 // Fee creates a fee transaction that decreases the cash position in an investment account.
-func (s *Service) Fee(accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	return s.cashOp(TransactionTypeFee, accountID, types.NullableID{}, date, amount, memo, types.Now())
+func (s *Service) Fee(ctx context.Context, accountID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
+	return s.cashOp(ctx, TransactionTypeFee, accountID, types.NullableID{}, date, amount, memo, types.Now())
 }
 
 // Dividend creates a cash dividend transaction that increases the cash position.
 // The security and share count are unchanged. The amount is stored as positive (adds cash).
-func (s *Service) Dividend(accountID types.ID, securityID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
-	return s.cashOp(TransactionTypeDividend, accountID, types.NullableID{ID: securityID, Valid: true}, date, amount, memo, types.Now())
+func (s *Service) Dividend(ctx context.Context, accountID types.ID, securityID types.ID, date types.Date, amount types.Money, memo string) (*Transaction, error) {
+	return s.cashOp(ctx, TransactionTypeDividend, accountID, types.NullableID{ID: securityID, Valid: true}, date, amount, memo, types.Now())
 }
 
 // cashOp writes one cash-only row. amount is a magnitude: a withdrawal and a
 // fee store it negative, the other types positive. placedAt is the row's
 // CreatedAt, which orders it among the rows of its date in the register; an
 // edit that keeps the date keeps the old row's place.
-func (s *Service) cashOp(txnType TransactionType, accountID types.ID, securityID types.NullableID, date types.Date, amount types.Money, memo string, placedAt types.Timestamp) (*Transaction, error) {
+func (s *Service) cashOp(ctx context.Context, txnType TransactionType, accountID types.ID, securityID types.NullableID, date types.Date, amount types.Money, memo string, placedAt types.Timestamp) (*Transaction, error) {
 	if s.tx == nil {
-		return inOwnTx(s, func(b *Service) (*Transaction, error) {
-			return b.cashOp(txnType, accountID, securityID, date, amount, memo, placedAt)
+		return inOwnTx(ctx, s, func(b *Service) (*Transaction, error) {
+			return b.cashOp(ctx, txnType, accountID, securityID, date, amount, memo, placedAt)
 		})
 	}
-	if err := s.requireInvestmentAccount(accountID); err != nil {
+	if err := s.requireInvestmentAccount(ctx, accountID); err != nil {
 		return nil, err
 	}
 	if !amount.IsPositive() {
@@ -67,10 +68,10 @@ func (s *Service) cashOp(txnType TransactionType, accountID types.ID, securityID
 	if memo != "" {
 		txn.SetMemo(memo)
 	}
-	if err := s.validateTransaction(txn); err != nil {
+	if err := s.validateTransaction(ctx, txn); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Create(txn); err != nil {
+	if err := s.repo.Create(ctx, txn); err != nil {
 		return nil, fmt.Errorf("failed to create %s transaction: %w", txnType, err)
 	}
 	return txn, nil

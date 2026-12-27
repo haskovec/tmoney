@@ -46,25 +46,25 @@ func TestTransactionSearch_ByPayee(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Amazon")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn1 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-50.00"))
 	txn1.SetPayee(py.ID)
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("failed to create transaction 1: %v", err)
 	}
 
 	txn2 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-25.00"))
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("failed to create transaction 2: %v", err)
 	}
 
@@ -102,14 +102,14 @@ func TestTransactionSearch_ByMemo(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.Today(),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn1 := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-75.00"))
 	txn1.SetMemo("Office supplies from Staples")
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -148,30 +148,30 @@ func TestTransactionSearch_WithAccountFilter(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(checking); err != nil {
+	if err := acctRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("failed to create checking account: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("5000.00"), types.Today())
-	if err := acctRepo.Create(savings); err != nil {
+	if err := acctRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("failed to create savings account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Target")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn1 := transactiondom.NewTransaction(checking.ID, types.Today(), types.MustNewMoney("-50.00"))
 	txn1.SetPayee(py.ID)
-	if err := txnRepo.Create(txn1); err != nil {
+	if err := txnRepo.Create(t.Context(), txn1); err != nil {
 		t.Fatalf("failed to create checking transaction: %v", err)
 	}
 
 	txn2 := transactiondom.NewTransaction(savings.ID, types.Today(), types.MustNewMoney("-30.00"))
 	txn2.SetPayee(py.ID)
-	if err := txnRepo.Create(txn2); err != nil {
+	if err := txnRepo.Create(t.Context(), txn2); err != nil {
 		t.Fatalf("failed to create savings transaction: %v", err)
 	}
 
@@ -211,13 +211,13 @@ func TestTransactionSearch_WithMinMaxAmount(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Store")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
@@ -226,7 +226,7 @@ func TestTransactionSearch_WithMinMaxAmount(t *testing.T) {
 	for _, amt := range amounts {
 		txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney(amt))
 		txn.SetPayee(py.ID)
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("failed to create transaction: %v", err)
 		}
 	}
@@ -278,13 +278,13 @@ func TestTransactionSearch_WithDateFilter(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Coffee Shop")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
@@ -294,7 +294,7 @@ func TestTransactionSearch_WithDateFilter(t *testing.T) {
 		d, _ := types.ParseDate(ds)
 		txn := transactiondom.NewTransaction(acct.ID, d, types.MustNewMoney("-5.00"))
 		txn.SetPayee(py.ID)
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("failed to create transaction: %v", err)
 		}
 	}
@@ -354,20 +354,20 @@ func TestTransactionSearch_ShowIDs_AddsIDColumn(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Amazon")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-50.00"))
 	txn.SetPayee(py.ID)
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	database.Close()
@@ -389,20 +389,20 @@ func TestTransactionSearch_DefaultOmitsIDColumn(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Amazon")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
 	txnRepo := transactiondom.NewRepository(database)
 	txn := transactiondom.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-50.00"))
 	txn.SetPayee(py.ID)
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 	database.Close()

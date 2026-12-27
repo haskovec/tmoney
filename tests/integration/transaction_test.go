@@ -29,7 +29,7 @@ func TestTransactionLifecycle(t *testing.T) {
 		types.MustNewMoney("1000.00"),
 		types.NewDate(2024, 1, 1),
 	)
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -44,7 +44,7 @@ func TestTransactionLifecycle(t *testing.T) {
 		)
 		txn.SetMemo("Coffee shop")
 
-		err := txnRepo.Create(txn)
+		err := txnRepo.Create(t.Context(), txn)
 		if err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
@@ -53,7 +53,7 @@ func TestTransactionLifecycle(t *testing.T) {
 
 	// Step 2: List transactions
 	t.Run("List transactions", func(t *testing.T) {
-		transactions, err := txnRepo.List()
+		transactions, err := txnRepo.List(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to list transactions: %v", err)
 		}
@@ -76,7 +76,7 @@ func TestTransactionLifecycle(t *testing.T) {
 
 	// Step 3: Get by ID
 	t.Run("Get transaction by ID", func(t *testing.T) {
-		txn, err := txnRepo.GetByID(transactionID)
+		txn, err := txnRepo.GetByID(t.Context(), transactionID)
 		if err != nil {
 			t.Fatalf("Failed to get transaction: %v", err)
 		}
@@ -87,7 +87,7 @@ func TestTransactionLifecycle(t *testing.T) {
 
 	// Step 4: Update transaction
 	t.Run("Update transaction", func(t *testing.T) {
-		txn, err := txnRepo.GetByID(transactionID)
+		txn, err := txnRepo.GetByID(t.Context(), transactionID)
 		if err != nil {
 			t.Fatalf("Failed to get transaction: %v", err)
 		}
@@ -95,13 +95,13 @@ func TestTransactionLifecycle(t *testing.T) {
 		txn.Clear() // Mark as cleared
 		txn.SetMemo("Coffee shop - updated")
 
-		err = txnRepo.Update(txn)
+		err = txnRepo.Update(t.Context(), txn)
 		if err != nil {
 			t.Fatalf("Failed to update transaction: %v", err)
 		}
 
 		// Verify update
-		updated, err := txnRepo.GetByID(transactionID)
+		updated, err := txnRepo.GetByID(t.Context(), transactionID)
 		if err != nil {
 			t.Fatalf("Failed to get updated transaction: %v", err)
 		}
@@ -115,13 +115,13 @@ func TestTransactionLifecycle(t *testing.T) {
 
 	// Step 5: Delete transaction
 	t.Run("Delete transaction", func(t *testing.T) {
-		err := txnRepo.Delete(transactionID)
+		err := txnRepo.Delete(t.Context(), transactionID)
 		if err != nil {
 			t.Fatalf("Failed to delete transaction: %v", err)
 		}
 
 		// Verify deletion
-		transactions, err := txnRepo.List()
+		transactions, err := txnRepo.List(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to list transactions: %v", err)
 		}
@@ -142,10 +142,10 @@ func TestTransactionListByAccount(t *testing.T) {
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, types.Today())
 
-	if err := accountRepo.Create(checking); err != nil {
+	if err := accountRepo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("Failed to create checking account: %v", err)
 	}
-	if err := accountRepo.Create(savings); err != nil {
+	if err := accountRepo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("Failed to create savings account: %v", err)
 	}
 
@@ -155,13 +155,13 @@ func TestTransactionListByAccount(t *testing.T) {
 	txn3 := transaction.NewTransaction(savings.ID, types.NewDate(2024, 1, 12), types.MustNewMoney("500.00"))
 
 	for _, txn := range []*transaction.Transaction{txn1, txn2, txn3} {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 	}
 
 	// List transactions by checking account
-	checkingTxns, err := txnRepo.ListByAccount(checking.ID)
+	checkingTxns, err := txnRepo.ListByAccount(t.Context(), checking.ID)
 	if err != nil {
 		t.Fatalf("Failed to list checking transactions: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestTransactionListByAccount(t *testing.T) {
 	}
 
 	// List transactions by savings account
-	savingsTxns, err := txnRepo.ListByAccount(savings.ID)
+	savingsTxns, err := txnRepo.ListByAccount(t.Context(), savings.ID)
 	if err != nil {
 		t.Fatalf("Failed to list savings transactions: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestTransactionNotFound(t *testing.T) {
 	txnRepo := transaction.NewRepository(database)
 
 	// Try to get non-existent transaction
-	_, err := txnRepo.GetByID(types.NewID())
+	_, err := txnRepo.GetByID(t.Context(), types.NewID())
 	if err == nil {
 		t.Error("Expected error for non-existent transaction")
 	}
@@ -200,7 +200,7 @@ func TestTransactionNotFound(t *testing.T) {
 	}
 
 	// Try to delete non-existent transaction
-	err = txnRepo.Delete(types.NewID())
+	err = txnRepo.Delete(t.Context(), types.NewID())
 	if err == nil {
 		t.Error("Expected error for deleting non-existent transaction")
 	}
@@ -222,7 +222,7 @@ func TestTransactionRequiresValidAccount(t *testing.T) {
 		types.MustNewMoney("-50.00"),
 	)
 
-	err := txnRepo.Create(txn)
+	err := txnRepo.Create(t.Context(), txn)
 	if err == nil {
 		t.Error("Expected error when creating transaction with non-existent account")
 	}
@@ -240,12 +240,12 @@ func TestTransactionCountByAccount(t *testing.T) {
 
 	// Create account
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
 	// Initially should be zero
-	count, err := txnRepo.CountByAccount(acct.ID)
+	count, err := txnRepo.CountByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("Failed to count transactions: %v", err)
 	}
@@ -256,13 +256,13 @@ func TestTransactionCountByAccount(t *testing.T) {
 	// Create some transactions
 	for range 3 {
 		txn := transaction.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-10.00"))
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 	}
 
 	// Should now be 3
-	count, err = txnRepo.CountByAccount(acct.ID)
+	count, err = txnRepo.CountByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("Failed to count transactions: %v", err)
 	}
@@ -282,19 +282,19 @@ func TestTransactionWithAllFields(t *testing.T) {
 
 	// Create account
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
 	// Create category
 	cat := category.NewCategory("Food", category.TypeExpense)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Failed to create category: %v", err)
 	}
 
 	// Create payee
 	py := payee.NewPayee("Coffee Shop")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("Failed to create payee: %v", err)
 	}
 
@@ -310,12 +310,12 @@ func TestTransactionWithAllFields(t *testing.T) {
 	txn.SetCheckNumber("1234")
 	txn.Clear()
 
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Failed to create transaction: %v", err)
 	}
 
 	// Retrieve and verify all fields
-	retrieved, err := txnRepo.GetByID(txn.ID)
+	retrieved, err := txnRepo.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("Failed to get transaction: %v", err)
 	}
@@ -346,18 +346,18 @@ func TestAccountWithTransactionCannotBeDeleted(t *testing.T) {
 
 	// Create account
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
 	// Create transaction
 	txn := transaction.NewTransaction(acct.ID, types.Today(), types.MustNewMoney("-10.00"))
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Failed to create transaction: %v", err)
 	}
 
 	// Try to delete account
-	err := accountRepo.Delete(acct.ID)
+	err := accountRepo.Delete(t.Context(), acct.ID)
 	if err == nil {
 		t.Error("Expected error when deleting account with transactions")
 	}
@@ -376,7 +376,7 @@ func TestTransactionSearchByPayee(t *testing.T) {
 
 	// Create account
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -386,7 +386,7 @@ func TestTransactionSearchByPayee(t *testing.T) {
 	gasStation := payee.NewPayee("Gas Station")
 
 	for _, py := range []*payee.Payee{coffeeShop, grocery, gasStation} {
-		if err := payeeRepo.Create(py); err != nil {
+		if err := payeeRepo.Create(t.Context(), py); err != nil {
 			t.Fatalf("Failed to create payee: %v", err)
 		}
 	}
@@ -397,13 +397,13 @@ func TestTransactionSearchByPayee(t *testing.T) {
 	txn3 := transaction.NewTransactionWithPayee(acct.ID, types.NewDate(2024, 1, 12), types.MustNewMoney("-30.00"), gasStation.ID)
 
 	for _, txn := range []*transaction.Transaction{txn1, txn2, txn3} {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 	}
 
 	t.Run("Search by exact payee name", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{PayeeName: "Coffee Shop"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{PayeeName: "Coffee Shop"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -413,7 +413,7 @@ func TestTransactionSearchByPayee(t *testing.T) {
 	})
 
 	t.Run("Search by partial payee name", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{PayeeName: "shop"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{PayeeName: "shop"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -423,7 +423,7 @@ func TestTransactionSearchByPayee(t *testing.T) {
 	})
 
 	t.Run("Search is case-insensitive", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{PayeeName: "COFFEE"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{PayeeName: "COFFEE"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -433,7 +433,7 @@ func TestTransactionSearchByPayee(t *testing.T) {
 	})
 
 	t.Run("Search with no matches", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{PayeeName: "Restaurant"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{PayeeName: "Restaurant"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -443,7 +443,7 @@ func TestTransactionSearchByPayee(t *testing.T) {
 	})
 
 	t.Run("Search matches multiple payees", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{PayeeName: "store"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{PayeeName: "store"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -462,7 +462,7 @@ func TestTransactionSearchByMemo(t *testing.T) {
 
 	// Create account
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -477,13 +477,13 @@ func TestTransactionSearchByMemo(t *testing.T) {
 	txn3.SetMemo("Afternoon coffee break")
 
 	for _, txn := range []*transaction.Transaction{txn1, txn2, txn3} {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 	}
 
 	t.Run("Search by memo keyword", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{Memo: "coffee"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{Memo: "coffee"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -493,7 +493,7 @@ func TestTransactionSearchByMemo(t *testing.T) {
 	})
 
 	t.Run("Search is case-insensitive", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{Memo: "WEEKLY"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{Memo: "WEEKLY"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -503,7 +503,7 @@ func TestTransactionSearchByMemo(t *testing.T) {
 	})
 
 	t.Run("Search with no matches", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{Memo: "dinner"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{Memo: "dinner"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -523,7 +523,7 @@ func TestTransactionSearchByCategory(t *testing.T) {
 
 	// Create account
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
@@ -533,7 +533,7 @@ func TestTransactionSearchByCategory(t *testing.T) {
 	utilities := category.NewCategory("Utilities", category.TypeExpense)
 
 	for _, cat := range []*category.Category{food, transport, utilities} {
-		if err := categoryRepo.Create(cat); err != nil {
+		if err := categoryRepo.Create(t.Context(), cat); err != nil {
 			t.Fatalf("Failed to create category: %v", err)
 		}
 	}
@@ -549,13 +549,13 @@ func TestTransactionSearchByCategory(t *testing.T) {
 	txn3.SetCategory(utilities.ID)
 
 	for _, txn := range []*transaction.Transaction{txn1, txn2, txn3} {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 	}
 
 	t.Run("Search by category name", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{CategoryName: "Food"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{CategoryName: "Food"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -565,7 +565,7 @@ func TestTransactionSearchByCategory(t *testing.T) {
 	})
 
 	t.Run("Search is case-insensitive", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{CategoryName: "transportation"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{CategoryName: "transportation"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -575,7 +575,7 @@ func TestTransactionSearchByCategory(t *testing.T) {
 	})
 
 	t.Run("Search by partial category name", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{CategoryName: "util"})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{CategoryName: "util"})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}
@@ -599,20 +599,20 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.ZeroMoney, types.Today())
 
 	for _, acct := range []*account.Account{checking, savings} {
-		if err := accountRepo.Create(acct); err != nil {
+		if err := accountRepo.Create(t.Context(), acct); err != nil {
 			t.Fatalf("Failed to create account: %v", err)
 		}
 	}
 
 	// Create payees
 	coffeeShop := payee.NewPayee("Coffee Shop")
-	if err := payeeRepo.Create(coffeeShop); err != nil {
+	if err := payeeRepo.Create(t.Context(), coffeeShop); err != nil {
 		t.Fatalf("Failed to create payee: %v", err)
 	}
 
 	// Create category
 	food := category.NewCategory("Food", category.TypeExpense)
-	if err := categoryRepo.Create(food); err != nil {
+	if err := categoryRepo.Create(t.Context(), food); err != nil {
 		t.Fatalf("Failed to create category: %v", err)
 	}
 
@@ -630,7 +630,7 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	txn3.SetMemo("Quick espresso")
 
 	for _, txn := range []*transaction.Transaction{txn1, txn2, txn3} {
-		if err := txnRepo.Create(txn); err != nil {
+		if err := txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("Failed to create transaction: %v", err)
 		}
 	}
@@ -638,7 +638,7 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	t.Run("Search by payee and date range", func(t *testing.T) {
 		startDate := types.NewDate(2024, 1, 1)
 		endDate := types.NewDate(2024, 1, 31)
-		results, err := txnRepo.Search(transaction.SearchCriteria{
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{
 			PayeeName: "Coffee",
 			StartDate: &startDate,
 			EndDate:   &endDate,
@@ -652,7 +652,7 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	})
 
 	t.Run("Search by account and memo", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{
 			AccountID: &checking.ID,
 			Memo:      "coffee",
 		})
@@ -665,7 +665,7 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	})
 
 	t.Run("Search by category, payee, and account", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{
 			CategoryName: "Food",
 			PayeeName:    "Coffee",
 			AccountID:    &savings.ID,
@@ -681,7 +681,7 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	t.Run("Search with no matching criteria", func(t *testing.T) {
 		startDate := types.NewDate(2024, 3, 1)
 		endDate := types.NewDate(2024, 3, 31)
-		results, err := txnRepo.Search(transaction.SearchCriteria{
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{
 			PayeeName: "Coffee",
 			StartDate: &startDate,
 			EndDate:   &endDate,
@@ -695,7 +695,7 @@ func TestTransactionSearchCombinedCriteria(t *testing.T) {
 	})
 
 	t.Run("Empty criteria returns all transactions", func(t *testing.T) {
-		results, err := txnRepo.Search(transaction.SearchCriteria{})
+		results, err := txnRepo.Search(t.Context(), transaction.SearchCriteria{})
 		if err != nil {
 			t.Fatalf("Failed to search: %v", err)
 		}

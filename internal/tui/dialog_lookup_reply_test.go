@@ -22,7 +22,7 @@ func newAppWithSecurities(t *testing.T, tickers ...string) (*App, []*security.Se
 	var secs []*security.Security
 	for _, ticker := range tickers {
 		sec := security.NewSecurity(ticker, ticker+" Inc.", security.TypeStock)
-		if err := a.services.Security.Create(sec); err != nil {
+		if err := a.services.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 		secs = append(secs, sec)

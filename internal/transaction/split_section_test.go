@@ -33,7 +33,7 @@ func TestSplitValidate_PaycheckSectionAgreesWithSchema(t *testing.T) {
 		split.PaycheckSection = section
 
 		errs := split.Validate()
-		dbErr := splitRepo.Create(split)
+		dbErr := splitRepo.Create(t.Context(), split)
 		if errs.HasErrors() != (dbErr != nil) {
 			t.Errorf("section %+v: Validate = %v, database = %v; want them to agree", section, errs, dbErr)
 		}
@@ -56,7 +56,7 @@ func TestService_CreateWithSplits_RefusesUnknownPaycheckSection(t *testing.T) {
 	svc, accountRepo, categoryRepo, _ := createTestTransactionServiceWithCategories(t)
 	acct := createTestAccount(t, accountRepo, "Checking")
 	cat := category.NewCategory("Salary", category.TypeIncome)
-	if err := categoryRepo.Create(cat); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("Create category: %v", err)
 	}
 
@@ -64,7 +64,7 @@ func TestService_CreateWithSplits_RefusesUnknownPaycheckSection(t *testing.T) {
 	split := NewSplit(txn.ID, cat.ID, txn.Amount)
 	split.PaycheckSection = types.NullableString{String: "bonus", Valid: true}
 
-	err := svc.CreateWithSplits(txn, []*Split{split})
+	err := svc.CreateWithSplits(t.Context(), txn, []*Split{split})
 	if _, ok := errors.AsType[*types.ServiceValidationError](err); !ok {
 		t.Fatalf("CreateWithSplits error = %v, want a ServiceValidationError", err)
 	}

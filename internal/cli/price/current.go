@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -56,13 +57,13 @@ func runPriceCurrent(opts *priceCurrentOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
 
 	asOf := types.Today()
-	p, err := svc.Price.GetCurrentPrice(sec.ID, asOf)
+	p, err := svc.Price.GetCurrentPrice(context.TODO(), sec.ID, asOf)
 	if err != nil {
 		if _, notFound := errors.AsType[*dberrors.NotFoundError](err); notFound {
 			return fmt.Errorf("no price found for %s", cmdutil.SecurityRef(sec.Ticker, sec.Name))

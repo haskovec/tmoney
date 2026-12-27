@@ -222,13 +222,13 @@ func TestExport_WriteErrorIsReturned(t *testing.T) {
 				map[string][]*transaction.Transaction{acct.ID.String(): txns}, nil, nil, nil)
 			opts := ExportOptions{Format: format}
 			var buf bytes.Buffer
-			if _, err := svc.Export(&buf, opts); err != nil {
+			if _, err := svc.Export(t.Context(), &buf, opts); err != nil {
 				t.Fatalf("Export to a buffer: %v", err)
 			}
 			if buf.Len() >= 4096 {
 				t.Fatalf("the export is %d bytes; it must fit in the 4 KiB buffer", buf.Len())
 			}
-			result, err := svc.Export(&failAfter{limit: buf.Len() - 1}, opts)
+			result, err := svc.Export(t.Context(), &failAfter{limit: buf.Len() - 1}, opts)
 			if !errors.Is(err, errNoSpace) {
 				t.Fatalf("Export error = %v, want one that wraps %v", err, errNoSpace)
 			}

@@ -1,6 +1,7 @@
 package price
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -85,13 +86,13 @@ func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
 	// Resolve the security set: one (when a selector is given) or all.
 	var secs []*security.Security
 	if opts.ticker != "" || opts.isin != "" || opts.name != "" {
-		sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+		sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 		if err != nil {
 			return err
 		}
 		secs = []*security.Security{sec}
 	} else {
-		secs, err = svc.Security.List(security.Filter{}) // include hidden — bad prices corrupt their valuation too
+		secs, err = svc.Security.List(context.TODO(), security.Filter{}) // include hidden — bad prices corrupt their valuation too
 		if err != nil {
 			return fmt.Errorf("failed to list securities: %w", err)
 		}
@@ -99,7 +100,7 @@ func runPriceCleanup(opts *priceCleanupOptions, w, errW io.Writer) error {
 
 	var candidates []cleanupCandidate
 	for _, sec := range secs {
-		items, err := svc.Investment.ListIncomeOnlyTransactionPrices(sec.ID)
+		items, err := svc.Investment.ListIncomeOnlyTransactionPrices(context.TODO(), sec.ID)
 		if err != nil {
 			return err
 		}
@@ -197,7 +198,7 @@ func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *p
 		// row and avoids DuckDB's "Failed to delete all rows from index" error,
 		// which can strike an individual row on a DELETE.
 		if len(replacements) > 0 {
-			if _, err := svc.Price.BulkImport(replacements, true); err != nil {
+			if _, err := svc.Price.BulkImport(context.TODO(), replacements, true); err != nil {
 				return fmt.Errorf("replace prices (nothing was changed): %w", err)
 			}
 		}
@@ -214,7 +215,7 @@ func applyCleanup(w, errW io.Writer, database *db.DB, svc *app.Services, opts *p
 			results = append(results, cleanupResult{action: "deleted", detail: detail})
 		}
 		if len(ids) > 0 {
-			if err := svc.Price.DeletePrices(ids); err != nil {
+			if err := svc.Price.DeletePrices(context.TODO(), ids); err != nil {
 				return fmt.Errorf("delete prices (nothing was changed): %w", err)
 			}
 		}

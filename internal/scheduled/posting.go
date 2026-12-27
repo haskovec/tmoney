@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -27,8 +28,8 @@ import (
 // For multi-line scheduled transactions (with child Splits), the amount override is
 // not supported — per-instance amount edits go through the post-time preview dialog.
 // Returns the created transaction.
-func (s *Service) Post(id types.ID, amount *types.Money) (*transaction.Transaction, error) {
-	txn, _, err := s.PostReturningSplits(id, amount)
+func (s *Service) Post(ctx context.Context, id types.ID, amount *types.Money) (*transaction.Transaction, error) {
+	txn, _, err := s.PostReturningSplits(ctx, id, amount)
 	return txn, err
 }
 
@@ -39,15 +40,15 @@ func (s *Service) Post(id types.ID, amount *types.Money) (*transaction.Transacti
 // balance, which can change between the original post and a later redo, so a
 // redo that re-ran Post would produce different rows. Store-and-replay keeps
 // redo deterministic.
-func (s *Service) PostReturningSplits(id types.ID, amount *types.Money) (*transaction.Transaction, []*transaction.Split, error) {
-	out, err := s.postManually(id, nil, amount)
+func (s *Service) PostReturningSplits(ctx context.Context, id types.ID, amount *types.Money) (*transaction.Transaction, []*transaction.Split, error) {
+	out, err := s.postManually(ctx, id, nil, amount)
 	return out.txn, out.splits, err
 }
 
 // PostWithDate creates a transaction from a scheduled transaction with a specific date.
 // Useful when posting a due transaction on a date other than the scheduled next_date.
-func (s *Service) PostWithDate(id types.ID, date types.Date, amount *types.Money) (*transaction.Transaction, error) {
-	out, err := s.postManually(id, &date, amount)
+func (s *Service) PostWithDate(ctx context.Context, id types.ID, date types.Date, amount *types.Money) (*transaction.Transaction, error) {
+	out, err := s.postManually(ctx, id, &date, amount)
 	return out.txn, err
 }
 
@@ -61,8 +62,8 @@ func (s *Service) PostWithDate(id types.ID, date types.Date, amount *types.Money
 // from the returned row got nothing, skipped its delete, and still rewound the
 // schedule. That is a silent double-post, and it is the manual-door twin of the
 // auto-post bug fixed alongside this.
-func (s *Service) PostWithDateReturningTransfer(id types.ID, date types.Date, amount *types.Money) (*transaction.Transaction, types.ID, error) {
-	out, err := s.postManually(id, &date, amount)
+func (s *Service) PostWithDateReturningTransfer(ctx context.Context, id types.ID, date types.Date, amount *types.Money) (*transaction.Transaction, types.ID, error) {
+	out, err := s.postManually(ctx, id, &date, amount)
 	return out.txn, out.transferID, err
 }
 
@@ -75,13 +76,13 @@ func (s *Service) PostWithDateReturningTransfer(id types.ID, date types.Date, am
 // same time post two occurrences, not the same one twice.
 //
 // date is nil for the schedule's own next_date, or the caller's chosen date.
-func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Money) (postedOccurrence, error) {
+func (s *Service) postManually(ctx context.Context, id types.ID, date *types.Date, amount *types.Money) (postedOccurrence, error) {
 	var (
 		none, out      postedOccurrence
 		occurrenceDate types.Date
 	)
-	if err := s.RunInTx(func(b *Service) error {
-		st, err := b.postable(id)
+	if err := s.RunInTx(ctx, func(b *Service) error {
+		st, err := b.postable(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -93,24 +94,24 @@ func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Mone
 		if date != nil {
 			occurrenceDate = *date
 		}
-		resolved, err := b.manualAmount(st, amount)
+		resolved, err := b.manualAmount(ctx, st, amount)
 		if err != nil {
 			return err
 		}
 
-		posted, err := b.postOccurrence(st, occurrenceDate, resolved)
+		posted, err := b.postOccurrence(ctx, st, occurrenceDate, resolved)
 		if err != nil {
 			return err
 		}
 		out = posted
-		return b.advanceAfterPost(st)
+		return b.advanceAfterPost(ctx, st)
 	}); err != nil {
 		// A loan already paid off at post time is a terminal state: refuse the post
 		// and mark the schedule completed on the spot, so an ad-hoc payoff transfer
 		// cannot strand a never-postable due schedule. The transaction above rolled
 		// back without writing anything, so this mark stands alone.
 		if errors.Is(err, ErrLoanPaidOff) {
-			_ = s.completePaidOffLoan(id, occurrenceDate)
+			_ = s.completePaidOffLoan(context.WithoutCancel(ctx), id, occurrenceDate)
 		}
 		return none, err
 	}
@@ -120,15 +121,15 @@ func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Mone
 // postable reads the schedule id for a post, on a bound service. It refuses a
 // completed schedule and one that references a closed account (a manual post
 // refuses with a clear error and the schedule stays due).
-func (s *Service) postable(id types.ID) (*Transaction, error) {
-	st, err := s.repo.GetByID(id)
+func (s *Service) postable(ctx context.Context, id types.ID) (*Transaction, error) {
+	st, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if st.IsCompleted() {
 		return nil, &CompletedError{ID: id.String()}
 	}
-	if err := s.ensureNoClosedAccounts(st); err != nil {
+	if err := s.ensureNoClosedAccounts(ctx, st); err != nil {
 		return nil, err
 	}
 	return st, nil
@@ -143,32 +144,32 @@ func (s *Service) postable(id types.ID) (*Transaction, error) {
 // marked completed here, before the write. finalizeLoanPayoff reads the loan
 // balance through the bound accountRepo, so it sees the principal counterpart
 // that was just posted. It is a no-op for any schedule that is not loan-shaped.
-func (s *Service) advanceAfterPost(st *Transaction) error {
+func (s *Service) advanceAfterPost(ctx context.Context, st *Transaction) error {
 	st.AdvanceSchedule()
-	if err := s.finalizeLoanPayoff(st); err != nil {
+	if err := s.finalizeLoanPayoff(ctx, st); err != nil {
 		return fmt.Errorf("failed to finalize loan payoff: %w", err)
 	}
-	return s.repo.Update(st)
+	return s.repo.Update(ctx, st)
 }
 
 // completePaidOffLoan marks the loan schedule id completed when the loan owes
 // nothing on date. It runs after the refusal of a post (ErrLoanPaidOff) has
 // rolled back, so it reads the schedule and the balance again, in the
 // transaction that writes the mark.
-func (s *Service) completePaidOffLoan(id types.ID, date types.Date) error {
-	return s.RunInTx(func(b *Service) error {
-		st, err := b.repo.GetByID(id)
+func (s *Service) completePaidOffLoan(ctx context.Context, id types.ID, date types.Date) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		st, err := b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
 		if st.IsCompleted() {
 			return nil
 		}
-		if _, err := b.ComputeLoanSplits(st, date); !errors.Is(err, ErrLoanPaidOff) {
+		if _, err := b.ComputeLoanSplits(ctx, st, date); !errors.Is(err, ErrLoanPaidOff) {
 			return err
 		}
 		st.MarkCompleted()
-		return b.repo.Update(st)
+		return b.repo.Update(ctx, st)
 	})
 }
 
@@ -183,7 +184,7 @@ func (s *Service) completePaidOffLoan(id types.ID, date types.Date) error {
 // happen, whereas a batch must keep going. A failed read is returned as
 // itself: reported as AmountRequiredError, it told the user to enter an
 // amount when the file could not be read.
-func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Money, error) {
+func (s *Service) manualAmount(ctx context.Context, st *Transaction, amount *types.Money) (*types.Money, error) {
 	if amount != nil || st.HasAmount() || len(st.Splits) > 0 {
 		return amount, nil
 	}
@@ -194,7 +195,7 @@ func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Mon
 	}
 	// An estimate of $0 is no estimate (EstimateAmount gives nil for it): a
 	// post cannot write a $0 row.
-	estimated, err := s.EstimateAmount(st.ID)
+	estimated, err := s.EstimateAmount(ctx, st.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to estimate the amount of schedule %s: %w", st.ID, err)
 	}
@@ -228,7 +229,7 @@ func (s *Service) manualAmount(st *Transaction, amount *types.Money) (*types.Mon
 // date edit in the preview never shifts the schedule's cadence.
 //
 // Returns the persisted parent transaction.
-func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, splits []*transaction.Split) (*transaction.Transaction, error) {
+func (s *Service) PostWithEdits(ctx context.Context, id types.ID, txn *transaction.Transaction, splits []*transaction.Split) (*transaction.Transaction, error) {
 	if txn == nil {
 		return nil, fmt.Errorf("PostWithEdits requires a non-nil parent transaction")
 	}
@@ -248,20 +249,20 @@ func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, split
 	// schedule in one transaction (b.txnSvc is bound, so its
 	// Create/CreateWithSplits join this tx): no other post can come between the
 	// read and the advance, which closes the double-post window.
-	if err := s.RunInTx(func(b *Service) error {
-		st, err := b.postable(id)
+	if err := s.RunInTx(ctx, func(b *Service) error {
+		st, err := b.postable(ctx, id)
 		if err != nil {
 			return err
 		}
 		if len(splits) > 0 {
-			err = b.txnSvc.CreateWithSplits(txn, splits)
+			err = b.txnSvc.CreateWithSplits(ctx, txn, splits)
 		} else {
-			err = b.txnSvc.Create(txn)
+			err = b.txnSvc.Create(ctx, txn)
 		}
 		if err != nil {
 			return fmt.Errorf("failed to create transaction: %w", err)
 		}
-		return b.advanceAfterPost(st)
+		return b.advanceAfterPost(ctx, st)
 	}); err != nil {
 		return nil, err
 	}
@@ -271,9 +272,9 @@ func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, split
 // Skip advances the schedule without creating a transaction.
 // Useful when a scheduled payment is not made (e.g., skipping a bill payment).
 // It reads and writes the schedule in one transaction.
-func (s *Service) Skip(id types.ID) error {
-	return s.RunInTx(func(b *Service) error {
-		st, err := b.repo.GetByID(id)
+func (s *Service) Skip(ctx context.Context, id types.ID) error {
+	return s.RunInTx(ctx, func(b *Service) error {
+		st, err := b.repo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -281,6 +282,6 @@ func (s *Service) Skip(id types.ID) error {
 			return &CompletedError{ID: id.String()}
 		}
 		st.AdvanceSchedule()
-		return b.repo.Update(st)
+		return b.repo.Update(ctx, st)
 	})
 }

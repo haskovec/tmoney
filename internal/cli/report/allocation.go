@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -86,7 +87,7 @@ func runReportAllocation(opts *reportAllocationOptions, w, errW io.Writer) error
 // reportAllocation is runReportAllocation on open services. class is "" for
 // the full report; pie is nil for text.
 func reportAllocation(w io.Writer, svc *app.Services, class security.AssetClass, pie *cliPie) error {
-	rpt, err := svc.Report.Allocation()
+	rpt, err := svc.Report.Allocation(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to generate allocation report: %w", err)
 	}

@@ -23,13 +23,13 @@ func TestDeleteAction_RefusedByALaterAction(t *testing.T) {
 	t.Parallel()
 	half := SpinOffParams{ShareRatio: 1, ParentAllocationPct: 50}
 	spin := func(e mergerEnv, from, to types.ID, date types.Date) (*CorporateAction, error) {
-		return e.env.caSvc.SpinOff(from, to, date, half, bm("10"))
+		return e.env.caSvc.SpinOff(t.Context(), from, to, date, half, bm("10"))
 	}
 	merge := func(e mergerEnv, from, to types.ID, date types.Date) (*CorporateAction, error) {
-		return e.env.caSvc.Merger(from, to, date, MergerParams{ExchangeRatio: paramDec("1")})
+		return e.env.caSvc.Merger(t.Context(), from, to, date, MergerParams{ExchangeRatio: paramDec("1")})
 	}
 	split := func(e mergerEnv, _, _ types.ID, date types.Date) (*CorporateAction, error) {
-		return e.env.caSvc.Split(e.parent, date, SplitParams{Numerator: 2, Denominator: 1})
+		return e.env.caSvc.Split(t.Context(), e.parent, date, SplitParams{Numerator: 2, Denominator: 1})
 	}
 	type actionFunc func(e mergerEnv, from, to types.ID, date types.Date) (*CorporateAction, error)
 	spinOffStays := "tmoney cannot reverse a merger, so the spin-off stays"
@@ -69,7 +69,7 @@ func TestDeleteAction_RefusedByALaterAction(t *testing.T) {
 					t.Fatalf("later action error = %v", err)
 				}
 				before := investmentTables(t, e.env)
-				err = e.env.caSvc.DeleteAction(first.ID)
+				err = e.env.caSvc.DeleteAction(t.Context(), first.ID)
 				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "reversal", err, before)
 				if err == nil || !strings.Contains(err.Error(), tc.remedy) {
 					t.Errorf("error = %v, want the remedy %q", err, tc.remedy)
@@ -79,7 +79,7 @@ func TestDeleteAction_RefusedByALaterAction(t *testing.T) {
 				}
 				// The remedy works.
 				for _, ca := range []*CorporateAction{later, first} {
-					if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+					if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 						t.Fatalf("DeleteAction(%s) error = %v", ca.ActionType, err)
 					}
 				}
@@ -102,7 +102,7 @@ func TestReverseSpinOff_RefusedByAnotherActionIntoTheSameSecurity(t *testing.T) 
 	// Two of one parent, and one of another: each refusal names the rows on
 	// the same date, not a spin-off to reverse first, which is refused too.
 	for _, parent := range []types.ID{e.parent, e.parent, other} {
-		ca, err := e.env.caSvc.SpinOff(parent, e.child, dsDate, params, bm("10"))
+		ca, err := e.env.caSvc.SpinOff(t.Context(), parent, e.child, dsDate, params, bm("10"))
 		if err != nil {
 			t.Fatalf("SpinOff() error = %v", err)
 		}
@@ -110,7 +110,7 @@ func TestReverseSpinOff_RefusedByAnotherActionIntoTheSameSecurity(t *testing.T) 
 	}
 	for _, ca := range actions {
 		before := investmentTables(t, e.env)
-		err := e.env.caSvc.DeleteAction(ca.ID)
+		err := e.env.caSvc.DeleteAction(t.Context(), ca.ID)
 		assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "reversal", err, before)
 		if err == nil || !strings.Contains(err.Error(), "gave shares of KIDS on the same date") {
 			t.Errorf("error = %v, want the other spin-off named", err)
@@ -130,7 +130,7 @@ func TestReverseSpinOff_BackDatedSpinOffOfTheNewSecurity(t *testing.T) {
 		t.Run(fmt.Sprintf("legacy %t", legacy), func(t *testing.T) {
 			t.Parallel()
 			e := newMergerEnv(t)
-			first, err := e.env.caSvc.SpinOff(e.parent, e.child, dsDate, params, bm("10"))
+			first, err := e.env.caSvc.SpinOff(t.Context(), e.parent, e.child, dsDate, params, bm("10"))
 			if err != nil {
 				t.Fatalf("SpinOff() error = %v", err)
 			}
@@ -139,7 +139,7 @@ func TestReverseSpinOff_BackDatedSpinOffOfTheNewSecurity(t *testing.T) {
 				date = day(time.April, 1)
 			}
 			grand := createSec(t, e.env.secRepo, "GRND").ID
-			if _, err := e.env.caSvc.SpinOff(e.child, grand, date, params, bm("5")); err != nil {
+			if _, err := e.env.caSvc.SpinOff(t.Context(), e.child, grand, date, params, bm("5")); err != nil {
 				t.Fatalf("SpinOff(KIDS) error = %v", err)
 			}
 			if legacy {
@@ -148,13 +148,13 @@ func TestReverseSpinOff_BackDatedSpinOffOfTheNewSecurity(t *testing.T) {
 					"UPDATE corporate_actions SET action_date = ? WHERE CAST(target_security_id AS VARCHAR) = ?",
 					"UPDATE investment_transactions SET date = ? WHERE CAST(security_id AS VARCHAR) = ?",
 				} {
-					if _, err := e.env.db.Conn().Exec(q, february.Time(), grand.String()); err != nil {
+					if _, err := e.env.db.Conn().ExecContext(t.Context(), q, february.Time(), grand.String()); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
 			before := investmentTables(t, e.env)
-			err = e.env.caSvc.DeleteAction(first.ID)
+			err = e.env.caSvc.DeleteAction(t.Context(), first.ID)
 			if legacy {
 				assertRefusedUnchanged[*ActionBeforeLaterEventError](t, e.env, "reversal", err, before)
 				return
@@ -197,9 +197,9 @@ func TestDeleteAction_LaterSplits_Property(t *testing.T) {
 				switch {
 				case !withFirst:
 				case spinOff:
-					ca, err = e.env.caSvc.SpinOff(e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
+					ca, err = e.env.caSvc.SpinOff(t.Context(), e.parent, e.child, dsDate, SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}, bm("10"))
 				default:
-					ca, err = e.env.caSvc.Split(e.parent, dsDate, first)
+					ca, err = e.env.caSvc.Split(t.Context(), e.parent, dsDate, first)
 				}
 				if err != nil {
 					t.Fatalf("first action error = %v", err)
@@ -209,25 +209,25 @@ func TestDeleteAction_LaterSplits_Property(t *testing.T) {
 					if s.child {
 						sec = e.child
 					}
-					if _, err := e.env.caSvc.Split(sec, day(time.April, 1+i), s.params); err != nil {
+					if _, err := e.env.caSvc.Split(t.Context(), sec, day(time.April, 1+i), s.params); err != nil {
 						t.Fatalf("Split() error = %v", err)
 					}
 				}
 				if ca != nil {
-					if err := e.env.caSvc.DeleteAction(ca.ID); err != nil {
+					if err := e.env.caSvc.DeleteAction(t.Context(), ca.ID); err != nil {
 						t.Fatalf("DeleteAction() error = %v", err)
 					}
 				}
 				var out []string
 				for _, sec := range []types.ID{e.parent, e.child} {
-					lots, err := e.env.lotRepo.ListByAccountAndSecurity(e.accounts[0].ID, sec, true)
+					lots, err := e.env.lotRepo.ListByAccountAndSecurity(t.Context(), e.accounts[0].ID, sec, true)
 					if err != nil {
 						t.Fatal(err)
 					}
 					for _, l := range lots {
 						out = append(out, fmt.Sprintf("lot %s of %s @ %s", l.Shares, l.OriginalShares, l.CostPerShare.PerShareString()))
 					}
-					pos, err := e.env.positionRepo.GetByAccountAndSecurity(e.accounts[2].ID, sec)
+					pos, err := e.env.positionRepo.GetByAccountAndSecurity(t.Context(), e.accounts[2].ID, sec)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -279,7 +279,7 @@ func TestSplit_EqualSides(t *testing.T) {
 	e := newMergerEnv(t)
 	for _, n := range []int{1, 3} {
 		before := investmentTables(t, e.env)
-		_, err := e.env.caSvc.Split(e.parent, dsDate, SplitParams{Numerator: n, Denominator: n})
+		_, err := e.env.caSvc.Split(t.Context(), e.parent, dsDate, SplitParams{Numerator: n, Denominator: n})
 		if err == nil || !strings.Contains(err.Error(), "changes no shares") {
 			t.Errorf("Split(%d:%d) error = %v, want it refused", n, n, err)
 		}
@@ -288,17 +288,17 @@ func TestSplit_EqualSides(t *testing.T) {
 		}
 	}
 	old := NewCorporateAction(ActionTypeSplit, e.parent, dsDate, `{"numerator":1,"denominator":1}`)
-	if err := e.env.caRepo.Create(old); err != nil {
+	if err := e.env.caRepo.Create(t.Context(), old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.env.caSvc.Split(e.parent, day(time.April, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
+	if _, err := e.env.caSvc.Split(t.Context(), e.parent, day(time.April, 1), SplitParams{Numerator: 2, Denominator: 1}); err != nil {
 		t.Fatalf("Split(2:1) error = %v", err)
 	}
 	txn := replayBuy(t, e, 0, e.parent, day(time.February, 1), "5", "100")
-	if n, err := e.env.caSvc.CatchUpSplitsForTransaction(txn.ID); err != nil || n != 1 {
+	if n, err := e.env.caSvc.CatchUpSplitsForTransaction(t.Context(), txn.ID); err != nil || n != 1 {
 		t.Fatalf("CatchUpSplitsForTransaction() = %d, %v; want 1 split applied", n, err)
 	}
-	lot, err := e.env.lotRepo.GetBySourceTransaction(txn.ID)
+	lot, err := e.env.lotRepo.GetBySourceTransaction(t.Context(), txn.ID)
 	if err != nil || !lot.Shares.Equal(bq("10")) {
 		t.Errorf("lot = %v, %v; want 10 shares", lot, err)
 	}
@@ -310,14 +310,14 @@ func TestSetClearedStatus_WritesOnlyTheStatus(t *testing.T) {
 	e := newMergerEnv(t)
 	txn := replayBuy(t, e, 0, e.parent, day(time.February, 1), "5", "100")
 	for _, cleared := range []bool{true, false} {
-		if err := e.env.db.WithTx(func(tx db.Queryer) error {
+		if err := e.env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 			// A write that names another column than these two fails.
 			q := &failingQueryer{inner: tx, failSubstr: "account_id ="}
-			return e.env.invSvc.InTx(q).SetClearedStatus(txn.ID, cleared)
+			return e.env.invSvc.InTx(q).SetClearedStatus(t.Context(), txn.ID, cleared)
 		}); err != nil {
 			t.Fatalf("SetClearedStatus(%t) error = %v", cleared, err)
 		}
-		got, err := e.env.invRepo.GetByID(txn.ID)
+		got, err := e.env.invRepo.GetByID(t.Context(), txn.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

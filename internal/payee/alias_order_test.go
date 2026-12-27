@@ -35,7 +35,7 @@ func TestResolvePayee_MostSpecificAlias(t *testing.T) {
 			repo := NewRepository(createTestDB(t))
 			best, other := NewPayee("Best"), NewPayee("Other")
 			for _, p := range []*Payee{best, other} {
-				if err := repo.Create(p); err != nil {
+				if err := repo.Create(t.Context(), p); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -46,7 +46,7 @@ func TestResolvePayee_MostSpecificAlias(t *testing.T) {
 					t.Fatalf("alias %q does not match %q, so the case tests nothing", a.pattern, tt.input)
 				}
 			}
-			got, err := NewService(repo, repo.db).ResolvePayee(tt.input)
+			got, err := NewService(repo, repo.db).ResolvePayee(t.Context(), tt.input)
 			if err != nil || got == nil || got.ID != best.ID {
 				t.Errorf("ResolvePayee(%q) = %+v, %v; want the payee of %q", tt.input, got, err, tt.best.pattern)
 			}
@@ -94,7 +94,7 @@ func TestFindPayeeByPattern_Order_Property(t *testing.T) {
 			var aliases []*Alias
 			for i := range 14 {
 				p := NewPayee(fmt.Sprintf("Payee %02d", i))
-				if err := repo.Create(p); err != nil {
+				if err := repo.Create(t.Context(), p); err != nil {
 					t.Fatal(err)
 				}
 				names[p.ID] = p.Name
@@ -107,7 +107,7 @@ func TestFindPayeeByPattern_Order_Property(t *testing.T) {
 			}
 
 			for round := range 2 {
-				if _, err := repo.q().Exec(`DELETE FROM payee_aliases`); err != nil {
+				if _, err := repo.q().ExecContext(t.Context(), `DELETE FROM payee_aliases`); err != nil {
 					t.Fatal(err)
 				}
 				for _, i := range r.Perm(len(aliases)) {
@@ -133,7 +133,7 @@ func TestFindPayeeByPattern_Order_Property(t *testing.T) {
 						several++
 					}
 					for kind, from := range map[string]*Repository{"repository": repo, "ReadOnce": once} {
-						got, err := from.FindPayeeByPattern(input)
+						got, err := from.FindPayeeByPattern(t.Context(), input)
 						if err != nil {
 							t.Fatal(err)
 						}

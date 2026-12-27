@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -32,14 +33,14 @@ import (
 // reverseTxnEffects undoes a transaction's effect on positions and lots.
 // Callers MUST invoke this *before* deleting the underlying transaction,
 // because Repository.Delete cascades the junction rows we rely on.
-func (s *Service) reverseTxnEffects(txn *Transaction) error {
+func (s *Service) reverseTxnEffects(ctx context.Context, txn *Transaction) error {
 	switch txn.Type {
 	case TransactionTypeBuy, TransactionTypeReinvestDividend:
-		return s.reverseShareAddition(txn)
+		return s.reverseShareAddition(ctx, txn)
 	case TransactionTypeSell, TransactionTypeFeeLiquidation:
-		return s.reverseShareRemoval(txn)
+		return s.reverseShareRemoval(ctx, txn)
 	case TransactionTypeTransferShares:
-		return s.reverseTransferShares(txn)
+		return s.reverseTransferShares(ctx, txn)
 	case TransactionTypeDividend,
 		TransactionTypeFee,
 		TransactionTypeDeposit,
@@ -55,21 +56,21 @@ func (s *Service) reverseTxnEffects(txn *Transaction) error {
 // replaysAverageCost reports whether the account keeps an average-cost position
 // in the security that a replay of the ledger rebuilds, so that a reversal
 // leaves it to the caller's replay.
-func (s *Service) replaysAverageCost(acct *account.Account, securityID types.ID) (bool, error) {
+func (s *Service) replaysAverageCost(ctx context.Context, acct *account.Account, securityID types.ID) (bool, error) {
 	if acct.TrackLots {
 		return false, nil
 	}
-	_, ok, err := s.replayGate(acct, securityID)
+	_, ok, err := s.replayGate(ctx, acct, securityID)
 	return ok, err
 }
 
 // reverseShareAddition undoes a buy/reinvest's effect on the account's position or lot.
-func (s *Service) reverseShareAddition(txn *Transaction) error {
+func (s *Service) reverseShareAddition(ctx context.Context, txn *Transaction) error {
 	if !txn.SecurityID.Valid || !txn.Shares.Valid || !txn.PricePerShare.Valid {
 		return fmt.Errorf("reverseShareAddition: missing security/shares/price on txn %s", txn.ID)
 	}
 
-	acct, err := s.getInvestmentAccount(txn.AccountID)
+	acct, err := s.getInvestmentAccount(ctx, txn.AccountID)
 	if err != nil {
 		return fmt.Errorf("reverseShareAddition: %w", err)
 	}
@@ -77,10 +78,10 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 	if acct.TrackLots {
 		// A split dated after the row scaled the lot with its shares, so the
 		// lot is whole in today's units. A spin-off or a merger is refused.
-		if err := s.refuseLotRowBeforeAction(txn); err != nil {
+		if err := s.refuseLotRowBeforeAction(ctx, txn); err != nil {
 			return err
 		}
-		lot, err := s.lotRepo.GetBySourceTransaction(txn.ID)
+		lot, err := s.lotRepo.GetBySourceTransaction(ctx, txn.ID)
 		if err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 				// No lot to reverse (already gone) — nothing to do.
@@ -93,23 +94,23 @@ func (s *Service) reverseShareAddition(txn *Transaction) error {
 		if lot.Shares.Cmp(lot.OriginalShares) != 0 {
 			return refuseSoldAgainst(lot)
 		}
-		if err := s.lotRepo.Delete(lot.ID); err != nil {
+		if err := s.lotRepo.Delete(ctx, lot.ID); err != nil {
 			return fmt.Errorf("reverseShareAddition: %w", err)
 		}
 		return nil
 	}
 
-	replayed, err := s.replaysAverageCost(acct, txn.SecurityID.ID)
+	replayed, err := s.replaysAverageCost(ctx, acct, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseShareAddition: %w", err)
 	}
 	if replayed {
-		return s.refuseRowBeforeReplayedAction(txn)
+		return s.refuseRowBeforeReplayedAction(ctx, txn)
 	}
-	if err := s.refuseStepBeforeAction(txn); err != nil {
+	if err := s.refuseStepBeforeAction(ctx, txn); err != nil {
 		return err
 	}
-	return s.removeAddedShares(txn, txn.PricePerShare.Money.Mul(txn.Shares.Quantity.Decimal()))
+	return s.removeAddedShares(ctx, txn, txn.PricePerShare.Money.Mul(txn.Shares.Quantity.Decimal()))
 }
 
 // refuseSoldAgainst is the refusal to take away a lot that later rows took
@@ -123,14 +124,14 @@ func refuseSoldAgainst(lot *Lot) error {
 // for a position that no replay can rebuild. It refuses when later rows
 // removed some of those shares and the shares or the cost left would be
 // negative.
-func (s *Service) removeAddedShares(txn *Transaction, addedCost types.Money) error {
-	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
+func (s *Service) removeAddedShares(ctx context.Context, txn *Transaction, addedCost types.Money) error {
+	pos, err := s.positionRepo.GetByAccountAndSecurity(ctx, txn.AccountID, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverse %s: %w", txn.Type, err)
 	}
 	newShares := pos.Shares.Sub(txn.Shares.Quantity)
 	if newShares.IsZero() {
-		if err := s.positionRepo.Delete(txn.AccountID, txn.SecurityID.ID); err != nil {
+		if err := s.positionRepo.Delete(ctx, txn.AccountID, txn.SecurityID.ID); err != nil {
 			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 				return fmt.Errorf("reverse %s: %w", txn.Type, err)
 			}
@@ -156,28 +157,28 @@ func (s *Service) removeAddedShares(txn *Transaction, addedCost types.Money) err
 	pos.Shares = newShares
 	pos.AverageCostPerShare = types.NewMoneyFromDecimal(newCost.Decimal().Div(newShares.Decimal()))
 	pos.Touch()
-	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+	if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 		return fmt.Errorf("reverse %s: %w", txn.Type, err)
 	}
 	return nil
 }
 
 // reverseShareRemoval undoes a sell/fee-liquidation's effect on the account's position or lot.
-func (s *Service) reverseShareRemoval(txn *Transaction) error {
+func (s *Service) reverseShareRemoval(ctx context.Context, txn *Transaction) error {
 	if !txn.SecurityID.Valid || !txn.Shares.Valid {
 		return fmt.Errorf("reverseShareRemoval: missing security/shares on txn %s", txn.ID)
 	}
 
-	acct, err := s.getInvestmentAccount(txn.AccountID)
+	acct, err := s.getInvestmentAccount(ctx, txn.AccountID)
 	if err != nil {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
 	}
 
 	if acct.TrackLots {
-		if err := s.refuseLotRowBeforeAction(txn); err != nil {
+		if err := s.refuseLotRowBeforeAction(ctx, txn); err != nil {
 			return err
 		}
-		junctions, err := s.transactionLotRepo.GetByTransaction(txn.ID)
+		junctions, err := s.transactionLotRepo.GetByTransaction(ctx, txn.ID)
 		if err != nil {
 			return fmt.Errorf("reverseShareRemoval: %w", err)
 		}
@@ -192,50 +193,50 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 				continue
 			}
 			seen[j.LotID] = true
-			lot, err := s.lotRepo.GetByID(j.LotID)
+			lot, err := s.lotRepo.GetByID(ctx, j.LotID)
 			if err != nil {
 				return fmt.Errorf("reverseShareRemoval: %w", err)
 			}
 			if !lot.Closed {
 				continue
 			}
-			scaled, err := s.catchUpClosedLot(lot, txn)
+			scaled, err := s.catchUpClosedLot(ctx, lot, txn)
 			if err != nil {
 				return err
 			}
 			caughtUp = caughtUp || scaled
 		}
 		if caughtUp {
-			if junctions, err = s.transactionLotRepo.GetByTransaction(txn.ID); err != nil {
+			if junctions, err = s.transactionLotRepo.GetByTransaction(ctx, txn.ID); err != nil {
 				return fmt.Errorf("reverseShareRemoval: %w", err)
 			}
 		}
 		for _, j := range junctions {
-			lot, err := s.lotRepo.GetByID(j.LotID)
+			lot, err := s.lotRepo.GetByID(ctx, j.LotID)
 			if err != nil {
 				return fmt.Errorf("reverseShareRemoval: %w", err)
 			}
 			// LotShares, not Shares: a split since the sell scaled the lot
 			// and LotShares with it, while Shares stays in the sell's units.
 			newShares := lot.Shares.Add(j.LotShares)
-			if err := s.lotRepo.UpdateSharesAndClosed(lot.ID, newShares, false); err != nil {
+			if err := s.lotRepo.UpdateSharesAndClosed(ctx, lot.ID, newShares, false); err != nil {
 				return fmt.Errorf("reverseShareRemoval: %w", err)
 			}
 		}
 		return nil
 	}
 
-	replayed, err := s.replaysAverageCost(acct, txn.SecurityID.ID)
+	replayed, err := s.replaysAverageCost(ctx, acct, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
 	}
 	if replayed {
-		return s.refuseRowBeforeReplayedAction(txn)
+		return s.refuseRowBeforeReplayedAction(ctx, txn)
 	}
-	if err := s.refuseStepBeforeAction(txn); err != nil {
+	if err := s.refuseStepBeforeAction(ctx, txn); err != nil {
 		return err
 	}
-	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
+	pos, err := s.positionRepo.GetByAccountAndSecurity(ctx, txn.AccountID, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
 	}
@@ -250,7 +251,7 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 		}
 	}
 	pos.Shares = pos.Shares.Add(txn.Shares.Quantity)
-	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+	if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 		return fmt.Errorf("reverseShareRemoval: %w", err)
 	}
 	return nil
@@ -265,23 +266,23 @@ func (s *Service) reverseShareRemoval(txn *Transaction) error {
 // Steps on the stored position would be exact only without later rows, and
 // across a split dated after the transfer they would work in the wrong share
 // units.
-func (s *Service) reverseTransferShares(txn *Transaction) error {
+func (s *Service) reverseTransferShares(ctx context.Context, txn *Transaction) error {
 	if !txn.SecurityID.Valid || !txn.Shares.Valid {
 		return fmt.Errorf("reverseTransferShares: missing security/shares on txn %s", txn.ID)
 	}
-	acct, err := s.getInvestmentAccount(txn.AccountID)
+	acct, err := s.getInvestmentAccount(ctx, txn.AccountID)
 	if err != nil {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}
-	replayed, err := s.replaysAverageCost(acct, txn.SecurityID.ID)
+	replayed, err := s.replaysAverageCost(ctx, acct, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}
 	if replayed {
-		return s.refuseRowBeforeReplayedAction(txn)
+		return s.refuseRowBeforeReplayedAction(ctx, txn)
 	}
 	if !acct.TrackLots {
-		if err := s.refuseStepBeforeAction(txn); err != nil {
+		if err := s.refuseStepBeforeAction(ctx, txn); err != nil {
 			return err
 		}
 	}
@@ -290,25 +291,25 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 		// Source side. A lot-tracked source restores the lots its junctions
 		// name, as a sell does.
 		if acct.TrackLots {
-			return s.reverseShareRemoval(txn)
+			return s.reverseShareRemoval(ctx, txn)
 		}
-		return s.restoreTransferredOutShares(txn)
+		return s.restoreTransferredOutShares(ctx, txn)
 	}
 
 	// Destination side: behaves like a buy/reinvest.
 	if txn.PricePerShare.Valid {
-		return s.reverseShareAddition(txn)
+		return s.reverseShareAddition(ctx, txn)
 	}
 	// A transfer-in leg keeps no per-share price; its total is its cost.
 	if acct.TrackLots {
-		if err := s.refuseLotRowBeforeAction(txn); err != nil {
+		if err := s.refuseLotRowBeforeAction(ctx, txn); err != nil {
 			return err
 		}
 		// Lot-tracked dest: delete every lot that this transfer created. A
 		// lot-to-lot transfer creates one lot for each source lot it moved.
 		// Check all of them before deleting any, so that a refusal deletes
 		// nothing.
-		lots, err := s.lotRepo.ListBySourceTransaction(txn.ID)
+		lots, err := s.lotRepo.ListBySourceTransaction(ctx, txn.ID)
 		if err != nil {
 			return fmt.Errorf("reverseTransferShares: %w", err)
 		}
@@ -318,14 +319,14 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 			}
 		}
 		for _, lot := range lots {
-			if err := s.lotRepo.Delete(lot.ID); err != nil {
+			if err := s.lotRepo.Delete(ctx, lot.ID); err != nil {
 				return fmt.Errorf("reverseTransferShares: %w", err)
 			}
 		}
 		return nil
 	}
 	// Non-lot-tracked dest: the leg's total is the cost the shares added.
-	return s.removeAddedShares(txn, txn.TotalAmount)
+	return s.removeAddedShares(ctx, txn, txn.TotalAmount)
 }
 
 // restoreTransferredOutShares undoes the source leg of a share transfer on an
@@ -333,11 +334,11 @@ func (s *Service) reverseTransferShares(txn *Transaction) error {
 // back the cost basis the leg carries (its negated
 // total). reverseShareRemoval keeps the current average, which is zero when
 // the transfer emptied the position and its row was deleted.
-func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
+func (s *Service) restoreTransferredOutShares(ctx context.Context, txn *Transaction) error {
 	if !txn.Shares.Quantity.IsPositive() {
 		return fmt.Errorf("reverseTransferShares: non-positive shares on txn %s", txn.ID)
 	}
-	pos, err := s.positionRepo.GetByAccountAndSecurity(txn.AccountID, txn.SecurityID.ID)
+	pos, err := s.positionRepo.GetByAccountAndSecurity(ctx, txn.AccountID, txn.SecurityID.ID)
 	if err != nil {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}
@@ -345,7 +346,7 @@ func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
 	pos.Shares = pos.Shares.Add(txn.Shares.Quantity)
 	pos.AverageCostPerShare = types.NewMoneyFromDecimal(totalCost.Decimal().Div(pos.Shares.Decimal()))
 	pos.Touch()
-	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+	if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 		return fmt.Errorf("reverseTransferShares: %w", err)
 	}
 	return nil
@@ -355,12 +356,12 @@ func (s *Service) restoreTransferredOutShares(txn *Transaction) error {
 // row that such an edit cannot replace: a row of a closed account (it is
 // frozen), a leg of a transfer, an exchange row of a corporate action, and a
 // reconciled row. It writes nothing.
-func (s *Service) loadEditable(oldID types.ID) (*Transaction, error) {
-	old, err := s.repo.GetByID(oldID)
+func (s *Service) loadEditable(ctx context.Context, oldID types.ID) (*Transaction, error) {
+	old, err := s.repo.GetByID(ctx, oldID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load transaction for edit: %w", err)
 	}
-	if err := s.ensureAccountOpen(old.AccountID); err != nil {
+	if err := s.ensureAccountOpen(ctx, old.AccountID); err != nil {
 		return nil, err
 	}
 	if err := refuseTransferLeg(old); err != nil {

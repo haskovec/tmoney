@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -91,8 +92,8 @@ func (p *BackfillPlan) LotsPerSecurity() map[types.ID]int {
 // account holds no security with a recorded corporate action before relying on
 // the result (a naive replay cannot reconstruct lots across a split/merger/
 // spin-off). See the per-account gate in enable-lots.
-func (s *Service) PlanLotBackfill(accountID types.ID, method LotMethod) (*BackfillPlan, error) {
-	txns, err := s.repo.ListByAccount(accountID, TransactionFilter{})
+func (s *Service) PlanLotBackfill(ctx context.Context, accountID types.ID, method LotMethod) (*BackfillPlan, error) {
+	txns, err := s.repo.ListByAccount(ctx, accountID, TransactionFilter{})
 	if err != nil {
 		return nil, fmt.Errorf("PlanLotBackfill: %w", err)
 	}
@@ -129,14 +130,14 @@ func (s *Service) PlanLotBackfill(accountID types.ID, method LotMethod) (*Backfi
 // transaction. It is not exported, because lots with no flag are the state
 // that HIGH-13 left behind: the account still shows average cost, and
 // EnableLots refuses an account that already has lots.
-func (s *Service) applyLotBackfill(plan *BackfillPlan) error {
+func (s *Service) applyLotBackfill(ctx context.Context, plan *BackfillPlan) error {
 	for _, lot := range plan.Lots {
-		if err := s.lotRepo.Create(lot); err != nil {
+		if err := s.lotRepo.Create(ctx, lot); err != nil {
 			return fmt.Errorf("applyLotBackfill: create lot %s: %w", lot.ID, err)
 		}
 	}
 	for i := range plan.Junctions {
-		if err := s.transactionLotRepo.Create(&plan.Junctions[i]); err != nil {
+		if err := s.transactionLotRepo.Create(ctx, &plan.Junctions[i]); err != nil {
 			return fmt.Errorf("applyLotBackfill: create junction: %w", err)
 		}
 	}
@@ -180,11 +181,11 @@ func (e *BackfillBlockedError) Error() string {
 // failure part way writes nothing: before, the lots stayed with the flag off,
 // and a retry was refused because the account already had lots. The checks
 // read in that transaction, so no write can come between them and the writes.
-func (s *Service) EnableLots(accountID types.ID, method LotMethod, confirm bool) (*EnableLotsResult, error) {
+func (s *Service) EnableLots(ctx context.Context, accountID types.ID, method LotMethod, confirm bool) (*EnableLotsResult, error) {
 	var res *EnableLotsResult
-	err := s.runInTx(func(b *Service) error {
+	err := s.runInTx(ctx, func(b *Service) error {
 		var err error
-		res, err = b.enableLots(accountID, method, confirm)
+		res, err = b.enableLots(ctx, accountID, method, confirm)
 		return err
 	})
 	if _, blocked := errors.AsType[*BackfillBlockedError](err); blocked {
@@ -198,14 +199,14 @@ func (s *Service) EnableLots(accountID types.ID, method LotMethod, confirm bool)
 
 // enableLots is the body of EnableLots, on the service bound to its
 // transaction.
-func (s *Service) enableLots(accountID types.ID, method LotMethod, confirm bool) (*EnableLotsResult, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+func (s *Service) enableLots(ctx context.Context, accountID types.ID, method LotMethod, confirm bool) (*EnableLotsResult, error) {
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 	res := &EnableLotsResult{AccountID: accountID, AccountName: acct.Name, Method: method}
 
-	existing, err := s.lotRepo.ListAllByAccount(accountID)
+	existing, err := s.lotRepo.ListAllByAccount(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("EnableLots: %w", err)
 	}
@@ -213,7 +214,7 @@ func (s *Service) enableLots(accountID types.ID, method LotMethod, confirm bool)
 		return nil, fmt.Errorf("account %q already has %d lot(s); enable-lots would double-create them", acct.Name, len(existing))
 	}
 
-	blockers, err := s.AccountBackfillBlockers(accountID)
+	blockers, err := s.AccountBackfillBlockers(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +222,7 @@ func (s *Service) enableLots(accountID types.ID, method LotMethod, confirm bool)
 		return res, &BackfillBlockedError{AccountName: acct.Name, Blockers: blockers}
 	}
 
-	plan, err := s.PlanLotBackfill(accountID, method)
+	plan, err := s.PlanLotBackfill(ctx, accountID, method)
 	if err != nil {
 		return nil, err
 	}
@@ -231,14 +232,14 @@ func (s *Service) enableLots(accountID types.ID, method LotMethod, confirm bool)
 		return res, nil
 	}
 
-	if err := s.applyLotBackfill(plan); err != nil {
+	if err := s.applyLotBackfill(ctx, plan); err != nil {
 		return nil, err
 	}
 	acct.TrackLots = true
-	if err := s.accountRepo.Update(acct); err != nil {
+	if err := s.accountRepo.Update(ctx, acct); err != nil {
 		return nil, fmt.Errorf("EnableLots: set track_lots: %w", err)
 	}
-	if err := s.positionRepo.DeleteByAccount(accountID); err != nil {
+	if err := s.positionRepo.DeleteByAccount(ctx, accountID); err != nil {
 		return nil, fmt.Errorf("EnableLots: %w", err)
 	}
 	res.Applied = true
@@ -301,11 +302,11 @@ func (e *DisableLotsBlockedError) Error() string {
 // part way writes nothing: before, a rebuild that failed (a ledger that does
 // not replay, see HIGH-14) left the account with no lots, no flag and its
 // old positions, and the lot cost basis was gone for good.
-func (s *Service) DisableLots(accountID types.ID, confirm bool) (*DisableLotsResult, error) {
+func (s *Service) DisableLots(ctx context.Context, accountID types.ID, confirm bool) (*DisableLotsResult, error) {
 	var res *DisableLotsResult
-	err := s.runInTx(func(b *Service) error {
+	err := s.runInTx(ctx, func(b *Service) error {
 		var err error
-		res, err = b.disableLots(accountID, confirm)
+		res, err = b.disableLots(ctx, accountID, confirm)
 		return err
 	})
 	if _, blocked := errors.AsType[*DisableLotsBlockedError](err); blocked {
@@ -319,8 +320,8 @@ func (s *Service) DisableLots(accountID types.ID, confirm bool) (*DisableLotsRes
 
 // disableLots is the body of DisableLots, on the service bound to its
 // transaction.
-func (s *Service) disableLots(accountID types.ID, confirm bool) (*DisableLotsResult, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+func (s *Service) disableLots(ctx context.Context, accountID types.ID, confirm bool) (*DisableLotsResult, error) {
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -333,13 +334,13 @@ func (s *Service) disableLots(accountID types.ID, confirm bool) (*DisableLotsRes
 	// Partition corporate-action holdings: splits replay into average cost
 	// (warn-and-proceed); mergers/spin-offs cannot be reconstructed from the
 	// ledger once their lots are deleted, so refuse rather than destroy data.
-	blockers, err := s.AccountBackfillBlockers(accountID)
+	blockers, err := s.AccountBackfillBlockers(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 	var splitBlockers, unreconstructable []BackfillBlocker
 	for _, b := range blockers {
-		hasNonSplit, err := s.securityHasNonSplitAction(b.SecurityID)
+		hasNonSplit, err := s.securityHasNonSplitAction(ctx, b.SecurityID)
 		if err != nil {
 			return nil, fmt.Errorf("DisableLots: %w", err)
 		}
@@ -354,7 +355,7 @@ func (s *Service) disableLots(accountID types.ID, confirm bool) (*DisableLotsRes
 	}
 	res.Blockers = splitBlockers
 
-	lots, err := s.lotRepo.ListAllByAccount(accountID)
+	lots, err := s.lotRepo.ListAllByAccount(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("DisableLots: %w", err)
 	}
@@ -365,7 +366,7 @@ func (s *Service) disableLots(accountID types.ID, confirm bool) (*DisableLotsRes
 	res.LotsDeleted = len(lots)
 	res.Securities = len(secSet)
 
-	jc, err := s.transactionLotRepo.CountByAccount(accountID)
+	jc, err := s.transactionLotRepo.CountByAccount(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("DisableLots: %w", err)
 	}
@@ -381,23 +382,23 @@ func (s *Service) disableLots(accountID types.ID, confirm bool) (*DisableLotsRes
 	// no reader sees a step without the others. RebuildPositions joins it
 	// (runInTx), and reads the cleared flag, so it rebuilds no lots.
 	acct.TrackLots = false
-	if err := s.accountRepo.Update(acct); err != nil {
+	if err := s.accountRepo.Update(ctx, acct); err != nil {
 		return nil, fmt.Errorf("DisableLots: clear track_lots: %w", err)
 	}
 
-	njDeleted, err := s.transactionLotRepo.DeleteByAccount(accountID)
+	njDeleted, err := s.transactionLotRepo.DeleteByAccount(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("DisableLots: delete junctions: %w", err)
 	}
 	res.JunctionsDeleted = njDeleted
 
-	nlDeleted, err := s.lotRepo.DeleteByAccount(accountID)
+	nlDeleted, err := s.lotRepo.DeleteByAccount(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("DisableLots: delete lots: %w", err)
 	}
 	res.LotsDeleted = nlDeleted
 
-	rb, err := s.RebuildPositions(accountID)
+	rb, err := s.RebuildPositions(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("DisableLots: rebuild positions: %w", err)
 	}
@@ -421,8 +422,8 @@ type BackfillBlocker struct {
 // scoping in total_return.go), NOT the global CountAll gate that
 // rebuild-positions uses — so a corporate action on a security the account never
 // held (e.g. an SCHB split in a different account) does not block this account.
-func (s *Service) AccountBackfillBlockers(accountID types.ID) ([]BackfillBlocker, error) {
-	txns, err := s.repo.ListByAccount(accountID, TransactionFilter{})
+func (s *Service) AccountBackfillBlockers(ctx context.Context, accountID types.ID) ([]BackfillBlocker, error) {
+	txns, err := s.repo.ListByAccount(ctx, accountID, TransactionFilter{})
 	if err != nil {
 		return nil, fmt.Errorf("AccountBackfillBlockers: %w", err)
 	}
@@ -439,7 +440,7 @@ func (s *Service) AccountBackfillBlockers(accountID types.ID) ([]BackfillBlocker
 
 	var blockers []BackfillBlocker
 	for _, secID := range secIDs {
-		actions, err := s.corporateActionRepo.ListBySecurity(secID)
+		actions, err := s.corporateActionRepo.ListBySecurity(ctx, secID)
 		if err != nil {
 			return nil, fmt.Errorf("AccountBackfillBlockers: list actions for %s: %w", secID, err)
 		}

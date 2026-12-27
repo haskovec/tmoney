@@ -1,6 +1,7 @@
 package imexport
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -300,14 +301,14 @@ type ImportOptions struct {
 // nil ID and no error; a failed read is an error, so that the preview does not
 // show a row with no category when the category is on file.
 type CategoryResolver interface {
-	ResolveCategoryByName(name string) (types.ID, error)
+	ResolveCategoryByName(ctx context.Context, name string) (types.ID, error)
 }
 
 // AccountResolver looks up an account by its name. It only reads. A name that
 // names no account gives the nil ID and no error; a failed read is an error, so
 // that a transfer does not go in as a plain row because a read failed.
 type AccountResolver interface {
-	ResolveAccountByName(name string) (types.ID, error)
+	ResolveAccountByName(ctx context.Context, name string) (types.ID, error)
 }
 
 // PayeeFinder finds the payee that an imported name names: by its name, then
@@ -317,17 +318,17 @@ type AccountResolver interface {
 // gives the nil ID and no error; a failed read is an error, so that the
 // preview does not show a payee on file as a new payee.
 type PayeeFinder interface {
-	FindPayee(name string) (payeeID types.ID, defaultCategoryID types.NullableID, err error)
+	FindPayee(ctx context.Context, name string) (payeeID types.ID, defaultCategoryID types.NullableID, err error)
 }
 
 // TransactionStore provides access to existing transactions for matching.
 type TransactionStore interface {
-	ListByAccount(accountID types.ID) ([]*transaction.Transaction, error)
+	ListByAccount(ctx context.Context, accountID types.ID) ([]*transaction.Transaction, error)
 	// GetPayeeName returns the name of a payee, or "" for the nil ID. A failed
 	// read is an error: an empty name could hide a duplicate from the matcher.
-	GetPayeeName(payeeID types.ID) (string, error)
+	GetPayeeName(ctx context.Context, payeeID types.ID) (string, error)
 	GetBankReferenceID(txn *transaction.Transaction) string
-	GetSplits(transactionID types.ID) ([]*transaction.Split, error)
+	GetSplits(ctx context.Context, transactionID types.ID) ([]*transaction.Split, error)
 }
 
 // TransactionCreator creates or updates transactions during import execution.
@@ -344,34 +345,34 @@ type TransactionCreator interface {
 	// When newPayee is not "", it first gives txn the payee of that name,
 	// which it finds or creates, in the database transaction of the row: a
 	// row that is refused leaves no new payee.
-	CreateTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error
+	CreateTransaction(ctx context.Context, txn *transaction.Transaction, splits []*transaction.Split, newPayee string) error
 	// CreateTransferRow writes txn as one leg of a transfer with
 	// otherAccountID, with the other leg, in one database transaction (see
 	// transfer.Service.CreateFromRow). newPayee is as in CreateTransaction.
-	CreateTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error
+	CreateTransferRow(ctx context.Context, txn *transaction.Transaction, otherAccountID types.ID, newPayee string) error
 	// FillTransferRow gives the leg id of a transfer on file the fields of txn
 	// that it does not have (see transaction.Service.FillImportLeg). It
 	// returns true when it changed the leg. newPayee is as in
 	// CreateTransaction.
-	FillTransferRow(id types.ID, txn *transaction.Transaction, newPayee string) (changed bool, err error)
+	FillTransferRow(ctx context.Context, id types.ID, txn *transaction.Transaction, newPayee string) (changed bool, err error)
 	// MarkMatched marks the row on file that an imported row matched, as it
 	// is now in the database: an uncleared row becomes cleared, and a row
 	// with no bank reference ID gets bankReferenceID. It writes nothing else,
 	// and leaves a void or a reconciled row as it is. It returns true when it
 	// changed the row (see transaction.Service.MarkImportMatch).
-	MarkMatched(id types.ID, bankReferenceID string) (changed bool, err error)
+	MarkMatched(ctx context.Context, id types.ID, bankReferenceID string) (changed bool, err error)
 
 	// CheckTransaction is the check of CreateTransaction.
-	CheckTransaction(txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error
+	CheckTransaction(ctx context.Context, txn *transaction.Transaction, splits []*transaction.Split, newPayee string, taken map[types.ID]bool) error
 	// CheckTransferRow is the check of CreateTransferRow. partner is the row on
 	// file that becomes the other side, or the nil ID when there is none.
-	CheckTransferRow(txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (partner types.ID, err error)
+	CheckTransferRow(ctx context.Context, txn *transaction.Transaction, otherAccountID types.ID, newPayee string, taken map[types.ID]bool) (partner types.ID, err error)
 	// CheckFillTransferRow is the check of FillTransferRow. leg is the row on
 	// file as the preview read it. takesPayee is true when the leg gets newPayee.
-	CheckFillTransferRow(leg, txn *transaction.Transaction, newPayee string) (takesPayee bool, err error)
+	CheckFillTransferRow(ctx context.Context, leg, txn *transaction.Transaction, newPayee string) (takesPayee bool, err error)
 	// CheckMarkMatched is the check of MarkMatched. matched is the row on file as
 	// the preview read it.
-	CheckMarkMatched(matched *transaction.Transaction, bankReferenceID string) error
+	CheckMarkMatched(ctx context.Context, matched *transaction.Transaction, bankReferenceID string) error
 }
 
 // RowsFailedError is the error of an Execute that could not write each row
@@ -522,18 +523,18 @@ func (s *ImportService) Parse(r io.Reader, format Format) (*ParseResult, error) 
 // Callers that need to inspect or filter the parsed records before running
 // the preview (e.g. picking one source account out of a multi-account CSV)
 // should use Parse + PreviewRecords instead.
-func (s *ImportService) Preview(r io.Reader, format Format, accountID types.ID, opts ImportOptions) (*ImportResult, error) {
+func (s *ImportService) Preview(ctx context.Context, r io.Reader, format Format, accountID types.ID, opts ImportOptions) (*ImportResult, error) {
 	parseResult, err := s.Parse(r, format)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse import file: %w", err)
 	}
-	return s.PreviewRecords(parseResult, accountID, opts)
+	return s.PreviewRecords(ctx, parseResult, accountID, opts)
 }
 
 // PreviewRecords runs matching and auto-categorization against an already
 // parsed (and optionally filtered) ParseResult. Like Preview, it writes
 // nothing. A failed read of a payee or a category is an error.
-func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types.ID, opts ImportOptions) (*ImportResult, error) {
+func (s *ImportService) PreviewRecords(ctx context.Context, parseResult *ParseResult, accountID types.ID, opts ImportOptions) (*ImportResult, error) {
 	if parseResult == nil {
 		return nil, fmt.Errorf("parseResult is nil")
 	}
@@ -561,7 +562,7 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		records[i].Payee = strings.TrimSpace(records[i].Payee)
 	}
 
-	transfers, err := s.resolveTransfers(records, accountID)
+	transfers, err := s.resolveTransfers(ctx, records, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -570,12 +571,12 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 	// with no duplicate detection (see matchTransferLegs).
 	var existing []ExistingTransaction
 	if opts.DuplicateHandling != DuplicateHandlingNone || transfers.any() {
-		existing, err = s.buildExistingTransactions(accountID)
+		existing, err = s.buildExistingTransactions(ctx, accountID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load existing transactions: %w", err)
 		}
 	}
-	matchResults, onFile, err := s.matchRecords(records, transfers, existing, opts.DuplicateHandling)
+	matchResults, onFile, err := s.matchRecords(ctx, records, transfers, existing, opts.DuplicateHandling)
 	if err != nil {
 		return nil, err
 	}
@@ -607,14 +608,14 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 		}
 
 		// Auto-categorize and resolve payee
-		if err := s.autoCategorize(&row); err != nil {
+		if err := s.autoCategorize(ctx, &row); err != nil {
 			return nil, err
 		}
 
 		result.Rows[i] = row
 	}
 	refuseSimilarTransfers(result.Rows, transfers, existing)
-	s.findRefusals(result.Rows, accountID)
+	s.findRefusals(ctx, result.Rows, accountID)
 
 	// Calculate date range
 	s.calculateDateRange(result)
@@ -627,35 +628,35 @@ func (s *ImportService) PreviewRecords(parseResult *ParseResult, accountID types
 // Execute makes (see TransactionCreator). It goes through the rows in the order
 // of Execute, because a row that takes a row on file as its other side takes it
 // from the rows after it.
-func (s *ImportService) findRefusals(rows []ImportRow, accountID types.ID) {
+func (s *ImportService) findRefusals(ctx context.Context, rows []ImportRow, accountID types.ID) {
 	taken := make(map[types.ID]bool)
 	for i := range rows {
 		row := &rows[i]
 		switch row.Action {
 		case ImportActionNew, ImportActionReview:
-			txn, splits, err := s.buildTransaction(row, accountID)
+			txn, splits, err := s.buildTransaction(ctx, row, accountID)
 			switch {
 			case err != nil:
 				row.Refusal = err
 			case row.TransferAccountID.Valid:
 				var partner types.ID
-				partner, row.Refusal = s.transactionCreator.CheckTransferRow(txn, row.TransferAccountID.ID, row.newPayee(), taken)
+				partner, row.Refusal = s.transactionCreator.CheckTransferRow(ctx, txn, row.TransferAccountID.ID, row.newPayee(), taken)
 				if row.Refusal == nil && !partner.IsNil() {
 					taken[partner] = true
 				}
 			default:
-				row.Refusal = s.transactionCreator.CheckTransaction(txn, splits, row.newPayee(), taken)
+				row.Refusal = s.transactionCreator.CheckTransaction(ctx, txn, splits, row.newPayee(), taken)
 			}
 		case ImportActionOtherSide:
-			txn, _, err := s.buildTransaction(row, accountID)
+			txn, _, err := s.buildTransaction(ctx, row, accountID)
 			if err != nil {
 				row.Refusal = err
 				continue
 			}
-			takesPayee, err := s.transactionCreator.CheckFillTransferRow(row.Match.MatchedTransaction, txn, row.newPayee())
+			takesPayee, err := s.transactionCreator.CheckFillTransferRow(ctx, row.Match.MatchedTransaction, txn, row.newPayee())
 			row.Refusal, row.keepsPayee = err, !takesPayee
 		case ImportActionMatch:
-			row.Refusal = s.transactionCreator.CheckMarkMatched(row.Match.MatchedTransaction, row.Record.BankReferenceID)
+			row.Refusal = s.transactionCreator.CheckMarkMatched(ctx, row.Match.MatchedTransaction, row.Record.BankReferenceID)
 		}
 	}
 }
@@ -667,7 +668,10 @@ func (s *ImportService) findRefusals(rows []ImportRow, accountID types.ID) {
 // Updated, Unchanged, Skipped or Failed. When a row fails, Execute returns a
 // *RowsFailedError, and Errors names the row; the rows that it wrote stay
 // written.
-func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error {
+//
+// A cancel of ctx stops Execute before the next row. The error then wraps that
+// of ctx, and the result counts only the rows before the stop.
+func (s *ImportService) Execute(ctx context.Context, result *ImportResult, accountID types.ID) error {
 	result.Created = 0
 	result.Updated = 0
 	result.Unchanged = 0
@@ -679,6 +683,9 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 		result.Rows[i].Refusal = nil // each row is checked again
 	}
 	fail := func(row *ImportRow, format string, args ...any) {
+		if ctx.Err() != nil {
+			return // stopped, not refused
+		}
 		row.Failed = true
 		result.Failed++
 		result.Errors = append(result.Errors,
@@ -686,6 +693,9 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 	}
 
 	for i := range result.Rows {
+		if ctx.Err() != nil {
+			break
+		}
 		row := &result.Rows[i]
 
 		switch row.Action {
@@ -693,7 +703,7 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 			result.Skipped++
 
 		case ImportActionNew, ImportActionReview:
-			txn, splits, err := s.buildTransaction(row, accountID)
+			txn, splits, err := s.buildTransaction(ctx, row, accountID)
 			if err != nil {
 				fail(row, "failed to build transaction: %v", err)
 				continue
@@ -701,12 +711,12 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 			kind := "transaction"
 			if row.TransferAccountID.Valid {
 				kind = "transfer"
-				err = s.transactionCreator.CreateTransferRow(txn, row.TransferAccountID.ID, row.newPayee())
+				err = s.transactionCreator.CreateTransferRow(ctx, txn, row.TransferAccountID.ID, row.newPayee())
 			} else {
 				if len(splits) > 0 {
 					kind = "split transaction"
 				}
-				err = s.transactionCreator.CreateTransaction(txn, splits, row.newPayee())
+				err = s.transactionCreator.CreateTransaction(ctx, txn, splits, row.newPayee())
 			}
 			if err != nil {
 				fail(row, "failed to create %s: %v", kind, err)
@@ -719,12 +729,12 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 				fail(row, "transfer on file but no matched transaction")
 				continue
 			}
-			txn, _, err := s.buildTransaction(row, accountID)
+			txn, _, err := s.buildTransaction(ctx, row, accountID)
 			if err != nil {
 				fail(row, "failed to build transaction: %v", err)
 				continue
 			}
-			changed, err := s.transactionCreator.FillTransferRow(row.Match.MatchedTransaction.ID, txn, row.newPayee())
+			changed, err := s.transactionCreator.FillTransferRow(ctx, row.Match.MatchedTransaction.ID, txn, row.newPayee())
 			if err != nil {
 				fail(row, "failed to update the transfer on file: %v", err)
 				continue
@@ -740,7 +750,7 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 				fail(row, "match action but no matched transaction")
 				continue
 			}
-			changed, err := s.transactionCreator.MarkMatched(row.Match.MatchedTransaction.ID, row.Record.BankReferenceID)
+			changed, err := s.transactionCreator.MarkMatched(ctx, row.Match.MatchedTransaction.ID, row.Record.BankReferenceID)
 			if err != nil {
 				fail(row, "failed to update matched transaction: %v", err)
 				continue
@@ -756,6 +766,10 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 		}
 	}
 
+	done := result.Created + result.Updated + result.Unchanged + result.Skipped + result.Failed
+	if err := ctx.Err(); err != nil && done < len(result.Rows) {
+		return fmt.Errorf("stopped after %d of %d rows: %w", done, len(result.Rows), err)
+	}
 	if result.Failed > 0 {
 		return &RowsFailedError{Failed: result.Failed, Total: len(result.Rows) - result.Skipped}
 	}
@@ -763,15 +777,15 @@ func (s *ImportService) Execute(result *ImportResult, accountID types.ID) error 
 }
 
 // buildExistingTransactions loads existing transactions and wraps them for matching.
-func (s *ImportService) buildExistingTransactions(accountID types.ID) ([]ExistingTransaction, error) {
-	txns, err := s.transactionStore.ListByAccount(accountID)
+func (s *ImportService) buildExistingTransactions(ctx context.Context, accountID types.ID) ([]ExistingTransaction, error) {
+	txns, err := s.transactionStore.ListByAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 
 	existing := make([]ExistingTransaction, len(txns))
 	for i, txn := range txns {
-		payeeName, err := s.transactionStore.GetPayeeName(txn.PayeeID.ID)
+		payeeName, err := s.transactionStore.GetPayeeName(ctx, txn.PayeeID.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -787,10 +801,10 @@ func (s *ImportService) buildExistingTransactions(accountID types.ID) ([]Existin
 
 // autoCategorize finds the payee and the category of an import row. It only
 // reads: a payee that is not on file is marked NewPayee for Execute to create.
-func (s *ImportService) autoCategorize(row *ImportRow) error {
+func (s *ImportService) autoCategorize(ctx context.Context, row *ImportRow) error {
 	// Find the payee
 	if row.Record.Payee != "" && s.payeeFinder != nil {
-		payeeID, defaultCatID, err := s.payeeFinder.FindPayee(row.Record.Payee)
+		payeeID, defaultCatID, err := s.payeeFinder.FindPayee(ctx, row.Record.Payee)
 		if err != nil {
 			return fmt.Errorf("row %d: failed to find payee %q: %w", row.Record.SourceLine, row.Record.Payee, err)
 		}
@@ -812,7 +826,7 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 	// creates (a new or a review row) is written with its category, so a
 	// skipped or matched row does not need it.
 	if row.creates() && row.Record.Category != "" && !row.Record.IsSplit() && s.categoryResolver != nil {
-		catID, err := s.categoryResolver.ResolveCategoryByName(row.Record.Category)
+		catID, err := s.categoryResolver.ResolveCategoryByName(ctx, row.Record.Category)
 		if _, ambiguous := errors.AsType[*AmbiguousCategoryError](err); ambiguous {
 			// The row alone is refused, in Execute, as a split row is.
 			row.categoryErr = err
@@ -831,7 +845,7 @@ func (s *ImportService) autoCategorize(row *ImportRow) error {
 }
 
 // buildTransaction creates a transaction.Transaction from an import row.
-func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*transaction.Transaction, []*transaction.Split, error) {
+func (s *ImportService) buildTransaction(ctx context.Context, row *ImportRow, accountID types.ID) (*transaction.Transaction, []*transaction.Split, error) {
 	if row.categoryErr != nil {
 		return nil, nil, fmt.Errorf("failed to find category %q: %w", row.Record.Category, row.categoryErr)
 	}
@@ -887,7 +901,7 @@ func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*t
 		var target types.NullableID
 		if importSplit.TransferAccount != "" {
 			var err error
-			target, err = s.resolveTransferAccount(importSplit.TransferAccount)
+			target, err = s.resolveTransferAccount(ctx, importSplit.TransferAccount)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -900,7 +914,7 @@ func (s *ImportService) buildTransaction(row *ImportRow, accountID types.ID) (*t
 		catID := types.NilID
 		if importSplit.Category != "" || !target.Valid {
 			var err error
-			catID, err = s.categoryResolver.ResolveCategoryByName(importSplit.Category)
+			catID, err = s.categoryResolver.ResolveCategoryByName(ctx, importSplit.Category)
 			if err != nil {
 				// A failed read is not a missing category.
 				return nil, nil, fmt.Errorf("failed to find category %q of a split: %w", importSplit.Category, err)

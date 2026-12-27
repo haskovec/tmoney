@@ -31,7 +31,7 @@ func TestCategoryAdd_TopLevelDefaultType(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	cat, err := repo.GetByName("Groceries", nil)
+	cat, err := repo.GetByName(t.Context(), "Groceries", nil)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestCategoryAdd_ExplicitType(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	cat, err := repo.GetByName("Side Gig", nil)
+	cat, err := repo.GetByName(t.Context(), "Side Gig", nil)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -75,11 +75,11 @@ func TestCategoryAdd_SubcategoryInheritsParentType(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	parent, err := repo.GetByName("Wages", nil)
+	parent, err := repo.GetByName(t.Context(), "Wages", nil)
 	if err != nil {
 		t.Fatalf("reload parent: %v", err)
 	}
-	child, err := repo.GetByName("Overtime", &parent.ID)
+	child, err := repo.GetByName(t.Context(), "Overtime", &parent.ID)
 	if err != nil {
 		t.Fatalf("reload child: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestCategoryAddRename_NameSeparatorRefused(t *testing.T) {
 
 	reDB, repo := reopenCat(t, path)
 	defer reDB.Close()
-	all, err := repo.List()
+	all, err := repo.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestCategoryAddRename_NameSeparatorRefused(t *testing.T) {
 			t.Errorf("category %q was written", c.Name)
 		}
 	}
-	if got, err := repo.GetByID(food); err != nil || got.Name != "Food" {
+	if got, err := repo.GetByID(t.Context(), food); err != nil || got.Name != "Food" {
 		t.Errorf("Food after the refused rename: %v, %v", got, err)
 	}
 }

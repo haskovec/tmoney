@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -66,9 +67,9 @@ func runReportNetWorth(opts *reportNetWorthOptions, w, errW io.Writer) error {
 
 	var rpt *reportdom.NetWorth
 	if opts.includeClosed {
-		rpt, err = svc.Report.NetWorthAsOfIncludingClosed(asOf)
+		rpt, err = svc.Report.NetWorthAsOfIncludingClosed(context.TODO(), asOf)
 	} else {
-		rpt, err = svc.Report.NetWorthAsOf(asOf)
+		rpt, err = svc.Report.NetWorthAsOf(context.TODO(), asOf)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to generate net worth report: %w", err)

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -104,7 +105,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 		if accounts == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
-		acct, err := accounts.GetByID(accountID)
+		acct, err := accounts.GetByID(context.TODO(), accountID)
 		if err != nil {
 			return errMsg{err: err, fileOf: file}
 		}
@@ -119,7 +120,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 		// found by transfer target.
 		var sched *scheduled.Transaction
 		if schedules := d.scheduled(); schedules != nil {
-			sched, err = schedules.FindLoanSchedule(accountID)
+			sched, err = schedules.FindLoanSchedule(context.TODO(), accountID)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -127,7 +128,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 
 		if sched == nil {
 			// No schedule: show the current balance owed and APR only.
-			bal, gerr := accounts.GetBalance(accountID)
+			bal, gerr := accounts.GetBalance(context.TODO(), accountID)
 			if gerr != nil {
 				return errMsg{err: gerr, fileOf: file}
 			}
@@ -142,7 +143,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 
 		// owed is the loan balance as of the next payment date — the same as-of
 		// balance the next post will compute against.
-		signedBal, berr := accounts.BalanceAsOf(accountID, sched.NextDate)
+		signedBal, berr := accounts.BalanceAsOf(context.TODO(), accountID, sched.NextDate)
 		if berr != nil {
 			return errMsg{err: berr, fileOf: file}
 		}

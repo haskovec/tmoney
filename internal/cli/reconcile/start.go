@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -67,17 +68,17 @@ func runReconcileStart(opts *reconcileStartOptions, w, errW io.Writer) error {
 	}
 	defer database.Close()
 
-	account, err := svc.Account.GetByName(opts.account)
+	account, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	session, err := svc.Reconciliation.StartReconciliation(account.ID, stmtDate, stmtBalance)
+	session, err := svc.Reconciliation.StartReconciliation(context.TODO(), account.ID, stmtDate, stmtBalance)
 	if err != nil {
 		return fmt.Errorf("failed to start reconciliation: %w", err)
 	}
 
-	candidates, err := svc.Reconciliation.GetCandidateTransactions(account.ID, stmtDate)
+	candidates, err := svc.Reconciliation.GetCandidateTransactions(context.TODO(), account.ID, stmtDate)
 	if err != nil {
 		return fmt.Errorf("failed to get candidate transactions: %w", err)
 	}

@@ -17,7 +17,7 @@ func TestNetWorth_TotalsPerCurrency(t *testing.T) {
 	mkAccount(t, repo, "Fabrikam Sparkonto", account.TypeSavings, "EUR", "40.00")
 	mkAccount(t, repo, "Contoso Card", account.TypeCreditCard, "USD", "-30.00")
 
-	nw, err := svc.NetWorthReport()
+	nw, err := svc.NetWorthReport(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestNetWorth_ValuationErrorIsolatedToItsCurrency(t *testing.T) {
 	mkAccount(t, repo, "Contoso Card", account.TypeCreditCard, "USD", "-30.00")
 	mkAccount(t, repo, "Fabrikam Sparkonto", account.TypeSavings, "EUR", "40.00")
 
-	nw, err := svc.NetWorthReport()
+	nw, err := svc.NetWorthReport(t.Context())
 	if err != nil {
 		t.Fatalf("NetWorthReport() error = %v; a valuation error must not fail the report", err)
 	}
@@ -78,11 +78,11 @@ func TestNetWorth_InvestmentAsOfApproximate(t *testing.T) {
 	svc, repo := newFigureEnv(t, valuer)
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney,
 		types.NewDate(2020, time.January, 1))
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 
-	past, err := svc.NetWorthAsOf(types.Today().AddMonths(-12))
+	past, err := svc.NetWorthAsOf(t.Context(), types.Today().AddMonths(-12))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestNetWorth_InvestmentAsOfApproximate(t *testing.T) {
 		t.Error("a report a year back with a brokerage does not say its value is approximate")
 	}
 
-	today, err := svc.NetWorthReport()
+	today, err := svc.NetWorthReport(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestNetWorth_InvestmentAsOfApproximate(t *testing.T) {
 	t.Run("no investment account, no note", func(t *testing.T) {
 		svc, repo := newFigureEnv(t, nil)
 		mkAccount(t, repo, "Contoso Checking", account.TypeChecking, "USD", "100.00")
-		past, err := svc.NetWorthAsOf(types.Today().AddMonths(-12))
+		past, err := svc.NetWorthAsOf(t.Context(), types.Today().AddMonths(-12))
 		if err != nil {
 			t.Fatal(err)
 		}

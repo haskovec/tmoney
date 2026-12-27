@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -36,23 +37,23 @@ func (s *Service) validateScheduledTransaction(st *Transaction, checkNew bool) e
 // categories table via the service's db handle, delegating the rule itself to
 // the shared transaction.ValidateTransferCategory guard so there is a single
 // source of truth.
-func (s *Service) validateTransferCategory(st *Transaction) error {
+func (s *Service) validateTransferCategory(ctx context.Context, st *Transaction) error {
 	if !st.IsTransfer() || !st.HasCategory() {
 		return nil
 	}
-	return s.checkTransferCategory(st.CategoryID.ID)
+	return s.checkTransferCategory(ctx, st.CategoryID.ID)
 }
 
 // validateTransferLineCategories checks that no transfer line of a multi-line
 // schedule carries a system category (Transfer, Value Adjustment). A post of
 // the schedule goes through transaction.Service.CreateWithSplits, which
 // refuses such a line, so the schedule could never post.
-func (s *Service) validateTransferLineCategories(st *Transaction) error {
+func (s *Service) validateTransferLineCategories(ctx context.Context, st *Transaction) error {
 	for _, split := range st.Splits {
 		if !split.TransferAccountID.Valid || !split.CategoryID.Valid {
 			continue
 		}
-		if err := s.checkTransferCategory(split.CategoryID.ID); err != nil {
+		if err := s.checkTransferCategory(ctx, split.CategoryID.ID); err != nil {
 			return err
 		}
 	}
@@ -63,20 +64,20 @@ func (s *Service) validateTransferLineCategories(st *Transaction) error {
 // validateTransferLineCategories: no transfer of st, whole or a line, carries
 // a system category. Create and Update run it; Recreate and Revert do not
 // (see Recreate), and AutoPost skips a schedule that it refuses.
-func (s *Service) validateTransferCategories(st *Transaction) error {
-	if err := s.validateTransferCategory(st); err != nil {
+func (s *Service) validateTransferCategories(ctx context.Context, st *Transaction) error {
+	if err := s.validateTransferCategory(ctx, st); err != nil {
 		return err
 	}
-	return s.validateTransferLineCategories(st)
+	return s.validateTransferLineCategories(ctx, st)
 }
 
 // checkTransferCategory refuses category id as the label of a transfer with a
 // *transaction.SystemCategoryTransferError when it is a system category, and
 // with a *dberrors.NotFoundError when it does not exist.
-func (s *Service) checkTransferCategory(id types.ID) error {
+func (s *Service) checkTransferCategory(ctx context.Context, id types.ID) error {
 	var name string
 	var isSystem bool
-	err := s.q().QueryRow(
+	err := s.q().QueryRowContext(ctx,
 		`SELECT name, system_category FROM categories WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	).Scan(&name, &isSystem)

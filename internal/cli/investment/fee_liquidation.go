@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -127,12 +128,12 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w, errW 
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	sec, err := svc.Security.Resolve(opts.ticker, opts.isin, opts.name)
+	sec, err := svc.Security.Resolve(context.TODO(), opts.ticker, opts.isin, opts.name)
 	if err != nil {
 		return err
 	}
@@ -148,7 +149,7 @@ func runInvestmentFeeLiquidation(opts *investmentFeeLiquidationOptions, w, errW 
 		return err
 	}
 
-	txn, err := svc.Investment.FeeLiquidation(acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
+	txn, err := svc.Investment.FeeLiquidation(context.TODO(), acct.ID, sec.ID, date, shares, totalAmount, pricePerShare, commission, opts.memo, lotAllocations)
 	if err != nil {
 		return fmt.Errorf("failed to create fee-liquidation transaction: %w", err)
 	}

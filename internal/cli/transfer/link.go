@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -68,7 +69,7 @@ func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
 		maxDays = transferlink.DefaultMaxDateDiffDays
 	}
 
-	result, err := svc.TransferLink.FindUnlinked(maxDays)
+	result, err := svc.TransferLink.FindUnlinked(context.TODO(), maxDays)
 	if err != nil {
 		return fmt.Errorf("scan for transfer candidates failed: %w", err)
 	}
@@ -78,7 +79,7 @@ func runTransferLink(opts *transferLinkOptions, w, errW io.Writer) error {
 		return nil
 	}
 
-	linked, errs := svc.TransferLink.Link(result.Clean)
+	linked, errs := svc.TransferLink.Link(context.TODO(), result.Clean)
 	fmt.Fprintf(w, "LINK TRANSFERS COMPLETE\n")
 	fmt.Fprintf(w, "%s\n", strings.Repeat("=", 40))
 	fmt.Fprintf(w, "Linked:    %d pairs\n", linked)

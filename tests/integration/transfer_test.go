@@ -37,7 +37,7 @@ func openTransferServices(t *testing.T) (*app.Services, *db.DB) {
 func makeTransferAccount(t *testing.T, svc *app.Services, name string, at account.Type) *account.Account {
 	t.Helper()
 	acct := account.NewAccount(name, at, "USD", types.MustNewMoney("1000.00"), types.NewDate(2024, 1, 1))
-	if err := svc.Account.Create(acct); err != nil {
+	if err := svc.Account.Create(t.Context(), acct); err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
 	return acct
@@ -69,7 +69,7 @@ func TestTransferWiring_AllFourShapesThroughTheCompositionRoot(t *testing.T) {
 			to := makeTransferAccount(t, svc, "To "+sh.name, sh.toType)
 
 			amount := types.MustNewMoney("250.00")
-			res, err := svc.Transfer.Create(transfer.Spec{
+			res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 				FromAccountID: from.ID,
 				ToAccountID:   to.ID,
 				Date:          types.NewDate(2024, 6, 1),
@@ -85,7 +85,7 @@ func TestTransferWiring_AllFourShapesThroughTheCompositionRoot(t *testing.T) {
 
 			// Reading back through the same graph resolves from either leg.
 			for _, legID := range []types.ID{res.From.RowID, res.To.RowID} {
-				got, err := svc.Transfer.Resolve(legID)
+				got, err := svc.Transfer.Resolve(t.Context(), legID)
 				if err != nil {
 					t.Fatalf("Resolve(%s): %v", legID, err)
 				}
@@ -102,24 +102,24 @@ func TestTransferWiring_AllFourShapesThroughTheCompositionRoot(t *testing.T) {
 			}
 
 			// Edit and delete both work through the wired graph.
-			if _, err := svc.Transfer.Update(res.TransferID, transfer.Edit{
+			if _, err := svc.Transfer.Update(t.Context(), res.TransferID, transfer.Edit{
 				Date:   types.NewDate(2024, 6, 2),
 				Amount: types.MustNewMoney("275.00"),
 				Memo:   "edited",
 			}); err != nil {
 				t.Fatalf("Update: %v", err)
 			}
-			edited, err := svc.Transfer.Get(res.TransferID)
+			edited, err := svc.Transfer.Get(t.Context(), res.TransferID)
 			if err != nil {
 				t.Fatalf("Get after Update: %v", err)
 			}
 			if !edited.Amount.Equal(types.MustNewMoney("275.00")) {
 				t.Errorf("edited amount = %s, want 275.00", edited.Amount)
 			}
-			if _, err := svc.Transfer.Delete(res.TransferID); err != nil {
+			if _, err := svc.Transfer.Delete(t.Context(), res.TransferID); err != nil {
 				t.Fatalf("Delete: %v", err)
 			}
-			if _, err := svc.Transfer.Get(res.TransferID); err == nil {
+			if _, err := svc.Transfer.Get(t.Context(), res.TransferID); err == nil {
 				t.Error("transfer still readable after Delete")
 			}
 		})
@@ -135,7 +135,7 @@ func TestTransferWiring_InvestmentLegLandsInTheInvestmentLedger(t *testing.T) {
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 	brokerage := makeTransferAccount(t, svc, "Brokerage", account.TypeInvestment)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID,
 		ToAccountID:   brokerage.ID,
 		Date:          types.NewDate(2024, 6, 1),
@@ -145,7 +145,7 @@ func TestTransferWiring_InvestmentLegLandsInTheInvestmentLedger(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	invRows, err := svc.InvestmentValuation.ListTransactions(brokerage.ID, investment.TransactionFilter{})
+	invRows, err := svc.InvestmentValuation.ListTransactions(t.Context(), brokerage.ID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatalf("list investment rows: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestTransferWiring_InvestmentLegLandsInTheInvestmentLedger(t *testing.T) {
 	}
 
 	// Cash is the opening balance plus the cash-affecting leg.
-	cash, err := svc.Investment.GetCashBalance(brokerage.ID)
+	cash, err := svc.Investment.GetCashBalance(t.Context(), brokerage.ID)
 	if err != nil {
 		t.Fatalf("GetCashBalance: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestTransferWiring_PlainVerbsRefuseTransferLegs(t *testing.T) {
 	checking := makeTransferAccount(t, svc, "Checking", account.TypeChecking)
 	savings := makeTransferAccount(t, svc, "Savings", account.TypeSavings)
 
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: checking.ID,
 		ToAccountID:   savings.ID,
 		Date:          types.NewDate(2024, 6, 1),
@@ -188,27 +188,27 @@ func TestTransferWiring_PlainVerbsRefuseTransferLegs(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	leg, err := svc.Transaction.GetByID(res.From.RowID)
+	leg, err := svc.Transaction.GetByID(t.Context(), res.From.RowID)
 	if err != nil {
 		t.Fatalf("load leg: %v", err)
 	}
 
 	var target *transaction.IsTransferError
 
-	if err := svc.Transaction.Delete(leg.ID); !errors.As(err, &target) {
+	if err := svc.Transaction.Delete(t.Context(), leg.ID); !errors.As(err, &target) {
 		t.Errorf("Delete(transfer leg) = %T (%v), want *transaction.IsTransferError", err, err)
 	}
-	if err := svc.Transaction.VoidTransaction(leg.ID); !errors.As(err, &target) {
+	if err := svc.Transaction.VoidTransaction(t.Context(), leg.ID); !errors.As(err, &target) {
 		t.Errorf("VoidTransaction(transfer leg) = %T (%v), want *transaction.IsTransferError", err, err)
 	}
 	edited := *leg
 	edited.SetMemo("poke")
-	if err := svc.Transaction.Update(&edited); !errors.As(err, &target) {
+	if err := svc.Transaction.Update(t.Context(), &edited); !errors.As(err, &target) {
 		t.Errorf("Update(transfer leg) = %T (%v), want *transaction.IsTransferError", err, err)
 	}
 
 	// The transfer is untouched by the refused attempts.
-	still, err := svc.Transfer.Get(res.TransferID)
+	still, err := svc.Transfer.Get(t.Context(), res.TransferID)
 	if err != nil {
 		t.Fatalf("Get after refusals: %v", err)
 	}

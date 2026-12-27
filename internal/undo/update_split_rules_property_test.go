@@ -94,7 +94,7 @@ func runUpdateSplitRulesProperty(t *testing.T, seed uint64) {
 		if rng.IntN(2) == 0 {
 			row.SetCategory(l.groceries)
 		}
-		if err := env.txnSvc.Create(row); err != nil {
+		if err := env.txnSvc.Create(t.Context(), row); err != nil {
 			t.Fatalf("seed a plain row: %v", err)
 		}
 	}
@@ -112,7 +112,7 @@ func runUpdateSplitRulesProperty(t *testing.T, seed uint64) {
 			}
 		}
 		parent.Amount = linesTotal(lines)
-		if err := env.txnSvc.CreateWithSplits(parent, lines); err != nil {
+		if err := env.txnSvc.CreateWithSplits(t.Context(), parent, lines); err != nil {
 			t.Fatalf("seed a split: %v", err)
 		}
 	}
@@ -120,7 +120,7 @@ func runUpdateSplitRulesProperty(t *testing.T, seed uint64) {
 	for step := range 8 {
 		l.perturb()
 		id := l.pickRow()
-		before, err := env.txnSvc.GetByID(id)
+		before, err := env.txnSvc.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("step %d: read row: %v", step, err)
 		}
@@ -131,7 +131,7 @@ func runUpdateSplitRulesProperty(t *testing.T, seed uint64) {
 		beforeTables := ledgerTables(t, env.database)
 		beforeRows := l.rowsByID()
 		mgr := undo.NewManager()
-		err = mgr.Execute(undo.NewEditTransactionCommand(env.txnSvc, after))
+		err = mgr.Execute(t.Context(), undo.NewEditTransactionCommand(env.txnSvc, after))
 		if want != "" {
 			if got := refusalKind(err); got != want {
 				t.Fatalf("%s: error = %v (%s), want the %s refusal", when, err, got, want)
@@ -146,11 +146,11 @@ func runUpdateSplitRulesProperty(t *testing.T, seed uint64) {
 
 		afterTables := ledgerTables(t, env.database)
 		for cycle := range 1 + rng.IntN(2) {
-			if _, err := mgr.Undo(); err != nil {
+			if _, err := mgr.Undo(t.Context()); err != nil {
 				t.Fatalf("%s, cycle %d: Undo() error = %v", when, cycle, err)
 			}
 			assertLedgerTables(t, env.database, beforeTables, fmt.Sprintf("%s, cycle %d: undo", when, cycle))
-			if _, err := mgr.Redo(); err != nil {
+			if _, err := mgr.Redo(t.Context()); err != nil {
 				t.Fatalf("%s, cycle %d: Redo() error = %v", when, cycle, err)
 			}
 			assertLedgerTables(t, env.database, afterTables, fmt.Sprintf("%s, cycle %d: redo", when, cycle))
@@ -161,7 +161,7 @@ func runUpdateSplitRulesProperty(t *testing.T, seed uint64) {
 func (l *updateRulesLedger) account(name string, at account.Type, opening types.Date) types.ID {
 	l.t.Helper()
 	acct := account.NewAccount(name, at, "USD", types.ZeroMoney, opening)
-	if err := l.env.accountRepo.Create(acct); err != nil {
+	if err := l.env.accountRepo.Create(l.t.Context(), acct); err != nil {
 		l.t.Fatalf("create account %s: %v", name, err)
 	}
 	return acct.ID
@@ -173,12 +173,12 @@ func (l *updateRulesLedger) account(name string, at account.Type, opening types.
 func (l *updateRulesLedger) perturb() {
 	t := l.t
 	for _, id := range []types.ID{l.savings, l.brokerage, l.ira} {
-		acct, err := l.env.accountRepo.GetByID(id)
+		acct, err := l.env.accountRepo.GetByID(l.t.Context(), id)
 		if err != nil {
 			t.Fatalf("read account: %v", err)
 		}
 		acct.Active = l.rng.IntN(5) != 0
-		if err := l.env.accountRepo.Update(acct); err != nil {
+		if err := l.env.accountRepo.Update(l.t.Context(), acct); err != nil {
 			t.Fatalf("open or close account %s: %v", acct.Name, err)
 		}
 	}
@@ -198,7 +198,7 @@ func (l *updateRulesLedger) perturb() {
 		if l.rng.IntN(6) == 0 {
 			status = investment.TransactionStatusReconciled
 		}
-		if err := l.invRepo.UpdateStatus(id, status); err != nil {
+		if err := l.invRepo.UpdateStatus(l.t.Context(), id, status); err != nil {
 			t.Fatalf("set investment counterpart status: %v", err)
 		}
 		if l.rng.IntN(4) == 0 {
@@ -211,7 +211,7 @@ func (l *updateRulesLedger) perturb() {
 // date of its parent.
 func (l *updateRulesLedger) ownDate(conn db.Queryer, table string, id types.ID) {
 	l.t.Helper()
-	if _, err := conn.Exec(`UPDATE `+table+` SET date = (
+	if _, err := conn.ExecContext(l.t.Context(), `UPDATE `+table+` SET date = (
 			SELECT p.date + CAST(? AS INTEGER) FROM transaction_splits s JOIN transactions p ON p.id = s.transaction_id
 			WHERE s.transfer_id = `+table+`.transfer_id)
 		WHERE id = CAST(? AS UUID)`, 1+l.rng.IntN(3), id.String()); err != nil {
@@ -250,7 +250,7 @@ func (l *updateRulesLedger) pickRow() types.ID {
 
 func (l *updateRulesLedger) ids(query string, args ...any) []types.ID {
 	t := l.t
-	rows, err := l.env.database.Conn().Query(query, args...)
+	rows, err := l.env.database.Conn().QueryContext(l.t.Context(), query, args...)
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
@@ -343,7 +343,7 @@ func (l *updateRulesLedger) wantRefusal(before, after *transaction.Transaction) 
 	case l.closed(before.AccountID):
 		return "closed"
 	}
-	splits, err := l.env.txnSvc.GetSplits(before.ID)
+	splits, err := l.env.txnSvc.GetSplits(l.t.Context(), before.ID)
 	if err != nil {
 		l.t.Fatalf("read splits: %v", err)
 	}
@@ -389,7 +389,7 @@ func (l *updateRulesLedger) counterpart(transferID types.ID) counterpartState {
 		status string
 		acct   string
 	)
-	err := l.env.database.Conn().QueryRow(`
+	err := l.env.database.Conn().QueryRowContext(l.t.Context(), `
 		SELECT date, status, CAST(account_id AS VARCHAR) FROM transactions WHERE transfer_id = CAST(? AS UUID)
 		UNION ALL
 		SELECT date, status, CAST(account_id AS VARCHAR) FROM investment_transactions WHERE transfer_id = CAST(? AS UUID)`,
@@ -405,7 +405,7 @@ func (l *updateRulesLedger) counterpart(transferID types.ID) counterpartState {
 }
 
 func (l *updateRulesLedger) opening(id types.ID) types.Date {
-	acct, err := l.env.accountRepo.GetByID(id)
+	acct, err := l.env.accountRepo.GetByID(l.t.Context(), id)
 	if err != nil {
 		l.t.Fatalf("read account: %v", err)
 	}
@@ -413,7 +413,7 @@ func (l *updateRulesLedger) opening(id types.ID) types.Date {
 }
 
 func (l *updateRulesLedger) closed(id types.ID) bool {
-	acct, err := l.env.accountRepo.GetByID(id)
+	acct, err := l.env.accountRepo.GetByID(l.t.Context(), id)
 	if err != nil {
 		l.t.Fatalf("read account: %v", err)
 	}
@@ -425,7 +425,7 @@ func (l *updateRulesLedger) kind(row *transaction.Transaction) string {
 	if row.IsTransfer() {
 		return "counterpart"
 	}
-	splits, err := l.env.txnSvc.GetSplits(row.ID)
+	splits, err := l.env.txnSvc.GetSplits(l.t.Context(), row.ID)
 	if err != nil {
 		l.t.Fatalf("read splits: %v", err)
 	}
@@ -480,7 +480,7 @@ func refusalKind(err error) string {
 // changed.
 func (l *updateRulesLedger) checkEdit(when string, before, after *transaction.Transaction, beforeRows map[string]string) {
 	t := l.t
-	got, err := l.env.txnSvc.GetByID(after.ID)
+	got, err := l.env.txnSvc.GetByID(l.t.Context(), after.ID)
 	if err != nil {
 		t.Fatalf("%s: read row: %v", when, err)
 	}
@@ -490,7 +490,7 @@ func (l *updateRulesLedger) checkEdit(when string, before, after *transaction.Tr
 
 	moved := map[string]bool{after.ID.String(): true}
 	if !after.Date.Equal(before.Date) {
-		splits, err := l.env.txnSvc.GetSplits(after.ID)
+		splits, err := l.env.txnSvc.GetSplits(l.t.Context(), after.ID)
 		if err != nil {
 			t.Fatalf("%s: read splits: %v", when, err)
 		}
@@ -534,7 +534,7 @@ func (l *updateRulesLedger) rowsByID() map[string]string {
 	t := l.t
 	out := map[string]string{}
 	for _, table := range []string{"transactions", "transaction_splits", "investment_transactions"} {
-		rows, err := l.env.database.Conn().Query("SELECT CAST(id AS VARCHAR) AS row_key, * FROM " + table)
+		rows, err := l.env.database.Conn().QueryContext(l.t.Context(), "SELECT CAST(id AS VARCHAR) AS row_key, * FROM "+table)
 		if err != nil {
 			t.Fatalf("query %s: %v", table, err)
 		}

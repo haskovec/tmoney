@@ -239,11 +239,11 @@ func TestInvestmentList_ShowIDs(t *testing.T) {
 	dbPath := seedListFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	acct, err := svc.Account.GetByName("Brokerage")
+	acct, err := svc.Account.GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
-	rows, err := svc.InvestmentValuation.ListTransactions(acct.ID, investmentFilterAll())
+	rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), acct.ID, investmentFilterAll())
 	if err != nil {
 		t.Fatalf("list investment txns: %v", err)
 	}
@@ -275,11 +275,11 @@ func TestInvestmentList_NoIDsByDefault(t *testing.T) {
 	dbPath := seedListFixture(t)
 
 	svc := clitest.OpenSvc(t, dbPath)
-	acct, err := svc.Account.GetByName("Brokerage")
+	acct, err := svc.Account.GetByName(t.Context(), "Brokerage")
 	if err != nil {
 		t.Fatalf("get account: %v", err)
 	}
-	rows, err := svc.InvestmentValuation.ListTransactions(acct.ID, investmentFilterAll())
+	rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), acct.ID, investmentFilterAll())
 	if err != nil {
 		t.Fatalf("list investment txns: %v", err)
 	}

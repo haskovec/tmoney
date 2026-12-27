@@ -43,7 +43,7 @@ func TestAccountBalance_WithAccounts(t *testing.T) {
 		accountdom.NewAccount("Savings", accountdom.TypeSavings, "USD", types.MustNewMoney("5000.00"), types.Today()),
 		accountdom.NewAccount("Visa", accountdom.TypeCreditCard, "USD", types.MustNewMoney("-500.00"), types.Today()),
 	} {
-		if err := repo.Create(a); err != nil {
+		if err := repo.Create(t.Context(), a); err != nil {
 			t.Fatalf("setup: create account %s: %v", a.Name, err)
 		}
 	}
@@ -66,7 +66,7 @@ func TestAccountBalance_ShortFileFlag(t *testing.T) {
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := accountdom.NewRepository(database)
 	acct := accountdom.NewAccount("Quick", accountdom.TypeChecking, "USD", types.MustNewMoney("0"), types.Today())
-	if err := repo.Create(acct); err != nil {
+	if err := repo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("setup: create account: %v", err)
 	}
 	database.Close()

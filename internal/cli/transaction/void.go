@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -52,12 +53,12 @@ func runTransactionVoid(opts *transactionVoidOptions, w, errW io.Writer) error {
 		return fmt.Errorf("invalid transaction ID: %w", err)
 	}
 
-	txn, err := svc.Transaction.GetByID(txnID)
+	txn, err := svc.Transaction.GetByID(context.TODO(), txnID)
 	if err != nil {
 		return cmdutil.LookupError(err, "transaction %s", opts.txnID)
 	}
 
-	acct, err := svc.Account.GetByID(txn.AccountID)
+	acct, err := svc.Account.GetByID(context.TODO(), txn.AccountID)
 	if err != nil {
 		return fmt.Errorf("failed to read the transaction's account: %w", err)
 	}
@@ -73,14 +74,14 @@ func runTransactionVoid(opts *transactionVoidOptions, w, errW io.Writer) error {
 	// *transfer.VoidNotSupportedError by name (the investment ledger has no void
 	// status) rather than a generic failure.
 	if txn.IsTransfer() {
-		resolved, rerr := svc.Transfer.Resolve(txnID)
+		resolved, rerr := svc.Transfer.Resolve(context.TODO(), txnID)
 		if rerr != nil {
 			return fmt.Errorf("failed to resolve transfer: %w", rerr)
 		}
-		if _, verr := svc.Transfer.Void(resolved.TransferID); verr != nil {
+		if _, verr := svc.Transfer.Void(context.TODO(), resolved.TransferID); verr != nil {
 			return fmt.Errorf("failed to void transfer: %w", verr)
 		}
-	} else if err := svc.Transaction.VoidTransaction(txnID); err != nil {
+	} else if err := svc.Transaction.VoidTransaction(context.TODO(), txnID); err != nil {
 		return fmt.Errorf("failed to void transaction: %w", err)
 	}
 

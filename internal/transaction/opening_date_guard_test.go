@@ -19,7 +19,7 @@ func TestTransactionService_Create_RejectsDateBeforeOpening(t *testing.T) {
 	acct := createTestAccount(t, accountRepo, "Checking")
 
 	txn := NewTransaction(acct.ID, types.NewDate(1999, time.December, 31), types.MustNewMoney("-50.00"))
-	err := svc.Create(txn)
+	err := svc.Create(t.Context(), txn)
 	if err == nil {
 		t.Fatal("expected Create to reject a date before the account's opening date")
 	}
@@ -28,7 +28,7 @@ func TestTransactionService_Create_RejectsDateBeforeOpening(t *testing.T) {
 	}
 
 	// Nothing should have been persisted.
-	txns, lerr := svc.txnRepo.ListByAccount(acct.ID)
+	txns, lerr := svc.txnRepo.ListByAccount(t.Context(), acct.ID)
 	if lerr != nil {
 		t.Fatalf("ListByAccount() error = %v", lerr)
 	}
@@ -43,7 +43,7 @@ func TestTransactionService_Create_AllowsDateOnOpeningDate(t *testing.T) {
 
 	// The opening date itself is allowed (inclusive boundary).
 	txn := NewTransaction(acct.ID, types.NewDate(2000, time.January, 1), types.MustNewMoney("-50.00"))
-	if err := svc.Create(txn); err != nil {
+	if err := svc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create on the opening date should be allowed, got %v", err)
 	}
 }

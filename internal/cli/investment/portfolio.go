@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -77,19 +78,19 @@ func runInvestmentPortfolio(opts *investmentPortfolioOptions, w, errW io.Writer)
 	}
 	defer database.Close()
 
-	acct, err := svc.Account.GetByName(opts.account)
+	acct, err := svc.Account.GetByName(context.TODO(), opts.account)
 	if err != nil {
 		return cmdutil.LookupError(err, "account %q", opts.account)
 	}
 
-	valuation, err := svc.InvestmentValuation.GetAccountValuation(acct.ID, asOf, investmentdom.ValuationOptions{IncludeClosed: opts.includeClosed})
+	valuation, err := svc.InvestmentValuation.GetAccountValuation(context.TODO(), acct.ID, asOf, investmentdom.ValuationOptions{IncludeClosed: opts.includeClosed})
 	if err != nil {
 		return fmt.Errorf("failed to get portfolio valuation: %w", err)
 	}
 
 	securityMap := make(map[types.ID]*security.Security)
 	for _, h := range valuation.Holdings {
-		sec, secErr := svc.Security.GetByID(h.SecurityID)
+		sec, secErr := svc.Security.GetByID(context.TODO(), h.SecurityID)
 		if secErr == nil {
 			securityMap[h.SecurityID] = sec
 		}

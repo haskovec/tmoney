@@ -80,7 +80,7 @@ func TestSecurityHide_AlreadyHidden(t *testing.T) {
 	repo := securitydom.NewRepository(database)
 	sec := securitydom.NewSecurity("AAPL", "Apple Inc.", securitydom.TypeStock)
 	sec.Hide()
-	if err := repo.Create(sec); err != nil {
+	if err := repo.Create(t.Context(), sec); err != nil {
 		t.Fatalf("setup: create security: %v", err)
 	}
 	database.Close()

@@ -50,7 +50,7 @@ func TestMigration038(t *testing.T) {
 		 VALUES ('` + schedSplit + `', '` + schedID + `', '` + childCat + `', -50.00, 'sched line')`,
 	}
 	for _, q := range seed {
-		if _, err := database.Conn().Exec(q); err != nil {
+		if _, err := database.Conn().ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q)
 		}
 	}
@@ -108,13 +108,13 @@ func TestMigration038(t *testing.T) {
 	})
 
 	t.Run("in-place UPDATE succeeds on FK-referenced category and payee", func(t *testing.T) {
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`UPDATE categories SET name = 'Supermarket', parent_id = CAST(? AS UUID), updated_at = CURRENT_TIMESTAMP WHERE id = CAST(? AS UUID)`,
 			otherCat, childCat,
 		); err != nil {
 			t.Fatalf("UPDATE categories on FK-referenced row failed: %v", err)
 		}
-		if _, err := database.Conn().Exec(
+		if _, err := database.Conn().ExecContext(t.Context(),
 			`UPDATE payees SET name = 'Trader Joe''s', default_category_id = CAST(? AS UUID), notes = 'updated', updated_at = CURRENT_TIMESTAMP WHERE id = CAST(? AS UUID)`,
 			parentCat, payeeID,
 		); err != nil {
@@ -123,10 +123,10 @@ func TestMigration038(t *testing.T) {
 	})
 
 	t.Run("inbound FKs from child tables remain enforced", func(t *testing.T) {
-		if _, err := database.Conn().Exec(`DELETE FROM categories WHERE id = CAST(? AS UUID)`, childCat); err == nil {
+		if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM categories WHERE id = CAST(? AS UUID)`, childCat); err == nil {
 			t.Error("expected FK error deleting category referenced by transactions/splits/schedules")
 		}
-		if _, err := database.Conn().Exec(`DELETE FROM payees WHERE id = CAST(? AS UUID)`, payeeID); err == nil {
+		if _, err := database.Conn().ExecContext(t.Context(), `DELETE FROM payees WHERE id = CAST(? AS UUID)`, payeeID); err == nil {
 			t.Error("expected FK error deleting payee referenced by aliases/transactions/schedules")
 		}
 	})
@@ -138,7 +138,7 @@ func TestMigration038(t *testing.T) {
 			"scheduled_transactions", "scheduled_split_items",
 		} {
 			var def string
-			err := database.Conn().QueryRow(
+			err := database.Conn().QueryRowContext(t.Context(),
 				`SELECT column_default FROM duckdb_columns() WHERE table_name = ? AND column_name = 'id'`, table,
 			).Scan(&def)
 			if err != nil {

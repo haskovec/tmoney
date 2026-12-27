@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -19,7 +20,7 @@ import (
 // For non-lot-tracking accounts, it updates the aggregate position.
 // For lot-tracking accounts, it creates a new lot.
 // At least shares + one of (totalAmount, pricePerShare) must be provided.
-func (s *Service) Buy(
+func (s *Service) Buy(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -29,14 +30,14 @@ func (s *Service) Buy(
 	commission types.Money,
 	memo string,
 ) (*Transaction, error) {
-	return s.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, types.Now())
+	return s.buy(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, types.Now())
 }
 
 // buy is Buy with the row's CreatedAt, which orders it among the additions of
 // its date in the ledger order (sortLedger). A new buy goes after the
 // additions already on its date and before every removal on it; an edit that
 // keeps the date keeps the buy's place.
-func (s *Service) buy(
+func (s *Service) buy(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -47,7 +48,7 @@ func (s *Service) buy(
 	memo string,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,12 +59,12 @@ func (s *Service) buy(
 	// Heal any stale stored position/lot state for this (account, security)
 	// before we read it (no-op when corporate actions are present). The heal
 	// commits in its own tx before the trade tx; a bound service skips it.
-	if err := s.healInOwnTx(accountID, securityID); err != nil {
+	if err := s.healInOwnTx(ctx, accountID, securityID); err != nil {
 		return nil, err
 	}
 	if s.tx == nil {
-		return inOwnTx(s, func(b *Service) (*Transaction, error) {
-			return b.buy(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, placedAt)
+		return inOwnTx(ctx, s, func(b *Service) (*Transaction, error) {
+			return b.buy(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, placedAt)
 		})
 	}
 
@@ -92,7 +93,7 @@ func (s *Service) buy(
 		txn.SetMemo(memo)
 	}
 
-	if err := s.validateTransaction(txn); err != nil {
+	if err := s.validateTransaction(ctx, txn); err != nil {
 		return nil, err
 	}
 
@@ -100,23 +101,23 @@ func (s *Service) buy(
 	// either fully lands or not at all (no orphan transaction on a lot failure).
 	// A back-dated buy moves the average that a later share transfer sent
 	// shares at: keepSentBases moves the transfer's basis with it.
-	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
-		if err := s.repo.Create(txn); err != nil {
+	if err := s.keepSentBases(ctx, [][2]types.ID{{accountID, securityID}}, func() error {
+		if err := s.repo.Create(ctx, txn); err != nil {
 			return fmt.Errorf("failed to create buy transaction: %w", err)
 		}
 
 		// Update position or create lot based on account tracking mode
 		if acct.TrackLots {
 			lot := NewLot(accountID, securityID, shares, computed.PricePerShare, date, txn.ID)
-			if err := s.lotRepo.Create(&lot); err != nil {
+			if err := s.lotRepo.Create(ctx, &lot); err != nil {
 				return fmt.Errorf("failed to create lot: %w", err)
 			}
-		} else if err := s.addToPosition(acct, txn, computed.PricePerShare); err != nil {
+		} else if err := s.addToPosition(ctx, acct, txn, computed.PricePerShare); err != nil {
 			return err
 		}
 
 		// Auto-create price record from transaction
-		return s.autoCreatePrice(securityID, date, computed.PricePerShare)
+		return s.autoCreatePrice(ctx, securityID, date, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -134,7 +135,7 @@ type SellLotAllocation struct {
 // For non-lot-tracking accounts, it reduces the aggregate position.
 // For lot-tracking accounts, lotAllocations specifies which lots to sell from.
 // At least shares + one of (totalAmount, pricePerShare) must be provided.
-func (s *Service) Sell(
+func (s *Service) Sell(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -145,12 +146,12 @@ func (s *Service) Sell(
 	memo string,
 	lotAllocations []SellLotAllocation,
 ) (*Transaction, error) {
-	return s.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
+	return s.sell(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, nil, types.Now())
 }
 
 // sell is Sell with the row's place in the ledger; see buy. taken is what
 // the old row of an edit took from its lots (lotsOrFIFO), nil for a new row.
-func (s *Service) sell(
+func (s *Service) sell(ctx context.Context,
 	accountID types.ID,
 	securityID types.ID,
 	date types.Date,
@@ -162,7 +163,7 @@ func (s *Service) sell(
 	lotAllocations, taken []SellLotAllocation,
 	placedAt types.Timestamp,
 ) (*Transaction, error) {
-	acct, err := s.getInvestmentAccount(accountID)
+	acct, err := s.getInvestmentAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -172,12 +173,12 @@ func (s *Service) sell(
 
 	// Heal any stale stored position/lot state before validating. The heal
 	// commits in its own tx before the trade tx; a bound service skips it.
-	if err := s.healInOwnTx(accountID, securityID); err != nil {
+	if err := s.healInOwnTx(ctx, accountID, securityID); err != nil {
 		return nil, err
 	}
 	if s.tx == nil {
-		return inOwnTx(s, func(b *Service) (*Transaction, error) {
-			return b.sell(accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
+		return inOwnTx(ctx, s, func(b *Service) (*Transaction, error) {
+			return b.sell(ctx, accountID, securityID, date, shares, totalAmount, pricePerShare, commission, memo, lotAllocations, taken, placedAt)
 		})
 	}
 
@@ -199,27 +200,27 @@ func (s *Service) sell(
 		txn.SetMemo(memo)
 	}
 
-	if err := s.validateTransaction(txn); err != nil {
+	if err := s.validateTransaction(ctx, txn); err != nil {
 		return nil, err
 	}
-	if lotAllocations, err = s.lotsOrFIFO(TransactionTypeSell, acct, securityID, date, shares, lotAllocations, taken); err != nil {
+	if lotAllocations, err = s.lotsOrFIFO(ctx, TransactionTypeSell, acct, securityID, date, shares, lotAllocations, taken); err != nil {
 		return nil, err
 	}
 
 	// Persist the row, the lot/position changes, and the auto-price atomically.
 	// A sell that empties the position before a later buy moves the average
 	// that a share transfer after both sent shares at (keepSentBases).
-	if err := s.keepSentBases([][2]types.ID{{accountID, securityID}}, func() error {
+	if err := s.keepSentBases(ctx, [][2]types.ID{{accountID, securityID}}, func() error {
 		if acct.TrackLots {
-			if err := s.removeFromLots(txn, lotAllocations); err != nil {
+			if err := s.removeFromLots(ctx, txn, lotAllocations); err != nil {
 				return err
 			}
-		} else if err := s.removeFromPosition(acct, txn); err != nil {
+		} else if err := s.removeFromPosition(ctx, acct, txn); err != nil {
 			return err
 		}
 
 		// Auto-create price record from transaction
-		return s.autoCreatePrice(securityID, date, computed.PricePerShare)
+		return s.autoCreatePrice(ctx, securityID, date, computed.PricePerShare)
 	}); err != nil {
 		return nil, err
 	}
@@ -233,20 +234,20 @@ func (s *Service) sell(
 // that later sells take out. A position that no replay rebuilds (its rows do
 // not agree with a merger or spin-off of the security, replayGate) keeps its
 // stored position, and the shares are added to it.
-func (s *Service) addToPosition(acct *account.Account, txn *Transaction, price types.Money) error {
+func (s *Service) addToPosition(ctx context.Context, acct *account.Account, txn *Transaction, price types.Money) error {
 	securityID := txn.SecurityID.ID
-	replayed, err := s.replayToPosition(acct, securityID)
+	replayed, err := s.replayToPosition(ctx, acct, securityID)
 	if err != nil || replayed {
 		return err
 	}
-	pos, err := s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID)
+	pos, err := s.positionRepo.GetByAccountAndSecurity(ctx, acct.ID, securityID)
 	if err != nil {
 		return fmt.Errorf("failed to get position: %w", err)
 	}
 	if err := pos.AddShares(txn.Shares.Quantity, price); err != nil {
 		return fmt.Errorf("failed to update position: %w", err)
 	}
-	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+	if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 		return fmt.Errorf("failed to save position: %w", err)
 	}
 	return nil
@@ -258,17 +259,17 @@ func (s *Service) addToPosition(acct *account.Account, txn *Transaction, price t
 // rebuild is then replayed, which refuses the row if a later row that removes
 // shares no longer has them. A position that no replay rebuilds keeps its
 // stored position, and the shares are taken from it.
-func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) error {
+func (s *Service) removeFromPosition(ctx context.Context, acct *account.Account, txn *Transaction) error {
 	securityID := txn.SecurityID.ID
 	shares := txn.Shares.Quantity
 	place := placeOf(txn)
-	held, replayed, err := s.replayedPosition(acct, securityID, &place)
+	held, replayed, err := s.replayedPosition(ctx, acct, securityID, &place)
 	if err != nil {
 		return fmt.Errorf("failed to replay position: %w", err)
 	}
 	if !replayed {
 		// No replay rebuilds it: the stored position is all there is.
-		if held, err = s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID); err != nil {
+		if held, err = s.positionRepo.GetByAccountAndSecurity(ctx, acct.ID, securityID); err != nil {
 			return fmt.Errorf("failed to get position: %w", err)
 		}
 	}
@@ -280,23 +281,23 @@ func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) er
 		}
 	}
 
-	if err := s.repo.Create(txn); err != nil {
+	if err := s.repo.Create(ctx, txn); err != nil {
 		return fmt.Errorf("failed to create %s transaction: %w", txn.Type, err)
 	}
 	if replayed {
-		return s.replayKept(acct, securityID)
+		return s.replayKept(ctx, acct, securityID)
 	}
 
 	if err := held.RemoveShares(shares); err != nil {
 		return fmt.Errorf("failed to update position: %w", err)
 	}
 	if held.Shares.IsZero() {
-		if err := s.positionRepo.Delete(acct.ID, securityID); err != nil {
+		if err := s.positionRepo.Delete(ctx, acct.ID, securityID); err != nil {
 			return fmt.Errorf("failed to delete zero position: %w", err)
 		}
 		return nil
 	}
-	if err := s.positionRepo.CreateOrUpdate(held); err != nil {
+	if err := s.positionRepo.CreateOrUpdate(ctx, held); err != nil {
 		return fmt.Errorf("failed to save position: %w", err)
 	}
 	return nil
@@ -307,8 +308,8 @@ func (s *Service) removeFromPosition(acct *account.Account, txn *Transaction) er
 // It checks the allocations (allocatedLots), writes the row with write, and
 // takes the shares of each allocation out of its lot. A refused allocation
 // writes nothing. It must run on a service bound to the row's transaction.
-func (s *Service) validateAndConsumeLots(row *Transaction, lotAllocations []SellLotAllocation, write func() error) error {
-	lots, err := s.allocatedLots(row.Type, row.AccountID, row.SecurityID.ID, row.Date, row.Shares.Quantity, lotAllocations)
+func (s *Service) validateAndConsumeLots(ctx context.Context, row *Transaction, lotAllocations []SellLotAllocation, write func() error) error {
+	lots, err := s.allocatedLots(ctx, row.Type, row.AccountID, row.SecurityID.ID, row.Date, row.Shares.Quantity, lotAllocations)
 	if err != nil {
 		return err
 	}
@@ -316,7 +317,7 @@ func (s *Service) validateAndConsumeLots(row *Transaction, lotAllocations []Sell
 		return err
 	}
 	for i, alloc := range lotAllocations {
-		if err := consumeLot(s.lotRepo, s.transactionLotRepo, row.ID, lots[i], alloc.Shares); err != nil {
+		if err := consumeLot(ctx, s.lotRepo, s.transactionLotRepo, row.ID, lots[i], alloc.Shares); err != nil {
 			return err
 		}
 	}
@@ -325,9 +326,9 @@ func (s *Service) validateAndConsumeLots(row *Transaction, lotAllocations []Sell
 
 // removeFromLots writes a new sell or fee liquidation and takes its shares
 // from the lots of an account that tracks lots.
-func (s *Service) removeFromLots(txn *Transaction, lotAllocations []SellLotAllocation) error {
-	return s.validateAndConsumeLots(txn, lotAllocations, func() error {
-		if err := s.repo.Create(txn); err != nil {
+func (s *Service) removeFromLots(ctx context.Context, txn *Transaction, lotAllocations []SellLotAllocation) error {
+	return s.validateAndConsumeLots(ctx, txn, lotAllocations, func() error {
+		if err := s.repo.Create(ctx, txn); err != nil {
 			return fmt.Errorf("failed to create %s transaction: %w", txn.Type, err)
 		}
 		return nil
@@ -336,15 +337,15 @@ func (s *Service) removeFromLots(txn *Transaction, lotAllocations []SellLotAlloc
 
 // consumeLot takes shares out of the lot for the row rowID, and records them
 // and the cost they left at in a junction.
-func consumeLot(lotRepo *LotRepository, junctionRepo *TransactionLotRepository, rowID types.ID, lot *Lot, shares types.Quantity) error {
+func consumeLot(ctx context.Context, lotRepo *LotRepository, junctionRepo *TransactionLotRepository, rowID types.ID, lot *Lot, shares types.Quantity) error {
 	if err := lot.Reduce(shares); err != nil {
 		return fmt.Errorf("failed to reduce lot %s: %w", lot.ID, err)
 	}
-	if err := lotRepo.Update(lot); err != nil {
+	if err := lotRepo.Update(ctx, lot); err != nil {
 		return fmt.Errorf("failed to update lot %s: %w", lot.ID, err)
 	}
 	tl := NewTransactionLot(rowID, lot.ID, shares, lot.CostPerShare)
-	if err := junctionRepo.Create(&tl); err != nil {
+	if err := junctionRepo.Create(ctx, &tl); err != nil {
 		return fmt.Errorf("failed to create transaction lot: %w", err)
 	}
 	return nil
@@ -359,8 +360,8 @@ func consumeLot(lotRepo *LotRepository, junctionRepo *TransactionLotRepository, 
 // against all its shares, so two allocations could take more shares than the
 // lot held (HIGH-12). A caller that names no lot gets lots from lotsOrFIFO
 // first.
-func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations []SellLotAllocation) ([]*Lot, error) {
-	if err := refuseLotSaleBeforeAction(s.corporateActionRepo, txnType, securityID, date); err != nil {
+func (s *Service) allocatedLots(ctx context.Context, txnType TransactionType, accountID, securityID types.ID, date types.Date, shares types.Quantity, lotAllocations []SellLotAllocation) ([]*Lot, error) {
+	if err := refuseLotSaleBeforeAction(ctx, s.corporateActionRepo, txnType, securityID, date); err != nil {
 		return nil, err
 	}
 
@@ -385,7 +386,7 @@ func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID t
 
 	lots := make([]*Lot, len(lotAllocations))
 	for i, alloc := range lotAllocations {
-		lot, err := s.lotRepo.GetByID(alloc.LotID)
+		lot, err := s.lotRepo.GetByID(ctx, alloc.LotID)
 		if err != nil {
 			return nil, lotLookupError(alloc.LotID, err)
 		}
@@ -401,7 +402,7 @@ func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID t
 		if lot.Closed {
 			return nil, fmt.Errorf("lot %s is closed", alloc.LotID)
 		}
-		opened, err := s.lotOpenedOn(lot)
+		opened, err := s.lotOpenedOn(ctx, lot)
 		if err != nil {
 			return nil, err
 		}
@@ -425,8 +426,8 @@ func (s *Service) allocatedLots(txnType TransactionType, accountID, securityID t
 // is later. The row's date is later for a lot that a transfer opened, which
 // keeps the purchase date it had in the other account. LotRepository.ListOpenOn
 // has the same rule.
-func (s *Service) lotOpenedOn(lot *Lot) (types.Date, error) {
-	source, err := s.repo.GetByID(lot.SourceTransactionID)
+func (s *Service) lotOpenedOn(ctx context.Context, lot *Lot) (types.Date, error) {
+	source, err := s.repo.GetByID(ctx, lot.SourceTransactionID)
 	if _, missing := errors.AsType[*dberrors.NotFoundError](err); missing {
 		return lot.PurchaseDate, nil
 	}

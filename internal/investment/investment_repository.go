@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -76,7 +77,7 @@ func scanTransaction(row interface{ Scan(...any) error }) (*Transaction, error) 
 }
 
 // Create inserts a new investment transaction into the database.
-func (r *Repository) Create(txn *Transaction) error {
+func (r *Repository) Create(ctx context.Context, txn *Transaction) error {
 	query := `
 		INSERT INTO investment_transactions (
 			id, account_id, date, transaction_type, security_id, shares,
@@ -88,7 +89,7 @@ func (r *Repository) Create(txn *Transaction) error {
 			?, ?)
 	`
 
-	_, err := r.q().Exec(query,
+	_, err := r.q().ExecContext(ctx, query,
 		txn.ID,
 		txn.AccountID.String(),
 		txn.Date.Time(),
@@ -113,14 +114,14 @@ func (r *Repository) Create(txn *Transaction) error {
 }
 
 // GetByID retrieves an investment transaction by its ID.
-func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
+func (r *Repository) GetByID(ctx context.Context, id types.ID) (*Transaction, error) {
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
 		WHERE id = CAST(? AS UUID)
 	`
 
-	t, err := scanTransaction(r.q().QueryRow(query, id.String()))
+	t, err := scanTransaction(r.q().QueryRowContext(ctx, query, id.String()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "investment_transaction", ID: id.String()}
 	}
@@ -132,7 +133,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 }
 
 // ListByAccount retrieves investment transactions for an account with optional filters.
-func (r *Repository) ListByAccount(accountID types.ID, filter TransactionFilter) ([]*Transaction, error) {
+func (r *Repository) ListByAccount(ctx context.Context, accountID types.ID, filter TransactionFilter) ([]*Transaction, error) {
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
@@ -159,7 +160,7 @@ func (r *Repository) ListByAccount(accountID types.ID, filter TransactionFilter)
 
 	query += " ORDER BY date DESC, created_at DESC"
 
-	rows, err := r.q().Query(query, args...)
+	rows, err := r.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list investment transactions: %w", err)
 	}
@@ -186,7 +187,7 @@ func (r *Repository) ListByAccount(accountID types.ID, filter TransactionFilter)
 // a transfer-line split (where the parent transaction lives on the
 // regular transactions table) and the destination-side row of an
 // inv↔inv cash transfer.
-func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, error) {
+func (r *Repository) ListByTransferID(ctx context.Context, transferID types.ID) ([]*Transaction, error) {
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
@@ -194,7 +195,7 @@ func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, erro
 		ORDER BY created_at ASC
 	`
 
-	rows, err := r.q().Query(query, transferID.String())
+	rows, err := r.q().QueryContext(ctx, query, transferID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list investment transactions by transfer_id: %w", err)
 	}
@@ -221,7 +222,7 @@ func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, erro
 // across all accounts. Returns sql.ErrNoRows wrapped as a NotFound when
 // nothing matches. Used to enforce the "no downstream events" guard
 // before reversing a corporate action.
-func (r *Repository) EarliestSinceDate(securityID types.ID, since types.Date) (*Transaction, error) {
+func (r *Repository) EarliestSinceDate(ctx context.Context, securityID types.ID, since types.Date) (*Transaction, error) {
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
@@ -229,7 +230,7 @@ func (r *Repository) EarliestSinceDate(securityID types.ID, since types.Date) (*
 		ORDER BY date ASC, created_at ASC
 		LIMIT 1
 	`
-	row := r.q().QueryRow(query, securityID.String(), since.Time())
+	row := r.q().QueryRowContext(ctx, query, securityID.String(), since.Time())
 	t, err := scanTransaction(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -243,14 +244,14 @@ func (r *Repository) EarliestSinceDate(securityID types.ID, since types.Date) (*
 // ListBySecurity returns every investment transaction for a security across all
 // accounts, oldest first. Used by corporate-action reversal to find and remove
 // the transactions an action created.
-func (r *Repository) ListBySecurity(securityID types.ID) ([]*Transaction, error) {
+func (r *Repository) ListBySecurity(ctx context.Context, securityID types.ID) ([]*Transaction, error) {
 	query := `
 		SELECT ` + investmentTransactionColumns + `
 		FROM investment_transactions
 		WHERE security_id = CAST(? AS UUID)
 		ORDER BY date ASC, created_at ASC
 	`
-	rows, err := r.q().Query(query, securityID.String())
+	rows, err := r.q().QueryContext(ctx, query, securityID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list investment transactions by security: %w", err)
 	}
@@ -271,7 +272,7 @@ func (r *Repository) ListBySecurity(securityID types.ID) ([]*Transaction, error)
 }
 
 // Update updates an existing investment transaction in the database.
-func (r *Repository) Update(txn *Transaction) error {
+func (r *Repository) Update(ctx context.Context, txn *Transaction) error {
 	txn.Touch()
 
 	query := `
@@ -292,7 +293,7 @@ func (r *Repository) Update(txn *Transaction) error {
 		WHERE id = CAST(? AS UUID)
 	`
 
-	result, err := r.q().Exec(query,
+	result, err := r.q().ExecContext(ctx, query,
 		txn.AccountID.String(),
 		txn.Date.Time(),
 		txn.Type.String(),
@@ -331,8 +332,8 @@ func (r *Repository) Update(txn *Transaction) error {
 // FK columns is internally a DELETE+INSERT and can abort on ART index desync
 // (see internal/db/reindex.go and migration 026's notes), so status-only edits
 // deliberately keep their write set to one unindexed column.
-func (r *Repository) UpdateStatus(id types.ID, status TransactionStatus) error {
-	result, err := r.q().Exec(`
+func (r *Repository) UpdateStatus(ctx context.Context, id types.ID, status TransactionStatus) error {
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE investment_transactions SET status = ?, updated_at = ?
 		WHERE id = CAST(? AS UUID)
 	`, status.String(), types.Now().Time(), id.String())
@@ -353,8 +354,8 @@ func (r *Repository) UpdateStatus(id types.ID, status TransactionStatus) error {
 // transaction. A share transfer whose cost basis moves gets its new basis on
 // both legs this way (HIGH-46): like UpdateStatus, the write set is one
 // unindexed column, and junction rows can reference the row.
-func (r *Repository) UpdateTotalAmount(id types.ID, amount types.Money) error {
-	result, err := r.q().Exec(`
+func (r *Repository) UpdateTotalAmount(ctx context.Context, id types.ID, amount types.Money) error {
+	result, err := r.q().ExecContext(ctx, `
 		UPDATE investment_transactions SET total_amount = ?, updated_at = ?
 		WHERE id = CAST(? AS UUID)
 	`, amount.String(), types.Now().Time(), id.String())
@@ -373,9 +374,9 @@ func (r *Repository) UpdateTotalAmount(id types.ID, amount types.Money) error {
 
 // Delete removes an investment transaction from the database.
 // Must manually delete from investment_transaction_lots first (DuckDB does not support ON DELETE CASCADE).
-func (r *Repository) Delete(id types.ID) error {
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
 	// Delete junction records first
-	_, err := r.q().Exec(
+	_, err := r.q().ExecContext(ctx,
 		`DELETE FROM investment_transaction_lots WHERE transaction_id = CAST(? AS UUID)`,
 		id.String(),
 	)
@@ -384,7 +385,7 @@ func (r *Repository) Delete(id types.ID) error {
 	}
 
 	// Delete the transaction
-	result, err := r.q().Exec(
+	result, err := r.q().ExecContext(ctx,
 		`DELETE FROM investment_transactions WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)

@@ -73,7 +73,7 @@ func (c *rowsCase) addRows(t *testing.T, rng *rand.Rand, acct *account.Account, 
 		}
 		txn := transaction.NewTransaction(acct.ID, date, amount)
 		txn.SetStatus(status)
-		if err := c.txnRepo.Create(txn); err != nil {
+		if err := c.txnRepo.Create(t.Context(), txn); err != nil {
 			t.Fatalf("create row: %v", err)
 		}
 		c.rows[txn.ID] = txn
@@ -263,7 +263,7 @@ func (c *rowsCase) statuses(t *testing.T) map[types.ID]transaction.Status {
 	t.Helper()
 	out := make(map[types.ID]transaction.Status, len(c.order))
 	for _, id := range c.order {
-		txn, err := c.txnRepo.GetByID(id)
+		txn, err := c.txnRepo.GetByID(t.Context(), id)
 		if err != nil {
 			t.Fatalf("read row %s: %v", id, err)
 		}
@@ -299,20 +299,20 @@ func TestReconcileRows_Property(t *testing.T) {
 				balance = balance.Add(randomRowAmount(rng))
 			}
 
-			session, err := c.svc.StartReconciliation(c.acct.ID, rowsStatementDate, balance)
+			session, err := c.svc.StartReconciliation(t.Context(), c.acct.ID, rowsStatementDate, balance)
 			if err != nil {
 				t.Fatalf("StartReconciliation: %v", err)
 			}
 			if closed {
 				c.acct.Close(rowsStatementDate)
-				if err := c.acctRepo.Update(c.acct); err != nil {
+				if err := c.acctRepo.Update(t.Context(), c.acct); err != nil {
 					t.Fatalf("close account: %v", err)
 				}
 			}
 
 			// The total is a read: a closed account still gives one.
 			wantTotal := c.modelTotal(checked)
-			total, err := c.svc.CalculateClearedTotal(c.acct.ID, checked)
+			total, err := c.svc.CalculateClearedTotal(t.Context(), c.acct.ID, checked)
 			checkErr(t, "CalculateClearedTotal", err, wantTotal)
 			if wantTotal.errKind == "" && !total.Equal(wantTotal.total) {
 				t.Fatalf("CalculateClearedTotal = %s, want %s", total, wantTotal.total)
@@ -320,7 +320,7 @@ func TestReconcileRows_Property(t *testing.T) {
 
 			before := c.statuses(t)
 			want := c.modelFinish(checked, closed, force, balance)
-			err = c.svc.FinishReconciliation(c.acct.ID, checked, force)
+			err = c.svc.FinishReconciliation(t.Context(), c.acct.ID, checked, force)
 			checkErr(t, "FinishReconciliation", err, want)
 
 			after := c.statuses(t)
@@ -338,7 +338,7 @@ func TestReconcileRows_Property(t *testing.T) {
 				}
 			}
 
-			got, err := c.svc.reconRepo.GetByID(session.ID)
+			got, err := c.svc.reconRepo.GetByID(t.Context(), session.ID)
 			if err != nil {
 				t.Fatalf("read session: %v", err)
 			}
@@ -359,16 +359,16 @@ func TestCalculateClearedTotal_CheckedRowsNeedASession(t *testing.T) {
 	svc, txnSvc, accountRepo := createTestReconciliationService(t)
 	acct := createTestCheckingAccount(t, accountRepo, "Contoso Checking", "1000.00")
 	txn := transaction.NewTransaction(acct.ID, types.NewDate(2024, 1, 10), types.MustNewMoney("-150.00"))
-	if err := txnSvc.Create(txn); err != nil {
+	if err := txnSvc.Create(t.Context(), txn); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
-	_, err := svc.CalculateClearedTotal(acct.ID, []types.ID{txn.ID})
+	_, err := svc.CalculateClearedTotal(t.Context(), acct.ID, []types.ID{txn.ID})
 	if _, ok := errors.AsType[*NoActiveError](err); !ok {
 		t.Fatalf("CalculateClearedTotal() error = %v, want NoActiveError", err)
 	}
 
-	total, err := svc.CalculateClearedTotal(acct.ID, nil)
+	total, err := svc.CalculateClearedTotal(t.Context(), acct.ID, nil)
 	if err != nil {
 		t.Fatalf("CalculateClearedTotal(nil) error = %v", err)
 	}
@@ -380,7 +380,7 @@ func TestCalculateClearedTotal_CheckedRowsNeedASession(t *testing.T) {
 // An account that is not on file gives a NotFoundError, not a driver error.
 func TestCalculateClearedTotal_MissingAccountIsNotFound(t *testing.T) {
 	svc, _, _ := createTestReconciliationService(t)
-	_, err := svc.CalculateClearedTotal(types.NewID(), nil)
+	_, err := svc.CalculateClearedTotal(t.Context(), types.NewID(), nil)
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
 		t.Fatalf("CalculateClearedTotal() error = %v, want NotFoundError", err)
 	}
@@ -392,19 +392,19 @@ func TestCalculateClearedTotal_MissingAccountIsNotFound(t *testing.T) {
 func TestFinishReconciliation_InvestmentAccountRefused(t *testing.T) {
 	svc, _, accountRepo := createTestReconciliationService(t)
 	acct := account.NewAccount("Northwind Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, 1, 1))
-	if err := accountRepo.Create(acct); err != nil {
+	if err := accountRepo.Create(t.Context(), acct); err != nil {
 		t.Fatal(err)
 	}
 	session := NewSession(acct.ID, types.NewDate(2024, 2, 1), types.ZeroMoney)
-	if err := svc.reconRepo.Create(session); err != nil {
+	if err := svc.reconRepo.Create(t.Context(), session); err != nil {
 		t.Fatal(err)
 	}
 
-	err := svc.FinishReconciliation(acct.ID, nil, true)
+	err := svc.FinishReconciliation(t.Context(), acct.ID, nil, true)
 	if _, ok := errors.AsType[*InvestmentAccountError](err); !ok {
 		t.Fatalf("FinishReconciliation() error = %v, want InvestmentAccountError", err)
 	}
-	got, err := svc.reconRepo.GetByID(session.ID)
+	got, err := svc.reconRepo.GetByID(t.Context(), session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

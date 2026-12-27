@@ -25,11 +25,11 @@ func SetupTransferAccounts(t *testing.T) (string, *account.Account, *account.Acc
 	repo := account.NewRepository(database)
 
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.NewDate(2000, time.January, 1))
-	if err := repo.Create(checking); err != nil {
+	if err := repo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	savings := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.NewDate(2000, time.January, 1))
-	if err := repo.Create(savings); err != nil {
+	if err := repo.Create(t.Context(), savings); err != nil {
 		t.Fatalf("setup: create savings: %v", err)
 	}
 	if err := database.Close(); err != nil {
@@ -47,19 +47,19 @@ func SetupTransferDispatchAccounts(t *testing.T) (string, *account.Account, *acc
 	database, dbPath := dbtest.NewFile(t, "test.tdb")
 	repo := account.NewRepository(database)
 	checking := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("10000.00"), types.Today())
-	if err := repo.Create(checking); err != nil {
+	if err := repo.Create(t.Context(), checking); err != nil {
 		t.Fatalf("setup: create checking: %v", err)
 	}
 	brokerage := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := repo.Create(brokerage); err != nil {
+	if err := repo.Create(t.Context(), brokerage); err != nil {
 		t.Fatalf("setup: create brokerage: %v", err)
 	}
 	ira := account.NewAccount("Rollover IRA", account.TypeInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := repo.Create(ira); err != nil {
+	if err := repo.Create(t.Context(), ira); err != nil {
 		t.Fatalf("setup: create ira: %v", err)
 	}
 	hsa := account.NewAccount("HSA", account.TypeHSAInvestment, "USD", types.ZeroMoney, types.Today())
-	if err := repo.Create(hsa); err != nil {
+	if err := repo.Create(t.Context(), hsa); err != nil {
 		t.Fatalf("setup: create hsa: %v", err)
 	}
 	if err := database.Close(); err != nil {
@@ -88,7 +88,7 @@ func OpenSvc(t *testing.T, dbPath string) *app.Services {
 // exports no repositories.
 func OpenSvcDB(t *testing.T, dbPath string) (*app.Services, *db.DB) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("OpenSvc: db.Open: %v", err)
 	}
@@ -97,7 +97,7 @@ func OpenSvcDB(t *testing.T, dbPath string) (*app.Services, *db.DB) {
 	// open-time repairs, which seed the system categories and heal stored
 	// positions.
 	svc := app.NewServices(database)
-	if err := svc.Prepare(); err != nil {
+	if err := svc.Prepare(t.Context()); err != nil {
 		t.Fatalf("OpenSvc: Prepare: %v", err)
 	}
 	return svc, database
@@ -107,7 +107,7 @@ func OpenSvcDB(t *testing.T, dbPath string) (*app.Services, *db.DB) {
 // in the given investment account.
 func FindInvestmentLegForTest(t *testing.T, svc *app.Services, invAcctID types.ID) types.ID {
 	t.Helper()
-	rows, err := svc.InvestmentValuation.ListTransactions(invAcctID, investment.TransactionFilter{})
+	rows, err := svc.InvestmentValuation.ListTransactions(t.Context(), invAcctID, investment.TransactionFilter{})
 	if err != nil {
 		t.Fatalf("list investment txns: %v", err)
 	}

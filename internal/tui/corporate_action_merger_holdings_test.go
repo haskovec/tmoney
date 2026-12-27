@@ -22,7 +22,7 @@ func TestLoadMergerConfirmData_SkipsSoldOutLotAccount(t *testing.T) {
 	source := security.NewSecurity("OLD", "Fabrikam Old", security.TypeStock)
 	target := security.NewSecurity("NEW", "Fabrikam New", security.TypeStock)
 	for _, sec := range []*security.Security{source, target} {
-		if err := svc.Security.Create(sec); err != nil {
+		if err := svc.Security.Create(t.Context(), sec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -30,26 +30,26 @@ func TestLoadMergerConfirmData_SkipsSoldOutLotAccount(t *testing.T) {
 		t.Helper()
 		acct := account.NewAccount(name, account.TypeInvestment, "USD", types.ZeroMoney, date)
 		acct.TrackLots = trackLots
-		if err := svc.Account.Create(acct); err != nil {
+		if err := svc.Account.Create(t.Context(), acct); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.Investment.Deposit(acct.ID, date, types.MustNewMoney("1000.00"), ""); err != nil {
+		if _, err := svc.Investment.Deposit(t.Context(), acct.ID, date, types.MustNewMoney("1000.00"), ""); err != nil {
 			t.Fatal(err)
 		}
 		total := types.MustNewMoney("400.00")
-		if _, err := svc.Investment.Buy(acct.ID, source.ID, date, types.MustNewQuantity("4"), &total, nil, types.ZeroMoney, ""); err != nil {
+		if _, err := svc.Investment.Buy(t.Context(), acct.ID, source.ID, date, types.MustNewQuantity("4"), &total, nil, types.ZeroMoney, ""); err != nil {
 			t.Fatal(err)
 		}
 		return acct
 	}
 	holder := newAccount("Contoso Brokerage", false)
 	soldOut := newAccount("Northwind Sold Out", true)
-	lots, err := investment.NewLotRepository(a.db).ListByAccountAndSecurity(soldOut.ID, source.ID, false)
+	lots, err := investment.NewLotRepository(a.db).ListByAccountAndSecurity(t.Context(), soldOut.ID, source.ID, false)
 	if err != nil || len(lots) != 1 {
 		t.Fatalf("lots = %v, %v; want one open lot", lots, err)
 	}
 	sellTotal := types.MustNewMoney("480.00")
-	if _, err := svc.Investment.Sell(soldOut.ID, source.ID, date, types.MustNewQuantity("4"), &sellTotal, nil, types.ZeroMoney, "",
+	if _, err := svc.Investment.Sell(t.Context(), soldOut.ID, source.ID, date, types.MustNewQuantity("4"), &sellTotal, nil, types.ZeroMoney, "",
 		[]investment.SellLotAllocation{{LotID: lots[0].ID, Shares: types.MustNewQuantity("4")}}); err != nil {
 		t.Fatal(err)
 	}

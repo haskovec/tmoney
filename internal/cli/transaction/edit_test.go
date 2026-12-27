@@ -34,19 +34,19 @@ func editFixture(t *testing.T) (dbPath string, acctID, txnID types.ID) {
 		types.MustNewMoney("1000.00"),
 		types.MustParseDate("2026-01-01"),
 	)
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Coffee Shop")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create test payee: %v", err)
 	}
 
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Food", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("failed to create test category: %v", err)
 	}
 
@@ -55,7 +55,7 @@ func editFixture(t *testing.T) (dbPath string, acctID, txnID types.ID) {
 	txn.SetPayee(py.ID)
 	txn.SetCategory(cat.ID)
 	txn.SetMemo("latte")
-	if err := txnRepo.Create(txn); err != nil {
+	if err := txnRepo.Create(t.Context(), txn); err != nil {
 		t.Fatalf("failed to create transaction: %v", err)
 	}
 
@@ -65,12 +65,12 @@ func editFixture(t *testing.T) (dbPath string, acctID, txnID types.ID) {
 // reload fetches the transaction back out of a fresh database handle.
 func reload(t *testing.T, dbPath string, txnID types.ID) (*transactiondom.Transaction, *app.Services, func()) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	svc := app.NewServices(database)
-	txn, err := svc.Transaction.GetByID(txnID)
+	txn, err := svc.Transaction.GetByID(t.Context(), txnID)
 	if err != nil {
 		database.Close()
 		t.Fatalf("failed to reload transaction: %v", err)
@@ -124,7 +124,7 @@ func TestTransactionEdit_Amount_BalanceReflects(t *testing.T) {
 	if txn.Amount.String() != "-75.25" {
 		t.Errorf("amount = %s, want -75.25", txn.Amount.String())
 	}
-	bal, err := svc.Account.GetBalance(acctID)
+	bal, err := svc.Account.GetBalance(t.Context(), acctID)
 	if err != nil {
 		t.Fatalf("GetBalance: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestTransactionEdit_PayeeAutoCreates(t *testing.T) {
 	if !txn.PayeeID.Valid {
 		t.Fatal("payee should be set")
 	}
-	py, err := svc.Payee.GetByID(txn.PayeeID.ID)
+	py, err := svc.Payee.GetByID(t.Context(), txn.PayeeID.ID)
 	if err != nil || py.Name != "New Bakery" {
 		t.Errorf("payee = %v (err %v), want New Bakery", py, err)
 	}
@@ -194,13 +194,13 @@ func TestTransactionEdit_ClearPayee(t *testing.T) {
 func TestTransactionEdit_Category(t *testing.T) {
 	dbPath, _, txnID := editFixture(t)
 
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	catRepo := category.NewRepository(database)
 	cat := category.NewCategory("Travel", category.TypeExpense)
-	if err := catRepo.Create(cat); err != nil {
+	if err := catRepo.Create(t.Context(), cat); err != nil {
 		t.Fatalf("failed to create category: %v", err)
 	}
 	database.Close()
@@ -385,13 +385,13 @@ func transferLegFixture(t *testing.T) (string, types.ID) {
 	from := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
 	to := account.NewAccount("Savings", account.TypeSavings, "USD", types.MustNewMoney("500.00"), types.Today())
 	for _, a := range []*account.Account{from, to} {
-		if err := acctRepo.Create(a); err != nil {
+		if err := acctRepo.Create(t.Context(), a); err != nil {
 			t.Fatalf("failed to create account: %v", err)
 		}
 	}
 
 	svc := app.NewServices(database)
-	res, err := svc.Transfer.Create(transfer.Spec{
+	res, err := svc.Transfer.Create(t.Context(), transfer.Spec{
 		FromAccountID: from.ID,
 		ToAccountID:   to.ID,
 		Date:          types.Today(),
@@ -413,7 +413,7 @@ func splitParentFixture(t *testing.T) (string, types.ID) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create account: %v", err)
 	}
 
@@ -421,7 +421,7 @@ func splitParentFixture(t *testing.T) (string, types.ID) {
 	food := category.NewCategory("Food", category.TypeExpense)
 	fuel := category.NewCategory("Fuel", category.TypeExpense)
 	for _, c := range []*category.Category{food, fuel} {
-		if err := catRepo.Create(c); err != nil {
+		if err := catRepo.Create(t.Context(), c); err != nil {
 			t.Fatalf("failed to create category: %v", err)
 		}
 	}
@@ -432,7 +432,7 @@ func splitParentFixture(t *testing.T) (string, types.ID) {
 		transactiondom.NewSplit(parent.ID, food.ID, types.MustNewMoney("-60.00")),
 		transactiondom.NewSplit(parent.ID, fuel.ID, types.MustNewMoney("-40.00")),
 	}
-	if err := svc.Transaction.CreateWithSplits(parent, splits); err != nil {
+	if err := svc.Transaction.CreateWithSplits(t.Context(), parent, splits); err != nil {
 		t.Fatalf("failed to create split transaction: %v", err)
 	}
 	return dbPath, parent.ID
@@ -442,13 +442,13 @@ func splitParentFixture(t *testing.T) (string, types.ID) {
 // repository's narrow status update.
 func markStatus(t *testing.T, dbPath string, txnID types.ID, status transactiondom.Status) {
 	t.Helper()
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database.Close()
 	txnRepo := transactiondom.NewRepository(database)
-	if err := txnRepo.UpdateStatus(txnID, status); err != nil {
+	if err := txnRepo.UpdateStatus(t.Context(), txnID, status); err != nil {
 		t.Fatalf("failed to set status %s: %v", status, err)
 	}
 }

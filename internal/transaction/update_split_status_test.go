@@ -33,16 +33,16 @@ func TestRepositoryUpdate_SplitTransactionStatusChange(t *testing.T) {
 
 	account := accountpkg.NewAccount("Northwind Checking", accountpkg.TypeChecking, "USD",
 		types.MustNewMoney("0.00"), types.NewDate(2024, 1, 1))
-	if err := accountSvc.Create(account); err != nil {
+	if err := accountSvc.Create(t.Context(), account); err != nil {
 		t.Fatalf("Failed to create account: %v", err)
 	}
 
 	cat1 := category.NewCategory("Salary", category.TypeIncome)
 	cat2 := category.NewCategory("Bonus", category.TypeIncome)
-	if err := categoryRepo.Create(cat1); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat1); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
-	if err := categoryRepo.Create(cat2); err != nil {
+	if err := categoryRepo.Create(t.Context(), cat2); err != nil {
 		t.Fatalf("create category: %v", err)
 	}
 
@@ -52,23 +52,23 @@ func TestRepositoryUpdate_SplitTransactionStatusChange(t *testing.T) {
 		NewSplit(txn.ID, cat1.ID, types.MustNewMoney("100.00")),
 		NewSplit(txn.ID, cat2.ID, types.MustNewMoney("50.00")),
 	}
-	if err := txnSvc.CreateWithSplits(txn, splits); err != nil {
+	if err := txnSvc.CreateWithSplits(t.Context(), txn, splits); err != nil {
 		t.Fatalf("CreateWithSplits() error = %v", err)
 	}
 
 	// Mimic reconcile-finish: load, flip status to reconciled, persist via the
 	// repository (the exact sequence FinishReconciliation performs).
-	loaded, err := txnRepo.GetByID(txn.ID)
+	loaded, err := txnRepo.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
 	loaded.Reconcile()
-	if err := txnRepo.Update(loaded); err != nil {
+	if err := txnRepo.Update(t.Context(), loaded); err != nil {
 		t.Fatalf("Update() on a split transaction must not trip the splits FK: %v", err)
 	}
 
 	// Status change persisted.
-	reloaded, err := txnRepo.GetByID(txn.ID)
+	reloaded, err := txnRepo.GetByID(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("GetByID() after update error = %v", err)
 	}
@@ -77,7 +77,7 @@ func TestRepositoryUpdate_SplitTransactionStatusChange(t *testing.T) {
 	}
 
 	// Splits are intact and unchanged.
-	remaining, err := splitRepo.ListByTransaction(txn.ID)
+	remaining, err := splitRepo.ListByTransaction(t.Context(), txn.ID)
 	if err != nil {
 		t.Fatalf("ListByTransaction() error = %v", err)
 	}

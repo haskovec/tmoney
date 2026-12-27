@@ -66,7 +66,7 @@ func TestOpenThePreviousFile_ClosesItsKeptHandleFirst(t *testing.T) {
 	reopened := saved.db
 	t.Cleanup(func() { _ = reopened.Close() })
 
-	if err := reopened.SetMetadata("fictional_probe", "present"); err != nil {
+	if err := reopened.SetMetadata(t.Context(), "fictional_probe", "present"); err != nil {
 		t.Fatal(err)
 	}
 	err := reopened.WithFileClosed(func(p string) error {
@@ -167,7 +167,7 @@ func TestOpenThePreviousFileWaitsForItsReads(t *testing.T) {
 
 	first, path := dbtest.NewFile(t, "first.tdb")
 	t.Cleanup(func() { _ = first.Close() })
-	rows, err := first.Conn().Query(`SELECT key FROM _metadata`)
+	rows, err := first.Conn().QueryContext(t.Context(), `SELECT key FROM _metadata`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,11 +265,11 @@ func TestOpenThePreviousFileWaitsForItsRestore(t *testing.T) {
 
 	first, path := dbtest.NewFile(t, "first.tdb")
 	t.Cleanup(func() { _ = first.Close() })
-	if err := first.SetMetadata("fictional_state", "before"); err != nil {
+	if err := first.SetMetadata(t.Context(), "fictional_state", "before"); err != nil {
 		t.Fatal(err)
 	}
 	bk, bkPath := dbtest.NewFile(t, "fictional-backup.tdb")
-	if err := bk.SetMetadata("fictional_state", "restored"); err != nil {
+	if err := bk.SetMetadata(t.Context(), "fictional_state", "restored"); err != nil {
 		t.Fatal(err)
 	}
 	if err := bk.Close(); err != nil {
@@ -308,7 +308,7 @@ func TestOpenThePreviousFileWaitsForItsRestore(t *testing.T) {
 		t.Fatal("the open after the restore did not open the file")
 	}
 	defer func() { _ = opened.db.Close() }()
-	if got, err := opened.db.GetMetadata("fictional_state"); err != nil || got != "restored" {
+	if got, err := opened.db.GetMetadata(t.Context(), "fictional_state"); err != nil || got != "restored" {
 		t.Errorf("the new handle shows fictional_state = %q (%v), want the restored %q", got, err, "restored")
 	}
 }

@@ -21,7 +21,7 @@ func TestCommands_SnapshotInTheWriteTransaction(t *testing.T) {
 	const changed = "changed meanwhile"
 	setMemo := func(table, column string, id func(f prepareFixture) types.ID) func(prepareFixture, db.Queryer) error {
 		return func(f prepareFixture, tx db.Queryer) error {
-			_, err := tx.Exec("UPDATE "+table+" SET "+column+" = ? WHERE id = CAST(? AS UUID)", changed, id(f).String())
+			_, err := tx.ExecContext(t.Context(), "UPDATE "+table+" SET "+column+" = ? WHERE id = CAST(? AS UUID)", changed, id(f).String())
 			return err
 		}
 	}
@@ -29,7 +29,7 @@ func TestCommands_SnapshotInTheWriteTransaction(t *testing.T) {
 		return func(t *testing.T, f prepareFixture) string {
 			t.Helper()
 			var got string
-			if err := f.env.database.Conn().QueryRow("SELECT COALESCE("+column+", '') FROM "+table+" WHERE id = CAST(? AS UUID)",
+			if err := f.env.database.Conn().QueryRowContext(t.Context(), "SELECT COALESCE("+column+", '') FROM "+table+" WHERE id = CAST(? AS UUID)",
 				id(f).String()).Scan(&got); err != nil {
 				t.Fatalf("read %s of %s: %v", column, table, err)
 			}
@@ -59,10 +59,10 @@ func TestCommands_SnapshotInTheWriteTransaction(t *testing.T) {
 			return undo.NewEditAccountCommand(f.accounts, &after)
 		}, "accounts", "notes", acctID},
 		{"delete account", func(t *testing.T, f prepareFixture) {
-			if err := f.env.scheduledSvc.Delete(f.sched.ID); err != nil {
+			if err := f.env.scheduledSvc.Delete(t.Context(), f.sched.ID); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.env.txnSvc.Delete(f.row.ID); err != nil {
+			if err := f.env.txnSvc.Delete(t.Context(), f.row.ID); err != nil {
 				t.Fatal(err)
 			}
 		}, func(f prepareFixture) undo.Command {
@@ -104,10 +104,10 @@ func TestCommands_SnapshotInTheWriteTransaction(t *testing.T) {
 			change, read := setMemo(tc.table, tc.column, tc.id), readMemo(tc.table, tc.column, tc.id)
 			if err := dbtest.RunBehindOpenTx(t, f.env.database, func(tx db.Queryer) error {
 				return change(f, tx)
-			}, cmd.Execute); err != nil {
+			}, func() error { return cmd.Execute(t.Context()) }); err != nil {
 				t.Fatalf("Execute() = %v", err)
 			}
-			if err := cmd.Undo(); err != nil {
+			if err := cmd.Undo(t.Context()); err != nil {
 				t.Fatalf("Undo() = %v", err)
 			}
 			if got := read(t, f); got != changed {
@@ -134,16 +134,16 @@ func TestCommands_SnapshotInTheWriteTransaction(t *testing.T) {
 			t.Parallel()
 			f := newPrepareFixture(t)
 			cmd, id := tc.build(f)
-			if err := cmd.Execute(); err != nil {
+			if err := cmd.Execute(t.Context()); err != nil {
 				t.Fatalf("Execute() = %v", err)
 			}
 			byID := func(prepareFixture) types.ID { return id }
 			if err := dbtest.RunBehindOpenTx(t, f.env.database, func(tx db.Queryer) error {
 				return setMemo("transactions", "memo", byID)(f, tx)
-			}, cmd.Undo); err != nil {
+			}, func() error { return cmd.Undo(t.Context()) }); err != nil {
 				t.Fatalf("Undo() = %v", err)
 			}
-			if err := cmd.Execute(); err != nil {
+			if err := cmd.Execute(t.Context()); err != nil {
 				t.Fatalf("Redo = %v", err)
 			}
 			if got := readMemo("transactions", "memo", byID)(t, f); got != changed {
@@ -161,19 +161,19 @@ func TestReopenAccountCommand_SnapshotInTheWriteTransaction(t *testing.T) {
 	acct := createScheduledTestAccount(t, env.accountRepo, "Contoso Checking")
 	f := account.NewService(env.accountRepo, env.database)
 	first, second := types.NewDate(2024, 3, 1), types.NewDate(2024, 4, 1)
-	if err := f.Close(acct.ID, first); err != nil {
+	if err := f.Close(t.Context(), acct.ID, first); err != nil {
 		t.Fatal(err)
 	}
 	cmd := undo.NewReopenAccountCommand(f, acct.ID)
 	if err := dbtest.RunBehindOpenTx(t, env.database, func(tx db.Queryer) error {
-		return f.InTx(tx).RestoreClosed(acct.ID, types.NullableDate{Date: second, Valid: true})
-	}, cmd.Execute); err != nil {
+		return f.InTx(tx).RestoreClosed(t.Context(), acct.ID, types.NullableDate{Date: second, Valid: true})
+	}, func() error { return cmd.Execute(t.Context()) }); err != nil {
 		t.Fatalf("Execute() = %v", err)
 	}
-	if err := cmd.Undo(); err != nil {
+	if err := cmd.Undo(t.Context()); err != nil {
 		t.Fatalf("Undo() = %v", err)
 	}
-	got, err := f.GetByID(acct.ID)
+	got, err := f.GetByID(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

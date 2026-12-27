@@ -99,28 +99,28 @@ func TestCorporateActionService_Merger_ExactDecimals(t *testing.T) {
 			targetSec := createSec(t, env.secRepo, "NEW")
 			date := types.NewDate(2024, time.January, 15)
 
-			if _, err := env.invSvc.Deposit(acctID, date, types.MustNewMoney("2000.00"), ""); err != nil {
+			if _, err := env.invSvc.Deposit(t.Context(), acctID, date, types.MustNewMoney("2000.00"), ""); err != nil {
 				t.Fatal(err)
 			}
 			total := types.MustNewMoney("1000.00")
-			if _, err := env.invSvc.Buy(acctID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, ""); err != nil {
+			if _, err := env.invSvc.Buy(t.Context(), acctID, sourceSec.ID, date, types.MustNewQuantity("100"), &total, nil, types.ZeroMoney, ""); err != nil {
 				t.Fatal(err)
 			}
-			cashBefore, err := env.invSvc.GetCashBalance(acctID)
+			cashBefore, err := env.invSvc.GetCashBalance(t.Context(), acctID)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			params := MergerParams{ExchangeRatio: paramDec("1.1"), CashPerShare: paramDec("0.10")}
-			if _, err := env.caSvc.Merger(sourceSec.ID, targetSec.ID, types.NewDate(2024, time.June, 1), params); err != nil {
+			if _, err := env.caSvc.Merger(t.Context(), sourceSec.ID, targetSec.ID, types.NewDate(2024, time.June, 1), params); err != nil {
 				t.Fatalf("Merger() error = %v", err)
 			}
 
 			var shares types.Quantity
-			if lots, _ := env.lotRepo.ListByAccountAndSecurity(acctID, targetSec.ID, false); len(lots) > 0 {
+			if lots, _ := env.lotRepo.ListByAccountAndSecurity(t.Context(), acctID, targetSec.ID, false); len(lots) > 0 {
 				shares = lots[0].Shares
 			} else {
-				pos, err := env.positionRepo.GetByAccountAndSecurity(acctID, targetSec.ID)
+				pos, err := env.positionRepo.GetByAccountAndSecurity(t.Context(), acctID, targetSec.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -130,7 +130,7 @@ func TestCorporateActionService_Merger_ExactDecimals(t *testing.T) {
 				t.Errorf("target shares = %s, want exactly 110", shares)
 			}
 
-			cashAfter, err := env.invSvc.GetCashBalance(acctID)
+			cashAfter, err := env.invSvc.GetCashBalance(t.Context(), acctID)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -280,7 +281,7 @@ func (a *App) startImport() tea.Cmd {
 		if svc.Account == nil {
 			return errMsg{err: fmt.Errorf("account service not available"), fileOf: file}
 		}
-		accounts, err := svc.Account.List(true)
+		accounts, err := svc.Account.List(context.TODO(), true)
 		if err != nil {
 			return errMsg{err: fmt.Errorf("failed to list accounts: %w", err), fileOf: file}
 		}
@@ -514,7 +515,7 @@ func (a *App) runImportPreview(state importDialogState) tea.Cmd {
 			parseResult = imexport.FilterByAccount(parseResult, state.sourceAccount)
 		}
 
-		result, err := importSvc.PreviewRecords(parseResult, state.accountID, imexport.ImportOptions{
+		result, err := importSvc.PreviewRecords(context.TODO(), parseResult, state.accountID, imexport.ImportOptions{
 			Format:            format,
 			DuplicateHandling: state.duplicateHandling,
 		})
@@ -566,7 +567,7 @@ func (a *App) runImportExecute(state *importDialogState) tea.Cmd {
 		}
 		// A row that fails does not stop the next rows, so failed rows still
 		// report the rows that went in, and the views reload to show them.
-		err = importSvc.Execute(&preview, accountID)
+		err = importSvc.Execute(context.TODO(), &preview, accountID)
 		if _, rowsFailed := errors.AsType[*imexport.RowsFailedError](err); err != nil && !rowsFailed {
 			return errMsg{err: fmt.Errorf("import execution failed: %w", err)}
 		}

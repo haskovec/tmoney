@@ -1372,7 +1372,7 @@ func TestApp_TxnDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, err := svc.List()
+	cats, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List: %v", err)
 	}
@@ -1428,7 +1428,7 @@ func TestApp_TxnDialog_AddNew_SubmitPersistsAndAdvancesFocus(t *testing.T) {
 	app = model.(*App)
 
 	// New category persisted.
-	got, err := svc.List()
+	got, err := svc.List(t.Context())
 	if err != nil {
 		t.Fatalf("svc.List after submit: %v", err)
 	}
@@ -1505,7 +1505,7 @@ func TestApp_TxnDialog_AddNew_SubmitNewParentCreatesBoth(t *testing.T) {
 	repo := category.NewRepository(database)
 	svc := category.NewService(repo, database)
 	seedPickerCategories(t, svc)
-	cats, _ := svc.List()
+	cats, _ := svc.List(t.Context())
 
 	app := newAppForTxnAddNew(t, "", svc, cats)
 
@@ -1527,7 +1527,7 @@ func TestApp_TxnDialog_AddNew_SubmitNewParentCreatesBoth(t *testing.T) {
 	app.Update(cmd())
 
 	// Both Charity (parent) and Endowment (child) persisted.
-	got, _ := svc.List()
+	got, _ := svc.List(t.Context())
 	var charity, endow *category.Category
 	for _, c := range got {
 		switch c.Name {

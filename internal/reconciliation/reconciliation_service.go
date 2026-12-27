@@ -1,6 +1,7 @@
 package reconciliation
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/account"
@@ -63,11 +64,11 @@ func (s *Service) q() db.Queryer {
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) runInTx(ctx context.Context, fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}
-	return s.db.WithTx(func(tx db.Queryer) error {
+	return s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return fn(s.InTx(tx))
 	})
 }
@@ -108,10 +109,10 @@ func NewService(
 // one transaction, so a refused start (a check, or an insert that the file
 // refuses) keeps the session that was in progress. The replace removes every
 // session in progress of the account (see Repository.GetActiveByAccountID).
-func (s *Service) StartReconciliation(accountID types.ID, statementDate types.Date, statementBalance types.Money) (*Session, error) {
+func (s *Service) StartReconciliation(ctx context.Context, accountID types.ID, statementDate types.Date, statementBalance types.Money) (*Session, error) {
 	session := NewSession(accountID, statementDate, statementBalance)
-	err := s.runInTx(func(b *Service) error {
-		acct, err := b.accountRepo.GetByID(accountID)
+	err := s.runInTx(ctx, func(b *Service) error {
+		acct, err := b.accountRepo.GetByID(ctx, accountID)
 		if err != nil {
 			return err
 		}
@@ -125,10 +126,10 @@ func (s *Service) StartReconciliation(accountID types.ID, statementDate types.Da
 			return &types.ServiceValidationError{Errors: errs}
 		}
 
-		if _, err := b.reconRepo.DeleteInProgressByAccountID(accountID); err != nil {
+		if _, err := b.reconRepo.DeleteInProgressByAccountID(ctx, accountID); err != nil {
 			return fmt.Errorf("failed to replace existing session: %w", err)
 		}
-		if err := b.reconRepo.Create(session); err != nil {
+		if err := b.reconRepo.Create(ctx, session); err != nil {
 			return fmt.Errorf("failed to create reconciliation session: %w", err)
 		}
 		return nil
@@ -142,7 +143,7 @@ func (s *Service) StartReconciliation(accountID types.ID, statementDate types.Da
 // GetCandidateTransactions returns all unreconciled transactions for an account
 // dated on or before the statement date. These are transactions with status
 // "uncleared" or "cleared" (not reconciled or void).
-func (s *Service) GetCandidateTransactions(accountID types.ID, statementDate types.Date) ([]*transaction.Transaction, error) {
+func (s *Service) GetCandidateTransactions(ctx context.Context, accountID types.ID, statementDate types.Date) ([]*transaction.Transaction, error) {
 	query := `
 		SELECT id, account_id, date, amount, payee_id, category_id,
 			memo, check_number, status, transfer_id, transfer_account_id,
@@ -154,7 +155,7 @@ func (s *Service) GetCandidateTransactions(accountID types.ID, statementDate typ
 		ORDER BY date ASC, created_at ASC
 	`
 
-	rows, err := s.q().Query(query, accountID.String(), statementDate.Time())
+	rows, err := s.q().QueryContext(ctx, query, accountID.String(), statementDate.Time())
 	if err != nil {
 		return nil, fmt.Errorf("failed to query candidate transactions: %w", err)
 	}
@@ -210,8 +211,8 @@ func checkReconcilable(acct *account.Account) error {
 // session cannot reconcile. It returns each row that a finish marks
 // reconciled, once, in the order of the list. The rules are those of
 // sessionRows, with a reconciled row skipped (the reconciled sum counts it).
-func (s *Service) checkedRows(accountID types.ID, session *Session, ids []types.ID) ([]*transaction.Transaction, error) {
-	rows, _, err := s.sessionRows(accountID, session, ids, false)
+func (s *Service) checkedRows(ctx context.Context, accountID types.ID, session *Session, ids []types.ID) ([]*transaction.Transaction, error) {
+	rows, _, err := s.sessionRows(ctx, accountID, session, ids, false)
 	return rows, err
 }
 
@@ -229,10 +230,10 @@ func (s *Service) checkedRows(accountID types.ID, session *Session, ids []types.
 //
 // These are the rules of GetCandidateTransactions, so every row that the
 // session offers passes, and no other row does. A row given twice counts once.
-func (s *Service) sessionRows(accountID types.ID, session *Session, ids []types.ID, refuseReconciled bool) (open, reconciled []*transaction.Transaction, err error) {
+func (s *Service) sessionRows(ctx context.Context, accountID types.ID, session *Session, ids []types.ID, refuseReconciled bool) (open, reconciled []*transaction.Transaction, err error) {
 	// One read for the whole list: the TUI sums the checked rows again on each
 	// check mark.
-	found, err := s.txnRepo.ListByIDs(ids)
+	found, err := s.txnRepo.ListByIDs(ctx, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -277,9 +278,9 @@ func (s *Service) sessionRows(accountID types.ID, session *Session, ids []types.
 
 // clearedTotal is opening_balance + sum(reconciled rows) + sum(rows), where
 // rows are the checked rows that checkedRows returned.
-func (s *Service) clearedTotal(acct *account.Account, rows []*transaction.Transaction) (types.Money, error) {
+func (s *Service) clearedTotal(ctx context.Context, acct *account.Account, rows []*transaction.Transaction) (types.Money, error) {
 	var reconciledSum types.Money
-	err := s.q().QueryRow(
+	err := s.q().QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(amount), 0) FROM transactions
 		 WHERE account_id = CAST(? AS UUID) AND status = 'reconciled'`,
 		acct.ID.String(),
@@ -302,28 +303,28 @@ func (s *Service) clearedTotal(acct *account.Account, rows []*transaction.Transa
 // checkedRows), so checked rows need an active session (NoActiveError). With
 // no checked row, no session is needed. A closed account still gives a total:
 // this is a read.
-func (s *Service) CalculateClearedTotal(accountID types.ID, checkedIDs []types.ID) (types.Money, error) {
-	acct, err := s.accountRepo.GetByID(accountID)
+func (s *Service) CalculateClearedTotal(ctx context.Context, accountID types.ID, checkedIDs []types.ID) (types.Money, error) {
+	acct, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return types.ZeroMoney, err
 	}
 
 	var rows []*transaction.Transaction
 	if len(checkedIDs) > 0 {
-		session, err := s.reconRepo.GetActiveByAccountID(accountID)
+		session, err := s.reconRepo.GetActiveByAccountID(ctx, accountID)
 		if err != nil {
 			return types.ZeroMoney, fmt.Errorf("failed to get active session: %w", err)
 		}
 		if session == nil {
 			return types.ZeroMoney, &NoActiveError{AccountID: accountID.String()}
 		}
-		rows, err = s.checkedRows(accountID, session, checkedIDs)
+		rows, err = s.checkedRows(ctx, accountID, session, checkedIDs)
 		if err != nil {
 			return types.ZeroMoney, err
 		}
 	}
 
-	return s.clearedTotal(acct, rows)
+	return s.clearedTotal(ctx, acct, rows)
 }
 
 // FinishReconciliation completes the active reconciliation session for an account.
@@ -334,8 +335,8 @@ func (s *Service) CalculateClearedTotal(accountID types.ID, checkedIDs []types.I
 // and a checked row that the session cannot reconcile (checkedRows): a row
 // of another account, a void row, a row after the statement date or a row
 // not on file. A refusal writes nothing.
-func (s *Service) FinishReconciliation(accountID types.ID, transactionIDs []types.ID, force bool) error {
-	_, err := s.FinishReconciliationUndoable(accountID, transactionIDs, force)
+func (s *Service) FinishReconciliation(ctx context.Context, accountID types.ID, transactionIDs []types.ID, force bool) error {
+	_, err := s.FinishReconciliationUndoable(ctx, accountID, transactionIDs, force)
 	return err
 }
 
@@ -352,8 +353,8 @@ type Finished struct {
 // the finish, so they are the session and the rows that the finish changed. A
 // row that was already reconciled is not in PreviousStatuses: the finish did
 // not change it.
-func (s *Service) FinishReconciliationUndoable(accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
-	return s.finish(accountID, types.NilID, transactionIDs, force)
+func (s *Service) FinishReconciliationUndoable(ctx context.Context, accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
+	return s.finish(ctx, accountID, types.NilID, transactionIDs, force)
 }
 
 // RedoFinish is FinishReconciliationUndoable for the redo of a finish. The
@@ -362,20 +363,20 @@ func (s *Service) FinishReconciliationUndoable(accountID types.ID, transactionID
 // is none (the user cancelled the reopened session), it refuses with
 // SessionNotActiveError and writes nothing. The check reads the active
 // session in the transaction of the finish.
-func (s *Service) RedoFinish(sessionID, accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
-	return s.finish(accountID, sessionID, transactionIDs, force)
+func (s *Service) RedoFinish(ctx context.Context, sessionID, accountID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
+	return s.finish(ctx, accountID, sessionID, transactionIDs, force)
 }
 
 // finish is FinishReconciliationUndoable; with a sessionID that is not NilID
 // it is RedoFinish.
-func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
+func (s *Service) finish(ctx context.Context, accountID, sessionID types.ID, transactionIDs []types.ID, force bool) (*Finished, error) {
 	var done *Finished
 	// The reads, the checks and the writes run in one transaction, so the rows
 	// that are marked are the rows that were checked, and the session that is
 	// completed is the session whose balance was compared. A mid-loop failure
 	// cannot leave some transactions reconciled with the session still open.
-	err := s.runInTx(func(b *Service) error {
-		session, err := b.reconRepo.GetActiveByAccountID(accountID)
+	err := s.runInTx(ctx, func(b *Service) error {
+		session, err := b.reconRepo.GetActiveByAccountID(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("failed to get active session: %w", err)
 		}
@@ -390,7 +391,7 @@ func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.I
 			return &NoActiveError{AccountID: accountID.String()}
 		}
 
-		acct, err := b.accountRepo.GetByID(accountID)
+		acct, err := b.accountRepo.GetByID(ctx, accountID)
 		if err != nil {
 			return err
 		}
@@ -398,12 +399,12 @@ func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.I
 			return err
 		}
 
-		rows, err := b.checkedRows(accountID, session, transactionIDs)
+		rows, err := b.checkedRows(ctx, accountID, session, transactionIDs)
 		if err != nil {
 			return err
 		}
 
-		clearedTotal, err := b.clearedTotal(acct, rows)
+		clearedTotal, err := b.clearedTotal(ctx, acct, rows)
 		if err != nil {
 			return err
 		}
@@ -422,7 +423,7 @@ func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.I
 			// storage bug that broke reconcile-finish on a transfer whose transfer_id
 			// index entry could not be deleted. See transaction.Repository.UpdateStatus
 			// and migration 030.
-			if err := b.txnRepo.UpdateStatus(txn.ID, transaction.StatusReconciled); err != nil {
+			if err := b.txnRepo.UpdateStatus(ctx, txn.ID, transaction.StatusReconciled); err != nil {
 				return fmt.Errorf("failed to reconcile transaction %s: %w", txn.ID.String(), err)
 			}
 		}
@@ -431,14 +432,14 @@ func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.I
 		// UpdateStatus calls above) so the session row is not rewritten either —
 		// reconciliation_sessions carries the same desync-prone indexes.
 		completedAt := types.NullableTimestamp{Timestamp: types.Now(), Valid: true}
-		if err := b.reconRepo.UpdateStatus(session.ID, SessionStatusCompleted, completedAt); err != nil {
+		if err := b.reconRepo.UpdateStatus(ctx, session.ID, SessionStatusCompleted, completedAt); err != nil {
 			return fmt.Errorf("failed to complete reconciliation session: %w", err)
 		}
 		// A file that the reopen of a finish left with two sessions in progress
 		// (before MED-12) still holds an older one. Remove it, as a start and a
 		// cancel do, so that no session stays in progress after the finish and
 		// the undo of the finish can reopen this session.
-		if _, err := b.reconRepo.DeleteInProgressByAccountID(accountID); err != nil {
+		if _, err := b.reconRepo.DeleteInProgressByAccountID(ctx, accountID); err != nil {
 			return fmt.Errorf("failed to remove an older reconciliation session in progress: %w", err)
 		}
 
@@ -455,9 +456,9 @@ func (s *Service) finish(accountID, sessionID types.ID, transactionIDs []types.I
 // No transactions are modified. It removes every session in progress of the
 // account (see Repository.GetActiveByAccountID), in one transaction with the
 // read that finds one.
-func (s *Service) CancelReconciliation(accountID types.ID) error {
-	return s.runInTx(func(b *Service) error {
-		session, err := b.reconRepo.GetActiveByAccountID(accountID)
+func (s *Service) CancelReconciliation(ctx context.Context, accountID types.ID) error {
+	return s.runInTx(ctx, func(b *Service) error {
+		session, err := b.reconRepo.GetActiveByAccountID(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("failed to get active session: %w", err)
 		}
@@ -465,7 +466,7 @@ func (s *Service) CancelReconciliation(accountID types.ID) error {
 			return &NoActiveError{AccountID: accountID.String()}
 		}
 
-		if _, err := b.reconRepo.DeleteInProgressByAccountID(accountID); err != nil {
+		if _, err := b.reconRepo.DeleteInProgressByAccountID(ctx, accountID); err != nil {
 			return fmt.Errorf("failed to cancel reconciliation session: %w", err)
 		}
 		return nil
@@ -476,13 +477,13 @@ func (s *Service) CancelReconciliation(accountID types.ID) error {
 // including any active session and the last completed session. With an
 // active session it also gives the session's Progress: the cleared rows that
 // it offers and their total against the statement balance.
-func (s *Service) GetReconciliationStatus(accountID types.ID) (*Status, error) {
-	activeSession, err := s.reconRepo.GetActiveByAccountID(accountID)
+func (s *Service) GetReconciliationStatus(ctx context.Context, accountID types.ID) (*Status, error) {
+	activeSession, err := s.reconRepo.GetActiveByAccountID(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get active session: %w", err)
 	}
 
-	lastCompleted, err := s.reconRepo.GetLastCompletedByAccountID(accountID)
+	lastCompleted, err := s.reconRepo.GetLastCompletedByAccountID(ctx, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get last completed session: %w", err)
 	}
@@ -492,17 +493,17 @@ func (s *Service) GetReconciliationStatus(accountID types.ID) (*Status, error) {
 		LastCompletedSession: lastCompleted,
 	}
 	if activeSession != nil {
-		candidates, err := s.GetCandidateTransactions(accountID, activeSession.StatementDate)
+		candidates, err := s.GetCandidateTransactions(ctx, accountID, activeSession.StatementDate)
 		if err != nil {
 			return nil, fmt.Errorf("failed to count candidate transactions: %w", err)
 		}
 		status.CandidateCount = len(candidates)
 
-		acct, err := s.accountRepo.GetByID(accountID)
+		acct, err := s.accountRepo.GetByID(ctx, accountID)
 		if err != nil {
 			return nil, err
 		}
-		status.Progress, err = s.progressOf(acct, activeSession, onlyCleared(candidates))
+		status.Progress, err = s.progressOf(ctx, acct, activeSession, onlyCleared(candidates))
 		if err != nil {
 			return nil, err
 		}
@@ -511,13 +512,13 @@ func (s *Service) GetReconciliationStatus(accountID types.ID) (*Status, error) {
 }
 
 // GetActiveSession returns the active reconciliation session for an account, or nil if none.
-func (s *Service) GetActiveSession(accountID types.ID) (*Session, error) {
-	return s.reconRepo.GetActiveByAccountID(accountID)
+func (s *Service) GetActiveSession(ctx context.Context, accountID types.ID) (*Session, error) {
+	return s.reconRepo.GetActiveByAccountID(ctx, accountID)
 }
 
 // GetLastCompletedSession returns the most recently completed reconciliation session for an account.
-func (s *Service) GetLastCompletedSession(accountID types.ID) (*Session, error) {
-	return s.reconRepo.GetLastCompletedByAccountID(accountID)
+func (s *Service) GetLastCompletedSession(ctx context.Context, accountID types.ID) (*Session, error) {
+	return s.reconRepo.GetLastCompletedByAccountID(ctx, accountID)
 }
 
 // ReopenSession reverts a completed reconciliation session back to in_progress.
@@ -530,9 +531,9 @@ func (s *Service) GetLastCompletedSession(accountID types.ID) (*Session, error) 
 // replace that session as a start does: the undo of a finish must not remove
 // a session that the user started after the finish. The reads and the write
 // run in one transaction.
-func (s *Service) ReopenSession(sessionID types.ID) error {
-	return s.runInTx(func(b *Service) error {
-		session, err := b.reconRepo.GetByID(sessionID)
+func (s *Service) ReopenSession(ctx context.Context, sessionID types.ID) error {
+	return s.runInTx(ctx, func(b *Service) error {
+		session, err := b.reconRepo.GetByID(ctx, sessionID)
 		if err != nil {
 			return fmt.Errorf("failed to get reconciliation session: %w", err)
 		}
@@ -541,7 +542,7 @@ func (s *Service) ReopenSession(sessionID types.ID) error {
 			return fmt.Errorf("session %s is not completed; cannot reopen", sessionID.String())
 		}
 
-		acct, err := b.accountRepo.GetByID(session.AccountID)
+		acct, err := b.accountRepo.GetByID(ctx, session.AccountID)
 		if err != nil {
 			return err
 		}
@@ -549,7 +550,7 @@ func (s *Service) ReopenSession(sessionID types.ID) error {
 			return err
 		}
 
-		active, err := b.reconRepo.GetActiveByAccountID(session.AccountID)
+		active, err := b.reconRepo.GetActiveByAccountID(ctx, session.AccountID)
 		if err != nil {
 			return fmt.Errorf("failed to get active session: %w", err)
 		}
@@ -560,7 +561,7 @@ func (s *Service) ReopenSession(sessionID types.ID) error {
 		// Narrow in-place status update (see FinishReconciliation): clears the
 		// completed_at and moves the session back to in_progress without rewriting
 		// the row.
-		return b.reconRepo.UpdateStatus(sessionID, SessionStatusInProgress, types.NullableTimestamp{})
+		return b.reconRepo.UpdateStatus(ctx, sessionID, SessionStatusInProgress, types.NullableTimestamp{})
 	})
 }
 
@@ -568,10 +569,10 @@ func (s *Service) ReopenSession(sessionID types.ID) error {
 // for UndoFinish, which runs it after the reopen and its checks. Only
 // reconciled transactions can be restored. The whole restore commits in one
 // transaction (it joins the transaction of UndoFinish).
-func (s *Service) restoreTransactionStatuses(statuses map[types.ID]transaction.Status) error {
-	return s.runInTx(func(b *Service) error {
+func (s *Service) restoreTransactionStatuses(ctx context.Context, statuses map[types.ID]transaction.Status) error {
+	return s.runInTx(ctx, func(b *Service) error {
 		for txnID, prevStatus := range statuses {
-			txn, err := b.txnRepo.GetByID(txnID)
+			txn, err := b.txnRepo.GetByID(ctx, txnID)
 			if err != nil {
 				return fmt.Errorf("failed to get transaction %s: %w", txnID.String(), err)
 			}
@@ -581,7 +582,7 @@ func (s *Service) restoreTransactionStatuses(statuses map[types.ID]transaction.S
 			}
 
 			// Status-only change: narrow in-place update (see FinishReconciliation).
-			if err := b.txnRepo.UpdateStatus(txnID, prevStatus); err != nil {
+			if err := b.txnRepo.UpdateStatus(ctx, txnID, prevStatus); err != nil {
 				return fmt.Errorf("failed to restore transaction %s status: %w", txnID.String(), err)
 			}
 		}
@@ -596,11 +597,11 @@ func (s *Service) restoreTransactionStatuses(statuses map[types.ID]transaction.S
 // session stays completed (or vice versa). Counterpart of the atomic
 // FinishReconciliation; used by the undo system. The reopen runs first, so
 // its refusals (ReopenSession) come before a write.
-func (s *Service) UndoFinish(sessionID types.ID, statuses map[types.ID]transaction.Status) error {
-	return s.runInTx(func(b *Service) error {
-		if err := b.ReopenSession(sessionID); err != nil {
+func (s *Service) UndoFinish(ctx context.Context, sessionID types.ID, statuses map[types.ID]transaction.Status) error {
+	return s.runInTx(ctx, func(b *Service) error {
+		if err := b.ReopenSession(ctx, sessionID); err != nil {
 			return err
 		}
-		return b.restoreTransactionStatuses(statuses)
+		return b.restoreTransactionStatuses(ctx, statuses)
 	})
 }

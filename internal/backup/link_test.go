@@ -27,7 +27,7 @@ func linkedDB(t *testing.T) (link, real string) {
 		}
 	}
 	real = filepath.Join(root, "real", "fin.tdb")
-	database, err := db.Create(real)
+	database, err := db.Create(t.Context(), real)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestRestoreUnderALinkedFolderKeepsTheSource(t *testing.T) {
 		t.Skip("no symlinks here:", err)
 	}
 	path := filepath.Join(root, "link", "fin.tdb")
-	database, err := db.Create(path)
+	database, err := db.Create(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

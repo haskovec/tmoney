@@ -11,6 +11,7 @@
 package transferlink
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -73,7 +74,7 @@ type Service struct {
 // rows as they are then. It still links rows that are already reconciled and
 // rows dated before their account's opening date.
 type Linker interface {
-	LinkExisting(fromRowID, toRowID types.ID) (types.ID, error)
+	LinkExisting(ctx context.Context, fromRowID, toRowID types.ID) (types.ID, error)
 }
 
 // NewService wires up the transferlink service.
@@ -96,17 +97,17 @@ func NewService(
 // FindUnlinked scans all transactions and returns candidate transfer
 // pairs. maxDateDiffDays controls how far apart two postings can be and
 // still be considered a match.
-func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
+func (s *Service) FindUnlinked(ctx context.Context, maxDateDiffDays int) (*Result, error) {
 	if maxDateDiffDays < 0 {
 		maxDateDiffDays = DefaultMaxDateDiffDays
 	}
 
-	allTxns, err := s.txnRepo.List()
+	allTxns, err := s.txnRepo.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list transactions: %w", err)
 	}
 
-	accounts, err := s.accountRepo.List(false)
+	accounts, err := s.accountRepo.List(ctx, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list accounts: %w", err)
 	}
@@ -115,7 +116,7 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 		acctByID[a.ID] = a
 	}
 
-	categories, err := s.categoryRepo.List()
+	categories, err := s.categoryRepo.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -126,7 +127,7 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 		}
 	}
 
-	splitParents, err := s.splitRepo.ParentIDs()
+	splitParents, err := s.splitRepo.ParentIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list split transactions: %w", err)
 	}
@@ -171,10 +172,14 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 // checks both rows again as they are now. A candidate that the Linker refuses
 // is skipped and reported in the returned errors, and nothing of it is written.
 // The candidates' structs do not change: they keep the rows as the scan read
-// them, and no caller reads them after the link.
-func (s *Service) Link(candidates []*Candidate) (linked int, errs []error) {
+// them, and no caller reads them after the link. A cancel of ctx stops the link,
+// with the error of ctx as the last error.
+func (s *Service) Link(ctx context.Context, candidates []*Candidate) (linked int, errs []error) {
 	for _, c := range candidates {
-		if err := s.linkOne(c); err != nil {
+		if err := s.linkOne(ctx, c); err != nil {
+			if stopped := ctx.Err(); stopped != nil {
+				return linked, append(errs, stopped)
+			}
 			errs = append(errs, fmt.Errorf("link %s ↔ %s on %s: %w",
 				c.FromAccount, c.ToAccount, c.From.Date, err))
 			continue
@@ -188,8 +193,8 @@ func (s *Service) Link(candidates []*Candidate) (linked int, errs []error) {
 // rows again and decides the pair's one category from them (the outflow
 // side's, else the inflow side's), so nothing here reads the candidate's
 // rows, which are as the scan saw them.
-func (s *Service) linkOne(c *Candidate) error {
-	_, err := s.linker.LinkExisting(c.From.ID, c.To.ID)
+func (s *Service) linkOne(ctx context.Context, c *Candidate) error {
+	_, err := s.linker.LinkExisting(ctx, c.From.ID, c.To.ID)
 	return err
 }
 

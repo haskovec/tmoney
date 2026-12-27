@@ -19,7 +19,7 @@ import (
 func (h *harness) legRows(transferID types.ID) int {
 	h.t.Helper()
 	var n int
-	if err := h.db.Conn().QueryRow(
+	if err := h.db.Conn().QueryRowContext(h.t.Context(),
 		`SELECT COUNT(*) FROM (`+legSelect+`) legs WHERE legs.transfer_id = ?`, transferID.String(),
 	).Scan(&n); err != nil {
 		h.t.Fatalf("count legs of %s: %v", transferID, err)
@@ -37,11 +37,11 @@ func TestRecreate_RefusesLiveTransfer(t *testing.T) {
 	for _, sc := range allShapes() {
 		t.Run(sc.name, func(t *testing.T) {
 			h := newHarness(t)
-			created, err := h.svc.Create(sc.spec(h, "125.00"))
+			created, err := h.svc.Create(t.Context(), sc.spec(h, "125.00"))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
-			live, err := h.svc.Get(created.TransferID)
+			live, err := h.svc.Get(t.Context(), created.TransferID)
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
@@ -53,7 +53,7 @@ func TestRecreate_RefusesLiveTransfer(t *testing.T) {
 				name string
 				t    *Transfer
 			}{{"same rows", &sameRows}, {"new rows", &newRows}} {
-				_, err := h.svc.Recreate(snap.t)
+				_, err := h.svc.Recreate(t.Context(), snap.t)
 				var liveErr *LiveTransferError
 				if !errors.As(err, &liveErr) {
 					t.Fatalf("Recreate of a live transfer (%s) = %v (%T); want *LiveTransferError", snap.name, err, err)
@@ -65,7 +65,7 @@ func TestRecreate_RefusesLiveTransfer(t *testing.T) {
 					t.Errorf("rows with the transfer_id after a refused Recreate (%s) = %d, want 2", snap.name, n)
 				}
 			}
-			got, err := h.svc.Get(created.TransferID)
+			got, err := h.svc.Get(t.Context(), created.TransferID)
 			if err != nil {
 				t.Fatalf("Get after the refused Recreate: %v", err)
 			}
@@ -93,26 +93,26 @@ func TestRecreate_RefusesTransferIDOfSplitLine(t *testing.T) {
 			h := newHarness(t)
 			lineID, counterpartID, _ := h.seedSplitTransferLine()
 			if tc.dropCounterpart {
-				if err := h.txnRepo.Delete(counterpartID); err != nil {
+				if err := h.txnRepo.Delete(t.Context(), counterpartID); err != nil {
 					t.Fatalf("setup: delete the line's counterpart: %v", err)
 				}
 			}
 
-			created, err := h.svc.Create(Spec{
+			created, err := h.svc.Create(t.Context(), Spec{
 				FromAccountID: h.checking.ID, ToAccountID: h.savings.ID,
 				Date: testDate(), Amount: types.MustNewMoney("60.00"),
 			})
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
-			deleted, err := h.svc.Delete(created.TransferID)
+			deleted, err := h.svc.Delete(t.Context(), created.TransferID)
 			if err != nil {
 				t.Fatalf("Delete: %v", err)
 			}
 			snap := *deleted.Before
 			snap.TransferID = lineID
 
-			_, err = h.svc.Recreate(&snap)
+			_, err = h.svc.Recreate(t.Context(), &snap)
 			if _, ok := errors.AsType[*LiveTransferError](err); !ok {
 				t.Fatalf("Recreate under the transfer_id of a split line = %v (%T); want *LiveTransferError", err, err)
 			}
@@ -129,24 +129,24 @@ func TestRecreate_RefusesTransferIDOfSplitLine(t *testing.T) {
 func TestRecreate_RefusesRowIDInUse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	created, err := h.svc.Create(Spec{
+	created, err := h.svc.Create(t.Context(), Spec{
 		FromAccountID: h.checking.ID, ToAccountID: h.savings.ID,
 		Date: testDate(), Amount: types.MustNewMoney("70.00"),
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	deleted, err := h.svc.Delete(created.TransferID)
+	deleted, err := h.svc.Delete(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	other := transaction.NewTransaction(h.checking.ID, testDate(), types.MustNewMoney("-5.00"))
 	other.ID = deleted.Before.To.RowID
-	if err := h.txnRepo.Create(other); err != nil {
+	if err := h.txnRepo.Create(t.Context(), other); err != nil {
 		t.Fatalf("setup: create a row with the To leg's row ID: %v", err)
 	}
 
-	_, err = h.svc.Recreate(deleted.Before)
+	_, err = h.svc.Recreate(t.Context(), deleted.Before)
 	liveErr, ok := errors.AsType[*LiveTransferError](err)
 	if !ok {
 		t.Fatalf("Recreate with a leg row ID in use = %v (%T); want *LiveTransferError", err, err)
@@ -173,11 +173,11 @@ func TestRecreate_RefusesLegStatus(t *testing.T) {
 			for _, status := range []transaction.Status{transaction.StatusReconciled, transaction.StatusVoid, "pending"} {
 				t.Run(sc.name+"/"+leg+"/"+string(status), func(t *testing.T) {
 					h := newHarness(t)
-					created, err := h.svc.Create(sc.spec(h, "33.00"))
+					created, err := h.svc.Create(t.Context(), sc.spec(h, "33.00"))
 					if err != nil {
 						t.Fatalf("Create: %v", err)
 					}
-					deleted, err := h.svc.Delete(created.TransferID)
+					deleted, err := h.svc.Delete(t.Context(), created.TransferID)
 					if err != nil {
 						t.Fatalf("Delete: %v", err)
 					}
@@ -188,11 +188,11 @@ func TestRecreate_RefusesLegStatus(t *testing.T) {
 						snap.To.Status = status
 					}
 
-					_, err = h.svc.Recreate(&snap)
+					_, err = h.svc.Recreate(t.Context(), &snap)
 					if _, ok := errors.AsType[*LegStatusError](err); !ok {
 						t.Fatalf("Recreate with a %s leg %q = %v (%T); want *LegStatusError", leg, status, err, err)
 					}
-					if _, err := h.svc.Get(created.TransferID); !errors.As(err, new(*dberrors.NotFoundError)) {
+					if _, err := h.svc.Get(t.Context(), created.TransferID); !errors.As(err, new(*dberrors.NotFoundError)) {
 						t.Errorf("Get after the refused Recreate = %v; want NotFound (nothing written)", err)
 					}
 				})
@@ -209,26 +209,26 @@ func TestRecreate_RefusesLegStatus(t *testing.T) {
 func TestRecreate_RefusesWhatDeleteRefuses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	created, err := h.svc.Create(Spec{
+	created, err := h.svc.Create(t.Context(), Spec{
 		FromAccountID: h.brokerage.ID, ToAccountID: h.ira.ID,
 		Date: testDate(), Amount: types.MustNewMoney("80.00"),
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	deleted, err := h.svc.Delete(created.TransferID)
+	deleted, err := h.svc.Delete(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 
 	splitLine := *deleted.Before
 	splitLine.Shape = ShapeSplitLine
-	if _, err := h.svc.Recreate(&splitLine); !errors.As(err, new(*SplitLineError)) {
+	if _, err := h.svc.Recreate(t.Context(), &splitLine); !errors.As(err, new(*SplitLineError)) {
 		t.Errorf("Recreate of a split-line snapshot = %v (%T); want *SplitLineError", err, err)
 	}
 	shares := *deleted.Before
 	shares.Movement = MovementShares
-	if _, err := h.svc.Recreate(&shares); !errors.As(err, new(*ShareTransferError)) {
+	if _, err := h.svc.Recreate(t.Context(), &shares); !errors.As(err, new(*ShareTransferError)) {
 		t.Errorf("Recreate of a share-transfer snapshot = %v (%T); want *ShareTransferError", err, err)
 	}
 	if n := h.legRows(created.TransferID); n != 0 {
@@ -244,14 +244,14 @@ func TestRecreate_RefusesWhatDeleteRefuses(t *testing.T) {
 func TestRecreate_RefusesSnapshotWithNoTransferID(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	created, err := h.svc.Create(Spec{
+	created, err := h.svc.Create(t.Context(), Spec{
 		FromAccountID: h.checking.ID, ToAccountID: h.savings.ID,
 		Date: testDate(), Amount: types.MustNewMoney("45.00"),
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	deleted, err := h.svc.Delete(created.TransferID)
+	deleted, err := h.svc.Delete(t.Context(), created.TransferID)
 	if err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
@@ -269,7 +269,7 @@ func TestRecreate_RefusesSnapshotWithNoTransferID(t *testing.T) {
 						err = fmt.Errorf("panic: %v", r)
 					}
 				}()
-				_, err = h.svc.Recreate(tc.snap)
+				_, err = h.svc.Recreate(t.Context(), tc.snap)
 				return err
 			}()
 			if _, ok := errors.AsType[*InvalidSnapshotError](err); !ok {
@@ -292,11 +292,11 @@ func TestRecreate_RefusesLegWithNoDate(t *testing.T) {
 			t.Run(sc.name+"/"+leg, func(t *testing.T) {
 				t.Parallel()
 				h := newHarness(t)
-				created, err := h.svc.Create(sc.spec(h, "33.00"))
+				created, err := h.svc.Create(t.Context(), sc.spec(h, "33.00"))
 				if err != nil {
 					t.Fatalf("Create: %v", err)
 				}
-				deleted, err := h.svc.Delete(created.TransferID)
+				deleted, err := h.svc.Delete(t.Context(), created.TransferID)
 				if err != nil {
 					t.Fatalf("Delete: %v", err)
 				}
@@ -307,7 +307,7 @@ func TestRecreate_RefusesLegWithNoDate(t *testing.T) {
 					snap.To.Date = types.Date{}
 				}
 
-				_, err = h.svc.Recreate(&snap)
+				_, err = h.svc.Recreate(t.Context(), &snap)
 				if _, ok := errors.AsType[*InvalidSnapshotError](err); !ok {
 					t.Errorf("Recreate with no date on the %s leg = %v (%T); want *InvalidSnapshotError", leg, err, err)
 				}

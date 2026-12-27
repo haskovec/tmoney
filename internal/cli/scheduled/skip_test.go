@@ -73,20 +73,20 @@ func TestScheduledSkip_Success(t *testing.T) {
 
 	acctRepo := account.NewRepository(database)
 	acct := account.NewAccount("Checking", account.TypeChecking, "USD", types.MustNewMoney("1000.00"), types.Today())
-	if err := acctRepo.Create(acct); err != nil {
+	if err := acctRepo.Create(t.Context(), acct); err != nil {
 		t.Fatalf("failed to create test account: %v", err)
 	}
 
 	payeeRepo := payee.NewRepository(database)
 	py := payee.NewPayee("Netflix")
-	if err := payeeRepo.Create(py); err != nil {
+	if err := payeeRepo.Create(t.Context(), py); err != nil {
 		t.Fatalf("failed to create payee: %v", err)
 	}
 
 	stRepo := scheduleddom.NewRepository(database)
 	st := scheduleddom.NewTransactionWithAmount(acct.ID, scheduleddom.FrequencyMonthly, types.Today(), types.MustNewMoney("-15.99"))
 	st.SetPayee(py.ID)
-	if err := stRepo.Create(st); err != nil {
+	if err := stRepo.Create(t.Context(), st); err != nil {
 		t.Fatalf("failed to create scheduled transaction: %v", err)
 	}
 	stID := st.ID.String()
@@ -107,14 +107,14 @@ func TestScheduledSkip_Success(t *testing.T) {
 		}
 	}
 
-	database, err = db.Open(dbPath)
+	database, err = db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("failed to reopen database: %v", err)
 	}
 	defer database.Close()
 
 	txnRepo := transaction.NewRepository(database)
-	txns, err := txnRepo.ListByAccount(acct.ID)
+	txns, err := txnRepo.ListByAccount(t.Context(), acct.ID)
 	if err != nil {
 		t.Fatalf("failed to list transactions: %v", err)
 	}

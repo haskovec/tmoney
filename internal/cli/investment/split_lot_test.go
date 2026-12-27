@@ -33,14 +33,14 @@ func lotIDByDate(t *testing.T, dbPath, dateStr string) string {
 	if err != nil {
 		t.Fatalf("ParseDate: %v", err)
 	}
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
 	defer database.Close()
 	svc := app.NewServices(database)
-	sec, _ := svc.Security.GetByTicker("AAPL", "")
-	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
+	sec, _ := svc.Security.GetByTicker(t.Context(), "AAPL", "")
+	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(t.Context(), sec.ID)
 	for _, l := range lots {
 		if l.PurchaseDate.Time().Equal(d.Time()) {
 			return l.ID.String()
@@ -85,14 +85,14 @@ func TestInvestmentSplitLot_Forward(t *testing.T) {
 	}
 
 	// Verify the missed lot and the shares held, durable across a reopen.
-	database, err := db.Open(dbPath)
+	database, err := db.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
 	defer database.Close()
 	svc := app.NewServices(database)
-	sec, _ := svc.Security.GetByTicker("AAPL", "")
-	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(sec.ID)
+	sec, _ := svc.Security.GetByTicker(t.Context(), "AAPL", "")
+	lots, _ := investmentdom.NewLotRepository(database).GetOpenLotsBySecurity(t.Context(), sec.ID)
 	if len(lots) != 2 {
 		t.Fatalf("expected 2 lots, got %d", len(lots))
 	}

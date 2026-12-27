@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -22,12 +23,12 @@ var GateWait = 10 * time.Second
 var ErrGateBusy = filegate.ErrBusy
 
 // holdGate takes the gate of the database at path and waits for it until
-// deadline (see filegate.Hold). The gate is that of the file that DuckDB
+// deadline or until a cancel of ctx (see filegate.Hold). The gate is that of the file that DuckDB
 // opens (FilePath), at its absolute path, so that a link and its file, and
 // each working folder, find the same gate.
 //
 // For the lock order, see reopenMu.
-func holdGate(path string, deadline time.Time, waiting func()) (release func(), err error) {
+func holdGate(ctx context.Context, path string, deadline time.Time, waiting func()) (release func(), err error) {
 	expanded, err := ExpandHome(path)
 	if err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func holdGate(path string, deadline time.Time, waiting func()) (release func(), 
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs
 	}
-	return filegate.Hold(file, deadline, waiting)
+	return filegate.Hold(ctx, file, deadline, waiting)
 }
 
 // createWaiting, when not nil, is the waiting func of the gate wait of
@@ -52,7 +53,7 @@ var createWaiting func()
 // nothing, and makes no gate file. The caller reports the missing file.
 // Every other path gets the gate, also one that is not a database: a restore
 // makes it one.
-func HoldGate(path string, wait time.Duration, waiting func()) (release func(), err error) {
+func HoldGate(ctx context.Context, path string, wait time.Duration, waiting func()) (release func(), err error) {
 	path, err = ExpandHome(path)
 	if err != nil {
 		return nil, err
@@ -60,7 +61,7 @@ func HoldGate(path string, wait time.Duration, waiting func()) (release func(), 
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return func() {}, nil
 	}
-	return holdGate(path, time.Now().Add(wait), waiting)
+	return holdGate(ctx, path, time.Now().Add(wait), waiting)
 }
 
 // duckDBMagic is at duckDBMagicOffset in the header of every DuckDB file,

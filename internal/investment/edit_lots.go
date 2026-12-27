@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -44,31 +45,31 @@ type EditLots struct {
 // back, so it writes nothing. It refuses what the edit refuses before its
 // first write (editableLegs). It cannot join the transaction of a caller,
 // because its rollback would undo the work of the caller.
-func (s *EditService) LotsForEdit(oldID, accountID, securityID types.ID) (EditLots, error) {
+func (s *EditService) LotsForEdit(ctx context.Context, oldID, accountID, securityID types.ID) (EditLots, error) {
 	if s.core.tx != nil {
 		return EditLots{}, errors.New("LotsForEdit cannot run in the transaction of a caller")
 	}
 	var out EditLots
-	err := s.core.db.WithTx(func(tx db.Queryer) error {
+	err := s.core.db.WithTx(ctx, func(tx db.Queryer) error {
 		b := s.core.InTx(tx)
-		legs, err := b.editableLegs(oldID)
+		legs, err := b.editableLegs(ctx, oldID)
 		if err != nil {
 			return err
 		}
-		if out.Taken, err = b.takenFromLots(legs[0], accountID, securityID); err != nil {
+		if out.Taken, err = b.takenFromLots(ctx, legs[0], accountID, securityID); err != nil {
 			return err
 		}
 		for _, leg := range legs {
-			if err := b.reverseTxnEffects(leg); err != nil {
+			if err := b.reverseTxnEffects(ctx, leg); err != nil {
 				return err
 			}
 		}
-		if out.Lots, err = b.lotRepo.ListByAccountAndSecurity(accountID, securityID, false); err != nil {
+		if out.Lots, err = b.lotRepo.ListByAccountAndSecurity(ctx, accountID, securityID, false); err != nil {
 			return err
 		}
 		out.OpenedOn = make(map[types.ID]types.Date, len(out.Lots))
 		for _, lot := range out.Lots {
-			if out.OpenedOn[lot.ID], err = b.lotOpenedOn(lot); err != nil {
+			if out.OpenedOn[lot.ID], err = b.lotOpenedOn(ctx, lot); err != nil {
 				return err
 			}
 		}
@@ -86,19 +87,19 @@ func (s *EditService) LotsForEdit(oldID, accountID, securityID types.ID) (EditLo
 // UpdateTransferShares refuses it: from its receiving leg, when the pair is
 // not whole, when a leg is reconciled, or when a leg is in a closed account.
 // Any other row is refused as replaceRow refuses it (loadEditable).
-func (s *Service) editableLegs(oldID types.ID) ([]*Transaction, error) {
-	old, err := s.repo.GetByID(oldID)
+func (s *Service) editableLegs(ctx context.Context, oldID types.ID) ([]*Transaction, error) {
+	old, err := s.repo.GetByID(ctx, oldID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load transaction for edit: %w", err)
 	}
 	if old.Type != TransactionTypeTransferShares || !old.TransferID.Valid {
-		old, err = s.loadEditable(oldID)
+		old, err = s.loadEditable(ctx, oldID)
 		if err != nil {
 			return nil, err
 		}
 		return []*Transaction{old}, nil
 	}
-	dst, err := s.shareTransferCounterpart(old)
+	dst, err := s.shareTransferCounterpart(ctx, old)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +108,7 @@ func (s *Service) editableLegs(oldID types.ID) ([]*Transaction, error) {
 		if err := refuseReconciled(leg); err != nil {
 			return nil, err
 		}
-		if err := s.ensureAccountOpen(leg.AccountID); err != nil {
+		if err := s.ensureAccountOpen(ctx, leg.AccountID); err != nil {
 			return nil, err
 		}
 	}
@@ -121,11 +122,11 @@ func (s *Service) editableLegs(oldID types.ID) ([]*Transaction, error) {
 // TUI, keptLotAllocations) reads it by lot (HIGH-42, from the PR review).
 // Only a row that takes shares from lots has junction rows: a sell, a fee
 // liquidation and the sending leg of a share transfer.
-func (s *Service) takenFromLots(row *Transaction, accountID, securityID types.ID) ([]SellLotAllocation, error) {
+func (s *Service) takenFromLots(ctx context.Context, row *Transaction, accountID, securityID types.ID) ([]SellLotAllocation, error) {
 	if row.AccountID != accountID || !row.SecurityID.Valid || row.SecurityID.ID != securityID {
 		return nil, nil
 	}
-	junctions, err := s.transactionLotRepo.GetByTransaction(row.ID)
+	junctions, err := s.transactionLotRepo.GetByTransaction(ctx, row.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the lots of transaction %s: %w", row.ID, err)
 	}

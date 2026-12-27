@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -37,7 +38,7 @@ func newDBCreateCmd() *cobra.Command {
 
 // runDBCreate creates a new database file at opts.path.
 func runDBCreate(opts *dbCreateOptions, w io.Writer) error {
-	database, err := dbpkg.Create(opts.path)
+	database, err := dbpkg.Create(context.TODO(), opts.path)
 	if err != nil {
 		return fmt.Errorf("failed to create database: %w", err)
 	}

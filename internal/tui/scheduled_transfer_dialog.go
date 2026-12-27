@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -233,14 +234,14 @@ func (a *App) loadNewScheduledTransferDialogData() tea.Cmd {
 			isTransfer: true,
 		}
 		if svc.Account != nil {
-			accounts, err := svc.Account.List(true)
+			accounts, err := svc.Account.List(context.TODO(), true)
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
 			data.accounts = accounts
 		}
 		if svc.Category != nil {
-			categories, err := svc.Category.List()
+			categories, err := svc.Category.List(context.TODO())
 			if err != nil {
 				return errMsg{err: err, fileOf: file}
 			}
@@ -443,7 +444,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 			st.SetPostLeadDays(leadDays)
 
 			cmd := undo.NewEditScheduledTransactionCommand(svc.Scheduled, st)
-			if err := undoManager.Execute(cmd); err != nil {
+			if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to update scheduled transfer: %w", err)}
 			}
 			return scheduledDialogSavedMsg{fileOf: file}
@@ -467,7 +468,7 @@ func (a *App) submitScheduledTransferDialog() (tea.Model, tea.Cmd) {
 		st.SetPostLeadDays(leadDays)
 
 		cmd := undo.NewCreateScheduledTransactionCommand(svc.Scheduled, st)
-		if err := undoManager.Execute(cmd); err != nil {
+		if err := undoManager.Execute(context.TODO(), cmd); err != nil {
 			return errMsg{err: fmt.Errorf("failed to create scheduled transfer: %w", err)}
 		}
 		return scheduledDialogSavedMsg{fileOf: file}

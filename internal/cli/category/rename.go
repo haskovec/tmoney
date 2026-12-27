@@ -1,6 +1,7 @@
 package category
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -81,7 +82,7 @@ func runCategoryRename(opts *categoryRenameOptions, w, errW io.Writer) error {
 
 	oldName := cat.Name
 	cat.Name = strings.TrimSpace(opts.to)
-	if err := svc.Category.Update(cat); err != nil {
+	if err := svc.Category.Update(context.TODO(), cat); err != nil {
 		return fmt.Errorf("failed to rename category: %w", err)
 	}
 

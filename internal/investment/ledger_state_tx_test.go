@@ -26,11 +26,11 @@ func TestLedgerState_CloseInACallersTransaction(t *testing.T) {
 		wantClose bool
 	}{
 		{"a deposit in the transaction keeps it open", "", func(svc *Service, id types.ID) error {
-			_, err := svc.Deposit(id, date, types.MustNewMoney("40.00"), "same-transaction deposit")
+			_, err := svc.Deposit(t.Context(), id, date, types.MustNewMoney("40.00"), "same-transaction deposit")
 			return err
 		}, false},
 		{"a withdrawal of all cash in the transaction lets it close", "40.00", func(svc *Service, id types.ID) error {
-			_, err := svc.Withdrawal(id, date, types.MustNewMoney("40.00"), "same-transaction withdrawal")
+			_, err := svc.Withdrawal(t.Context(), id, date, types.MustNewMoney("40.00"), "same-transaction withdrawal")
 			return err
 		}, true},
 	}
@@ -39,29 +39,29 @@ func TestLedgerState_CloseInACallersTransaction(t *testing.T) {
 			t.Parallel()
 			env := createFullTestService(t)
 			acct := account.NewAccount("Maple Brokerage", account.TypeInvestment, "USD", types.ZeroMoney, types.NewDate(2024, time.January, 10))
-			if err := env.accountRepo.Create(acct); err != nil {
+			if err := env.accountRepo.Create(t.Context(), acct); err != nil {
 				t.Fatal(err)
 			}
 			if tc.committed != "" {
-				if _, err := env.svc.Deposit(acct.ID, date, types.MustNewMoney(tc.committed), "opening deposit"); err != nil {
+				if _, err := env.svc.Deposit(t.Context(), acct.ID, date, types.MustNewMoney(tc.committed), "opening deposit"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			accounts := account.NewService(env.accountRepo, env.db, account.WithInvestmentLedger(env.valSvc))
 
 			var closeErr error
-			err := env.db.WithTx(func(tx db.Queryer) error {
+			err := env.db.WithTx(t.Context(), func(tx db.Queryer) error {
 				if err := tc.inTx(env.svc.InTx(tx), acct.ID); err != nil {
 					return err
 				}
-				closeErr = accounts.InTx(tx).Close(acct.ID, types.Today())
+				closeErr = accounts.InTx(tx).Close(t.Context(), acct.ID, types.Today())
 				return nil
 			})
 			if err != nil {
 				t.Fatalf("transaction: %v", err)
 			}
 
-			got, err := env.accountRepo.GetByID(acct.ID)
+			got, err := env.accountRepo.GetByID(t.Context(), acct.ID)
 			if err != nil {
 				t.Fatal(err)
 			}

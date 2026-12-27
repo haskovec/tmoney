@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync"
@@ -38,7 +39,7 @@ func buildMigratedTemplate() {
 	}
 	migratedDir = dir
 	path := filepath.Join(dir, "template.tdb")
-	database, err := Create(path)
+	database, err := Create(context.Background(), path)
 	if err != nil {
 		migratedErr = err
 		return
@@ -74,7 +75,7 @@ func newMigratedDB(t *testing.T) *DB {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("write the test database: %v", err)
 	}
-	database, err := Open(path)
+	database, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}

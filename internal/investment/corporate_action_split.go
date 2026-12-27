@@ -1,6 +1,7 @@
 package investment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -32,7 +33,7 @@ import (
 // (the heal gives the same), and a share transfer after the split date sent
 // its shares at the new average: the basis on its legs, and in the account
 // that received them, moves with it (keepSentBases, HIGH-46).
-func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date, params SplitParams) (*CorporateAction, error) {
+func (s *CorporateActionService) Split(ctx context.Context, securityID types.ID, splitDate types.Date, params SplitParams) (*CorporateAction, error) {
 	// Validate parameters
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid split parameters: %s", errs.Error())
@@ -54,8 +55,8 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 	// The lot/position/price adjustments, the moved bases of later share
 	// transfers and the audit row commit atomically: a split either fully
 	// lands or not at all.
-	if err := s.runInTx(func(b *CorporateActionService) error {
-		accounts, err := b.tradingAccounts(securityID)
+	if err := s.runInTx(ctx, func(b *CorporateActionService) error {
+		accounts, err := b.tradingAccounts(ctx, securityID)
 		if err != nil {
 			return err
 		}
@@ -63,27 +64,27 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 		for _, id := range accounts {
 			pairs = append(pairs, [2]types.ID{id, securityID})
 		}
-		return b.ledger().keepSentBases(pairs, func() error {
-			if err := b.refuseSplitBeforeAction(actionType, securityID, splitDate); err != nil {
+		return b.ledger().keepSentBases(ctx, pairs, func() error {
+			if err := b.refuseSplitBeforeAction(ctx, actionType, securityID, splitDate); err != nil {
 				return err
 			}
-			if err := b.refuseSplitBeforeLotRow(securityID, splitDate); err != nil {
+			if err := b.refuseSplitBeforeLotRow(ctx, securityID, splitDate); err != nil {
 				return err
 			}
 			// Adjust the lots that were open on the split date. Shares
 			// acquired after the split were already recorded at post-split
 			// quantities, so they must NOT be re-split.
-			if err := b.adjustLots(securityID, splitDate, params); err != nil {
+			if err := b.adjustLots(ctx, securityID, splitDate, params); err != nil {
 				return fmt.Errorf("failed to adjust lots: %w", err)
 			}
 
 			// Adjust price history on or before split date
-			if err := b.adjustPrices(securityID, splitDate, params); err != nil {
+			if err := b.adjustPrices(ctx, securityID, splitDate, params); err != nil {
 				return fmt.Errorf("failed to adjust prices: %w", err)
 			}
 
-			return b.splitPositions(securityID, splitDate, params, func() error {
-				if err := b.caRepo.Create(ca); err != nil {
+			return b.splitPositions(ctx, securityID, splitDate, params, func() error {
+				if err := b.caRepo.Create(ctx, ca); err != nil {
 					return fmt.Errorf("failed to create corporate action record: %w", err)
 				}
 				return nil
@@ -101,8 +102,8 @@ func (s *CorporateActionService) Split(securityID types.ID, splitDate types.Date
 // row took (lot_shares) as if they were in the units before it, and the cost
 // per share that the row took them at is the lot's cost before it. The lot
 // would also be wrong when the row closed it: adjustLots skips a closed lot.
-func (s *CorporateActionService) refuseSplitBeforeLotRow(securityID types.ID, splitDate types.Date) error {
-	txnType, txnDate, ok, err := s.transactionLotRepo.FirstTakenAfter(securityID, splitDate)
+func (s *CorporateActionService) refuseSplitBeforeLotRow(ctx context.Context, securityID types.ID, splitDate types.Date) error {
+	txnType, txnDate, ok, err := s.transactionLotRepo.FirstTakenAfter(ctx, securityID, splitDate)
 	if err != nil || !ok {
 		return err
 	}
@@ -131,14 +132,14 @@ func (s *CorporateActionService) refuseSplitBeforeLotRow(securityID types.ID, sp
 // buy/reinvest edit guard (shares != original_shares ⇒ "already sold against")
 // no longer mis-fires on a freshly-split lot. An open lot stays open, however
 // few shares it has (storedShares).
-func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types.Date, ratio SplitParams) error {
-	lots, err := s.lotRepo.ListOpenOnBySecurity(securityID, splitDate)
+func (s *CorporateActionService) adjustLots(ctx context.Context, securityID types.ID, splitDate types.Date, ratio SplitParams) error {
+	lots, err := s.lotRepo.ListOpenOnBySecurity(ctx, securityID, splitDate)
 	if err != nil {
 		return err
 	}
 
 	for _, lot := range lots {
-		if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, ratio); err != nil {
+		if err := scaleLot(ctx, s.lotRepo, s.transactionLotRepo, lot, ratio); err != nil {
 			return err
 		}
 	}
@@ -151,15 +152,15 @@ func (s *CorporateActionService) adjustLots(securityID types.ID, splitDate types
 // SplitLot for one lot, and a reversal calls it for a closed lot that a split
 // skipped, before the lot opens again (catchUpClosedLot), so all give the same
 // lot.
-func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotRepository, lot *Lot, ratio SplitParams) error {
-	if err := transactionLotRepo.RewriteLotShares(lot.ID, func(taken []types.Quantity) []types.Quantity {
+func scaleLot(ctx context.Context, lotRepo *LotRepository, transactionLotRepo *TransactionLotRepository, lot *Lot, ratio SplitParams) error {
+	if err := transactionLotRepo.RewriteLotShares(ctx, lot.ID, func(taken []types.Quantity) []types.Quantity {
 		lot.OriginalShares, lot.Shares, taken = scaleLotShares(lot.OriginalShares, lot.Shares, taken, ratio)
 		return taken
 	}); err != nil {
 		return fmt.Errorf("failed to scale the junctions of lot %s: %w", lot.ID.String(), err)
 	}
 	lot.CostPerShare = ratio.scalePerShare(lot.CostPerShare)
-	if err := lotRepo.Update(lot); err != nil {
+	if err := lotRepo.Update(ctx, lot); err != nil {
 		return fmt.Errorf("failed to update lot %s: %w", lot.ID.String(), err)
 	}
 	return nil
@@ -183,22 +184,22 @@ func scaleLot(lotRepo *LotRepository, transactionLotRepo *TransactionLotReposito
 //
 // A position that no replay can rebuild has the shares held on the date
 // scaled before write (scaleUnreplayablePosition).
-func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate types.Date, ratio SplitParams, write func() error) error {
+func (s *CorporateActionService) splitPositions(ctx context.Context, securityID types.ID, splitDate types.Date, ratio SplitParams, write func() error) error {
 	led := s.ledger()
-	accounts, err := s.tradingAccounts(securityID)
+	accounts, err := s.tradingAccounts(ctx, securityID)
 	if err != nil {
 		return err
 	}
 	var replayed []*account.Account
 	for _, id := range accounts {
-		acct, err := led.getInvestmentAccount(id)
+		acct, err := led.getInvestmentAccount(ctx, id)
 		if err != nil {
 			return err
 		}
 		if acct.TrackLots {
 			continue
 		}
-		ok, err := led.replaysAverageCost(acct, securityID)
+		ok, err := led.replaysAverageCost(ctx, acct, securityID)
 		if err != nil {
 			return err
 		}
@@ -206,7 +207,7 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 			replayed = append(replayed, acct)
 			continue
 		}
-		if err := s.scaleUnreplayablePosition(acct, securityID, splitDate, ratio); err != nil {
+		if err := s.scaleUnreplayablePosition(ctx, acct, securityID, splitDate, ratio); err != nil {
 			return fmt.Errorf("failed to adjust positions: %w", err)
 		}
 	}
@@ -214,7 +215,7 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 		return err
 	}
 	for _, acct := range replayed {
-		if err := led.replayKept(acct, securityID); err != nil {
+		if err := led.replayKept(ctx, acct, securityID); err != nil {
 			return fmt.Errorf("failed to adjust the position of account %q: %w", acct.Name, err)
 		}
 	}
@@ -233,18 +234,18 @@ func (s *CorporateActionService) splitPositions(securityID types.ID, splitDate t
 // split. An account with a row of the security is checked also when a later
 // sale emptied its position: it has no stored position, but the split changes
 // it.
-func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account, securityID types.ID, splitDate types.Date, ratio SplitParams) error {
-	held, err := sharesHeldOn(s.invRepo, s.caRepo, acct.ID, securityID, splitDate)
+func (s *CorporateActionService) scaleUnreplayablePosition(ctx context.Context, acct *account.Account, securityID types.ID, splitDate types.Date, ratio SplitParams) error {
+	held, err := sharesHeldOn(ctx, s.invRepo, s.caRepo, acct.ID, securityID, splitDate)
 	if err != nil {
 		return err
 	}
 	if !held.IsPositive() {
 		return nil // held nothing at the split date — nothing to adjust
 	}
-	if err := s.refuseRemovalAfter(acct.ID, securityID, splitDate); err != nil {
+	if err := s.refuseRemovalAfter(ctx, acct.ID, securityID, splitDate); err != nil {
 		return err
 	}
-	pos, err := s.positionRepo.GetByAccountAndSecurity(acct.ID, securityID)
+	pos, err := s.positionRepo.GetByAccountAndSecurity(ctx, acct.ID, securityID)
 	if err != nil {
 		return err
 	}
@@ -261,7 +262,7 @@ func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account
 			acct.Name, pos.Shares, held, splitDate)
 	}
 	pos.AverageCostPerShare = cost.Quo(pos.Shares.Decimal())
-	if err := s.positionRepo.CreateOrUpdate(pos); err != nil {
+	if err := s.positionRepo.CreateOrUpdate(ctx, pos); err != nil {
 		return fmt.Errorf("failed to update position for account %q: %w", acct.Name, err)
 	}
 	return nil
@@ -269,8 +270,8 @@ func (s *CorporateActionService) scaleUnreplayablePosition(acct *account.Account
 
 // refuseRemovalAfter refuses a split of a position that no replay rebuilds
 // when the account has a row dated after the split that removed shares.
-func (s *CorporateActionService) refuseRemovalAfter(accountID, securityID types.ID, splitDate types.Date) error {
-	txns, err := s.invRepo.ListByAccount(accountID, TransactionFilter{SecurityID: &securityID})
+func (s *CorporateActionService) refuseRemovalAfter(ctx context.Context, accountID, securityID types.ID, splitDate types.Date) error {
+	txns, err := s.invRepo.ListByAccount(ctx, accountID, TransactionFilter{SecurityID: &securityID})
 	if err != nil {
 		return err
 	}
@@ -290,8 +291,8 @@ func (s *CorporateActionService) refuseRemovalAfter(accountID, securityID types.
 
 // tradingAccounts returns the accounts that have a row of the security, in
 // the order of their first row.
-func (s *CorporateActionService) tradingAccounts(securityID types.ID) ([]types.ID, error) {
-	return accountsWithRows(s.invRepo, securityID)
+func (s *CorporateActionService) tradingAccounts(ctx context.Context, securityID types.ID) ([]types.ID, error) {
+	return accountsWithRows(ctx, s.invRepo, securityID)
 }
 
 // adjustPrices adjusts all prices on or before the split date by dividing by the ratio.
@@ -299,8 +300,8 @@ func (s *CorporateActionService) tradingAccounts(securityID types.ID) ([]types.I
 // (types.PerSharePlaces) is
 // deleted: the table refuses it, which refused the whole split, and a trade
 // written after the split stores no such price either (autoCreatePrice).
-func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate types.Date, ratio SplitParams) error {
-	prices, err := s.priceRepo.GetPriceHistory(securityID, nil, &splitDate)
+func (s *CorporateActionService) adjustPrices(ctx context.Context, securityID types.ID, splitDate types.Date, ratio SplitParams) error {
+	prices, err := s.priceRepo.GetPriceHistory(ctx, securityID, nil, &splitDate)
 	if err != nil {
 		return err
 	}
@@ -308,13 +309,13 @@ func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate typ
 	for _, p := range prices {
 		adjustedPrice := ratio.scalePerShare(p.Price)
 		if !adjustedPrice.IsPositivePerShare() {
-			if err := s.priceRepo.Delete(p.ID); err != nil {
+			if err := s.priceRepo.Delete(ctx, p.ID); err != nil {
 				return fmt.Errorf("failed to delete the price for date %s: %w", p.Date.String(), err)
 			}
 			continue
 		}
 		updated := price.NewPrice(p.SecurityID, p.Date, adjustedPrice, p.Source)
-		if err := s.priceRepo.CreateOrUpdate(updated); err != nil {
+		if err := s.priceRepo.CreateOrUpdate(ctx, updated); err != nil {
 			return fmt.Errorf("failed to update price for date %s: %w", p.Date.String(), err)
 		}
 	}
@@ -333,11 +334,11 @@ func (s *CorporateActionService) adjustPrices(securityID types.ID, splitDate typ
 // been sold against (shares != original_shares) or is closed, since scaling a
 // consumed lot without also scaling its junction records would corrupt realized
 // gain on the dependent sells.
-func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*Lot, error) {
+func (s *CorporateActionService) SplitLot(ctx context.Context, lotID types.ID, params SplitParams) (*Lot, error) {
 	var lot *Lot
-	if err := s.runInTx(func(b *CorporateActionService) error {
+	if err := s.runInTx(ctx, func(b *CorporateActionService) error {
 		var err error
-		lot, err = b.splitLot(lotID, params)
+		lot, err = b.splitLot(ctx, lotID, params)
 		return err
 	}); err != nil {
 		return nil, err
@@ -346,11 +347,11 @@ func (s *CorporateActionService) SplitLot(lotID types.ID, params SplitParams) (*
 }
 
 // splitLot is the body of SplitLot, on the service bound to its transaction.
-func (s *CorporateActionService) splitLot(lotID types.ID, params SplitParams) (*Lot, error) {
+func (s *CorporateActionService) splitLot(ctx context.Context, lotID types.ID, params SplitParams) (*Lot, error) {
 	if errs := params.Validate(); errs.HasErrors() {
 		return nil, fmt.Errorf("invalid split parameters: %s", errs.Error())
 	}
-	lot, err := s.lotRepo.GetByID(lotID)
+	lot, err := s.lotRepo.GetByID(ctx, lotID)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +363,7 @@ func (s *CorporateActionService) splitLot(lotID types.ID, params SplitParams) (*
 	// of the row that opened the lot opens it again, and keeps its ratio to the
 	// row only then (carrySplits). Refuse rather than leave a scale that an edit
 	// of a memo takes off.
-	hasSplit, err := s.securityHasSplitAction(lot.SecurityID)
+	hasSplit, err := s.securityHasSplitAction(ctx, lot.SecurityID)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +371,7 @@ func (s *CorporateActionService) splitLot(lotID types.ID, params SplitParams) (*
 		return nil, fmt.Errorf("cannot split lot %s: security has no recorded split; a per-lot split is only durable alongside one — record it with `investment split` first, or enter the lot already split-adjusted", lotID)
 	}
 
-	if err := scaleLot(s.lotRepo, s.transactionLotRepo, lot, params); err != nil {
+	if err := scaleLot(ctx, s.lotRepo, s.transactionLotRepo, lot, params); err != nil {
 		return nil, err
 	}
 	return lot, nil
@@ -388,11 +389,11 @@ func (s *CorporateActionService) splitLot(lotID types.ID, params SplitParams) (*
 // purchase date. Lots that have been sold against are rejected by SplitLot.
 // The splits apply in one transaction, so when one of them is refused, the lot
 // gets none. Returns the number of splits applied.
-func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error) {
+func (s *CorporateActionService) CatchUpSplitsForLot(ctx context.Context, lotID types.ID) (int, error) {
 	applied := 0
-	if err := s.runInTx(func(b *CorporateActionService) error {
+	if err := s.runInTx(ctx, func(b *CorporateActionService) error {
 		var err error
-		applied, err = b.catchUpSplitsForLot(lotID)
+		applied, err = b.catchUpSplitsForLot(ctx, lotID)
 		return err
 	}); err != nil {
 		return 0, err
@@ -402,13 +403,13 @@ func (s *CorporateActionService) CatchUpSplitsForLot(lotID types.ID) (int, error
 
 // catchUpSplitsForLot is the body of CatchUpSplitsForLot, on the service bound
 // to its transaction.
-func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error) {
-	lot, err := s.lotRepo.GetByID(lotID)
+func (s *CorporateActionService) catchUpSplitsForLot(ctx context.Context, lotID types.ID) (int, error) {
+	lot, err := s.lotRepo.GetByID(ctx, lotID)
 	if err != nil {
 		return 0, err
 	}
 
-	actions, err := s.caRepo.ListBySecurity(lot.SecurityID)
+	actions, err := s.caRepo.ListBySecurity(ctx, lot.SecurityID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to list corporate actions: %w", err)
 	}
@@ -434,7 +435,7 @@ func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error
 		if params.changesNothing() {
 			continue // recorded before Validate refused it
 		}
-		if _, err := s.splitLot(lotID, *params); err != nil {
+		if _, err := s.splitLot(ctx, lotID, *params); err != nil {
 			return 0, err
 		}
 		applied++
@@ -447,19 +448,19 @@ func (s *CorporateActionService) catchUpSplitsForLot(lotID types.ID) (int, error
 // `investment buy --catch-up-splits`, which has the transaction but not the lot
 // ID. On a non-lot-tracking account (no lot exists for the transaction) it is a
 // silent no-op returning 0 — those accounts already replay splits during heal.
-func (s *CorporateActionService) CatchUpSplitsForTransaction(txnID types.ID) (int, error) {
-	lot, err := s.lotRepo.GetBySourceTransaction(txnID)
+func (s *CorporateActionService) CatchUpSplitsForTransaction(ctx context.Context, txnID types.ID) (int, error) {
+	lot, err := s.lotRepo.GetBySourceTransaction(ctx, txnID)
 	if err != nil {
 		if _, ok := errors.AsType[*dberrors.NotFoundError](err); ok {
 			return 0, nil // non-lot account, or no lot — nothing to catch up
 		}
 		return 0, err
 	}
-	return s.CatchUpSplitsForLot(lot.ID)
+	return s.CatchUpSplitsForLot(ctx, lot.ID)
 }
 
 // securityHasSplitAction reports whether the security has any split or reverse
 // split corporate action on record.
-func (s *CorporateActionService) securityHasSplitAction(securityID types.ID) (bool, error) {
-	return securityHasAction(s.caRepo, securityID, isSplitAction)
+func (s *CorporateActionService) securityHasSplitAction(ctx context.Context, securityID types.ID) (bool, error) {
+	return securityHasAction(ctx, s.caRepo, securityID, isSplitAction)
 }
