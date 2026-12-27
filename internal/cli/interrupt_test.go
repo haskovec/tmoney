@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -78,6 +79,81 @@ func plainRows(t *testing.T, path string) map[string][]string {
 
 func sameRows(a, b map[string][]string) bool { return len(changedTables(a, b)) == 0 }
 
+// newInvestmentID returns the ID of the investment transaction of a type that
+// is in the file at path, but not in the file at old.
+func newInvestmentID(t *testing.T, path, typ, old string) string {
+	t.Helper()
+	var oldRows []string
+	if old != "" {
+		oldRows = fileRows(t, old)["investment_transactions"]
+	}
+	for _, row := range fileRows(t, path)["investment_transactions"] {
+		if strings.Contains(strings.ToLower(row), typ) && !slices.Contains(oldRows, row) {
+			return regexp.MustCompile(`'id': '?([0-9a-f-]{36})`).FindStringSubmatch(row)[1]
+		}
+	}
+	t.Fatalf("no new %s in %s", typ, path)
+	return ""
+}
+
+// A cancel at each point of enable-lots and disable-lots for all accounts.
+// The error says how far the command came, and does not point to an error
+// above it: there is none.
+func TestACancelOfLotsForAllAccounts_SaysWhereItStopped(t *testing.T) {
+	noLots, _ := autoPostFile(t) // with two investment accounts
+	lots := filepath.Join(t.TempDir(), "lots.tdb")
+	run := func(path string, args ...string) {
+		t.Helper()
+		if _, stderr, err := runCommand(t, append([]string{"-f", path}, args...)...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, stderr)
+		}
+	}
+	run(noLots, "investment", "disable-lots", "--all", "--confirm")
+	copyFile(t, noLots, lots)
+	run(lots, "investment", "enable-lots", "--all", "--confirm")
+
+	stoppedAt := regexp.MustCompile(`^interrupted: stopped after (\d) of 2 accounts: context canceled$`)
+	accountLine := regexp.MustCompile(`: (lot tracking|preview)`)
+	for _, tc := range []struct {
+		name, file string
+		args       []string
+	}{
+		{"enable", noLots, []string{"investment", "enable-lots", "--all", "--confirm"}},
+		{"enable preview", noLots, []string{"investment", "enable-lots", "--all"}},
+		{"disable", lots, []string{"investment", "disable-lots", "--all", "--confirm"}},
+		{"disable preview", lots, []string{"investment", "disable-lots", "--all"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seen := map[string]bool{}
+			for n := 1; ; n++ {
+				path := filepath.Join(t.TempDir(), "fin.tdb")
+				copyFile(t, tc.file, path)
+				stdout, _, err := runIn(ctxtest.CancelAtCheck(t, n), append([]string{"-f", path}, tc.args...)...)
+				if err == nil {
+					break // the command makes fewer than n checks
+				}
+				if strings.Contains(err.Error(), "see above") {
+					t.Errorf("cancel at check %d: error = %q, but no error is above it", n, err)
+				}
+				m := stoppedAt.FindStringSubmatch(err.Error())
+				if m == nil {
+					continue // the cancel came before the first account or after the last one
+				}
+				seen[m[1]] = true
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("cancel at check %d: error = %v, want context.Canceled in it", n, err)
+				}
+				if done := strconv.Itoa(len(accountLine.FindAllString(stdout, -1))); done != m[1] {
+					t.Errorf("cancel at check %d: error = %q after %s accounts:\n%s", n, err, done, stdout)
+				}
+			}
+			if !seen["0"] || !seen["1"] {
+				t.Errorf("stopped after %v accounts, want 0 and 1", seen)
+			}
+		})
+	}
+}
+
 // A cancel at each point of a command that writes. The command fails and says
 // that it was interrupted. It did all of its change or nothing of it, it says
 // so when the change is saved, and a file that it changed has an auto-backup.
@@ -90,12 +166,18 @@ func TestACancelledWrite_IsAllOrNothing(t *testing.T) {
 	if err := os.WriteFile(statement, []byte("Date,Payee,Amount\n2024-01-02,Corner Shop,-3.00\n2024-01-03,Book Shop,-4.00\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	buyID := ""
-	for _, row := range fileRows(t, posted)["investment_transactions"] {
-		if strings.Contains(strings.ToLower(row), "buy") {
-			buyID = regexp.MustCompile(`'id': '?([0-9a-f-]{36})`).FindStringSubmatch(row)[1]
+	euro := filepath.Join(dir, "euro.tdb")
+	copyFile(t, posted, euro)
+	for _, args := range [][]string{
+		{"account", "add", "--name", "Hazel Brokerage", "--type", "investment", "--currency", "EUR", "--opening-date", "2020-01-01"},
+		{"investment", "deposit", "--account", "Hazel Brokerage", "--amount", "500", "--date", "2020-01-02"},
+	} {
+		if _, stderr, err := runCommand(t, append([]string{"-f", euro}, args...)...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, stderr)
 		}
 	}
+	buyID := newInvestmentID(t, posted, "buy", "")
+	euroID := newInvestmentID(t, euro, "deposit", posted)
 
 	const autoPosted = "only the schedules"
 	for _, tc := range []struct {
@@ -107,6 +189,7 @@ func TestACancelledWrite_IsAllOrNothing(t *testing.T) {
 		{"auto-post", due, autoPosted, []string{"category", "add", "--name", "Fictional Snacks", "--type", "expense"}},
 		{"buy with catch-up", posted, "", []string{"investment", "buy", "--account", "Alder Brokerage", "--ticker", "ACME", "--date", "2020-02-03", "--shares", "4", "--amount", "40", "--catch-up-splits"}},
 		{"edit with a status", posted, "", []string{"investment", "edit", "--txn-id", buyID, "--memo", "Fictional", "--status", "cleared"}},
+		{"edit of the status only", euro, "", []string{"investment", "edit", "--txn-id", euroID, "--status", "cleared"}},
 		{"transaction add", posted, "", []string{"transaction", "add", "--account", "Cedar Checking", "--amount=-7.50", "--date", "2024-01-02", "--payee", "Corner Shop"}},
 		{"schedule post", posted, "", []string{"scheduled", "post", scheduleID}},
 		{"schedule skip", posted, "", []string{"scheduled", "skip", scheduleID}},
@@ -161,7 +244,7 @@ func TestACancelledWrite_IsAllOrNothing(t *testing.T) {
 					if !interrupted.Saved {
 						t.Errorf("cancel at check %d: %v, but the change is saved", n, err)
 					}
-					if stdout != fullOut && !idOrTime.MatchString(fullOut) {
+					if idOrTime.ReplaceAllString(stdout, "?") != idOrTime.ReplaceAllString(fullOut, "?") {
 						t.Errorf("cancel at check %d after the save: output\n%s\nwant\n%s", n, stdout, fullOut)
 					}
 				case tc.part != "":
