@@ -365,10 +365,10 @@ func init() {
 			table:          func(a *App) *widget.Table { return a.investmentRegister.table },
 			tableRowOffset: func(a *App) int { return baseTableRowOffset + a.investmentRegister.headerExtraRows() },
 			reload: func(a *App) []tea.Cmd {
-				if a.investmentRegister.data != nil && a.investmentRegister.data.account != nil {
-					return []tea.Cmd{a.investmentRegister.load(a.investmentRegisterDeps(), a.investmentRegister.data.account.ID)}
+				if a.investmentRegister.accountID.IsNil() {
+					return nil
 				}
-				return nil
+				return []tea.Cmd{a.investmentRegister.load(a.investmentRegisterDeps(), a.investmentRegister.accountID)}
 			},
 			corporateActionData: true,
 			focus: func(a *App) {
@@ -424,10 +424,10 @@ func init() {
 			},
 			tableRowOffset: func(a *App) int { return baseTableRowOffset + a.portfolio.headerExtraRows() },
 			reload: func(a *App) []tea.Cmd {
-				if a.portfolio.data != nil && a.portfolio.data.account != nil {
-					return []tea.Cmd{a.portfolio.load(a.portfolioDeps(), a.portfolio.data.account.ID)}
+				if a.portfolio.accountID.IsNil() {
+					return nil
 				}
-				return nil
+				return []tea.Cmd{a.portfolio.load(a.portfolioDeps(), a.portfolio.accountID)}
 			},
 			corporateActionData: true,
 			focus: func(a *App) {
@@ -504,10 +504,10 @@ func init() {
 			table:          func(a *App) *widget.Table { return a.amortization.table },
 			tableRowOffset: func(a *App) int { return baseTableRowOffset + a.amortization.headerExtraRows() },
 			reload: func(a *App) []tea.Cmd {
-				if a.amortization.data != nil && a.amortization.data.account != nil {
-					return []tea.Cmd{a.amortization.load(a.amortizationDeps(), a.amortization.data.account.ID)}
+				if a.amortization.accountID.IsNil() {
+					return nil
 				}
-				return nil
+				return []tea.Cmd{a.amortization.load(a.amortizationDeps(), a.amortization.accountID)}
 			},
 			focus: func(a *App) {
 				// Amortization is full-screen, no sidebar. The table is built

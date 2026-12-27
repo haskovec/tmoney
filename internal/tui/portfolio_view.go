@@ -21,6 +21,10 @@ import (
 // portfolioViewState is everything the Portfolio view owns. Its zero value is
 // the view before its first load, in holdings mode.
 type portfolioViewState struct {
+	// accountID is the account of the last load, for a reload. data does not
+	// have it when a view switch stopped the first load.
+	accountID types.ID
+
 	data          *portfolioViewData
 	holdingsTable *widget.Table
 	lotsTable     *widget.Table
@@ -115,6 +119,7 @@ func (s *portfolioViewState) load(d portfolioDeps, accountID types.ID) tea.Cmd {
 		s.mode = portfolioViewHoldings
 		s.lots = 0 // no load is numbered 0 (see loadOf)
 	}
+	s.accountID = accountID
 	file, load := d.file(), s.loads.tag()
 	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &portfolioViewData{

@@ -20,6 +20,10 @@ import (
 // amortizationViewState is everything the Amortization view owns. Its zero
 // value is the view before its first load.
 type amortizationViewState struct {
+	// accountID is the account of the last load, for a reload. data does not
+	// have it when a view switch stopped the first load.
+	accountID types.ID
+
 	data  *amortizationViewData
 	table *widget.Table
 	// loads orders the loads of the view (see loadOf).
@@ -102,6 +106,7 @@ func (s *amortizationViewState) load(d amortizationDeps, accountID types.ID) tea
 	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
 		s.data, s.table = nil, nil
 	}
+	s.accountID = accountID
 	file, load := d.file(), s.loads.tag()
 	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		accounts := d.accounts()

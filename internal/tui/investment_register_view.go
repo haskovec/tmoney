@@ -20,6 +20,10 @@ import (
 // investmentRegisterViewState is everything the investment register view
 // owns. Its zero value is the view before its first load, with no filter.
 type investmentRegisterViewState struct {
+	// accountID is the account of the last load, for a reload. data does not
+	// have it when a view switch stopped the first load.
+	accountID types.ID
+
 	data  *investmentRegisterData
 	table *widget.Table
 
@@ -130,6 +134,7 @@ func (s *investmentRegisterViewState) load(d investmentRegisterDeps, accountID t
 	if s.data != nil && s.data.account != nil && s.data.account.ID != accountID {
 		s.data, s.table = nil, nil
 	}
+	s.accountID = accountID
 	file, load := d.file(), s.loads.tag()
 	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
 		data := &investmentRegisterData{

@@ -19,6 +19,10 @@ import (
 // work that a cancel must not stop.
 func uncancelled() context.Context { return context.Background() }
 
+// newLoadContext makes the context of a load. A test replaces it to put a
+// cancel at a known place in the load.
+var newLoadContext = context.WithCancel
+
 // loadScope holds the cancel of each load of an App that runs now. Its zero
 // value has no load.
 type loadScope struct {
@@ -38,7 +42,7 @@ func (s *loadScope) start(ofView bool) (context.Context, func()) {
 	if s == nil {
 		return uncancelled(), func() {}
 	}
-	ctx, cancel := context.WithCancel(uncancelled())
+	ctx, cancel := newLoadContext(uncancelled())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.last++
