@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/haskovec/tmoney/internal/dbtest"
+	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/price"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
@@ -138,9 +139,6 @@ var savesNotInUndo = map[string]string{
 	"import":               "the import of transactions has no undo",
 	"link transfers":       "the link of rows that are on file has no undo",
 	"start reconciliation": "Esc in the session cancels it",
-	"stock split":          "a corporate action",
-	"spin-off":             "a corporate action",
-	"merger":               "a corporate action",
 }
 
 // TestUndo_DialogSaves: the save of each dialog of the investment side goes on
@@ -201,4 +199,32 @@ func TestUndo_InvestmentRegister(t *testing.T) {
 			return a.transfer.submit(a.transferDeps(), f.invest.ID)
 		}},
 	})
+}
+
+// TestUndo_ReverseACorporateAction: the reversal of a split and of a spin-off
+// in the Corporate Actions view.
+func TestUndo_ReverseACorporateAction(t *testing.T) {
+	f := newOpeningFixture(t, ViewSecurities)
+	a := f.app
+	hold(t, f)
+	spun := secondSecurity(t, f)
+	reversal := func(ca *investment.CorporateAction) func(t *testing.T) tea.Cmd {
+		return func(t *testing.T) tea.Cmd {
+			t.Helper()
+			a.corporateActions.data = &corporateActionViewData{}
+			a.confirmDeleteCorporateAction(ca)
+			return a.confirm.action
+		}
+	}
+	split, err := a.services.CorporateAction.Split(t.Context(), f.sec.ID, actionDate, investment.SplitParams{Numerator: 2, Denominator: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUndo(t, a, []undoCase{{"Reverse stock split", reversal(split)}})
+	spinOff, err := a.services.CorporateAction.SpinOff(t.Context(), f.sec.ID, spun.ID, actionDate,
+		investment.SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("4.00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUndo(t, a, []undoCase{{"Reverse spin-off", reversal(spinOff)}})
 }

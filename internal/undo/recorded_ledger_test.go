@@ -28,6 +28,8 @@ type ledgerFixture struct {
 	accts    []*account.Account
 	checking *account.Account
 	secs     []*security.Security
+	// corporate adds corporate actions to those of randomAction.
+	corporate bool
 }
 
 func newLedgerFixture(t *testing.T) *ledgerFixture {
@@ -101,6 +103,7 @@ func TestRecordedCommand_Ledger_Property(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 0x0dd))
 			f := newLedgerFixture(t)
+			f.corporate = seed%2 == 1
 			for i := range 4 {
 				f.mustRun(t, f.buy(f.accts[i], "2024-01-01", "60", "25"))
 			}
@@ -155,6 +158,9 @@ func (f *ledgerFixture) randomAction(t *testing.T, r *rand.Rand) ledgerAction {
 	shares := types.MustNewQuantity(fmt.Sprintf("%d.%03d", 1+r.IntN(12), r.IntN(1000)))
 	amount := types.MustNewMoney(fmt.Sprintf("%d.%02d", 5+r.IntN(60), r.IntN(100)))
 	fee := types.MustNewMoney(fmt.Sprint(r.IntN(3)))
+	if f.corporate && r.IntN(5) == 0 {
+		return f.randomCorporateAction(t, r, day)
+	}
 
 	rows, err := f.svc.InvestmentValuation.ListTransactions(t.Context(), acct.ID, investment.TransactionFilter{})
 	if err != nil {
@@ -239,6 +245,81 @@ func (f *ledgerFixture) randomAction(t *testing.T, r *rand.Rand) ledgerAction {
 	}[r.IntN(8)]
 }
 
+// randomCorporateAction returns a corporate action of the first security, or
+// the reversal of one that is on file.
+func (f *ledgerFixture) randomCorporateAction(t *testing.T, r *rand.Rand, day types.Date) ledgerAction {
+	t.Helper()
+	ca, sec, target := f.svc.CorporateAction, f.secs[0].ID, f.secs[1].ID
+	onFile, err := ca.ListAll(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(onFile) > 0 && r.IntN(3) == 0 {
+		row := onFile[r.IntN(len(onFile))]
+		return ledgerAction{"reverse " + string(row.ActionType), func(ctx context.Context) error { return ca.DeleteAction(ctx, row.ID) }}
+	}
+	switch r.IntN(5) {
+	case 0:
+		var params investment.MergerParams
+		if params.ExchangeRatio, err = investment.ParseParamDecimal("0.7"); err != nil {
+			t.Fatal(err)
+		}
+		if params.CashPerShare, err = investment.ParseParamDecimal("1.5"); err != nil {
+			t.Fatal(err)
+		}
+		return ledgerAction{"merger", func(ctx context.Context) error {
+			_, err := ca.Merger(ctx, sec, target, day, params)
+			return err
+		}}
+	case 1, 2:
+		return ledgerAction{"spin-off", func(ctx context.Context) error {
+			_, err := ca.SpinOff(ctx, sec, target, day, investment.SpinOffParams{ShareRatio: 0.3, ParentAllocationPct: 75}, types.MustNewMoney("4"))
+			return err
+		}}
+	}
+	ratio := []investment.SplitParams{{Numerator: 3, Denominator: 1}, {Numerator: 1, Denominator: 4}}[r.IntN(2)]
+	return ledgerAction{"split", func(ctx context.Context) error {
+		_, err := ca.Split(ctx, sec, day, ratio)
+		return err
+	}}
+}
+
+// TestRecordedCommand_SplitPrices: a price that is written after a split, on or
+// before its date, is in the units after the split. The undo of the split is
+// refused, because the price would then have the wrong units. A price after the
+// date has no part in the split.
+func TestRecordedCommand_SplitPrices(t *testing.T) {
+	for _, tc := range []struct {
+		name, day string
+		refused   bool
+	}{
+		{"a new price of a price that the split changed", "2024-01-10", true},
+		{"a price on another date before the split", "2024-01-12", true},
+		{"a price after the split", "2024-02-02", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLedgerFixture(t)
+			f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "250"))
+			f.mustRun(t, ledgerAction{"Split", func(ctx context.Context) error {
+				_, err := f.svc.CorporateAction.Split(ctx, f.secs[0].ID, types.MustParseDate("2024-02-01"), investment.SplitParams{Numerator: 2, Denominator: 1})
+				return err
+			}})
+			later := price.NewPrice(f.secs[0].ID, types.MustParseDate(tc.day), types.MustNewMoney("13"), price.SourceImport)
+			if _, err := f.svc.Price.BulkImport(t.Context(), []*price.Price{later}, true); err != nil {
+				t.Fatal(err)
+			}
+			before := dbtest.Dump(t, f.db)
+			_, err := f.m.Undo(t.Context())
+			if _, ok := errors.AsType[*undo.ChangedSinceError](err); ok != tc.refused || (err != nil) != tc.refused {
+				t.Fatalf("error = %v; want a refusal: %v", err, tc.refused)
+			}
+			if diff := dbtest.DiffDumps(before, dbtest.Dump(t, f.db)); (diff == "") != tc.refused {
+				t.Errorf("the undo changed the file: %v, want %v", diff != "", !tc.refused)
+			}
+		})
+	}
+}
+
 // TestRecordedCommand_LaterLedgerRow: a row that came after a trade, and that
 // is not in undo, refuses the undo of the trade, in an account of each kind.
 // So does the redo of it.
@@ -260,6 +341,16 @@ func TestRecordedCommand_LaterLedgerRow(t *testing.T) {
 		{"a sale of the lot", 0, false, func(f *ledgerFixture) ledgerAction { return f.sell(f.accts[0], "2024-02-01", "3", "30") }},
 		{"a sale at the average", 2, false, func(f *ledgerFixture) ledgerAction { return f.sell(f.accts[2], "2024-02-01", "3", "30") }},
 		{"a buy in another account", 0, false, func(f *ledgerFixture) ledgerAction { return f.buy(f.accts[1], "2024-02-01", "3", "30") }},
+		{"a merger into the security", 0, false, func(f *ledgerFixture) ledgerAction {
+			return ledgerAction{"Merger", func(ctx context.Context) error {
+				ratio, err := investment.ParseParamDecimal("2")
+				if err != nil {
+					return err
+				}
+				_, err = f.svc.CorporateAction.Merger(ctx, f.secs[1].ID, f.secs[0].ID, types.MustParseDate("2024-02-01"), investment.MergerParams{ExchangeRatio: ratio})
+				return err
+			}}
+		}},
 		{"a buy before the redo", 2, true, func(f *ledgerFixture) ledgerAction { return f.buy(f.accts[2], "2024-01-15", "3", "30") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -408,6 +499,29 @@ func TestRecordedCommand_RedoKeepsAPriceOfItsDate(t *testing.T) {
 	}
 }
 
+// TestRecordedCommand_AccountClosedBefore: tmoney closes no account that holds
+// shares, but an old file can have one. A split changes its lots, so the undo
+// of the split does the same.
+func TestRecordedCommand_AccountClosedBefore(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "25"))
+	if _, err := f.db.Conn().ExecContext(t.Context(), `UPDATE accounts SET active = false, closed_date = DATE '2024-01-25' WHERE id = CAST(? AS UUID)`,
+		f.accts[0].ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	before := dbtest.Dump(t, f.db)
+	f.mustRun(t, ledgerAction{"Split", func(ctx context.Context) error {
+		_, err := f.svc.CorporateAction.Split(ctx, f.secs[0].ID, types.MustParseDate("2024-02-01"), investment.SplitParams{Numerator: 2, Denominator: 1})
+		return err
+	}})
+	if _, err := f.m.Undo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if diff := dbtest.DiffDumps(before, dbtest.Dump(t, f.db)); diff != "" {
+		t.Errorf("the undo did not give the file back:%s", diff)
+	}
+}
+
 // TestRecordedCommand_CashRowToSecurityRow: an edit makes a trade of a row that
 // has no security, and the other way round. Undo and redo go through, twice.
 func TestRecordedCommand_CashRowToSecurityRow(t *testing.T) {
@@ -452,4 +566,31 @@ func (f *ledgerFixture) undoAndRedoAll(t *testing.T) {
 			t.Fatalf("round %d:%s", round, diff)
 		}
 	}
+}
+
+// TestRecordedCommand_ReverseOldSpinOff: a spin-off that an old version wrote
+// paid the fraction of a share as a deposit, which has no security. The reversal
+// deletes that deposit too, and its undo and redo go through.
+func TestRecordedCommand_ReverseOldSpinOff(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	day := types.MustParseDate("2024-02-01")
+	f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "25"))
+	action, err := f.svc.CorporateAction.SpinOff(t.Context(), f.secs[0].ID, f.secs[1].ID, day,
+		investment.SpinOffParams{ShareRatio: 0.5, ParentAllocationPct: 80}, types.MustNewMoney("4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cash, err := f.svc.Investment.Deposit(t.Context(), f.accts[0].ID, day, types.MustNewMoney("2"), investment.MemoSpinOffCashInLieu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.m.Clear()
+	f.mustRun(t, ledgerAction{"reverse", func(ctx context.Context) error {
+		return f.svc.CorporateAction.DeleteAction(ctx, action.ID)
+	}})
+	if _, err := f.svc.InvestmentValuation.GetTransaction(t.Context(), cash.ID); err == nil {
+		t.Fatal("the reversal kept the deposit of the spin-off")
+	}
+	f.undoAndRedoAll(t)
 }

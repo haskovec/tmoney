@@ -29,6 +29,32 @@ var ledgerTables = map[string]string{
 		OR lot_id IN (SELECT id FROM investment_lots WHERE security_id IN ($S))`,
 }
 
+// ledgerWhere returns the condition for the ledger rows of the table, or false
+// when it has none. The prices belong to the ledger of a split, up to its date:
+// the split changed each of them, and one that is written later is in the
+// units after the split.
+func (r recording) ledgerWhere(table string) (string, bool) {
+	if day := r.splitDate(); table == "security_prices" && day != "" {
+		return `security_id IN ($S) AND date <= DATE '` + day + `'`, true
+	}
+	where, ok := ledgerTables[table]
+	return where, ok
+}
+
+// splitDate returns the date of the split that the changes write or reverse,
+// or "".
+func (r recording) splitDate() string {
+	for _, ch := range r.changes {
+		for _, v := range []row{ch.before, ch.after} {
+			switch r.value(ch.table, v, "action_type") {
+			case "split", "reverse_split":
+				return r.value(ch.table, v, "action_date")
+			}
+		}
+	}
+	return ""
+}
+
 // ledgerSecurities returns the securities whose ledger rows the changes add,
 // change or delete.
 func (r recording) ledgerSecurities() []string {
@@ -73,7 +99,7 @@ func (r recording) readLedger(ctx context.Context, tx db.Queryer) (ledger, error
 	// text of the query.
 	list := `CAST('` + strings.Join(securities, `' AS UUID), CAST('`) + `' AS UUID)`
 	for _, t := range recordedTables {
-		where, ok := ledgerTables[t.name]
+		where, ok := r.ledgerWhere(t.name)
 		if !ok {
 			continue
 		}
@@ -108,9 +134,10 @@ func (r recording) ledgerIsBefore(ctx context.Context, tx db.Queryer) (bool, err
 	return true, nil
 }
 
-// sidePrice reports whether ch is the price that a trade or a corporate action
-// stored with its own rows. A price of a later write, such as a refresh, is
-// newer than the one of the trade, so undo and redo keep it and go on.
+// sidePrice reports whether ch is the price that a trade or a spin-off stored
+// with its own rows. A price of a later write, such as a refresh, is newer than
+// the one of the trade, so undo and redo keep it and go on. The prices of a
+// split do not come so far: they are in its ledger, which refuses the change.
 func (r recording) sidePrice(ch rowChange) bool {
 	return ch.table.name == "security_prices" && len(r.ledgerSecurities()) > 0
 }

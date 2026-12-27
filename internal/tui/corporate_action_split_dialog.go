@@ -306,14 +306,16 @@ func (a *App) submitStockSplitDialog() (tea.Model, tea.Cmd) {
 	}
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Create stock split")
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
 
-		_, err := svc.CorporateAction.Split(ctx, securityID, splitDate, *splitParams)
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) error {
+			_, err := svc.CorporateAction.Split(ctx, securityID, splitDate, *splitParams)
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute stock split: %w", err)}
 		}
 

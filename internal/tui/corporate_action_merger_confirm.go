@@ -263,14 +263,16 @@ func (a *App) executeMerger() (tea.Model, tea.Cmd) {
 	a.closeMergerConfirmation()
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Create merger")
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("corporate action service not available")}
 		}
 
-		_, err := svc.CorporateAction.Merger(ctx, sourceID, targetID, mergerDate, mergerParams)
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) error {
+			_, err := svc.CorporateAction.Merger(ctx, sourceID, targetID, mergerDate, mergerParams)
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute merger: %w", err)}
 		}
 
