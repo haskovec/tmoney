@@ -71,6 +71,9 @@ type AutoPostSummary struct {
 // returned a nil summary, so the posts of the schedules before it were not
 // reported and could not be undone, and the schedules after it did not post.
 //
+// A cancel of ctx stops AutoPost. It then returns the summary of the schedules
+// before, with the error of ctx.
+//
 // Only a failure to list the due schedules returns a nil summary: nothing was
 // written. A service bound to the caller's transaction (InTx) runs each
 // schedule in that transaction, so the writes of a failed schedule cannot roll
@@ -112,6 +115,11 @@ func (s *Service) autoPostExcept(ctx context.Context, except types.ID) (*AutoPos
 			err = fmt.Errorf("schedule %s, due %s: %w", st.ID, due, err)
 			if s.tx != nil {
 				return nil, err
+			}
+			// A cancel is one failure, not one for each schedule that is left.
+			if stopped := ctx.Err(); stopped != nil {
+				failures = append(failures, stopped)
+				break
 			}
 			failures = append(failures, err)
 			continue

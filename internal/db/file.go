@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
@@ -129,7 +128,7 @@ func ValidateFile(path string) error {
 		return &DatabaseError{Op: "validate", Err: err}
 	}
 	defer func() { _ = conn.Close() }()
-	if err := conn.Ping(); err != nil { // the first connection attaches the file
+	if err := conn.PingContext(detached()); err != nil { // the first connection attaches the file
 		// DuckDB's text can be in the language of the system: ask the os too.
 		if held, herr := HeldElsewhere(abs); IsLockedElsewhere(err) || (herr == nil && held) {
 			return &LockedFileError{Path: path, Err: err}
@@ -138,10 +137,10 @@ func ValidateFile(path string) error {
 	}
 
 	file := &DB{conn: conn, path: path}
-	if err := file.validateTMoneyFile(context.TODO()); err != nil {
+	if err := file.validateTMoneyFile(detached()); err != nil {
 		return err
 	}
-	version, err := file.SchemaVersion(context.TODO())
+	version, err := file.SchemaVersion(detached())
 	if err != nil {
 		return err
 	}
@@ -189,7 +188,7 @@ func openChecked(abs string) (*sql.DB, error) {
 				`ATTACH IF NOT EXISTS ` + quoted + ` AS checked (TYPE DUCKDB, READ_ONLY)`,
 				`USE checked`,
 			} {
-				if _, err := c.ExecContext(context.Background(), q, nil); err != nil {
+				if _, err := c.ExecContext(detached(), q, nil); err != nil {
 					return err
 				}
 			}
@@ -264,9 +263,9 @@ func CheckpointFile(path string) error {
 		return err
 	}
 	quoted := "'" + strings.ReplaceAll(abs, "'", "''") + "'"
-	_, err = conn.Exec(`ATTACH ` + quoted + ` AS folded (TYPE DUCKDB)`)
+	_, err = conn.ExecContext(detached(), `ATTACH `+quoted+` AS folded (TYPE DUCKDB)`)
 	if err == nil {
-		_, err = conn.Exec(`CHECKPOINT folded`)
+		_, err = conn.ExecContext(detached(), `CHECKPOINT folded`)
 	}
 	// No connection is checked out, so Close ends the instance now, and
 	// with it the attach.

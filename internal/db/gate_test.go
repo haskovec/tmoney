@@ -63,7 +63,7 @@ func runGateChild(mode, path string) int {
 			return 1
 		}
 	case "hold":
-		release, err := HoldGate(path, 0, nil)
+		release, err := HoldGate(context.Background(), path, 0, nil)
 		if err != nil {
 			fmt.Println("error", err)
 			return 1
@@ -358,7 +358,7 @@ func TestTheFileOperationsGiveUpOnAGateHeldElsewhere(t *testing.T) {
 
 func TestHoldGateOfAMissingFileMakesNoGateFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.tdb")
-	release, err := HoldGate(path, 0, nil)
+	release, err := HoldGate(t.Context(), path, 0, nil)
 	if err != nil || release == nil {
 		t.Fatalf("HoldGate = %v, want a release that does nothing", err)
 	}
@@ -373,7 +373,7 @@ func TestHoldGateOfAMissingFileMakesNoGateFile(t *testing.T) {
 // the file: it does not open it, fail on its tables, and delete it.
 func TestACreateThatWaitedForTheGateKeepsTheFileMadeMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fin.tdb")
-	release, err := holdGate(path, time.Now(), nil)
+	release, err := holdGate(t.Context(), path, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -337,6 +337,8 @@ func (s *Service) MergeCategories(ctx context.Context, sourceID, targetID types.
 
 	// Delete the source category — now dereferenced — in its own transaction so
 	// it stays serialized under db.WithTx while running after reassignment commits.
+	// WithoutCancel: a cancel must not leave the merge half done.
+	ctx = context.WithoutCancel(ctx)
 	if err := s.db.WithTx(ctx, func(tx db.Queryer) error {
 		return s.InTx(tx).repo.Delete(ctx, sourceID)
 	}); err != nil {

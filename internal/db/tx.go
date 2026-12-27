@@ -37,6 +37,11 @@ var ErrTxAborted = errors.New("a statement in the transaction failed and its err
 // error loses every write and sees success. Before the commit, WithTx runs a
 // probe statement, which fails only in an aborted transaction; then it rolls
 // back and returns ErrTxAborted with the first statement error that fn saw.
+//
+// A cancel of ctx before the commit rolls back all of fn and returns the error
+// of ctx, also when fn returned nil. The commit itself cannot be cancelled. So
+// after nil, everything is saved, and work that must follow the commit uses
+// context.WithoutCancel.
 func (db *DB) WithTx(ctx context.Context, fn func(tx Queryer) error) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
@@ -52,7 +57,15 @@ func (db *DB) withTxLocked(ctx context.Context, fn func(tx Queryer) error) error
 		return ErrFileReplaced
 	}
 
-	tx, err := db.live().BeginTx(ctx, nil) // fresh pool each call — safe across reconnect()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// WithoutCancel: at a cancel, database/sql would roll back a transaction
+	// that has ctx by itself, and the Rollback below would then fail as if the
+	// database were broken. The statements of fn have ctx, so a cancel still
+	// stops them.
+	tx, err := db.live().BeginTx(context.WithoutCancel(ctx), nil) // fresh pool each call — safe across reconnect()
 	if err != nil {
 		return db.healAfterFatal(&DatabaseError{Op: "begin transaction", Err: err})
 	}
@@ -70,12 +83,25 @@ func (db *DB) withTxLocked(ctx context.Context, fn func(tx Queryer) error) error
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return db.healAfterFatal(&DatabaseError{Op: "rollback", Err: errors.Join(err, rbErr)})
 		}
+		// DuckDB can report a cancel only as "INTERRUPT Error": add the error
+		// of ctx, so that the caller can see what it is.
+		if stopped := ctx.Err(); stopped != nil && !errors.Is(err, stopped) {
+			return fmt.Errorf("%w (%w)", stopped, err)
+		}
 		return err
 	}
 
 	done = true
+	// A cancel between two statements does not abort the transaction, so the
+	// probe below does not see it.
+	if err := ctx.Err(); err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil {
+			return db.healAfterFatal(&DatabaseError{Op: "rollback", Err: errors.Join(err, rbErr)})
+		}
+		return err
+	}
 	var probe int
-	if err := tx.QueryRowContext(ctx, `SELECT 1`).Scan(&probe); err != nil {
+	if err := tx.QueryRowContext(context.WithoutCancel(ctx), `SELECT 1`).Scan(&probe); err != nil {
 		cause := rec.firstErr()
 		if cause == nil {
 			cause = err
@@ -187,7 +213,7 @@ func (db *DB) healAfterFatal(cause error) error {
 		return cause // closed on purpose (backup, restore, quit); never reopen
 	}
 	var probe int
-	if err := db.live().QueryRow(`SELECT 1`).Scan(&probe); err == nil {
+	if err := db.live().QueryRowContext(detached(), `SELECT 1`).Scan(&probe); err == nil {
 		return cause // the handle still works; nothing to heal
 	}
 	if !db.healing.CompareAndSwap(false, true) {

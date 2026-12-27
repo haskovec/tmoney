@@ -284,7 +284,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 	// file. The steps are the undo compound of the TUI loan wizard, which runs
 	// them in the same way.
 	var schedule *scheduleddom.Transaction
-	create := undo.NewPrepareCommand(database, func(tx db.Queryer) (undo.Joinable, error) {
+	create := undo.NewPrepareCommand(database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
 		cats := svc.Category.InTx(tx)
 
 		// Interest category (only when APR > 0): an explicit path is resolved,
@@ -299,7 +299,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 				}
 				interestCatID = id
 			} else {
-				cat, err := cats.GetOrCreateLoanInterestCategory(cmd.Context())
+				cat, err := cats.GetOrCreateLoanInterestCategory(ctx)
 				if err != nil {
 					return nil, fmt.Errorf("failed to resolve default interest category: %w", err)
 				}
@@ -320,7 +320,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 				principalCatID = id
 			}
 		} else {
-			cat, err := cats.GetOrCreateLoanPrincipalCategory(cmd.Context())
+			cat, err := cats.GetOrCreateLoanPrincipalCategory(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve default principal category: %w", err)
 			}
@@ -334,7 +334,7 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w, errW io.Writer) err
 
 		payeeID := types.NilID
 		if opts.payee != "" {
-			py, _, err := svc.Payee.InTx(tx).GetOrCreate(cmd.Context(), opts.payee)
+			py, _, err := svc.Payee.InTx(tx).GetOrCreate(ctx, opts.payee)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve payee: %w", err)
 			}

@@ -34,8 +34,8 @@ func withNewPayee(database *db.DB, payees *payee.Service, name string, set func(
 	if err := wiring.Check("withNewPayee", map[string]any{"payee setter": set}); err != nil {
 		return refusedSave{err: err}
 	}
-	return undo.NewPrepareCommand(database, func(tx db.Queryer) (undo.Joinable, error) {
-		py, _, err := payees.InTx(tx).GetOrCreate(context.TODO(), name)
+	return undo.NewPrepareCommand(database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+		py, _, err := payees.InTx(tx).GetOrCreate(ctx, name)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create payee: %w", err)
 		}

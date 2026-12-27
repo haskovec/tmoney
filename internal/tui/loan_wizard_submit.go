@@ -213,10 +213,10 @@ func (s *loanSurface) submitNew(deps loanDeps) tea.Cmd {
 		// leaves nothing: before, the payee and the categories were created
 		// first, and a refused loan left them. The undo of the loan keeps
 		// them, as before: a later row can name them.
-		create := undo.NewPrepareCommand(deps.database(), func(tx db.Queryer) (undo.Joinable, error) {
+		create := undo.NewPrepareCommand(deps.database(), func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
 			var payeeID types.ID
 			if payeeName != "" && payeeSvc != nil {
-				py, _, pErr := payeeSvc.InTx(tx).GetOrCreate(context.TODO(), payeeName)
+				py, _, pErr := payeeSvc.InTx(tx).GetOrCreate(ctx, payeeName)
 				if pErr != nil {
 					return nil, fmt.Errorf("failed to create payee: %w", pErr)
 				}
@@ -385,7 +385,7 @@ func (s *loanSurface) submitEdit(deps loanDeps) tea.Cmd {
 		// that are not on file, then the account edit and the template
 		// rewrite (undo.PrepareCommand), so a refused edit leaves no new
 		// category.
-		edit := undo.NewPrepareCommand(deps.database(), func(tx db.Queryer) (undo.Joinable, error) {
+		edit := undo.NewPrepareCommand(deps.database(), func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
 			interestCatID, principalCatID, cErr := loanDefaultCategories(categorySvc, tx,
 				interestPickedID, aprPositive && interestDefault, principalPickedID, principalDefault)
 			if cErr != nil {

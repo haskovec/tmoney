@@ -172,10 +172,14 @@ func (s *Service) FindUnlinked(ctx context.Context, maxDateDiffDays int) (*Resul
 // checks both rows again as they are now. A candidate that the Linker refuses
 // is skipped and reported in the returned errors, and nothing of it is written.
 // The candidates' structs do not change: they keep the rows as the scan read
-// them, and no caller reads them after the link.
+// them, and no caller reads them after the link. A cancel of ctx stops the link,
+// with the error of ctx as the last error.
 func (s *Service) Link(ctx context.Context, candidates []*Candidate) (linked int, errs []error) {
 	for _, c := range candidates {
 		if err := s.linkOne(ctx, c); err != nil {
+			if stopped := ctx.Err(); stopped != nil {
+				return linked, append(errs, stopped)
+			}
 			errs = append(errs, fmt.Errorf("link %s ↔ %s on %s: %w",
 				c.FromAccount, c.ToAccount, c.From.Date, err))
 			continue

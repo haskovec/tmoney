@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -53,7 +54,7 @@ func runDBRestore(opts *dbRestoreOptions, w, errW io.Writer) error {
 		return err
 	}
 
-	release, err := tmoneydb.HoldGate(opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
+	release, err := tmoneydb.HoldGate(context.TODO(), opts.file, tmoneydb.GateWait, cmdutil.WaitNotice(opts.file, errW))
 	if err != nil {
 		return fmt.Errorf("failed to restore: %w", err)
 	}

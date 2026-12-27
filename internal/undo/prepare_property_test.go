@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -184,13 +185,13 @@ func TestPrepareCommand_Property(t *testing.T) {
 					beforeNames, beforeLedger := prepareState(t, f.env.database)
 
 					var payeeID types.ID
-					cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-						py, _, err := f.payees.InTx(tx).GetOrCreate(t.Context(), payeeName)
+					cmd := undo.NewPrepareCommand(f.env.database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+						py, _, err := f.payees.InTx(tx).GetOrCreate(ctx, payeeName)
 						if err != nil {
 							return nil, err
 						}
 						payeeID = py.ID
-						if err := f.cats.InTx(tx).Create(t.Context(), category.NewCategory("Fresh Category", category.TypeExpense)); err != nil {
+						if err := f.cats.InTx(tx).Create(ctx, category.NewCategory("Fresh Category", category.TypeExpense)); err != nil {
 							return nil, err
 						}
 						if outcome == "prepare fails" {
@@ -298,21 +299,21 @@ func TestPrepareCommand_NilGuards(t *testing.T) {
 			return undo.NewPrepareCommand(f.env.database, nil)
 		}},
 		{"no database", "no database", func(f prepareFixture) *undo.PrepareCommand {
-			return undo.NewPrepareCommand(nil, func(db.Queryer) (undo.Joinable, error) {
+			return undo.NewPrepareCommand(nil, func(context.Context, db.Queryer) (undo.Joinable, error) {
 				return undo.NewCreateTransactionCommand(f.env.txnSvc, f.row), nil
 			})
 		}},
 		{"no command", "gave no command", func(f prepareFixture) *undo.PrepareCommand {
-			return undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-				if _, _, err := f.payees.InTx(tx).GetOrCreate(t.Context(), "Tailspin Toys"); err != nil {
+			return undo.NewPrepareCommand(f.env.database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+				if _, _, err := f.payees.InTx(tx).GetOrCreate(ctx, "Tailspin Toys"); err != nil {
 					return nil, err
 				}
 				return nil, nil
 			})
 		}},
 		{"typed nil command", "gave no command", func(f prepareFixture) *undo.PrepareCommand {
-			return undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
-				if _, _, err := f.payees.InTx(tx).GetOrCreate(t.Context(), "Tailspin Toys"); err != nil {
+			return undo.NewPrepareCommand(f.env.database, func(ctx context.Context, tx db.Queryer) (undo.Joinable, error) {
+				if _, _, err := f.payees.InTx(tx).GetOrCreate(ctx, "Tailspin Toys"); err != nil {
 					return nil, err
 				}
 				return (*undo.CreateTransactionCommand)(nil), nil
@@ -354,7 +355,7 @@ func TestCompoundCommand_ExecuteInRefusesANilStep(t *testing.T) {
 			f := newPrepareFixture(t)
 			beforeNames, beforeLedger := prepareState(t, f.env.database)
 			loan := account.NewAccount("Fabrikam Loan", account.TypeLoan, "USD", types.MustNewMoney("-5000"), prepareOpening)
-			cmd := undo.NewPrepareCommand(f.env.database, func(tx db.Queryer) (undo.Joinable, error) {
+			cmd := undo.NewPrepareCommand(f.env.database, func(_ context.Context, tx db.Queryer) (undo.Joinable, error) {
 				return undo.NewCompoundCommand(f.env.database, "Create loan", undo.NewCreateAccountCommand(f.accounts, loan), step), nil
 			})
 			err := cmd.Execute(t.Context())

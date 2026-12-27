@@ -41,10 +41,15 @@ import "context"
 // migrations. Reindex holds the writer lock (txMu) from the start to the end of
 // that reconnect, so no write of WithTx runs in between. So do not call it
 // inside WithTx. The reconnect waits for the reads that are still open, so close
-// them first.
+// them first. A cancel of ctx does not stop a rebuild that has started.
 func (db *DB) Reindex(ctx context.Context) (int, error) {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	ctx = context.WithoutCancel(ctx)
 
 	var indexes []indexDef
 	if err := db.withTxLocked(ctx, func(tx Queryer) error {

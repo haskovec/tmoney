@@ -176,7 +176,7 @@ func TestHomeUnknown_MakesNoTildeFolder(t *testing.T) {
 
 	_, createErr := Create(t.Context(), "~/fictional.tdb")
 	_, openErr := Open(t.Context(), "~/fictional.tdb")
-	_, gateErr := HoldGate("~/fictional.tdb", 0, nil)
+	_, gateErr := HoldGate(t.Context(), "~/fictional.tdb", 0, nil)
 	for name, err := range map[string]error{"Create": createErr, "Open": openErr, "HoldGate": gateErr} {
 		if _, ok := errors.AsType[*HomeUnknownError](err); !ok {
 			t.Errorf("%s(~/fictional.tdb) with no home: err = %v, want a *HomeUnknownError", name, err)

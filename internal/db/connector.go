@@ -46,7 +46,7 @@ const indexScanMaxRows = 128
 // sql.Open("duckdb", path), it opens the file now.
 func openPoolAt(path string) (*sql.DB, error) {
 	return openPoolInit(path, func(c driver.ExecerContext) error {
-		_, err := c.ExecContext(context.Background(),
+		_, err := c.ExecContext(detached(),
 			fmt.Sprintf(`SET GLOBAL index_scan_max_count = %d`, indexScanMaxRows), nil)
 		return err
 	})

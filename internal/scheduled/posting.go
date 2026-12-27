@@ -111,7 +111,7 @@ func (s *Service) postManually(ctx context.Context, id types.ID, date *types.Dat
 		// cannot strand a never-postable due schedule. The transaction above rolled
 		// back without writing anything, so this mark stands alone.
 		if errors.Is(err, ErrLoanPaidOff) {
-			_ = s.completePaidOffLoan(ctx, id, occurrenceDate)
+			_ = s.completePaidOffLoan(context.WithoutCancel(ctx), id, occurrenceDate)
 		}
 		return none, err
 	}

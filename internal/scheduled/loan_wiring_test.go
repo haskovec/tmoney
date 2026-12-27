@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/ctxtest"
 	"github.com/haskovec/tmoney/internal/loan"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/types"
@@ -250,21 +252,28 @@ func TestLoanPost_FinalPaymentClampsAndCompletes(t *testing.T) {
 }
 
 func TestLoanPost_PaidOffRefusalMarksCompleted(t *testing.T) {
-	f := newLoanShapeFixture(t)
-	loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "0.00", "6.5") // already paid off
-	st := createBalancedLoanSchedule(t, f.svc, f.funding, loanAcct, f.interest, nil,
-		"1.00", "6.5", "2401.86", "0", types.NewDate(2026, time.August, 1))
+	for name, ctx := range map[string]context.Context{
+		"no cancel":                t.Context(),
+		"cancel after the refusal": ctxtest.CancelAtCheck(t, 2),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLoanShapeFixture(t)
+			loanAcct := makeLoanAccount(t, f.accountRepo, "Mtg", "0.00", "6.5") // already paid off
+			st := createBalancedLoanSchedule(t, f.svc, f.funding, loanAcct, f.interest, nil,
+				"1.00", "6.5", "2401.86", "0", types.NewDate(2026, time.August, 1))
 
-	_, err := f.svc.Post(t.Context(), st.ID, nil)
-	if !errors.Is(err, ErrLoanPaidOff) {
-		t.Fatalf("expected ErrLoanPaidOff, got %v", err)
-	}
-	got, err := f.svc.GetByID(t.Context(), st.ID)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-	if !got.IsCompleted() {
-		t.Error("a paid-off refusal must mark the schedule completed")
+			_, err := f.svc.Post(ctx, st.ID, nil)
+			if !errors.Is(err, ErrLoanPaidOff) {
+				t.Fatalf("expected ErrLoanPaidOff, got %v", err)
+			}
+			got, err := f.svc.GetByID(t.Context(), st.ID)
+			if err != nil {
+				t.Fatalf("reload: %v", err)
+			}
+			if !got.IsCompleted() {
+				t.Error("a paid-off refusal must mark the schedule completed")
+			}
+		})
 	}
 }
 

@@ -2,6 +2,7 @@ package filegate
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -33,7 +34,7 @@ func TestMain(m *testing.M) {
 func runChild(mode, file string) int {
 	switch mode {
 	case "try":
-		release, err := Hold(file, time.Now(), nil)
+		release, err := Hold(context.Background(), file, time.Now(), nil)
 		switch {
 		case errors.Is(err, ErrBusy):
 			fmt.Println("busy")
@@ -45,7 +46,7 @@ func runChild(mode, file string) int {
 			fmt.Println("ok")
 		}
 	case "hold":
-		release, err := Hold(file, time.Now(), nil)
+		release, err := Hold(context.Background(), file, time.Now(), nil)
 		if err != nil {
 			fmt.Println("error", err)
 			return 1
@@ -118,7 +119,7 @@ func dbFile(t *testing.T) string {
 
 func hold(t *testing.T, file string) func() {
 	t.Helper()
-	release, err := Hold(file, time.Now(), nil)
+	release, err := Hold(t.Context(), file, time.Now(), nil)
 	if err != nil {
 		t.Fatalf("Hold(%s) = %v, want the gate", file, err)
 	}
@@ -189,7 +190,7 @@ func TestASecondHoldInThisProcessCountsUp(t *testing.T) {
 			other := tc.other(t, file)
 			first := hold(t, file)
 			start := time.Now()
-			second, err := Hold(other, time.Now().Add(5*time.Second), func() { t.Error("the second hold waited") })
+			second, err := Hold(t.Context(), other, time.Now().Add(5*time.Second), func() { t.Error("the second hold waited") })
 			if took := time.Since(start); err != nil || took > time.Second {
 				t.Fatalf("second hold in this process through %s: %v after %v, want the gate at once", other, err, took)
 			}
@@ -212,7 +213,7 @@ func TestHoldWaitsForAnotherProcessAndSaysSoOnce(t *testing.T) {
 	go func() { time.Sleep(300 * time.Millisecond); let() }()
 	waits := 0
 	start := time.Now()
-	release, err := Hold(file, time.Now().Add(5*time.Second), func() { waits++ })
+	release, err := Hold(t.Context(), file, time.Now().Add(5*time.Second), func() { waits++ })
 	took := time.Since(start)
 	if err != nil {
 		t.Fatalf("Hold = %v, want the gate when the other process lets go", err)
@@ -227,7 +228,7 @@ func TestHoldGivesUpAtTheDeadlineWithABusyError(t *testing.T) {
 	file := dbFile(t)
 	holdElsewhere(t, file)
 	waits := 0
-	release, err := Hold(file, time.Now().Add(100*time.Millisecond), func() { waits++ })
+	release, err := Hold(t.Context(), file, time.Now().Add(100*time.Millisecond), func() { waits++ })
 	var busy *BusyError
 	if !errors.As(err, &busy) || !errors.Is(err, ErrBusy) || release != nil {
 		t.Fatalf("Hold = %v, %v; want a *BusyError that wraps ErrBusy, and no release", release != nil, err)
@@ -242,7 +243,7 @@ func TestHoldGivesUpAtTheDeadlineWithABusyError(t *testing.T) {
 
 	// A deadline that has passed gives one try, and no wait.
 	start := time.Now()
-	_, err = Hold(file, time.Now(), func() { t.Error("waiting was called for a deadline that has passed") })
+	_, err = Hold(t.Context(), file, time.Now(), func() { t.Error("waiting was called for a deadline that has passed") })
 	if !errors.Is(err, ErrBusy) || time.Since(start) > time.Second {
 		t.Errorf("Hold with a deadline that has passed = %v after %v, want ErrBusy at once", err, time.Since(start))
 	}
@@ -252,7 +253,7 @@ func TestTheGateOfAKilledHolderIsFree(t *testing.T) {
 	file := dbFile(t)
 	_, kill := holdElsewhere(t, file)
 	kill()
-	release, err := Hold(file, time.Now().Add(time.Second), nil)
+	release, err := Hold(t.Context(), file, time.Now().Add(time.Second), nil)
 	if err != nil {
 		t.Fatalf("Hold after the holder was killed = %v, want the gate", err)
 	}
@@ -289,7 +290,7 @@ func TestConcurrentHoldsInThisProcess(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for range 50 {
-				release, err := Hold(file, time.Now().Add(5*time.Second), nil)
+				release, err := Hold(t.Context(), file, time.Now().Add(5*time.Second), nil)
 				if err != nil {
 					t.Errorf("Hold in this process = %v, want the gate", err)
 					return
@@ -323,7 +324,7 @@ func TestHoldDegradesInAFolderThatCannotBeWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-	release, err := Hold(file, time.Now(), nil)
+	release, err := Hold(t.Context(), file, time.Now(), nil)
 	if err != nil || release == nil {
 		t.Fatalf("Hold = %v, want a release that does nothing and no error", err)
 	}
@@ -354,5 +355,20 @@ func TestAGateFileThatCannotBeWrittenStillLocks(t *testing.T) {
 	release()
 	if got := tryElsewhere(t, file); got != "ok" {
 		t.Errorf("another process after the release: %s, want ok", got)
+	}
+}
+
+// A cancel ends the wait at once, with the error of the context.
+func TestHoldStopsWaitingAtACancel(t *testing.T) {
+	file := dbFile(t)
+	holdElsewhere(t, file)
+	ctx, cancel := context.WithCancel(t.Context())
+	start := time.Now()
+	release, err := Hold(ctx, file, time.Now().Add(time.Minute), cancel)
+	if !errors.Is(err, context.Canceled) || release != nil {
+		t.Fatalf("Hold = %v, %v; want context.Canceled and no release", release != nil, err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("Hold returned %v after the cancel, want at once", took)
 	}
 }

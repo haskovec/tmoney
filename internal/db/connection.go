@@ -172,6 +172,9 @@ func Open(ctx context.Context, path string) (*DB, error) {
 // error is a *filegate.BusyError, which wraps ErrGateBusy. A tmoney that
 // only has the file open does not hold the gate, so DuckDB's lock error
 // still comes at once.
+//
+// A cancel of ctx ends the wait for the gate. Once the wait is over, the open
+// runs to its end: a cancel does not stop a migration halfway.
 func OpenWaiting(ctx context.Context, path string, wait time.Duration, waiting func()) (*DB, error) {
 	path, err := ExpandHome(path)
 	if err != nil {
@@ -188,7 +191,7 @@ func OpenWaiting(ctx context.Context, path string, wait time.Duration, waiting f
 	// no gate (see canBeDatabase): DuckDB refuses it, and no tmoney can have
 	// it open, so no tmoney can be closing or copying it.
 	if err != nil || canBeDatabase(path, info) {
-		release, err := holdGate(path, time.Now().Add(wait), waiting)
+		release, err := holdGate(ctx, path, time.Now().Add(wait), waiting)
 		if err != nil {
 			return nil, err
 		}
@@ -202,6 +205,11 @@ func OpenWaiting(ctx context.Context, path string, wait time.Duration, waiting f
 			return nil, &FileNotFoundError{Path: path}
 		}
 	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ctx = context.WithoutCancel(ctx)
 
 	// Open DuckDB connection
 	conn, err := openPoolAt(path)
@@ -240,7 +248,8 @@ func OpenWaiting(ctx context.Context, path string, wait time.Duration, waiting f
 }
 
 // Create creates a new TMoney database file at the specified path.
-// Returns an error if the file already exists.
+// Returns an error if the file already exists. A cancel of ctx has the effect
+// that it has in OpenWaiting.
 func Create(ctx context.Context, path string) (*DB, error) {
 	path, err := ExpandHome(path)
 	if err != nil {
@@ -266,7 +275,7 @@ func Create(ctx context.Context, path string) (*DB, error) {
 	// The gate (gate.go) keeps another tmoney out of the new file until this
 	// one has it open: through the reconnect below, and through the delete
 	// of the file after a failure.
-	release, err := holdGate(path, time.Now().Add(GateWait), createWaiting)
+	release, err := holdGate(ctx, path, time.Now().Add(GateWait), createWaiting)
 	if err != nil {
 		return nil, err
 	}
@@ -279,6 +288,11 @@ func Create(ctx context.Context, path string) (*DB, error) {
 	if _, err := os.Stat(path); err == nil {
 		return nil, &FileExistsError{Path: path}
 	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ctx = context.WithoutCancel(ctx)
 
 	// Create DuckDB connection (creates file)
 	conn, err := openPoolAt(path)
@@ -476,7 +490,7 @@ func (db *DB) closeAndSettle(timeout time.Duration, fn func(path string) error) 
 	// Then the gate (see reopenMu), before the close: DuckDB's lock on the
 	// file goes down when the last connection closes.
 	if settled && fn != nil {
-		release, err := holdGate(db.path, deadline, nil)
+		release, err := holdGate(detached(), db.path, deadline, nil)
 		if err != nil {
 			settled = false
 		} else {
@@ -669,7 +683,7 @@ func (db *DB) fileOp(fn func(path string) error, replace bool) error {
 	// tmoney has the file open, another one holds the gate only for a
 	// moment: for an open that DuckDB refuses, or for a backup or restore
 	// that it refuses. So a wait to the deadline means "try again".
-	releaseGate, err := holdGate(db.path, deadline, nil)
+	releaseGate, err := holdGate(detached(), db.path, deadline, nil)
 	if err != nil {
 		return &DatabaseError{Op: "close for file operation", Err: err}
 	}
@@ -768,7 +782,7 @@ func (db *DB) reconnectLocked() error {
 	// the file in between. Open and Create hold the gate already, so their
 	// hold counts up at once. When another tmoney holds the gate until the
 	// deadline, nothing changes: the old pool stays as it was.
-	release, err := holdGate(db.path, time.Now().Add(reopenWaitTimeout), nil)
+	release, err := holdGate(detached(), db.path, time.Now().Add(reopenWaitTimeout), nil)
 	if err != nil {
 		return &DatabaseError{Op: "reconnect", Err: err}
 	}
@@ -886,7 +900,7 @@ func (db *DB) openConn() (*sql.DB, error) {
 	if err != nil {
 		return nil, &DatabaseError{Op: "reconnect", Err: err}
 	}
-	if err := conn.Ping(); err != nil {
+	if err := conn.PingContext(detached()); err != nil {
 		_ = conn.Close()
 		return nil, &DatabaseError{Op: "reconnect ping", Err: err}
 	}

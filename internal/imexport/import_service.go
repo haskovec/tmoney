@@ -668,6 +668,9 @@ func (s *ImportService) findRefusals(ctx context.Context, rows []ImportRow, acco
 // Updated, Unchanged, Skipped or Failed. When a row fails, Execute returns a
 // *RowsFailedError, and Errors names the row; the rows that it wrote stay
 // written.
+//
+// A cancel of ctx stops Execute before the next row. The error then wraps that
+// of ctx, and the result counts only the rows before the stop.
 func (s *ImportService) Execute(ctx context.Context, result *ImportResult, accountID types.ID) error {
 	result.Created = 0
 	result.Updated = 0
@@ -680,6 +683,9 @@ func (s *ImportService) Execute(ctx context.Context, result *ImportResult, accou
 		result.Rows[i].Refusal = nil // each row is checked again
 	}
 	fail := func(row *ImportRow, format string, args ...any) {
+		if ctx.Err() != nil {
+			return // stopped, not refused
+		}
 		row.Failed = true
 		result.Failed++
 		result.Errors = append(result.Errors,
@@ -687,6 +693,9 @@ func (s *ImportService) Execute(ctx context.Context, result *ImportResult, accou
 	}
 
 	for i := range result.Rows {
+		if ctx.Err() != nil {
+			break
+		}
 		row := &result.Rows[i]
 
 		switch row.Action {
@@ -757,6 +766,10 @@ func (s *ImportService) Execute(ctx context.Context, result *ImportResult, accou
 		}
 	}
 
+	done := result.Created + result.Updated + result.Unchanged + result.Skipped + result.Failed
+	if err := ctx.Err(); err != nil && done < len(result.Rows) {
+		return fmt.Errorf("stopped after %d of %d rows: %w", done, len(result.Rows), err)
+	}
 	if result.Failed > 0 {
 		return &RowsFailedError{Failed: result.Failed, Total: len(result.Rows) - result.Skipped}
 	}

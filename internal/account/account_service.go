@@ -237,6 +237,8 @@ func (s *Service) DeleteUndoable(ctx context.Context, id types.ID) (*Account, er
 		return nil, err
 	}
 
+	// The first step is saved, so a cancel must not stop the second.
+	ctx = context.WithoutCancel(ctx)
 	var deleted *Account
 	if err := s.RunInTx(ctx, func(b *Service) error {
 		var err error

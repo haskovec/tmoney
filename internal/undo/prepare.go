@@ -32,7 +32,7 @@ type Joinable interface {
 // with the ID that it got.
 type PrepareCommand struct {
 	db      *db.DB
-	prepare func(tx db.Queryer) (Joinable, error)
+	prepare func(ctx context.Context, tx db.Queryer) (Joinable, error)
 	// inner is the command that the first Execute committed, and nil before.
 	// A later Execute is its Redo.
 	inner Joinable
@@ -40,7 +40,7 @@ type PrepareCommand struct {
 
 // NewPrepareCommand returns a command whose first Execute runs prepare and
 // then the command that prepare returns, in one transaction of database.
-func NewPrepareCommand(database *db.DB, prepare func(tx db.Queryer) (Joinable, error)) *PrepareCommand {
+func NewPrepareCommand(database *db.DB, prepare func(ctx context.Context, tx db.Queryer) (Joinable, error)) *PrepareCommand {
 	return &PrepareCommand{db: database, prepare: prepare}
 }
 
@@ -61,7 +61,7 @@ func (c *PrepareCommand) Execute(ctx context.Context) error {
 	}
 	var inner Joinable
 	if err := c.db.WithTx(ctx, func(tx db.Queryer) error {
-		cmd, err := c.prepare(tx)
+		cmd, err := c.prepare(ctx, tx)
 		if err != nil {
 			return err
 		}

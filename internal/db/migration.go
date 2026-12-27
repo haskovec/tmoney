@@ -18,7 +18,8 @@ const CurrentSchemaVersion = 49
 
 // Migrate runs all pending migrations on the database.
 // It reads the current schema_version and applies any migrations with a higher version.
-// It holds the writer lock (txMu), so do not call it inside WithTx.
+// It holds the writer lock (txMu), so do not call it inside WithTx. A cancel of
+// ctx does not stop migrations that have started.
 func (db *DB) Migrate(ctx context.Context) error {
 	db.txMu.Lock()
 	defer db.txMu.Unlock()
@@ -27,6 +28,11 @@ func (db *DB) Migrate(ctx context.Context) error {
 	if db.replaced.Load() {
 		return ErrFileReplaced
 	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
 
 	currentVersion, err := db.SchemaVersion(ctx)
 	if err != nil {
