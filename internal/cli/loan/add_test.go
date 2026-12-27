@@ -293,7 +293,7 @@ func TestLoanAdd_CategoryByID(t *testing.T) {
 	if err := add(unknown); err == nil || !strings.Contains(err.Error(), unknown) {
 		t.Errorf("loan add with an unknown category ID: error = %v, want one that names it", err)
 	}
-	if err := add(housing.ID.String()); err != nil {
+	if err := add(" " + housing.ID.String() + " "); err != nil {
 		t.Fatalf("loan add: %v", err)
 	}
 	svc = clitest.OpenSvc(t, dbPath)
