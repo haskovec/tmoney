@@ -631,7 +631,7 @@ The CLI provides full access to all features for scripting and automation.
 
 A few interactive features are deliberately TUI-only: undo/redo (CLI operations are final), the price history chart (`price list` shows the same data), the paycheck wizard, and editing individual split lines (creation via `transaction add --split` is supported).
 
-Undo (`Ctrl+Z`) and redo (`Ctrl+Y`) work for the current session of the TUI. They cover transactions, transfers, accounts, payee defaults, scheduled transactions, reconciliations, securities, prices, and the trades, dividends, cash operations and share transfers of an investment account. They do not cover corporate actions, the price refresh and the import of transactions. An undo that is not possible any more, because a later change depends on the action, is refused and changes nothing.
+Undo (`Ctrl+Z`) and redo (`Ctrl+Y`) work for the current session of the TUI. They cover transactions, transfers, accounts, payee defaults, scheduled transactions, reconciliations, securities, prices, corporate actions, and the trades, dividends, cash operations and share transfers of an investment account. They do not cover the price refresh, the import of transactions and Link Transfers. An undo that is not possible any more, because a later change depends on the action, is refused and changes nothing.
 
 ### Global Options
 
@@ -1652,7 +1652,8 @@ enter the row again. A split dated before a recorded merger or spin-off of
 the security is refused too: the action gave shares of its target or new
 security for the shares held on its date, and the split would change those
 shares. Reverse the spin-off, record the split, then record the spin-off
-again; tmoney cannot reverse a merger, so date the split after it. A split
+again; tmoney cannot reverse a merger later (only Undo in the same
+session of the TUI takes it back), so date the split after it. A split
 on the date of the action is allowed: it applies after the action. Date
 defaults to today.
 

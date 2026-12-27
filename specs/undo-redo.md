@@ -20,12 +20,13 @@ Undo/redo covers these operations of the TUI:
 | Securities | Create, edit, delete, hide, unhide |
 | Prices | Add, edit, delete, import from CSV (as a batch) |
 | Investment rows | Create, edit and delete a buy, sell, dividend, reinvested dividend, fee liquidation, cash operation or share transfer; clear and unclear a row; change a deposit or withdrawal to a transfer |
+| Corporate actions | Split, merger, spin-off, and the reversal of a split or a spin-off |
 
 These are **not** in undo:
 
 - The price refresh from the network. It stores what the provider gave, and an undo of it gives nothing that a delete or a new refresh does not.
 - The import of transactions (File → Import).
-- Corporate actions.
+- Link Transfers, which links rows that are on file.
 
 ## Undo Stack
 
@@ -216,7 +217,7 @@ Each command stores enough state to reverse the operation:
 
 ### Recorded Commands
 
-Securities, prices and investment rows use one command, `undo.RecordedCommand`, in place of one command type for each action. Its first Execute runs the action of the service and records each row that the action added, changed or deleted, in the same transaction (`db.AroundTx`). Undo writes back the rows as they were before, with the same IDs and all their values. Redo writes the rows as they were after.
+Securities, prices, investment rows and corporate actions use one command, `undo.RecordedCommand`, in place of one command type for each action. Its first Execute runs the action of the service and records each row that the action added, changed or deleted, in the same transaction (`db.AroundTx`). Undo writes back the rows as they were before, with the same IDs and all their values. Redo writes the rows as they were after.
 
 Undo and redo are refused, and change nothing, when the result is not there any more or a later row needs it:
 
@@ -227,6 +228,8 @@ Undo and redo are refused, and change nothing, when the result is not there any 
 - an account of the action was closed later. The undo of the close opens it again.
 
 A trade also stores the price of its date. When a later write, such as a refresh, changed that price, undo and redo of the trade keep the later price and go on.
+
+A split changes each price up to its date. A price in that range that is written after the split has the units after the split, so it refuses the undo of the split. Prices after the date have no part in this. The Reverse action of the Corporate Actions view stays: it reverses an action of an earlier session, and it computes the state before in place of writing back the recorded rows. A merger has no such reversal, but its undo in the same session is exact.
 
 A write can first repair old rows in a transaction of its own (`healInOwnTx`). Undo of the write also takes back this repair, so the file is as it was before the action.
 

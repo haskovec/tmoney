@@ -9,6 +9,7 @@ import (
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
+	"github.com/haskovec/tmoney/internal/undo"
 )
 
 // HIGH-17: a spin-off applies to the parent shares held on its date. The
@@ -19,7 +20,8 @@ import (
 // 2.5, and 2 after the cash-in-lieu sale.
 func TestSubmitSpinOffDialog_RatioFromSharesHeldOnTheDate(t *testing.T) {
 	for _, trackLots := range []bool{true, false} {
-		svc := app.NewServices(dbtest.New(t))
+		database := dbtest.New(t)
+		svc := app.NewServices(database)
 		acct := account.NewAccount("Brokerage", account.TypeInvestment, "USD", types.MustNewMoney("100000.00"), types.NewDate(2020, time.January, 1))
 		acct.TrackLots = trackLots
 		if err := svc.Account.Create(t.Context(), acct); err != nil {
@@ -52,7 +54,7 @@ func TestSubmitSpinOffDialog_RatioFromSharesHeldOnTheDate(t *testing.T) {
 		buy(types.NewDate(2024, time.June, 2), "200")
 
 		ids := []types.ID{parent.ID, child.ID}
-		a := &App{services: *svc}
+		a := &App{services: *svc, db: database, undoManager: undo.NewManager()}
 		a.spinOff.dlg = buildSpinOffDialog([]string{"PARN - Parent Corp", "KIDS - Kids Corp"}, ids, nil)
 		a.spinOff.data = &spinOffDialogData{}
 		a.spinOff.securityIDs = ids

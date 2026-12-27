@@ -422,7 +422,7 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 	a.spinOff.lookups = 0
 
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Create spin-off")
 	return a, a.saveOpenDialog(asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Investment == nil || svc.CorporateAction == nil {
 			return errMsg{err: fmt.Errorf("investment services not available")}
@@ -448,8 +448,10 @@ func (a *App) submitSpinOffDialog() (tea.Model, tea.Cmd) {
 			ShareRatio:          resultingShares / totalF,
 			ParentAllocationPct: parentAllocPct,
 		}
-		_, err := svc.CorporateAction.SpinOff(ctx, parentSecurityID, spinOffSecurityID, spinOffDate, params, priceMoney)
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) error {
+			_, err := svc.CorporateAction.SpinOff(ctx, parentSecurityID, spinOffSecurityID, spinOffDate, params, priceMoney)
+			return err
+		}); err != nil {
 			return errMsg{err: fmt.Errorf("failed to execute spin-off: %w", err)}
 		}
 

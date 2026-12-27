@@ -451,7 +451,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 	)
 	actionID := ca.ID
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Reverse "+strings.ToLower(ca.ActionType.DisplayName()))
 	a.showConfirmDialog(
 		"Reverse Corporate Action",
 		msg,
@@ -459,7 +459,7 @@ func (a *App) confirmDeleteCorporateAction(ca *investment.CorporateAction) {
 			if svc.CorporateAction == nil {
 				return errMsg{err: fmt.Errorf("corporate action service not available")}
 			}
-			if err := svc.CorporateAction.DeleteAction(ctx, actionID); err != nil {
+			if err := save(ctx, func(ctx context.Context) error { return svc.CorporateAction.DeleteAction(ctx, actionID) }); err != nil {
 				var dse *investment.DownstreamEventsError
 				var ure *investment.UnsupportedReversalError
 				switch {

@@ -120,7 +120,7 @@ func (c *RecordedCommand) write(ctx context.Context, tx db.Queryer, rec recordin
 	if same, err := rec.ledgerIsBefore(ctx, tx); err != nil {
 		return err
 	} else if !same {
-		return refuse("a transaction, a lot or a corporate action of the security was changed later")
+		return refuse("a transaction, a lot, a corporate action or a price of the security was changed later")
 	}
 	var changes []rowChange
 	for _, ch := range rec.changes {
