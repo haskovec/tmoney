@@ -282,7 +282,9 @@ func TestService_RefreshPrices_PriceReadErrorFails(t *testing.T) {
 	svc, fp, secRepo := setupRefreshTest(t)
 	mustCreateSecurity(t, secRepo, "AAPL", "USD")
 	fp.quotes["AAPL"] = quoteUSD("2026-04-22", "271.06")
-	svc.repo = svc.repo.WithTx(dbtest.Closed(t))
+	if _, err := svc.db.Conn().ExecContext(t.Context(), `DROP TABLE security_prices`); err != nil {
+		t.Fatal(err)
+	}
 
 	result, err := svc.RefreshPrices(t.Context(), "fake", nil)
 	if err != nil {
@@ -293,7 +295,7 @@ func TestService_RefreshPrices_PriceReadErrorFails(t *testing.T) {
 		t.Fatalf("Outcome = %q, want %q", entry.Outcome, OutcomeFailed)
 	}
 	if entry.Error == nil || !strings.Contains(entry.Error.Error(), "check existing price") ||
-		!strings.Contains(entry.Error.Error(), dbtest.ClosedMessage) {
+		!strings.Contains(entry.Error.Error(), "security_prices") {
 		t.Errorf("Error = %v, want the failed read of the existing price", entry.Error)
 	}
 }
