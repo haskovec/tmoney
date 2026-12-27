@@ -84,15 +84,15 @@ func (r *Result) LegForAccount(acctID types.ID) (LegRef, bool) {
 func (s *Service) Create(spec Spec) (*Result, error) {
 	spec = spec.withDefaults()
 
-	// Guards and account loads run OUTSIDE the transaction: keep transactions
-	// short, per specs/design-withtx.md. Nothing here writes.
-	from, to, err := s.guardSpec(spec, guardWrite)
-	if err != nil {
-		return nil, err
-	}
-
+	// The guards read the accounts in the transaction that writes the legs, so
+	// an account that is closed, or that gets another type or currency, just
+	// before the write is seen.
 	var res *Result
 	if err := s.runInTx(func(b *Service) error {
+		from, to, err := b.guardSpec(spec, guardWrite)
+		if err != nil {
+			return err
+		}
 		res, err = b.writePair(from, to, spec)
 		return err
 	}); err != nil {

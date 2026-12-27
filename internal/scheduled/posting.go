@@ -68,76 +68,108 @@ func (s *Service) PostWithDateReturningTransfer(id types.ID, date types.Date, am
 
 // postManually is the shared envelope of Post, PostReturningSplits and
 // PostWithDate: refuse the schedule if it cannot post, decide this occurrence's
-// amount, then write the occurrence and advance the schedule inside ONE
-// transaction so the posted rows and the next_date advance commit together.
-// That single boundary is what closes the double-post window — a failure to
-// advance rolls the post back rather than leaving a schedule that posts again on
-// the next run.
+// amount, then write the occurrence and advance the schedule, all inside ONE
+// transaction. The posted rows and the next_date advance commit together, so a
+// failure to advance rolls the post back rather than leaving a schedule that
+// posts again on the next run. The schedule is read in it too: two posts at the
+// same time post two occurrences, not the same one twice.
 //
 // date is nil for the schedule's own next_date, or the caller's chosen date.
 func (s *Service) postManually(id types.ID, date *types.Date, amount *types.Money) (postedOccurrence, error) {
-	var none postedOccurrence
+	var (
+		none, out      postedOccurrence
+		occurrenceDate types.Date
+	)
+	if err := s.RunInTx(func(b *Service) error {
+		st, err := b.postable(id)
+		if err != nil {
+			return err
+		}
+		if len(st.Splits) > 0 && amount != nil {
+			return fmt.Errorf("amount override is not supported on multi-line scheduled transactions; use the preview dialog to edit per-instance amounts")
+		}
 
-	st, err := s.repo.GetByID(id)
-	if err != nil {
-		return none, err
-	}
-	if st.IsCompleted() {
-		return none, &CompletedError{ID: id.String()}
-	}
+		occurrenceDate = st.NextDate
+		if date != nil {
+			occurrenceDate = *date
+		}
+		resolved, err := b.manualAmount(st, amount)
+		if err != nil {
+			return err
+		}
 
-	// A schedule may not post into a closed account (manual post refuses with a
-	// clear error and the schedule stays due).
-	if err := s.ensureNoClosedAccounts(st); err != nil {
-		return none, err
-	}
-
-	if len(st.Splits) > 0 && amount != nil {
-		return none, fmt.Errorf("amount override is not supported on multi-line scheduled transactions; use the preview dialog to edit per-instance amounts")
-	}
-
-	occurrenceDate := st.NextDate
-	if date != nil {
-		occurrenceDate = *date
-	}
-	resolved, err := s.manualAmount(st, amount)
-	if err != nil {
-		return none, err
-	}
-
-	var out postedOccurrence
-	if err := s.runInTx(func(b *Service) error {
-		posted, perr := b.postOccurrence(st, occurrenceDate, resolved)
-		if perr != nil {
-			return perr
+		posted, err := b.postOccurrence(st, occurrenceDate, resolved)
+		if err != nil {
+			return err
 		}
 		out = posted
-		// Advance the schedule. If AdvanceSchedule returns false the series is
-		// complete; either way the updated state is persisted below.
-		st.AdvanceSchedule()
-		// Payoff completion applies on every posting path: a loan-shaped schedule
-		// whose balance reached zero is marked completed here, before the persist,
-		// so MarkCompleted's field changes are saved. finalizeLoanPayoff reads the
-		// loan balance through the bound accountRepo, so it sees the principal
-		// counterpart this occurrence just posted. It is a no-op for any schedule
-		// that is not loan-shaped, which includes every single-line and transfer
-		// schedule — IsLoanShaped requires split lines.
-		if ferr := b.finalizeLoanPayoff(st); ferr != nil {
-			return fmt.Errorf("failed to finalize loan payoff: %w", ferr)
-		}
-		return b.repo.Update(st)
+		return b.advanceAfterPost(st)
 	}); err != nil {
 		// A loan already paid off at post time is a terminal state: refuse the post
 		// and mark the schedule completed on the spot, so an ad-hoc payoff transfer
 		// cannot strand a never-postable due schedule. The transaction above rolled
-		// back without writing anything, so this persist stands alone.
+		// back without writing anything, so this mark stands alone.
 		if errors.Is(err, ErrLoanPaidOff) {
-			st.MarkCompleted()
-			_ = s.repo.Update(st)
+			_ = s.completePaidOffLoan(id, occurrenceDate)
 		}
 		return none, err
 	}
 	return out, nil
+}
+
+// postable reads the schedule id for a post, on a bound service. It refuses a
+// completed schedule and one that references a closed account (a manual post
+// refuses with a clear error and the schedule stays due).
+func (s *Service) postable(id types.ID) (*Transaction, error) {
+	st, err := s.repo.GetByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if st.IsCompleted() {
+		return nil, &CompletedError{ID: id.String()}
+	}
+	if err := s.ensureNoClosedAccounts(st); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+// advanceAfterPost advances st past the occurrence that was just posted and
+// writes it, on a bound service. A series that is then complete is written as
+// such.
+//
+// Payoff completion applies on every posting path: a loan-shaped schedule whose
+// balance reached zero (or went past it, after an edit in the preview) is
+// marked completed here, before the write. finalizeLoanPayoff reads the loan
+// balance through the bound accountRepo, so it sees the principal counterpart
+// that was just posted. It is a no-op for any schedule that is not loan-shaped.
+func (s *Service) advanceAfterPost(st *Transaction) error {
+	st.AdvanceSchedule()
+	if err := s.finalizeLoanPayoff(st); err != nil {
+		return fmt.Errorf("failed to finalize loan payoff: %w", err)
+	}
+	return s.repo.Update(st)
+}
+
+// completePaidOffLoan marks the loan schedule id completed when the loan owes
+// nothing on date. It runs after the refusal of a post (ErrLoanPaidOff) has
+// rolled back, so it reads the schedule and the balance again, in the
+// transaction that writes the mark.
+func (s *Service) completePaidOffLoan(id types.ID, date types.Date) error {
+	return s.RunInTx(func(b *Service) error {
+		st, err := b.repo.GetByID(id)
+		if err != nil {
+			return err
+		}
+		if st.IsCompleted() {
+			return nil
+		}
+		if _, err := b.ComputeLoanSplits(st, date); !errors.Is(err, ErrLoanPaidOff) {
+			return err
+		}
+		st.MarkCompleted()
+		return b.repo.Update(st)
+	})
 }
 
 // manualAmount decides what a MANUAL post should pay for this occurrence.
@@ -201,20 +233,6 @@ func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, split
 		return nil, fmt.Errorf("PostWithEdits requires a non-nil parent transaction")
 	}
 
-	st, err := s.repo.GetByID(id)
-	if err != nil {
-		return nil, err
-	}
-	if st.IsCompleted() {
-		return nil, &CompletedError{ID: id.String()}
-	}
-
-	// A schedule may not post into a closed account (manual post refuses with a
-	// clear error and the schedule stays due).
-	if err := s.ensureNoClosedAccounts(st); err != nil {
-		return nil, err
-	}
-
 	// Stamp the parent transaction's ID onto every split. Callers
 	// (e.g. the TUI preview dialog) typically build splits via
 	// SplitDialog.buildSplits, which leaves TransactionID zero
@@ -226,30 +244,24 @@ func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, split
 		}
 	}
 
-	// Post the (possibly edited) transaction and advance the schedule in one
-	// transaction: the posted rows and the next_date advance commit together
-	// (b.txnSvc is bound, so its Create/CreateWithSplits join this tx), closing
-	// the double-post window. finalizeLoanPayoff reads the loan balance through
-	// the bound accountRepo so it sees the just-posted principal counterpart.
-	if err := s.runInTx(func(b *Service) error {
+	// Read the schedule, post the (possibly edited) transaction and advance the
+	// schedule in one transaction (b.txnSvc is bound, so its
+	// Create/CreateWithSplits join this tx): no other post can come between the
+	// read and the advance, which closes the double-post window.
+	if err := s.RunInTx(func(b *Service) error {
+		st, err := b.postable(id)
+		if err != nil {
+			return err
+		}
 		if len(splits) > 0 {
-			if err := b.txnSvc.CreateWithSplits(txn, splits); err != nil {
-				return fmt.Errorf("failed to create transaction: %w", err)
-			}
+			err = b.txnSvc.CreateWithSplits(txn, splits)
 		} else {
-			if err := b.txnSvc.Create(txn); err != nil {
-				return fmt.Errorf("failed to create transaction: %w", err)
-			}
+			err = b.txnSvc.Create(txn)
 		}
-
-		st.AdvanceSchedule()
-		// Payoff completion applies on every posting path, including this
-		// flagship manual-preview flow: a penny-tweaked edit that brings the
-		// loan to (or past) zero marks the schedule completed.
-		if err := b.finalizeLoanPayoff(st); err != nil {
-			return fmt.Errorf("failed to finalize loan payoff: %w", err)
+		if err != nil {
+			return fmt.Errorf("failed to create transaction: %w", err)
 		}
-		return b.repo.Update(st)
+		return b.advanceAfterPost(st)
 	}); err != nil {
 		return nil, err
 	}
@@ -258,20 +270,17 @@ func (s *Service) PostWithEdits(id types.ID, txn *transaction.Transaction, split
 
 // Skip advances the schedule without creating a transaction.
 // Useful when a scheduled payment is not made (e.g., skipping a bill payment).
+// It reads and writes the schedule in one transaction.
 func (s *Service) Skip(id types.ID) error {
-	st, err := s.repo.GetByID(id)
-	if err != nil {
-		return err
-	}
-
-	// Check if schedule is already completed
-	if st.IsCompleted() {
-		return &CompletedError{ID: id.String()}
-	}
-
-	// Advance the schedule without creating a transaction
-	st.AdvanceSchedule()
-
-	// Update the scheduled transaction
-	return s.repo.Update(st)
+	return s.RunInTx(func(b *Service) error {
+		st, err := b.repo.GetByID(id)
+		if err != nil {
+			return err
+		}
+		if st.IsCompleted() {
+			return &CompletedError{ID: id.String()}
+		}
+		st.AdvanceSchedule()
+		return b.repo.Update(st)
+	})
 }

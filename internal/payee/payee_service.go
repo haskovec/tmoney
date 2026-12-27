@@ -1,6 +1,7 @@
 package payee
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,9 +17,8 @@ type Service struct {
 	tx   db.Queryer // nil outside a transaction
 }
 
-// NewService creates a new Service. The auto-create methods open no
-// transaction of their own: a caller binds one with InTx. A method that
-// changes a payee does (runInTx).
+// NewService creates a new Service. Each method that writes reads what it
+// checks in the transaction that writes (runInTx).
 func NewService(repo *Repository, database *db.DB) *Service {
 	return &Service{repo: repo, db: database}
 }
@@ -116,20 +116,28 @@ func (s *Service) RestoreDefaultCategory(id types.ID, categoryID types.NullableI
 // If the payee is created, it will have no default category. A name that
 // Payee.Validate refuses (blank or too long) creates none: the error wraps the
 // types.ValidationErrors.
-func (s *Service) GetOrCreate(name string) (*Payee, bool, error) {
-	// Try to find existing payee
-	p, err := s.repo.GetByName(name)
-	if err == nil {
-		return p, false, nil
+//
+// The lookup and the create run in one transaction, so two calls at the same
+// time with one name give one payee.
+func (s *Service) GetOrCreate(name string) (p *Payee, created bool, err error) {
+	err = s.runInTx(func(b *Service) error {
+		var err error
+		p, err = b.repo.GetByName(name)
+		if err == nil {
+			return nil
+		}
+		// "Not found" is expected: create the payee.
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+			return fmt.Errorf("failed to check existing payee: %w", err)
+		}
+		created = true
+		p, err = b.create(name)
+		return err
+	})
+	if err != nil {
+		return nil, false, err
 	}
-
-	// Check if error is "not found" - that's expected for auto-create
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
-		return nil, false, fmt.Errorf("failed to check existing payee: %w", err)
-	}
-
-	// Create new payee
-	return s.create(name)
+	return p, created, nil
 }
 
 // CheckNewName returns the error that the auto-create methods give for the
@@ -150,17 +158,16 @@ func newValidPayee(name string) (*Payee, error) {
 	return p, nil
 }
 
-// create stores a new payee with the name, without the spaces around it. It
-// returns the payee and true, as the auto-create methods do.
-func (s *Service) create(name string) (*Payee, bool, error) {
+// create stores a new payee with the name, without the spaces around it.
+func (s *Service) create(name string) (*Payee, error) {
 	p, err := newValidPayee(name)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if err := s.repo.Create(p); err != nil {
-		return nil, false, fmt.Errorf("failed to create payee: %w", err)
+		return nil, fmt.Errorf("failed to create payee: %w", err)
 	}
-	return p, true, nil
+	return p, nil
 }
 
 // =============================================================================
@@ -201,16 +208,19 @@ func (s *Service) ResolvePayee(name string) (*Payee, error) {
 // ResolveOrCreate attempts to find a payee by name or alias pattern.
 // If not found, creates a new payee with the given name, as GetOrCreate does.
 // Returns the payee and whether it was newly created.
-func (s *Service) ResolveOrCreate(name string) (*Payee, bool, error) {
-	// Try to resolve (by name or alias)
-	p, err := s.ResolvePayee(name)
+func (s *Service) ResolveOrCreate(name string) (p *Payee, created bool, err error) {
+	err = s.runInTx(func(b *Service) error {
+		var err error
+		p, err = b.ResolvePayee(name)
+		if err != nil || p != nil {
+			return err
+		}
+		created = true
+		p, err = b.create(name)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	if p != nil {
-		return p, false, nil
-	}
-
-	// Create new payee
-	return s.create(name)
+	return p, created, nil
 }

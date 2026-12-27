@@ -62,10 +62,9 @@ func TestPostScheduledTransferCommand_FailedAmendWritesNothing(t *testing.T) {
 // compound (loan account, asset account, schedule) whose first step cannot be
 // undone: a row was written to the loan account after the create, so the
 // account cannot be deleted. The undo must leave the data as it was before the
-// undo (HIGH-36). Before, the undo deleted the schedule and the asset account,
-// then stopped at the loan account: the loan stayed with no asset and no
-// schedule, and the compound stayed on the undo stack with two of its steps
-// already undone.
+// undo, its timestamps too: the steps run in one transaction, which rolls
+// back (ARCH-03). Before, a step that failed was compensated by a redo of the
+// steps that were undone, which wrote new rows.
 func TestCompoundCommand_LoanUndoFailureRestoresAll(t *testing.T) {
 	t.Parallel()
 	env := createScheduledTestEnv(t)
@@ -80,7 +79,7 @@ func TestCompoundCommand_LoanUndoFailureRestoresAll(t *testing.T) {
 	st.SetTransfer(loan.ID)
 
 	m := undo.NewManager()
-	if err := m.Execute(undo.NewCompoundCommand("Create loan",
+	if err := m.Execute(undo.NewCompoundCommand(env.database, "Create loan",
 		undo.NewCreateAccountCommand(accountSvc, loan),
 		undo.NewCreateAccountCommand(accountSvc, car),
 		undo.NewCreateScheduledTransactionCommand(env.scheduledSvc, st),
@@ -110,7 +109,7 @@ func TestCompoundCommand_LoanUndoFailureRestoresAll(t *testing.T) {
 	if err := env.txnSvc.Delete(payment.ID); err != nil {
 		t.Fatalf("Delete() payment: %v", err)
 	}
-	created := loanState(t, env.database)
+	created := loanState(t, env.database, "created_at", "updated_at")
 	if _, err := m.Undo(); err != nil {
 		t.Fatalf("Undo() with no row in the loan account: %v", err)
 	}
@@ -125,19 +124,71 @@ func TestCompoundCommand_LoanUndoFailureRestoresAll(t *testing.T) {
 	if _, err := m.Redo(); err != nil {
 		t.Fatalf("Redo(): %v", err)
 	}
-	if got := loanState(t, env.database); got != created {
+	if got := loanState(t, env.database, "created_at", "updated_at"); got != created {
 		t.Fatalf("the redo did not write the loan back\ngot:\n%s\nwant:\n%s", got, created)
 	}
 }
 
+// TestCompoundCommand_EditLoanUndoFailureRestoresAll undoes an "Edit loan"
+// compound whose account step is refused, because the account was closed after
+// the edit. The schedule step runs first in the undo, and it must roll back
+// with the refusal.
+func TestCompoundCommand_EditLoanUndoFailureRestoresAll(t *testing.T) {
+	t.Parallel()
+	env := createScheduledTestEnv(t)
+	accountSvc := account.NewService(env.accountRepo, env.database)
+	checking := createScheduledTestAccount(t, env.accountRepo, "Contoso Checking")
+	loan := createScheduledTestAccount(t, env.accountRepo, "Fabrikam Loan")
+	st := scheduled.NewTransactionWithAmount(checking.ID, scheduled.FrequencyMonthly,
+		types.Today(), types.MustNewMoney("-300.00"))
+	st.SetTransfer(loan.ID)
+	if err := env.scheduledSvc.Create(st); err != nil {
+		t.Fatalf("Create(): %v", err)
+	}
+	original := loanState(t, env.database, "updated_at")
+
+	acct := *loan
+	acct.Name = "Fabrikam Loan Renamed"
+	edited := st.Clone()
+	edited.SetAmount(types.MustNewMoney("-325.00"))
+	m := undo.NewManager()
+	if err := m.Execute(undo.NewCompoundCommand(env.database, "Edit loan",
+		undo.NewEditAccountCommand(accountSvc, &acct),
+		undo.NewEditScheduledTransactionCommand(env.scheduledSvc, edited),
+	)); err != nil {
+		t.Fatalf("Execute(): %v", err)
+	}
+	if err := accountSvc.Close(loan.ID, types.Today()); err != nil {
+		t.Fatalf("Close(): %v", err)
+	}
+
+	before := loanState(t, env.database)
+	if _, err := m.Undo(); err == nil {
+		t.Fatal("Undo() of an edit of an account that is closed now = nil, want an error")
+	}
+	if got := loanState(t, env.database); got != before {
+		t.Fatalf("the failed undo changed the data\ngot:\n%s\nwant:\n%s", got, before)
+	}
+
+	if err := accountSvc.Reopen(loan.ID); err != nil {
+		t.Fatalf("Reopen(): %v", err)
+	}
+	if _, err := m.Undo(); err != nil {
+		t.Fatalf("Undo() after the reopen: %v", err)
+	}
+	if got := loanState(t, env.database, "updated_at"); got != original {
+		t.Fatalf("the undo did not restore the loan\ngot:\n%s\nwant:\n%s", got, original)
+	}
+}
+
 // loanState is the accounts, ledger and schedule tables as text, without the
-// time stamps, which a re-create sets again.
-func loanState(t *testing.T, database *db.DB) string {
+// columns in skip: a re-create sets the time stamps again.
+func loanState(t *testing.T, database *db.DB, skip ...string) string {
 	t.Helper()
 	var b strings.Builder
 	for _, table := range []string{"accounts", "transactions", "scheduled_transactions", "scheduled_split_items"} {
 		fmt.Fprintf(&b, "%s:\n", table)
-		for _, row := range tableRows(t, database, table, []string{"created_at", "updated_at"}) {
+		for _, row := range tableRows(t, database, table, skip) {
 			fmt.Fprintf(&b, "  %s\n", row)
 		}
 	}

@@ -50,16 +50,14 @@ func (s *Service) AddPrice(price *Price) error {
 		return err
 	}
 
-	// Verify the security exists and is not hidden
-	sec, err := s.secRepo.GetByID(price.SecurityID)
-	if err != nil {
-		return err
-	}
-	if sec.Hidden {
-		return &HiddenSecurityError{SecurityID: price.SecurityID.String()}
-	}
-
-	err = s.repo.Create(price)
+	// The check of the security runs in the transaction that writes, so a
+	// security hidden or deleted just before gets no price.
+	err := s.db.WithTx(func(tx db.Queryer) error {
+		if err := s.checkPriceable(tx, price.SecurityID); err != nil {
+			return err
+		}
+		return s.repo.WithTx(tx).Create(price)
+	})
 	if err != nil {
 		if dupErr, ok := err.(*dberrors.DuplicateError); ok {
 			return &AlreadyExistsError{
@@ -86,15 +84,10 @@ func (s *Service) EditPrice(p *Price) error {
 	if err := s.validatePrice(p); err != nil {
 		return err
 	}
-	sec, err := s.secRepo.GetByID(p.SecurityID)
-	if err != nil {
-		return err
-	}
-	if sec.Hidden {
-		return &HiddenSecurityError{SecurityID: p.SecurityID.String()}
-	}
-
 	return s.db.WithTx(func(tx db.Queryer) error {
+		if err := s.checkPriceable(tx, p.SecurityID); err != nil {
+			return err
+		}
 		repo := s.repo.WithTx(tx)
 		stored, err := repo.GetByID(p.ID)
 		if err != nil {
@@ -174,14 +167,9 @@ func (s *Service) BulkImport(prices []*Price, overwrite bool) (*BulkImportResult
 
 	var result *BulkImportResult
 	err := s.db.WithTx(func(tx db.Queryer) error {
-		secRepo := s.secRepo.WithTx(tx)
 		for _, p := range prices {
-			sec, err := secRepo.GetByID(p.SecurityID)
-			if err != nil {
+			if err := s.checkPriceable(tx, p.SecurityID); err != nil {
 				return err
-			}
-			if sec.Hidden {
-				return &HiddenSecurityError{SecurityID: p.SecurityID.String()}
 			}
 		}
 		var err error
@@ -197,6 +185,19 @@ func (s *Service) BulkImport(prices []*Price, overwrite bool) (*BulkImportResult
 // =============================================================================
 // Validation
 // =============================================================================
+
+// checkPriceable refuses a price of a security that is not on file, or that is
+// hidden. It reads the security in tx, the transaction that writes the price.
+func (s *Service) checkPriceable(tx db.Queryer, securityID types.ID) error {
+	sec, err := s.secRepo.WithTx(tx).GetByID(securityID)
+	if err != nil {
+		return err
+	}
+	if sec.Hidden {
+		return &HiddenSecurityError{SecurityID: securityID.String()}
+	}
+	return nil
+}
 
 // validatePrice validates a security price and returns any validation errors.
 func (s *Service) validatePrice(price *Price) error {

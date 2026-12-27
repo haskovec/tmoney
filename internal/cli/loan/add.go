@@ -357,12 +357,12 @@ func runLoanAdd(cmd *cobra.Command, opts *loanAddOptions, w io.Writer) error {
 		}
 		schedule = built
 
-		cmds := []undo.Command{undo.NewCreateAccountCommand(svc.Account, loanAcct)}
+		steps := []undo.Step{undo.NewCreateAccountCommand(svc.Account, loanAcct)}
 		if assetAcct != nil {
-			cmds = append(cmds, undo.NewCreateAccountCommand(svc.Account, assetAcct))
+			steps = append(steps, undo.NewCreateAccountCommand(svc.Account, assetAcct))
 		}
-		cmds = append(cmds, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, schedule))
-		return undo.NewCompoundCommand("Create loan", cmds...), nil
+		steps = append(steps, undo.NewCreateScheduledTransactionCommand(svc.Scheduled, schedule))
+		return undo.NewCompoundCommand(database, "Create loan", steps...), nil
 	})
 	if err := create.Execute(); err != nil {
 		return fmt.Errorf("failed to create loan: %w", err)

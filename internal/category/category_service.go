@@ -1,6 +1,7 @@
 package category
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/haskovec/tmoney/internal/db"
@@ -81,32 +82,18 @@ func (s *Service) runInTx(fn func(b *Service) error) error {
 }
 
 // EnsurePaycheckCategories creates any missing (parent, child) pairs
-// from PaycheckCategories. Idempotent: existing parents and children
-// are left untouched. Safe to call on every database open so existing
-// files gain the paycheck-wizard categories without a migration.
+// from PaycheckCategories, in one transaction. Idempotent: existing parents
+// and children are left untouched. Safe to call on every database open so
+// existing files gain the paycheck-wizard categories without a migration.
 func (s *Service) EnsurePaycheckCategories() error {
-	for _, pc := range PaycheckCategories {
-		parent, err := s.repo.GetByName(pc.Parent, nil)
-		if err != nil {
-			if _, ok := err.(*dberrors.NotFoundError); !ok {
-				return fmt.Errorf("lookup parent %q: %w", pc.Parent, err)
-			}
-			parent = NewCategory(pc.Parent, pc.Type)
-			if err := s.repo.Create(parent); err != nil {
-				return fmt.Errorf("create parent %q: %w", pc.Parent, err)
+	return s.runInTx(func(b *Service) error {
+		for _, pc := range PaycheckCategories {
+			if _, err := b.getOrCreateChild(pc.Parent, pc.Child, pc.Type); err != nil {
+				return err
 			}
 		}
-		if _, err := s.repo.GetByName(pc.Child, &parent.ID); err == nil {
-			continue
-		} else if _, ok := err.(*dberrors.NotFoundError); !ok {
-			return fmt.Errorf("lookup child %q under %q: %w", pc.Child, pc.Parent, err)
-		}
-		child := NewSubcategory(pc.Child, parent.ID, pc.Type)
-		if err := s.repo.Create(child); err != nil {
-			return fmt.Errorf("create child %q under %q: %w", pc.Child, pc.Parent, err)
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // GetOrCreateLoanInterestCategory returns the default loan-interest expense
@@ -117,60 +104,52 @@ func (s *Service) EnsurePaycheckCategories() error {
 // an existing parent/child is reused untouched. The categories are ordinary
 // (non-system) so the user can later rename or merge them.
 func (s *Service) GetOrCreateLoanInterestCategory() (*Category, error) {
-	parent, err := s.repo.GetByName(LoanCategoryName, nil)
-	if err != nil {
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
-			return nil, fmt.Errorf("lookup parent %q: %w", LoanCategoryName, err)
-		}
-		parent = NewCategory(LoanCategoryName, TypeExpense)
-		if err := s.repo.Create(parent); err != nil {
-			return nil, fmt.Errorf("create parent %q: %w", LoanCategoryName, err)
-		}
-	}
-	child, err := s.repo.GetByName(LoanInterestChildName, &parent.ID)
-	if err == nil {
-		return child, nil
-	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
-		return nil, fmt.Errorf("lookup child %q under %q: %w", LoanInterestChildName, LoanCategoryName, err)
-	}
-	child = NewSubcategory(LoanInterestChildName, parent.ID, TypeExpense)
-	if err := s.repo.Create(child); err != nil {
-		return nil, fmt.Errorf("create child %q under %q: %w", LoanInterestChildName, LoanCategoryName, err)
-	}
-	return child, nil
+	return s.getOrCreateChild(LoanCategoryName, LoanInterestChildName, TypeExpense)
 }
 
 // GetOrCreateLoanPrincipalCategory returns the default loan-principal expense
 // category (Loan:Principal), creating the parent Loan and/or the Principal
-// child when either is missing. It is the loan wizard's and `loan add`'s
-// save-time resolution of the default principal category, so the default is
-// always available even on files where it was never seeded. It is the twin of
-// GetOrCreateLoanInterestCategory: idempotent, reuses an existing parent/child,
-// and the categories are ordinary (non-system) so the user can later rename or
-// merge them. Unlike interest, the principal label is optional — a loan built
-// without it stores a bare (uncategorized) transfer line.
+// child when either is missing. It is the twin of
+// GetOrCreateLoanInterestCategory. Unlike interest, the principal label is
+// optional — a loan built without it stores a bare (uncategorized) transfer
+// line.
 func (s *Service) GetOrCreateLoanPrincipalCategory() (*Category, error) {
-	parent, err := s.repo.GetByName(LoanCategoryName, nil)
+	return s.getOrCreateChild(LoanCategoryName, LoanPrincipalChildName, TypeExpense)
+}
+
+// getOrCreateChild returns the category childName under the top-level category
+// parentName, and creates each one that is missing with the type t. The
+// lookups and the creates run in one transaction, so a child that cannot be
+// created leaves no new parent, and two calls at the same time do not both
+// create the pair.
+func (s *Service) getOrCreateChild(parentName, childName string, t Type) (*Category, error) {
+	var child *Category
+	err := s.runInTx(func(b *Service) error {
+		parent, err := b.repo.GetByName(parentName, nil)
+		if err != nil {
+			if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+				return fmt.Errorf("lookup parent %q: %w", parentName, err)
+			}
+			parent = NewCategory(parentName, t)
+			if err := b.repo.Create(parent); err != nil {
+				return fmt.Errorf("create parent %q: %w", parentName, err)
+			}
+		}
+		child, err = b.repo.GetByName(childName, &parent.ID)
+		if err == nil {
+			return nil
+		}
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+			return fmt.Errorf("lookup child %q under %q: %w", childName, parentName, err)
+		}
+		child = NewSubcategory(childName, parent.ID, t)
+		if err := b.repo.Create(child); err != nil {
+			return fmt.Errorf("create child %q under %q: %w", childName, parentName, err)
+		}
+		return nil
+	})
 	if err != nil {
-		if _, ok := err.(*dberrors.NotFoundError); !ok {
-			return nil, fmt.Errorf("lookup parent %q: %w", LoanCategoryName, err)
-		}
-		parent = NewCategory(LoanCategoryName, TypeExpense)
-		if err := s.repo.Create(parent); err != nil {
-			return nil, fmt.Errorf("create parent %q: %w", LoanCategoryName, err)
-		}
-	}
-	child, err := s.repo.GetByName(LoanPrincipalChildName, &parent.ID)
-	if err == nil {
-		return child, nil
-	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
-		return nil, fmt.Errorf("lookup child %q under %q: %w", LoanPrincipalChildName, LoanCategoryName, err)
-	}
-	child = NewSubcategory(LoanPrincipalChildName, parent.ID, TypeExpense)
-	if err := s.repo.Create(child); err != nil {
-		return nil, fmt.Errorf("create child %q under %q: %w", LoanPrincipalChildName, LoanCategoryName, err)
+		return nil, err
 	}
 	return child, nil
 }
@@ -193,22 +172,29 @@ func (s *Service) GetOrCreateLoanPrincipalCategory() (*Category, error) {
 // the category was created, already existed as the system category, or
 // the lookup failed (see err).
 func (s *Service) EnsureValueAdjustmentCategory() (userCollision bool, err error) {
-	existing, err := s.repo.GetByName(ValueAdjustmentCategoryName, nil)
-	if err == nil {
-		// A category with this name already exists at the top level.
-		// If it is the system one we seeded, there is nothing to do;
-		// otherwise it is a user category we must not touch.
-		return !existing.IsSystem, nil
-	}
-	if _, ok := err.(*dberrors.NotFoundError); !ok {
-		return false, fmt.Errorf("lookup %q: %w", ValueAdjustmentCategoryName, err)
-	}
+	err = s.runInTx(func(b *Service) error {
+		existing, err := b.repo.GetByName(ValueAdjustmentCategoryName, nil)
+		if err == nil {
+			// A category with this name already exists at the top level.
+			// If it is the system one we seeded, there is nothing to do;
+			// otherwise it is a user category we must not touch.
+			userCollision = !existing.IsSystem
+			return nil
+		}
+		if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
+			return fmt.Errorf("lookup %q: %w", ValueAdjustmentCategoryName, err)
+		}
 
-	cat := NewSystemCategory(ValueAdjustmentCategoryName, TypeExpense)
-	if err := s.repo.Create(cat); err != nil {
-		return false, fmt.Errorf("create %q: %w", ValueAdjustmentCategoryName, err)
+		cat := NewSystemCategory(ValueAdjustmentCategoryName, TypeExpense)
+		if err := b.repo.Create(cat); err != nil {
+			return fmt.Errorf("create %q: %w", ValueAdjustmentCategoryName, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return userCollision, nil
 }
 
 // Create validates and creates a new category.

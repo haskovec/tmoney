@@ -9,7 +9,7 @@ import (
 )
 
 // This file holds the Service type itself: its dependencies, its constructor, and
-// the join-if-bound transaction triad (InTx / q / runInTx) every other file in the
+// the join-if-bound transaction triad (InTx / q / RunInTx) every other file in the
 // package relies on. The behavior is spread across sibling service_*.go files;
 // they are all methods on this one type, which the package deliberately does not
 // split (see specs/design-service-decomposition.md section 3 for why).
@@ -179,11 +179,11 @@ func (s *Service) q() db.Queryer {
 	return s.db.Conn()
 }
 
-// runInTx begins a new transaction if the service is unbound, or joins the
+// RunInTx begins a new transaction if the service is unbound, or joins the
 // already-bound transaction. This is what makes service methods composable
 // without savepoints: an outer flow binds once, inner calls join. A bound
 // service must never reach db.WithTx (nesting would deadlock the mutex).
-func (s *Service) runInTx(fn func(b *Service) error) error {
+func (s *Service) RunInTx(fn func(b *Service) error) error {
 	if s.tx != nil {
 		return fn(s) // already bound — join the caller's tx
 	}

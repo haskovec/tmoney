@@ -22,10 +22,12 @@ type OpenPositionChecker interface {
 
 // Service provides business logic for security operations.
 type Service struct {
-	repo            *Repository
-	db              *db.DB
-	lotChecker      OpenLotChecker
-	positionChecker OpenPositionChecker
+	repo *Repository
+	db   *db.DB
+	// lotChecker and positionChecker give the checker that reads in tx. Each
+	// is nil when the service was built without it.
+	lotChecker      func(tx db.Queryer) OpenLotChecker
+	positionChecker func(tx db.Queryer) OpenPositionChecker
 }
 
 // NewService creates a new Service.
@@ -43,17 +45,25 @@ func NewService(repo *Repository, database *db.DB, opts ...ServiceOption) *Servi
 // ServiceOption configures optional dependencies for the security Service.
 type ServiceOption func(*Service)
 
-// WithLotChecker sets the lot checker for position validation.
-func WithLotChecker(checker OpenLotChecker) ServiceOption {
+// txBinder is a repository that WithTx binds to a transaction. C is the type
+// that WithTx gives.
+type txBinder[C any] interface {
+	WithTx(tx db.Queryer) C
+}
+
+// WithLotChecker sets the lot checker for position validation. Hide binds it
+// to the transaction that hides the security.
+func WithLotChecker[C OpenLotChecker](checker txBinder[C]) ServiceOption {
 	return func(s *Service) {
-		s.lotChecker = checker
+		s.lotChecker = func(tx db.Queryer) OpenLotChecker { return checker.WithTx(tx) }
 	}
 }
 
-// WithPositionChecker sets the position checker for position validation.
-func WithPositionChecker(checker OpenPositionChecker) ServiceOption {
+// WithPositionChecker sets the position checker for position validation. Hide
+// binds it to the transaction that hides the security.
+func WithPositionChecker[C OpenPositionChecker](checker txBinder[C]) ServiceOption {
 	return func(s *Service) {
-		s.positionChecker = checker
+		s.positionChecker = func(tx db.Queryer) OpenPositionChecker { return checker.WithTx(tx) }
 	}
 }
 
@@ -67,7 +77,9 @@ func (s *Service) Create(security *Security) error {
 	if err := s.validateSecurity(security); err != nil {
 		return err
 	}
-	return s.repo.Create(security)
+	return s.db.WithTx(func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).Create(security)
+	})
 }
 
 // GetByID retrieves a security by its ID.
@@ -205,7 +217,9 @@ func (s *Service) Update(security *Security) error {
 	if err := s.validateSecurity(security); err != nil {
 		return err
 	}
-	return s.repo.Update(security)
+	return s.db.WithTx(func(tx db.Queryer) error {
+		return s.repo.WithTx(tx).Update(security)
+	})
 }
 
 // Delete removes a security. If any investment transaction, lot, position,
@@ -237,55 +251,64 @@ func (s *Service) List(filter Filter) ([]*Security, error) {
 
 // Hide marks a security as hidden.
 // Fails if any account holds shares of this security (via lots or positions).
+// The checks and the write run in one transaction, so a buy that comes just
+// before the write is seen.
 func (s *Service) Hide(id types.ID) error {
-	sec, err := s.repo.GetByID(id)
-	if err != nil {
-		return err
-	}
-
-	if sec.Hidden {
-		return &AlreadyHiddenError{ID: id.String()}
-	}
-
-	// Check for open lots (lot-tracking accounts).
-	if s.lotChecker != nil {
-		hasLots, err := s.lotChecker.HasOpenLots(id)
+	return s.db.WithTx(func(tx db.Queryer) error {
+		repo := s.repo.WithTx(tx)
+		sec, err := repo.GetByID(id)
 		if err != nil {
-			return fmt.Errorf("failed to check open lots: %w", err)
+			return err
 		}
-		if hasLots {
-			return &HasOpenPositionsError{ID: id.String()}
-		}
-	}
 
-	// Check for non-zero positions (non-lot-tracking accounts).
-	if s.positionChecker != nil {
-		hasPositions, err := s.positionChecker.HasOpenPositions(id)
-		if err != nil {
-			return fmt.Errorf("failed to check open positions: %w", err)
+		if sec.Hidden {
+			return &AlreadyHiddenError{ID: id.String()}
 		}
-		if hasPositions {
-			return &HasOpenPositionsError{ID: id.String()}
-		}
-	}
 
-	sec.Hide()
-	return s.repo.Update(sec)
+		// Check for open lots (lot-tracking accounts).
+		if s.lotChecker != nil {
+			hasLots, err := s.lotChecker(tx).HasOpenLots(id)
+			if err != nil {
+				return fmt.Errorf("failed to check open lots: %w", err)
+			}
+			if hasLots {
+				return &HasOpenPositionsError{ID: id.String()}
+			}
+		}
+
+		// Check for non-zero positions (non-lot-tracking accounts).
+		if s.positionChecker != nil {
+			hasPositions, err := s.positionChecker(tx).HasOpenPositions(id)
+			if err != nil {
+				return fmt.Errorf("failed to check open positions: %w", err)
+			}
+			if hasPositions {
+				return &HasOpenPositionsError{ID: id.String()}
+			}
+		}
+
+		sec.Hide()
+		return repo.Update(sec)
+	})
 }
 
-// Unhide marks a security as visible.
+// Unhide marks a security as visible. It reads and writes the security in one
+// transaction.
 func (s *Service) Unhide(id types.ID) error {
-	security, err := s.repo.GetByID(id)
-	if err != nil {
-		return err
-	}
+	return s.db.WithTx(func(tx db.Queryer) error {
+		repo := s.repo.WithTx(tx)
+		security, err := repo.GetByID(id)
+		if err != nil {
+			return err
+		}
 
-	if !security.Hidden {
-		return &NotHiddenError{ID: id.String()}
-	}
+		if !security.Hidden {
+			return &NotHiddenError{ID: id.String()}
+		}
 
-	security.Unhide()
-	return s.repo.Update(security)
+		security.Unhide()
+		return repo.Update(security)
+	})
 }
 
 // =============================================================================

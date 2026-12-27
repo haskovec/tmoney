@@ -65,7 +65,7 @@ func (s *Service) RecreateWithSplits(transaction *Transaction, splits []*Split, 
 // transaction that writes, so a check passes on the state that the write
 // changes: an account closed between the check and the write is refused.
 func (s *Service) createWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		return b.createWithSplitsTx(transaction, splits, counterparts, restore)
 	})
 }
@@ -228,7 +228,7 @@ func (s *Service) ReplaceSplits(transactionID types.ID, splits []*Split) error {
 // It reads the row and checks the replacement in the database transaction
 // that writes it, so a check passes on the state that the write changes.
 func (s *Service) replaceSplits(transactionID types.ID, splits []*Split, counterparts map[types.ID]LineCounterpart, restore bool) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		return b.replaceSplitsTx(transactionID, splits, counterparts, restore)
 	})
 }
@@ -393,7 +393,7 @@ func (s *Service) RevertWithSplits(transaction *Transaction, splits []*Split, co
 // counterparts goes to replaceSplits, and dates the kept lines' counterparts
 // of a revert.
 func (s *Service) updateWithSplits(transaction *Transaction, splits []*Split, counterparts map[types.ID]LineCounterpart, revert bool) error {
-	return s.runInTx(func(b *Service) error {
+	return s.RunInTx(func(b *Service) error {
 		write := rowEditWithSplits
 		if revert {
 			write = rowRestore

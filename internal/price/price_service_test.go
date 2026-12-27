@@ -14,9 +14,8 @@ import (
 
 func createTestSecurityForService(t *testing.T, secRepo *security.Repository) *security.Security {
 	t.Helper()
-	svc := security.NewService(secRepo, nil)
 	sec := security.NewSecurity("AAPL", "Apple Inc.", security.TypeStock)
-	if err := svc.Create(sec); err != nil {
+	if err := secRepo.Create(sec); err != nil {
 		t.Fatalf("Failed to create test security: %v", err)
 	}
 	return sec
