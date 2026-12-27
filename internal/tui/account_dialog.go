@@ -649,8 +649,36 @@ func (a *App) afterAccountDeleted(msg accountDeletedMsg) tea.Cmd {
 	onScreen := a.sidebar.SelectedAccountID() == msg.accountID &&
 		(a.currentView == msg.from || e.resume.subject == resumeAccount)
 	if !onScreen {
+		a.forgetAccount(msg.accountID)
 		return a.reloadAfterAccountWrite()
 	}
 	a.switchView(ViewDashboard)
+	a.forgetAccount(msg.accountID)
 	return tea.Batch(a.loadSidebarData(), a.dashboard.load(a.dashboardDeps()))
+}
+
+// forgetAccount empties each view that has the account id, and drops it from
+// the selection of the sidebar, so that Esc does not come back to an account
+// that is gone.
+func (a *App) forgetAccount(id types.ID) {
+	for view, shown := range map[View]types.ID{
+		ViewRegister:           a.sidebar.SelectedAccountID(), // see its reload
+		ViewReconciliation:     a.reconciliation.accountID(),
+		ViewInvestmentRegister: a.investmentRegister.accountID,
+		ViewPortfolio:          a.portfolio.accountID,
+		ViewAmortization:       a.amortization.accountID,
+	} {
+		if shown != id {
+			continue
+		}
+		if e, ok := viewFor(view); ok {
+			e.reset(a)
+		}
+		if a.previousView == view {
+			a.previousView = ViewDashboard
+		}
+	}
+	if a.sidebar.SelectedAccountID() == id {
+		a.sidebar.SelectAccount(types.NilID)
+	}
 }

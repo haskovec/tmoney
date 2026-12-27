@@ -508,7 +508,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.prices.applyData(a.priceDeps(), msg.data)
 
 	case priceChartDebounceTickMsg:
-		return a, a.prices.handleChartDebounceTick(a.priceDeps(), msg)
+		return a, a.prices.handleChartDebounceTick(a.priceDeps(), a.currentView == ViewPrices, msg)
 
 	case priceChartHistoryLoadedMsg:
 		a.prices.applyChartHistory(msg)

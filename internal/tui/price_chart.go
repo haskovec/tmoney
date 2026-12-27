@@ -165,13 +165,18 @@ func (s *priceViewState) fetchChartHistory(d priceDeps, secID types.ID) tea.Cmd 
 	})
 }
 
+// dropChartWait drops the tick of the newest wait: the list that it was made
+// for leaves the screen.
+func (s *priceViewState) dropChartWait() { s.chartWaits = 0 }
+
 // handleChartDebounceTick fetches the chart history for the row the tick
-// was scheduled against, unless the list is no longer on screen, the cursor
+// was scheduled against, unless the list is no longer on screen (onScreen is
+// whether the Prices view is the current view), the cursor
 // has moved off that row (the move scheduled its own tick), or
 // the history is already cached — in which case it only promotes the cached
 // series to displayed.
-func (s *priceViewState) handleChartDebounceTick(d priceDeps, msg priceChartDebounceTickMsg) tea.Cmd {
-	if s.data == nil || s.data.mode != pricesViewList || s.listCursorSecurityID() != msg.secID {
+func (s *priceViewState) handleChartDebounceTick(d priceDeps, onScreen bool, msg priceChartDebounceTickMsg) tea.Cmd {
+	if !onScreen || s.data == nil || s.data.mode != pricesViewList || s.listCursorSecurityID() != msg.secID {
 		return nil
 	}
 	if s.data.historyCache != nil {
