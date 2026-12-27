@@ -37,6 +37,18 @@ type reconciliationViewState struct {
 // reset gives the view the state that it has before its first load.
 func (s *reconciliationViewState) reset() { *s = reconciliationViewState{} }
 
+// accountID returns the account of the session that is on screen or opens, or
+// NilID.
+func (s *reconciliationViewState) accountID() types.ID {
+	switch {
+	case s.data != nil && s.data.account != nil:
+		return s.data.account.ID
+	case s.opening.account != nil:
+		return s.opening.account.ID
+	}
+	return types.NilID
+}
+
 // reconciliationViewData holds the loaded data for the reconciliation view.
 type reconciliationViewData struct {
 	session       *reconciliation.Session
@@ -586,9 +598,7 @@ func (a *App) canRetryReconciliation() bool {
 // the user has not seen it, and that write could fail as the load did.
 func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 	acct := a.reconciliation.opening.account
-	// A load in flight is dropped (see loadOf).
-	a.reconciliation.reset()
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	if acct != nil {
 		a.statusbar.AddNotification(
 			fmt.Sprintf("Reconciliation of %s is not cancelled. Start it again to work in it.", acct.Name),
@@ -596,6 +606,22 @@ func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 		)
 	}
 	return a.loadSelectedRegister()
+}
+
+// leaveReconciliation opens the register and forgets the session.
+func (a *App) leaveReconciliation() {
+	a.switchView(ViewRegister)
+	a.forgetReconciliation()
+}
+
+// forgetReconciliation empties the Reconciliation view, so that Esc does not
+// come back to a session that is over. A load in flight is dropped (see
+// loadOf).
+func (a *App) forgetReconciliation() {
+	a.reconciliation.reset()
+	if a.previousView == ViewReconciliation {
+		a.previousView = ViewDashboard
+	}
 }
 
 // handleReconciliationKeys handles key presses in the reconciliation view.
@@ -748,11 +774,11 @@ func (a *App) leaveEndedSession(s endedSession) bool {
 	if d == nil || d.session == nil || d.session.ID != s.id {
 		return false
 	}
-	a.reconciliation.data, a.reconciliation.table = nil, nil
 	if a.currentView != ViewReconciliation {
+		a.forgetReconciliation()
 		return false
 	}
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	return true
 }
 
