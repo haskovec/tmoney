@@ -336,11 +336,9 @@ var securityDependents = []struct{ label, query string }{
 	{"prices", `SELECT COUNT(*) FROM security_prices WHERE security_id = CAST(? AS UUID)`},
 }
 
-// Delete removes a security from the database. It fails with a
-// HasDependentsError, and writes nothing, if any row in securityDependents
-// refers to the security. Run it in a transaction (WithTx) so that no such
-// row can be added between the checks and the delete.
-func (r *Repository) Delete(ctx context.Context, id types.ID) error {
+// CheckUnused returns a HasDependentsError if any row in securityDependents
+// refers to the security.
+func (r *Repository) CheckUnused(ctx context.Context, id types.ID) error {
 	for _, dep := range securityDependents {
 		var count int
 		if err := r.q().QueryRowContext(ctx, dep.query, id.String()).Scan(&count); err != nil {
@@ -354,6 +352,17 @@ func (r *Repository) Delete(ctx context.Context, id types.ID) error {
 				Count:      count,
 			}
 		}
+	}
+	return nil
+}
+
+// Delete removes a security from the database. It fails with a
+// HasDependentsError, and writes nothing, if any row in securityDependents
+// refers to the security. Run it in a transaction (WithTx) so that no such
+// row can be added between the checks and the delete.
+func (r *Repository) Delete(ctx context.Context, id types.ID) error {
+	if err := r.CheckUnused(ctx, id); err != nil {
+		return err
 	}
 
 	result, err := r.q().ExecContext(ctx, `DELETE FROM securities WHERE id = CAST(? AS UUID)`, id.String())

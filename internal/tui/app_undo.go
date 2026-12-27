@@ -33,6 +33,20 @@ func (a *App) performUndo() tea.Cmd {
 	})
 }
 
+// undoable returns the run of a write that goes on the undo stack as
+// description. It records the rows that write changes (see
+// undo.RecordedCommand). Call it before asWrite, so that the write uses the
+// file and the stack of the time when Update made it.
+func (a *App) undoable(description string) func(ctx context.Context, write func(ctx context.Context) error) error {
+	undoManager, database := a.undoManager, a.db
+	return func(ctx context.Context, write func(ctx context.Context) error) error {
+		if undoManager == nil {
+			return errors.New("undo manager not available")
+		}
+		return undoManager.Execute(ctx, undo.NewRecordedCommand(database, description, write))
+	}
+}
+
 // performRedo returns a tea.Cmd that redoes the last undone operation.
 func (a *App) performRedo() tea.Cmd {
 	if a.undoManager == nil {

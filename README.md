@@ -631,6 +631,8 @@ The CLI provides full access to all features for scripting and automation.
 
 A few interactive features are deliberately TUI-only: undo/redo (CLI operations are final), the price history chart (`price list` shows the same data), the paycheck wizard, and editing individual split lines (creation via `transaction add --split` is supported).
 
+Undo (`Ctrl+Z`) and redo (`Ctrl+Y`) work for the current session of the TUI. They cover transactions, transfers, accounts, payee defaults, scheduled transactions, reconciliations, securities and prices. They do not cover the price refresh and the import of transactions. An undo that is not possible any more, because a later change depends on the action, is refused and changes nothing.
+
 ### Global Options
 
 ```

@@ -140,7 +140,7 @@ func (s *Service) GetLatestPrices(ctx context.Context) ([]*LatestPrice, error) {
 
 // DeletePrice removes a security price by its ID.
 func (s *Service) DeletePrice(ctx context.Context, id types.ID) error {
-	return s.repo.Delete(ctx, id)
+	return s.DeletePrices(ctx, []types.ID{id})
 }
 
 // DeletePrices removes the prices with the given IDs, in one transaction: when

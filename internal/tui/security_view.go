@@ -360,7 +360,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (handled bool, cmd tea
 				label = fmt.Sprintf("%s (%s)", sec.Ticker, sec.Name)
 			}
 			svc := a.services
-			file := a.fileOfOpen()
+			file, save := a.fileOfOpen(), a.undoable("Delete security")
 			a.showConfirmDialog(
 				"Delete Security",
 				fmt.Sprintf("Delete %s?", label),
@@ -368,7 +368,7 @@ func (a *App) handleSecurityViewKeys(msg tea.KeyPressMsg) (handled bool, cmd tea
 					if svc.Security == nil {
 						return errMsg{err: fmt.Errorf("security service not available")}
 					}
-					if err := svc.Security.Delete(ctx, secID); err != nil {
+					if err := save(ctx, func(ctx context.Context) error { return svc.Security.Delete(ctx, secID) }); err != nil {
 						return errMsg{err: err}
 					}
 					return securityDeletedMsg{fileOf: file}
@@ -461,18 +461,21 @@ func (a *App) toggleSecurityHidden(sec *security.Security) tea.Cmd {
 	hidden := sec.Hidden
 	secID := sec.ID
 	svc := a.services
-	file := a.fileOfOpen()
+	description := "Hide security"
+	if hidden {
+		description = "Unhide security"
+	}
+	file, save := a.fileOfOpen(), a.undoable(description)
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
 		}
-		var err error
-		if hidden {
-			err = svc.Security.Unhide(ctx, secID)
-		} else {
-			err = svc.Security.Hide(ctx, secID)
-		}
-		if err != nil {
+		if err := save(ctx, func(ctx context.Context) error {
+			if hidden {
+				return svc.Security.Unhide(ctx, secID)
+			}
+			return svc.Security.Hide(ctx, secID)
+		}); err != nil {
 			return errMsg{err: err}
 		}
 		return securityHiddenMsg{hidden: !hidden, fileOf: file}
@@ -670,7 +673,7 @@ func (a *App) submitSecurityDialog() (tea.Model, tea.Cmd) {
 // createSecurity creates a new security via the service.
 func (a *App) createSecurity(ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Create security")
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
@@ -682,7 +685,7 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 		sec.SetExchange(exchange)
 		sec.SetISIN(isin)
 
-		if err := svc.Security.Create(ctx, sec); err != nil {
+		if err := save(ctx, func(ctx context.Context) error { return svc.Security.Create(ctx, sec) }); err != nil {
 			return errMsg{err: err}
 		}
 		return securityAddedMsg{id: sec.ID, fileOf: file}
@@ -692,7 +695,7 @@ func (a *App) createSecurity(ticker, name, isin string, secType security.Type, a
 // updateSecurity updates an existing security via the service.
 func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType security.Type, assetClass security.AssetClass, currency, exchange string) tea.Cmd {
 	svc := a.services
-	file := a.fileOfOpen()
+	file, save := a.fileOfOpen(), a.undoable("Edit security")
 	return asWrite(file, func(ctx context.Context) tea.Msg {
 		if svc.Security == nil {
 			return errMsg{err: fmt.Errorf("security service not available")}
@@ -711,7 +714,7 @@ func (a *App) updateSecurity(id types.ID, ticker, name, isin string, secType sec
 		sec.SetExchange(exchange)
 		sec.SetISIN(isin)
 
-		if err := svc.Security.Update(ctx, sec); err != nil {
+		if err := save(ctx, func(ctx context.Context) error { return svc.Security.Update(ctx, sec) }); err != nil {
 			return errMsg{err: err}
 		}
 		return securityUpdatedMsg{fileOf: file}
