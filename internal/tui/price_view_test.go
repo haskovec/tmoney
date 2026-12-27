@@ -2273,6 +2273,7 @@ func setupAppWithTwoSecurities(t *testing.T) (*App, *fakeRefreshProvider, []*sec
 		},
 		historyCache: newHistoryCache(),
 	}
+	a.currentView = ViewPrices // a chart tick counts only there
 	return a, fp, secs
 }
 
