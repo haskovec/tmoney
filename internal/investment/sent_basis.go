@@ -447,8 +447,10 @@ func (r *sentBasisRun) moveLot(lot *Lot, mv lotMove, acct *account.Account, refu
 		}
 	}
 	cost := lot.CostPerShare.Add(mv.cost)
-	if !cost.IsPositive() {
-		return refuse(fmt.Sprintf("the lot the shares opened in %q would cost $0 or less a share", acct.Name))
+	if cost.IsNegative() {
+		// A cost of $0 is valid: shares received at no cost. A share transfer
+		// that would carry a basis of $0 is refused in moveTransfer.
+		return refuse(fmt.Sprintf("the lot the shares opened in %q would cost less than $0 a share", acct.Name))
 	}
 	if err := s.lotRepo.UpdateCostPerShare(lot.ID, cost); err != nil {
 		return err
