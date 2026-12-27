@@ -116,11 +116,7 @@ func TestRecordedCommand_Ledger_Property(t *testing.T) {
 					dumps = append(dumps, now)
 					ran[a.name]++
 				} else if dbtest.DiffDumps(dumps[len(dumps)-1], now) != "" {
-					// A refused trade can keep the repair that it made first
-					// (healInOwnTx). The next undo starts from here.
-					t.Logf("%s (%v) repaired rows", a.name, err)
-					f.m.Clear()
-					dumps = [][]string{now}
+					t.Fatalf("%s (%v) changed the file and is not on the stack", a.name, err)
 				}
 			}
 			t.Log(ran)
@@ -348,5 +344,66 @@ func TestRecordedCommand_NewUpdatedAt(t *testing.T) {
 	}
 	if _, err := f.m.Undo(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRecordedCommand_Repair: a trade repairs the stored position in a
+// transaction of its own before it runs. The undo takes back both. When the
+// trade then fails, the repair is on the stack by itself.
+func TestRecordedCommand_Repair(t *testing.T) {
+	for _, tc := range []struct {
+		shares, description string
+	}{
+		{"3", "Sell"},
+		{"50", "Sell (the part that was saved)"},
+	} {
+		t.Run(tc.shares+" shares", func(t *testing.T) {
+			f := newLedgerFixture(t)
+			f.mustRun(t, f.buy(f.accts[2], "2024-01-10", "10", "25"))
+			f.m.Clear()
+			if _, err := f.db.Conn().ExecContext(t.Context(), `UPDATE investment_positions SET shares = 4`); err != nil {
+				t.Fatal(err)
+			}
+			before := dbtest.Dump(t, f.db)
+			if err := f.run(t, f.sell(f.accts[2], "2024-02-01", tc.shares, "30")); (err != nil) != (tc.shares == "50") {
+				t.Fatalf("error = %v", err)
+			}
+			after := dbtest.Dump(t, f.db)
+			if got := f.m.UndoDescription(); got != tc.description {
+				t.Fatalf("description = %q, want %q", got, tc.description)
+			}
+			for _, step := range []struct {
+				run  func(context.Context) (string, error)
+				want []string
+			}{{f.m.Undo, before}, {f.m.Redo, after}, {f.m.Undo, before}} {
+				if _, err := step.run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if diff := dbtest.DiffDumps(step.want, dbtest.Dump(t, f.db)); diff != "" {
+					t.Errorf("the file is not as it was:%s", diff)
+				}
+			}
+		})
+	}
+}
+
+// TestRecordedCommand_RedoKeepsAPriceOfItsDate: a refresh stored a price for
+// the date of a trade after the undo of the trade. The redo keeps that price.
+func TestRecordedCommand_RedoKeepsAPriceOfItsDate(t *testing.T) {
+	f := newLedgerFixture(t)
+	day := types.MustParseDate("2024-01-10")
+	f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "25"))
+	if _, err := f.m.Undo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := price.NewPrice(f.secs[0].ID, day, types.MustNewMoney("26.5"), price.SourceImport)
+	if _, err := f.svc.Price.BulkImport(t.Context(), []*price.Price{refreshed}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.Redo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.svc.Price.GetBySecurityAndDate(t.Context(), f.secs[0].ID, day); err != nil || !got.Price.Equal(refreshed.Price) {
+		t.Errorf("the price is %v, %v; want the later one", got, err)
 	}
 }
