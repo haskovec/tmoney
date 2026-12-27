@@ -177,6 +177,12 @@ func (f *ledgerFixture) randomAction(t *testing.T, r *rand.Rand) ledgerAction {
 		if r.IntN(2) == 0 {
 			day = row.Date
 		}
+		if r.IntN(6) == 0 {
+			return ledgerAction{"edit type", func(ctx context.Context) error {
+				_, err := edit.UpdateDeposit(ctx, row.ID, acct.ID, day, amount, "edited")
+				return err
+			}}
+		}
 		return ledgerAction{"edit " + string(row.Type), func(ctx context.Context) (err error) {
 			switch row.Type {
 			case investment.TransactionTypeBuy:
@@ -327,5 +333,20 @@ func TestRecordedCommand_KeepsALaterPrice(t *testing.T) {
 	}
 	if rows, err := f.svc.InvestmentValuation.ListTransactions(t.Context(), f.accts[0].ID, investment.TransactionFilter{}); err != nil || len(rows) != 0 {
 		t.Errorf("the account has %d rows, %v; want none", len(rows), err)
+	}
+}
+
+// TestRecordedCommand_NewUpdatedAt: the undo of another command can give a row
+// back with a new updated_at only. That is no later change.
+func TestRecordedCommand_NewUpdatedAt(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.mustRun(t, f.buy(f.accts[0], "2024-01-10", "10", "25"))
+	for _, table := range []string{"investment_transactions", "investment_lots"} {
+		if _, err := f.db.Conn().ExecContext(t.Context(), `UPDATE `+table+` SET updated_at = updated_at + INTERVAL 1 HOUR`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.m.Undo(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

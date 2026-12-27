@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/haskovec/tmoney/internal/account"
 	"github.com/haskovec/tmoney/internal/category"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/investment"
 	"github.com/haskovec/tmoney/internal/transaction"
 	"github.com/haskovec/tmoney/internal/transfer"
@@ -278,8 +279,8 @@ type transferDeps struct {
 	categories func() *category.Service
 	transfers  func() *transfer.Service
 	undo       func() *undo.Manager
-	// replace runs the write that turns a row into a transfer (see undoable).
-	replace func(ctx context.Context, write func(ctx context.Context) error) error
+	// database is the file that a recorded command writes (see undoable).
+	database func() *db.DB
 	// file tags the messages of the loads (see fileOf).
 	file func() fileOf
 	// opening tags the load that opens the dialog (see App.opening). Unlike the
@@ -291,7 +292,7 @@ type transferDeps struct {
 // accessor may legitimately return nil — an App built by a test has no services
 // — so each caller keeps its own nil guard.
 func (a *App) transferDeps() transferDeps {
-	undoManager := a.undoManager
+	undoManager, database := a.undoManager, a.db
 	svc := a.services
 	file := a.fileOfOpen()
 	return transferDeps{
@@ -299,7 +300,7 @@ func (a *App) transferDeps() transferDeps {
 		categories: func() *category.Service { return svc.Category },
 		transfers:  func() *transfer.Service { return svc.Transfer },
 		undo:       func() *undo.Manager { return undoManager },
-		replace:    a.undoable("Change to a transfer"),
+		database:   func() *db.DB { return database },
 		file:       func() fileOf { return file },
 		opening:    a.opening.tag,
 	}
@@ -715,10 +716,11 @@ func (s *transferSurface) submit(deps transferDeps, currentAcct types.ID) tea.Cm
 		}
 		var res *transfer.Result
 		if replaces != nil {
-			if err := deps.replace(ctx, func(ctx context.Context) (err error) {
+			cmd := undo.NewRecordedCommand(deps.database(), "Change to a transfer", func(ctx context.Context) (err error) {
 				res, err = svc.ReplaceWithTransfer(ctx, replaces.ID, spec)
 				return err
-			}); err != nil {
+			})
+			if err := undoMgr.Execute(ctx, cmd); err != nil {
 				return errMsg{err: fmt.Errorf("failed to change the row to a transfer: %w", err)}
 			}
 		} else {

@@ -130,6 +130,7 @@ func newInvRegTransferEnv(t *testing.T, otherType account.Type) *invRegTransferE
 		menubar:     widget.NewMenuBar(),
 		statusbar:   widget.NewStatusBar(),
 		sidebar:     sidebar.New(),
+		db:          database,
 		services: app.Services{
 			Investment: svc.Investment,
 			Transfer:   svc.Transfer,
