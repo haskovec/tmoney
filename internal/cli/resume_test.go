@@ -214,3 +214,20 @@ func TestLaunchersGetTheStderrOfTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// The start of the TUI says on its errW that it waits for its file.
+func TestRunTUI_SaysThatItWaitsOnItsWriter(t *testing.T) {
+	stubOpen(t, 0, nil)
+	openDatabase = func(_ string, waiting func()) (*db.DB, error) {
+		waiting()
+		return nil, db.ErrGateBusy
+	}
+	file := closedDBFile(t)
+	var stderr bytes.Buffer
+	if err := runTUI(file, &stderr); !errors.Is(err, db.ErrGateBusy) {
+		t.Fatalf("runTUI: error = %v, want ErrGateBusy", err)
+	}
+	if want := "Waiting for another tmoney to close " + file + "...\n"; stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
+	}
+}
