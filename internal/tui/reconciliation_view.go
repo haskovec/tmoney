@@ -586,9 +586,7 @@ func (a *App) canRetryReconciliation() bool {
 // the user has not seen it, and that write could fail as the load did.
 func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 	acct := a.reconciliation.opening.account
-	// A load in flight is dropped (see loadOf).
-	a.reconciliation.reset()
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	if acct != nil {
 		a.statusbar.AddNotification(
 			fmt.Sprintf("Reconciliation of %s is not cancelled. Start it again to work in it.", acct.Name),
@@ -596,6 +594,17 @@ func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 		)
 	}
 	return a.loadSelectedRegister()
+}
+
+// leaveReconciliation opens the register and forgets the session, so that Esc
+// does not come back to a session that is over. A load in flight is dropped
+// (see loadOf).
+func (a *App) leaveReconciliation() {
+	a.reconciliation.reset()
+	a.switchView(ViewRegister)
+	if a.previousView == ViewReconciliation {
+		a.previousView = ViewDashboard
+	}
 }
 
 // handleReconciliationKeys handles key presses in the reconciliation view.
