@@ -205,6 +205,7 @@ CREATE TABLE transaction_splits (
 );
 
 CREATE INDEX idx_splits_transaction ON transaction_splits(transaction_id);
+CREATE INDEX idx_splits_transfer ON transaction_splits(transfer_id);
 ```
 
 > **Note — stale DDL (pre-`014`).** The definition above predates the
@@ -401,6 +402,15 @@ makes the same state in the file itself: it changes the key of one row in the
 stored index block, and the `UPDATE` then fails with the error above. Those tests
 fail, and do not skip, when the fault cannot be made.
 
+A damaged index also hides its row from a read. A lookup such as
+`transaction_id = CAST(? AS UUID)` reads through the index, so it does not find
+a row whose key is missing, and gives no error. Migration 049 therefore makes
+the three split indexes again (`idx_splits_transaction`, `idx_splits_transfer`
+and `idx_scheduled_split_items_parent`): the migrations that ran on DuckDB 2.0.1
+had made every other secondary index again, but not these. An upgrade to version
+49 repairs them with no `db reindex`. `internal/db/migration_049_test.go` damages
+each one in a file of version 48 and pins the repair.
+
 The abort lands on **commit**, not on the statement: DuckDB defers the index
 erase of an already-stored row to commit time, so the `UPDATE` reports success
 and a correct `RowsAffected`, and only `tx.Commit()` fails. That is why the
@@ -480,6 +490,9 @@ that can desync and block a write:
   `index`) and does not create its five secondary indexes again. The table is
   small, none of the indexes was UNIQUE, and the asset allocation report
   updates `asset_class` often, so an index on it was only risk.
+- Migration 049 drops the three indexes of `corporate_actions` (date, security
+  and target). The queries by security compare two columns at a time, which scans
+  the table, nothing filters on `action_date`, and the table is small.
 
 Narrowing an `UPDATE` only helps when the narrowed set excludes every indexed
 column. It does not help `scheduled_transactions`, because the advance writes

@@ -1028,8 +1028,8 @@ CREATE TABLE corporate_actions (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_corp_actions_security ON corporate_actions(security_id);
-CREATE INDEX idx_corp_actions_date ON corporate_actions(action_date);
+-- No secondary index: migration 049 dropped the three that there were. The
+-- table is small and its queries scan it.
 ```
 
 ### accounts table modification
