@@ -168,7 +168,8 @@ func runInvestmentEdit(ctx context.Context, opts *investmentEditOptions, w, errW
 		finalStatus = newStatus
 	}
 
-	acct, err := svc.Account.GetByID(ctx, old.AccountID)
+	// The change is saved: a cancel must not show it in the wrong currency.
+	acct, err := svc.Account.GetByID(context.WithoutCancel(ctx), old.AccountID)
 	currency := "USD"
 	if err == nil {
 		currency = acct.Currency
