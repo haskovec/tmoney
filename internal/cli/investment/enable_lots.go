@@ -104,7 +104,8 @@ func runInvestmentEnableLots(ctx context.Context, opts *investmentEnableLotsOpti
 
 	anyApplied := false
 	failed := false
-	for _, acct := range targets {
+	var stopped error
+	for i, acct := range targets {
 		res, err := svc.Investment.EnableLots(ctx, acct.ID, method, opts.confirm)
 		if err != nil {
 			if blocked, ok := errors.AsType[*investmentdom.BackfillBlockedError](err); ok {
@@ -119,7 +120,7 @@ func runInvestmentEnableLots(ctx context.Context, opts *investmentEnableLotsOpti
 				return err
 			}
 			if ctx.Err() != nil { // the accounts before this one are saved
-				failed = true
+				stopped = fmt.Errorf("stopped after %d of %d accounts: %w", i, len(targets), ctx.Err())
 				break
 			}
 			fmt.Fprintf(w, "%s: error: %v\n", acct.Name, err)
@@ -134,6 +135,9 @@ func runInvestmentEnableLots(ctx context.Context, opts *investmentEnableLotsOpti
 
 	if anyApplied {
 		cmdutil.AutoBackupAfterModification(database, w, errW)
+	}
+	if stopped != nil {
+		return stopped
 	}
 	if failed {
 		return fmt.Errorf("one or more accounts could not be enabled (see above)")

@@ -100,7 +100,7 @@ func recordChanges(ctx context.Context, committed, tx db.Queryer, work func() er
 		}
 		rec.changes = append(rec.changes, changes...)
 	}
-	if err := rec.recordLedger(ctx, tx); err != nil {
+	if err := rec.recordLedger(ctx, committed, tx); err != nil {
 		return rec, fmt.Errorf("failed to record the ledger for undo: %w", err)
 	}
 	return rec, nil

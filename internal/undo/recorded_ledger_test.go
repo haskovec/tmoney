@@ -521,3 +521,49 @@ func TestRecordedCommand_AccountClosedBefore(t *testing.T) {
 		t.Errorf("the undo did not give the file back:%s", diff)
 	}
 }
+
+// TestRecordedCommand_CashRowToSecurityRow: an edit makes a trade of a row that
+// has no security, and the other way round. Undo and redo go through, twice.
+func TestRecordedCommand_CashRowToSecurityRow(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	acct, day, amount := f.accts[0], types.MustParseDate("2024-02-01"), types.MustNewMoney("50")
+	cash, err := f.svc.Investment.Deposit(t.Context(), acct.ID, day, amount, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mustRun(t, ledgerAction{"deposit to buy", func(ctx context.Context) error {
+		row, err := f.svc.InvestmentEdit.UpdateBuy(ctx, cash.ID, acct.ID, f.secs[0].ID, day, types.MustNewQuantity("2"), nil, &amount, types.ZeroMoney, "")
+		if err == nil {
+			cash = row
+		}
+		return err
+	}})
+	f.mustRun(t, ledgerAction{"buy to deposit", func(ctx context.Context) error {
+		_, err := f.svc.InvestmentEdit.UpdateDeposit(ctx, cash.ID, acct.ID, day, amount, "")
+		return err
+	}})
+	f.undoAndRedoAll(t)
+}
+
+// undoAndRedoAll undoes and redoes each action on the stack, twice.
+func (f *ledgerFixture) undoAndRedoAll(t *testing.T) {
+	t.Helper()
+	want := dbtest.Dump(t, f.db)
+	for round := range 2 {
+		n := f.m.UndoLen()
+		for range n {
+			if desc, err := f.m.Undo(t.Context()); err != nil {
+				t.Fatalf("round %d: undo of %s: %v", round, desc, err)
+			}
+		}
+		for range n {
+			if desc, err := f.m.Redo(t.Context()); err != nil {
+				t.Fatalf("round %d: redo of %s: %v", round, desc, err)
+			}
+		}
+		if diff := dbtest.DiffDumps(want, dbtest.Dump(t, f.db)); diff != "" {
+			t.Fatalf("round %d:%s", round, diff)
+		}
+	}
+}
