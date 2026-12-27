@@ -77,6 +77,64 @@ func TestShareWrites_SeeLotsEnabledMeanwhile(t *testing.T) {
 	}
 }
 
+// A share transfer, new or edited, uses the lots that enable-lots makes
+// meanwhile, on each side.
+func TestShareTransfers_SeeLotsEnabledMeanwhile(t *testing.T) {
+	t.Parallel()
+	mar, two, three := basisDay(time.March, 1), types.MustNewQuantity("2"), types.MustNewQuantity("3")
+	for _, tc := range []struct {
+		name         string
+		edit, source bool // edits the transfer; enable-lots runs on the source
+	}{
+		{"new, receiving side", false, false},
+		{"edit, sending side", true, true},
+		{"edit, receiving side", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newBasisFixture(t, "RITE")
+			a := createInvAccount(t, f.env.accountRepo, "Account")
+			b := createInvAccount(t, f.env.accountRepo, "Other")
+			f.buy(t, a, basisDay(time.January, 2), "10", "20.00")
+			old := f.transfer(t, a, b, mar, "2")
+			enabled := b
+			if tc.source {
+				enabled = a
+			}
+			var res *ShareTransferResult
+			if err := dbtest.RunBehindOpenTx(t, f.env.db, func(tx db.Queryer) error {
+				_, err := f.env.svc.InTx(tx).EnableLots(enabled.ID, LotMethodFIFO, true)
+				return err
+			}, func() error {
+				var err error
+				if tc.edit {
+					res, err = f.env.editSvc.UpdateTransferShares(old.SourceTransaction.ID, a.ID, b.ID, mar, f.sec, three, "", nil)
+				} else {
+					res, err = f.env.svc.TransferShares(a.ID, b.ID, f.sec, mar, two, "", nil)
+				}
+				return err
+			}); err != nil {
+				t.Fatalf("the transfer: error = %v", err)
+			}
+			if tc.source {
+				lots, err := f.env.transactionLotRepo.GetByTransaction(res.SourceTransaction.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(lots) != 1 || !lots[0].Shares.Equal(three) {
+					t.Errorf("the transfer took %+v from the lots, want 3 shares of one", lots)
+				}
+				return
+			}
+			shares := "2"
+			if tc.edit {
+				shares = "3"
+			}
+			f.wantOpenedLot(t, res.DestinationTransaction.ID, mar, shares, shares, "20", false)
+		})
+	}
+}
+
 // outsideTx reports each statement of a repository that no transaction binds.
 type outsideTx struct {
 	t *testing.T
@@ -205,25 +263,39 @@ func TestRowChanges_SeeAStatusSetMeanwhile(t *testing.T) {
 			return err
 		}))
 	})
-	for _, status := range []TransactionStatus{TransactionStatusReconciled, TransactionStatusCleared} {
-		t.Run("edit of a transfer, "+string(status), func(t *testing.T) {
+	for _, tc := range []struct {
+		status   TransactionStatus
+		receiver bool
+	}{
+		{TransactionStatusReconciled, false},
+		{TransactionStatusCleared, false},
+		{TransactionStatusReconciled, true},
+		{TransactionStatusCleared, true},
+	} {
+		t.Run(fmt.Sprintf("edit of a transfer, %s, receiving leg=%t", tc.status, tc.receiver), func(t *testing.T) {
 			t.Parallel()
 			f, a, b, _, res := setup(t)
+			leg := func(r *ShareTransferResult) *Transaction {
+				if tc.receiver {
+					return r.DestinationTransaction
+				}
+				return r.SourceTransaction
+			}
 			var edited *ShareTransferResult
-			err := behind(t, f, res.SourceTransaction.ID, status, func() error {
+			err := behind(t, f, leg(res).ID, tc.status, func() error {
 				var err error
 				edited, err = f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, b.ID, basisDay(time.March, 1), f.sec, types.MustNewQuantity("5"), "", nil)
 				return err
 			})
-			if status == TransactionStatusReconciled {
+			if tc.status == TransactionStatusReconciled {
 				wantReconciled(t, err)
 				return
 			}
 			if err != nil {
 				t.Fatalf("UpdateTransferShares() error = %v", err)
 			}
-			if got := wantStored(t, f.env, edited.SourceTransaction).Status; got != status {
-				t.Errorf("the edited leg is %s, want %s", got, status)
+			if got := wantStored(t, f.env, leg(edited)).Status; got != tc.status {
+				t.Errorf("the edited leg is %s, want %s", got, tc.status)
 			}
 		})
 	}

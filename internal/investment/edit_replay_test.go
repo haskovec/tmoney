@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/haskovec/tmoney/internal/account"
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/types"
 )
 
@@ -130,6 +131,9 @@ func TestEditBuy_LotSoldAgainst(t *testing.T) {
 		wantSoldAgainst(t, err)
 		_, err = f.editBuy(buy.ID, other, feb, "10", "20.00")
 		wantSoldAgainst(t, err)
+		p := types.MustNewMoney("20.00")
+		_, err = f.env.editSvc.UpdateBuy(buy.ID, a.ID, createSec(t, f.env.secRepo, "EDRO").ID, feb, types.MustNewQuantity("10"), nil, &p, types.ZeroMoney, "")
+		wantSoldAgainst(t, err)
 		_, err = f.env.editSvc.UpdateDividend(buy.ID, a.ID, f.sec, feb, types.MustNewMoney("5"), "")
 		wantSoldAgainst(t, err)
 		f.wantOpenedLot(t, buy.ID, feb, "6", "10", "20", false)
@@ -206,6 +210,124 @@ func TestEditBuy_LotSoldAgainst(t *testing.T) {
 			t.Fatalf("UpdateBuy() error = %v", err)
 		}
 		wantLots("4 of 7 @ 22")
+	})
+
+	t.Run("to the day of the sale", func(t *testing.T) {
+		t.Parallel()
+		f, a, buy, _ := setup(t)
+		f.sell(t, a, mar, "4")
+		edited, err := f.editBuy(buy.ID, a, mar, "10", "20.00")
+		if err != nil {
+			t.Fatalf("UpdateBuy() error = %v", err)
+		}
+		f.wantOpenedLot(t, edited.ID, mar, "6", "10", "20", false)
+	})
+
+	t.Run("a new date alone goes on with a share transfer", func(t *testing.T) {
+		t.Parallel()
+		f, a, buy, _ := setup(t)
+		b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+		res := f.transfer(t, a, b, mar, "5")
+		if _, err := f.editBuy(buy.ID, a, jan, "10", "20.00"); err != nil {
+			t.Fatalf("UpdateBuy() error = %v", err)
+		}
+		f.wantOpenedLot(t, res.DestinationTransaction.ID, jan, "5", "5", "20", false)
+	})
+
+	// The split did not change the lot, which was opened after it. It would
+	// change the lot of the new date.
+	t.Run("a new date before a split", func(t *testing.T) {
+		t.Parallel()
+		f, a, buy, _ := setup(t)
+		f.split(t, basisDay(time.January, 15))
+		f.sell(t, a, mar, "4")
+		_, err := f.editBuy(buy.ID, a, jan, "10", "20.00")
+		wantSoldAgainst(t, err)
+		f.wantOpenedLot(t, buy.ID, feb, "6", "10", "20", false)
+	})
+
+	// The heal repairs such a lot, but not when the security has a corporate
+	// action.
+	t.Run("a lot that does not agree with its sales", func(t *testing.T) {
+		t.Parallel()
+		f, a, buy, lot := setup(t)
+		f.split(t, jan)
+		f.sell(t, a, mar, "4")
+		if err := f.env.lotRepo.UpdateSharesAndClosed(lot.ID, types.MustNewQuantity("5"), false); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.editBuy(buy.ID, a, feb, "10", "20.00")
+		wantSoldAgainst(t, err)
+		f.wantOpenedLot(t, buy.ID, feb, "5", "10", "20", false)
+	})
+
+	// A lot of a share transfer is known by its purchase date and cost. Each
+	// case sends the shares of two lots of the sending account, sells some of
+	// one, and edits the transfer.
+	t.Run("a share transfer whose lots are not known apart", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			date       types.Date // of the second buy
+			price      string
+			sent, edit []int // the lots of the transfer, before and after
+		}{
+			{"the edit adds a lot like the one sold from", feb, "20.00", []int{0}, []int{0, 1}},
+			{"the edit drops one of two like lots", feb, "20.00", []int{0, 1}, []int{0}},
+			{"another date", mar, "20.00", []int{0}, []int{1, 2}},
+			{"another cost", feb, "25.00", []int{0}, []int{1, 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f, a, _, first := setup(t)
+				b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+				lots := []*Lot{first}
+				for _, row := range []*Transaction{f.buy(t, a, tc.date, "10", tc.price), f.buy(t, a, mar, "10", "40.00")} {
+					lot, err := f.env.lotRepo.GetBySourceTransaction(row.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					lots = append(lots, lot)
+				}
+				send := func(from []int) (allocs []SellLotAllocation) {
+					for _, i := range from {
+						allocs = append(allocs, SellLotAllocation{LotID: lots[i].ID, Shares: types.MustNewQuantity("5")})
+					}
+					return allocs
+				}
+				total := func(from []int) string { return fmt.Sprint(5 * len(from)) }
+				res := f.transfer(t, a, b, mar, total(tc.sent), send(tc.sent)...)
+				f.sell(t, b, jun, "3")
+				_, err := f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, b.ID, mar, f.sec, types.MustNewQuantity(total(tc.edit)), "", send(tc.edit))
+				wantSoldAgainst(t, err)
+				f.wantRows(t, b, 2)
+			})
+		}
+	})
+
+	t.Run("a share transfer of another security", func(t *testing.T) {
+		t.Parallel()
+		f, a, _, _ := setup(t)
+		b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+		other := basisFixture{f.env, createSec(t, f.env.secRepo, "EDRO").ID}
+		other.buy(t, a, feb, "10", "20.00")
+		res := f.transfer(t, a, b, mar, "5")
+		f.sell(t, b, jun, "3")
+		_, err := f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, b.ID, mar, other.sec, types.MustNewQuantity("5"), "", nil)
+		wantSoldAgainst(t, err)
+		f.wantOpenedLot(t, res.DestinationTransaction.ID, feb, "2", "5", "20", false)
+	})
+
+	t.Run("a share transfer to another account", func(t *testing.T) {
+		t.Parallel()
+		f, a, _, _ := setup(t)
+		b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+		c := createLotTrackingAccount(t, f.env.accountRepo, "Third")
+		res := f.transfer(t, a, b, mar, "5")
+		f.sell(t, b, jun, "3")
+		_, err := f.env.editSvc.UpdateTransferShares(res.SourceTransaction.ID, a.ID, c.ID, mar, f.sec, types.MustNewQuantity("5"), "", nil)
+		wantSoldAgainst(t, err)
+		f.wantOpenedLot(t, res.DestinationTransaction.ID, feb, "2", "5", "20", false)
 	})
 
 	t.Run("the receiving account is closed", func(t *testing.T) {
@@ -634,4 +756,105 @@ func TestEditReplay_Property(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A refused lot allocation writes nothing, also in the transaction of a caller
+// that goes on after the refusal and commits.
+func TestValidateAndConsumeLots_RefusedAllocationWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newBasisFixture(t, "EDRV")
+	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
+	b := createLotTrackingAccount(t, f.env.accountRepo, "Second")
+	jan, jun := basisDay(time.January, 2), basisDay(time.June, 3)
+	first, second := f.buy(t, a, jan, "10", "20.00"), f.buy(t, a, jan, "2", "20.00")
+	var allocs []SellLotAllocation
+	for _, row := range []*Transaction{first, second} {
+		lot, err := f.env.lotRepo.GetBySourceTransaction(row.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The first lot has the shares, and the second one does not.
+		allocs = append(allocs, SellLotAllocation{LotID: lot.ID, Shares: types.MustNewQuantity("4")})
+	}
+	if err := f.env.db.WithTx(func(tx db.Queryer) error {
+		svc, shares, p := f.env.svc.InTx(tx), types.MustNewQuantity("8"), types.MustNewMoney("30.00")
+		for name, write := range map[string]func() error{
+			"Sell": func() error {
+				_, err := svc.Sell(a.ID, f.sec, jun, shares, nil, &p, types.ZeroMoney, "", allocs)
+				return err
+			},
+			"FeeLiquidation": func() error {
+				_, err := svc.FeeLiquidation(a.ID, f.sec, jun, shares, nil, &p, types.ZeroMoney, "", allocs)
+				return err
+			},
+			"TransferShares": func() error {
+				_, err := svc.TransferShares(a.ID, b.ID, f.sec, jun, shares, "", allocs)
+				return err
+			},
+		} {
+			if _, ok := errors.AsType[*LotInsufficientSharesError](write()); !ok {
+				t.Errorf("%s() did not refuse a lot with too few shares", name)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("WithTx() error = %v", err)
+	}
+	f.wantRows(t, a, 2)
+	f.wantRows(t, b, 0)
+	f.wantOpenedLot(t, first.ID, jan, "10", "10", "20", false)
+	f.wantOpenedLot(t, second.ID, jan, "2", "2", "20", false)
+}
+
+// A named lot must hold the security of the row, and be open.
+func TestValidateAndConsumeLots_RefusesAnotherSecurityAndAClosedLot(t *testing.T) {
+	t.Parallel()
+	f := newBasisFixture(t, "EDRS")
+	other := basisFixture{f.env, createSec(t, f.env.secRepo, "EDRO").ID}
+	a := createLotTrackingAccount(t, f.env.accountRepo, "Lots")
+	jan, jun := basisDay(time.January, 2), basisDay(time.June, 3)
+	otherRow, soldRow := other.buy(t, a, jan, "10", "20.00"), f.buy(t, a, jan, "4", "20.00")
+	f.sell(t, a, jun, "4")
+	f.buy(t, a, jan, "10", "20.00")
+	for _, tc := range []struct {
+		row  *Transaction
+		want string
+	}{
+		{otherRow, "is for a different security"},
+		{soldRow, "is closed"},
+	} {
+		lot, err := f.env.lotRepo.GetBySourceTransaction(tc.row.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, shares := types.MustNewMoney("30.00"), types.MustNewQuantity("4")
+		_, err = f.env.svc.Sell(a.ID, f.sec, jun, shares, nil, &p, types.ZeroMoney, "", []SellLotAllocation{{LotID: lot.ID, Shares: shares}})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Sell() error = %v, want one that says %q", err, tc.want)
+		}
+	}
+	other.wantOpenedLot(t, otherRow.ID, jan, "10", "10", "20", false)
+	f.wantRows(t, a, 3)
+}
+
+// An edit of a share transfer into a position that no replay rebuilds takes
+// the old shares out of it before the new ones go in.
+func TestUpdateTransferShares_IntoAnUnreplayablePosition(t *testing.T) {
+	t.Parallel()
+	e := newMergerEnv(t)
+	if err := e.spinOff(SpinOffParams{ShareRatio: 1, ParentAllocationPct: 80}); err != nil {
+		t.Fatalf("SpinOff() error = %v", err)
+	}
+	legacyRowBeforeSpinOff(t, e, 2, false) // 15 @ 83.3333
+	e.apply(t, dsOp{acct: 3, date: day(time.June, 1), buy: true, shares: 10, price: 50})
+	from, to, date := e.accounts[3].ID, e.accounts[2].ID, day(time.June, 2)
+	res, err := e.env.invSvc.TransferShares(from, to, e.parent, date, bq("4"), "", nil)
+	if err != nil {
+		t.Fatalf("TransferShares() error = %v", err)
+	}
+	if _, err := NewEditService(e.env.invSvc).UpdateTransferShares(res.SourceTransaction.ID, from, to, date, e.parent, bq("6"), "", nil); err != nil {
+		t.Fatalf("UpdateTransferShares() error = %v", err)
+	}
+	assertPosition(t, e, "after the edit", 2, e.parent, "21", "73.8095")
+	assertPosition(t, e, "after the edit", 3, e.parent, "4", "50")
 }
