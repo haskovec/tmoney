@@ -1975,15 +1975,14 @@ func TestHandlePriceListKeys_DownSchedulesDebounceTick(t *testing.T) {
 	if tick.secID != secs[1].ID {
 		t.Errorf("tick.secID = %v, want %v (the row Down moved to)", tick.secID, secs[1].ID)
 	}
-	if tick.gen != a.prices.data.chartDebounceGen {
-		t.Errorf("tick.gen = %d, want current chartDebounceGen %d",
-			tick.gen, a.prices.data.chartDebounceGen)
+	if tick.superseded() {
+		t.Error("the tick of the newest move is superseded")
 	}
 }
 
 // PC-013(b): two consecutive cursor changes within the debounce window
-// produce two scheduled ticks, but only the second one's gen matches
-// chartDebounceGen — the first is silently dropped by the tick handler.
+// produce two scheduled ticks, but only the second one is of the newest wait
+// — Update drops the first.
 func TestPriceChartDebounceTick_StaleGenIsDropped(t *testing.T) {
 	withShortPriceChartDebounce(t, time.Millisecond)
 
@@ -1991,23 +1990,21 @@ func TestPriceChartDebounceTick_StaleGenIsDropped(t *testing.T) {
 	a.prices.buildListTable()
 
 	// First schedule (cursor still on row 0).
-	cmd1 := a.prices.scheduleChartFetch(secs[0].ID)
+	cmd1 := a.prices.scheduleChartFetch(a.priceDeps(), secs[0].ID)
 	tick1 := runDebounceTick(t, cmd1)
 
 	// Second schedule, before tick1 has been routed through Update.
-	// chartDebounceGen bumps; tick1 is now stale.
-	cmd2 := a.prices.scheduleChartFetch(secs[1].ID)
+	// tick1 is now superseded.
+	cmd2 := a.prices.scheduleChartFetch(a.priceDeps(), secs[1].ID)
 	tick2 := runDebounceTick(t, cmd2)
 
-	if tick1.gen >= tick2.gen {
-		t.Fatalf("expected tick2.gen > tick1.gen, got %d vs %d", tick2.gen, tick1.gen)
-	}
-	if a.prices.data.chartDebounceGen != tick2.gen {
-		t.Fatalf("expected chartDebounceGen=%d, got %d", tick2.gen, a.prices.data.chartDebounceGen)
+	if !tick1.superseded() || tick2.superseded() {
+		t.Fatalf("superseded: first tick %v, second tick %v; want only the first",
+			tick1.superseded(), tick2.superseded())
 	}
 
 	// Move cursor onto secs[1] so tick2 (which targets secs[1]) won't
-	// be dropped by the cursor-mismatch guard, isolating the gen check.
+	// be dropped by the cursor-mismatch guard, isolating the order check.
 	a.prices.listTable.MoveDown()
 
 	// Stale tick1 must be ignored — Update returns no cmd, no state change.
@@ -2020,14 +2017,14 @@ func TestPriceChartDebounceTick_StaleGenIsDropped(t *testing.T) {
 		t.Errorf("stale tick must not mutate chartDisplayedID")
 	}
 
-	// Current-gen tick must produce a fetch cmd (cache miss path).
+	// The newest tick must produce a fetch cmd (cache miss path).
 	_, c2 := a.Update(tick2)
 	if c2 == nil {
-		t.Errorf("current-gen tick on uncached row must return a fetch cmd, got nil")
+		t.Errorf("the newest tick on uncached row must return a fetch cmd, got nil")
 	}
 }
 
-// PC-013(c): a tick whose gen matches chartDebounceGen and whose secID
+// PC-013(c): a tick of the newest wait whose secID
 // matches the cursor produces the actual fetch command. Running that
 // command yields a priceChartHistoryLoadedMsg carrying the prices that
 // priceSvc.GetPriceHistory returns.
@@ -2043,7 +2040,7 @@ func TestPriceChartDebounceTick_DispatchesFetchOnMatch(t *testing.T) {
 		t.Fatalf("AddPrice: %v", err)
 	}
 
-	cmd := a.prices.scheduleChartFetch(secs[0].ID)
+	cmd := a.prices.scheduleChartFetch(a.priceDeps(), secs[0].ID)
 	tick := runDebounceTick(t, cmd)
 
 	_, fetchCmd := a.Update(tick)
@@ -2112,7 +2109,7 @@ func TestPriceChartDebounceTick_CacheHitSkipsFetch(t *testing.T) {
 	a.prices.data.historyCache = newHistoryCache()
 	a.prices.data.historyCache.Put(secs[0].ID, []*price.Price{hp})
 
-	cmd := a.prices.scheduleChartFetch(secs[0].ID)
+	cmd := a.prices.scheduleChartFetch(a.priceDeps(), secs[0].ID)
 	tick := runDebounceTick(t, cmd)
 
 	_, fetchCmd := a.Update(tick)
@@ -2125,7 +2122,7 @@ func TestPriceChartDebounceTick_CacheHitSkipsFetch(t *testing.T) {
 	}
 }
 
-// PC-013: a tick whose gen matches but whose secID no longer matches
+// PC-013: a tick of the newest wait whose secID no longer matches
 // the cursor (the user moved off in the debounce window) is dropped —
 // no fetch, no state change.
 func TestPriceChartDebounceTick_CursorMismatchIsDropped(t *testing.T) {
@@ -2134,7 +2131,7 @@ func TestPriceChartDebounceTick_CursorMismatchIsDropped(t *testing.T) {
 	a, _, secs := setupAppWithTwoSecurities(t)
 	a.prices.buildListTable()
 
-	cmd := a.prices.scheduleChartFetch(secs[0].ID)
+	cmd := a.prices.scheduleChartFetch(a.priceDeps(), secs[0].ID)
 	tick := runDebounceTick(t, cmd)
 
 	// Move cursor off secs[0] without scheduling a new tick (test
@@ -2144,14 +2141,14 @@ func TestPriceChartDebounceTick_CursorMismatchIsDropped(t *testing.T) {
 		t.Fatalf("test premise: cursor should be on secs[1] after MoveDown")
 	}
 
-	prevGen := a.prices.data.chartDebounceGen
+	prevGen := a.prices.chartWaits
 	prevDisplayed := a.prices.data.chartDisplayedID
 	_, c := a.Update(tick)
 	if c != nil {
 		t.Errorf("cursor-mismatch tick must produce no cmd, got %T", c)
 	}
-	if a.prices.data.chartDebounceGen != prevGen {
-		t.Errorf("cursor-mismatch tick must not bump gen")
+	if a.prices.chartWaits != prevGen {
+		t.Errorf("cursor-mismatch tick must not start a wait")
 	}
 	if a.prices.data.chartDisplayedID != prevDisplayed {
 		t.Errorf("cursor-mismatch tick must not mutate chartDisplayedID")
@@ -2194,14 +2191,14 @@ func TestHandlePriceListKeys_CursorMovingKeysScheduleDebounce(t *testing.T) {
 					tc.startCursor, a.prices.listTable.Cursor())
 			}
 
-			beforeGen := a.prices.data.chartDebounceGen
+			beforeGen := a.prices.chartWaits
 			_, cmd := a.handlePriceListKeys(tc.msg)
 			if cmd == nil {
 				t.Fatalf("%s keypress on price list must return a debounce-scheduling cmd, got nil", tc.name)
 			}
-			if a.prices.data.chartDebounceGen <= beforeGen {
-				t.Errorf("%s must bump chartDebounceGen: before=%d after=%d",
-					tc.name, beforeGen, a.prices.data.chartDebounceGen)
+			if a.prices.chartWaits <= beforeGen {
+				t.Errorf("%s must start a wait: before=%d after=%d",
+					tc.name, beforeGen, a.prices.chartWaits)
 			}
 
 			wantID := secs[tc.wantSecIdx].ID
@@ -2213,16 +2210,15 @@ func TestHandlePriceListKeys_CursorMovingKeysScheduleDebounce(t *testing.T) {
 			if tick.secID != wantID {
 				t.Errorf("tick.secID = %v, want %v", tick.secID, wantID)
 			}
-			if tick.gen != a.prices.data.chartDebounceGen {
-				t.Errorf("tick.gen = %d, want current chartDebounceGen %d",
-					tick.gen, a.prices.data.chartDebounceGen)
+			if tick.superseded() {
+				t.Errorf("the tick of %s is superseded", tc.name)
 			}
 		})
 	}
 }
 
 // PC-014: keys that are not cursor moves on the prices list must not
-// schedule a debounce — chartDebounceGen must not bump. Covers `/`
+// schedule a debounce — no wait starts. Covers `/`
 // (search) and `u` (refresh).
 func TestHandlePriceListKeys_NonCursorKeysDoNotScheduleDebounce(t *testing.T) {
 	cases := []struct {
@@ -2239,13 +2235,13 @@ func TestHandlePriceListKeys_NonCursorKeysDoNotScheduleDebounce(t *testing.T) {
 			a, _, _ := setupAppWithTwoSecurities(t)
 			a.prices.buildListTable()
 			beforeCursor := a.prices.listTable.Cursor()
-			beforeGen := a.prices.data.chartDebounceGen
+			beforeGen := a.prices.chartWaits
 
 			a.handlePriceListKeys(tc.msg)
 
-			if a.prices.data.chartDebounceGen != beforeGen {
-				t.Errorf("%s must not bump chartDebounceGen: before=%d after=%d",
-					tc.name, beforeGen, a.prices.data.chartDebounceGen)
+			if a.prices.chartWaits != beforeGen {
+				t.Errorf("%s must not start a wait: before=%d after=%d",
+					tc.name, beforeGen, a.prices.chartWaits)
 			}
 			if a.prices.listTable.Cursor() != beforeCursor {
 				t.Errorf("%s must not move cursor: before=%d after=%d",
@@ -2277,6 +2273,7 @@ func setupAppWithTwoSecurities(t *testing.T) (*App, *fakeRefreshProvider, []*sec
 		},
 		historyCache: newHistoryCache(),
 	}
+	a.currentView = ViewPrices // a chart tick counts only there
 	return a, fp, secs
 }
 

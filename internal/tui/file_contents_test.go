@@ -203,7 +203,7 @@ func fillRowState(a *App) int {
 	for _, s := range []*loadSeq{
 		&a.dashboard.loads, &a.register.loads, &a.amortization.loads, &a.scheduled.loads,
 		&a.scheduled.dueCounts, &a.reports.loads, &a.reconciliation.loads, &a.reconciliation.totals,
-		&a.securities.loads, &a.prices.loads, &a.prices.charts, &a.investmentRegister.loads,
+		&a.securities.loads, &a.prices.loads, &a.prices.charts, &a.prices.chartWaits, &a.investmentRegister.loads,
 		&a.portfolio.loads, &a.portfolio.lots, &a.corporateActions.loads,
 		&a.opening,
 	} {
@@ -272,7 +272,7 @@ func TestAFileChangeForgetsTheRowState(t *testing.T) {
 			newLoadsOnly(t, "reports", before, &reps.loads)
 			newLoadsOnly(t, "reconciliation", before, &recon.loads, &recon.totals)
 			newLoadsOnly(t, "securities", before, &secs.loads)
-			newLoadsOnly(t, "prices", before, &prices.loads, &prices.charts)
+			newLoadsOnly(t, "prices", before, &prices.loads, &prices.charts, &prices.chartWaits)
 			newLoadsOnly(t, "investmentRegister", before, &inv.loads)
 			newLoadsOnly(t, "portfolio", before, &port.loads, &port.lots)
 			newLoadsOnly(t, "corporateActions", before, &acts.loads)
