@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
@@ -175,39 +176,52 @@ func (s *Service) refreshOne(ctx context.Context, provider Provider, sec *securi
 		}
 	}
 
-	// Skip if a price is already on file for the quote's date. Read that
-	// date itself: the newest price on file can be dated after the quote
-	// (a trade today, while the quote is yesterday's close), and the
-	// write below goes to the quote's date.
-	existing, err := s.repo.GetBySecurityAndDate(ctx, sec.ID, quote.Date)
+	var entry RefreshEntry
+	// One transaction for the check and the write: WithTx keeps every other
+	// write out, and the undo of an action that runs now needs that (see
+	// recordChanges in internal/undo). The request above is not in it.
+	err = s.db.WithTx(ctx, func(tx db.Queryer) error {
+		var err error
+		entry, err = storeQuote(ctx, s.repo.WithTx(tx), sec, quote)
+		return err
+	})
+	if err != nil {
+		return failed(err)
+	}
+	return entry
+}
+
+// storeQuote stores quote, unless a price is already on file for its date.
+func storeQuote(ctx context.Context, repo *Repository, sec *security.Security, quote *Quote) (RefreshEntry, error) {
+	// Read the date of the quote itself: the newest price on file can be dated
+	// after the quote (a trade today, while the quote is yesterday's close),
+	// and the write below goes to the quote's date.
+	existing, err := repo.GetBySecurityAndDate(ctx, sec.ID, quote.Date)
 	if err == nil {
 		return RefreshEntry{
 			Ticker:  sec.Ticker,
 			Outcome: OutcomeUpToDate,
 			Date:    quote.Date,
 			Price:   existing.Price,
-		}
+		}, nil
 	}
 	if _, ok := errors.AsType[*dberrors.NotFoundError](err); !ok {
-		return failed(fmt.Errorf("check existing price: %w", err))
+		return RefreshEntry{}, fmt.Errorf("check existing price: %w", err)
 	}
 
 	priceRecord := NewPrice(sec.ID, quote.Date, quote.Price, SourceAPI)
 	if errs := priceRecord.Validate(); errs.HasErrors() {
-		return failed(fmt.Errorf("invalid quote: %s", errs.Error()))
+		return RefreshEntry{}, fmt.Errorf("invalid quote: %s", errs.Error())
 	}
-	// Create, not CreateOrUpdate: a price that another writer stores on
-	// this date after the check above is refused as a duplicate, and is
-	// never written over.
-	if err := s.repo.Create(ctx, priceRecord); err != nil {
-		return failed(fmt.Errorf("save price: %w", err))
+	if err := repo.Create(ctx, priceRecord); err != nil {
+		return RefreshEntry{}, fmt.Errorf("save price: %w", err)
 	}
 	return RefreshEntry{
 		Ticker:  sec.Ticker,
 		Outcome: OutcomeUpdated,
 		Date:    quote.Date,
 		Price:   quote.Price,
-	}
+	}, nil
 }
 
 // normalizeTickerFilter returns a case-insensitive set of tickers, or nil

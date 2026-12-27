@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dbtest"
 	"github.com/haskovec/tmoney/internal/security"
 	"github.com/haskovec/tmoney/internal/types"
@@ -559,5 +560,30 @@ func TestService_RefreshPrices_ACancelBeforeTheFirstRequest(t *testing.T) {
 	_, err := svc.RefreshPrices(ctx, "fake", nil)
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "price refresh stopped") {
 		t.Errorf("err = %v, want that the refresh stopped", err)
+	}
+}
+
+// A refresh runs in the background while the user changes securities and
+// prices. Its write waits for the transaction of such a change, so that the
+// undo does not record the new price as a part of the change. The request to
+// the provider does not wait.
+func TestService_RefreshPrices_WaitsForAnotherWrite(t *testing.T) {
+	svc, fp, secRepo := setupRefreshTest(t)
+	sec := mustCreateSecurity(t, secRepo, "FICT", "USD")
+	fp.quotes["FICT"] = quoteUSD("2024-03-01", "12.50")
+	err := dbtest.RunBehindOpenTx(t, svc.db,
+		func(db.Queryer) error { return nil },
+		func() error {
+			result, err := svc.RefreshPrices(t.Context(), "fake", nil)
+			if err == nil && result.HasFailures() {
+				err = result.Entries[0].Error
+			}
+			return err
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.repo.GetBySecurityAndDate(t.Context(), sec.ID, types.MustParseDate("2024-03-01")); err != nil {
+		t.Error(err)
 	}
 }
