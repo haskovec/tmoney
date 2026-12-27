@@ -93,20 +93,26 @@ func desyncedIndexFixture(t *testing.T) *DB {
 //
 // An index stores a DATE key as its days since 1970, big-endian with the sign
 // bit flipped, so that keys sort as bytes. The table stores the same date
-// little-endian, so the key bytes occur only in the index. DuckDB refuses a
-// block whose checksum is wrong, so the block gets a new one.
+// little-endian, so the key bytes occur only in the index.
 func breakStoredKey(t *testing.T, path, date string) {
+	t.Helper()
+	day, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		t.Fatalf("breakStoredKey: %v", err)
+	}
+	breakStoredKeyBytes(t, path, binary.BigEndian.AppendUint32(nil, uint32(day.Unix()/86400)^1<<31), date)
+}
+
+// breakStoredKeyBytes changes the index key that has the bytes key in the
+// closed DuckDB file at path; of names the key in the failures. The bytes must
+// be in the file only once. DuckDB refuses a block whose checksum is wrong, so
+// the block gets a new one.
+func breakStoredKeyBytes(t *testing.T, path string, key []byte, of string) {
 	t.Helper()
 	const (
 		headerSize = 3 * 4096   // the main header and two database headers
 		blockSize  = 256 * 1024 // DuckDB's default; the first 8 bytes are the checksum
 	)
-
-	day, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		t.Fatalf("breakStoredKey: %v", err)
-	}
-	key := binary.BigEndian.AppendUint32(nil, uint32(day.Unix()/86400)^1<<31)
 
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -114,7 +120,7 @@ func breakStoredKey(t *testing.T, path, date string) {
 	}
 	if n := bytes.Count(data, key); n != 1 {
 		t.Fatalf("the index key %x of %s is in the file %d times, want 1: "+
-			"the DuckDB storage format changed, so make the broken index in a new way", key, date, n)
+			"the DuckDB storage format changed, so make the broken index in a new way", key, of, n)
 	}
 	at := bytes.Index(data, key)
 	start := headerSize + (at-headerSize)/blockSize*blockSize
@@ -128,7 +134,7 @@ func breakStoredKey(t *testing.T, path, date string) {
 			"the DuckDB storage format changed, so make the broken index in a new way", got, want)
 	}
 
-	data[at+len(key)-1] ^= 0x55 // another day: the row's own key is gone
+	data[at+len(key)-1] ^= 0x55 // another key: the row's own key is gone
 	binary.LittleEndian.PutUint64(block, blockChecksum(block[8:]))
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("breakStoredKey: %v", err)

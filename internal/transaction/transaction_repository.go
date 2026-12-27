@@ -44,7 +44,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	// Verify account exists
 	var accountExists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		transaction.AccountID.String(),
 	).Scan(&accountExists)
 	if err != nil {
@@ -58,7 +58,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	if transaction.PayeeID.Valid {
 		var payeeExists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM payees WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM payees WHERE id = CAST(? AS UUID))`,
 			transaction.PayeeID.ID.String(),
 		).Scan(&payeeExists)
 		if err != nil {
@@ -73,7 +73,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	if transaction.CategoryID.Valid {
 		var categoryExists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM categories WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			transaction.CategoryID.ID.String(),
 		).Scan(&categoryExists)
 		if err != nil {
@@ -88,7 +88,7 @@ func (r *Repository) Create(transaction *Transaction) error {
 	if transaction.TransferAccountID.Valid {
 		var transferAccountExists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			transaction.TransferAccountID.ID.String(),
 		).Scan(&transferAccountExists)
 		if err != nil {
@@ -137,7 +137,7 @@ func (r *Repository) GetByID(id types.ID) (*Transaction, error) {
 			memo, check_number, status, transfer_id, transfer_account_id,
 			bank_reference_id, created_at, updated_at
 		FROM transactions
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	transaction := &Transaction{}
@@ -187,7 +187,7 @@ func (r *Repository) ListByAccount(accountID types.ID) ([]*Transaction, error) {
 			memo, check_number, status, transfer_id, transfer_account_id,
 			bank_reference_id, created_at, updated_at
 		FROM transactions
-		WHERE CAST(account_id AS VARCHAR) = ?
+		WHERE account_id = CAST(? AS UUID)
 		ORDER BY date DESC, created_at DESC
 	`
 
@@ -205,7 +205,7 @@ func (r *Repository) ListByIDs(ids []types.ID) ([]*Transaction, error) {
 	placeholders := make([]string, len(ids))
 	args := make([]any, len(ids))
 	for i, id := range ids {
-		placeholders[i] = "?"
+		placeholders[i] = "CAST(? AS UUID)"
 		args[i] = id.String()
 	}
 	query := fmt.Sprintf(`
@@ -213,7 +213,7 @@ func (r *Repository) ListByIDs(ids []types.ID) ([]*Transaction, error) {
 			memo, check_number, status, transfer_id, transfer_account_id,
 			bank_reference_id, created_at, updated_at
 		FROM transactions
-		WHERE CAST(id AS VARCHAR) IN (%s)
+		WHERE id IN (%s)
 	`, strings.Join(placeholders, ", "))
 
 	return r.queryTransactionsWithArgs(query, args...)
@@ -227,7 +227,7 @@ func (r *Repository) ListByTransferID(transferID types.ID) ([]*Transaction, erro
 			memo, check_number, status, transfer_id, transfer_account_id,
 			bank_reference_id, created_at, updated_at
 		FROM transactions
-		WHERE CAST(transfer_id AS VARCHAR) = ?
+		WHERE transfer_id = CAST(? AS UUID)
 		ORDER BY created_at ASC
 	`
 
@@ -241,7 +241,7 @@ func (r *Repository) ListByAccountAndDateRange(accountID types.ID, startDate, en
 			memo, check_number, status, transfer_id, transfer_account_id,
 			bank_reference_id, created_at, updated_at
 		FROM transactions
-		WHERE CAST(account_id AS VARCHAR) = ? AND date >= ? AND date <= ?
+		WHERE account_id = CAST(? AS UUID) AND date >= ? AND date <= ?
 		ORDER BY date DESC, created_at DESC
 	`
 
@@ -257,7 +257,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	// Check if transaction exists
 	var count int
 	err := r.q().QueryRow(
-		`SELECT COUNT(*) FROM transactions WHERE CAST(id AS VARCHAR) = ?`,
+		`SELECT COUNT(*) FROM transactions WHERE id = CAST(? AS UUID)`,
 		transaction.ID.String(),
 	).Scan(&count)
 	if err != nil {
@@ -270,7 +270,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	// Verify account exists
 	var accountExists bool
 	err = r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		transaction.AccountID.String(),
 	).Scan(&accountExists)
 	if err != nil {
@@ -284,7 +284,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	if transaction.PayeeID.Valid {
 		var payeeExists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM payees WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM payees WHERE id = CAST(? AS UUID))`,
 			transaction.PayeeID.ID.String(),
 		).Scan(&payeeExists)
 		if err != nil {
@@ -299,7 +299,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	if transaction.CategoryID.Valid {
 		var categoryExists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM categories WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 			transaction.CategoryID.ID.String(),
 		).Scan(&categoryExists)
 		if err != nil {
@@ -314,7 +314,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 	if transaction.TransferAccountID.Valid {
 		var transferAccountExists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			transaction.TransferAccountID.ID.String(),
 		).Scan(&transferAccountExists)
 		if err != nil {
@@ -340,7 +340,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 			category_id = ?, memo = ?, check_number = ?, status = ?,
 			transfer_id = ?, transfer_account_id = ?, bank_reference_id = ?,
 			updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`,
 		transaction.AccountID.String(),
 		transaction.Date.Time(),
@@ -387,7 +387,7 @@ func (r *Repository) Update(transaction *Transaction) error {
 func (r *Repository) UpdateStatus(id types.ID, status Status) error {
 	result, err := r.q().Exec(`
 		UPDATE transactions SET status = ?, updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`, status.String(), types.Now().Time(), id.String())
 	if err != nil {
 		return fmt.Errorf("failed to update transaction status: %w", err)
@@ -408,7 +408,7 @@ func (r *Repository) Delete(id types.ID) error {
 	// Check for splits
 	var splitCount int
 	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transaction_splits WHERE CAST(transaction_id AS VARCHAR) = ?
+		SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = CAST(? AS UUID)
 	`, id.String()).Scan(&splitCount)
 	if err != nil {
 		return fmt.Errorf("failed to check splits: %w", err)
@@ -423,7 +423,7 @@ func (r *Repository) Delete(id types.ID) error {
 	}
 
 	result, err := r.q().Exec(
-		`DELETE FROM transactions WHERE CAST(id AS VARCHAR) = ?`,
+		`DELETE FROM transactions WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
 	if err != nil {
@@ -445,7 +445,7 @@ func (r *Repository) Delete(id types.ID) error {
 func (r *Repository) CountByAccount(accountID types.ID) (int, error) {
 	var count int
 	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transactions WHERE CAST(account_id AS VARCHAR) = ?
+		SELECT COUNT(*) FROM transactions WHERE account_id = CAST(? AS UUID)
 	`, accountID.String()).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count transactions: %w", err)
@@ -457,7 +457,7 @@ func (r *Repository) CountByAccount(accountID types.ID) (int, error) {
 func (r *Repository) CountByCategory(categoryID types.ID) (int, error) {
 	var count int
 	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transactions WHERE CAST(category_id AS VARCHAR) = ?
+		SELECT COUNT(*) FROM transactions WHERE category_id = CAST(? AS UUID)
 	`, categoryID.String()).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count transactions: %w", err)
@@ -469,7 +469,7 @@ func (r *Repository) CountByCategory(categoryID types.ID) (int, error) {
 func (r *Repository) CountByPayee(payeeID types.ID) (int, error) {
 	var count int
 	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transactions WHERE CAST(payee_id AS VARCHAR) = ?
+		SELECT COUNT(*) FROM transactions WHERE payee_id = CAST(? AS UUID)
 	`, payeeID.String()).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count transactions: %w", err)
@@ -582,7 +582,7 @@ func (r *Repository) Search(criteria SearchCriteria) ([]*Transaction, error) {
 	}
 
 	if criteria.AccountID != nil {
-		conditions = append(conditions, "CAST(t.account_id AS VARCHAR) = ?")
+		conditions = append(conditions, "t.account_id = CAST(? AS UUID)")
 		args = append(args, criteria.AccountID.String())
 	}
 

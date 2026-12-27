@@ -3,6 +3,7 @@ package price
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/haskovec/tmoney/internal/db"
 	"github.com/haskovec/tmoney/internal/dberrors"
@@ -49,7 +50,7 @@ func (r *Repository) Create(price *Price) error {
 	// Check for duplicate security_id+date
 	var exists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM security_prices WHERE CAST(security_id AS VARCHAR) = ? AND date = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM security_prices WHERE security_id = CAST(? AS UUID) AND date = ?)`,
 		price.SecurityID.String(), price.Date.Time(),
 	).Scan(&exists)
 	if err != nil {
@@ -83,7 +84,7 @@ func (r *Repository) Create(price *Price) error {
 func (r *Repository) CreateOrUpdate(price *Price) error {
 	var existingID string
 	err := r.q().QueryRow(
-		`SELECT CAST(id AS VARCHAR) FROM security_prices WHERE CAST(security_id AS VARCHAR) = ? AND date = ?`,
+		`SELECT CAST(id AS VARCHAR) FROM security_prices WHERE security_id = CAST(? AS UUID) AND date = ?`,
 		price.SecurityID.String(), price.Date.Time(),
 	).Scan(&existingID)
 
@@ -98,7 +99,7 @@ func (r *Repository) CreateOrUpdate(price *Price) error {
 		UPDATE security_prices SET
 			price = ?,
 			source = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`,
 		price.Price.String(),
 		price.Source.String(),
@@ -116,7 +117,7 @@ func (r *Repository) GetBySecurityAndDate(securityID types.ID, date types.Date) 
 	query := `
 		SELECT id, security_id, date, price, source, created_at
 		FROM security_prices
-		WHERE CAST(security_id AS VARCHAR) = ? AND date = ?
+		WHERE security_id = CAST(? AS UUID) AND date = ?
 	`
 
 	p := &Price{}
@@ -188,7 +189,7 @@ func (r *Repository) GetCurrentPrice(securityID types.ID, asOf types.Date) (*Pri
 	query := `
 		SELECT id, security_id, date, price, source, created_at
 		FROM security_prices
-		WHERE CAST(security_id AS VARCHAR) = ? AND date <= ?
+		WHERE security_id = CAST(? AS UUID) AND date <= ?
 		ORDER BY date DESC
 		LIMIT 1
 	`
@@ -212,13 +213,71 @@ func (r *Repository) GetCurrentPrice(securityID types.ID, asOf types.Date) (*Pri
 	return p, nil
 }
 
+// GetCurrentPrices retrieves the most recent price on or before the given date
+// of each security: GetCurrentPrice for many securities in one read. A
+// security with no price by then is not in the map.
+func (r *Repository) GetCurrentPrices(securityIDs []types.ID, asOf types.Date) (map[types.ID]*Price, error) {
+	current := make(map[types.ID]*Price, len(securityIDs))
+	if len(securityIDs) == 0 {
+		return current, nil
+	}
+	in, args := uuidList(securityIDs)
+	prices, err := r.queryPrices(`
+		SELECT id, security_id, date, price, source, created_at
+		FROM security_prices
+		WHERE security_id IN (`+in+`) AND date <= ?
+		QUALIFY ROW_NUMBER() OVER (PARTITION BY security_id ORDER BY date DESC) = 1
+	`, append(args, asOf.Time())...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get current prices: %w", err)
+	}
+	for _, p := range prices {
+		current[p.SecurityID] = p
+	}
+	return current, nil
+}
+
+// GetPriceHistories retrieves the prices of each security up to and including
+// a date, oldest first. A security with no price by then is not in the map.
+func (r *Repository) GetPriceHistories(securityIDs []types.ID, to types.Date) (map[types.ID][]*Price, error) {
+	histories := make(map[types.ID][]*Price, len(securityIDs))
+	if len(securityIDs) == 0 {
+		return histories, nil
+	}
+	in, args := uuidList(securityIDs)
+	prices, err := r.queryPrices(`
+		SELECT id, security_id, date, price, source, created_at
+		FROM security_prices
+		WHERE security_id IN (`+in+`) AND date <= ?
+		ORDER BY date ASC
+	`, append(args, to.Time())...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get price histories: %w", err)
+	}
+	for _, p := range prices {
+		histories[p.SecurityID] = append(histories[p.SecurityID], p)
+	}
+	return histories, nil
+}
+
+// uuidList returns the placeholders and the arguments of an IN list of ids.
+func uuidList(ids []types.ID) (string, []any) {
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "CAST(? AS UUID)"
+		args[i] = id.String()
+	}
+	return strings.Join(placeholders, ", "), args
+}
+
 // GetPriceHistory retrieves all prices for a security ordered by date descending.
 // Optional from/to dates filter the range (inclusive).
 func (r *Repository) GetPriceHistory(securityID types.ID, from *types.Date, to *types.Date) ([]*Price, error) {
 	query := `
 		SELECT id, security_id, date, price, source, created_at
 		FROM security_prices
-		WHERE CAST(security_id AS VARCHAR) = ?
+		WHERE security_id = CAST(? AS UUID)
 	`
 	args := []any{securityID.String()}
 
@@ -233,33 +292,32 @@ func (r *Repository) GetPriceHistory(securityID types.ID, from *types.Date, to *
 
 	query += " ORDER BY date DESC"
 
-	rows, err := r.q().Query(query, args...)
+	prices, err := r.queryPrices(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get price history: %w", err)
+	}
+	return prices, nil
+}
+
+// queryPrices runs a query of whole price rows.
+func (r *Repository) queryPrices(query string, args ...any) ([]*Price, error) {
+	rows, err := r.q().Query(query, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 
 	prices := make([]*Price, 0)
 	for rows.Next() {
 		p := &Price{}
-		err := rows.Scan(
-			&p.ID,
-			&p.SecurityID,
-			&p.Date,
-			&p.Price,
-			&p.Source,
-			&p.CreatedAt,
-		)
-		if err != nil {
+		if err := rows.Scan(&p.ID, &p.SecurityID, &p.Date, &p.Price, &p.Source, &p.CreatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan security price: %w", err)
 		}
 		prices = append(prices, p)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error iterating security prices: %w", err)
 	}
-
 	return prices, nil
 }
 
@@ -303,7 +361,7 @@ func (r *Repository) GetLatestPrices() ([]*LatestPrice, error) {
 // Delete removes a security price by its ID.
 func (r *Repository) Delete(id types.ID) error {
 	result, err := r.q().Exec(
-		`DELETE FROM security_prices WHERE CAST(id AS VARCHAR) = ?`, id.String(),
+		`DELETE FROM security_prices WHERE id = CAST(? AS UUID)`, id.String(),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to delete security price: %w", err)

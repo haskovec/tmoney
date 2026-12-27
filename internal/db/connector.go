@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"fmt"
 	"io"
 	"sync"
 
@@ -31,10 +32,24 @@ var (
 	_ io.Closer        = (*connector)(nil)
 )
 
+// indexScanMaxRows is the most rows that a lookup reads through an index. A
+// lookup that matches more rows scans the table.
+//
+// DuckDB fetches the rows of an index scan one by one. Its default limit is
+// 2048 rows, and for the rows of an account, which are all over the table, that
+// is much slower than a scan: 1,000 of 20,000 rows took about 170 ms through
+// the index and 40 ms with a scan. The two take the same time at 100 to 200
+// rows.
+const indexScanMaxRows = 128
+
 // openPoolAt opens a pool on the DuckDB file at path through connector. Like
 // sql.Open("duckdb", path), it opens the file now.
 func openPoolAt(path string) (*sql.DB, error) {
-	return openPoolInit(path, nil)
+	return openPoolInit(path, func(c driver.ExecerContext) error {
+		_, err := c.ExecContext(context.Background(),
+			fmt.Sprintf(`SET GLOBAL index_scan_max_count = %d`, indexScanMaxRows), nil)
+		return err
+	})
 }
 
 // openPoolInit is openPoolAt with a DSN, and with init, when not nil, run on

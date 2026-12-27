@@ -97,7 +97,7 @@ func (r *Repository) GetByID(id types.ID) (*Account, error) {
 			opening_balance, opening_date, credit_limit, interest_rate,
 			notes, active, closed_date, track_lots, created_at, updated_at
 		FROM accounts
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	account := &Account{}
@@ -178,7 +178,7 @@ func (r *Repository) GetBalance(id types.ID) (*Balance, error) {
 	err := r.q().QueryRow(`
 		SELECT current_balance, cleared_balance
 		FROM account_balances
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`, id.String()).Scan(&b.CurrentBalance, &b.ClearedBalance)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &dberrors.NotFoundError{Entity: "account", ID: id.String()}
@@ -195,7 +195,7 @@ func (r *Repository) RegisterRowsTotal(id types.ID) (types.Money, error) {
 	var total types.Money
 	err := r.q().QueryRow(
 		`SELECT COALESCE(SUM(amount), 0) FROM transactions
-		 WHERE CAST(account_id AS VARCHAR) = ? AND status != 'void'`,
+		 WHERE account_id = CAST(? AS UUID) AND status != 'void'`,
 		id.String(),
 	).Scan(&total)
 	if err != nil {
@@ -212,9 +212,9 @@ func (r *Repository) LatestTransactionDate(id types.ID) (types.NullableDate, err
 	var d types.NullableDate
 	err := r.q().QueryRow(
 		`SELECT MAX(date) FROM (
-			SELECT date FROM transactions WHERE CAST(account_id AS VARCHAR) = ?
+			SELECT date FROM transactions WHERE account_id = CAST(? AS UUID)
 			UNION ALL
-			SELECT date FROM investment_transactions WHERE CAST(account_id AS VARCHAR) = ?
+			SELECT date FROM investment_transactions WHERE account_id = CAST(? AS UUID)
 		)`,
 		id.String(), id.String(),
 	).Scan(&d)
@@ -244,7 +244,7 @@ func (r *Repository) BalanceAsOf(id types.ID, asOf types.Date) (types.Money, err
 			   AND t.date <= ?
 			   AND t.status != 'void'), 0)
 		FROM accounts a
-		WHERE CAST(a.id AS VARCHAR) = ?
+		WHERE a.id = CAST(? AS UUID)
 	`
 	var balance types.Money
 	err := r.q().QueryRow(query, asOf.Time(), id.String()).Scan(&balance)
@@ -270,7 +270,7 @@ func (r *Repository) Balance(id types.ID) (types.Money, error) {
 			 WHERE t.account_id = a.id
 			   AND t.status != 'void'), 0)
 		FROM accounts a
-		WHERE CAST(a.id AS VARCHAR) = ?
+		WHERE a.id = CAST(? AS UUID)
 	`
 	var balance types.Money
 	err := r.q().QueryRow(query, id.String()).Scan(&balance)
@@ -342,7 +342,7 @@ func (r *Repository) Update(account *Account) error {
 
 	var exists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ? AND CAST(id AS VARCHAR) != ?)`,
+		`SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ? AND id != CAST(? AS UUID))`,
 		account.Name, account.ID.String(),
 	).Scan(&exists)
 	if err != nil {
@@ -357,7 +357,7 @@ func (r *Repository) Update(account *Account) error {
 			name = ?, type = ?, currency = ?, institution = ?, account_number = ?,
 			opening_balance = ?, opening_date = ?, credit_limit = ?, interest_rate = ?,
 			notes = ?, active = ?, closed_date = ?, track_lots = ?, updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`,
 		account.Name,
 		account.Type.String(),
@@ -406,7 +406,7 @@ func (r *Repository) Delete(id types.ID) error {
 		return blocker
 	}
 
-	result, err := r.q().Exec(`DELETE FROM accounts WHERE CAST(id AS VARCHAR) = ?`, id.String())
+	result, err := r.q().Exec(`DELETE FROM accounts WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete account: %w", err)
 	}
@@ -436,7 +436,7 @@ func (r *Repository) DeleteCompletedSessions(id types.ID) error {
 	}
 	if _, err := r.q().Exec(
 		`DELETE FROM reconciliation_sessions
-		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'completed'`, id.String(),
+		 WHERE account_id = CAST(? AS UUID) AND status = 'completed'`, id.String(),
 	); err != nil {
 		return fmt.Errorf("failed to delete completed reconciliation sessions: %w", err)
 	}
@@ -449,7 +449,7 @@ func (r *Repository) CountCompletedSessions(id types.ID) (int, error) {
 	var count int
 	err := r.q().QueryRow(
 		`SELECT COUNT(*) FROM reconciliation_sessions
-		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'completed'`, id.String(),
+		 WHERE account_id = CAST(? AS UUID) AND status = 'completed'`, id.String(),
 	).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count completed reconciliation sessions: %w", err)
@@ -482,40 +482,40 @@ func (r *Repository) DeleteBlocker(id types.ID) (*dberrors.HasDependentsError, e
 		args       []any
 	}{
 		{"transactions",
-			`SELECT COUNT(*) FROM transactions WHERE CAST(account_id AS VARCHAR) = ?`,
+			`SELECT COUNT(*) FROM transactions WHERE account_id = CAST(? AS UUID)`,
 			[]any{sid}},
 		{"investment transactions",
-			`SELECT COUNT(*) FROM investment_transactions WHERE CAST(account_id AS VARCHAR) = ?`,
+			`SELECT COUNT(*) FROM investment_transactions WHERE account_id = CAST(? AS UUID)`,
 			[]any{sid}},
 		{"investment holdings",
-			`SELECT (SELECT COUNT(*) FROM investment_lots WHERE CAST(account_id AS VARCHAR) = ?)
-			      + (SELECT COUNT(*) FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ?)`,
+			`SELECT (SELECT COUNT(*) FROM investment_lots WHERE account_id = CAST(? AS UUID))
+			      + (SELECT COUNT(*) FROM investment_positions WHERE account_id = CAST(? AS UUID))`,
 			[]any{sid, sid}},
 		{"transfer references",
 			`SELECT (SELECT COUNT(*) FROM transactions
-			         WHERE CAST(transfer_account_id AS VARCHAR) = ? AND CAST(account_id AS VARCHAR) <> ?)
+			         WHERE transfer_account_id = CAST(? AS UUID) AND account_id <> CAST(? AS UUID))
 			      + (SELECT COUNT(*) FROM investment_transactions
-			         WHERE CAST(transfer_account_id AS VARCHAR) = ? AND CAST(account_id AS VARCHAR) <> ?)
+			         WHERE transfer_account_id = CAST(? AS UUID) AND account_id <> CAST(? AS UUID))
 			      + (SELECT COUNT(*) FROM transaction_splits s
-			         WHERE CAST(s.transfer_account_id AS VARCHAR) = ?
+			         WHERE s.transfer_account_id = CAST(? AS UUID)
 			           AND NOT EXISTS (
 			               SELECT 1 FROM transactions t
-			               WHERE t.id = s.transaction_id AND CAST(t.account_id AS VARCHAR) = ?
+			               WHERE t.id = s.transaction_id AND t.account_id = CAST(? AS UUID)
 			           ))`,
 			[]any{sid, sid, sid, sid, sid, sid}},
 		{"scheduled transactions",
 			`SELECT COUNT(*) FROM scheduled_transactions st
-			 WHERE CAST(st.account_id AS VARCHAR) = ?
-			    OR CAST(st.transfer_account_id AS VARCHAR) = ?
+			 WHERE st.account_id = CAST(? AS UUID)
+			    OR st.transfer_account_id = CAST(? AS UUID)
 			    OR EXISTS (
 					SELECT 1 FROM scheduled_split_items si
 					WHERE si.scheduled_transaction_id = st.id
-					  AND CAST(si.transfer_account_id AS VARCHAR) = ?
+					  AND si.transfer_account_id = CAST(? AS UUID)
 			    )`,
 			[]any{sid, sid, sid}},
 		{"active reconciliation",
 			`SELECT COUNT(*) FROM reconciliation_sessions
-			 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress'`,
+			 WHERE account_id = CAST(? AS UUID) AND status = 'in_progress'`,
 			[]any{sid}},
 	}
 	for _, c := range checks {
@@ -610,16 +610,16 @@ func (r *Repository) CheckCurrencyChange(before *Account, currency string) error
 func (r *Repository) CountLedgerRows(accountID types.ID, investment bool) (int, error) {
 	id := accountID.String()
 	query := `
-		SELECT (SELECT COUNT(*) FROM transactions WHERE CAST(account_id AS VARCHAR) = ?)
-		     + (SELECT COUNT(*) FROM scheduled_transactions WHERE CAST(account_id AS VARCHAR) = ?)
+		SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = CAST(? AS UUID))
+		     + (SELECT COUNT(*) FROM scheduled_transactions WHERE account_id = CAST(? AS UUID))
 		     + (SELECT COUNT(*) FROM reconciliation_sessions
-		        WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress')`
+		        WHERE account_id = CAST(? AS UUID) AND status = 'in_progress')`
 	args := []any{id, id, id}
 	if investment {
 		query = `
-			SELECT (SELECT COUNT(*) FROM investment_transactions WHERE CAST(account_id AS VARCHAR) = ?)
-			     + (SELECT COUNT(*) FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ?)
-			     + (SELECT COUNT(*) FROM investment_lots WHERE CAST(account_id AS VARCHAR) = ?)`
+			SELECT (SELECT COUNT(*) FROM investment_transactions WHERE account_id = CAST(? AS UUID))
+			     + (SELECT COUNT(*) FROM investment_positions WHERE account_id = CAST(? AS UUID))
+			     + (SELECT COUNT(*) FROM investment_lots WHERE account_id = CAST(? AS UUID))`
 		args = []any{id, id, id}
 	}
 	var n int

@@ -15,21 +15,11 @@ type splitEvent struct {
 	Ratio SplitParams
 }
 
-// splitEventsFor returns the security's split / reverse-split events sorted
-// oldest-first, for the replay of realized gain, which takes the repository
-// it is bound to. Mergers and spin-offs are not splits and are excluded. The
-// replays of an average-cost position and of performance also apply mergers
-// and spin-offs (replayEventsFor).
-func splitEventsFor(corporateActionRepo *CorporateActionRepository, securityID types.ID) ([]splitEvent, error) {
-	actions, err := corporateActionRepo.ListBySecurity(securityID)
-	if err != nil {
-		return nil, fmt.Errorf("splitEventsFor: %w", err)
-	}
-	return splitEventsOf(actions)
-}
-
-// splitEventsOf is splitEventsFor for the corporate actions of the security,
-// as ListBySecurity gives them.
+// splitEventsOf returns the split / reverse-split events among a security's
+// corporate actions, sorted oldest-first, for the replay of realized gain.
+// Mergers and spin-offs are not splits and are excluded. The replays of an
+// average-cost position and of performance also apply mergers and spin-offs
+// (replayEventsFor).
 func splitEventsOf(actions []*CorporateAction) ([]splitEvent, error) {
 	var events []splitEvent
 	for _, ca := range actions {
@@ -38,7 +28,7 @@ func splitEventsOf(actions []*CorporateAction) ([]splitEvent, error) {
 		}
 		params, err := ParseSplitParams(ca.Parameters)
 		if err != nil {
-			return nil, fmt.Errorf("splitEventsFor: %w", err)
+			return nil, fmt.Errorf("splitEventsOf: %w", err)
 		}
 		events = append(events, splitEvent{
 			Date:  ca.ActionDate,
@@ -59,12 +49,7 @@ func splitEventsOf(actions []*CorporateAction) ([]splitEvent, error) {
 func (s *Service) securityHasNonSplitAction(securityID types.ID) (bool, error) {
 	// Bindable repo, not a fresh s.db one: a tx-bound caller must see its own
 	// uncommitted writes.
-	return securityHasNonSplitActionIn(s.corporateActionRepo, securityID)
-}
-
-// securityHasNonSplitActionIn is the shared body — see splitEventsFor.
-func securityHasNonSplitActionIn(corporateActionRepo *CorporateActionRepository, securityID types.ID) (bool, error) {
-	found, err := securityHasAction(corporateActionRepo, securityID, func(t ActionType) bool {
+	found, err := securityHasAction(s.corporateActionRepo, securityID, func(t ActionType) bool {
 		return !isSplitAction(t)
 	})
 	if err != nil {

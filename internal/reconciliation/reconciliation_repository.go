@@ -43,7 +43,7 @@ func (r *Repository) Create(session *Session) error {
 	// Verify account exists
 	var accountExists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 		session.AccountID.String(),
 	).Scan(&accountExists)
 	if err != nil {
@@ -83,7 +83,7 @@ func (r *Repository) GetByID(id types.ID) (*Session, error) {
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
 		FROM reconciliation_sessions
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`
 
 	session := &Session{}
@@ -119,7 +119,7 @@ func (r *Repository) GetActiveByAccountID(accountID types.ID) (*Session, error) 
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
 		FROM reconciliation_sessions
-		WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress'
+		WHERE account_id = CAST(? AS UUID) AND status = 'in_progress'
 		ORDER BY created_at DESC, id DESC
 		LIMIT 1
 	`
@@ -152,7 +152,7 @@ func (r *Repository) GetLastCompletedByAccountID(accountID types.ID) (*Session, 
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
 		FROM reconciliation_sessions
-		WHERE CAST(account_id AS VARCHAR) = ? AND status = 'completed'
+		WHERE account_id = CAST(? AS UUID) AND status = 'completed'
 		ORDER BY completed_at DESC
 		LIMIT 1
 	`
@@ -184,7 +184,7 @@ func (r *Repository) ListByAccountID(accountID types.ID) ([]*Session, error) {
 		SELECT id, account_id, statement_date, statement_balance,
 			status, completed_at, created_at, updated_at
 		FROM reconciliation_sessions
-		WHERE CAST(account_id AS VARCHAR) = ?
+		WHERE account_id = CAST(? AS UUID)
 		ORDER BY created_at DESC
 	`
 
@@ -233,7 +233,7 @@ func (r *Repository) ListByAccountID(accountID types.ID) ([]*Session, error) {
 func (r *Repository) UpdateStatus(id types.ID, status SessionStatus, completedAt types.NullableTimestamp) error {
 	result, err := r.q().Exec(`
 		UPDATE reconciliation_sessions SET status = ?, completed_at = ?, updated_at = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`,
 		status.String(),
 		dbutil.NullTimestamp(completedAt),
@@ -259,7 +259,7 @@ func (r *Repository) UpdateStatus(id types.ID, status SessionStatus, completedAt
 func (r *Repository) DeleteInProgressByAccountID(accountID types.ID) (int64, error) {
 	result, err := r.q().Exec(
 		`DELETE FROM reconciliation_sessions
-		 WHERE CAST(account_id AS VARCHAR) = ? AND status = 'in_progress'`,
+		 WHERE account_id = CAST(? AS UUID) AND status = 'in_progress'`,
 		accountID.String(),
 	)
 	if err != nil {

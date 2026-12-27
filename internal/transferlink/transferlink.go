@@ -12,6 +12,7 @@ package transferlink
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -125,54 +126,20 @@ func (s *Service) FindUnlinked(maxDateDiffDays int) (*Result, error) {
 		}
 	}
 
+	splitParents, err := s.splitRepo.ParentIDs()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list split transactions: %w", err)
+	}
+
 	// Filter out transactions that aren't eligible for transfer linking.
 	eligible := make([]*transaction.Transaction, 0, len(allTxns))
 	for _, t := range allTxns {
-		ok, err := s.isEligible(t, acctByID, systemCats)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
+		if !splitParents[t.ID] && isEligible(t, acctByID, systemCats) {
 			eligible = append(eligible, t)
 		}
 	}
 
-	// Build candidates: every (negative, positive) pair of eligible
-	// transactions across different accounts of one currency whose amounts
-	// sum to zero and whose dates are within the tolerance window. -100 USD
-	// and +100 EUR sum to zero only as numbers: they are not one transfer,
-	// and the Linker refuses them.
-	var candidates []*Candidate
-	for i, ti := range eligible {
-		if !ti.Amount.IsNegative() {
-			continue
-		}
-		for j, tj := range eligible {
-			if i == j || !tj.Amount.IsPositive() {
-				continue
-			}
-			if ti.AccountID == tj.AccountID {
-				continue
-			}
-			if !account.SameCurrency(acctByID[ti.AccountID], acctByID[tj.AccountID]) {
-				continue
-			}
-			if !ti.Amount.Add(tj.Amount).IsZero() {
-				continue
-			}
-			diff := absDays(ti.Date, tj.Date)
-			if diff > maxDateDiffDays {
-				continue
-			}
-			candidates = append(candidates, &Candidate{
-				From:         ti,
-				To:           tj,
-				FromAccount:  acctByID[ti.AccountID].Name,
-				ToAccount:    acctByID[tj.AccountID].Name,
-				DateDiffDays: diff,
-			})
-		}
-	}
+	candidates := findCandidates(eligible, acctByID, maxDateDiffDays)
 
 	// Tally how many candidates each transaction participates in. A
 	// candidate is "clean" only when both of its transactions appear in
@@ -226,49 +193,101 @@ func (s *Service) linkOne(c *Candidate) error {
 	return err
 }
 
-// isEligible decides whether a transaction can participate in transfer
-// linking. The filters mirror the constraints on real transfers:
-// non-void, no splits, not already a transfer, not in an investment
-// account (those go through the dedicated InvestmentService), a
-// non-zero amount, and no system category. A row with a system category
-// (a Value Adjustment in an asset account) is not half of a transfer, and
-// a transfer may not carry one, so the Linker would refuse it on every run.
-func (s *Service) isEligible(
+// findCandidates returns every (negative, positive) pair of eligible
+// transactions across different accounts of one currency whose amounts sum to
+// zero and whose dates are within the tolerance window. -100 USD and +100 EUR
+// sum to zero only as numbers: they are not one transfer, and the Linker
+// refuses them.
+//
+// It looks only at the inflows of the outflow's own amount in the date window,
+// not at every pair of rows. The pairs come in the order of eligible, by
+// outflow and then by inflow, which decides how sortCandidates leaves ties.
+func findCandidates(
+	eligible []*transaction.Transaction,
+	acctByID map[types.ID]*account.Account,
+	maxDateDiffDays int,
+) []*Candidate {
+	// inflows holds, for each amount, the places in eligible of its inflows,
+	// oldest first.
+	inflows := make(map[string][]int)
+	for i, t := range eligible {
+		if t.Amount.IsPositive() {
+			key := amountKey(t.Amount)
+			inflows[key] = append(inflows[key], i)
+		}
+	}
+	for _, places := range inflows {
+		slices.SortFunc(places, func(a, b int) int {
+			return eligible[a].Date.Time().Compare(eligible[b].Date.Time())
+		})
+	}
+
+	var candidates []*Candidate
+	for _, from := range eligible {
+		if !from.Amount.IsNegative() {
+			continue
+		}
+		places := inflows[amountKey(from.Amount)]
+		first := sort.Search(len(places), func(i int) bool {
+			return daysFrom(from.Date, eligible[places[i]].Date) >= -maxDateDiffDays
+		})
+		var matches []int
+		for _, i := range places[first:] {
+			to := eligible[i]
+			if daysFrom(from.Date, to.Date) > maxDateDiffDays {
+				break
+			}
+			if from.AccountID != to.AccountID &&
+				account.SameCurrency(acctByID[from.AccountID], acctByID[to.AccountID]) {
+				matches = append(matches, i)
+			}
+		}
+		slices.Sort(matches)
+		for _, i := range matches {
+			to := eligible[i]
+			candidates = append(candidates, &Candidate{
+				From:         from,
+				To:           to,
+				FromAccount:  acctByID[from.AccountID].Name,
+				ToAccount:    acctByID[to.AccountID].Name,
+				DateDiffDays: max(daysFrom(from.Date, to.Date), -daysFrom(from.Date, to.Date)),
+			})
+		}
+	}
+	return candidates
+}
+
+// amountKey is the same for two amounts exactly when they have one magnitude.
+// The amount column keeps four decimal places.
+func amountKey(m types.Money) string {
+	return m.Abs().Decimal().StringFixed(4)
+}
+
+// isEligible decides whether a transaction with no splits can participate in
+// transfer linking. The filters mirror the constraints on real transfers:
+// non-void, not already a transfer, not in an investment account (those go
+// through the dedicated InvestmentService), a non-zero amount, and no system
+// category. A row with a system category (a Value Adjustment in an asset
+// account) is not half of a transfer, and a transfer may not carry one, so the
+// Linker would refuse it on every run.
+func isEligible(
 	t *transaction.Transaction,
 	acctByID map[types.ID]*account.Account,
 	systemCats map[types.ID]bool,
-) (bool, error) {
+) bool {
 	if t.TransferID.Valid || t.TransferAccountID.Valid || t.IsVoid() || t.Amount.IsZero() {
-		return false, nil
+		return false
 	}
 	if t.CategoryID.Valid && systemCats[t.CategoryID.ID] {
-		return false, nil
+		return false
 	}
 	a, ok := acctByID[t.AccountID]
-	if !ok || !a.Active {
-		return false, nil
-	}
-	if a.Type.IsInvestmentType() {
-		return false, nil
-	}
-	count, err := s.splitRepo.CountByTransaction(t.ID)
-	if err != nil {
-		return false, fmt.Errorf("failed to count splits for %s: %w", t.ID.String(), err)
-	}
-	if count > 0 {
-		return false, nil
-	}
-	return true, nil
+	return ok && a.Active && !a.Type.IsInvestmentType()
 }
 
-// absDays returns the absolute difference in calendar days between two
-// dates.
-func absDays(a, b types.Date) int {
-	diff := a.Time().Sub(b.Time()) / (24 * time.Hour)
-	if diff < 0 {
-		diff = -diff
-	}
-	return int(diff)
+// daysFrom returns the calendar days from a to b, negative when b is earlier.
+func daysFrom(a, b types.Date) int {
+	return int(b.Time().Sub(a.Time()) / (24 * time.Hour))
 }
 
 func sortCandidates(cs []*Candidate) {

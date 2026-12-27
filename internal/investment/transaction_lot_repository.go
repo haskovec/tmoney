@@ -86,11 +86,11 @@ func (r *TransactionLotRepository) SumSharesByLot(lotIDs []types.ID) (map[types.
 		if i > 0 {
 			sb.WriteByte(',')
 		}
-		sb.WriteByte('?')
+		sb.WriteString("CAST(? AS UUID)")
 		args = append(args, id.String())
 	}
 
-	query := `SELECT CAST(lot_id AS VARCHAR), COALESCE(lot_shares, shares) FROM investment_transaction_lots WHERE CAST(lot_id AS VARCHAR) IN (` + sb.String() + `)`
+	query := `SELECT CAST(lot_id AS VARCHAR), COALESCE(lot_shares, shares) FROM investment_transaction_lots WHERE lot_id IN (` + sb.String() + `)`
 	rows, err := r.q().Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query junctions: %w", err)
@@ -124,8 +124,8 @@ func (r *TransactionLotRepository) CountByAccount(accountID types.ID) (int, erro
 	var count int
 	err := r.q().QueryRow(`
 		SELECT COUNT(*) FROM investment_transaction_lots
-		WHERE CAST(lot_id AS VARCHAR) IN (
-			SELECT CAST(id AS VARCHAR) FROM investment_lots WHERE CAST(account_id AS VARCHAR) = ?
+		WHERE lot_id IN (
+			SELECT id FROM investment_lots WHERE account_id = CAST(? AS UUID)
 		)`, accountID.String()).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count junctions for account: %w", err)
@@ -140,8 +140,8 @@ func (r *TransactionLotRepository) CountByAccount(accountID types.ID) (int, erro
 func (r *TransactionLotRepository) DeleteByAccount(accountID types.ID) (int, error) {
 	res, err := r.q().Exec(`
 		DELETE FROM investment_transaction_lots
-		WHERE CAST(lot_id AS VARCHAR) IN (
-			SELECT CAST(id AS VARCHAR) FROM investment_lots WHERE CAST(account_id AS VARCHAR) = ?
+		WHERE lot_id IN (
+			SELECT id FROM investment_lots WHERE account_id = CAST(? AS UUID)
 		)`, accountID.String())
 	if err != nil {
 		return 0, fmt.Errorf("failed to delete junctions for account: %w", err)
@@ -158,7 +158,7 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 	query := `
 		SELECT ` + transactionLotColumns + `
 		FROM investment_transaction_lots
-		WHERE CAST(transaction_id AS VARCHAR) = ?
+		WHERE transaction_id = CAST(? AS UUID)
 		ORDER BY created_at ASC
 	`
 	rows, err := r.q().Query(query, transactionID.String())
@@ -177,6 +177,33 @@ func (r *TransactionLotRepository) GetByTransaction(transactionID types.ID) ([]*
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error iterating transaction lots: %w", err)
+	}
+	return results, nil
+}
+
+// ListByAccount returns the junctions of every transaction of an account,
+// oldest first: GetByTransaction for all of them in one read.
+func (r *TransactionLotRepository) ListByAccount(accountID types.ID) ([]*TransactionLot, error) {
+	rows, err := r.q().Query(`
+		SELECT `+transactionLotColumns+`
+		FROM investment_transaction_lots
+		WHERE transaction_id IN (SELECT id FROM investment_transactions WHERE account_id = CAST(? AS UUID))
+		ORDER BY created_at ASC`, accountID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list junctions of account %s: %w", accountID, err)
+	}
+	defer rows.Close()
+
+	results := make([]*TransactionLot, 0)
+	for rows.Next() {
+		tl, err := scanTransactionLot(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan junction of account %s: %w", accountID, err)
+		}
+		results = append(results, tl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating junctions of account %s: %w", accountID, err)
 	}
 	return results, nil
 }

@@ -284,8 +284,8 @@ func (s *Service) spendingByCategory(period string, start, end types.Date, inclu
 				ABS(t.amount) AS spending
 			FROM transactions t
 			JOIN accounts a ON a.id = t.account_id
-			JOIN categories c ON CAST(t.category_id AS VARCHAR) = CAST(c.id AS VARCHAR)
-			LEFT JOIN categories parent ON CAST(c.parent_id AS VARCHAR) = CAST(parent.id AS VARCHAR)
+			JOIN categories c ON t.category_id = c.id
+			LEFT JOIN categories parent ON c.parent_id = parent.id
 			WHERE c.type = 'expense'
 			  AND c.system_category = FALSE
 			  AND t.date >= ?
@@ -295,7 +295,7 @@ func (s *Service) spendingByCategory(period string, start, end types.Date, inclu
 			  ` + txnTransferGuard + `
 			  AND NOT EXISTS (
 				  SELECT 1 FROM transaction_splits ts
-				  WHERE CAST(ts.transaction_id AS VARCHAR) = CAST(t.id AS VARCHAR)
+				  WHERE ts.transaction_id = t.id
 			  )
 
 			UNION ALL
@@ -309,9 +309,9 @@ func (s *Service) spendingByCategory(period string, start, end types.Date, inclu
 				COALESCE(parent.name, '') AS parent_name,
 				ABS(ts.amount) AS spending
 			FROM transaction_splits ts
-			JOIN categories c ON CAST(ts.category_id AS VARCHAR) = CAST(c.id AS VARCHAR)
-			LEFT JOIN categories parent ON CAST(c.parent_id AS VARCHAR) = CAST(parent.id AS VARCHAR)
-			JOIN transactions t ON CAST(ts.transaction_id AS VARCHAR) = CAST(t.id AS VARCHAR)
+			JOIN categories c ON ts.category_id = c.id
+			LEFT JOIN categories parent ON c.parent_id = parent.id
+			JOIN transactions t ON ts.transaction_id = t.id
 			JOIN accounts a ON a.id = t.account_id
 			WHERE c.type = 'expense'
 			  AND c.system_category = FALSE

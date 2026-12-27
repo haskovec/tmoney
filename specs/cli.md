@@ -621,7 +621,7 @@ tmoney -f personal.tdb db reindex
 ```
 
 ```
-Rebuilt 35 database indexes.
+Rebuilt 23 database indexes.
 ```
 
 ### `db restore`

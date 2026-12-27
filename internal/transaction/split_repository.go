@@ -61,7 +61,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 	if split.TransferAccountID.Valid {
 		var exists bool
 		err := r.q().QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM accounts WHERE CAST(id AS VARCHAR) = ?)`,
+			`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = CAST(? AS UUID))`,
 			split.TransferAccountID.ID.String(),
 		).Scan(&exists)
 		if err != nil {
@@ -80,7 +80,7 @@ func (r *SplitRepository) verifyReferences(split *Split) error {
 
 	var exists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM categories WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM categories WHERE id = CAST(? AS UUID))`,
 		split.CategoryID.String(),
 	).Scan(&exists)
 	if err != nil {
@@ -115,7 +115,7 @@ func (r *SplitRepository) Create(split *Split) error {
 	// Verify transaction exists
 	var txnExists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM transactions WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM transactions WHERE id = CAST(? AS UUID))`,
 		split.TransactionID.String(),
 	).Scan(&txnExists)
 	if err != nil {
@@ -162,7 +162,7 @@ func (r *SplitRepository) GetByTransferID(transferID types.ID) (*Split, error) {
 	query := `
 		SELECT ` + splitColumns + `
 		FROM transaction_splits
-		WHERE CAST(transfer_id AS VARCHAR) = ?
+		WHERE transfer_id = CAST(? AS UUID)
 	`
 
 	rows, err := r.q().Query(query, transferID.String())
@@ -220,7 +220,7 @@ func (r *SplitRepository) ListByTransaction(transactionID types.ID) ([]*Split, e
 	query := `
 		SELECT ` + splitColumns + `
 		FROM transaction_splits
-		WHERE CAST(transaction_id AS VARCHAR) = ?
+		WHERE transaction_id = CAST(? AS UUID)
 		ORDER BY created_at
 	`
 
@@ -231,7 +231,7 @@ func (r *SplitRepository) ListByTransaction(transactionID types.ID) ([]*Split, e
 func (r *SplitRepository) Update(split *Split) error {
 	var txnExists bool
 	err := r.q().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM transactions WHERE CAST(id AS VARCHAR) = ?)`,
+		`SELECT EXISTS(SELECT 1 FROM transactions WHERE id = CAST(? AS UUID))`,
 		split.TransactionID.String(),
 	).Scan(&txnExists)
 	if err != nil {
@@ -264,7 +264,7 @@ func (r *SplitRepository) Update(split *Split) error {
 			amount = ?,
 			memo = ?,
 			paycheck_section = ?
-		WHERE CAST(id AS VARCHAR) = ?
+		WHERE id = CAST(? AS UUID)
 	`, catCast, xferAcctCast, xferIDCast)
 
 	result, err := r.q().Exec(query,
@@ -304,7 +304,7 @@ func categoryStringArg(split *Split) any {
 // Delete removes a split from the database.
 func (r *SplitRepository) Delete(id types.ID) error {
 	result, err := r.q().Exec(
-		`DELETE FROM transaction_splits WHERE CAST(id AS VARCHAR) = ?`,
+		`DELETE FROM transaction_splits WHERE id = CAST(? AS UUID)`,
 		id.String(),
 	)
 	if err != nil {
@@ -325,7 +325,7 @@ func (r *SplitRepository) Delete(id types.ID) error {
 // DeleteByTransaction removes all splits for a transaction.
 func (r *SplitRepository) DeleteByTransaction(transactionID types.ID) (int, error) {
 	result, err := r.q().Exec(
-		`DELETE FROM transaction_splits WHERE CAST(transaction_id AS VARCHAR) = ?`,
+		`DELETE FROM transaction_splits WHERE transaction_id = CAST(? AS UUID)`,
 		transactionID.String(),
 	)
 	if err != nil {
@@ -344,12 +344,35 @@ func (r *SplitRepository) DeleteByTransaction(transactionID types.ID) (int, erro
 func (r *SplitRepository) CountByTransaction(transactionID types.ID) (int, error) {
 	var count int
 	err := r.q().QueryRow(`
-		SELECT COUNT(*) FROM transaction_splits WHERE CAST(transaction_id AS VARCHAR) = ?
+		SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = CAST(? AS UUID)
 	`, transactionID.String()).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count splits: %w", err)
 	}
 	return count, nil
+}
+
+// ParentIDs returns the id of every transaction that has a split. A scan of
+// many rows asks it once, where CountByTransaction asks once for each row.
+func (r *SplitRepository) ParentIDs() (map[types.ID]bool, error) {
+	rows, err := r.q().Query(`SELECT DISTINCT transaction_id FROM transaction_splits`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list split parents: %w", err)
+	}
+	defer rows.Close()
+
+	parents := make(map[types.ID]bool)
+	for rows.Next() {
+		var id types.ID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan split parent: %w", err)
+		}
+		parents[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating split parents: %w", err)
+	}
+	return parents, nil
 }
 
 // querySplitsWithArgs executes a query with arguments and returns a slice of splits.

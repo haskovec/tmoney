@@ -54,7 +54,7 @@ func (r *PositionRepository) CreateOrUpdate(position *Position) error {
 
 	var count int
 	err := r.q().QueryRow(
-		`SELECT COUNT(*) FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ? AND CAST(security_id AS VARCHAR) = ?`,
+		`SELECT COUNT(*) FROM investment_positions WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)`,
 		position.AccountID.String(), position.SecurityID.String(),
 	).Scan(&count)
 	if err != nil {
@@ -63,7 +63,7 @@ func (r *PositionRepository) CreateOrUpdate(position *Position) error {
 
 	if count > 0 {
 		_, err = r.q().Exec(
-			`DELETE FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ? AND CAST(security_id AS VARCHAR) = ?`,
+			`DELETE FROM investment_positions WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)`,
 			position.AccountID.String(), position.SecurityID.String(),
 		)
 		if err != nil {
@@ -89,7 +89,7 @@ func (r *PositionRepository) CreateOrUpdate(position *Position) error {
 
 // GetByAccountAndSecurity retrieves a position for a specific account and security.
 func (r *PositionRepository) GetByAccountAndSecurity(accountID, securityID types.ID) (*Position, error) {
-	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ? AND CAST(security_id AS VARCHAR) = ?`
+	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)`
 	p, err := scanPosition(r.q().QueryRow(query, accountID.String(), securityID.String()))
 	if err == sql.ErrNoRows {
 		zeroPos := NewPosition(accountID, securityID)
@@ -103,7 +103,7 @@ func (r *PositionRepository) GetByAccountAndSecurity(accountID, securityID types
 
 // ListByAccount retrieves all positions for a given account.
 func (r *PositionRepository) ListByAccount(accountID types.ID, excludeZeroShares bool) ([]*Position, error) {
-	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ?`
+	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE account_id = CAST(? AS UUID)`
 	args := []any{accountID.String()}
 	if excludeZeroShares {
 		query += " AND shares > 0"
@@ -134,7 +134,7 @@ func (r *PositionRepository) ListByAccount(accountID types.ID, excludeZeroShares
 func (r *PositionRepository) HasOpenPositions(securityID types.ID) (bool, error) {
 	var count int
 	err := r.q().QueryRow(
-		`SELECT COUNT(*) FROM investment_positions WHERE CAST(security_id AS VARCHAR) = ? AND shares > 0`,
+		`SELECT COUNT(*) FROM investment_positions WHERE security_id = CAST(? AS UUID) AND shares > 0`,
 		securityID.String(),
 	).Scan(&count)
 	if err != nil {
@@ -145,7 +145,7 @@ func (r *PositionRepository) HasOpenPositions(securityID types.ID) (bool, error)
 
 // GetPositionsBySecurity returns all positions with non-zero shares across all accounts for a given security.
 func (r *PositionRepository) GetPositionsBySecurity(securityID types.ID) ([]*Position, error) {
-	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE CAST(security_id AS VARCHAR) = ? AND shares > 0 ORDER BY created_at ASC`
+	query := `SELECT ` + positionColumns + ` FROM investment_positions WHERE security_id = CAST(? AS UUID) AND shares > 0 ORDER BY created_at ASC`
 	rows, err := r.q().Query(query, securityID.String())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get positions by security: %w", err)
@@ -170,7 +170,7 @@ func (r *PositionRepository) GetPositionsBySecurity(securityID types.ID) ([]*Pos
 // the account has none.
 func (r *PositionRepository) DeleteByAccount(accountID types.ID) error {
 	if _, err := r.q().Exec(
-		`DELETE FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ?`, accountID.String(),
+		`DELETE FROM investment_positions WHERE account_id = CAST(? AS UUID)`, accountID.String(),
 	); err != nil {
 		return fmt.Errorf("failed to delete the positions of the account: %w", err)
 	}
@@ -181,7 +181,7 @@ func (r *PositionRepository) DeleteByAccount(accountID types.ID) error {
 func (r *PositionRepository) Delete(accountID, securityID types.ID) error {
 	var count int
 	err := r.q().QueryRow(
-		`SELECT COUNT(*) FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ? AND CAST(security_id AS VARCHAR) = ?`,
+		`SELECT COUNT(*) FROM investment_positions WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)`,
 		accountID.String(), securityID.String(),
 	).Scan(&count)
 	if err != nil {
@@ -192,7 +192,7 @@ func (r *PositionRepository) Delete(accountID, securityID types.ID) error {
 	}
 
 	_, err = r.q().Exec(
-		`DELETE FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ? AND CAST(security_id AS VARCHAR) = ?`,
+		`DELETE FROM investment_positions WHERE account_id = CAST(? AS UUID) AND security_id = CAST(? AS UUID)`,
 		accountID.String(), securityID.String(),
 	)
 	if err != nil {

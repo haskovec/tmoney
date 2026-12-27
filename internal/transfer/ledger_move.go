@@ -189,8 +189,8 @@ func (s *Service) PlanAccountTypeChange(acctID types.ID, to account.Type) (*Ledg
 
 	var holdings int
 	if err := s.q().QueryRow(`
-		SELECT (SELECT COUNT(*) FROM investment_positions WHERE CAST(account_id AS VARCHAR) = ?)
-		     + (SELECT COUNT(*) FROM investment_lots WHERE CAST(account_id AS VARCHAR) = ?)`,
+		SELECT (SELECT COUNT(*) FROM investment_positions WHERE account_id = CAST(? AS UUID))
+		     + (SELECT COUNT(*) FROM investment_lots WHERE account_id = CAST(? AS UUID))`,
 		acct.ID.String(), acct.ID.String()).Scan(&holdings); err != nil {
 		return nil, fmt.Errorf("failed to count positions and lots: %w", err)
 	}

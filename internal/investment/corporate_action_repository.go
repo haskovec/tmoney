@@ -79,7 +79,7 @@ func (r *CorporateActionRepository) Create(ca *CorporateAction) error {
 
 // GetByID retrieves a corporate action by its ID.
 func (r *CorporateActionRepository) GetByID(id types.ID) (*CorporateAction, error) {
-	query := `SELECT ` + corporateActionColumns + ` FROM corporate_actions WHERE CAST(id AS VARCHAR) = ?`
+	query := `SELECT ` + corporateActionColumns + ` FROM corporate_actions WHERE id = CAST(? AS UUID)`
 	ca, err := scanCorporateAction(r.q().QueryRow(query, id.String()))
 	if err == sql.ErrNoRows {
 		return nil, &dberrors.NotFoundError{Entity: "corporate_action", ID: id.String()}
@@ -166,7 +166,7 @@ func (r *CorporateActionRepository) ListAll() ([]*CorporateAction, error) {
 // Delete removes a corporate action by its ID. The caller is responsible
 // for first reversing the action's effects on lots/positions/prices.
 func (r *CorporateActionRepository) Delete(id types.ID) error {
-	res, err := r.q().Exec(`DELETE FROM corporate_actions WHERE CAST(id AS VARCHAR) = ?`, id.String())
+	res, err := r.q().Exec(`DELETE FROM corporate_actions WHERE id = CAST(? AS UUID)`, id.String())
 	if err != nil {
 		return fmt.Errorf("failed to delete corporate action: %w", err)
 	}
@@ -186,7 +186,7 @@ func (r *CorporateActionRepository) ListBySecurity(securityID types.ID) ([]*Corp
 	query := `
 		SELECT ` + corporateActionColumns + `
 		FROM corporate_actions
-		WHERE CAST(security_id AS VARCHAR) = ? OR CAST(target_security_id AS VARCHAR) = ?
+		WHERE security_id = CAST(? AS UUID) OR target_security_id = CAST(? AS UUID)
 		ORDER BY action_date ASC, created_at ASC
 	`
 	rows, err := r.q().Query(query, securityID.String(), securityID.String())
