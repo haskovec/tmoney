@@ -347,6 +347,7 @@ func init() {
 			// The search only picks a security to open, so it ends with the
 			// view.
 			onLeave: func(a *App) {
+				a.prices.dropChartWait()
 				if a.prices.data != nil {
 					a.prices.data.searching = false
 					a.prices.data.searchQuery = ""

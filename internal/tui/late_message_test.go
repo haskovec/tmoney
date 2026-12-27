@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,6 +45,9 @@ func TestALateReconciliationResultKeepsTheScreen(t *testing.T) {
 			}
 			if a.reconciliation.data != nil {
 				t.Errorf("the session of the %s is still in the Reconciliation view", tc.name)
+			}
+			if a.Update(tea.KeyPressMsg{Code: tea.KeyEscape}); a.currentView != ViewDashboard {
+				t.Errorf("Esc after the late %s opened %v; want the Dashboard", tc.name, a.currentView)
 			}
 			if len(a.statusbar.Notifications()) == 0 {
 				t.Errorf("no note says that the %s is done", tc.name)
@@ -144,5 +149,93 @@ func TestAChartTickOfTheListBeforeIsDropped(t *testing.T) {
 	})
 	if _, cmd := a.Update(newest); cmd != nil {
 		t.Error("the tick of the list read a history while the view shows one security")
+	}
+}
+
+// TestAChartTickOfAListThatLeftTheScreenIsDropped: the user goes to another
+// view, or to the history of one security and back, within the wait of the
+// chart. The tick of that wait does not read the history.
+func TestAChartTickOfAListThatLeftTheScreenIsDropped(t *testing.T) {
+	withShortPriceChartDebounce(t, time.Millisecond)
+	for name, leave := range map[string]func(a *App){
+		"another view": func(a *App) { a.switchView(ViewReports) },
+		"another view and back": func(a *App) {
+			a.switchView(ViewReports)
+			a.switchView(ViewPrices)
+		},
+		"one security and back": func(a *App) {
+			a.handlePriceViewKeys(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if a.prices.data.mode != pricesViewDetail {
+				t.Fatal("Enter did not open the security")
+			}
+			a.handlePriceViewKeys(tea.KeyPressMsg{Code: tea.KeyEscape})
+			if a.prices.data.mode != pricesViewList {
+				t.Fatal("Esc did not open the list")
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _, secs := setupAppWithTwoSecurities(t)
+			a.currentView = ViewPrices
+			a.prices.buildListTable()
+			tick := runDebounceTick(t, a.prices.scheduleChartFetch(a.priceDeps(), secs[0].ID))
+			leave(a)
+			if _, cmd := a.Update(tick); cmd != nil {
+				t.Error("the tick read the price history")
+			}
+		})
+	}
+
+	// A list that loads while another view is on screen starts a new wait.
+	a, _, secs := setupAppWithTwoSecurities(t)
+	a.prices.buildListTable()
+	a.currentView = ViewReports
+	tick := runDebounceTick(t, a.prices.scheduleChartFetch(a.priceDeps(), secs[0].ID))
+	if _, cmd := a.Update(tick); cmd != nil {
+		t.Error("the tick read the price history for another view")
+	}
+}
+
+// TestEscDoesNotOpenADeletedAccount: the user deletes an account on each view
+// that shows one, and goes to another view before the delete ends. Esc then
+// does not come back to the account.
+func TestEscDoesNotOpenADeletedAccount(t *testing.T) {
+	for _, view := range []View{ViewRegister, ViewReconciliation, ViewInvestmentRegister, ViewPortfolio, ViewAmortization} {
+		t.Run(fmt.Sprint(view), func(t *testing.T) {
+			a := newReconReloadEnv(t).a
+			gone := account.NewAccount("Fictional Old", account.TypeChecking, "USD", types.ZeroMoney, types.Today())
+			if err := a.services.Account.Create(t.Context(), gone); err != nil {
+				t.Fatal(err)
+			}
+			a.reconciliation.reset()
+			a.sidebar.SetAccounts([]*account.Account{gone})
+			a.sidebar.SelectAccount(gone.ID)
+			a.switchView(view)
+			a.reconciliation.opening.account = gone
+			a.investmentRegister.accountID, a.portfolio.accountID, a.amortization.accountID = gone.ID, gone.ID, gone.ID
+
+			msg := a.deleteSelectedAccount()()
+			if e, failed := msg.(errMsg); failed {
+				t.Fatal(e.err)
+			}
+			a.switchView(ViewReports)
+			a.Update(msg)
+
+			if id := a.sidebar.SelectedAccountID(); id != types.NilID {
+				t.Error("the deleted account is still selected")
+			}
+			if a.reconciliation.accountID() != types.NilID || a.investmentRegister.accountID != types.NilID ||
+				a.portfolio.accountID != types.NilID || a.amortization.accountID != types.NilID {
+				t.Error("a view still has the deleted account")
+			}
+			_, back := a.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			if a.currentView != ViewDashboard {
+				t.Errorf("Esc opened %v; want the Dashboard", a.currentView)
+			}
+			runCmds(t, a, back, 3, false)
+		})
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(views()), func(e viewEntry) bool { return e.resume.subject != resumeAccount })); n != 5 {
+		t.Errorf("%d views show one account, want 5: add the new view to forgetAccount and to this test", n)
 	}
 }

@@ -244,6 +244,7 @@ func (s *priceViewState) reloadKeepingMode(d priceDeps) tea.Cmd {
 // loadForSecurity returns a command that drills into a single security's price
 // history (detail mode).
 func (s *priceViewState) loadForSecurity(d priceDeps, sec *security.Security) tea.Cmd {
+	s.dropChartWait()
 	s.asked = &priceRequest{detail: true, sec: sec}
 	file, load := d.file(), s.loads.tag()
 	return load.failing(asLoad(file, func(ctx context.Context) tea.Msg {
