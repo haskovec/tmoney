@@ -565,9 +565,7 @@ func (a *App) canRetryReconciliation() bool {
 // the user has not seen it, and that write could fail as the load did.
 func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 	acct := a.reconciliation.opening.account
-	// A load in flight is dropped (see loadOf).
-	a.reconciliation = reconciliationViewState{}
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	if acct != nil {
 		a.statusbar.AddNotification(
 			fmt.Sprintf("Reconciliation of %s is not cancelled. Start it again to work in it.", acct.Name),
@@ -575,6 +573,17 @@ func (a *App) leaveUnloadedReconciliation() tea.Cmd {
 		)
 	}
 	return a.loadSelectedRegister()
+}
+
+// leaveReconciliation opens the register and forgets the session, so that Esc
+// does not come back to a session that is over. A load in flight is dropped
+// (see loadOf).
+func (a *App) leaveReconciliation() {
+	a.reconciliation = reconciliationViewState{}
+	a.switchView(ViewRegister)
+	if a.previousView == ViewReconciliation {
+		a.previousView = ViewDashboard
+	}
 }
 
 // handleReconciliationKeys handles key presses in the reconciliation view.
@@ -723,9 +732,7 @@ func (a *App) afterReconciliationFinished() tea.Cmd {
 	if a.reconciliation.data != nil {
 		acctName = a.reconciliation.data.account.Name
 	}
-	a.reconciliation.data = nil
-	a.reconciliation.table = nil
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	a.statusbar.AddNotification(fmt.Sprintf("Reconciliation completed for %s", acctName), widget.NotificationInfo)
 	return tea.Batch(
 		a.loadRegisterData(a.sidebar.SelectedAccountID()),
@@ -737,9 +744,7 @@ func (a *App) afterReconciliationFinished() tea.Cmd {
 // A session can start where no register of the account is loaded: from the
 // Accounts menu on another view, or from a program resume.
 func (a *App) afterReconciliationCancelled() tea.Cmd {
-	a.reconciliation.data = nil
-	a.reconciliation.table = nil
-	a.switchView(ViewRegister)
+	a.leaveReconciliation()
 	a.statusbar.AddNotification("Reconciliation cancelled", widget.NotificationInfo)
 	return a.loadSelectedRegister()
 }
