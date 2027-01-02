@@ -36,7 +36,7 @@ jobs:
 
       # Installs and caches the tools in mise.toml. The DuckDB bindings are
       # cgo; the runner's gcc builds them, and mise.toml sets CGO_ENABLED=1.
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.8.0
 
       - name: Find the Go caches
         id: go-env
@@ -96,7 +96,7 @@ jobs:
 
       # Installs and caches the tools in mise.toml. The DuckDB bindings are
       # cgo; the runner's gcc builds them, and mise.toml sets CGO_ENABLED=1.
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.8.0
 
       - name: Find the Go caches
         id: go-env
